@@ -1,0 +1,22 @@
+{
+  "name": "barberia-manager-saas",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web",
+    "dev": "concurrently \"npm run dev -w @barberia/api\" \"npm run dev -w @barberia/web\"",
+    "dev:api": "npm run dev -w @barberia/api",
+    "dev:web": "npm run dev -w @barberia/web",
+    "prisma:generate": "npm run prisma:generate -w @barberia/api",
+    "prisma:push": "npm run prisma:push -w @barberia/api",
+    "seed": "npm run seed -w @barberia/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,101 @@
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { useAuth } from './auth';
+
+type OnboardingState = {
+  currentStep: number;
+  completed: boolean;
+  skipped: boolean;
+  createdBarberiaName: string | null;
+  createdBarberoName: string | null;
+  createdServicioName: string | null;
+  openingBalance: number | null;
+};
+
+type OnboardingContextValue = OnboardingState & {
+  loading: boolean;
+  hasBarberias: boolean;
+  activeBarberiaId: string | null;
+  setCurrentStep: (step: number) => void;
+  updateDraft: (patch: Partial<OnboardingState>) => void;
+  markCompleted: () => void;
+  markSkipped: () => void;
+  resetOnboarding: () => void;
+};
+
+const defaultState: OnboardingState = {
+  currentStep: 1,
+  completed: false,
+  skipped: false,
+  createdBarberiaName: null,
+  createdBarberoName: null,
+  createdServicioName: null,
+  openingBalance: null,
+};
+
+const OnboardingContext = createContext<OnboardingContextValue | null>(null);
+
+function storageKey(userId?: string) {
+  return `barberia-manager-onboarding:${userId ?? 'guest'}`;
+}
+
+export function OnboardingProvider({ children }: PropsWithChildren) {
+  const { user, barberias, activeBarberiaId } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<OnboardingState>(defaultState);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setState(defaultState);
+      setLoading(false);
+      return;
+    }
+
+    const raw = localStorage.getItem(storageKey(user.id));
+    setState(raw ? { ...defaultState, ...JSON.parse(raw) } : defaultState);
+    setLoading(false);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      return;
+    }
+    localStorage.setItem(storageKey(user.id), JSON.stringify(state));
+  }, [state, user?.id]);
+
+  useEffect(() => {
+    if (state.completed || state.skipped) {
+      return;
+    }
+    if (activeBarberiaId && state.currentStep < 3) {
+      setState((current) => ({ ...current, currentStep: 3 }));
+    }
+    if (!barberias.length && state.currentStep > 2 && !activeBarberiaId) {
+      setState((current) => ({ ...current, currentStep: 2 }));
+    }
+  }, [activeBarberiaId, barberias.length, state.completed, state.currentStep, state.skipped]);
+
+  const value = useMemo<OnboardingContextValue>(
+    () => ({
+      ...state,
+      loading,
+      hasBarberias: barberias.length > 0,
+      activeBarberiaId,
+      setCurrentStep: (step) => setState((current) => ({ ...current, currentStep: step })),
+      updateDraft: (patch) => setState((current) => ({ ...current, ...patch })),
+      markCompleted: () => setState((current) => ({ ...current, completed: true, skipped: false, currentStep: 5 })),
+      markSkipped: () => setState((current) => ({ ...current, skipped: true })),
+      resetOnboarding: () => setState(defaultState),
+    }),
+    [state, loading, barberias.length, activeBarberiaId],
+  );
+
+  return <OnboardingContext.Provider value={value}>{children}</OnboardingContext.Provider>;
+}
+
+export function useOnboarding() {
+  const context = useContext(OnboardingContext);
+  if (!context) {
+    throw new Error('useOnboarding must be used within OnboardingProvider');
+  }
+  return context;
+}

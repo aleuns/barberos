@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: barberia_manager_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: barberia_manager
+      POSTGRES_USER: barberia
+      POSTGRES_PASSWORD: barberia123
+    ports:
+      - "5433:5432"
+    volumes:
+      - barberia_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  barberia_postgres_data:

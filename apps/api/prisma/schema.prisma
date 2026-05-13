@@ -1,0 +1,325 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  BARBERO
+  CAJERO
+  LECTOR
+}
+
+enum TurnoEstado {
+  PENDIENTE
+  CONFIRMADO
+  ATENDIDO
+  CANCELADO
+  NO_ASISTIO
+}
+
+enum VentaEstado {
+  CONFIRMADA
+  PENDIENTE
+  ANULADA
+}
+
+enum ItemTipo {
+  SERVICIO
+  PRODUCTO
+}
+
+enum MovimientoTipo {
+  INGRESO
+  EGRESO
+}
+
+enum MovimientoCategoria {
+  SERVICIO
+  PRODUCTO
+  SUELDO
+  ALQUILER
+  INSUMOS
+  COMISION
+  RETIRO
+  OTRO
+}
+
+enum MedioPago {
+  EFECTIVO
+  TRANSFERENCIA
+  TARJETA_DEBITO
+  TARJETA_CREDITO
+  MERCADO_PAGO
+  OTRO
+}
+
+enum MovimientoEstado {
+  CONFIRMADO
+  PENDIENTE
+  ANULADO
+}
+
+model Usuario {
+  id             String            @id @default(cuid())
+  nombre         String
+  apellido       String
+  email          String            @unique
+  passwordHash   String
+  activo         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  barberias      UsuarioBarberia[]
+}
+
+model Barberia {
+  id                String             @id @default(cuid())
+  nombre            String
+  razonSocial       String?
+  cuit              String?
+  telefono          String?
+  email             String?
+  direccion         String?
+  ciudad            String?
+  provincia         String?
+  pais              String             @default("Argentina")
+  activa            Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  sucursales        Sucursal[]
+  usuarios          UsuarioBarberia[]
+  clientes          Cliente[]
+  barberos          Barbero[]
+  servicios         Servicio[]
+  productos         Producto[]
+  turnos            Turno[]
+  ventas            Venta[]
+  movimientosCaja   MovimientoCaja[]
+}
+
+model Sucursal {
+  id                String            @id @default(cuid())
+  barberiaId        String
+  nombre            String
+  direccion         String?
+  telefono          String?
+  activa            Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  barberia          Barberia          @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  clientes          Cliente[]
+  barberos          Barbero[]
+  turnos            Turno[]
+  ventas            Venta[]
+  movimientosCaja   MovimientoCaja[]
+
+  @@index([barberiaId])
+}
+
+model UsuarioBarberia {
+  id          String   @id @default(cuid())
+  usuarioId   String
+  barberiaId  String
+  rol         UserRole
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  usuario     Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  barberia    Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, barberiaId])
+  @@index([barberiaId])
+}
+
+model Cliente {
+  id               String   @id @default(cuid())
+  barberiaId       String
+  sucursalId       String
+  nombre           String
+  apellido         String
+  telefono         String
+  email            String?
+  fechaNacimiento  String?
+  observaciones    String?
+  activo           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  barberia         Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal         Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  turnos           Turno[]
+  ventas           Venta[]
+  movimientosCaja  MovimientoCaja[]
+
+  @@index([barberiaId, activo])
+  @@index([sucursalId])
+}
+
+model Barbero {
+  id                  String   @id @default(cuid())
+  barberiaId          String
+  sucursalId          String
+  nombre              String
+  apellido            String
+  telefono            String
+  email               String?
+  colorCalendario     String   @default("#a95d2d")
+  porcentajeComision  Int      @default(0)
+  activo              Boolean  @default(true)
+  observaciones       String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  barberia            Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal            Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  turnos              Turno[]
+  ventas              Venta[]
+  movimientosCaja     MovimientoCaja[]
+
+  @@index([barberiaId, activo])
+  @@index([sucursalId])
+}
+
+model Servicio {
+  id               String   @id @default(cuid())
+  barberiaId       String
+  nombre           String
+  categoria        String
+  duracionMinutos  Int
+  precio           Int
+  activo           Boolean  @default(true)
+  descripcion      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  barberia         Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  turnos           Turno[]
+  ventaItems       VentaItem[]
+  movimientosCaja  MovimientoCaja[]
+
+  @@index([barberiaId, activo])
+}
+
+model Producto {
+  id               String   @id @default(cuid())
+  barberiaId       String
+  nombre           String
+  categoria        String
+  precioVenta      Int
+  costo            Int
+  stockActual      Int      @default(0)
+  stockMinimo      Int      @default(0)
+  activo           Boolean  @default(true)
+  observaciones    String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  barberia         Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  ventaItems       VentaItem[]
+  movimientosCaja  MovimientoCaja[]
+
+  @@index([barberiaId, activo])
+}
+
+model Turno {
+  id                String       @id @default(cuid())
+  barberiaId        String
+  sucursalId        String
+  clienteId         String
+  barberoId         String
+  servicioId        String
+  fecha             DateTime
+  horaInicio        String
+  horaFin           String
+  estado            TurnoEstado  @default(PENDIENTE)
+  precioEstimado    Int          @default(0)
+  precioFinal       Int?
+  observaciones     String?
+  movimientoCajaId  String?      @unique
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  barberia          Barberia     @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal          Sucursal     @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  cliente           Cliente      @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  barbero           Barbero      @relation(fields: [barberoId], references: [id], onDelete: Restrict)
+  servicio          Servicio     @relation(fields: [servicioId], references: [id], onDelete: Restrict)
+  movimientoCaja    MovimientoCaja? @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
+
+  @@index([barberiaId, fecha])
+  @@index([barberoId, fecha])
+}
+
+model Venta {
+  id                String       @id @default(cuid())
+  barberiaId        String
+  sucursalId        String
+  clienteId         String?
+  barberoId         String?
+  fecha             DateTime
+  total             Int
+  medioPago         MedioPago
+  estado            VentaEstado  @default(CONFIRMADA)
+  observaciones     String?
+  movimientoCajaId  String?      @unique
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  barberia          Barberia     @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal          Sucursal     @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  cliente           Cliente?     @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  barbero           Barbero?     @relation(fields: [barberoId], references: [id], onDelete: SetNull)
+  items             VentaItem[]
+  movimientoCaja    MovimientoCaja? @relation("MovimientoDeVenta", fields: [movimientoCajaId], references: [id])
+
+  @@index([barberiaId, fecha])
+}
+
+model VentaItem {
+  id             String    @id @default(cuid())
+  ventaId        String
+  tipoItem       ItemTipo
+  servicioId     String?
+  productoId     String?
+  barberoId      String?
+  descripcion    String
+  cantidad       Int
+  precioUnitario Int
+  subtotal       Int
+  venta          Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  servicio       Servicio? @relation(fields: [servicioId], references: [id], onDelete: SetNull)
+  producto       Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
+
+  @@index([ventaId])
+}
+
+model MovimientoCaja {
+  id             String              @id @default(cuid())
+  barberiaId     String
+  sucursalId     String
+  fecha          DateTime
+  tipo           MovimientoTipo
+  categoria      MovimientoCategoria
+  descripcion    String
+  clienteId      String?
+  barberoId      String?
+  servicioId     String?
+  productoId     String?
+  turnoId        String?
+  ventaId        String?
+  importe        Int
+  medioPago      MedioPago
+  estado         MovimientoEstado    @default(CONFIRMADO)
+  observaciones  String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  barberia       Barberia            @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal       Sucursal            @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  cliente        Cliente?            @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  barbero        Barbero?            @relation(fields: [barberoId], references: [id], onDelete: SetNull)
+  servicio       Servicio?           @relation(fields: [servicioId], references: [id], onDelete: SetNull)
+  producto       Producto?           @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  turno          Turno?              @relation("MovimientoDeTurno")
+  venta          Venta?              @relation("MovimientoDeVenta")
+
+  @@index([barberiaId, fecha])
+  @@index([estado])
+}
