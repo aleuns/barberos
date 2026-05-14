@@ -1,8 +1,13 @@
 import { z } from 'zod';
 
+const optionalNullableString = z.string().optional().nullable();
+
 export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'LECTOR']);
-export const turnoEstadoSchema = z.enum(['PENDIENTE', 'CONFIRMADO', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO']);
-export const ventaEstadoSchema = z.enum(['CONFIRMADA', 'PENDIENTE', 'ANULADA']);
+export const turnoEstadoSchema = z.enum(['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO']);
+export const atencionEstadoSchema = z.enum(['PENDIENTE', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO']);
+export const cobroEstadoSchema = z.enum(['PENDIENTE', 'COBRADO', 'NO_APLICA']);
+export const ventaEstadoSchema = z.enum(['BORRADOR', 'CONFIRMADA', 'COBRADA', 'COBRADA_PARCIAL', 'ANULADA']);
+export const itemTipoSchema = z.enum(['SERVICIO', 'PRODUCTO', 'AJUSTE', 'DESCUENTO']);
 export const movimientoTipoSchema = z.enum(['INGRESO', 'EGRESO']);
 export const movimientoCategoriaSchema = z.enum([
   'SERVICIO',
@@ -12,16 +17,38 @@ export const movimientoCategoriaSchema = z.enum([
   'INSUMOS',
   'COMISION',
   'RETIRO',
+  'COBRO_CLIENTE',
+  'PAGO_PROVEEDOR',
+  'AJUSTE',
   'OTRO',
 ]);
 export const medioPagoSchema = z.enum([
   'EFECTIVO',
-  'TRANSFERENCIA',
+  'POSTNET',
   'TARJETA_DEBITO',
   'TARJETA_CREDITO',
+  'TRANSFERENCIA',
   'MERCADO_PAGO',
+  'CUENTA_CORRIENTE',
   'OTRO',
 ]);
+export const movimientoEstadoSchema = z.enum(['CONFIRMADO', 'PENDIENTE', 'ANULADO']);
+export const productoTipoInventarioSchema = z.enum(['RETAIL', 'CONSUMO_INTERNO', 'HERRAMIENTA_EQUIPO', 'SUMINISTRO']);
+export const unidadMedidaSchema = z.enum(['UNIDAD', 'ML', 'LITRO', 'GRAMO', 'KG', 'PAQUETE', 'CAJA']);
+export const movimientoInventarioTipoSchema = z.enum([
+  'ENTRADA',
+  'SALIDA',
+  'AJUSTE_POSITIVO',
+  'AJUSTE_NEGATIVO',
+  'CONTEO_FISICO',
+  'DEVOLUCION_CLIENTE',
+  'DEVOLUCION_PROVEEDOR',
+]);
+export const movimientoInventarioOrigenSchema = z.enum(['COMPRA', 'VENTA', 'AJUSTE_MANUAL', 'CONTEO', 'MIGRACION_INICIAL', 'DEVOLUCION']);
+export const compraEstadoSchema = z.enum(['BORRADOR', 'CONFIRMADA', 'ANULADA']);
+export const movimientoCuentaClienteTipoSchema = z.enum(['VENTA_A_CREDITO', 'COBRO', 'AJUSTE_DEBE', 'AJUSTE_HABER', 'ANULACION']);
+export const movimientoCuentaProveedorTipoSchema = z.enum(['COMPRA_A_CREDITO', 'PAGO', 'AJUSTE_DEBE', 'AJUSTE_HABER', 'ANULACION']);
+export const conteoInventarioEstadoSchema = z.enum(['BORRADOR', 'CONFIRMADO', 'ANULADO']);
 
 export const loginSchema = z.object({
   email: z.string().email(),
@@ -47,8 +74,6 @@ export const createBarberiaSchema = z.object({
   pais: z.string().min(2).default('Argentina'),
 });
 
-const optionalNullableString = z.string().optional().nullable();
-
 export const clienteSchema = z.object({
   nombre: z.string().min(2),
   apellido: z.string().min(2),
@@ -63,6 +88,8 @@ export const barberoSchema = z.object({
   apellido: z.string().min(2),
   telefono: z.string().min(6),
   email: z.string().email().optional().or(z.literal('')),
+  fotoUrl: z.string().url().optional().or(z.literal('')).or(z.null()),
+  fotoMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional().nullable(),
   colorCalendario: z.string().default('#a95d2d'),
   porcentajeComision: z.number().min(0).max(100).default(0),
   observaciones: optionalNullableString,
@@ -76,33 +103,72 @@ export const servicioSchema = z.object({
   descripcion: optionalNullableString,
 });
 
-export const productoSchema = z.object({
+export const proveedorSchema = z.object({
   nombre: z.string().min(2),
+  cuit: z.string().optional().or(z.literal('')),
+  condicionIva: z.string().optional().or(z.literal('')),
+  telefono: z.string().optional().or(z.literal('')),
+  email: z.string().email().optional().or(z.literal('')),
+  direccion: z.string().optional().or(z.literal('')),
+  contacto: z.string().optional().or(z.literal('')),
+  observaciones: optionalNullableString,
+  activo: z.boolean().default(true),
+});
+
+const productoBaseSchema = z.object({
+  nombre: z.string().min(2),
+  marca: z.string().optional().or(z.literal('')),
+  descripcion: z.string().optional().or(z.literal('')),
   categoria: z.string().min(2),
+  tipoInventario: productoTipoInventarioSchema.default('RETAIL'),
+  proveedorPrincipalId: z.string().cuid().optional().nullable(),
+  codigoInterno: z.string().optional().or(z.literal('')),
+  codigoBarras: z.string().optional().or(z.literal('')),
+  unidadMedida: unidadMedidaSchema.default('UNIDAD'),
+  precioCompra: z.number().int().nonnegative(),
   precioVenta: z.number().int().nonnegative(),
-  costo: z.number().int().nonnegative(),
-  stockActual: z.number().int().nonnegative(),
+  stockInicial: z.number().int().nonnegative().default(0),
   stockMinimo: z.number().int().nonnegative(),
+  stockMaximo: z.number().int().nonnegative().optional().nullable(),
+  ubicacion: z.string().optional().or(z.literal('')),
+  fechaVencimiento: z.string().optional().nullable(),
+  activo: z.boolean().default(true),
+  permiteVenta: z.boolean().default(true),
+  controlaStock: z.boolean().default(true),
+  esConsumoInterno: z.boolean().default(false),
   observaciones: optionalNullableString,
 });
 
+export const productoSchema = productoBaseSchema.superRefine((value, context) => {
+  if (value.stockMaximo !== null && value.stockMaximo !== undefined && value.stockMaximo < value.stockMinimo) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['stockMaximo'], message: 'El stock máximo no puede ser menor al stock mínimo' });
+  }
+  if (value.permiteVenta && value.precioVenta < 0) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['precioVenta'], message: 'El precio de venta debe ser mayor o igual a cero' });
+  }
+});
+
+export const productoPatchSchema = productoBaseSchema.partial().omit({ stockInicial: true });
+
 const turnoBaseSchema = z.object({
-    clienteId: z.string().cuid(),
-    barberoId: z.string().cuid(),
-    servicioId: z.string().cuid(),
-    fecha: z.string().min(10),
-    horaInicio: z.string().min(5),
-    horaFin: z.string().min(5),
-    estado: turnoEstadoSchema.default('PENDIENTE'),
-    precioEstimado: z.number().int().nonnegative().default(0),
-    precioFinal: z.number().int().nonnegative().optional(),
-    observaciones: optionalNullableString,
-  });
+  clienteId: z.string().cuid(),
+  barberoId: z.string().cuid(),
+  servicioId: z.string().cuid(),
+  fecha: z.string().min(10),
+  horaInicio: z.string().min(5),
+  horaFin: z.string().min(5),
+  estado: turnoEstadoSchema.default('PENDIENTE'),
+  estadoAtencion: atencionEstadoSchema.default('PENDIENTE'),
+  estadoCobro: cobroEstadoSchema.default('PENDIENTE'),
+  precioEstimado: z.number().int().nonnegative().default(0),
+  precioFinal: z.number().int().nonnegative().optional(),
+  observaciones: optionalNullableString,
+});
 
 export const turnoSchema = turnoBaseSchema.refine((value) => value.horaFin > value.horaInicio, {
-    message: 'La hora de fin debe ser mayor a la hora de inicio',
-    path: ['horaFin'],
-  });
+  message: 'La hora de fin debe ser mayor a la hora de inicio',
+  path: ['horaFin'],
+});
 
 export const turnoPatchSchema = turnoBaseSchema.partial().refine(
   (value) => !value.horaInicio || !value.horaFin || value.horaFin > value.horaInicio,
@@ -125,30 +191,111 @@ export const movimientoCajaSchema = z.object({
   ventaId: z.string().cuid().optional().nullable(),
   importe: z.number().int().positive(),
   medioPago: medioPagoSchema,
-  estado: z.enum(['CONFIRMADO', 'PENDIENTE', 'ANULADO']).default('CONFIRMADO'),
+  estado: movimientoEstadoSchema.default('CONFIRMADO'),
   observaciones: optionalNullableString,
+});
+
+export const ajusteInventarioSchema = z.object({
+  productoId: z.string().cuid(),
+  cantidad: z.number().int().positive(),
+  tipoMovimiento: z.enum(['AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO']),
+  observacion: z.string().min(3),
+  costoUnitario: z.number().int().nonnegative().optional(),
 });
 
 export const ventaItemSchema = z.object({
-  tipoItem: z.enum(['SERVICIO', 'PRODUCTO']),
-  servicioId: z.string().cuid().optional(),
-  productoId: z.string().cuid().optional(),
+  tipoItem: itemTipoSchema,
+  servicioId: z.string().cuid().optional().nullable(),
+  productoId: z.string().cuid().optional().nullable(),
+  barberoId: z.string().cuid().optional().nullable(),
   descripcion: z.string().min(2),
   cantidad: z.number().int().positive(),
-  precioUnitario: z.number().int().nonnegative(),
-  subtotal: z.number().int().nonnegative(),
-  barberoId: z.string().cuid().optional().nullable(),
+  precioUnitario: z.number().int(),
+  descuento: z.number().int().nonnegative().default(0),
+  subtotal: z.number().int(),
+}).superRefine((value, context) => {
+  if (value.tipoItem === 'PRODUCTO' && !value.productoId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['productoId'], message: 'El producto es obligatorio para items de producto' });
+  }
+  if (value.tipoItem === 'SERVICIO' && !value.servicioId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['servicioId'], message: 'El servicio es obligatorio para items de servicio' });
+  }
 });
 
-export const ventaSchema = z.object({
+const ventaBaseSchema = z.object({
   clienteId: z.string().cuid().optional().nullable(),
+  turnoId: z.string().cuid().optional().nullable(),
   barberoId: z.string().cuid().optional().nullable(),
   fecha: z.string().min(10),
+  estado: ventaEstadoSchema.default('BORRADOR'),
+  subtotal: z.number().int().nonnegative(),
+  descuentoTotal: z.number().int().nonnegative().default(0),
   total: z.number().int().nonnegative(),
-  medioPago: medioPagoSchema,
-  estado: ventaEstadoSchema.default('CONFIRMADA'),
-  observaciones: optionalNullableString,
+  saldoPendiente: z.number().int().nonnegative().default(0),
+  observacion: optionalNullableString,
   items: z.array(ventaItemSchema).min(1),
+});
+
+export const ventaSchema = ventaBaseSchema.superRefine((value, context) => {
+  if (value.total < 0) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['total'], message: 'El total no puede ser negativo' });
+  }
+});
+
+export const ventaPatchSchema = ventaBaseSchema.partial();
+
+export const cobroClienteSchema = z.object({
+  fecha: z.string().min(10),
+  medioPago: medioPagoSchema,
+  monto: z.number().int().positive(),
+  observacion: optionalNullableString,
+});
+
+export const compraDetalleSchema = z.object({
+  productoId: z.string().cuid(),
+  descripcion: z.string().min(2),
+  cantidad: z.number().int().positive(),
+  costoUnitario: z.number().int().nonnegative(),
+  descuento: z.number().int().nonnegative().default(0),
+  subtotal: z.number().int().nonnegative(),
+});
+
+export const compraSchema = z.object({
+  proveedorId: z.string().cuid(),
+  fecha: z.string().min(10),
+  numeroComprobante: z.string().optional().or(z.literal('')),
+  tipoComprobante: z.string().optional().or(z.literal('')),
+  estado: compraEstadoSchema.default('BORRADOR'),
+  subtotal: z.number().int().nonnegative(),
+  descuentoTotal: z.number().int().nonnegative().default(0),
+  impuestosTotal: z.number().int().nonnegative().default(0),
+  total: z.number().int().nonnegative(),
+  saldoPendiente: z.number().int().nonnegative().default(0),
+  observacion: optionalNullableString,
+  detalles: z.array(compraDetalleSchema).min(1),
+});
+
+export const pagoProveedorSchema = z.object({
+  fecha: z.string().min(10),
+  medioPago: medioPagoSchema,
+  monto: z.number().int().positive(),
+  observacion: optionalNullableString,
+  compraId: z.string().cuid().optional().nullable(),
+});
+
+export const conteoInventarioDetalleSchema = z.object({
+  productoId: z.string().cuid(),
+  stockSistema: z.number().int().nonnegative(),
+  stockContado: z.number().int().nonnegative(),
+  diferencia: z.number().int(),
+  observacion: optionalNullableString,
+});
+
+export const conteoInventarioSchema = z.object({
+  fecha: z.string().min(10),
+  estado: conteoInventarioEstadoSchema.default('BORRADOR'),
+  observacion: optionalNullableString,
+  detalles: z.array(conteoInventarioDetalleSchema).min(1),
 });
 
 export type UserRole = z.infer<typeof userRoleSchema>;
@@ -158,10 +305,17 @@ export type CreateBarberiaInput = z.infer<typeof createBarberiaSchema>;
 export type ClienteInput = z.infer<typeof clienteSchema>;
 export type BarberoInput = z.infer<typeof barberoSchema>;
 export type ServicioInput = z.infer<typeof servicioSchema>;
+export type ProveedorInput = z.infer<typeof proveedorSchema>;
 export type ProductoInput = z.infer<typeof productoSchema>;
+export type ProductoPatchInput = z.infer<typeof productoPatchSchema>;
 export type TurnoInput = z.infer<typeof turnoSchema>;
 export type MovimientoCajaInput = z.infer<typeof movimientoCajaSchema>;
+export type AjusteInventarioInput = z.infer<typeof ajusteInventarioSchema>;
 export type VentaInput = z.infer<typeof ventaSchema>;
+export type CobroClienteInput = z.infer<typeof cobroClienteSchema>;
+export type CompraInput = z.infer<typeof compraSchema>;
+export type PagoProveedorInput = z.infer<typeof pagoProveedorSchema>;
+export type ConteoInventarioInput = z.infer<typeof conteoInventarioSchema>;
 
 export type JwtPayload = {
   sub: string;
@@ -175,7 +329,9 @@ export const appModules = [
   { key: 'clientes', label: 'Clientes', path: '/app/clientes' },
   { key: 'barberos', label: 'Barberos', path: '/app/barberos' },
   { key: 'servicios', label: 'Servicios', path: '/app/servicios' },
-  { key: 'productos', label: 'Productos', path: '/app/productos' },
+  { key: 'inventario', label: 'Inventario', path: '/app/productos' },
+  { key: 'proveedores', label: 'Proveedores', path: '/app/proveedores' },
+  { key: 'compras', label: 'Compras', path: '/app/compras' },
   { key: 'ventas', label: 'Ventas', path: '/app/ventas' },
   { key: 'caja-diaria', label: 'Caja diaria', path: '/app/caja-diaria' },
   { key: 'caja-mensual', label: 'Caja mensual', path: '/app/caja-mensual' },

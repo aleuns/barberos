@@ -1,104 +1,119 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
+import { AppointmentColorLegendDialog } from '../features/appointments/components/AppointmentColorLegendDialog';
+import { AppointmentDialog } from '../features/appointments/components/AppointmentDialog';
+import { DayNavigator } from '../features/appointments/components/DayNavigator';
+import { type AppointmentRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
+import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots } from '../features/appointments/utils/timeSlots';
+
+type DialogState = {
+  turno?: AppointmentRecord | null;
+  preset?: { fecha: string; horaInicio: string; horaFin: string; barberoId: string } | null;
+};
+
+function shiftDate(date: string, deltaDays: number) {
+  const value = new Date(`${date}T00:00:00`);
+  value.setDate(value.getDate() + deltaDays);
+  return value.toISOString().slice(0, 10);
+}
 
 export function TurnosPage() {
-  const [turnos, setTurnos] = useState<any[]>([]);
-  const [clientes, setClientes] = useState<any[]>([]);
-  const [barberos, setBarberos] = useState<any[]>([]);
-  const [servicios, setServicios] = useState<any[]>([]);
-  const [form, setForm] = useState({ clienteId: '', barberoId: '', servicioId: '', fecha: '', horaInicio: '', horaFin: '' });
-
-  async function load() {
-    const [turnosRes, clientesRes, barberosRes, serviciosRes] = await Promise.all([
-      api.get('/turnos'),
-      api.get('/clientes'),
-      api.get('/barberos'),
-      api.get('/servicios'),
-    ]);
-    setTurnos(turnosRes.data);
-    setClientes(clientesRes.data);
-    setBarberos(barberosRes.data);
-    setServicios(serviciosRes.data);
-  }
+  const agenda = useAppointmentsBoard();
+  const navigate = useNavigate();
+  const [dialogState, setDialogState] = useState<DialogState | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [pendingScrollTop, setPendingScrollTop] = useState<number | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const slotCount = createTimeSlots().length;
+  const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
 
   useEffect(() => {
-    void load();
-  }, []);
+    if (pendingScrollTop !== null && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({ top: pendingScrollTop });
+      setPendingScrollTop(null);
+    }
+  }, [agenda.selectedDate, pendingScrollTop]);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    const servicio = servicios.find((item) => item.id === form.servicioId);
-    await api.post('/turnos', {
-      ...form,
-      precioEstimado: servicio?.precio || 0,
-      estado: 'PENDIENTE',
-    });
-    setForm({ clienteId: '', barberoId: '', servicioId: '', fecha: '', horaInicio: '', horaFin: '' });
-    await load();
+  function scrollByMinutes(minutes: number) {
+    scrollContainerRef.current?.scrollBy({ top: minutes * pixelsPerMinute, behavior: 'smooth' });
   }
 
-  async function markAtendido(id: string) {
-    await api.put(`/turnos/${id}`, { estado: 'ATENDIDO' });
-    await load();
+  function scrollHalfDay(direction: 1 | -1) {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const nextTop = container.scrollTop + direction * HALF_DAY_MINUTES * pixelsPerMinute;
+    const maxTop = slotCount * SLOT_HEIGHT - container.clientHeight;
+
+    if (nextTop < 0) {
+      agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1));
+      setPendingScrollTop(Math.max(maxTop / 2, 0));
+      return;
+    }
+
+    if (nextTop > maxTop) {
+      agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1));
+      setPendingScrollTop(0);
+      return;
+    }
+
+    container.scrollTo({ top: nextTop, behavior: 'smooth' });
   }
 
-  async function generarMovimiento(id: string) {
-    await api.post(`/turnos/${id}/generar-movimiento`);
-    await load();
+  if (!agenda.activeBarberiaId) {
+    return (
+      <div className="rounded-[2rem] border border-dashed border-stone-300 bg-white p-10 text-center shadow-sm">
+        <p className="text-sm uppercase tracking-[0.18em] text-copper">Agenda</p>
+        <h1 className="mt-2 font-display text-4xl text-ink">Turnos</h1>
+        <p className="mx-auto mt-4 max-w-xl text-sm text-stone-600">Seleccioná o creá una barbería para ver la agenda. Mientras no haya barbería activa, este módulo no dispara endpoints operativos.</p>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm uppercase tracking-[0.2em] text-copper">Agenda</p>
-        <h1 className="font-display text-4xl">Turnos</h1>
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[420px,1fr]">
-        <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl">Nuevo turno</h2>
-          <div className="mt-4 space-y-3">
-            <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.clienteId} onChange={(e) => setForm((c) => ({ ...c, clienteId: e.target.value }))}>
-              <option value="">Cliente</option>
-              {clientes.map((item) => <option key={item.id} value={item.id}>{item.nombre} {item.apellido}</option>)}
-            </select>
-            <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.barberoId} onChange={(e) => setForm((c) => ({ ...c, barberoId: e.target.value }))}>
-              <option value="">Barbero</option>
-              {barberos.map((item) => <option key={item.id} value={item.id}>{item.nombre} {item.apellido}</option>)}
-            </select>
-            <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.servicioId} onChange={(e) => setForm((c) => ({ ...c, servicioId: e.target.value }))}>
-              <option value="">Servicio</option>
-              {servicios.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
-            </select>
-            <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="date" value={form.fecha} onChange={(e) => setForm((c) => ({ ...c, fecha: e.target.value }))} />
-            <div className="grid grid-cols-2 gap-3">
-              <input className="rounded-2xl border border-stone-300 px-4 py-3" type="time" value={form.horaInicio} onChange={(e) => setForm((c) => ({ ...c, horaInicio: e.target.value }))} />
-              <input className="rounded-2xl border border-stone-300 px-4 py-3" type="time" value={form.horaFin} onChange={(e) => setForm((c) => ({ ...c, horaFin: e.target.value }))} />
-            </div>
-          </div>
-          <button className="mt-4 rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">Crear turno</button>
-        </form>
-        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl">Calendario operativo</h2>
-          <div className="mt-4 space-y-3">
-            {turnos.map((turno) => (
-              <div key={turno.id} className="rounded-2xl border border-stone-200 p-4">
-                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                  <div>
-                    <p className="font-semibold text-ink">{turno.cliente.nombre} {turno.cliente.apellido}</p>
-                    <p className="text-sm text-stone-600">{turno.servicio.nombre} con {turno.barbero.nombre} {turno.barbero.apellido}</p>
-                    <p className="text-sm text-stone-500">{new Date(turno.fecha).toLocaleDateString()} {turno.horaInicio} - {turno.horaFin}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <span className="rounded-full bg-sand px-3 py-1 text-xs font-semibold text-copper">{turno.estado}</span>
-                    {turno.estado !== 'ATENDIDO' ? <button className="rounded-full bg-ink px-3 py-1 text-xs text-white" onClick={() => void markAtendido(turno.id)}>Marcar atendido</button> : null}
-                    {!turno.movimientoCajaId ? <button className="rounded-full bg-copper px-3 py-1 text-xs text-white" onClick={() => void generarMovimiento(turno.id)}>Generar caja</button> : null}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      <DayNavigator
+        date={agenda.selectedDate}
+        loading={agenda.loading}
+        onDateChange={agenda.setSelectedDate}
+        onToday={() => agenda.setSelectedDate(new Date().toISOString().slice(0, 10))}
+        onPrevDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}
+        onNextDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}
+        onScrollShortUp={() => scrollByMinutes(-SHORT_SCROLL_MINUTES)}
+        onScrollShortDown={() => scrollByMinutes(SHORT_SCROLL_MINUTES)}
+        onScrollHalfUp={() => scrollHalfDay(-1)}
+        onScrollHalfDown={() => scrollHalfDay(1)}
+        onOpenLegend={() => setLegendOpen(true)}
+      />
+
+      {agenda.error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{agenda.error}</div> : null}
+
+      <AppointmentsBoard
+        barberos={agenda.barberos}
+        turnos={agenda.turnos}
+        date={agenda.selectedDate}
+        loading={agenda.loading}
+        containerRef={scrollContainerRef}
+        onOpenCreate={(preset) => setDialogState({ preset })}
+        onOpenEdit={(turno) => setDialogState({ turno })}
+      />
+
+      <AppointmentDialog
+        open={Boolean(dialogState)}
+        turno={dialogState?.turno || null}
+        preset={dialogState?.preset || null}
+        clientes={agenda.clientes}
+        servicios={agenda.servicios}
+        barberos={agenda.barberos}
+        onClose={() => setDialogState(null)}
+        onSave={agenda.saveTurno}
+        onMarkAtendido={agenda.markAtendido}
+        onOpenFacturador={(turnoId) => navigate(`/app/ventas?turnoId=${turnoId}`)}
+        onChangeEstado={agenda.changeTurnoEstado}
+      />
+
+      <AppointmentColorLegendDialog open={legendOpen} onClose={() => setLegendOpen(false)} />
     </div>
   );
 }

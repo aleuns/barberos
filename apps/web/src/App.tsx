@@ -9,6 +9,8 @@ import { ClientesPage } from './pages/ClientesPage';
 import { BarberosPage } from './pages/BarberosPage';
 import { ServiciosPage } from './pages/ServiciosPage';
 import { ProductosPage } from './pages/ProductosPage';
+import { ProveedoresPage } from './pages/ProveedoresPage';
+import { ComprasPage } from './pages/ComprasPage';
 import { TurnosPage } from './pages/TurnosPage';
 import { VentasPage } from './pages/VentasPage';
 import { CajaDiariaPage } from './pages/CajaDiariaPage';
@@ -87,6 +89,8 @@ export default function App() {
           <Route path="barberos" element={<BarberosPage />} />
           <Route path="servicios" element={<ServiciosPage />} />
           <Route path="productos" element={<ProductosPage />} />
+          <Route path="proveedores" element={<ProveedoresPage />} />
+          <Route path="compras" element={<ComprasPage />} />
           <Route path="turnos" element={<TurnosPage />} />
           <Route path="ventas" element={<VentasPage />} />
           <Route path="caja-diaria" element={<CajaDiariaPage />} />

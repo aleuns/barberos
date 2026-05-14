@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useState } from 'react';
+import { BarberAvatar } from '../../barbers/components/BarberAvatar';
+import type { AppointmentRecord, BarberRecord, ClienteRecord, ServicioRecord } from '../hooks/useAppointmentsBoard';
+import { parseTimeToMinutes } from '../utils/timeSlots';
+
+type AppointmentDialogProps = {
+  open: boolean;
+  turno?: AppointmentRecord | null;
+  preset?: { fecha: string; horaInicio: string; horaFin: string; barberoId: string } | null;
+  clientes: ClienteRecord[];
+  servicios: ServicioRecord[];
+  barberos: BarberRecord[];
+  onClose: () => void;
+  onSave: (payload: Record<string, unknown>, turnoId?: string) => Promise<void>;
+  onMarkAtendido: (turnoId: string) => Promise<void>;
+  onOpenFacturador: (turnoId: string) => void;
+  onChangeEstado: (turnoId: string, payload: Record<string, unknown>) => Promise<void>;
+};
+
+type FormState = {
+  clienteId: string;
+  servicioId: string;
+  barberoId: string;
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  estado: string;
+  observaciones: string;
+  precioFinal: string;
+  medioPago: string;
+};
+
+const emptyForm: FormState = {
+  clienteId: '',
+  servicioId: '',
+  barberoId: '',
+  fecha: '',
+  horaInicio: '08:00',
+  horaFin: '08:30',
+  estado: 'PENDIENTE',
+  observaciones: '',
+  precioFinal: '',
+  medioPago: 'EFECTIVO',
+};
+
+export function AppointmentDialog({ open, turno, preset, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado }: AppointmentDialogProps) {
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+
+    if (turno) {
+      setForm({
+        clienteId: turno.cliente.id,
+        servicioId: turno.servicio.id,
+        barberoId: turno.barbero.id,
+        fecha: turno.fecha.slice(0, 10),
+        horaInicio: turno.horaInicio,
+        horaFin: turno.horaFin,
+        estado: turno.estado,
+        observaciones: turno.observaciones || '',
+        precioFinal: turno.precioFinal ? String(turno.precioFinal) : '',
+        medioPago: turno.movimientoCaja?.medioPago || 'EFECTIVO',
+      });
+      return;
+    }
+
+    setForm({
+      ...emptyForm,
+      fecha: preset?.fecha || '',
+      horaInicio: preset?.horaInicio || '08:00',
+      horaFin: preset?.horaFin || '08:30',
+      barberoId: preset?.barberoId || '',
+    });
+  }, [open, preset, turno]);
+
+  const selectedService = useMemo(() => servicios.find((item) => item.id === form.servicioId) ?? null, [form.servicioId, servicios]);
+  const duration = Math.max(parseTimeToMinutes(form.horaFin) - parseTimeToMinutes(form.horaInicio), 0);
+
+  if (!open) {
+    return null;
+  }
+
+  async function handleSave() {
+    setSubmitting(true);
+    try {
+      await onSave({
+        clienteId: form.clienteId,
+        servicioId: form.servicioId,
+        barberoId: form.barberoId,
+        fecha: form.fecha,
+        horaInicio: form.horaInicio,
+        horaFin: form.horaFin,
+        estado: form.estado,
+        observaciones: form.observaciones || null,
+        precioEstimado: selectedService?.precio ?? 0,
+        precioFinal: form.precioFinal ? Number(form.precioFinal) : undefined,
+      }, turno?.id);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleMarkAtendido() {
+    if (!turno) return;
+    setSubmitting(true);
+    try {
+      await onMarkAtendido(turno.id);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCancelTurno() {
+    if (!turno) return;
+    setSubmitting(true);
+    try {
+      await onChangeEstado(turno.id, { estado: 'CANCELADO' });
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+      <div className="w-full max-w-4xl rounded-[2rem] bg-white shadow-2xl">
+        <div className="border-b border-stone-200 px-6 py-4">
+          <p className="text-sm uppercase tracking-[0.18em] text-copper">{turno ? 'Editar turno' : 'Nuevo turno'}</p>
+          <h2 className="font-display text-3xl text-ink">{turno ? 'Detalle operativo del turno' : 'Crear turno desde la agenda'}</h2>
+        </div>
+        <div className="grid gap-6 p-6 lg:grid-cols-[1.3fr,0.9fr]">
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Fecha</span><input type="date" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.fecha} onChange={(event) => setForm((current) => ({ ...current, fecha: event.target.value }))} /></label>
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Estado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.estado} onChange={(event) => setForm((current) => ({ ...current, estado: event.target.value }))}>{['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO'].map((estado) => <option key={estado} value={estado}>{estado}</option>)}</select></label>
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Hora desde</span><input type="time" step={900} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.horaInicio} onChange={(event) => setForm((current) => ({ ...current, horaInicio: event.target.value }))} /></label>
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Hora hasta</span><input type="time" step={900} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.horaFin} onChange={(event) => setForm((current) => ({ ...current, horaFin: event.target.value }))} /></label>
+            </div>
+
+            <div>
+              <p className="mb-3 text-sm font-medium text-stone-700">Barbero</p>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {barberos.map((barbero) => {
+                  const selected = form.barberoId === barbero.id;
+                  return (
+                    <button key={barbero.id} type="button" className={`flex items-center gap-3 rounded-[1.5rem] border px-4 py-3 text-left ${selected ? 'border-copper bg-copper/10' : 'border-stone-200 bg-stone-50'}`} onClick={() => setForm((current) => ({ ...current, barberoId: barbero.id }))}>
+                      <BarberAvatar nombre={barbero.nombre} apellido={barbero.apellido} fotoUrl={barbero.fotoUrl} size="sm" />
+                      <span className="text-sm font-medium text-ink">{barbero.nombre} {barbero.apellido}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Cliente</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.clienteId} onChange={(event) => setForm((current) => ({ ...current, clienteId: event.target.value }))}><option value="">Seleccioná un cliente</option>{clientes.map((cliente) => <option key={cliente.id} value={cliente.id}>{cliente.nombre} {cliente.apellido}</option>)}</select></label>
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Servicio</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.servicioId} onChange={(event) => setForm((current) => ({ ...current, servicioId: event.target.value }))}><option value="">Seleccioná un servicio</option>{servicios.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}</select></label>
+            </div>
+
+            <label className="block text-sm text-stone-700"><span className="mb-2 block">Observación</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.observaciones} onChange={(event) => setForm((current) => ({ ...current, observaciones: event.target.value }))} /></label>
+          </div>
+
+          <div className="space-y-4 rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+            <div><p className="text-sm uppercase tracking-[0.18em] text-copper">Resumen</p><h3 className="font-display text-2xl text-ink">Detalle operativo</h3></div>
+            <div className="space-y-2 text-sm text-stone-600">
+              <p>Duración calculada: <span className="font-semibold text-ink">{duration} min</span></p>
+              <p>Precio sugerido: <span className="font-semibold text-ink">$ {selectedService?.precio ?? turno?.precioEstimado ?? 0}</span></p>
+              {turno?.movimientoCaja ? <p>Movimiento de caja: <span className="font-semibold text-ink">{turno.movimientoCaja.id}</span></p> : <p>Movimiento de caja: <span className="font-semibold text-ink">Sin generar</span></p>}
+              {turno?.cliente.telefono ? <p>Teléfono cliente: <span className="font-semibold text-ink">{turno.cliente.telefono}</span></p> : null}
+            </div>
+            <label className="block text-sm text-stone-700"><span className="mb-2 block">Precio final</span><input type="number" min={0} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.precioFinal} onChange={(event) => setForm((current) => ({ ...current, precioFinal: event.target.value }))} /></label>
+            <label className="block text-sm text-stone-700"><span className="mb-2 block">Medio de pago</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.medioPago} onChange={(event) => setForm((current) => ({ ...current, medioPago: event.target.value }))}>{['EFECTIVO', 'TRANSFERENCIA', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'MERCADO_PAGO', 'OTRO'].map((medio) => <option key={medio} value={medio}>{medio}</option>)}</select></label>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={onClose}>Cancelar</button>
+              <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleSave()} disabled={submitting || !form.clienteId || !form.servicioId || !form.barberoId || !form.fecha}>Guardar</button>
+              {turno && turno.estadoAtencion !== 'ATENDIDO' ? <button type="button" className="rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleMarkAtendido()} disabled={submitting}>Marcar atendido</button> : null}
+              {turno ? <button type="button" className="rounded-2xl bg-copper px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => { onOpenFacturador(turno.id); onClose(); }} disabled={submitting || turno.estadoAtencion !== 'ATENDIDO'}>Abrir facturador</button> : null}
+              {turno ? <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleCancelTurno()} disabled={submitting}>Cancelar turno</button> : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

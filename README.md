@@ -23,12 +23,21 @@ Implementado en esta etapa:
 - API REST con autenticación JWT
 - Contexto de barbería activa
 - Aislamiento multi-tenant por `barberiaId`
-- CRUD base de clientes, barberos, servicios y productos
-- Gestión de turnos y generación de movimientos desde turnos atendidos
-- Ventas de productos con descuento de stock
+- CRUD de clientes, barberos, servicios, productos y proveedores
+- Módulo de inventario con productos retail, consumo interno, herramientas y suministros
+- Movimientos de inventario con trazabilidad completa por compra, venta y ajuste manual
+- Compras a proveedores con estado borrador/confirmada/anulada
+- Pagos a proveedores con integración a caja y cuenta corriente proveedor
+- Gestión de turnos con agenda visual diaria por barbero
+- Creación de turnos por click o selección de rango sobre grilla de 15 minutos
+- Fotos de barberos con recorte optimizado y uploads locales para desarrollo
+- Facturador de ventas con servicios, productos, borradores y cobros mixtos
+- Apertura de facturador desde turno atendido en lugar de generar caja directa
+- Ventas de productos con descuento de stock y servicios sin impacto en inventario
+- Cobros de ventas y cuenta corriente cliente
 - Movimientos de caja
 - Caja diaria y mensual
-- Reportes básicos
+- Reportes básicos de inventario, stock y ventas
 - Frontend administrativo conectado a la API real
 
 Pendiente para próximas iteraciones:
@@ -101,18 +110,87 @@ npm run dev
 - API: `http://localhost:4000`
 - Frontend: `http://localhost:5173`
 
+## Agenda visual y fotos
+
+- La agenda diaria muestra una columna fija de horarios y una columna por barbero.
+- Cada celda usa bloques de 15 minutos entre `08:00` y `20:00`.
+- Los turnos se crean haciendo click en una celda vacía o arrastrando un rango en la grilla.
+- Cada barbero puede tener foto de perfil con recorte circular tipo avatar.
+- En desarrollo, las imágenes se guardan en `apps/api/uploads/` y se sirven desde `/uploads/...`.
+- La carpeta de uploads está ignorada por git.
+
+## Inventario y compras
+
+- `Productos` dejó de ser solo un catálogo y ahora funciona como maestro de inventario.
+- Cada producto puede clasificarse como `RETAIL`, `CONSUMO_INTERNO`, `HERRAMIENTA_EQUIPO` o `SUMINISTRO`.
+- Los productos tienen proveedor principal opcional, unidad de medida, precio de compra, precio de venta, stock mínimo y control de stock.
+- El stock no se edita libremente: se mueve por compras, ventas o ajustes manuales desde inventario.
+- `Compras` permite cargar borradores, confirmar compras y registrar pagos parciales o totales a proveedores.
+- Al confirmar una compra, el sistema aumenta stock, registra movimientos de inventario y actualiza cuenta corriente proveedor.
+- `Proveedores` muestra historial comercial, pagos y saldo actual de cuenta corriente.
+
+## Ventas, cobros y caja
+
+- `Ventas` funciona como facturador para servicios y productos en una misma operación.
+- Los servicios agregados a una venta no descuentan stock.
+- Los productos agregados a una venta sí descuentan stock al momento de cobrar.
+- Las ventas pueden quedar en `BORRADOR`, `CONFIRMADA`, `COBRADA`, `COBRADA_PARCIAL` o `ANULADA`.
+- El cobro admite varios medios de pago y permite dejar saldo pendiente en cuenta corriente cliente.
+- Los medios `EFECTIVO`, `POSTNET`, `TARJETA_DEBITO`, `TARJETA_CREDITO`, `TRANSFERENCIA` y `MERCADO_PAGO` pueden generar movimientos de caja.
+- El medio `CUENTA_CORRIENTE` no genera caja inmediata y deja deuda asociada al cliente.
+
+## Flujo desde turnos
+
+- Desde la agenda, un turno atendido puede abrir el facturador en `Ventas`.
+- El facturador se precarga con cliente, barbero, servicio, precio sugerido y referencia al turno.
+- A partir de ahí se pueden agregar productos retail y servicios adicionales antes de confirmar o cobrar.
+- Cuando la venta se cobra por completo, el turno queda marcado como cobrado.
+
 ## Flujo básico de uso
 
 1. Registrar un usuario en `/registro`
 2. Iniciar sesión en `/login`
 3. Crear una barbería desde `Configuración`
 4. Seleccionar la barbería activa en la barra superior
-5. Cargar clientes, barberos, servicios y productos
-6. Crear turnos
-7. Marcar turnos como atendidos
-8. Generar movimientos de caja desde turnos
-9. Registrar ventas de productos
-10. Consultar dashboard, caja diaria, caja mensual y reportes
+5. Cargar clientes, barberos, servicios, proveedores y productos
+6. Cargar foto opcional a cada barbero
+7. Crear productos de inventario y definir stock mínimo
+8. Registrar compras a proveedores para aumentar stock
+9. Crear turnos desde la agenda visual
+10. Marcar turnos como atendidos
+11. Abrir el facturador desde el turno o registrar una venta manual
+12. Cobrar la venta y generar caja si corresponde
+13. Consultar cuenta corriente de clientes y proveedores
+14. Consultar dashboard, caja diaria, caja mensual y reportes
+
+## Flujos principales
+
+### Compra de inventario
+
+1. Crear o seleccionar proveedor en `Proveedores`.
+2. Dar de alta productos en `Inventario`.
+3. Ir a `Compras` y cargar productos, cantidades y costo unitario.
+4. Guardar como borrador o confirmar directamente.
+5. Al confirmar, el sistema incrementa stock y registra movimientos de inventario.
+6. Si la compra queda pendiente, se refleja en la cuenta corriente del proveedor.
+7. Los pagos posteriores pueden generar egresos de caja y bajar la deuda del proveedor.
+
+### Venta manual o desde turno
+
+1. Ir a `Ventas` o abrir el facturador desde un turno atendido.
+2. Confirmar cliente, barbero y fecha.
+3. Agregar servicios y productos retail.
+4. Guardar la venta como borrador o confirmarla.
+5. Registrar uno o varios cobros.
+6. Al cobrar productos, el sistema descuenta stock.
+7. Si queda saldo pendiente, se registra en la cuenta corriente del cliente.
+
+### Ajuste manual de stock
+
+1. Abrir `Inventario`.
+2. Seleccionar un producto existente.
+3. Registrar ajuste positivo o negativo con observación obligatoria.
+4. El sistema guarda trazabilidad con stock anterior y stock nuevo.
 
 ## Build de producción
 
@@ -126,5 +204,9 @@ npm run build
 - La autenticación usa JWT
 - El backend valida la barbería activa contra las barberías permitidas del usuario
 - Las consultas operativas filtran por `barberiaId`
+- Las compras, ventas, cobros, pagos, movimientos de inventario y cuentas corrientes respetan aislamiento por `barberiaId`
+- El facturador desde turno usa el endpoint `POST /api/ventas/desde-turno/:turnoId`
+- Los ajustes manuales de stock usan `POST /api/inventario/ajustes`
+- Las fotos de barberos se publican con storage local simple para desarrollo
 - No hay datos demo obligatorios en esta etapa
 - Se eliminó temporalmente `xlsx` para evitar vulnerabilidades reportadas por `npm audit`. La exportación Excel se reimplementará más adelante con una alternativa segura.

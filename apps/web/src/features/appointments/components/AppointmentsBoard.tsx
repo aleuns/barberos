@@ -1,0 +1,68 @@
+import { useMemo, type RefObject } from 'react';
+import { BarberColumnHeader } from './BarberColumnHeader';
+import { BarberScheduleColumn } from './BarberScheduleColumn';
+import { CalendarTimeColumn } from './CalendarTimeColumn';
+import { useDragTimeSelection } from '../hooks/useDragTimeSelection';
+import type { AppointmentRecord, BarberRecord } from '../hooks/useAppointmentsBoard';
+import { BARBER_COLUMN_WIDTH, createTimeSlots, slotIndexToTime, TIME_COLUMN_WIDTH } from '../utils/timeSlots';
+
+type AppointmentsBoardProps = {
+  barberos: BarberRecord[];
+  turnos: AppointmentRecord[];
+  date: string;
+  loading: boolean;
+  containerRef: RefObject<HTMLDivElement>;
+  onOpenCreate: (preset: { fecha: string; horaInicio: string; horaFin: string; barberoId: string }) => void;
+  onOpenEdit: (turno: AppointmentRecord) => void;
+};
+
+export function AppointmentsBoard({ barberos, turnos, date, loading, containerRef, onOpenCreate, onOpenEdit }: AppointmentsBoardProps) {
+  const slots = useMemo(() => createTimeSlots(), []);
+  const groupedAppointments = useMemo(() => {
+    const map = new Map<string, AppointmentRecord[]>();
+    for (const turno of turnos) {
+      const list = map.get(turno.barbero.id) ?? [];
+      list.push(turno);
+      map.set(turno.barbero.id, list);
+    }
+    return map;
+  }, [turnos]);
+
+  const dragSelection = useDragTimeSelection(({ barberoId, startSlot, endSlot }) => {
+    const horaInicio = slotIndexToTime(startSlot);
+    const horaFin = slotIndexToTime(endSlot + 1);
+    const finalEnd = startSlot === endSlot ? slotIndexToTime(endSlot + 2) : horaFin;
+    onOpenCreate({ fecha: date, horaInicio, horaFin: finalEnd, barberoId });
+  });
+
+  const gridTemplateColumns = `${TIME_COLUMN_WIDTH}px repeat(${Math.max(barberos.length, 1)}, minmax(${BARBER_COLUMN_WIDTH}px, 1fr))`;
+
+  return (
+    <div className="rounded-[2rem] border border-stone-200 bg-white shadow-sm">
+      <div ref={containerRef} className="max-h-[72vh] overflow-auto rounded-[2rem]">
+        <div className="min-w-full" style={{ minWidth: TIME_COLUMN_WIDTH + barberos.length * BARBER_COLUMN_WIDTH }}>
+          <div className="sticky top-0 z-30 grid border-b border-stone-200 bg-white" style={{ gridTemplateColumns }}>
+            <div className="sticky left-0 z-40 flex min-h-24 items-center border-r border-stone-200 bg-white px-4 py-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.18em] text-copper">Horas</p>
+              </div>
+            </div>
+            {barberos.map((barbero) => <BarberColumnHeader key={barbero.id} barbero={barbero} />)}
+          </div>
+
+          {barberos.length ? (
+            <div className="grid" style={{ gridTemplateColumns }}>
+              <CalendarTimeColumn slots={slots} />
+              {barberos.map((barbero) => (
+                <BarberScheduleColumn key={barbero.id} barbero={barbero} slots={slots} turnos={groupedAppointments.get(barbero.id) ?? []} selection={dragSelection.selection} onStartSelection={dragSelection.startSelection} onUpdateSelection={dragSelection.updateSelection} onAppointmentClick={onOpenEdit} />
+              ))}
+            </div>
+          ) : (
+            <div className="p-10 text-sm text-stone-500">Necesitás al menos un barbero activo para mostrar la agenda.</div>
+          )}
+        </div>
+      </div>
+      {loading ? <div className="border-t border-stone-200 px-4 py-3 text-sm text-stone-500">Actualizando agenda del día...</div> : null}
+    </div>
+  );
+}

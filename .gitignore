@@ -26,6 +26,8 @@ apps/web/.env
 # Docker volumes / local data
 postgres_data/
 data/
+uploads/
+apps/api/uploads/
 
 # OS / editors
 .DS_Store

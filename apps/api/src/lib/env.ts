@@ -2,6 +2,17 @@ import { z } from 'zod';
 import dotenv from 'dotenv';
 import path from 'node:path';
 
+function parseWebOrigins(value?: string) {
+  if (!value) {
+    return [];
+  }
+
+  return value
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 const cwd = process.cwd();
 const envCandidates = [
   path.resolve(cwd, '.env'),
@@ -20,6 +31,16 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(8),
   PORT: z.coerce.number().default(4000),
   WEB_ORIGIN: z.string().url(),
+  WEB_ORIGINS: z.string().optional(),
 });
 
-export const env = envSchema.parse(process.env);
+const parsedEnv = envSchema.parse(process.env);
+
+const webOrigins = parsedEnv.WEB_ORIGINS
+  ? z.array(z.string().url()).parse(parseWebOrigins(parsedEnv.WEB_ORIGINS))
+  : [parsedEnv.WEB_ORIGIN];
+
+export const env = {
+  ...parsedEnv,
+  WEB_ORIGINS_LIST: webOrigins,
+};

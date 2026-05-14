@@ -1,8 +1,27 @@
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { FastifyInstance } from 'fastify';
 import { barberoSchema } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
+import { barberUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
+
+const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function getImageExtension(mimeType: string) {
+  switch (mimeType) {
+    case 'image/jpeg':
+      return 'jpg';
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    default:
+      return null;
+  }
+}
 
 export async function registerBarberoRoutes(app: FastifyInstance) {
   app.get('/barberos', { preHandler: [requireAuth, requireTenant] }, async (request) =>
@@ -22,6 +41,9 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         apellido: input.apellido,
         telefono: input.telefono,
         email: input.email || null,
+        fotoUrl: input.fotoUrl || null,
+        fotoMimeType: input.fotoMimeType || null,
+        fotoUpdatedAt: input.fotoUrl ? new Date() : null,
         colorCalendario: input.colorCalendario,
         porcentajeComision: input.porcentajeComision,
         observaciones: input.observaciones || null,
@@ -59,13 +81,86 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post('/barberos/:id/foto', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const barbero = await prisma.barbero.findFirst({
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, activo: true },
+    });
+
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
+    }
+
+    const file = await request.file();
+    if (!file) {
+      return reply.badRequest('Debes enviar una imagen');
+    }
+
+    if (!allowedImageTypes.has(file.mimetype)) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const extension = getImageExtension(file.mimetype);
+    if (!extension) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const buffer = await file.toBuffer();
+    const fileName = `${params.id}-${Date.now()}-${randomUUID()}.${extension}`;
+    const absolutePath = path.join(barberUploadsRoot, fileName);
+    const uploadPath = publicUploadPath('barberos', fileName);
+
+    await writeFile(absolutePath, buffer);
+    await removeUpload(barbero.fotoUrl);
+
+    const updated = await prisma.barbero.update({
+      where: { id: barbero.id },
+      data: {
+        fotoUrl: uploadPath,
+        fotoMimeType: file.mimetype,
+        fotoUpdatedAt: new Date(),
+      },
+    });
+
+    return reply.code(201).send(updated);
+  });
+
+  app.delete('/barberos/:id/foto', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const barbero = await prisma.barbero.findFirst({
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+    });
+
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
+    }
+
+    await removeUpload(barbero.fotoUrl);
+
+    const updated = await prisma.barbero.update({
+      where: { id: barbero.id },
+      data: {
+        fotoUrl: null,
+        fotoMimeType: null,
+        fotoUpdatedAt: new Date(),
+      },
+    });
+
+    return updated;
+  });
+
   app.delete('/barberos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
     const params = request.params as { id: string };
+    const existing = await prisma.barbero.findFirst({
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      select: { fotoUrl: true },
+    });
     const result = await prisma.barbero.updateMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
       data: { activo: false },
     });
     if (!result.count) return reply.notFound('Barbero no encontrado');
+    await removeUpload(existing?.fotoUrl);
     return { ok: true };
   });
 }

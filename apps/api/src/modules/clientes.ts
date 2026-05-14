@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
-import { clienteSchema } from '@barberia/shared';
+import { clienteSchema, cobroClienteSchema } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
+import { createCashMovement, createClienteCuentaMovimiento } from '../services/commerce';
 
 export async function registerClienteRoutes(app: FastifyInstance) {
   app.get('/clientes', { preHandler: [requireAuth, requireTenant] }, async (request) => {
@@ -16,6 +17,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
               { nombre: { contains: query.search, mode: 'insensitive' } },
               { apellido: { contains: query.search, mode: 'insensitive' } },
               { telefono: { contains: query.search, mode: 'insensitive' } },
+              { email: { contains: query.search, mode: 'insensitive' } },
             ]
           : undefined,
       },
@@ -38,6 +40,129 @@ export async function registerClienteRoutes(app: FastifyInstance) {
       },
     });
     return reply.code(201).send(cliente);
+  });
+
+  app.get('/clientes/:id/cuenta-corriente', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const query = request.query as { desde?: string; hasta?: string };
+    const cliente = await prisma.cliente.findFirst({
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+    });
+
+    if (!cliente) {
+      return reply.notFound('Cliente no encontrado');
+    }
+
+    const movimientos = await prisma.movimientoCuentaCliente.findMany({
+      where: {
+        barberiaId: request.tenant!.barberiaId,
+        clienteId: cliente.id,
+        fecha: query.desde || query.hasta
+          ? {
+              gte: query.desde ? new Date(`${query.desde}T00:00:00`) : undefined,
+              lte: query.hasta ? new Date(`${query.hasta}T23:59:59.999`) : undefined,
+            }
+          : undefined,
+      },
+      include: {
+        venta: true,
+        cobro: true,
+      },
+      orderBy: [{ fecha: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    return {
+      cliente,
+      saldoActual: cliente.saldoCuentaCorriente,
+      movimientos,
+    };
+  });
+
+  app.post('/clientes/:id/cobros', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = request.body as Record<string, unknown>;
+    const input = cobroClienteSchema.extend({ ventaId: clienteSchema.shape.nombre.transform(() => undefined).optional() }).safeParse(body);
+    const parsed = input.success
+      ? input.data
+      : cobroClienteSchema.extend({ ventaId: clienteSchema.shape.nombre.optional() }).parse(body as never);
+    const ventaId = typeof body.ventaId === 'string' ? body.ventaId : null;
+    const { barberiaId, sucursalId } = request.tenant!;
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const cliente = await tx.cliente.findFirst({ where: { id: params.id, barberiaId } });
+        if (!cliente) {
+          throw new Error('Cliente no encontrado');
+        }
+
+        let venta = null;
+        if (ventaId) {
+          venta = await tx.venta.findFirst({ where: { id: ventaId, barberiaId, clienteId: cliente.id } });
+          if (!venta) {
+            throw new Error('La venta indicada no pertenece al cliente');
+          }
+        }
+
+        const movimientoCaja = await createCashMovement(tx, {
+          barberiaId,
+          sucursalId,
+          fecha: new Date(parsed.fecha),
+          tipo: 'INGRESO',
+          categoria: 'COBRO_CLIENTE',
+          descripcion: venta ? `Cobro cuenta corriente venta ${venta.id}` : `Cobro cuenta corriente cliente ${cliente.id}`,
+          medioPago: parsed.medioPago,
+          importe: parsed.monto,
+          clienteId: cliente.id,
+          ventaId: venta?.id ?? null,
+          observaciones: parsed.observacion || null,
+        });
+
+        const cobro = await tx.cobroCliente.create({
+          data: {
+            barberiaId,
+            clienteId: cliente.id,
+            ventaId: venta?.id ?? null,
+            fecha: new Date(parsed.fecha),
+            medioPago: parsed.medioPago,
+            monto: parsed.monto,
+            observacion: parsed.observacion || null,
+            movimientoCajaId: movimientoCaja?.id ?? null,
+          },
+        });
+
+        await createClienteCuentaMovimiento(tx, {
+          barberiaId,
+          clienteId: cliente.id,
+          tipo: 'COBRO',
+          fecha: new Date(parsed.fecha),
+          debe: 0,
+          haber: parsed.monto,
+          referenciaTipo: 'COBRO',
+          referenciaId: cobro.id,
+          observacion: parsed.observacion || 'Cobro de cuenta corriente',
+          ventaId: venta?.id ?? null,
+          cobroId: cobro.id,
+        });
+
+        if (venta) {
+          const cobros = await tx.cobroCliente.findMany({ where: { ventaId: venta.id } });
+          const saldoPendiente = Math.max(venta.total - cobros.reduce((acc, item) => acc + item.monto, 0), 0);
+          await tx.venta.update({
+            where: { id: venta.id },
+            data: {
+              saldoPendiente,
+              estado: saldoPendiente === 0 ? 'COBRADA' : 'COBRADA_PARCIAL',
+            },
+          });
+        }
+
+        return cobro;
+      });
+
+      return reply.code(201).send(result);
+    } catch (error) {
+      return reply.badRequest(error instanceof Error ? error.message : 'No se pudo registrar el cobro');
+    }
   });
 
   app.get('/clientes/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {

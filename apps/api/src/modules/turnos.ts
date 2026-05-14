@@ -1,21 +1,126 @@
 import { FastifyInstance } from 'fastify';
-import { turnoPatchSchema, turnoSchema } from '@barberia/shared';
+import { atencionEstadoSchema, cobroEstadoSchema, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberia/shared';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
 
+const appointmentStateSchema = z.object({
+  estado: turnoEstadoSchema.optional(),
+  estadoAtencion: atencionEstadoSchema.optional(),
+  estadoCobro: cobroEstadoSchema.optional(),
+});
+
+const movimientoTurnoSchema = z.object({
+  medioPago: medioPagoSchema.optional(),
+});
+
+function toDayStart(value: string) {
+  return new Date(`${value.slice(0, 10)}T00:00:00`);
+}
+
+function toDayEnd(value: string) {
+  const end = toDayStart(value);
+  end.setDate(end.getDate() + 1);
+  return end;
+}
+
+function toMinutes(time: string) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function isQuarterHour(time: string) {
+  return Number.isInteger(toMinutes(time)) && toMinutes(time) % 15 === 0;
+}
+
+function hasOverlap(startA: string, endA: string, startB: string, endB: string) {
+  return toMinutes(startA) < toMinutes(endB) && toMinutes(endA) > toMinutes(startB);
+}
+
+function deriveAtencionEstado(estado: z.infer<typeof turnoEstadoSchema>, current?: z.infer<typeof atencionEstadoSchema>) {
+  if (estado === 'ATENDIDO') return 'ATENDIDO' as const;
+  if (estado === 'EN_ATENCION') return 'EN_ATENCION' as const;
+  if (estado === 'CANCELADO') return 'CANCELADO' as const;
+  if (estado === 'NO_ASISTIO') return 'NO_ASISTIO' as const;
+  if (estado === 'BLOQUEADO') return 'PENDIENTE' as const;
+  return current ?? 'PENDIENTE';
+}
+
+function deriveCobroEstado(input: { estado: z.infer<typeof turnoEstadoSchema>; movimientoCajaId?: string | null; current?: z.infer<typeof cobroEstadoSchema> }) {
+  if (input.movimientoCajaId) return 'COBRADO' as const;
+  if (input.estado === 'CANCELADO' || input.estado === 'NO_ASISTIO' || input.estado === 'BLOQUEADO') return 'NO_APLICA' as const;
+  return input.current ?? 'PENDIENTE';
+}
+
+async function assertNoOverlap(params: {
+  barberiaId: string;
+  barberoId: string;
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  excludeId?: string;
+}) {
+  const dayStart = toDayStart(params.fecha);
+  const dayEnd = toDayEnd(params.fecha);
+  const turnos = await prisma.turno.findMany({
+    where: {
+      barberiaId: params.barberiaId,
+      barberoId: params.barberoId,
+      id: params.excludeId ? { not: params.excludeId } : undefined,
+      fecha: { gte: dayStart, lt: dayEnd },
+      estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
+    },
+    select: { horaInicio: true, horaFin: true },
+  });
+
+  const conflict = turnos.some((turno) => hasOverlap(params.horaInicio, params.horaFin, turno.horaInicio, turno.horaFin));
+  if (conflict) {
+    throw new Error('El barbero ya tiene un turno en ese horario');
+  }
+}
+
+async function validateTurnoReferences(input: { barberiaId: string; clienteId: string; barberoId: string; servicioId: string }) {
+  const [cliente, barbero, servicio] = await Promise.all([
+    prisma.cliente.findFirst({ where: { id: input.clienteId, barberiaId: input.barberiaId, activo: true } }),
+    prisma.barbero.findFirst({ where: { id: input.barberoId, barberiaId: input.barberiaId, activo: true } }),
+    prisma.servicio.findFirst({ where: { id: input.servicioId, barberiaId: input.barberiaId, activo: true } }),
+  ]);
+
+  return { cliente, barbero, servicio };
+}
+
+function validateTimeRange(input: { horaInicio: string; horaFin: string }) {
+  if (!isQuarterHour(input.horaInicio) || !isQuarterHour(input.horaFin)) {
+    throw new Error('Los turnos deben usar bloques de 15 minutos');
+  }
+
+  if (toMinutes(input.horaFin) <= toMinutes(input.horaInicio)) {
+    throw new Error('La hora de fin debe ser mayor a la hora de inicio');
+  }
+}
+
 export async function registerTurnoRoutes(app: FastifyInstance) {
   app.get('/turnos', { preHandler: [requireAuth, requireTenant] }, async (request) => {
-    const query = request.query as { fecha?: string; estado?: string; barberoId?: string };
+    const query = request.query as { fecha?: string; desde?: string; hasta?: string; estado?: string; barberoId?: string };
+    const fechaFilter = query.fecha
+      ? { gte: toDayStart(query.fecha), lt: toDayEnd(query.fecha) }
+      : query.desde || query.hasta
+        ? {
+            gte: query.desde ? toDayStart(query.desde) : undefined,
+            lt: query.hasta ? toDayEnd(query.hasta) : undefined,
+          }
+        : undefined;
+
     return prisma.turno.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
-        fecha: query.fecha ? { gte: new Date(query.fecha), lt: new Date(`${query.fecha}T23:59:59.999Z`) } : undefined,
+        fecha: fechaFilter,
         estado: query.estado as any,
         barberoId: query.barberoId,
       },
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
-      orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }],
+      orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { createdAt: 'asc' }],
     });
   });
 
@@ -23,15 +128,33 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const input = turnoSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
 
-    const [cliente, barbero, servicio] = await Promise.all([
-      prisma.cliente.findFirst({ where: { id: input.clienteId, barberiaId, activo: true } }),
-      prisma.barbero.findFirst({ where: { id: input.barberoId, barberiaId, activo: true } }),
-      prisma.servicio.findFirst({ where: { id: input.servicioId, barberiaId, activo: true } }),
-    ]);
+    validateTimeRange(input);
+
+    const { cliente, barbero, servicio } = await validateTurnoReferences({
+      barberiaId,
+      clienteId: input.clienteId,
+      barberoId: input.barberoId,
+      servicioId: input.servicioId,
+    });
 
     if (!cliente || !barbero || !servicio) {
       return reply.badRequest('Cliente, barbero o servicio inválidos');
     }
+
+    try {
+      await assertNoOverlap({
+        barberiaId,
+        barberoId: input.barberoId,
+        fecha: input.fecha,
+        horaInicio: input.horaInicio,
+        horaFin: input.horaFin,
+      });
+    } catch (error) {
+      return reply.conflict(error instanceof Error ? error.message : 'Conflicto de agenda');
+    }
+
+    const estadoAtencion = deriveAtencionEstado(input.estado, input.estadoAtencion);
+    const estadoCobro = deriveCobroEstado({ estado: input.estado, current: input.estadoCobro });
 
     const turno = await prisma.turno.create({
       data: {
@@ -44,11 +167,13 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         horaInicio: input.horaInicio,
         horaFin: input.horaFin,
         estado: input.estado,
+        estadoAtencion,
+        estadoCobro,
         precioEstimado: input.precioEstimado || servicio.precio,
         precioFinal: input.precioFinal || null,
         observaciones: input.observaciones || null,
       },
-      include: { cliente: true, barbero: true, servicio: true },
+      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
     });
 
     return reply.code(201).send(turno);
@@ -64,7 +189,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     return turno;
   });
 
-  app.put('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  async function updateTurno(request: any, reply: any) {
     const params = request.params as { id: string };
     const input = turnoPatchSchema.parse(request.body);
     const current = await prisma.turno.findFirst({
@@ -72,27 +197,133 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     });
     if (!current) return reply.notFound('Turno no encontrado');
 
-    if (input.estado === 'ATENDIDO' && (!current.clienteId || !current.barberoId || !current.servicioId)) {
-      return reply.badRequest('Un turno atendido debe tener cliente, servicio y barbero');
+    const merged = {
+      clienteId: input.clienteId ?? current.clienteId,
+      barberoId: input.barberoId ?? current.barberoId,
+      servicioId: input.servicioId ?? current.servicioId,
+      fecha: input.fecha ?? current.fecha.toISOString().slice(0, 10),
+      horaInicio: input.horaInicio ?? current.horaInicio,
+      horaFin: input.horaFin ?? current.horaFin,
+      estado: input.estado ?? current.estado,
+      estadoAtencion: input.estadoAtencion ?? current.estadoAtencion,
+      estadoCobro: input.estadoCobro ?? current.estadoCobro,
+      precioEstimado: input.precioEstimado ?? current.precioEstimado,
+      precioFinal: input.precioFinal ?? current.precioFinal,
+      observaciones: input.observaciones ?? current.observaciones,
+    };
+
+    try {
+      validateTimeRange({ horaInicio: merged.horaInicio, horaFin: merged.horaFin });
+    } catch (error) {
+      return reply.badRequest(error instanceof Error ? error.message : 'Horario inválido');
     }
 
-    await prisma.turno.update({
-      where: { id: current.id },
-      data: {
-        fecha: input.fecha ? new Date(input.fecha) : undefined,
-        horaInicio: input.horaInicio,
-        horaFin: input.horaFin,
-        estado: input.estado,
-        precioEstimado: input.precioEstimado,
-        precioFinal: input.precioFinal,
-        observaciones: input.observaciones,
-        clienteId: input.clienteId,
-        barberoId: input.barberoId,
-        servicioId: input.servicioId,
-      },
+    const { cliente, barbero, servicio } = await validateTurnoReferences({
+      barberiaId: request.tenant!.barberiaId,
+      clienteId: merged.clienteId,
+      barberoId: merged.barberoId,
+      servicioId: merged.servicioId,
     });
 
-    return { ok: true };
+    if (!cliente || !barbero || !servicio) {
+      return reply.badRequest('Cliente, barbero o servicio inválidos');
+    }
+
+    try {
+      await assertNoOverlap({
+        barberiaId: request.tenant!.barberiaId,
+        barberoId: merged.barberoId,
+        fecha: merged.fecha,
+        horaInicio: merged.horaInicio,
+        horaFin: merged.horaFin,
+        excludeId: current.id,
+      });
+    } catch (error) {
+      return reply.conflict(error instanceof Error ? error.message : 'Conflicto de agenda');
+    }
+
+    const estadoAtencion = input.estadoAtencion ?? deriveAtencionEstado(merged.estado, merged.estadoAtencion);
+    const estadoCobro = input.estadoCobro ?? deriveCobroEstado({
+      estado: merged.estado,
+      current: merged.estadoCobro,
+      movimientoCajaId: current.movimientoCajaId,
+    });
+
+    const turno = await prisma.turno.update({
+      where: { id: current.id },
+      data: {
+        fecha: new Date(merged.fecha),
+        horaInicio: merged.horaInicio,
+        horaFin: merged.horaFin,
+        estado: merged.estado,
+        estadoAtencion,
+        estadoCobro,
+        precioEstimado: merged.precioEstimado,
+        precioFinal: merged.precioFinal,
+        observaciones: merged.observaciones,
+        clienteId: merged.clienteId,
+        barberoId: merged.barberoId,
+        servicioId: merged.servicioId,
+      },
+      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+    });
+
+    return turno;
+  }
+
+  app.put('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, updateTurno);
+  app.patch('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, updateTurno);
+
+  app.patch('/turnos/:id/estado', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = appointmentStateSchema.parse(request.body);
+    const current = await prisma.turno.findFirst({
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+    });
+
+    if (!current) {
+      return reply.notFound('Turno no encontrado');
+    }
+
+    const estado = input.estado ?? current.estado;
+    const estadoAtencion = input.estadoAtencion ?? deriveAtencionEstado(estado, current.estadoAtencion);
+    const estadoCobro = input.estadoCobro ?? deriveCobroEstado({
+      estado,
+      current: current.estadoCobro,
+      movimientoCajaId: current.movimientoCajaId,
+    });
+
+    const turno = await prisma.turno.update({
+      where: { id: current.id },
+      data: { estado, estadoAtencion, estadoCobro },
+      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+    });
+
+    return turno;
+  });
+
+  app.post('/turnos/:id/marcar-atendido', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const current = await prisma.turno.findFirst({
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+    });
+
+    if (!current) {
+      return reply.notFound('Turno no encontrado');
+    }
+
+    const turno = await prisma.turno.update({
+      where: { id: current.id },
+      data: {
+        estado: 'ATENDIDO',
+        estadoAtencion: 'ATENDIDO',
+        estadoCobro: current.movimientoCajaId ? 'COBRADO' : 'PENDIENTE',
+      },
+      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+    });
+
+    return turno;
   });
 
   app.delete('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
@@ -107,6 +338,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
   app.post('/turnos/:id/generar-movimiento', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
     const params = request.params as { id: string };
     const { barberiaId, sucursalId } = request.tenant!;
+    const input = movimientoTurnoSchema.parse(request.body ?? {});
 
     const turno = await prisma.turno.findFirst({
       where: { id: params.id, barberiaId },
@@ -114,7 +346,9 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     });
 
     if (!turno) return reply.notFound('Turno no encontrado');
-    if (turno.estado !== 'ATENDIDO') return reply.badRequest('Solo se puede generar movimiento para turnos atendidos');
+    if (turno.estadoAtencion !== 'ATENDIDO' && turno.estado !== 'ATENDIDO') {
+      return reply.badRequest('Solo se puede generar movimiento para turnos atendidos');
+    }
     if (turno.movimientoCajaId || turno.movimientoCaja) return reply.conflict('El turno ya tiene un movimiento generado');
 
     const movimiento = await prisma.movimientoCaja.create({
@@ -128,15 +362,19 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         clienteId: turno.clienteId,
         barberoId: turno.barberoId,
         servicioId: turno.servicioId,
+        turnoId: turno.id,
         importe: turno.precioFinal ?? turno.precioEstimado,
-        medioPago: 'EFECTIVO',
+        medioPago: input.medioPago ?? 'EFECTIVO',
         estado: 'CONFIRMADO',
       },
     });
 
     await prisma.turno.update({
       where: { id: turno.id },
-      data: { movimientoCajaId: movimiento.id },
+      data: {
+        movimientoCajaId: movimiento.id,
+        estadoCobro: 'COBRADO',
+      },
     });
 
     return { ok: true, movimientoId: movimiento.id };
