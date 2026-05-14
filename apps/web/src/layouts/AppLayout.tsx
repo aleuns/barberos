@@ -25,8 +25,8 @@ export function AppLayout() {
       <div className="mx-auto grid min-h-screen max-w-[1600px] grid-cols-1 xl:grid-cols-[280px,1fr]">
         <aside className="border-r border-stone-200 bg-ink px-6 py-8 text-white">
           <div>
-            <p className="text-xs uppercase tracking-[0.35em] text-white/60">Barbería Manager</p>
-            <h1 className="mt-3 font-display text-4xl leading-none">SaaS</h1>
+            <p className="text-xs uppercase tracking-[0.35em] text-white/60">SaaS</p>
+            <h1 className="mt-3 font-display text-4xl leading-none">BARBERIA Manager</h1>
           </div>
           <nav className="mt-10 space-y-2">
             {appModules.map((item) => (

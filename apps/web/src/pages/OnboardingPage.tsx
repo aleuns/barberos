@@ -163,7 +163,7 @@ export function OnboardingPage() {
           <div className="space-y-6">
             <div>
               <h2 className="font-display text-3xl text-ink">Bienvenido a Barbería Manager</h2>
-              <p className="mt-3 max-w-2xl text-stone-600">Vamos a dejar lista tu barbería inicial para que el dashboard y los módulos operativos funcionen sin errores de tenant.</p>
+              <p className="mt-3 max-w-2xl text-stone-600">Vamos a dejar lista tu barbería inicial para que el dashboard y los módulos operativos inicialmente se configuren.</p>
             </div>
             <label className="flex items-center gap-3 rounded-2xl bg-sand px-4 py-4 text-sm text-stone-700">
               <input type="checkbox" checked={skipTour} onChange={(event) => setSkipTour(event.target.checked)} />
