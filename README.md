@@ -12,6 +12,7 @@ Aplicación SaaS multi barbería en monorepo con frontend React y backend Fastif
 ## Estructura
 
 - `apps/web`: panel administrativo web
+- `apps/landing`: landing comercial para promocionar el sistema
 - `apps/api`: API REST multi-tenant
 - `packages/shared`: contratos y validaciones compartidas
 
@@ -101,6 +102,12 @@ En otra terminal:
 npm run dev:web
 ```
 
+En otra terminal, si quieres levantar la landing comercial:
+
+```bash
+npm run dev:landing
+```
+
 O en una sola:
 
 ```bash
@@ -109,6 +116,26 @@ npm run dev
 
 - API: `http://localhost:4000`
 - Frontend: `http://localhost:5173`
+- Landing: `http://localhost:5175`
+
+## Landing comercial
+
+La landing comercial vive en `apps/landing` como una app Vite + React + TypeScript + Tailwind independiente dentro del monorepo.
+
+Comandos:
+
+```bash
+npm run dev:landing
+npm run build:landing
+npm run preview:landing
+```
+
+URLs locales:
+
+- Landing: `http://localhost:5175`
+- Sistema: `http://localhost:5173`
+
+La landing esta orientada a duenos y gerentes de barberias, con copy comercial, planes, testimonios de ejemplo, formulario de contacto local y botones para compartir en redes.
 
 ## Agenda visual y fotos
 
@@ -196,6 +223,12 @@ npm run dev
 
 ```bash
 npm run build
+```
+
+Tambien puedes compilar solo la landing:
+
+```bash
+npm run build:landing
 ```
 
 ## Notas técnicas

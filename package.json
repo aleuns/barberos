@@ -7,10 +7,13 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web",
+    "build": "npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web && npm run build -w @barberos/landing",
     "dev": "concurrently \"npm run dev -w @barberia/api\" \"npm run dev -w @barberia/web\"",
     "dev:api": "npm run dev -w @barberia/api",
     "dev:web": "npm run dev -w @barberia/web",
+    "dev:landing": "npm run dev -w @barberos/landing",
+    "build:landing": "npm run build -w @barberos/landing",
+    "preview:landing": "npm run preview -w @barberos/landing",
     "prisma:generate": "npm run prisma:generate -w @barberia/api",
     "prisma:push": "npm run prisma:push -w @barberia/api",
     "seed": "npm run seed -w @barberia/api"

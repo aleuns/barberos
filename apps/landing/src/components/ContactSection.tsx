@@ -1,0 +1,117 @@
+import { FormEvent, useMemo, useState } from 'react';
+import { MessageCircle, Send } from 'lucide-react';
+import { contactEmail, contactWhatsapp } from '../data/config';
+import { SectionHeading } from './SectionHeading';
+
+type LeadForm = {
+  fullName: string;
+  barbershopName: string;
+  city: string;
+  whatsapp: string;
+  email: string;
+  barbersCount: string;
+  locationsCount: string;
+  message: string;
+};
+
+const initialForm: LeadForm = {
+  fullName: '',
+  barbershopName: '',
+  city: '',
+  whatsapp: '',
+  email: '',
+  barbersCount: '',
+  locationsCount: '',
+  message: '',
+};
+
+export function ContactSection() {
+  const [form, setForm] = useState<LeadForm>(initialForm);
+  const [submitted, setSubmitted] = useState(false);
+
+  const whatsappHref = useMemo(
+    () => `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent('Hola, quiero informacion sobre Barberos para mi barberia.')}`,
+    [],
+  );
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitted(true);
+    setForm(initialForm);
+    // TODO: conectar este formulario con API o integracion comercial.
+  };
+
+  return (
+    <section id="contacto" className="border-t border-white/5 bg-charcoal py-20 sm:py-24">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.9fr,1.1fr] lg:px-8">
+        <div>
+          <SectionHeading
+            eyebrow="Contacto"
+            title="Pedi una demo o deja tus datos y te contactamos"
+            description="Si queres probar el sistema, conocer el plan gratis o evaluar un abono mensual para tu equipo, dejanos tus datos."
+          />
+
+          <div className="mt-8 space-y-4 rounded-[1.8rem] border border-white/8 bg-white/[0.03] p-6">
+            <p className="text-sm uppercase tracking-[0.26em] text-gold/80">Canales directos</p>
+            <a href={whatsappHref} className="flex items-center gap-3 rounded-2xl border border-gold/25 bg-gold/10 px-4 py-4 text-sm font-semibold text-sand transition hover:bg-gold/20">
+              <MessageCircle size={18} /> Hablar por WhatsApp
+            </a>
+            <a href={`mailto:${contactEmail}`} className="flex items-center gap-3 rounded-2xl border border-white/10 px-4 py-4 text-sm text-mist transition hover:text-ivory">
+              <Send size={18} /> {contactEmail}
+            </a>
+            <p className="text-sm leading-7 text-mist">Gracias, recibimos tus datos. Te contactaremos a la brevedad.</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="rounded-[2rem] border border-white/8 bg-white/[0.03] p-6 shadow-panel sm:p-7">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Nombre y apellido">
+              <input value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} required placeholder="Tu nombre" />
+            </Field>
+            <Field label="Nombre de barberia">
+              <input value={form.barbershopName} onChange={(event) => setForm((current) => ({ ...current, barbershopName: event.target.value }))} required placeholder="Ej. Barberia Central" />
+            </Field>
+            <Field label="Ciudad">
+              <input value={form.city} onChange={(event) => setForm((current) => ({ ...current, city: event.target.value }))} required placeholder="Tu ciudad" />
+            </Field>
+            <Field label="WhatsApp">
+              <input value={form.whatsapp} onChange={(event) => setForm((current) => ({ ...current, whatsapp: event.target.value }))} required placeholder="11 2345 6789" />
+            </Field>
+            <Field label="Email">
+              <input type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required placeholder="tu@email.com" />
+            </Field>
+            <Field label="Cantidad de barberos">
+              <input value={form.barbersCount} onChange={(event) => setForm((current) => ({ ...current, barbersCount: event.target.value }))} required placeholder="Ej. 4" />
+            </Field>
+            <Field label="Cantidad de barberias">
+              <input value={form.locationsCount} onChange={(event) => setForm((current) => ({ ...current, locationsCount: event.target.value }))} required placeholder="Ej. 1" />
+            </Field>
+            <div className="md:col-span-2">
+              <Field label="Mensaje">
+                <textarea value={form.message} onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))} rows={5} placeholder="Contanos que necesitas ordenar hoy en tu barberia" />
+              </Field>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <button type="submit" className="rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
+              Quiero que me contacten
+            </button>
+            {submitted ? <p className="text-sm text-sand">Gracias, recibimos tus datos. Te contactaremos a la brevedad.</p> : null}
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block text-sm text-mist">
+      <span className="mb-2 block uppercase tracking-[0.2em] text-xs text-gold/80">{label}</span>
+      <span className="block [&>input]:w-full [&>input]:rounded-2xl [&>input]:border [&>input]:border-white/10 [&>input]:bg-obsidian/80 [&>input]:px-4 [&>input]:py-3.5 [&>input]:text-ivory [&>input]:outline-none [&>input]:transition [&>input]:placeholder:text-mist/40 [&>input]:focus:border-gold/40 [&>textarea]:w-full [&>textarea]:rounded-2xl [&>textarea]:border [&>textarea]:border-white/10 [&>textarea]:bg-obsidian/80 [&>textarea]:px-4 [&>textarea]:py-3.5 [&>textarea]:text-ivory [&>textarea]:outline-none [&>textarea]:transition [&>textarea]:placeholder:text-mist/40 [&>textarea]:focus:border-gold/40">
+        {children}
+      </span>
+    </label>
+  );
+}
