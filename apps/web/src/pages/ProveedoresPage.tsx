@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 type Provider = {
   id: string;
@@ -43,10 +44,16 @@ export function ProveedoresPage() {
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [search, setSearch] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   async function load() {
-    const { data } = await api.get('/proveedores', { params: search ? { search } : undefined });
-    setProviders(data);
+    try {
+      setError(null);
+      const { data } = await api.get('/proveedores', { params: search ? { search } : undefined });
+      setProviders(data);
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar los proveedores. Intentá nuevamente.' }));
+    }
   }
 
   useEffect(() => {
@@ -54,9 +61,14 @@ export function ProveedoresPage() {
   }, [search]);
 
   async function loadAccount(provider: Provider) {
-    const { data } = await api.get(`/proveedores/${provider.id}/cuenta-corriente`);
-    setSelectedProvider(provider);
-    setAccount(data.movimientos);
+    try {
+      setError(null);
+      const { data } = await api.get(`/proveedores/${provider.id}/cuenta-corriente`);
+      setSelectedProvider(provider);
+      setAccount(data.movimientos);
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la cuenta corriente del proveedor.' }));
+    }
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -73,23 +85,33 @@ export function ProveedoresPage() {
       activo: true,
     };
 
-    if (form.id) {
-      await api.patch(`/proveedores/${form.id}`, payload);
-    } else {
-      await api.post('/proveedores', payload);
-    }
+    try {
+      setError(null);
+      if (form.id) {
+        await api.patch(`/proveedores/${form.id}`, payload);
+      } else {
+        await api.post('/proveedores', payload);
+      }
 
-    setForm(emptyForm);
-    await load();
+      setForm(emptyForm);
+      await load();
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar el proveedor. Revisá los datos e intentá nuevamente.' }));
+    }
   }
 
   async function deactivateProvider(id: string) {
-    await api.delete(`/proveedores/${id}`);
-    if (selectedProvider?.id === id) {
-      setSelectedProvider(null);
-      setAccount([]);
+    try {
+      setError(null);
+      await api.delete(`/proveedores/${id}`);
+      if (selectedProvider?.id === id) {
+        setSelectedProvider(null);
+        setAccount([]);
+      }
+      await load();
+    } catch (deleteError) {
+      setError(humanizeApiError(deleteError, { fallback: 'No pudimos desactivar el proveedor. Intentá nuevamente.' }));
     }
-    await load();
   }
 
   return (
@@ -101,6 +123,8 @@ export function ProveedoresPage() {
         </div>
         <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar por nombre, CUIT, teléfono o email" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
+
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 
       <div className="grid gap-6 xl:grid-cols-[360px,1fr]">
         <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -156,7 +180,7 @@ export function ProveedoresPage() {
             </div>
           </div>
 
-          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div id="cuenta-corriente" className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <h2 className="font-display text-2xl text-ink">Cuenta corriente</h2>
             <p className="mt-2 text-sm text-stone-600">{selectedProvider ? selectedProvider.nombre : 'Elegí un proveedor para ver movimientos.'}</p>
             <div className="mt-4 space-y-3">

@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -14,8 +15,8 @@ export function RegisterPage() {
       setError('');
       await register(form);
       navigate('/login');
-    } catch {
-      setError('No se pudo registrar el usuario');
+    } catch (error) {
+      setError(humanizeApiError(error, { fallback: 'No pudimos crear la cuenta. Revisá los datos e intentá nuevamente.' }));
     }
   }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { humanizeApiError } from '../../../lib/humanizeApiError';
 
 export type BarberRecord = {
   id: string;
@@ -96,7 +97,7 @@ export function useAppointmentsBoard() {
       setClientes(clientesRes.data);
       setServicios(serviciosRes.data);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar la agenda');
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la agenda. Intentá nuevamente en unos minutos.' }));
     } finally {
       setLoading(false);
     }

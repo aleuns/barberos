@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 type Cliente = { id: string; nombre: string; apellido: string; saldoCuentaCorriente?: number };
 type Barbero = { id: string; nombre: string; apellido: string };
@@ -76,25 +77,31 @@ export function VentasPage() {
   const [draftItem, setDraftItem] = useState(emptyItem);
   const [paymentRows, setPaymentRows] = useState([{ fecha: new Date().toISOString().slice(0, 10), medioPago: 'EFECTIVO', monto: '0', observacion: '' }]);
   const [loadingFacturador, setLoadingFacturador] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const subtotal = useMemo(() => items.reduce((acc, item) => acc + item.subtotal, 0), [items]);
   const totalCobrosPendientes = useMemo(() => paymentRows.reduce((acc, row) => acc + Number(row.monto || 0), 0), [paymentRows]);
   const selectedSale = ventas.find((venta) => venta.id === ventaForm.id) || null;
 
   async function load() {
-    const [ventasRes, clientesRes, barberosRes, serviciosRes, productosRes] = await Promise.all([
-      api.get('/ventas'),
-      api.get('/clientes'),
-      api.get('/barberos'),
-      api.get('/servicios'),
-      api.get('/productos'),
-    ]);
+    try {
+      setError(null);
+      const [ventasRes, clientesRes, barberosRes, serviciosRes, productosRes] = await Promise.all([
+        api.get('/ventas'),
+        api.get('/clientes'),
+        api.get('/barberos'),
+        api.get('/servicios'),
+        api.get('/productos'),
+      ]);
 
-    setVentas(ventasRes.data);
-    setClientes(clientesRes.data);
-    setBarberos(barberosRes.data);
-    setServicios(serviciosRes.data);
-    setProductos(productosRes.data.filter((product: Producto) => product.permiteVenta));
+      setVentas(ventasRes.data);
+      setClientes(clientesRes.data);
+      setBarberos(barberosRes.data);
+      setServicios(serviciosRes.data);
+      setProductos(productosRes.data.filter((product: Producto) => product.permiteVenta));
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar el facturador. Intentá nuevamente.' }));
+    }
   }
 
   useEffect(() => {
@@ -108,8 +115,11 @@ export function VentasPage() {
     }
 
     setLoadingFacturador(true);
+    setError(null);
     void api.post(`/ventas/desde-turno/${turnoId}`).then(({ data }) => {
       hydrateSale(data);
+    }).catch((loadError) => {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos preparar la venta desde el turno.' }));
     }).finally(() => setLoadingFacturador(false));
   }, [searchParams]);
 
@@ -156,60 +166,75 @@ export function VentasPage() {
   }
 
   async function saveVenta(estado: 'BORRADOR' | 'CONFIRMADA') {
-    const payload = {
-      clienteId: ventaForm.clienteId || null,
-      turnoId: ventaForm.turnoId || null,
-      barberoId: ventaForm.barberoId || null,
-      fecha: ventaForm.fecha,
-      estado,
-      subtotal,
-      descuentoTotal: 0,
-      total: subtotal,
-      saldoPendiente: subtotal,
-      observacion: ventaForm.observacion || null,
-      items,
-    };
+    try {
+      setError(null);
+      const payload = {
+        clienteId: ventaForm.clienteId || null,
+        turnoId: ventaForm.turnoId || null,
+        barberoId: ventaForm.barberoId || null,
+        fecha: ventaForm.fecha,
+        estado,
+        subtotal,
+        descuentoTotal: 0,
+        total: subtotal,
+        saldoPendiente: subtotal,
+        observacion: ventaForm.observacion || null,
+        items,
+      };
 
-    if (ventaForm.id) {
-      await api.patch(`/ventas/${ventaForm.id}`, payload);
-      if (estado === 'CONFIRMADA') {
-        await api.post(`/ventas/${ventaForm.id}/confirmar`);
+      if (ventaForm.id) {
+        await api.patch(`/ventas/${ventaForm.id}`, payload);
+        if (estado === 'CONFIRMADA') {
+          await api.post(`/ventas/${ventaForm.id}/confirmar`);
+        }
+      } else {
+        const { data } = await api.post('/ventas', payload);
+        setVentaForm((current) => ({ ...current, id: data.id }));
+        if (estado === 'CONFIRMADA') {
+          hydrateSale(data);
+        }
       }
-    } else {
-      const { data } = await api.post('/ventas', payload);
-      setVentaForm((current) => ({ ...current, id: data.id }));
-      if (estado === 'CONFIRMADA') {
-        hydrateSale(data);
-      }
+
+      await load();
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la venta. Revisá los datos e intentá nuevamente.' }));
     }
-
-    await load();
   }
 
   async function registerPayments(event: FormEvent) {
     event.preventDefault();
     if (!ventaForm.id) return;
-    for (const row of paymentRows) {
-      const amount = Number(row.monto || 0);
-      if (!amount) continue;
-      await api.post(`/ventas/${ventaForm.id}/cobros`, {
-        fecha: row.fecha,
-        medioPago: row.medioPago,
-        monto: amount,
-        observacion: row.observacion || null,
-      });
+    try {
+      setError(null);
+      for (const row of paymentRows) {
+        const amount = Number(row.monto || 0);
+        if (!amount) continue;
+        await api.post(`/ventas/${ventaForm.id}/cobros`, {
+          fecha: row.fecha,
+          medioPago: row.medioPago,
+          monto: amount,
+          observacion: row.observacion || null,
+        });
+      }
+      await load();
+      const { data } = await api.get(`/ventas/${ventaForm.id}`);
+      hydrateSale(data);
+    } catch (paymentError) {
+      setError(humanizeApiError(paymentError, { fallback: 'No pudimos registrar los cobros. Revisá los datos e intentá nuevamente.' }));
     }
-    await load();
-    const { data } = await api.get(`/ventas/${ventaForm.id}`);
-    hydrateSale(data);
   }
 
   async function cancelSale(id: string) {
-    await api.post(`/ventas/${id}/anular`);
-    if (ventaForm.id === id) {
-      resetFacturador();
+    try {
+      setError(null);
+      await api.post(`/ventas/${id}/anular`);
+      if (ventaForm.id === id) {
+        resetFacturador();
+      }
+      await load();
+    } catch (cancelError) {
+      setError(humanizeApiError(cancelError, { fallback: 'No pudimos anular la venta. Intentá nuevamente.' }));
     }
-    await load();
   }
 
   return (
@@ -224,6 +249,8 @@ export function VentasPage() {
           <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={resetFacturador}>Nueva venta</button>
         </div>
       </div>
+
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 
       <div className="grid gap-6 xl:grid-cols-[460px,1fr]">
         <div className="space-y-6">

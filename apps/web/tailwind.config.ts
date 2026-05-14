@@ -12,8 +12,8 @@ export default {
         smoke: '#f7f7f5',
       },
       fontFamily: {
-        display: ['Georgia', 'serif'],
-        body: ['system-ui', 'sans-serif'],
+        display: ['Poppins', 'sans-serif'],
+        body: ['Poppins', 'sans-serif'],
       },
     },
   },

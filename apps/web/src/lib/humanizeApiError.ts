@@ -1,0 +1,181 @@
+import axios from 'axios';
+
+type ErrorOptions = {
+  fallback?: string;
+  authAction?: 'login';
+};
+
+type ValidationIssue = {
+  path?: Array<string | number>;
+  message?: string;
+  code?: string;
+  validation?: string;
+  minimum?: number;
+  maximum?: number;
+  exact?: boolean;
+};
+
+const fieldLabels: Record<string, string> = {
+  nombre: 'el nombre',
+  apellido: 'el apellido',
+  email: 'el email',
+  password: 'la contraseña',
+  telefono: 'el teléfono',
+  direccion: 'la dirección',
+  ciudad: 'la ciudad',
+  pais: 'el país',
+  categoria: 'la categoría',
+  precio: 'el precio',
+  precioVenta: 'el precio de venta',
+  precioCompra: 'el precio de compra',
+  duracionMinutos: 'la duración',
+  barberoId: 'el barbero',
+  clienteId: 'el cliente',
+  servicioId: 'el servicio',
+  proveedorId: 'el proveedor',
+  productoId: 'el producto',
+  fecha: 'la fecha',
+  horaInicio: 'la hora de inicio',
+  horaFin: 'la hora de fin',
+  monto: 'el monto',
+  descripcion: 'la descripción',
+};
+
+function getFieldLabel(path?: Array<string | number>) {
+  const field = path?.[path.length - 1];
+  return typeof field === 'string' ? (fieldLabels[field] ?? `el campo ${field}`) : 'este campo';
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function humanizeValidationIssue(issue: ValidationIssue) {
+  const fieldLabel = getFieldLabel(issue.path);
+  const rawMessage = issue.message?.trim() ?? '';
+
+  if (rawMessage.includes('Required')) {
+    return `Falta completar ${fieldLabel}.`;
+  }
+
+  if (rawMessage.includes('Invalid email')) {
+    return 'Ingresá un email válido.';
+  }
+
+  if (rawMessage.includes('String must contain at least')) {
+    const min = issue.minimum ?? rawMessage.match(/at least (\d+)/)?.[1];
+    return `${capitalize(fieldLabel)} debe tener al menos ${min} caracteres.`;
+  }
+
+  if (rawMessage.includes('String must contain at most')) {
+    const max = issue.maximum ?? rawMessage.match(/at most (\d+)/)?.[1];
+    return `${capitalize(fieldLabel)} debe tener como máximo ${max} caracteres.`;
+  }
+
+  if (rawMessage.includes('Expected number')) {
+    return `${capitalize(fieldLabel)} debe ser un número válido.`;
+  }
+
+  if (rawMessage.includes('Invalid enum value')) {
+    return `El valor elegido para ${fieldLabel} no es válido.`;
+  }
+
+  if (rawMessage) {
+    return rawMessage;
+  }
+
+  return 'Faltan completar algunos campos obligatorios.';
+}
+
+function humanizeValidationMessage(message: unknown) {
+  if (Array.isArray(message)) {
+    const issueMessages = message
+      .map((issue) => humanizeValidationIssue(issue as ValidationIssue))
+      .filter(Boolean);
+
+    if (!issueMessages.length) {
+      return 'Faltan completar algunos campos obligatorios.';
+    }
+
+    return Array.from(new Set(issueMessages)).join(' ');
+  }
+
+  if (typeof message !== 'string') {
+    return null;
+  }
+
+  if (message.startsWith('[') && message.endsWith(']')) {
+    try {
+      return humanizeValidationMessage(JSON.parse(message));
+    } catch {
+      return 'Faltan completar algunos campos obligatorios.';
+    }
+  }
+
+  const normalized = message.toLowerCase();
+
+  if (normalized.includes('invalid credentials') || normalized.includes('credenciales inválidas')) {
+    return 'El usuario o la contraseña no son correctos.';
+  }
+
+  if (normalized.includes('unauthorized') || normalized.includes('sesión inválida')) {
+    return 'Tu sesión ya no es válida. Volvé a ingresar para continuar.';
+  }
+
+  if (normalized.includes('validation failed')) {
+    return 'Faltan completar algunos campos obligatorios.';
+  }
+
+  if (normalized.includes('network error')) {
+    return 'No se pudo conectar con el servidor. Verificá tu conexión o intentá más tarde.';
+  }
+
+  if (normalized.includes('internal server error') || normalized.includes('500')) {
+    return null;
+  }
+
+  return message;
+}
+
+export function humanizeApiError(error: unknown, options: ErrorOptions = {}) {
+  if (axios.isAxiosError(error)) {
+    if (!error.response) {
+      return 'No se pudo conectar con el servidor. Verificá tu conexión o intentá más tarde.';
+    }
+
+    const { status, data } = error.response;
+    const backendMessage = humanizeValidationMessage((data as { message?: unknown } | undefined)?.message);
+
+    if (status === 401) {
+      return options.authAction === 'login'
+        ? 'El usuario o la contraseña no son correctos.'
+        : 'Tu sesión ya no es válida. Volvé a ingresar para continuar.';
+    }
+
+    if (status === 403) {
+      return 'No tenés permisos para realizar esta acción.';
+    }
+
+    if (status === 404) {
+      return 'No encontramos la información que estás buscando.';
+    }
+
+    if (status === 409) {
+      return backendMessage || 'Ese dato ya está en uso. Revisalo e intentá nuevamente.';
+    }
+
+    if (status >= 400 && status < 500) {
+      return backendMessage || options.fallback || 'No pudimos guardar la información. Revisá los datos e intentá nuevamente.';
+    }
+
+    if (status >= 500) {
+      return options.fallback || 'No pudimos guardar la información. Intentá nuevamente en unos minutos.';
+    }
+  }
+
+  if (error instanceof Error) {
+    return humanizeValidationMessage(error.message) || options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.';
+  }
+
+  return options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.';
+}

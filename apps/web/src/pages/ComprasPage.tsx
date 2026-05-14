@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 type Provider = { id: string; nombre: string };
 type Product = { id: string; nombre: string; precioCompra: number; stockActual: number; controlaStock: boolean };
@@ -27,19 +28,25 @@ export function ComprasPage() {
   const [draftItem, setDraftItem] = useState(emptyItem);
   const [paymentTarget, setPaymentTarget] = useState<Purchase | null>(null);
   const [payment, setPayment] = useState({ fecha: new Date().toISOString().slice(0, 10), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
+  const [error, setError] = useState<string | null>(null);
 
   const subtotal = useMemo(() => items.reduce((acc, item) => acc + item.subtotal, 0), [items]);
 
   async function load() {
-    const [providersRes, productsRes, purchasesRes] = await Promise.all([
-      api.get('/proveedores'),
-      api.get('/productos'),
-      api.get('/compras'),
-    ]);
+    try {
+      setError(null);
+      const [providersRes, productsRes, purchasesRes] = await Promise.all([
+        api.get('/proveedores'),
+        api.get('/productos'),
+        api.get('/compras'),
+      ]);
 
-    setProviders(providersRes.data);
-    setProducts(productsRes.data);
-    setPurchases(purchasesRes.data);
+      setProviders(providersRes.data);
+      setProducts(productsRes.data);
+      setPurchases(purchasesRes.data);
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar las compras. Intentá nuevamente.' }));
+    }
   }
 
   useEffect(() => {
@@ -65,49 +72,69 @@ export function ComprasPage() {
     event.preventDefault();
     if (!providerId || !items.length) return;
 
-    await api.post('/compras', {
-      proveedorId: providerId,
-      fecha: purchaseDate,
-      estado,
-      subtotal,
-      descuentoTotal: 0,
-      impuestosTotal: 0,
-      total: subtotal,
-      saldoPendiente: subtotal,
-      detalles: items,
-    });
+    try {
+      setError(null);
+      await api.post('/compras', {
+        proveedorId: providerId,
+        fecha: purchaseDate,
+        estado,
+        subtotal,
+        descuentoTotal: 0,
+        impuestosTotal: 0,
+        total: subtotal,
+        saldoPendiente: subtotal,
+        detalles: items,
+      });
 
-    setProviderId('');
-    setItems([]);
-    setDraftItem(emptyItem);
-    await load();
+      setProviderId('');
+      setItems([]);
+      setDraftItem(emptyItem);
+      await load();
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar la compra. Revisá los datos e intentá nuevamente.' }));
+    }
   }
 
   async function confirmPurchase(id: string) {
-    await api.post(`/compras/${id}/confirmar`);
-    await load();
+    try {
+      setError(null);
+      await api.post(`/compras/${id}/confirmar`);
+      await load();
+    } catch (confirmError) {
+      setError(humanizeApiError(confirmError, { fallback: 'No pudimos confirmar la compra. Intentá nuevamente.' }));
+    }
   }
 
   async function cancelPurchase(id: string) {
-    await api.post(`/compras/${id}/anular`);
-    if (paymentTarget?.id === id) {
-      setPaymentTarget(null);
+    try {
+      setError(null);
+      await api.post(`/compras/${id}/anular`);
+      if (paymentTarget?.id === id) {
+        setPaymentTarget(null);
+      }
+      await load();
+    } catch (cancelError) {
+      setError(humanizeApiError(cancelError, { fallback: 'No pudimos anular la compra. Intentá nuevamente.' }));
     }
-    await load();
   }
 
   async function registerPayment(event: FormEvent) {
     event.preventDefault();
     if (!paymentTarget) return;
-    await api.post(`/compras/${paymentTarget.id}/pagos`, {
-      fecha: payment.fecha,
-      medioPago: payment.medioPago,
-      monto: Number(payment.monto || 0),
-      observacion: payment.observacion || null,
-    });
-    setPaymentTarget(null);
-    setPayment({ fecha: new Date().toISOString().slice(0, 10), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
-    await load();
+    try {
+      setError(null);
+      await api.post(`/compras/${paymentTarget.id}/pagos`, {
+        fecha: payment.fecha,
+        medioPago: payment.medioPago,
+        monto: Number(payment.monto || 0),
+        observacion: payment.observacion || null,
+      });
+      setPaymentTarget(null);
+      setPayment({ fecha: new Date().toISOString().slice(0, 10), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
+      await load();
+    } catch (paymentError) {
+      setError(humanizeApiError(paymentError, { fallback: 'No pudimos registrar el pago. Intentá nuevamente.' }));
+    }
   }
 
   return (
@@ -116,6 +143,8 @@ export function ComprasPage() {
         <p className="text-sm uppercase tracking-[0.2em] text-copper">Compras</p>
         <h1 className="font-display text-4xl text-ink">Compras a proveedores</h1>
       </div>
+
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 
       <div className="grid gap-6 xl:grid-cols-[420px,1fr]">
         <form className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">

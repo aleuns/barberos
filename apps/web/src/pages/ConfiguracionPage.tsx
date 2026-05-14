@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 
 export function ConfiguracionPage() {
@@ -8,16 +9,24 @@ export function ConfiguracionPage() {
   const { skipped, completed } = useOnboarding();
   const [current, setCurrent] = useState<any>(null);
   const [form, setForm] = useState({ nombre: '', pais: 'Argentina', ciudad: '', direccion: '', telefono: '', email: '' });
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void api.get('/barberias/actual').then((response) => setCurrent(response.data.barberia));
+    void api.get('/barberias/actual').then((response) => setCurrent(response.data.barberia)).catch((loadError) => {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la configuración actual.' }));
+    });
   }, [activeBarberiaId]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    await createBarberia(form);
-    setForm({ nombre: '', pais: 'Argentina', ciudad: '', direccion: '', telefono: '', email: '' });
-    await refresh();
+    try {
+      setError(null);
+      await createBarberia(form);
+      setForm({ nombre: '', pais: 'Argentina', ciudad: '', direccion: '', telefono: '', email: '' });
+      await refresh();
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: 'No pudimos crear la barbería. Revisá los datos e intentá nuevamente.' }));
+    }
   }
 
   return (
@@ -29,6 +38,7 @@ export function ConfiguracionPage() {
           <p className="mt-2 text-sm text-stone-600">Todavía no hay una barbería activa. Crea una nueva o selecciona una existente antes de entrar al dashboard.</p>
         ) : null}
       </div>
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
       <div className="grid gap-6 xl:grid-cols-[360px,1fr]">
         <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <h2 className="font-display text-2xl">Crear barbería</h2>

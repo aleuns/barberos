@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -15,8 +16,8 @@ export function LoginPage() {
       setError('');
       await login(email, password);
       navigate('/app');
-    } catch {
-      setError('No se pudo iniciar sesión');
+    } catch (error) {
+      setError(humanizeApiError(error, { authAction: 'login' }));
     }
   }
 

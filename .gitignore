@@ -6,6 +6,12 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Python accidental local envs
+.venv/
+venv/
+__pycache__/
+*.pyc
+
 # Builds
 dist/
 build/
@@ -33,7 +39,7 @@ apps/web/.env.*.local
 
 # Docker volumes / local data
 postgres_data/
-data/
+/data/
 uploads/
 apps/api/uploads/
 

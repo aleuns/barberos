@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 type Field = {
   name: string;
@@ -20,12 +21,19 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
     fields.reduce((acc, field) => ({ ...acc, [field.name]: '' }), {}),
   );
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
-    const { data } = await api.get(endpoint, { params: search ? { search } : undefined });
-    setItems(data);
-    setLoading(false);
+    setError(null);
+    try {
+      const { data } = await api.get(endpoint, { params: search ? { search } : undefined });
+      setItems(data);
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: `No pudimos cargar ${title.toLowerCase()}.` }));
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -34,17 +42,27 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const payload = Object.fromEntries(
-      Object.entries(form).map(([key, value]) => [key, fields.find((field) => field.name === key)?.type === 'number' ? Number(value || 0) : value]),
-    );
-    await api.post(endpoint, payload);
-    setForm(fields.reduce((acc, field) => ({ ...acc, [field.name]: '' }), {}));
-    await load();
+    setError(null);
+    try {
+      const payload = Object.fromEntries(
+        Object.entries(form).map(([key, value]) => [key, fields.find((field) => field.name === key)?.type === 'number' ? Number(value || 0) : value]),
+      );
+      await api.post(endpoint, payload);
+      setForm(fields.reduce((acc, field) => ({ ...acc, [field.name]: '' }), {}));
+      await load();
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar la información. Revisá los datos e intentá nuevamente.' }));
+    }
   }
 
   async function handleDelete(id: string) {
-    await api.delete(`${endpoint}/${id}`);
-    await load();
+    setError(null);
+    try {
+      await api.delete(`${endpoint}/${id}`);
+      await load();
+    } catch (deleteError) {
+      setError(humanizeApiError(deleteError, { fallback: 'No pudimos completar la eliminación. Intentá nuevamente.' }));
+    }
   }
 
   return (
@@ -61,6 +79,8 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
           onChange={(event) => setSearch(event.target.value)}
         />
       </div>
+
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 
       <div className="grid gap-6 xl:grid-cols-[360px,1fr]">
         <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">

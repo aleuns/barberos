@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 
 const totalSteps = 5;
@@ -76,8 +77,8 @@ export function OnboardingPage() {
       const barberia = await createBarberia(barberiaForm);
       updateDraft({ createdBarberiaName: barberia.nombre });
       setCurrentStep(3);
-    } catch {
-      setError('No se pudo crear la barbería inicial');
+    } catch (createError) {
+      setError(humanizeApiError(createError, { fallback: 'No pudimos crear la barbería inicial. Revisá los datos e intentá nuevamente.' }));
     } finally {
       setSubmitting(false);
     }
@@ -108,8 +109,8 @@ export function OnboardingPage() {
       }
 
       setCurrentStep(4);
-    } catch {
-      setError('No se pudieron guardar los datos básicos');
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar los datos básicos. Revisá los campos e intentá nuevamente.' }));
     } finally {
       setSubmitting(false);
     }
@@ -134,8 +135,8 @@ export function OnboardingPage() {
         updateDraft({ openingBalance: amount });
       }
       setCurrentStep(5);
-    } catch {
-      setError('No se pudo registrar la caja inicial');
+    } catch (cashError) {
+      setError(humanizeApiError(cashError, { fallback: 'No pudimos registrar la caja inicial. Intentá nuevamente.' }));
     } finally {
       setSubmitting(false);
     }
