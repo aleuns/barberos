@@ -3,6 +3,13 @@ import { z } from 'zod';
 const optionalNullableString = z.string().optional().nullable();
 
 export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'LECTOR']);
+export const accountPlanSchema = z.enum(['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH']);
+export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH']);
+export const countryCodeSchema = z.string().trim().min(2).max(2).transform((value) => value.toUpperCase());
+export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
+export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
+export const paymentProviderSchema = z.enum(['MERCADO_PAGO', 'MANUAL']);
+export const paidPlanIdSchema = z.enum(['professional', 'multi_branch']);
 export const turnoEstadoSchema = z.enum(['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO']);
 export const atencionEstadoSchema = z.enum(['PENDIENTE', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO']);
 export const cobroEstadoSchema = z.enum(['PENDIENTE', 'COBRADO', 'NO_APLICA']);
@@ -57,9 +64,19 @@ export const loginSchema = z.object({
 
 export const registerSchema = z.object({
   nombre: z.string().min(2),
-  apellido: z.string().min(2),
+  apellido: z.string().min(2).optional().default('Owner'),
   email: z.string().email(),
+  telefono: z.string().min(6),
+  businessName: z.string().min(2),
+  countryCode: countryCodeSchema.default('AR'),
+  plan: accountPlanSchema,
   password: z.string().min(6),
+});
+
+export const createMercadoPagoPreferenceSchema = z.object({
+  accountId: z.string().min(1),
+  planId: paidPlanIdSchema,
+  country: mercadoPagoCountrySchema,
 });
 
 export const createBarberiaSchema = z.object({
@@ -299,8 +316,16 @@ export const conteoInventarioSchema = z.object({
 });
 
 export type UserRole = z.infer<typeof userRoleSchema>;
+export type AccountPlan = z.infer<typeof accountPlanSchema>;
+export type AccountFeature = z.infer<typeof accountFeatureSchema>;
+export type CountryCode = z.infer<typeof countryCodeSchema>;
+export type MercadoPagoCountry = z.infer<typeof mercadoPagoCountrySchema>;
+export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
+export type PaymentProvider = z.infer<typeof paymentProviderSchema>;
+export type PaidPlanId = z.infer<typeof paidPlanIdSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
+export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
 export type CreateBarberiaInput = z.infer<typeof createBarberiaSchema>;
 export type ClienteInput = z.infer<typeof clienteSchema>;
 export type BarberoInput = z.infer<typeof barberoSchema>;
@@ -338,3 +363,63 @@ export const appModules = [
   { key: 'reportes', label: 'Reportes', path: '/app/reportes' },
   { key: 'configuracion', label: 'Configuración', path: '/app/configuracion' },
 ] as const;
+
+export const accountPlanLimits: Record<AccountPlan, { branches: number; barbers: number; clients: number | null }> = {
+  INITIAL: {
+    branches: 1,
+    barbers: 1,
+    clients: 100,
+  },
+  PROFESSIONAL: {
+    branches: 1,
+    barbers: 5,
+    clients: null,
+  },
+  MULTI_BRANCH: {
+    branches: 5,
+    barbers: 25,
+    clients: null,
+  },
+};
+
+export const accountPlanFeatures: Record<AccountPlan, AccountFeature[]> = {
+  INITIAL: [],
+  PROFESSIONAL: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING'],
+  MULTI_BRANCH: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH'],
+};
+
+export function hasAccountFeature(plan: AccountPlan, feature: AccountFeature) {
+  return accountPlanFeatures[plan].includes(feature);
+}
+
+export function getAccountPlanLimit(plan: AccountPlan, key: keyof (typeof accountPlanLimits)[AccountPlan]) {
+  return accountPlanLimits[plan][key];
+}
+
+export function accountPlanRequiresPayment(plan: AccountPlan) {
+  return plan !== 'INITIAL';
+}
+
+export function subscriptionAllowsDashboardAccess(status: SubscriptionStatus) {
+  return status === 'TRIAL' || status === 'ACTIVE' || status === 'GRACE_PERIOD';
+}
+
+export function supportsMercadoPagoCountry(countryCode: string) {
+  return mercadoPagoCountrySchema.safeParse(countryCode.toUpperCase()).success;
+}
+
+export function planIdToAccountPlan(planId: PaidPlanId): AccountPlan {
+  return planId === 'professional' ? 'PROFESSIONAL' : 'MULTI_BRANCH';
+}
+
+export function accountPlanToPaidPlanId(plan: AccountPlan): PaidPlanId | null {
+  if (plan === 'PROFESSIONAL') {
+    return 'professional';
+  }
+
+  if (plan === 'MULTI_BRANCH') {
+    return 'multi_branch';
+  }
+
+  return null;
+}

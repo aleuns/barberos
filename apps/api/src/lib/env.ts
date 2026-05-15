@@ -32,6 +32,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   WEB_ORIGIN: z.string().url(),
   WEB_ORIGINS: z.string().optional(),
+  API_PUBLIC_URL: z.string().url().optional(),
+  MERCADO_PAGO_ACCESS_TOKEN: z.string().min(1).optional(),
+  MERCADO_PAGO_PROFESSIONAL_PRICE: z.string().optional(),
+  MERCADO_PAGO_MULTI_BRANCH_PRICE: z.string().optional(),
 });
 
 const parsedEnv = envSchema.parse(process.env);

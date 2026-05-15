@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { barberoSchema } from '@barberia/shared';
+import { barberoSchema, getAccountPlanLimit, type AccountPlan } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
+import { resolveTenantAccount } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
 import { barberUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
@@ -33,8 +34,22 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
 
   app.post('/barberos', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
     const input = barberoSchema.parse(request.body);
+    const account = await resolveTenantAccount(request);
+
+    if (account?.plan) {
+      const count = await prisma.barbero.count({
+        where: account.id ? { cuentaId: account.id, activo: true } : { barberiaId: request.tenant!.barberiaId, activo: true },
+      });
+
+      const limit = getAccountPlanLimit(account.plan as AccountPlan, 'barbers');
+      if (limit !== null && count >= limit) {
+        return reply.forbidden('Tu plan actual alcanzó el límite de barberos habilitados.');
+      }
+    }
+
     const barbero = await prisma.barbero.create({
       data: {
+        cuentaId: account?.id ?? null,
         barberiaId: request.tenant!.barberiaId,
         sucursalId: request.tenant!.sucursalId,
         nombre: input.nombre,

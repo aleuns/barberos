@@ -1,0 +1,205 @@
+import {
+  accountPlanRequiresPayment,
+  accountPlanToPaidPlanId,
+  planIdToAccountPlan,
+  supportsMercadoPagoCountry,
+  type AccountPlan,
+} from '@barberia/shared';
+import { env } from './env';
+
+const planLabels: Record<AccountPlan, string> = {
+  INITIAL: 'Plan Inicial',
+  PROFESSIONAL: 'Plan Profesional',
+  MULTI_BRANCH: 'Plan Multi Sucursal',
+};
+
+const countryCurrencies: Record<string, string> = {
+  AR: 'ARS',
+  UY: 'UYU',
+  CL: 'CLP',
+};
+
+function parseConfiguredPrice(value?: string) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function normalizeCountryCode(value?: string | null) {
+  return (value ?? 'AR').trim().toUpperCase();
+}
+
+export function getMercadoPagoConfig(plan: AccountPlan, countryCode: string) {
+  if (!accountPlanRequiresPayment(plan) || !supportsMercadoPagoCountry(countryCode)) {
+    return null;
+  }
+
+  const price = plan === 'PROFESSIONAL'
+    ? parseConfiguredPrice(env.MERCADO_PAGO_PROFESSIONAL_PRICE)
+    : parseConfiguredPrice(env.MERCADO_PAGO_MULTI_BRANCH_PRICE);
+
+  if (!env.MERCADO_PAGO_ACCESS_TOKEN || !price) {
+    return null;
+  }
+
+  return {
+    accessToken: env.MERCADO_PAGO_ACCESS_TOKEN,
+    price,
+    currencyId: countryCurrencies[countryCode] ?? 'ARS',
+  };
+}
+
+export function resolveInitialSubscriptionState(plan: AccountPlan, countryCode: string) {
+  if (!accountPlanRequiresPayment(plan)) {
+    return { status: 'TRIAL' as const, provider: null };
+  }
+
+  if (supportsMercadoPagoCountry(countryCode)) {
+    return { status: 'PENDING_PAYMENT' as const, provider: 'MERCADO_PAGO' as const };
+  }
+
+  return { status: 'PENDING_ACTIVATION' as const, provider: 'MANUAL' as const };
+}
+
+export function serializeSubscription(subscription: any) {
+  if (!subscription) {
+    return null;
+  }
+
+  return {
+    id: subscription.id,
+    plan: subscription.plan,
+    countryCode: subscription.countryCode,
+    status: subscription.status,
+    provider: subscription.provider,
+    checkoutUrl: subscription.checkoutUrl,
+    activatedAt: subscription.activatedAt,
+    externalReference: subscription.externalReference,
+    lastProviderStatus: subscription.lastProviderStatus,
+  };
+}
+
+export async function createInitialSubscription(tx: any, account: { id: string; plan: AccountPlan; countryCode: string }) {
+  const countryCode = normalizeCountryCode(account.countryCode);
+  const initial = resolveInitialSubscriptionState(account.plan, countryCode);
+
+  return tx.accountSubscription.create({
+    data: {
+      accountId: account.id,
+      plan: account.plan,
+      countryCode,
+      status: initial.status,
+      provider: initial.provider,
+      externalReference: `acct_${account.id}_${Date.now()}`,
+    },
+  });
+}
+
+export function getPaymentReturnUrls() {
+  return {
+    success: `${env.WEB_ORIGIN}/payment/success?provider=mercado_pago`,
+    pending: `${env.WEB_ORIGIN}/payment/pending?provider=mercado_pago`,
+    failure: `${env.WEB_ORIGIN}/payment/failure?provider=mercado_pago`,
+  };
+}
+
+export async function createMercadoPagoPreference(input: {
+  plan: AccountPlan;
+  countryCode: string;
+  account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
+  subscription: { id: string; externalReference: string };
+}) {
+  const countryCode = normalizeCountryCode(input.countryCode);
+  const config = getMercadoPagoConfig(input.plan, countryCode);
+  if (!config) {
+    return null;
+  }
+
+  const backUrls = getPaymentReturnUrls();
+  const payload = {
+    items: [
+      {
+        title: `${planLabels[input.plan]} - ${input.account.businessName}`,
+        quantity: 1,
+        currency_id: config.currencyId,
+        unit_price: config.price,
+      },
+    ],
+    external_reference: input.subscription.externalReference,
+    back_urls: backUrls,
+    auto_return: 'approved',
+    notification_url: env.API_PUBLIC_URL ? `${env.API_PUBLIC_URL}/api/payments/mercado-pago/webhook` : undefined,
+    payer: {
+      email: input.account.owner.email,
+      name: input.account.owner.nombre,
+      surname: input.account.owner.apellido,
+    },
+    metadata: {
+      accountId: input.account.id,
+      subscriptionId: input.subscription.id,
+      plan: accountPlanToPaidPlanId(input.plan),
+      countryCode,
+    },
+  };
+
+  const response = await fetch('https://api.mercadopago.com/checkout/preferences', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`No se pudo crear la preferencia de Mercado Pago: ${errorText}`);
+  }
+
+  return response.json() as Promise<{ id: string; init_point?: string; sandbox_init_point?: string }>;
+}
+
+export async function fetchMercadoPagoPayment(paymentId: string) {
+  if (!env.MERCADO_PAGO_ACCESS_TOKEN) {
+    return null;
+  }
+
+  const response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+    headers: {
+      Authorization: `Bearer ${env.MERCADO_PAGO_ACCESS_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`No se pudo consultar el pago en Mercado Pago: ${errorText}`);
+  }
+
+  return response.json() as Promise<{
+    id: number;
+    status: string;
+    external_reference?: string | null;
+  }>;
+}
+
+export function mapMercadoPagoStatus(status: string) {
+  switch (status) {
+    case 'approved':
+      return 'ACTIVE' as const;
+    case 'rejected':
+    case 'cancelled':
+      return 'PAYMENT_FAILED' as const;
+    case 'refunded':
+    case 'charged_back':
+      return 'CANCELLED' as const;
+    default:
+      return 'PENDING_PAYMENT' as const;
+  }
+}
+
+export function paidPlanIdMatchesAccountPlan(planId: 'professional' | 'multi_branch', plan: AccountPlan) {
+  return planIdToAccountPlan(planId) === plan;
+}

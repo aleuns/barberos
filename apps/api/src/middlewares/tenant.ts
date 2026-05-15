@@ -20,6 +20,12 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
     include: {
       barberia: {
         include: {
+          cuenta: {
+            select: {
+              id: true,
+              plan: true,
+            },
+          },
           sucursales: {
             where: { activa: true },
             orderBy: { createdAt: 'asc' },
@@ -36,6 +42,8 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
 
   request.tenant = {
     userId: request.authUser.id,
+    accountId: membership.barberia.cuenta?.id ?? null,
+    accountPlan: membership.barberia.cuenta?.plan ?? null,
     barberiaId,
     sucursalId: membership.barberia.sucursales[0].id,
     role: membership.rol,

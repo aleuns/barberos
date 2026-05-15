@@ -1,12 +1,16 @@
+import { useI18n } from '../shared/i18n/i18n';
+
 type BrandLogoProps = {
   subtitle?: string;
   compact?: boolean;
   collapsed?: boolean;
 };
 
-const productName = 'Barber Manager';
+export function BrandLogo({ subtitle = 'Gestion online para owners, sucursales y barberos', compact = false, collapsed = false }: BrandLogoProps) {
+  const { t } = useI18n();
+  const productName = t('app.brand');
+  const resolvedSubtitle = subtitle === 'Gestion online para owners, sucursales y barberos' ? t('app.subtitle') : subtitle;
 
-export function BrandLogo({ subtitle = 'Gestion online para barberias', compact = false, collapsed = false }: BrandLogoProps) {
   return (
     <div className="flex items-center gap-3">
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black text-white shadow-[0_12px_30px_rgba(0,0,0,0.35)]">
@@ -22,7 +26,7 @@ export function BrandLogo({ subtitle = 'Gestion online para barberias', compact 
       {!collapsed ? (
         <span>
           <span className={`block font-display leading-none text-white ${compact ? 'text-2xl' : 'text-3xl'}`}>{productName}</span>
-          <span className="mt-1 block text-[11px] uppercase tracking-[0.32em] text-white/58">{subtitle}</span>
+          <span className="mt-1 block text-[11px] uppercase tracking-[0.32em] text-white/58">{resolvedSubtitle}</span>
         </span>
       ) : null}
     </div>

@@ -1,8 +1,127 @@
 import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { loginSchema, registerSchema } from '@barberia/shared';
+import { buildAccessDecision } from '../lib/account-access';
+import { createInitialSubscription, serializeSubscription } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+
+function normalizeSlug(value: string) {
+  return (
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '') || 'cuenta'
+  );
+}
+
+async function buildUniqueAccountSlug(tx: any, businessName: string) {
+  const base = normalizeSlug(businessName);
+
+  for (let suffix = 0; suffix < 100; suffix += 1) {
+    const candidate = suffix === 0 ? base : `${base}-${suffix + 1}`;
+    const existing = await tx.cuenta.findUnique({ where: { slug: candidate }, select: { id: true } });
+    if (!existing) {
+      return candidate;
+    }
+  }
+
+  return `${base}-${Date.now()}`;
+}
+
+function serializeAccount(account: any) {
+  if (!account) {
+    return null;
+  }
+
+  return {
+    id: account.id,
+    plan: account.plan,
+    businessName: account.businessName,
+    phone: account.phone,
+    countryCode: account.countryCode,
+    slug: account.slug,
+    subscription: serializeSubscription(account.subscription),
+    branding: account.branding
+      ? {
+          businessName: account.branding.businessName,
+          logoUrl: account.branding.logoUrl,
+          primaryColor: account.branding.primaryColor,
+          loginBackgroundUrl: account.branding.loginBackgroundUrl,
+          welcomeText: account.branding.welcomeText,
+          publicBookingSlug: account.branding.publicBookingSlug,
+          instagramUrl: account.branding.instagramUrl,
+          whatsappNumber: account.branding.whatsappNumber,
+        }
+      : null,
+  };
+}
+
+function resolveAccessibleAccount(user: any, activeBarberiaId?: string | null) {
+  if (user.ownedAccount) {
+    return user.ownedAccount;
+  }
+
+  const membership = (activeBarberiaId
+    ? user.barberias.find((item: any) => item.barberiaId === activeBarberiaId)
+    : null) ?? user.barberias[0];
+
+  return membership?.barberia?.cuenta ?? null;
+}
+
+function serializeSession(app: FastifyInstance, user: any, activeBarberiaId?: string | null) {
+  const resolvedBarberiaId = activeBarberiaId ?? user.barberias[0]?.barberiaId ?? null;
+  const accessibleAccount = resolveAccessibleAccount(user, resolvedBarberiaId);
+  const accessDecision = buildAccessDecision(accessibleAccount);
+
+  return {
+    token: app.jwt.sign({
+      sub: user.id,
+      email: user.email,
+      barberiaId: resolvedBarberiaId ?? undefined,
+    }),
+    user: {
+      id: user.id,
+      nombre: user.nombre,
+      apellido: user.apellido,
+      email: user.email,
+    },
+    barberias: user.barberias.map((item: any) => ({
+      id: item.barberia.id,
+      nombre: item.barberia.nombre,
+      rol: item.rol,
+      activa: item.barberia.activa,
+    })),
+    activeBarberiaId: resolvedBarberiaId,
+    account: serializeAccount(accessibleAccount),
+    accessDecision,
+  };
+}
+
+function serializeCurrentUser(user: any, activeBarberiaId?: string | null) {
+  const accessibleAccount = resolveAccessibleAccount(user, activeBarberiaId ?? null);
+  const accessDecision = buildAccessDecision(accessibleAccount);
+
+  return {
+    user: {
+      id: user.id,
+      nombre: user.nombre,
+      apellido: user.apellido,
+      email: user.email,
+    },
+    barberias: user.barberias.map((item: any) => ({
+      id: item.barberia.id,
+      nombre: item.barberia.nombre,
+      rol: item.rol,
+      activa: item.barberia.activa,
+    })),
+    activeBarberiaId: activeBarberiaId ?? null,
+    account: serializeAccount(accessibleAccount),
+    accessDecision,
+  };
+}
 
 export async function registerAuthRoutes(app: FastifyInstance) {
   app.post('/auth/register', async (request, reply) => {
@@ -14,23 +133,59 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
-    const user = await prisma.usuario.create({
-      data: {
-        nombre: input.nombre,
-        apellido: input.apellido,
-        email: input.email,
-        passwordHash,
-      },
-      select: {
-        id: true,
-        nombre: true,
-        apellido: true,
-        email: true,
-        activo: true,
-      },
+    const payload = await prisma.$transaction(async (tx: any) => {
+      const user = await tx.usuario.create({
+        data: {
+          nombre: input.nombre,
+          apellido: input.apellido,
+          email: input.email,
+          passwordHash,
+        },
+      });
+
+      const slug = await buildUniqueAccountSlug(tx, input.businessName);
+
+      await tx.cuenta.create({
+        data: {
+          ownerId: user.id,
+          plan: input.plan,
+          businessName: input.businessName,
+          phone: input.telefono,
+          countryCode: input.countryCode,
+          slug,
+          branding: {
+            create: {
+              businessName: input.businessName,
+              welcomeText: `Bienvenido a ${input.businessName}`,
+              whatsappNumber: input.telefono,
+              publicBookingSlug: input.plan === 'INITIAL' ? null : slug,
+            },
+          },
+        },
+      });
+
+      const account = await tx.cuenta.findUniqueOrThrow({
+        where: { ownerId: user.id },
+        select: { id: true, plan: true, countryCode: true },
+      });
+
+      await createInitialSubscription(tx, account);
+
+      const hydratedUser = await tx.usuario.findUniqueOrThrow({
+        where: { id: user.id },
+        include: {
+          barberias: {
+            include: { barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } } },
+            orderBy: { createdAt: 'asc' },
+          },
+          ownedAccount: { include: { branding: true, subscription: true } },
+        },
+      });
+
+      return serializeSession(app, hydratedUser, null);
     });
 
-    return reply.code(201).send({ user });
+    return reply.code(201).send(payload);
   });
 
   app.post('/auth/login', async (request, reply) => {
@@ -40,10 +195,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       include: {
         barberias: {
           include: {
-            barberia: true,
+            barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } },
           },
           orderBy: { createdAt: 'asc' },
         },
+        ownedAccount: { include: { branding: true, subscription: true } },
       },
     });
 
@@ -56,29 +212,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       return reply.unauthorized('Credenciales inválidas');
     }
 
-    const defaultBarberiaId = user.barberias[0]?.barberiaId;
-    const token = app.jwt.sign({
-      sub: user.id,
-      email: user.email,
-      barberiaId: defaultBarberiaId,
-    });
-
-    return {
-      token,
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        apellido: user.apellido,
-        email: user.email,
-      },
-      barberias: user.barberias.map((item: any) => ({
-        id: item.barberia.id,
-        nombre: item.barberia.nombre,
-        rol: item.rol,
-        activa: item.barberia.activa,
-      })),
-      activeBarberiaId: defaultBarberiaId ?? null,
-    };
+    return serializeSession(app, user);
   });
 
   app.get('/auth/me', { preHandler: [requireAuth] }, async (request) => {
@@ -86,25 +220,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       where: { id: request.authUser!.id },
       include: {
         barberias: {
-          include: { barberia: true },
+          include: { barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } } },
         },
+        ownedAccount: { include: { branding: true, subscription: true } },
       },
     });
 
-    return {
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        apellido: user.apellido,
-        email: user.email,
-      },
-      barberias: user.barberias.map((item: any) => ({
-        id: item.barberia.id,
-        nombre: item.barberia.nombre,
-        rol: item.rol,
-        activa: item.barberia.activa,
-      })),
-      activeBarberiaId: request.authUser?.barberiaId ?? null,
-    };
+    return serializeCurrentUser(user, request.authUser?.barberiaId ?? null);
   });
 }

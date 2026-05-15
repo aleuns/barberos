@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { BarChart, Bar, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { StatCard } from '../components/StatCard';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 
 export function DashboardPage() {
+  const { account } = useAuth();
   const [dashboard, setDashboard] = useState<any>(null);
   const [ingresos, setIngresos] = useState<any[]>([]);
 
@@ -20,6 +22,12 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {account?.subscription?.status === 'GRACE_PERIOD' ? (
+        <div className="rounded-3xl border border-amber-300 bg-amber-50 px-6 py-5 text-sm text-amber-900 shadow-sm">
+          <p className="font-semibold uppercase tracking-[0.2em] text-amber-800">Periodo de gracia</p>
+          <p className="mt-2 leading-7">La cuenta sigue operativa por ahora, pero la suscripción necesita regularización para evitar una suspensión del acceso.</p>
+        </div>
+      ) : null}
       <div>
         <p className="text-sm uppercase tracking-[0.2em] text-copper">Resumen</p>
         <h1 className="font-display text-4xl text-ink">Dashboard</h1>

@@ -15,6 +15,29 @@ enum UserRole {
   LECTOR
 }
 
+enum AccountPlan {
+  INITIAL
+  PROFESSIONAL
+  MULTI_BRANCH
+}
+
+enum AccountSubscriptionStatus {
+  TRIAL
+  PENDING_PAYMENT
+  PENDING_ACTIVATION
+  ACTIVE
+  PAST_DUE
+  GRACE_PERIOD
+  PAYMENT_FAILED
+  SUSPENDED
+  CANCELLED
+}
+
+enum PaymentProvider {
+  MERCADO_PAGO
+  MANUAL
+}
+
 enum TurnoEstado {
   PENDIENTE
   CONFIRMADO
@@ -163,13 +186,71 @@ model Usuario {
   activo                Boolean                @default(true)
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
+  ownedAccount          Cuenta?                @relation("CuentaOwner")
   barberias             UsuarioBarberia[]
   movimientosInventario MovimientoInventario[]
   conteosInventario     ConteoInventario[]
 }
 
+model Cuenta {
+  id           String          @id @default(cuid())
+  ownerId      String          @unique
+  plan         AccountPlan     @default(INITIAL)
+  businessName String
+  phone        String?
+  countryCode  String          @default("AR")
+  slug         String          @unique
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  owner        Usuario         @relation("CuentaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  branding     AccountBranding?
+  subscription AccountSubscription?
+  barberias    Barberia[]
+  clientes     Cliente[]
+  barberos     Barbero[]
+}
+
+model AccountSubscription {
+  id                 String                    @id @default(cuid())
+  accountId          String                    @unique
+  plan               AccountPlan
+  countryCode        String
+  status             AccountSubscriptionStatus @default(TRIAL)
+  provider           PaymentProvider?
+  externalReference  String                    @unique
+  providerReferenceId String?
+  providerPaymentId  String?
+  checkoutUrl        String?
+  lastProviderStatus String?
+  activatedAt        DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  account            Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([provider])
+}
+
+model AccountBranding {
+  id                 String   @id @default(cuid())
+  accountId          String   @unique
+  businessName       String?
+  logoUrl            String?
+  primaryColor       String?
+  loginBackgroundUrl String?
+  welcomeText        String?
+  publicBookingSlug  String?  @unique
+  instagramUrl       String?
+  whatsappNumber     String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  account            Cuenta   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
 model Barberia {
   id                         String                      @id @default(cuid())
+  cuentaId                   String?
   nombre                     String
   razonSocial                String?
   cuit                       String?
@@ -182,6 +263,7 @@ model Barberia {
   activa                     Boolean                     @default(true)
   createdAt                  DateTime                    @default(now())
   updatedAt                  DateTime                    @updatedAt
+  cuenta                     Cuenta?                     @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
   sucursales                 Sucursal[]
   usuarios                   UsuarioBarberia[]
   clientes                   Cliente[]
@@ -199,6 +281,8 @@ model Barberia {
   movimientosCuentaCliente   MovimientoCuentaCliente[]
   movimientosCuentaProveedor MovimientoCuentaProveedor[]
   conteosInventario          ConteoInventario[]
+
+  @@index([cuentaId])
 }
 
 model Sucursal {
@@ -236,6 +320,7 @@ model UsuarioBarberia {
 
 model Cliente {
   id                   String                    @id @default(cuid())
+  cuentaId             String?
   barberiaId           String
   sucursalId           String
   nombre               String
@@ -248,6 +333,7 @@ model Cliente {
   saldoCuentaCorriente Int                       @default(0)
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @updatedAt
+  cuenta               Cuenta?                   @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
   barberia             Barberia                  @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   sucursal             Sucursal                  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   turnos               Turno[]
@@ -256,12 +342,14 @@ model Cliente {
   movimientosCaja      MovimientoCaja[]
   movimientosCuenta    MovimientoCuentaCliente[]
 
+  @@index([cuentaId])
   @@index([barberiaId, activo])
   @@index([sucursalId])
 }
 
 model Barbero {
   id                 String           @id @default(cuid())
+  cuentaId           String?
   barberiaId         String
   sucursalId         String
   nombre             String
@@ -277,12 +365,14 @@ model Barbero {
   observaciones      String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
+  cuenta             Cuenta?          @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
   barberia           Barberia         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   sucursal           Sucursal         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   turnos             Turno[]
   ventas             Venta[]
   movimientosCaja    MovimientoCaja[]
 
+  @@index([cuentaId])
   @@index([barberiaId, activo])
   @@index([sucursalId])
 }

@@ -1,11 +1,16 @@
 import { FastifyInstance } from 'fastify';
 import { proveedorSchema } from '@barberia/shared';
+import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
 
+async function requirePurchasing(request: Parameters<typeof requireAccountFeature>[0], reply: Parameters<typeof requireAccountFeature>[1]) {
+  return requireAccountFeature(request, reply, 'PURCHASING', 'Tu plan actual no incluye proveedores ni compras.');
+}
+
 export async function registerProveedorRoutes(app: FastifyInstance) {
-  app.get('/proveedores', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  app.get('/proveedores', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request) => {
     const query = request.query as { search?: string; activo?: string };
 
     return prisma.proveedor.findMany({
@@ -28,7 +33,7 @@ export async function registerProveedorRoutes(app: FastifyInstance) {
     });
   });
 
-  app.post('/proveedores', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/proveedores', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
     const input = proveedorSchema.parse(request.body);
     const proveedor = await prisma.proveedor.create({
       data: {
@@ -48,7 +53,7 @@ export async function registerProveedorRoutes(app: FastifyInstance) {
     return reply.code(201).send(proveedor);
   });
 
-  app.get('/proveedores/:id/cuenta-corriente', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/proveedores/:id/cuenta-corriente', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
     const params = request.params as { id: string };
     const query = request.query as { desde?: string; hasta?: string };
     const proveedor = await prisma.proveedor.findFirst({
@@ -84,7 +89,7 @@ export async function registerProveedorRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get('/proveedores/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/proveedores/:id', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
     const params = request.params as { id: string };
     const proveedor = await prisma.proveedor.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -105,7 +110,7 @@ export async function registerProveedorRoutes(app: FastifyInstance) {
     return proveedor;
   });
 
-  app.patch('/proveedores/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.patch('/proveedores/:id', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = proveedorSchema.partial().parse(request.body);
     const proveedor = await prisma.proveedor.updateMany({
@@ -130,7 +135,7 @@ export async function registerProveedorRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.delete('/proveedores/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/proveedores/:id', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
     const params = request.params as { id: string };
     const result = await prisma.proveedor.updateMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },

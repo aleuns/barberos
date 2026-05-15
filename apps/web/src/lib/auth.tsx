@@ -1,17 +1,55 @@
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import type { AccountPlan } from '@barberia/shared';
 import { api, setApiBarberiaId, setApiToken } from './api';
+
+type AccountState = {
+  id: string;
+  plan: AccountPlan;
+  businessName: string;
+  phone: string | null;
+  countryCode: string;
+  slug: string;
+  subscription: {
+    id: string;
+    plan: AccountPlan;
+    countryCode: string;
+    status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+    provider: 'MERCADO_PAGO' | 'MANUAL' | null;
+    checkoutUrl?: string | null;
+    activatedAt?: string | null;
+    externalReference?: string;
+    lastProviderStatus?: string | null;
+  } | null;
+  branding: {
+    businessName?: string | null;
+    logoUrl?: string | null;
+    primaryColor?: string | null;
+    loginBackgroundUrl?: string | null;
+    welcomeText?: string | null;
+    publicBookingSlug?: string | null;
+    instagramUrl?: string | null;
+    whatsappNumber?: string | null;
+  } | null;
+};
 
 type AuthState = {
   token: string | null;
   user: { id: string; nombre: string; apellido: string; email: string } | null;
   barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>;
   activeBarberiaId: string | null;
+  account: AccountState | null;
+  accessDecision: {
+    canAccessDashboard: boolean;
+    status: string;
+    reason: string;
+    redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled';
+  } | null;
 };
 
 type AuthContextValue = AuthState & {
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (payload: { nombre: string; apellido: string; email: string; password: string }) => Promise<void>;
+  login: (email: string, password: string) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null; accessDecision: AuthState['accessDecision'] }>;
+  register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string }) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null }>;
   createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
   refresh: () => Promise<void>;
@@ -26,7 +64,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw
       ? JSON.parse(raw)
-      : { token: null, user: null, barberias: [], activeBarberiaId: null };
+      : { token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null };
   });
   const [loading, setLoading] = useState(true);
 
@@ -50,7 +88,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const { data } = await api.get('/auth/me');
       setState((current) => ({ ...current, ...data }));
     } catch {
-      setState({ token: null, user: null, barberias: [], activeBarberiaId: null });
+      setState({ token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null });
       setApiToken(null);
     } finally {
       setLoading(false);
@@ -64,12 +102,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
       user: data.user,
       barberias: data.barberias,
       activeBarberiaId: data.activeBarberiaId,
+      account: data.account,
+      accessDecision: data.accessDecision,
     });
     setApiToken(data.token);
+    return data;
   }
 
-  async function register(payload: { nombre: string; apellido: string; email: string; password: string }) {
-    await api.post('/auth/register', payload);
+  async function register(payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string }) {
+    const { data } = await api.post('/auth/register', payload);
+    setState({
+      token: data.token,
+      user: data.user,
+      barberias: data.barberias,
+      activeBarberiaId: data.activeBarberiaId,
+      account: data.account,
+      accessDecision: data.accessDecision,
+    });
+    setApiToken(data.token);
+    setApiBarberiaId(data.activeBarberiaId);
+    return data;
   }
 
   async function createBarberia(payload: { nombre: string; telefono?: string; direccion?: string; email?: string }) {
@@ -82,7 +134,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   function logout() {
-    setState({ token: null, user: null, barberias: [], activeBarberiaId: null });
+    setState({ token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null });
     setApiToken(null);
     setApiBarberiaId(null);
   }

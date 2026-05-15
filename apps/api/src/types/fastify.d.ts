@@ -1,5 +1,5 @@
 import 'fastify';
-import { UserRole } from '@prisma/client';
+import { UserRole, AccountPlan } from '@prisma/client';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -10,6 +10,8 @@ declare module 'fastify' {
     };
     tenant?: {
       userId: string;
+      accountId: string | null;
+      accountPlan: AccountPlan | null;
       barberiaId: string;
       sucursalId: string;
       role: UserRole;

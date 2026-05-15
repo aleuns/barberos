@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { createBarberiaSchema } from '@barberia/shared';
+import { getAccountPlanLimit, hasAccountFeature, type AccountPlan, createBarberiaSchema } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 
@@ -24,9 +24,33 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
   app.post('/barberias', { preHandler: [requireAuth] }, async (request, reply) => {
     const input = createBarberiaSchema.parse(request.body);
 
+    const account = await prisma.cuenta.findUnique({
+      where: { ownerId: request.authUser!.id },
+      select: { id: true, plan: true },
+    });
+
+    if (account?.plan) {
+      const count = await prisma.barberia.count({
+        where: {
+          cuentaId: account.id,
+          activa: true,
+        },
+      });
+
+      const branchLimit = getAccountPlanLimit(account.plan as AccountPlan, 'branches');
+      if (branchLimit !== null && count >= branchLimit) {
+        return reply.forbidden('Tu plan actual no permite crear más sucursales.');
+      }
+
+      if (count >= 1 && !hasAccountFeature(account.plan as AccountPlan, 'MULTI_BRANCH')) {
+        return reply.forbidden('Tu plan actual no habilita múltiples sucursales.');
+      }
+    }
+
     const barberia = await prisma.$transaction(async (tx: any) => {
       const created = await tx.barberia.create({
         data: {
+          cuentaId: account?.id ?? null,
           nombre: input.nombre,
           razonSocial: input.razonSocial || null,
           cuit: input.cuit || null,

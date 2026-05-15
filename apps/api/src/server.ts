@@ -9,7 +9,7 @@ import { registerRoutes } from './routes';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
 
-async function buildServer() {
+export async function buildServer() {
   const app = Fastify({ logger: true });
   const allowedOrigins = new Set(env.WEB_ORIGINS_LIST);
 
@@ -57,9 +57,11 @@ async function buildServer() {
   return app;
 }
 
-buildServer()
-  .then((app) => app.listen({ port: env.PORT, host: '0.0.0.0' }))
-  .catch((error) => {
-    console.error(error);
-    process.exit(1);
-  });
+if (require.main === module) {
+  buildServer()
+    .then((app) => app.listen({ port: env.PORT, host: '0.0.0.0' }))
+    .catch((error) => {
+      console.error(error);
+      process.exit(1);
+    });
+}
