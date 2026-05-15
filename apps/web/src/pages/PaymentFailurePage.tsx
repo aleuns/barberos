@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { toPaidPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
+import { normalizeCountryCode } from '@barberia/shared';
 
 export function PaymentFailurePage() {
   const { account } = useAuth();
@@ -26,7 +27,7 @@ export function PaymentFailurePage() {
         accountId: account.id,
         planId,
         billingCycle: 'monthly',
-        country: account.countryCode,
+        country: normalizeCountryCode(account.countryCode),
       });
 
       if (data.checkoutUrl) {

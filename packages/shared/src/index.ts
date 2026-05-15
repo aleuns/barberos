@@ -2,6 +2,38 @@ import { z } from 'zod';
 
 const optionalNullableString = z.string().optional().nullable();
 
+function normalizeToken(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+const countryCodeAliases: Record<string, 'AR' | 'UY' | 'CL'> = {
+  ar: 'AR',
+  argentina: 'AR',
+  uy: 'UY',
+  uruguay: 'UY',
+  cl: 'CL',
+  chile: 'CL',
+};
+
+export function normalizeCountryCode(input?: string | null): 'AR' | 'UY' | 'CL' | string {
+  if (!input) {
+    return 'AR';
+  }
+
+  const trimmed = input.trim();
+  const normalized = normalizeToken(trimmed).replace(/\s+/g, '');
+  const aliased = countryCodeAliases[normalized];
+  if (aliased) {
+    return aliased;
+  }
+
+  return trimmed.toUpperCase();
+}
+
 export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'LECTOR']);
 export const accountPlanSchema = z.enum(['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH']);
 export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH']);
@@ -63,22 +95,102 @@ export const loginSchema = z.object({
   password: z.string().min(6),
 });
 
+const registerPlanAliases: Record<string, z.infer<typeof accountPlanSchema>> = {
+  initial: 'INITIAL',
+  professional: 'PROFESSIONAL',
+  professional_monthly: 'PROFESSIONAL',
+  professional_annual: 'PROFESSIONAL',
+  multi_branch: 'MULTI_BRANCH',
+  multi_branch_monthly: 'MULTI_BRANCH',
+  multi_branch_annual: 'MULTI_BRANCH',
+  initial_plan: 'INITIAL',
+};
+
+const registerCountryAliases: Record<string, string> = {
+  ...countryCodeAliases,
+  mx: 'MX',
+  mexico: 'MX',
+  co: 'CO',
+  colombia: 'CO',
+  es: 'ES',
+  espana: 'ES',
+  us: 'US',
+  estadosunidos: 'US',
+  estados_unidos: 'US',
+  unitedstates: 'US',
+};
+
+const registerPlanSchema = z.string().trim().transform((value, context) => {
+  const normalized = normalizeToken(value).replace(/\s+/g, '_');
+  const mappedPlan = registerPlanAliases[normalized];
+
+  if (mappedPlan) {
+    return mappedPlan;
+  }
+
+  const upperValue = value.toUpperCase();
+  const parsedAccountPlan = accountPlanSchema.safeParse(upperValue);
+  if (parsedAccountPlan.success) {
+    return parsedAccountPlan.data;
+  }
+
+  context.addIssue({
+    code: z.ZodIssueCode.custom,
+    message: 'El plan seleccionado no es válido.',
+  });
+
+  return z.NEVER;
+});
+
+const registerCountryCodeSchema = z.string().trim().transform((value, context) => {
+  const normalized = normalizeToken(value).replace(/\s+/g, '');
+  const aliasValue = registerCountryAliases[normalized];
+  const candidate = aliasValue ?? normalizeCountryCode(value);
+
+  if (candidate) {
+    const parsedCountryCode = countryCodeSchema.safeParse(candidate);
+    if (parsedCountryCode.success) {
+      return parsedCountryCode.data;
+    }
+  }
+
+  context.addIssue({
+    code: z.ZodIssueCode.custom,
+    message: 'El país seleccionado no es válido.',
+  });
+
+  return z.NEVER;
+});
+
 export const registerSchema = z.object({
-  nombre: z.string().min(2),
-  apellido: z.string().min(2).optional().default('Owner'),
+  nombre: z.string().trim().min(2, 'Falta completar el nombre.'),
+  apellido: z.string().trim().min(2, 'Falta completar el apellido.').optional().default('Owner'),
   email: z.string().email(),
-  telefono: z.string().min(6),
-  businessName: z.string().min(2),
-  countryCode: countryCodeSchema.default('AR'),
-  plan: accountPlanSchema,
-  password: z.string().min(6),
+  telefono: z.string().trim().min(6, 'Falta completar el teléfono.'),
+  businessName: z.string().trim().min(2, 'Falta completar el nombre comercial.'),
+  countryCode: registerCountryCodeSchema.default('AR'),
+  plan: registerPlanSchema,
+  password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres.'),
 });
 
 export const createMercadoPagoSubscriptionSchema = z.object({
   accountId: z.string().min(1),
   planId: paidPlanIdSchema,
   billingCycle: billingCycleSchema,
-  country: mercadoPagoCountrySchema,
+  country: z.string().trim().transform((value, context) => {
+    const normalized = normalizeCountryCode(value);
+    const parsedCountry = mercadoPagoCountrySchema.safeParse(normalized);
+    if (parsedCountry.success) {
+      return parsedCountry.data;
+    }
+
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'El país seleccionado no es válido.',
+    });
+
+    return z.NEVER;
+  }),
 });
 
 export const createMercadoPagoPreferenceSchema = createMercadoPagoSubscriptionSchema;
@@ -411,7 +523,7 @@ export function subscriptionAllowsDashboardAccess(status: SubscriptionStatus) {
 }
 
 export function supportsMercadoPagoCountry(countryCode: string) {
-  return mercadoPagoCountrySchema.safeParse(countryCode.toUpperCase()).success;
+  return mercadoPagoCountrySchema.safeParse(normalizeCountryCode(countryCode)).success;
 }
 
 export function planIdToAccountPlan(planId: PaidPlanId): AccountPlan {

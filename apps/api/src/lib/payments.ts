@@ -2,6 +2,7 @@ import {
   billingCycleSchema,
   accountPlanRequiresPayment,
   accountPlanToPaidPlanId,
+  normalizeCountryCode,
   planIdToAccountPlan,
   supportsMercadoPagoCountry,
   type AccountPlan,
@@ -28,10 +29,6 @@ function parseConfiguredPrice(value?: string) {
 
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
-export function normalizeCountryCode(value?: string | null) {
-  return (value ?? 'AR').trim().toUpperCase();
 }
 
 export function getMercadoPagoConfig(plan: AccountPlan, countryCode: string) {
@@ -108,6 +105,15 @@ export function getPaymentReturnUrls() {
   };
 }
 
+function supportsMercadoPagoAutoReturn(url: string) {
+  try {
+    const parsed = new URL(url);
+    return !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export async function createMercadoPagoSubscriptionCheckout(input: {
   plan: AccountPlan;
   planId: ReturnType<typeof accountPlanToPaidPlanId>;
@@ -124,6 +130,7 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
   }
 
   const backUrls = getPaymentReturnUrls();
+  const autoReturn = supportsMercadoPagoAutoReturn(backUrls.success) ? 'approved' : undefined;
   const payload = {
     items: [
       {
@@ -135,7 +142,7 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
     ],
     external_reference: input.subscription.externalReference,
     back_urls: backUrls,
-    auto_return: 'approved',
+    auto_return: autoReturn,
     notification_url: env.MERCADOPAGO_WEBHOOK_URL,
     payer: {
       email: input.account.owner.email,

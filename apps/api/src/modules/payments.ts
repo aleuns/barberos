@@ -1,5 +1,6 @@
 import {
   createMercadoPagoSubscriptionSchema,
+  normalizeCountryCode,
   supportsMercadoPagoCountry,
 } from '@barberia/shared';
 import { FastifyInstance } from 'fastify';
@@ -7,7 +8,6 @@ import {
   createMercadoPagoSubscriptionCheckout,
   fetchMercadoPagoPayment,
   mapMercadoPagoStatus,
-  normalizeCountryCode,
   paidPlanIdMatchesAccountPlan,
   resolveMercadoPagoCheckoutUrl,
   serializeSubscription,
@@ -166,16 +166,17 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         const subscription = await prisma.accountSubscription.update({
           where: { accountId: account.id },
           data: {
-            status: 'PENDING_ACTIVATION',
-            provider: 'MANUAL',
+            status: 'PENDING_PAYMENT',
+            provider: 'MERCADO_PAGO',
             checkoutUrl: null,
+            lastProviderStatus: 'mercadopago_not_configured',
           },
         });
 
         return reply.code(202).send({
           checkoutUrl: null,
           subscription: serializeSubscription(subscription),
-          message: 'Mercado Pago todavía no está configurado en este entorno. Te vamos a contactar para activar la cuenta.',
+          message: 'Mercado Pago todavía no está configurado en este entorno. Verificá la configuración del backend para continuar con el pago.',
         });
       }
 
@@ -198,8 +199,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
         data: {
-          status: 'PENDING_ACTIVATION',
-          provider: 'MANUAL',
+          status: 'PENDING_PAYMENT',
+          provider: 'MERCADO_PAGO',
           checkoutUrl: null,
           lastProviderStatus: error instanceof Error ? error.message : 'create_preference_failed',
         },
@@ -208,7 +209,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.code(202).send({
         checkoutUrl: null,
         subscription: serializeSubscription(subscription),
-        message: 'No pudimos iniciar Mercado Pago en este entorno. Te vamos a contactar para activar la cuenta.',
+        message: 'No pudimos iniciar Mercado Pago en este entorno. Verificá la configuración del backend para continuar con el pago.',
       });
     }
   });

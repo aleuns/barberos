@@ -1,8 +1,6 @@
-import type { AccountPlan } from '@barberia/shared';
+import { normalizeCountryCode, type AccountPlan } from '@barberia/shared';
 import { FormEvent, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../lib/api';
-import { toPaidPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
@@ -10,7 +8,11 @@ import { useI18n } from '../shared/i18n/i18n';
 const publicPlanToAccountPlan: Record<string, AccountPlan> = {
   initial: 'INITIAL',
   professional: 'PROFESSIONAL',
+  professional_monthly: 'PROFESSIONAL',
+  professional_annual: 'PROFESSIONAL',
   multi_branch: 'MULTI_BRANCH',
+  multi_branch_monthly: 'MULTI_BRANCH',
+  multi_branch_annual: 'MULTI_BRANCH',
 };
 
 const countryOptions = [
@@ -41,7 +43,8 @@ export function RegisterPage() {
     try {
       setSubmitting(true);
       setError('');
-      const session = await register(form);
+      const normalizedCountryCode = normalizeCountryCode(form.countryCode);
+      const session = await register({ ...form, countryCode: normalizedCountryCode });
       const subscription = session.account?.subscription;
 
       if (!subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE') {
@@ -50,25 +53,7 @@ export function RegisterPage() {
       }
 
       if (subscription.status === 'PENDING_PAYMENT' && session.account) {
-        const planId = toPaidPlanId(session.account.plan);
-        if (!planId) {
-          navigate('/app/onboarding');
-          return;
-        }
-
-        const { data } = await api.post('/payments/mercado-pago/subscriptions', {
-          accountId: session.account.id,
-          planId,
-          billingCycle: 'monthly',
-          country: session.account.countryCode,
-        });
-
-        if (data.checkoutUrl) {
-          window.location.href = data.checkoutUrl;
-          return;
-        }
-
-        navigate('/payment/pending?provider=mercado_pago&mode=configuration', { replace: true });
+        navigate('/payment/pending?provider=mercado_pago', { replace: true });
         return;
       }
 
@@ -99,7 +84,7 @@ export function RegisterPage() {
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.lastNamePlaceholder')} value={form.apellido} onChange={(e) => setForm((c) => ({ ...c, apellido: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder={t('auth.register.emailPlaceholder')} value={form.email} onChange={(e) => setForm((c) => ({ ...c, email: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.phonePlaceholder')} value={form.telefono} onChange={(e) => setForm((c) => ({ ...c, telefono: e.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.businessNamePlaceholder')} value={form.businessName} onChange={(e) => setForm((c) => ({ ...c, businessName: e.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.businessNamePlaceholder')} value={form.businessName} onChange={(e) => setForm((c) => ({ ...c, businessName: e.target.value }))} required minLength={2} />
           <select className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" value={form.countryCode} onChange={(e) => setForm((c) => ({ ...c, countryCode: e.target.value }))}>
             {countryOptions.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>

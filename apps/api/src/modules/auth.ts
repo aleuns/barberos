@@ -125,7 +125,12 @@ function serializeCurrentUser(user: any, activeBarberiaId?: string | null) {
 
 export async function registerAuthRoutes(app: FastifyInstance) {
   app.post('/auth/register', async (request, reply) => {
-    const input = registerSchema.parse(request.body);
+    const parsedInput = registerSchema.safeParse(request.body);
+    if (!parsedInput.success) {
+      return reply.badRequest(parsedInput.error.issues[0]?.message ?? 'No pudimos crear la cuenta. Revisá los datos e intentá nuevamente.');
+    }
+
+    const input = parsedInput.data;
 
     const existing = await prisma.usuario.findUnique({ where: { email: input.email } });
     if (existing) {
