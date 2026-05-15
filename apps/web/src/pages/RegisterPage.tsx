@@ -56,9 +56,10 @@ export function RegisterPage() {
           return;
         }
 
-        const { data } = await api.post('/payments/mercado-pago/create-preference', {
+        const { data } = await api.post('/payments/mercado-pago/subscriptions', {
           accountId: session.account.id,
           planId,
+          billingCycle: 'monthly',
           country: session.account.countryCode,
         });
 

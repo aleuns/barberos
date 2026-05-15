@@ -1,9 +1,11 @@
 import {
+  billingCycleSchema,
   accountPlanRequiresPayment,
   accountPlanToPaidPlanId,
   planIdToAccountPlan,
   supportsMercadoPagoCountry,
   type AccountPlan,
+  type BillingCycle,
 } from '@barberia/shared';
 import { env } from './env';
 
@@ -38,15 +40,15 @@ export function getMercadoPagoConfig(plan: AccountPlan, countryCode: string) {
   }
 
   const price = plan === 'PROFESSIONAL'
-    ? parseConfiguredPrice(env.MERCADO_PAGO_PROFESSIONAL_PRICE)
-    : parseConfiguredPrice(env.MERCADO_PAGO_MULTI_BRANCH_PRICE);
+    ? parseConfiguredPrice(env.MERCADOPAGO_PROFESSIONAL_PRICE)
+    : parseConfiguredPrice(env.MERCADOPAGO_MULTI_BRANCH_PRICE);
 
-  if (!env.MERCADO_PAGO_ACCESS_TOKEN || !price) {
+  if (!env.MERCADOPAGO_ACCESS_TOKEN || !price) {
     return null;
   }
 
   return {
-    accessToken: env.MERCADO_PAGO_ACCESS_TOKEN,
+    accessToken: env.MERCADOPAGO_ACCESS_TOKEN,
     price,
     currencyId: countryCurrencies[countryCode] ?? 'ARS',
   };
@@ -100,18 +102,21 @@ export async function createInitialSubscription(tx: any, account: { id: string; 
 
 export function getPaymentReturnUrls() {
   return {
-    success: `${env.WEB_ORIGIN}/payment/success?provider=mercado_pago`,
-    pending: `${env.WEB_ORIGIN}/payment/pending?provider=mercado_pago`,
-    failure: `${env.WEB_ORIGIN}/payment/failure?provider=mercado_pago`,
+    success: `${env.MERCADOPAGO_SUCCESS_URL}?provider=mercado_pago`,
+    pending: `${env.MERCADOPAGO_PENDING_URL}?provider=mercado_pago`,
+    failure: `${env.MERCADOPAGO_FAILURE_URL}?provider=mercado_pago`,
   };
 }
 
-export async function createMercadoPagoPreference(input: {
+export async function createMercadoPagoSubscriptionCheckout(input: {
   plan: AccountPlan;
+  planId: ReturnType<typeof accountPlanToPaidPlanId>;
+  billingCycle: BillingCycle;
   countryCode: string;
   account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
   subscription: { id: string; externalReference: string };
 }) {
+  billingCycleSchema.parse(input.billingCycle);
   const countryCode = normalizeCountryCode(input.countryCode);
   const config = getMercadoPagoConfig(input.plan, countryCode);
   if (!config) {
@@ -131,7 +136,7 @@ export async function createMercadoPagoPreference(input: {
     external_reference: input.subscription.externalReference,
     back_urls: backUrls,
     auto_return: 'approved',
-    notification_url: env.API_PUBLIC_URL ? `${env.API_PUBLIC_URL}/api/payments/mercado-pago/webhook` : undefined,
+    notification_url: env.MERCADOPAGO_WEBHOOK_URL,
     payer: {
       email: input.account.owner.email,
       name: input.account.owner.nombre,
@@ -140,7 +145,8 @@ export async function createMercadoPagoPreference(input: {
     metadata: {
       accountId: input.account.id,
       subscriptionId: input.subscription.id,
-      plan: accountPlanToPaidPlanId(input.plan),
+      planId: input.planId,
+      billingCycle: input.billingCycle,
       countryCode,
     },
   };
@@ -163,13 +169,13 @@ export async function createMercadoPagoPreference(input: {
 }
 
 export async function fetchMercadoPagoPayment(paymentId: string) {
-  if (!env.MERCADO_PAGO_ACCESS_TOKEN) {
+  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
     return null;
   }
 
   const response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
     headers: {
-      Authorization: `Bearer ${env.MERCADO_PAGO_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
     },
   });
 
@@ -200,6 +206,14 @@ export function mapMercadoPagoStatus(status: string) {
   }
 }
 
-export function paidPlanIdMatchesAccountPlan(planId: 'professional' | 'multi_branch', plan: AccountPlan) {
+export function paidPlanIdMatchesAccountPlan(planId: 'professional_monthly' | 'multi_branch_monthly', plan: AccountPlan) {
   return planIdToAccountPlan(planId) === plan;
+}
+
+export function resolveMercadoPagoCheckoutUrl(preference: { init_point?: string; sandbox_init_point?: string }) {
+  if (env.MERCADOPAGO_ENV === 'sandbox') {
+    return preference.sandbox_init_point ?? preference.init_point ?? null;
+  }
+
+  return preference.init_point ?? preference.sandbox_init_point ?? null;
 }

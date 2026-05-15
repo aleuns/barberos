@@ -9,7 +9,8 @@ export const countryCodeSchema = z.string().trim().min(2).max(2).transform((valu
 export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
 export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
 export const paymentProviderSchema = z.enum(['MERCADO_PAGO', 'MANUAL']);
-export const paidPlanIdSchema = z.enum(['professional', 'multi_branch']);
+export const billingCycleSchema = z.enum(['monthly']);
+export const paidPlanIdSchema = z.enum(['professional_monthly', 'multi_branch_monthly']);
 export const turnoEstadoSchema = z.enum(['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO']);
 export const atencionEstadoSchema = z.enum(['PENDIENTE', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO']);
 export const cobroEstadoSchema = z.enum(['PENDIENTE', 'COBRADO', 'NO_APLICA']);
@@ -73,11 +74,14 @@ export const registerSchema = z.object({
   password: z.string().min(6),
 });
 
-export const createMercadoPagoPreferenceSchema = z.object({
+export const createMercadoPagoSubscriptionSchema = z.object({
   accountId: z.string().min(1),
   planId: paidPlanIdSchema,
+  billingCycle: billingCycleSchema,
   country: mercadoPagoCountrySchema,
 });
+
+export const createMercadoPagoPreferenceSchema = createMercadoPagoSubscriptionSchema;
 
 export const createBarberiaSchema = z.object({
   nombre: z.string().min(2),
@@ -322,9 +326,11 @@ export type CountryCode = z.infer<typeof countryCodeSchema>;
 export type MercadoPagoCountry = z.infer<typeof mercadoPagoCountrySchema>;
 export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 export type PaymentProvider = z.infer<typeof paymentProviderSchema>;
+export type BillingCycle = z.infer<typeof billingCycleSchema>;
 export type PaidPlanId = z.infer<typeof paidPlanIdSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
+export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPagoSubscriptionSchema>;
 export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
 export type CreateBarberiaInput = z.infer<typeof createBarberiaSchema>;
 export type ClienteInput = z.infer<typeof clienteSchema>;
@@ -409,16 +415,16 @@ export function supportsMercadoPagoCountry(countryCode: string) {
 }
 
 export function planIdToAccountPlan(planId: PaidPlanId): AccountPlan {
-  return planId === 'professional' ? 'PROFESSIONAL' : 'MULTI_BRANCH';
+  return planId === 'professional_monthly' ? 'PROFESSIONAL' : 'MULTI_BRANCH';
 }
 
 export function accountPlanToPaidPlanId(plan: AccountPlan): PaidPlanId | null {
   if (plan === 'PROFESSIONAL') {
-    return 'professional';
+    return 'professional_monthly';
   }
 
   if (plan === 'MULTI_BRANCH') {
-    return 'multi_branch';
+    return 'multi_branch_monthly';
   }
 
   return null;

@@ -1,15 +1,15 @@
 import {
-  createMercadoPagoPreferenceSchema,
-  paidPlanIdSchema,
+  createMercadoPagoSubscriptionSchema,
   supportsMercadoPagoCountry,
 } from '@barberia/shared';
 import { FastifyInstance } from 'fastify';
 import {
-  createMercadoPagoPreference,
+  createMercadoPagoSubscriptionCheckout,
   fetchMercadoPagoPayment,
   mapMercadoPagoStatus,
   normalizeCountryCode,
   paidPlanIdMatchesAccountPlan,
+  resolveMercadoPagoCheckoutUrl,
   serializeSubscription,
 } from '../lib/payments';
 import { prisma } from '../lib/prisma';
@@ -101,8 +101,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/payments/mercado-pago/create-preference', { preHandler: [requireAuth] }, async (request, reply) => {
-    const input = createMercadoPagoPreferenceSchema.parse(request.body);
+  app.post('/payments/mercado-pago/subscriptions', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = createMercadoPagoSubscriptionSchema.parse(request.body);
     const account = await loadOwnedAccount(request.authUser!.id);
 
     if (!account || !account.subscription || account.id !== input.accountId) {
@@ -142,8 +142,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     try {
-      const preference = await createMercadoPagoPreference({
+      const preference = await createMercadoPagoSubscriptionCheckout({
         plan: account.plan,
+        planId: input.planId,
+        billingCycle: input.billingCycle,
         countryCode,
         account: {
           id: account.id,
@@ -177,7 +179,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         });
       }
 
-      const checkoutUrl = preference.init_point ?? preference.sandbox_init_point ?? null;
+      const checkoutUrl = resolveMercadoPagoCheckoutUrl(preference);
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
         data: {

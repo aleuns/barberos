@@ -22,9 +22,10 @@ export function PaymentFailurePage() {
     setSubmitting(true);
     setMessage('');
     try {
-      const { data } = await api.post('/payments/mercado-pago/create-preference', {
+      const { data } = await api.post('/payments/mercado-pago/subscriptions', {
         accountId: account.id,
         planId,
+        billingCycle: 'monthly',
         country: account.countryCode,
       });
 
