@@ -1,10 +1,12 @@
-import { normalizeCountryCode, supportsMercadoPagoCountry, type AccountPlan } from '@barberia/shared';
+import { getPlanCyclePrice, normalizeCountryCode, readPlanPriceCatalogFromEnv, supportsMercadoPagoCountry, type AccountPlan } from '@barberia/shared';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticPanel';
 import { api } from '../lib/api';
 import { toPaidPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { extractMercadoPagoReturnParams, humanizeMercadoPagoReturn, humanizeMercadoPagoStatusDetail, resolveMercadoPagoPaymentId, type MercadoPagoPaymentDiagnostic, type MercadoPagoPreferenceDiagnostic } from '../lib/mercadoPagoMessages';
 
 type SubscriptionSnapshot = {
   id?: string;
@@ -13,6 +15,8 @@ type SubscriptionSnapshot = {
   status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
   provider: 'MERCADO_PAGO' | 'MANUAL' | null;
   checkoutUrl?: string | null;
+  providerReferenceId?: string | null;
+  providerPaymentId?: string | null;
   lastProviderStatus?: string | null;
 };
 
@@ -22,6 +26,27 @@ const planLabels: Record<AccountPlan, string> = {
   MULTI_BRANCH: 'Multi Sucursal',
 };
 
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+function isLoopbackUrl(value?: string | null) {
+  if (!value) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(value);
+    return ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function PaymentPendingPage() {
   const { token, account } = useAuth();
   const [searchParams] = useSearchParams();
@@ -29,6 +54,15 @@ export function PaymentPendingPage() {
   const [checkoutUrl, setCheckoutUrl] = useState(account?.subscription?.checkoutUrl ?? null);
   const [loadingCheckout, setLoadingCheckout] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'mercado_pago'>('mercado_pago');
+  const [paymentDiagnostic, setPaymentDiagnostic] = useState<MercadoPagoPaymentDiagnostic | null>(null);
+  const [preferenceDiagnostic, setPreferenceDiagnostic] = useState<MercadoPagoPreferenceDiagnostic | null>(null);
+  const [diagnosticLoading, setDiagnosticLoading] = useState(false);
+  const [diagnosticError, setDiagnosticError] = useState('');
+  const queryParams = extractMercadoPagoReturnParams(searchParams);
+  const paymentId = resolveMercadoPagoPaymentId(searchParams);
+  const returnPreferenceId = searchParams.get('preference_id');
+  const statusDetailMessage = humanizeMercadoPagoStatusDetail(paymentDiagnostic?.status_detail ?? searchParams.get('status_detail'));
 
   useEffect(() => {
     if (!token) {
@@ -36,24 +70,78 @@ export function PaymentPendingPage() {
     }
 
     let cancelled = false;
-    void api.get('/payments/subscription-status').then((response) => {
-      if (!cancelled) {
-        setSubscription(response.data.subscription);
-        setCheckoutUrl(response.data.subscription?.checkoutUrl ?? null);
+    void (async () => {
+      if (paymentId) {
+        setDiagnosticLoading(true);
+        setDiagnosticError('');
+
+        try {
+          const paymentResponse = await api.get(`/payments/mercadopago/status/${paymentId}`);
+          if (!cancelled) {
+            setPaymentDiagnostic(paymentResponse.data.payment ?? null);
+          }
+        } catch (error) {
+          if (!cancelled) {
+            setDiagnosticError(humanizeApiError(error, { fallback: 'No pudimos consultar el detalle técnico del pago en Mercado Pago.' }));
+          }
+        } finally {
+          if (!cancelled) {
+            setDiagnosticLoading(false);
+          }
+        }
       }
-    }).catch(() => undefined);
+
+      try {
+        const response = await api.get('/payments/subscription-status', {
+          params: {
+            provider: searchParams.get('provider') ?? undefined,
+            payment_id: searchParams.get('payment_id') ?? undefined,
+            collection_id: searchParams.get('collection_id') ?? undefined,
+            merchant_order_id: searchParams.get('merchant_order_id') ?? undefined,
+            preference_id: searchParams.get('preference_id') ?? undefined,
+            status: searchParams.get('status') ?? searchParams.get('collection_status') ?? undefined,
+            status_detail: searchParams.get('status_detail') ?? undefined,
+            external_reference: searchParams.get('external_reference') ?? undefined,
+            payment_type: searchParams.get('payment_type') ?? undefined,
+            site_id: searchParams.get('site_id') ?? undefined,
+            processing_mode: searchParams.get('processing_mode') ?? undefined,
+            merchant_account_id: searchParams.get('merchant_account_id') ?? undefined,
+          },
+        });
+
+        if (!cancelled) {
+          setSubscription(response.data.subscription);
+          setCheckoutUrl(response.data.subscription?.checkoutUrl ?? null);
+
+          const preferenceId = returnPreferenceId ?? response.data.subscription?.providerReferenceId ?? null;
+          if (preferenceId) {
+            try {
+              const preferenceResponse = await api.get(`/payments/mercadopago/preference/${preferenceId}`);
+              if (!cancelled) {
+                setPreferenceDiagnostic(preferenceResponse.data.preference ?? null);
+              }
+            } catch (error) {
+              if (!cancelled) {
+                setDiagnosticError(humanizeApiError(error, { fallback: 'No pudimos consultar el detalle técnico de la preferencia en Mercado Pago.' }));
+              }
+            }
+          }
+        }
+      } catch {
+        return undefined;
+      }
+    })();
 
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [paymentId, returnPreferenceId, searchParams, token]);
 
   const normalizedCountryCode = normalizeCountryCode(subscription?.countryCode ?? account?.countryCode ?? '');
   const supportsAutomaticCheckout = supportsMercadoPagoCountry(normalizedCountryCode);
   const planId = toPaidPlanId(account?.plan);
   const isPendingPayment = subscription?.status === 'PENDING_PAYMENT';
   const canContinueToPayment = Boolean(account?.id && planId && isPendingPayment && supportsAutomaticCheckout);
-  const checkoutReady = Boolean(checkoutUrl);
 
   async function handleContinueToPayment() {
     if (!canContinueToPayment || !account?.id || !planId) {
@@ -94,47 +182,157 @@ export function PaymentPendingPage() {
   const showPastDueMessage = subscription?.status === 'PAST_DUE' || subscription?.status === 'PAYMENT_FAILED';
   const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage;
   const currentPlanLabel = account?.plan ? planLabels[account.plan] : 'seleccionado';
+  const currentPlan = account?.plan ?? 'PROFESSIONAL';
+  const pricingCatalog = readPlanPriceCatalogFromEnv(import.meta.env as Record<string, string | number | undefined>);
+  const totalAmount = getPlanCyclePrice(pricingCatalog, currentPlan, 'monthly');
+  const pendingReturnMessage = humanizeMercadoPagoReturn(
+    searchParams,
+    'Estamos esperando la confirmación del pago para activar tu suscripción. Cuando se apruebe, podrás seguir al dashboard.',
+  );
+  const paymentButtonLabel = loadingCheckout ? 'Redirigiendo a la pasarela...' : 'Pagar';
+  const preferenceWarnings = [
+    preferenceDiagnostic && Object.values(preferenceDiagnostic.back_urls ?? {}).every((value) => !value)
+      ? 'Mercado Pago guardó la preferencia sin back_urls efectivos. Si el checkout falla o queda pendiente, no podrá redirigir de vuelta a Barber Manager.'
+      : null,
+    isLoopbackUrl(preferenceDiagnostic?.notification_url)
+      ? 'El webhook apunta a localhost. Mercado Pago no puede llamar esa URL desde internet, así que no confirmará pagos por webhook en este entorno.'
+      : null,
+  ].filter((value): value is string => Boolean(value));
 
   return (
     <div className="grid min-h-screen place-items-center bg-[radial-gradient(circle_at_top,_#1f140c,_#120d08_48%,_#090909)] px-6 text-white">
-      <div className="w-full max-w-2xl rounded-[2rem] border border-gold/20 bg-black/55 p-8 shadow-[0_24px_80px_rgba(0,0,0,0.35)] backdrop-blur">
-        <p className="text-sm uppercase tracking-[0.32em] text-gold/80">Pago pendiente</p>
-        <h1 className="mt-3 font-display text-4xl text-ivory">Tu cuenta ya fue creada</h1>
-        <p className="mt-4 text-sm leading-7 text-mist">
-          {showPaymentPrompt
-            ? `Para activar el plan ${currentPlanLabel}, completá el pago con Mercado Pago.`
-            : showConfigurationMessage
-            ? 'La cuenta está creada, pero Mercado Pago no está configurado correctamente en este entorno. Revisá las variables del backend para continuar con el checkout.'
-            : showManualMessage
-            ? 'Tu país todavía no tiene pasarela automática configurada. Te vamos a contactar para activar la cuenta.'
-            : showPastDueMessage
-              ? 'La cuenta existe, pero la suscripción tiene pagos pendientes. Regularízala para recuperar acceso completo al dashboard.'
-              : 'Estamos esperando la confirmación del pago para activar tu suscripción. Cuando se apruebe, podrás seguir al dashboard.'}
-        </p>
-        {checkoutError ? <p className="mt-4 text-sm text-rose-300">{checkoutError}</p> : null}
-        <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-4 text-sm text-mist">
-          Estado actual: <span className="font-semibold text-ivory">{subscription?.status ?? 'PENDING_PAYMENT'}</span>
-        </div>
-        <div className="mt-8 flex flex-wrap gap-3">
-          {canContinueToPayment ? (
-            <button
-              type="button"
-              className="inline-flex items-center gap-3 rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian disabled:cursor-not-allowed disabled:opacity-60"
-              onClick={handleContinueToPayment}
-              disabled={loadingCheckout}
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#009ee3] text-xs font-black uppercase tracking-[0.14em] text-white">
-                MP
-              </span>
-              <span>{loadingCheckout ? 'Preparando checkout de Mercado Pago...' : 'Continuar con Mercado Pago'}</span>
-            </button>
-          ) : null}
-          <Link to="/payment/success" className="rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian">
-            Verificar activación
-          </Link>
-          <Link to="/login" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
-            Volver al login
-          </Link>
+      <div className="w-full max-w-5xl rounded-[2rem] border border-gold/20 bg-black/55 p-8 shadow-[0_24px_80px_rgba(0,0,0,0.35)] backdrop-blur md:p-10">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.9fr)]">
+          <section>
+            <p className="text-sm uppercase tracking-[0.32em] text-gold/80">Pago pendiente</p>
+            <h1 className="mt-3 font-display text-4xl text-ivory">Tu cuenta ya fue creada</h1>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-mist">
+              {showPaymentPrompt
+                ? `Para activar el plan ${currentPlanLabel}, completá el pago y confirmá tu suscripción.`
+                : showConfigurationMessage
+                ? 'La cuenta está creada, pero Mercado Pago no pudo iniciar el checkout. Revisá el Access Token TEST del vendedor y las URLs del backend antes de reintentar.'
+                : showManualMessage
+                ? 'Tu país todavía no tiene pasarela automática configurada. Te vamos a contactar para activar la cuenta.'
+                : showPastDueMessage
+                  ? 'La cuenta existe, pero la suscripción tiene pagos pendientes. Regularízala para recuperar acceso completo al dashboard.'
+                  : pendingReturnMessage}
+            </p>
+            {checkoutError ? <p className="mt-4 text-sm text-rose-300">{checkoutError}</p> : null}
+            <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-4 text-sm text-mist">
+              Estado actual: <span className="font-semibold text-ivory">{subscription?.status ?? 'PENDING_PAYMENT'}</span>
+              {paymentDiagnostic?.status ? <span className="ml-3">Pago MP: <span className="font-semibold text-ivory">{paymentDiagnostic.status}</span></span> : null}
+              {paymentDiagnostic?.status_detail ? <p className="mt-2">Detalle técnico: <span className="font-semibold text-ivory">{paymentDiagnostic.status_detail}</span></p> : null}
+              {preferenceDiagnostic?.id ? <p className="mt-2">Preferencia MP: <span className="font-semibold text-ivory">{preferenceDiagnostic.id}</span></p> : null}
+              {statusDetailMessage ? <p className="mt-2 text-amber-200">{statusDetailMessage}</p> : null}
+            </div>
+            {preferenceWarnings.length > 0 ? (
+              <div className="mt-4 rounded-3xl border border-amber-400/25 bg-amber-500/10 px-5 py-4 text-sm text-amber-100">
+                {preferenceWarnings.map((warning) => (
+                  <p key={warning} className="leading-6">{warning}</p>
+                ))}
+              </div>
+            ) : null}
+            <MercadoPagoDiagnosticPanel
+              queryParams={queryParams}
+              payment={paymentDiagnostic}
+              preference={preferenceDiagnostic}
+              loading={diagnosticLoading}
+              error={diagnosticError}
+            />
+
+            <div className="mt-8 rounded-[1.75rem] border border-white/10 bg-white/[0.03] p-6">
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-gold/70">Seleccione la forma de pago</p>
+              <div role="radiogroup" aria-label="Seleccione la forma de pago" className="mt-4 grid gap-4">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedPaymentMethod === 'mercado_pago'}
+                  className="flex w-full items-center justify-between rounded-3xl border border-[#009ee3]/40 bg-[#009ee3]/10 px-5 py-4 text-left transition hover:border-[#009ee3]/70"
+                  onClick={() => setSelectedPaymentMethod('mercado_pago')}
+                >
+                  <div className="flex items-center gap-4">
+                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#009ee3] text-sm font-black uppercase tracking-[0.16em] text-white">
+                      MP
+                    </span>
+                    <div>
+                      <p className="text-base font-semibold text-ivory">Mercado Pago</p>
+                      <p className="text-sm text-mist">Pago online inmediato para acreditar tu plan.</p>
+                    </div>
+                  </div>
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-white/5">
+                    <span className="h-3 w-3 rounded-full bg-[#009ee3]" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="mt-6 flex flex-wrap gap-3">
+                {canContinueToPayment ? (
+                  <button
+                    type="button"
+                    className="inline-flex min-w-[180px] items-center justify-center rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={handleContinueToPayment}
+                    disabled={loadingCheckout || selectedPaymentMethod !== 'mercado_pago'}
+                  >
+                    {paymentButtonLabel}
+                  </button>
+                ) : null}
+                <Link to="/payment/success" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
+                  Verificar activación
+                </Link>
+                <Link to="/login" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
+                  Volver al login
+                </Link>
+              </div>
+            </div>
+          </section>
+
+          <aside className="rounded-[1.75rem] border border-white/10 bg-white/[0.04] p-6 lg:sticky lg:top-8 lg:self-start">
+            <p className="text-xs font-semibold uppercase tracking-[0.28em] text-gold/70">Resumen de compra</p>
+            <div className="mt-5 space-y-4">
+              <div className="rounded-3xl border border-white/10 bg-black/20 px-5 py-4">
+                <p className="text-xs uppercase tracking-[0.2em] text-mist/80">Plan</p>
+                <p className="mt-2 text-xl font-semibold text-ivory">{currentPlanLabel}</p>
+              </div>
+
+              <div className="rounded-3xl border border-white/10 bg-black/20 px-5 py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.2em] text-mist/80">Facturación</p>
+                    <p className="mt-2 text-base font-semibold text-ivory">Mensual</p>
+                  </div>
+                  <span className="rounded-full border border-gold/25 bg-gold/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-gold">
+                    Disponible ahora
+                  </span>
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-4 border-t border-white/10 pt-3">
+                  <div>
+                    <p className="text-sm font-medium text-ivory">Anual</p>
+                    <p className="text-xs text-mist">Próximamente con más medios de pago.</p>
+                  </div>
+                  <span className="rounded-full border border-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-mist/80">
+                    Próximamente
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-3xl border border-white/10 bg-black/20 px-5 py-4">
+                <p className="text-xs uppercase tracking-[0.2em] text-mist/80">Forma de pago</p>
+                <p className="mt-2 text-base font-semibold text-ivory">Mercado Pago</p>
+              </div>
+
+              <div className="rounded-3xl border border-gold/20 bg-gold/10 px-5 py-5">
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.2em] text-gold/80">Total a pagar</p>
+                    <p className="mt-2 text-3xl font-semibold text-ivory">{formatCurrency(totalAmount)}</p>
+                  </div>
+                  <span className="rounded-full border border-gold/30 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-gold">
+                    ARS
+                  </span>
+                </div>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
     </div>

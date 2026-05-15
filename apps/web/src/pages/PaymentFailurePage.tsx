@@ -1,14 +1,58 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticPanel';
 import { api } from '../lib/api';
 import { toPaidPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { normalizeCountryCode } from '@barberia/shared';
+import { humanizeApiError } from '../lib/humanizeApiError';
+import { extractMercadoPagoReturnParams, humanizeMercadoPagoReturn, humanizeMercadoPagoStatusDetail, resolveMercadoPagoPaymentId, type MercadoPagoPaymentDiagnostic } from '../lib/mercadoPagoMessages';
 
 export function PaymentFailurePage() {
-  const { account } = useAuth();
+  const { account, token } = useAuth();
+  const [searchParams] = useSearchParams();
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
+  const [paymentDiagnostic, setPaymentDiagnostic] = useState<MercadoPagoPaymentDiagnostic | null>(null);
+  const [diagnosticLoading, setDiagnosticLoading] = useState(false);
+  const [diagnosticError, setDiagnosticError] = useState('');
+  const queryParams = extractMercadoPagoReturnParams(searchParams);
+  const paymentId = resolveMercadoPagoPaymentId(searchParams);
+  const merchantOrderId = searchParams.get('merchant_order_id');
+  const preferenceId = searchParams.get('preference_id');
+  const returnMessage = humanizeMercadoPagoReturn(
+    searchParams,
+    'Mercado Pago no aprobó el cobro. Tu plan sigue pendiente hasta que completes un pago válido.',
+  );
+  const technicalMessage = humanizeMercadoPagoStatusDetail(paymentDiagnostic?.status_detail ?? searchParams.get('status_detail'));
+
+  useEffect(() => {
+    if (!token || !paymentId) {
+      return;
+    }
+
+    let cancelled = false;
+    setDiagnosticLoading(true);
+    setDiagnosticError('');
+
+    void api.get(`/payments/mercadopago/status/${paymentId}`).then((response) => {
+      if (!cancelled) {
+        setPaymentDiagnostic(response.data.payment ?? null);
+      }
+    }).catch((error) => {
+      if (!cancelled) {
+        setDiagnosticError(humanizeApiError(error, { fallback: 'No pudimos consultar el detalle técnico del pago en Mercado Pago.' }));
+      }
+    }).finally(() => {
+      if (!cancelled) {
+        setDiagnosticLoading(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [paymentId, token]);
 
   async function handleRetry() {
     if (!account) {
@@ -35,9 +79,9 @@ export function PaymentFailurePage() {
         return;
       }
 
-      setMessage(data.message || 'No pudimos reiniciar el checkout automático.');
+      setMessage(humanizeApiError(data.message ?? 'No pudimos reiniciar el checkout automático.'));
     } catch {
-      setMessage('No pudimos reiniciar el pago automáticamente.');
+      setMessage(humanizeApiError('No pudimos reiniciar el pago automáticamente.'));
     } finally {
       setSubmitting(false);
     }
@@ -49,9 +93,26 @@ export function PaymentFailurePage() {
         <p className="text-sm uppercase tracking-[0.32em] text-gold/80">Pago no aprobado</p>
         <h1 className="mt-3 font-display text-4xl text-ivory">La cuenta quedó creada, pero la suscripción sigue pendiente</h1>
         <p className="mt-4 text-sm leading-7 text-mist">
-          Puedes volver a intentar el checkout o ingresar más tarde para continuar la activación desde el mismo flujo comercial.
+          {returnMessage}
         </p>
+        {technicalMessage ? <p className="mt-4 text-sm text-amber-200">Motivo técnico: {technicalMessage}</p> : null}
+        {(paymentId || merchantOrderId || preferenceId || paymentDiagnostic?.status) ? (
+          <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-4 text-sm text-mist">
+            {paymentId ? <p>Operacion de Mercado Pago: <span className="font-semibold text-ivory">#{paymentId}</span></p> : null}
+            {merchantOrderId ? <p>Orden de Mercado Pago: <span className="font-semibold text-ivory">#{merchantOrderId}</span></p> : null}
+            {preferenceId ? <p>Preferencia: <span className="font-semibold text-ivory">{preferenceId}</span></p> : null}
+            {paymentDiagnostic?.status ? <p>Estado técnico: <span className="font-semibold text-ivory">{paymentDiagnostic.status}</span></p> : null}
+            {paymentDiagnostic?.status_detail ? <p>Detalle técnico: <span className="font-semibold text-ivory">{paymentDiagnostic.status_detail}</span></p> : null}
+            {paymentDiagnostic?.payment_method_id ? <p>Medio de pago: <span className="font-semibold text-ivory">{paymentDiagnostic.payment_method_id}</span></p> : null}
+          </div>
+        ) : null}
         {message ? <p className="mt-4 text-sm text-amber-300">{message}</p> : null}
+        <MercadoPagoDiagnosticPanel
+          queryParams={queryParams}
+          payment={paymentDiagnostic}
+          loading={diagnosticLoading}
+          error={diagnosticError}
+        />
         <div className="mt-8 flex flex-wrap gap-3">
           <button type="button" className="rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian disabled:opacity-60" disabled={submitting || !account} onClick={() => void handleRetry()}>
             {submitting ? 'Reintentando...' : 'Reintentar pago'}

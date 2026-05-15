@@ -82,6 +82,14 @@ Variables incluidas:
 - `PORT`
 - `WEB_ORIGIN`
 - `VITE_API_URL`
+- `API_PUBLIC_URL`
+- `MERCADOPAGO_ACCESS_TOKEN`
+- `MERCADOPAGO_PUBLIC_KEY`
+- `MERCADOPAGO_SELLER_USER_ID`
+- `MERCADOPAGO_SUCCESS_URL`
+- `MERCADOPAGO_PENDING_URL`
+- `MERCADOPAGO_FAILURE_URL`
+- `MERCADOPAGO_WEBHOOK_URL`
 
 ## Levantar PostgreSQL
 
@@ -106,7 +114,11 @@ npm run prisma:generate
 
 En una terminal:
 
+## Limpieza de corrida en testing
 fuser -k 4000/tcp 5173/tcp 5174/tcp 5175/tcp
+
+## Limpieza usuarios aleuns y test
+ ./cleanup-test-users.sh
 
 ```bash
 env -u NODE_OPTIONS npm run dev:api
@@ -131,7 +143,7 @@ npm run dev
 ```
 
 - API: `http://localhost:4000`
-- Frontend: `http://localhost:5173`
+- Frontend: `http://localhost:5174`
 - Landing: `http://localhost:5175`
 
 ## Landing comercial
@@ -149,7 +161,7 @@ npm run preview:landing
 URLs locales:
 
 - Landing: `http://localhost:5175`
-- Sistema: `http://localhost:5173`
+- Sistema: `http://localhost:5174`
 
 La landing esta orientada a duenos y gerentes de barberias, con copy comercial, planes, testimonios de ejemplo, formulario de contacto local y botones para compartir en redes.
 
@@ -246,6 +258,37 @@ Tambien puedes compilar solo la landing:
 ```bash
 npm run build:landing
 ```
+
+## Mercado Pago sandbox
+
+El flujo actual usa Checkout Pro con preferencia creada en backend. La credencial privada siempre vive en `.env`, nunca en frontend.
+
+Configuracion minima local:
+
+```env
+MERCADOPAGO_ENV=sandbox
+MERCADOPAGO_ACCESS_TOKEN=APP_USR-... o TEST-...
+MERCADOPAGO_PUBLIC_KEY=APP_USR-... o TEST-...
+MERCADOPAGO_SELLER_USER_ID=TU_USER_ID_VENDEDOR_TEST
+MERCADOPAGO_SUCCESS_URL=http://localhost:5174/payment/success
+MERCADOPAGO_PENDING_URL=http://localhost:5174/payment/pending
+MERCADOPAGO_FAILURE_URL=http://localhost:5174/payment/failure
+MERCADOPAGO_WEBHOOK_URL=https://TU-URL-PUBLICA/api/payments/mercado-pago/webhook
+```
+
+Chequeo rapido de la credencial configurada:
+
+```bash
+npm run mercadopago:whoami
+```
+
+El resultado debe mostrar `matchesConfiguredSeller: true`. Si devuelve `false`, la preferencia se esta creando con otra cuenta y el checkout sandbox puede rechazar el pago por mezclar comprador y vendedor.
+
+Nota: cuando la app pertenece a una cuenta TEST creada en Developers, Mercado Pago puede mostrar credenciales con prefijo `APP_USR`. Siguen siendo válidas para sandbox siempre que el owner coincida con `MERCADOPAGO_SELLER_USER_ID`.
+
+Para webhook local, exponer la API con `ngrok` u otra URL publica y apuntar `MERCADOPAGO_WEBHOOK_URL` a `/api/payments/mercado-pago/webhook`.
+
+La guia operativa completa esta en `docs/payments-mercado-pago-testing.md`.
 
 ## Notas técnicas
 

@@ -42,6 +42,7 @@ export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
 export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
 export const paymentProviderSchema = z.enum(['MERCADO_PAGO', 'MANUAL']);
 export const billingCycleSchema = z.enum(['monthly']);
+export const planPriceBillingCycleSchema = z.enum(['monthly', 'annual']);
 export const paidPlanIdSchema = z.enum(['professional_monthly', 'multi_branch_monthly']);
 export const turnoEstadoSchema = z.enum(['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO']);
 export const atencionEstadoSchema = z.enum(['PENDIENTE', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO']);
@@ -516,6 +517,97 @@ export function getAccountPlanLimit(plan: AccountPlan, key: keyof (typeof accoun
 
 export function accountPlanRequiresPayment(plan: AccountPlan) {
   return plan !== 'INITIAL';
+}
+
+export type PlanPriceBillingCycle = z.infer<typeof planPriceBillingCycleSchema>;
+
+export const defaultPlanPriceCatalog = {
+  INITIAL: {
+    monthly: 0,
+    annual: 0,
+  },
+  PROFESSIONAL: {
+    monthly: 40000,
+    annual: 50000,
+  },
+  MULTI_BRANCH: {
+    monthly: 80000,
+    annual: 100000,
+  },
+} satisfies Record<AccountPlan, Record<PlanPriceBillingCycle, number>>;
+
+export type PlanPriceCatalog = typeof defaultPlanPriceCatalog;
+
+function parsePlanPriceValue(value: string | number | undefined) {
+  if (value === undefined || value === '') {
+    return undefined;
+  }
+
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+export function resolvePlanPriceCatalog(
+  overrides?: Partial<Record<AccountPlan, Partial<Record<PlanPriceBillingCycle, string | number | undefined>>>>,
+): PlanPriceCatalog {
+  return {
+    INITIAL: {
+      monthly: parsePlanPriceValue(overrides?.INITIAL?.monthly) ?? defaultPlanPriceCatalog.INITIAL.monthly,
+      annual: parsePlanPriceValue(overrides?.INITIAL?.annual) ?? defaultPlanPriceCatalog.INITIAL.annual,
+    },
+    PROFESSIONAL: {
+      monthly: parsePlanPriceValue(overrides?.PROFESSIONAL?.monthly) ?? defaultPlanPriceCatalog.PROFESSIONAL.monthly,
+      annual: parsePlanPriceValue(overrides?.PROFESSIONAL?.annual) ?? defaultPlanPriceCatalog.PROFESSIONAL.annual,
+    },
+    MULTI_BRANCH: {
+      monthly: parsePlanPriceValue(overrides?.MULTI_BRANCH?.monthly) ?? defaultPlanPriceCatalog.MULTI_BRANCH.monthly,
+      annual: parsePlanPriceValue(overrides?.MULTI_BRANCH?.annual) ?? defaultPlanPriceCatalog.MULTI_BRANCH.annual,
+    },
+  };
+}
+
+export function readPlanPriceCatalogFromEnv(
+  source: Record<string, string | number | undefined>,
+  prefix = 'PLAN',
+) {
+  return resolvePlanPriceCatalog({
+    INITIAL: {
+      monthly: source[`${prefix}_INITIAL_MONTHLY`],
+      annual: source[`${prefix}_INITIAL_ANNUAL`],
+    },
+    PROFESSIONAL: {
+      monthly: source[`${prefix}_PROFESSIONAL_MONTHLY`],
+      annual: source[`${prefix}_PROFESSIONAL_ANNUAL`],
+    },
+    MULTI_BRANCH: {
+      monthly: source[`${prefix}_MULTI_BRANCH_MONTHLY`],
+      annual: source[`${prefix}_MULTI_BRANCH_ANNUAL`],
+    },
+  });
+}
+
+export function getPlanCyclePrice(catalog: PlanPriceCatalog, plan: AccountPlan, cycle: PlanPriceBillingCycle) {
+  return catalog[plan][cycle];
+}
+
+export function getPlanMonthlyEquivalentPrice(catalog: PlanPriceCatalog, plan: AccountPlan, cycle: PlanPriceBillingCycle) {
+  const price = getPlanCyclePrice(catalog, plan, cycle);
+  if (cycle === 'annual' && price > 0) {
+    return Math.round(price / 12);
+  }
+
+  return price;
+}
+
+export function getPlanAnnualSavingsPercentage(catalog: PlanPriceCatalog, plan: AccountPlan) {
+  const monthlyPrice = getPlanCyclePrice(catalog, plan, 'monthly');
+  const annualPrice = getPlanCyclePrice(catalog, plan, 'annual');
+
+  if (monthlyPrice <= 0 || annualPrice <= 0) {
+    return 0;
+  }
+
+  return Math.max(0, Math.round((1 - annualPrice / (monthlyPrice * 12)) * 100));
 }
 
 export function subscriptionAllowsDashboardAccess(status: SubscriptionStatus) {

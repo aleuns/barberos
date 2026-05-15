@@ -23,12 +23,13 @@ Definir estas variables en el backend local:
 
 ```env
 MERCADOPAGO_ENV=sandbox
-MERCADOPAGO_ACCESS_TOKEN=TEST-...
-MERCADOPAGO_PUBLIC_KEY=TEST-...
-MERCADOPAGO_SUCCESS_URL=http://localhost:5173/payment/success
-MERCADOPAGO_PENDING_URL=http://localhost:5173/payment/pending
-MERCADOPAGO_FAILURE_URL=http://localhost:5173/payment/failure
-MERCADOPAGO_WEBHOOK_URL=http://localhost:4000/api/payments/mercado-pago/webhook
+MERCADOPAGO_ACCESS_TOKEN=APP_USR-... o TEST-...
+MERCADOPAGO_PUBLIC_KEY=APP_USR-... o TEST-...
+MERCADOPAGO_SELLER_USER_ID=TU_USER_ID_VENDEDOR_TEST
+MERCADOPAGO_SUCCESS_URL=http://localhost:5174/payment/success
+MERCADOPAGO_PENDING_URL=http://localhost:5174/payment/pending
+MERCADOPAGO_FAILURE_URL=http://localhost:5174/payment/failure
+MERCADOPAGO_WEBHOOK_URL=https://TU-URL-PUBLICA/api/payments/mercado-pago/webhook
 ```
 
 Notas:
@@ -36,8 +37,27 @@ Notas:
 - Para Argentina usar `site_id = MLA`.
 - Estas credenciales deben existir solo en backend o en tu entorno local seguro.
 - El frontend no necesita `ACCESS_TOKEN`.
+- El Access Token debe pertenecer al vendedor TEST. No uses la cuenta compradora para crear la preferencia.
+- Podés validar la credencial actual con `npm run mercadopago:whoami`.
+- En cuentas TEST creadas desde Developers es normal que Mercado Pago muestre credenciales de producción con prefijo `APP_USR`. Igual sirven para sandbox si pertenecen al vendedor TEST correcto.
 
-## 2. Crear usuario comprador de prueba
+## 2. Verificar que el backend usa el vendedor correcto
+
+Ejecutar:
+
+```bash
+npm run mercadopago:whoami
+```
+
+Resultado esperado:
+
+- `accessTokenKind` puede ser `TEST` o `APP_USR`.
+- `tokenOwner.userId` debe coincidir con `MERCADOPAGO_SELLER_USER_ID`.
+- `matchesConfiguredSeller` debe ser `true`.
+
+Si `matchesConfiguredSeller` es `false`, la preferencia se está creando con otra cuenta y el checkout puede rechazar el flujo por mezclar comprador y vendedor.
+
+## 3. Crear o usar usuario comprador de prueba
 
 Crear un comprador ficticio de sandbox con el access token de prueba:
 
@@ -69,26 +89,44 @@ curl -X POST \
   }'
 ```
 
-## 3. Probar flujo completo
+Si ya tenés una cuenta compradora TEST fuera del repositorio, reutilizala. No guardes su contraseña dentro del proyecto.
+
+## 4. Probar flujo completo
 
 Flujo esperado:
 
-1. Landing.
-2. Register con plan pago.
-3. Crear `Account` con estado `pending_payment`.
-4. Backend crea checkout o suscripcion.
-5. Redireccion a Mercado Pago.
-6. Pagar con usuario test.
-7. Volver por `success`, `pending` o `failure`.
-8. Webhook o consulta backend confirma el pago.
-9. Habilitar dashboard solo cuando el backend confirme el estado correcto.
+1. Levantar base, API y web local.
+2. Confirmar que `npm run mercadopago:whoami` devuelve `matchesConfiguredSeller: true`.
+3. Register con plan pago.
+4. Crear `Account` con estado `pending_payment`.
+5. Backend crea la preferencia con el vendedor TEST.
+6. Frontend redirige a `sandbox_init_point`.
+7. Iniciar sesión en checkout con la cuenta compradora TEST.
+8. Pagar con una tarjeta de prueba aprobada.
+9. Volver por `success`, `pending` o `failure`.
+10. Webhook o consulta backend confirma el pago.
+11. Habilitar dashboard solo cuando el backend confirme el estado correcto.
 
 Resultado esperado:
 
 - `success_url` por si sola no activa nada.
 - El dashboard queda habilitado solo si la suscripcion pasa a `ACTIVE` desde backend.
 
-## 4. Webhooks locales
+## 5. Comandos exactos
+
+```bash
+docker compose up -d
+npm install
+npm run prisma:push
+npm run prisma:generate
+env -u NODE_OPTIONS npm run dev:api
+env -u NODE_OPTIONS npm run dev:web
+npm run mercadopago:whoami
+```
+
+La web local debe abrir en `http://localhost:5174`.
+
+## 6. Webhooks locales
 
 Mercado Pago no puede llamar `localhost` directamente.
 
@@ -110,7 +148,7 @@ Ejemplo:
 https://tu-subdominio.ngrok-free.app/api/payments/mercado-pago/webhook
 ```
 
-## 5. Endpoint interno esperado
+## 7. Endpoint interno esperado
 
 El frontend debe hablar solo con el backend de Barber Manager:
 
@@ -144,7 +182,90 @@ Comportamiento esperado:
 - El frontend recibe `checkoutUrl`.
 - El frontend redirige a Mercado Pago.
 
-## 6. Casos a validar manualmente
+## 7.1 Endpoints de diagnostico profundo
+
+Para dejar de probar a ciegas, Barber Manager ahora expone dos endpoints de backend para validar la integracion sandbox con datos reales de Mercado Pago:
+
+```http
+GET /api/payments/mercadopago/debug/me
+GET /api/payments/mercadopago/status/:paymentId
+```
+
+Uso esperado:
+
+- `debug/me` confirma que el token activo pertenece al vendedor TEST correcto.
+- `status/:paymentId` consulta el pago real en Mercado Pago y devuelve un JSON sanitizado con:
+  - `status`
+  - `status_detail`
+  - `payment_method_id`
+  - `payment_type_id`
+  - `transaction_amount`
+  - `currency_id`
+  - `external_reference`
+  - `date_created`
+  - `date_approved`
+  - `date_last_updated`
+  - `live_mode`
+  - `metadata`
+  - `order`
+  - `collector_id`
+  - `merchant_account_id`
+  - `payer` con email e identificacion enmascarados
+
+Cuando la web vuelve por `/payment/success`, `/payment/pending` o `/payment/failure`, las pantallas consultan ese endpoint si reciben `payment_id` o `collection_id`.
+
+## 7.2 Evidencia minima que hay que capturar en cada rechazo
+
+Si Mercado Pago rechaza o deja pendiente el cobro, registrar siempre:
+
+1. URL completa de retorno en el navegador.
+2. `payment_id` o `collection_id`.
+3. `merchant_order_id`.
+4. `preference_id`.
+5. `status`.
+6. `status_detail`.
+7. `payment_method_id`.
+8. `payment_type_id`.
+9. `external_reference`.
+10. `transaction_amount`.
+
+Con eso ya no hace falta cambiar de tarjeta a ciegas: el motivo tecnico queda expuesto desde la API y en el bloque `Diagnostico Mercado Pago` que aparece en desarrollo.
+
+## 8. Tarjeta de prueba para aprobado
+
+Usar una tarjeta de prueba aprobada de Mercado Pago. No guardar estos datos en base ni en el frontend.
+
+Ejemplo de prueba aprobada:
+
+- Número: `5031 7557 3453 0604`
+- Vencimiento: `11/30`
+- CVV: `123`
+- Nombre: APRO
+- DNI: DNI 12345678
+
+## 8.1 Interpretacion rapida de status_detail
+
+Tabla operativa para sandbox:
+
+- `accredited`: pago aprobado.
+- `pending_contingency`: pago en proceso.
+- `pending_review_manual`: revision manual pendiente.
+- `cc_rejected_bad_filled_card_number`: numero de tarjeta invalido.
+- `cc_rejected_bad_filled_date`: vencimiento invalido.
+- `cc_rejected_bad_filled_security_code`: CVV invalido.
+- `cc_rejected_bad_filled_other`: otro dato de tarjeta invalido.
+- `cc_rejected_call_for_authorize`: requiere autorizacion del emisor.
+- `cc_rejected_card_disabled`: tarjeta deshabilitada.
+- `cc_rejected_duplicated_payment`: intento duplicado.
+- `cc_rejected_high_risk`: rechazo por riesgo.
+- `cc_rejected_insufficient_amount`: fondos insuficientes.
+- `cc_rejected_invalid_installments`: cuotas invalidas.
+- `cc_rejected_max_attempts`: demasiados intentos.
+- `cc_rejected_other_reason`: rechazo sin motivo mas especifico.
+
+Si aparece un `status_detail` nuevo, agregarlo al mapeo del frontend y conservar el valor tecnico exacto en el bloque de diagnostico.
+
+## 9. Casos a validar manualmente
 
 ### Planes
 
@@ -192,6 +313,8 @@ Comportamiento esperado:
 1. Simular un flujo no aprobado o pendiente.
 2. Confirmar navegacion a `/payment/pending` o `/payment/failure`.
 3. Confirmar que la cuenta siga sin acceso al dashboard mientras no haya confirmacion backend.
+4. Confirmar que el bloque `Diagnostico Mercado Pago` muestre query params y respuesta del endpoint `status/:paymentId`.
+5. Confirmar que `status_detail` tenga traduccion legible sin perder el valor tecnico original.
 
 ### Caso 6. Webhook
 
@@ -199,6 +322,29 @@ Comportamiento esperado:
 2. Configurar `MERCADOPAGO_WEBHOOK_URL` publica.
 3. Ejecutar pago sandbox.
 4. Confirmar que el webhook actualice la suscripcion en Barber Manager.
+5. Revisar logs de API y verificar que queden registrados:
+  - headers relevantes
+  - query
+  - body sanitizado
+  - `paymentId`
+  - tipo de evento
+
+## 10. Protocolo de diagnostico recomendado
+
+Cuando falle un pago sandbox, seguir siempre este orden:
+
+1. Ejecutar `npm run mercadopago:whoami` y confirmar `matchesConfiguredSeller: true`.
+2. Reproducir una sola vez el intento de checkout.
+3. Capturar la URL completa de `/payment/failure` o `/payment/pending`.
+4. Leer el bloque `Diagnostico Mercado Pago` de la web en desarrollo.
+5. Consultar `GET /api/payments/mercadopago/status/:paymentId`.
+6. Revisar el `status_detail` real antes de tocar tarjetas, montos o credenciales.
+7. Recién después decidir si el problema es:
+  - dato de tarjeta sandbox
+  - mismatch vendedor/comprador
+  - preferencia mal armada
+  - webhook no alcanzable
+  - retorno local sin confirmacion backend
 
 ### Caso 7. Gating posterior al login
 

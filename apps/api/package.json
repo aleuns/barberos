@@ -10,6 +10,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test src/**/*.test.ts",
+    "mercadopago:whoami": "tsx src/scripts/mercadopago-whoami.ts",
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",

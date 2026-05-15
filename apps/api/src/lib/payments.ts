@@ -2,8 +2,10 @@ import {
   billingCycleSchema,
   accountPlanRequiresPayment,
   accountPlanToPaidPlanId,
+  getPlanCyclePrice,
   normalizeCountryCode,
   planIdToAccountPlan,
+  readPlanPriceCatalogFromEnv,
   supportsMercadoPagoCountry,
   type AccountPlan,
   type BillingCycle,
@@ -34,6 +36,32 @@ function maskCredential(value?: string | null) {
   return `${value.slice(0, 8)}...${value.slice(-4)}`;
 }
 
+function maskEmail(value?: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const [localPart = '', domain = ''] = value.split('@');
+  if (!domain) {
+    return `${value.slice(0, 2)}***`;
+  }
+
+  const visibleLocalPart = localPart.slice(0, 2);
+  return `${visibleLocalPart}***@${domain}`;
+}
+
+function maskIdentification(value?: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  if (value.length <= 4) {
+    return `${value.slice(0, 1)}***`;
+  }
+
+  return `${value.slice(0, 2)}***${value.slice(-2)}`;
+}
+
 function credentialKind(value?: string | null) {
   if (!value) {
     return 'missing';
@@ -50,23 +78,20 @@ function credentialKind(value?: string | null) {
   return 'OTHER';
 }
 
-function parseConfiguredPrice(value?: string) {
-  if (!value) {
-    return null;
-  }
-
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 export function getMercadoPagoConfig(plan: AccountPlan, countryCode: string) {
   if (!accountPlanRequiresPayment(plan) || !supportsMercadoPagoCountry(countryCode)) {
     return null;
   }
 
-  const price = plan === 'PROFESSIONAL'
-    ? parseConfiguredPrice(env.MERCADOPAGO_PROFESSIONAL_PRICE)
-    : parseConfiguredPrice(env.MERCADOPAGO_MULTI_BRANCH_PRICE);
+  const pricingCatalog = readPlanPriceCatalogFromEnv({
+    PLAN_INITIAL_MONTHLY: env.PLAN_INITIAL_MONTHLY,
+    PLAN_INITIAL_ANNUAL: env.PLAN_INITIAL_ANNUAL,
+    PLAN_PROFESSIONAL_MONTHLY: env.PLAN_PROFESSIONAL_MONTHLY,
+    PLAN_PROFESSIONAL_ANNUAL: env.PLAN_PROFESSIONAL_ANNUAL,
+    PLAN_MULTI_BRANCH_MONTHLY: env.PLAN_MULTI_BRANCH_MONTHLY,
+    PLAN_MULTI_BRANCH_ANNUAL: env.PLAN_MULTI_BRANCH_ANNUAL,
+  });
+  const price = getPlanCyclePrice(pricingCatalog, plan, 'monthly');
 
   if (!env.MERCADOPAGO_ACCESS_TOKEN || !price) {
     return null;
@@ -105,6 +130,8 @@ export function serializeSubscription(subscription: any) {
     checkoutUrl: subscription.checkoutUrl,
     activatedAt: subscription.activatedAt,
     externalReference: subscription.externalReference,
+    providerReferenceId: subscription.providerReferenceId,
+    providerPaymentId: subscription.providerPaymentId,
     lastProviderStatus: subscription.lastProviderStatus,
   };
 }
@@ -138,13 +165,98 @@ export function getMercadoPagoDebugConfig() {
     env: env.MERCADOPAGO_ENV,
     accessTokenKind: credentialKind(env.MERCADOPAGO_ACCESS_TOKEN),
     accessTokenMasked: maskCredential(env.MERCADOPAGO_ACCESS_TOKEN),
+    accessTokenLength: env.MERCADOPAGO_ACCESS_TOKEN?.length ?? 0,
     publicKeyKind: credentialKind(env.MERCADOPAGO_PUBLIC_KEY),
     publicKeyMasked: maskCredential(env.MERCADOPAGO_PUBLIC_KEY),
+    configuredSellerUserId: env.MERCADOPAGO_SELLER_USER_ID ?? null,
     payerPrefillEnabled: env.MERCADOPAGO_ENV !== 'sandbox',
     successUrl: env.MERCADOPAGO_SUCCESS_URL,
     pendingUrl: env.MERCADOPAGO_PENDING_URL,
     failureUrl: env.MERCADOPAGO_FAILURE_URL,
     webhookUrl: env.MERCADOPAGO_WEBHOOK_URL ?? null,
+  };
+}
+
+export function buildMercadoPagoSubscriptionPreferencePayload(input: {
+  plan: AccountPlan;
+  planId: ReturnType<typeof accountPlanToPaidPlanId>;
+  billingCycle: BillingCycle;
+  countryCode: string;
+  account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
+  subscription: { id: string; externalReference: string };
+}) {
+  const countryCode = normalizeCountryCode(input.countryCode);
+  const config = getMercadoPagoConfig(input.plan, countryCode);
+  if (!config) {
+    return null;
+  }
+
+  const backUrls = getPaymentReturnUrls();
+
+  const payload: Record<string, unknown> = {
+    items: [
+      {
+        title: `${planLabels[input.plan]} - ${input.account.businessName}`,
+        quantity: 1,
+        currency_id: config.currencyId,
+        unit_price: config.price,
+      },
+    ],
+    external_reference: input.subscription.externalReference,
+    back_urls: backUrls,
+    notification_url: env.MERCADOPAGO_WEBHOOK_URL,
+    metadata: {
+      accountId: input.account.id,
+      subscriptionId: input.subscription.id,
+      planId: input.planId,
+      billingCycle: input.billingCycle,
+      countryCode,
+    },
+  };
+
+  if (supportsMercadoPagoAutoReturn(backUrls.success)) {
+    payload.auto_return = 'approved';
+  }
+
+  if (env.MERCADOPAGO_ENV !== 'sandbox') {
+    payload.payer = {
+      email: input.account.owner.email,
+      name: input.account.owner.nombre,
+      surname: input.account.owner.apellido,
+    };
+  }
+
+  return payload;
+}
+
+export function summarizeMercadoPagoPreferencePayload(payload: Record<string, unknown>) {
+  const items = Array.isArray(payload.items) ? payload.items as Array<Record<string, unknown>> : [];
+  const firstItem = items[0] ?? null;
+  const payer = payload.payer as { email?: string | null; name?: string | null; surname?: string | null } | undefined;
+
+  return {
+    title: firstItem?.title ?? null,
+    quantity: firstItem?.quantity ?? null,
+    currencyId: firstItem?.currency_id ?? null,
+    unitPrice: firstItem?.unit_price ?? null,
+    externalReference: payload.external_reference ?? null,
+    backUrls: payload.back_urls ?? null,
+    autoReturn: payload.auto_return ?? null,
+    notificationUrl: payload.notification_url ?? null,
+    statementDescriptor: payload.statement_descriptor ?? null,
+    binaryMode: payload.binary_mode ?? null,
+    paymentMethods: payload.payment_methods ?? null,
+    excludedPaymentMethods: payload.excluded_payment_methods ?? null,
+    excludedPaymentTypes: payload.excluded_payment_types ?? null,
+    installments: payload.installments ?? null,
+    metadata: payload.metadata ?? null,
+    payer: payer
+      ? {
+          emailMasked: maskEmail(payer.email),
+          name: payer.name ?? null,
+          surname: payer.surname ?? null,
+        }
+      : null,
   };
 }
 
@@ -157,6 +269,45 @@ function supportsMercadoPagoAutoReturn(url: string) {
   }
 }
 
+type MercadoPagoApiErrorPayload = {
+  message?: string;
+  error?: string;
+  cause?: Array<{
+    code?: string;
+    description?: string;
+  }>;
+};
+
+function parseMercadoPagoApiError(raw: string) {
+  try {
+    return JSON.parse(raw) as MercadoPagoApiErrorPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function humanizeMercadoPagoApiError(raw: string) {
+  const parsed = parseMercadoPagoApiError(raw);
+  const details = [parsed?.message, parsed?.error, ...(parsed?.cause ?? []).flatMap((item) => [item.code, item.description])]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (details.includes('same') && details.includes('user')) {
+    return 'Mercado Pago rechazó el intento porque la cuenta compradora y la cuenta vendedora coinciden. Creá la preferencia con el Access Token TEST del vendedor e iniciá el checkout con un comprador TEST distinto.';
+  }
+
+  if (details.includes('unauthorized') || details.includes('invalid access token') || details.includes('invalid_token')) {
+    return 'Mercado Pago rechazó la credencial configurada en el backend. Revisá la credencial del vendedor configurada en .env.';
+  }
+
+  if (details.includes('invalid back_urls') || details.includes('back_urls') || details.includes('invalid notification_url')) {
+    return 'Mercado Pago rechazó la configuración de retorno o webhook. Revisá las URLs success, pending, failure y notification_url del backend.';
+  }
+
+  return 'Mercado Pago no pudo crear el checkout en este entorno. Revisá la configuración del vendedor de prueba y volvé a intentar.';
+}
+
 export async function createMercadoPagoSubscriptionCheckout(input: {
   plan: AccountPlan;
   planId: ReturnType<typeof accountPlanToPaidPlanId>;
@@ -166,42 +317,10 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
   subscription: { id: string; externalReference: string };
 }) {
   billingCycleSchema.parse(input.billingCycle);
-  const countryCode = normalizeCountryCode(input.countryCode);
-  const config = getMercadoPagoConfig(input.plan, countryCode);
-  if (!config) {
+  const config = getMercadoPagoConfig(input.plan, normalizeCountryCode(input.countryCode));
+  const payload = buildMercadoPagoSubscriptionPreferencePayload(input);
+  if (!config || !payload) {
     return null;
-  }
-
-  const backUrls = getPaymentReturnUrls();
-  const autoReturn = supportsMercadoPagoAutoReturn(backUrls.success) ? 'approved' : undefined;
-  const payload: Record<string, unknown> = {
-    items: [
-      {
-        title: `${planLabels[input.plan]} - ${input.account.businessName}`,
-        quantity: 1,
-        currency_id: config.currencyId,
-        unit_price: config.price,
-      },
-    ],
-    external_reference: input.subscription.externalReference,
-    back_urls: backUrls,
-    auto_return: autoReturn,
-    notification_url: env.MERCADOPAGO_WEBHOOK_URL,
-    metadata: {
-      accountId: input.account.id,
-      subscriptionId: input.subscription.id,
-      planId: input.planId,
-      billingCycle: input.billingCycle,
-      countryCode,
-    },
-  };
-
-  if (env.MERCADOPAGO_ENV !== 'sandbox') {
-    payload.payer = {
-      email: input.account.owner.email,
-      name: input.account.owner.nombre,
-      surname: input.account.owner.apellido,
-    };
   }
 
   const response = await fetch('https://api.mercadopago.com/checkout/preferences', {
@@ -215,10 +334,16 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`No se pudo crear la preferencia de Mercado Pago: ${errorText}`);
+    throw new Error(humanizeMercadoPagoApiError(errorText));
   }
 
-  return response.json() as Promise<{ id: string; init_point?: string; sandbox_init_point?: string }>;
+  return response.json() as Promise<{
+    id: string;
+    init_point?: string;
+    sandbox_init_point?: string;
+    date_created?: string;
+    collector_id?: number | string;
+  }>;
 }
 
 export async function fetchMercadoPagoPayment(paymentId: string) {
@@ -234,14 +359,173 @@ export async function fetchMercadoPagoPayment(paymentId: string) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`No se pudo consultar el pago en Mercado Pago: ${errorText}`);
+    throw new Error(humanizeMercadoPagoApiError(errorText));
   }
 
   return response.json() as Promise<{
     id: number;
     status: string;
+    status_detail?: string | null;
+    operation_type?: string | null;
+    payment_method_id?: string | null;
+    payment_type_id?: string | null;
+    issuer_id?: string | number | null;
+    installments?: number | null;
+    transaction_amount?: number | null;
+    currency_id?: string | null;
+    description?: string | null;
     external_reference?: string | null;
+    date_created?: string | null;
+    date_approved?: string | null;
+    date_last_updated?: string | null;
+    live_mode?: boolean;
+    metadata?: Record<string, unknown> | null;
+    order?: Record<string, unknown> | null;
+    merchant_account_id?: string | null;
+    collector_id?: number | string | null;
+    payer?: {
+      id?: string | number | null;
+      email?: string | null;
+      type?: string | null;
+      identification?: {
+        type?: string | null;
+        number?: string | null;
+      } | null;
+    } | null;
   }>;
+}
+
+export async function fetchMercadoPagoPreference(preferenceId: string) {
+  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+    return null;
+  }
+
+  const response = await fetch(`https://api.mercadopago.com/checkout/preferences/${preferenceId}`, {
+    headers: {
+      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(humanizeMercadoPagoApiError(errorText));
+  }
+
+  return response.json() as Promise<{
+    id: string;
+    collector_id?: string | number | null;
+    client_id?: string | number | null;
+    external_reference?: string | null;
+    init_point?: string | null;
+    sandbox_init_point?: string | null;
+    back_urls?: Record<string, string> | null;
+    auto_return?: string | null;
+    notification_url?: string | null;
+    date_created?: string | null;
+    last_updated?: string | null;
+    expires?: boolean | null;
+    expiration_date_from?: string | null;
+    expiration_date_to?: string | null;
+    purpose?: string | null;
+    binary_mode?: boolean | null;
+    marketplace?: string | null;
+    marketplace_fee?: number | null;
+    statement_descriptor?: string | null;
+    items?: Array<{
+      id?: string | null;
+      title?: string | null;
+      quantity?: number | null;
+      unit_price?: number | null;
+      currency_id?: string | null;
+    }> | null;
+    payment_methods?: Record<string, unknown> | null;
+    metadata?: Record<string, unknown> | null;
+    payer?: {
+      email?: string | null;
+      name?: string | null;
+      surname?: string | null;
+    } | null;
+  }>;
+}
+
+export function sanitizeMercadoPagoPayment(payment: Awaited<ReturnType<typeof fetchMercadoPagoPayment>>) {
+  if (!payment) {
+    return null;
+  }
+
+  return {
+    id: payment.id,
+    status: payment.status,
+    status_detail: payment.status_detail ?? null,
+    operation_type: payment.operation_type ?? null,
+    payment_method_id: payment.payment_method_id ?? null,
+    payment_type_id: payment.payment_type_id ?? null,
+    issuer_id: payment.issuer_id ?? null,
+    installments: payment.installments ?? null,
+    transaction_amount: payment.transaction_amount ?? null,
+    currency_id: payment.currency_id ?? null,
+    description: payment.description ?? null,
+    external_reference: payment.external_reference ?? null,
+    date_created: payment.date_created ?? null,
+    date_approved: payment.date_approved ?? null,
+    date_last_updated: payment.date_last_updated ?? null,
+    live_mode: payment.live_mode ?? null,
+    metadata: payment.metadata ?? null,
+    order: payment.order ?? null,
+    merchant_account_id: payment.merchant_account_id ?? null,
+    collector_id: payment.collector_id ?? null,
+    payer: payment.payer
+      ? {
+          id: payment.payer.id ?? null,
+          emailMasked: maskEmail(payment.payer.email),
+          type: payment.payer.type ?? null,
+          identification: payment.payer.identification
+            ? {
+                type: payment.payer.identification.type ?? null,
+                numberMasked: maskIdentification(payment.payer.identification.number),
+              }
+            : null,
+        }
+      : null,
+  };
+}
+
+export function sanitizeMercadoPagoPreference(preference: Awaited<ReturnType<typeof fetchMercadoPagoPreference>>) {
+  if (!preference) {
+    return null;
+  }
+
+  return {
+    id: preference.id,
+    collector_id: preference.collector_id ?? null,
+    client_id: preference.client_id ?? null,
+    external_reference: preference.external_reference ?? null,
+    init_point: preference.init_point ?? null,
+    sandbox_init_point: preference.sandbox_init_point ?? null,
+    back_urls: preference.back_urls ?? null,
+    auto_return: preference.auto_return ?? null,
+    notification_url: preference.notification_url ?? null,
+    date_created: preference.date_created ?? null,
+    last_updated: preference.last_updated ?? null,
+    expires: preference.expires ?? null,
+    expiration_date_from: preference.expiration_date_from ?? null,
+    expiration_date_to: preference.expiration_date_to ?? null,
+    purpose: preference.purpose ?? null,
+    binary_mode: preference.binary_mode ?? null,
+    marketplace: preference.marketplace ?? null,
+    marketplace_fee: preference.marketplace_fee ?? null,
+    statement_descriptor: preference.statement_descriptor ?? null,
+    items: preference.items ?? null,
+    payment_methods: preference.payment_methods ?? null,
+    metadata: preference.metadata ?? null,
+    payer: preference.payer
+      ? {
+          emailMasked: maskEmail(preference.payer.email),
+          name: preference.payer.name ?? null,
+          surname: preference.payer.surname ?? null,
+        }
+      : null,
+  };
 }
 
 export function mapMercadoPagoStatus(status: string) {
@@ -274,8 +558,39 @@ export function resolveMercadoPagoCheckoutUrl(preference: { init_point?: string;
 export function summarizeMercadoPagoPreference(preference: { id: string; init_point?: string; sandbox_init_point?: string }, checkoutUrl: string | null) {
   return {
     preferenceId: preference.id,
+    createdAt: 'date_created' in preference ? (preference as { date_created?: string }).date_created ?? null : null,
+    collectorId: 'collector_id' in preference ? (preference as { collector_id?: string | number }).collector_id ?? null : null,
     hasSandboxInitPoint: Boolean(preference.sandbox_init_point),
     hasInitPoint: Boolean(preference.init_point),
     finalCheckoutUrl: checkoutUrl,
+  };
+}
+
+export async function fetchMercadoPagoCurrentUser() {
+  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+    return null;
+  }
+
+  const response = await fetch('https://api.mercadopago.com/users/me', {
+    headers: {
+      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(humanizeMercadoPagoApiError(errorText));
+  }
+
+  return response.json() as Promise<{ id: number | string; nickname?: string | null; email?: string | null; country_id?: string | null; site_id?: string | null }>;
+}
+
+export function summarizeMercadoPagoUser(user: { id: number | string; nickname?: string | null; email?: string | null; country_id?: string | null; site_id?: string | null }) {
+  return {
+    userId: String(user.id),
+    nickname: user.nickname ?? null,
+    emailMasked: maskEmail(user.email),
+    countryId: user.country_id ?? null,
+    siteId: user.site_id ?? null,
   };
 }

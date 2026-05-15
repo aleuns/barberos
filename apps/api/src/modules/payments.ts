@@ -5,14 +5,21 @@ import {
 } from '@barberia/shared';
 import { FastifyInstance } from 'fastify';
 import {
+  buildMercadoPagoSubscriptionPreferencePayload,
   createMercadoPagoSubscriptionCheckout,
   fetchMercadoPagoPayment,
+  fetchMercadoPagoPreference,
+  fetchMercadoPagoCurrentUser,
   getMercadoPagoDebugConfig,
   mapMercadoPagoStatus,
   paidPlanIdMatchesAccountPlan,
   resolveMercadoPagoCheckoutUrl,
+  sanitizeMercadoPagoPayment,
+  sanitizeMercadoPagoPreference,
   serializeSubscription,
   summarizeMercadoPagoPreference,
+  summarizeMercadoPagoPreferencePayload,
+  summarizeMercadoPagoUser,
 } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
@@ -69,15 +76,80 @@ async function syncMercadoPagoSubscription(paymentId: string) {
     data: {
       status: nextStatus,
       providerPaymentId: String(payment.id),
-      lastProviderStatus: payment.status,
+      lastProviderStatus: payment.status_detail ?? payment.status,
       activatedAt: nextStatus === 'ACTIVE' ? new Date() : null,
     },
   });
 }
 
 export async function registerPaymentRoutes(app: FastifyInstance) {
+  app.get('/payments/mercadopago/debug/me', { preHandler: [requireAuth] }, async () => {
+    const user = await fetchMercadoPagoCurrentUser();
+
+    return {
+      mercadopago: getMercadoPagoDebugConfig(),
+      tokenOwner: user ? summarizeMercadoPagoUser(user) : null,
+      matchesConfiguredSeller: user ? String(user.id) === String(getMercadoPagoDebugConfig().configuredSellerUserId ?? '') : null,
+    };
+  });
+
+  app.get('/payments/mercadopago/status/:paymentId', { preHandler: [requireAuth] }, async (request, reply) => {
+    const params = request.params as { paymentId?: string };
+    const paymentId = params.paymentId?.trim();
+
+    if (!paymentId) {
+      return reply.badRequest('Falta el identificador del pago de Mercado Pago.');
+    }
+
+    const payment = await fetchMercadoPagoPayment(paymentId);
+    if (!payment) {
+      return reply.notFound('No encontramos el pago en Mercado Pago con ese identificador.');
+    }
+
+    const subscription = await syncMercadoPagoSubscription(paymentId).catch(() => null);
+
+    return {
+      payment: sanitizeMercadoPagoPayment(payment),
+      subscription: serializeSubscription(subscription),
+    };
+  });
+
+  app.get('/payments/mercadopago/preference/:preferenceId', { preHandler: [requireAuth] }, async (request, reply) => {
+    const params = request.params as { preferenceId?: string };
+    const preferenceId = params.preferenceId?.trim();
+
+    if (!preferenceId) {
+      return reply.badRequest('Falta el identificador de la preferencia de Mercado Pago.');
+    }
+
+    const preference = await fetchMercadoPagoPreference(preferenceId);
+    if (!preference) {
+      return reply.notFound('No encontramos la preferencia en Mercado Pago con ese identificador.');
+    }
+
+    const account = await loadAccessibleAccount(request.authUser!.id, request.authUser?.barberiaId ?? null);
+
+    return {
+      preference: sanitizeMercadoPagoPreference(preference),
+      subscription: serializeSubscription(account?.subscription ?? null),
+    };
+  });
+
   app.get('/payments/subscription-status', { preHandler: [requireAuth] }, async (request, reply) => {
-    const query = request.query as { provider?: string; payment_id?: string; collection_id?: string };
+    const query = request.query as {
+      provider?: string;
+      payment_id?: string;
+      collection_id?: string;
+      merchant_order_id?: string;
+      preference_id?: string;
+      status?: string;
+      status_detail?: string;
+      external_reference?: string;
+      payment_type?: string;
+      site_id?: string;
+      processing_mode?: string;
+      merchant_account_id?: string;
+    };
 
     if (query.provider === 'mercado_pago') {
       const paymentId = query.payment_id ?? query.collection_id;
@@ -88,6 +160,21 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           // Keep fallback behavior controlled for environments without valid credentials or public callbacks.
         }
       }
+
+      request.log.info({
+        mercadopago: {
+          paymentId: query.payment_id ?? query.collection_id ?? null,
+          merchantOrderId: query.merchant_order_id ?? null,
+          preferenceId: query.preference_id ?? null,
+          status: query.status ?? null,
+          statusDetail: query.status_detail ?? null,
+          externalReference: query.external_reference ?? null,
+          paymentType: query.payment_type ?? null,
+          siteId: query.site_id ?? null,
+          processingMode: query.processing_mode ?? null,
+          merchantAccountId: query.merchant_account_id ?? null,
+        },
+      }, 'Mercado Pago callback params received');
     }
 
     const account = await loadAccessibleAccount(request.authUser!.id, request.authUser?.barberiaId ?? null);
@@ -144,7 +231,41 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     try {
-      request.log.info({ mercadopago: getMercadoPagoDebugConfig(), accountId: account.id, countryCode, planId: input.planId }, 'Creating Mercado Pago preference');
+      const attemptAt = new Date().toISOString();
+      const payload = summarizeMercadoPagoPreferencePayload(buildMercadoPagoSubscriptionPreferencePayload({
+        plan: account.plan,
+        planId: input.planId,
+        billingCycle: input.billingCycle,
+        countryCode,
+        account: {
+          id: account.id,
+          businessName: account.businessName,
+          owner: {
+            nombre: account.owner.nombre,
+            apellido: account.owner.apellido,
+            email: account.owner.email,
+          },
+        },
+        subscription: {
+          id: account.subscription.id,
+          externalReference: account.subscription.externalReference,
+        },
+      }) ?? {});
+
+      request.log.info({
+        mercadopago: {
+          ...getMercadoPagoDebugConfig(),
+          payload,
+          attemptedAt: attemptAt,
+          internalUserId: request.authUser!.id,
+          accountId: account.id,
+          plan: account.plan,
+          planId: input.planId,
+          billingCycle: input.billingCycle,
+          amount: payload.unitPrice ?? null,
+          currencyId: payload.currencyId ?? null,
+        },
+      }, 'Creating Mercado Pago preference');
 
       const preference = await createMercadoPagoSubscriptionCheckout({
         plan: account.plan,
@@ -228,6 +349,23 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     const paymentId = String(body?.data?.id ?? query['data.id'] ?? query.id ?? '');
     const eventType = body?.type ?? body?.action ?? query.type ?? query.topic ?? '';
+
+    request.log.info({
+      mercadopago: {
+        headers: {
+          contentType: request.headers['content-type'] ?? null,
+          userAgent: request.headers['user-agent'] ?? null,
+          xSignature: request.headers['x-signature'] ?? null,
+          xRequestId: request.headers['x-request-id'] ?? null,
+        },
+        query,
+        body: {
+          type: body?.type ?? null,
+          action: body?.action ?? null,
+          dataId: body?.data?.id ?? null,
+        },
+      },
+    }, 'Mercado Pago webhook received');
 
     if (!paymentId || (!eventType.includes('payment') && eventType !== '')) {
       return { ok: true };
