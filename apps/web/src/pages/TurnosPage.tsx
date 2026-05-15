@@ -6,6 +6,7 @@ import { AppointmentDialog } from '../features/appointments/components/Appointme
 import { DayNavigator } from '../features/appointments/components/DayNavigator';
 import { type AppointmentRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots } from '../features/appointments/utils/timeSlots';
+import { useI18n } from '../shared/i18n/i18n';
 
 type DialogState = {
   turno?: AppointmentRecord | null;
@@ -21,6 +22,7 @@ function shiftDate(date: string, deltaDays: number) {
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [dialogState, setDialogState] = useState<DialogState | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
   const [pendingScrollTop, setPendingScrollTop] = useState<number | null>(null);
@@ -64,9 +66,9 @@ export function TurnosPage() {
   if (!agenda.activeBarberiaId) {
     return (
       <div className="rounded-[2rem] border border-dashed border-stone-300 bg-white p-10 text-center shadow-sm">
-        <p className="text-sm uppercase tracking-[0.18em] text-copper">Agenda</p>
-        <h1 className="mt-2 font-display text-4xl text-ink">Turnos</h1>
-        <p className="mx-auto mt-4 max-w-xl text-sm text-stone-600">Seleccioná o creá una barbería para ver la agenda. Mientras no haya barbería activa, este módulo no dispara endpoints operativos.</p>
+        <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('appointmentsPage.eyebrow')}</p>
+        <h1 className="mt-2 font-display text-4xl text-ink">{t('appointmentsPage.title')}</h1>
+        <p className="mx-auto mt-4 max-w-xl text-sm text-stone-600">{t('appointmentsPage.missingActiveBranch')}</p>
       </div>
     );
   }

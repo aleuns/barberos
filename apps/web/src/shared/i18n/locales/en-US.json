@@ -1,0 +1,177 @@
+{
+  "app": {
+    "brand": "Barber Manager",
+    "subtitle": "Online management for owners, branches and barbers",
+    "internalPanel": "Internal panel"
+  },
+  "common": {
+    "guest": "Guest",
+    "pending": "Pending",
+    "notLoaded": "Not loaded",
+    "noCity": "No city",
+    "noAddress": "No address",
+    "actions": {
+      "select": "Select",
+      "start": "Start",
+      "continueWithoutTour": "Continue without tour",
+      "back": "Back",
+      "skipForNow": "Skip for now",
+      "saveAndContinue": "Save and continue",
+      "logout": "Sign out",
+      "goToDashboard": "Go to dashboard"
+    },
+    "status": {
+      "saving": "Saving..."
+    },
+    "aria": {
+      "openNavigation": "Open navigation",
+      "closeNavigation": "Close navigation",
+      "expandSidebar": "Expand sidebar",
+      "collapseSidebar": "Collapse sidebar"
+    }
+  },
+  "domain": {
+    "owner": "Owner",
+    "administrator": "Administrator",
+    "barber": "Barber",
+    "branch": "Branch",
+    "branchPlural": "Branches",
+    "appointment": "Appointment",
+    "sale": "Sale",
+    "salesNote": "Sales note",
+    "invoicer": "Invoicer",
+    "purchase": "Purchase",
+    "supplier": "Supplier",
+    "customer": "Customer",
+    "cash": "Cash",
+    "currentAccount": "Current account",
+    "inventory": "Inventory",
+    "settings": "Settings",
+    "service": "Service",
+    "report": "Reports"
+  },
+  "roles": {
+    "OWNER": "Owner",
+    "BARBERO": "Barber",
+    "CAJERO": "Cash",
+    "LECTOR": "Read-only"
+  },
+  "layout": {
+    "adminPanel": "Admin panel",
+    "operationsSummary": "Daily operations, sales, purchases and schedule in one place.",
+    "selectBranch": "Select {branch}"
+  },
+  "sidebar": {
+    "dashboard": "Dashboard",
+    "appointments": "Appointments",
+    "barbers": "Barbers",
+    "sales": "Sales",
+    "invoicer": "Invoicer",
+    "services": "Services",
+    "inventory": "Inventory",
+    "cashDailyMonthly": "Daily / monthly cash",
+    "customerCurrentAccount": "Customer current account",
+    "purchases": "Purchases",
+    "registerPurchase": "Register purchase",
+    "suppliers": "Suppliers",
+    "supplierCurrentAccount": "Supplier current account",
+    "reports": "Reports",
+    "settings": "Settings"
+  },
+  "auth": {
+    "login": {
+      "eyebrow": "Barber Manager",
+      "title": "Sign in",
+      "emailPlaceholder": "Email",
+      "passwordPlaceholder": "Password",
+      "submit": "Sign in",
+      "registerPrompt": "Don't have an account?",
+      "registerLink": "Register"
+    },
+    "register": {
+      "eyebrow": "Initial setup",
+      "title": "Create account",
+      "subtitle": "Create your Owner account, choose a plan, and leave the subscription ready to start onboarding.",
+      "firstNamePlaceholder": "First name",
+      "lastNamePlaceholder": "Last name",
+      "emailPlaceholder": "Email",
+      "phonePlaceholder": "Phone",
+      "businessNamePlaceholder": "Business name",
+      "passwordPlaceholder": "Password",
+      "selectedPlan": "Selected plan",
+      "submit": "Create account and continue",
+      "loginPrompt": "Already have an account?",
+      "loginLink": "Sign in",
+      "fallback": "We couldn't create the account. Check the data and try again.",
+      "plans": {
+        "INITIAL": "Initial",
+        "PROFESSIONAL": "Professional",
+        "MULTI_BRANCH": "Multi Branch"
+      }
+    }
+  },
+  "settingsPage": {
+    "title": "Settings",
+    "missingActiveBranch": "There is no active branch yet. Create one or select an existing one before entering the dashboard.",
+    "createBranchTitle": "Create branch",
+    "activeBranchTitle": "Active branch",
+    "myBranchesTitle": "My branches",
+    "noSelectedBranch": "There is no selected branch yet.",
+    "createBranchFallback": "We couldn't create the branch. Check the data and try again.",
+    "loadCurrentFallback": "We couldn't load the current settings.",
+    "role": "Role: {role}",
+    "fields": {
+      "name": "Name",
+      "phone": "Phone",
+      "email": "Email",
+      "country": "Country",
+      "city": "City",
+      "address": "Address"
+    }
+  },
+  "onboarding": {
+    "title": "Set up your initial branch",
+    "planBadge": "Plan {plan}",
+    "step": "Step {current} of {total}",
+    "welcomeTitle": "Welcome to Barber Manager",
+    "welcomeDescription": "Let's leave your initial branch ready so the dashboard and operational modules are configured from the first sign in.",
+    "skipTour": "Skip tour and configure manually",
+    "createBranchTitle": "Create branch",
+    "createBranchDescription": "This step is required to enable the account's first operational branch.",
+    "branchNamePlaceholder": "Branch name",
+    "createBranchCta": "Create branch and continue",
+    "createBranchFallback": "We couldn't create the initial branch. Check the data and try again.",
+    "basicDataTitle": "Optional basic data",
+    "basicDataDescription": "You can create a first barber and first service now, or leave it for later.",
+    "firstBarberTitle": "First barber",
+    "firstServiceTitle": "First service",
+    "basicDataFallback": "We couldn't save the basic data. Review the fields and try again.",
+    "cashTitle": "Optional opening cash",
+    "cashDescription": "If you want, register an opening balance to start with daily and monthly cash.",
+    "cashFallback": "We couldn't register the opening cash. Try again.",
+    "completeTitle": "All set",
+    "completeDescription": "This is the initial summary of your setup.",
+    "summary": {
+      "branchCreated": "Created branch",
+      "firstBarber": "First barber",
+      "firstService": "First service",
+      "openingBalance": "Opening balance"
+    },
+    "fields": {
+      "firstName": "First name",
+      "lastName": "Last name",
+      "phone": "Phone",
+      "email": "Email",
+      "category": "Category",
+      "durationMinutes": "Duration in minutes",
+      "price": "Price",
+      "openingAmount": "Opening amount",
+      "note": "Note"
+    }
+  },
+  "appointmentsPage": {
+    "eyebrow": "Schedule",
+    "title": "Appointments",
+    "missingActiveBranch": "Select or create a branch to view the schedule. While there is no active branch, this module does not trigger operational endpoints."
+  }
+}

@@ -26,7 +26,7 @@ export function Navbar() {
           </span>
           <span>
             <span className="block font-display text-2xl text-ivory">{productName}</span>
-            <span className="block text-xs uppercase tracking-[0.32em] text-mist">Gestion online para barberias</span>
+            <span className="block text-xs uppercase tracking-[0.32em] text-mist">Gestion online</span>
           </span>
         </a>
 

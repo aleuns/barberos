@@ -1,0 +1,177 @@
+{
+  "app": {
+    "brand": "Barber Manager",
+    "subtitle": "Gestion online para owners, sucursales y barberos",
+    "internalPanel": "Panel interno"
+  },
+  "common": {
+    "guest": "Invitado",
+    "pending": "Pendiente",
+    "notLoaded": "No cargado",
+    "noCity": "Sin ciudad",
+    "noAddress": "Sin dirección",
+    "actions": {
+      "select": "Seleccionar",
+      "start": "Comenzar",
+      "continueWithoutTour": "Continuar sin tour",
+      "back": "Anterior",
+      "skipForNow": "Omitir por ahora",
+      "saveAndContinue": "Guardar y continuar",
+      "logout": "Cerrar sesión",
+      "goToDashboard": "Ir al dashboard"
+    },
+    "status": {
+      "saving": "Guardando..."
+    },
+    "aria": {
+      "openNavigation": "Abrir navegación",
+      "closeNavigation": "Cerrar navegación",
+      "expandSidebar": "Expandir sidebar",
+      "collapseSidebar": "Colapsar sidebar"
+    }
+  },
+  "domain": {
+    "owner": "Owner",
+    "administrator": "Administrator",
+    "barber": "Barbero",
+    "branch": "Sucursal",
+    "branchPlural": "Sucursales",
+    "appointment": "Turno",
+    "sale": "Venta",
+    "salesNote": "Nota de venta",
+    "invoicer": "Facturador",
+    "purchase": "Compra",
+    "supplier": "Proveedor",
+    "customer": "Cliente",
+    "cash": "Caja",
+    "currentAccount": "Cuenta corriente",
+    "inventory": "Inventario",
+    "settings": "Configuración",
+    "service": "Servicio",
+    "report": "Reportes"
+  },
+  "roles": {
+    "OWNER": "Owner",
+    "BARBERO": "Barbero",
+    "CAJERO": "Caja",
+    "LECTOR": "Lectura"
+  },
+  "layout": {
+    "adminPanel": "Panel administrativo",
+    "operationsSummary": "Operación diaria, ventas, compras y agenda desde un solo lugar.",
+    "selectBranch": "Seleccionar {branch}"
+  },
+  "sidebar": {
+    "dashboard": "Dashboard",
+    "appointments": "Turnos",
+    "barbers": "Barberos",
+    "sales": "Ventas",
+    "invoicer": "Facturador",
+    "services": "Servicios",
+    "inventory": "Inventario",
+    "cashDailyMonthly": "Caja diaria / mensual",
+    "customerCurrentAccount": "Cuenta corriente clientes",
+    "purchases": "Compras",
+    "registerPurchase": "Registrar compra",
+    "suppliers": "Proveedores",
+    "supplierCurrentAccount": "Cuenta corriente proveedores",
+    "reports": "Reportes",
+    "settings": "Configuración"
+  },
+  "auth": {
+    "login": {
+      "eyebrow": "Barber Manager",
+      "title": "Ingresar",
+      "emailPlaceholder": "Email",
+      "passwordPlaceholder": "Contraseña",
+      "submit": "Entrar",
+      "registerPrompt": "¿No tienes cuenta?",
+      "registerLink": "Regístrate"
+    },
+    "register": {
+      "eyebrow": "Alta inicial",
+      "title": "Crear cuenta",
+      "subtitle": "Crea tu cuenta Owner, elige un plan y deja lista la suscripción para iniciar el onboarding.",
+      "firstNamePlaceholder": "Nombre",
+      "lastNamePlaceholder": "Apellido",
+      "emailPlaceholder": "Email",
+      "phonePlaceholder": "Teléfono",
+      "businessNamePlaceholder": "Nombre comercial",
+      "passwordPlaceholder": "Contraseña",
+      "selectedPlan": "Plan seleccionado",
+      "submit": "Crear cuenta y continuar",
+      "loginPrompt": "¿Ya tienes cuenta?",
+      "loginLink": "Ingresar",
+      "fallback": "No pudimos crear la cuenta. Revisá los datos e intentá nuevamente.",
+      "plans": {
+        "INITIAL": "Inicial",
+        "PROFESSIONAL": "Profesional",
+        "MULTI_BRANCH": "Multi Sucursal"
+      }
+    }
+  },
+  "settingsPage": {
+    "title": "Configuración",
+    "missingActiveBranch": "Todavía no hay una sucursal activa. Creá una nueva o seleccioná una existente antes de entrar al dashboard.",
+    "createBranchTitle": "Crear sucursal",
+    "activeBranchTitle": "Sucursal activa",
+    "myBranchesTitle": "Mis sucursales",
+    "noSelectedBranch": "Todavía no hay sucursal seleccionada.",
+    "createBranchFallback": "No pudimos crear la sucursal. Revisá los datos e intentá nuevamente.",
+    "loadCurrentFallback": "No pudimos cargar la configuración actual.",
+    "role": "Rol: {role}",
+    "fields": {
+      "name": "Nombre",
+      "phone": "Teléfono",
+      "email": "Email",
+      "country": "País",
+      "city": "Ciudad",
+      "address": "Dirección"
+    }
+  },
+  "onboarding": {
+    "title": "Configura tu sucursal inicial",
+    "planBadge": "Plan {plan}",
+    "step": "Paso {current} de {total}",
+    "welcomeTitle": "Bienvenido a Barber Manager",
+    "welcomeDescription": "Vamos a dejar lista tu sucursal inicial para que el dashboard y los módulos operativos queden configurados desde el primer ingreso.",
+    "skipTour": "Saltear tour y configurar manualmente",
+    "createBranchTitle": "Crear sucursal",
+    "createBranchDescription": "Este paso es obligatorio para habilitar la primera sucursal operativa de la cuenta.",
+    "branchNamePlaceholder": "Nombre de la sucursal",
+    "createBranchCta": "Crear sucursal y continuar",
+    "createBranchFallback": "No pudimos crear la sucursal inicial. Revisá los datos e intentá nuevamente.",
+    "basicDataTitle": "Datos básicos opcionales",
+    "basicDataDescription": "Puedes crear un primer barbero y un primer servicio ahora, o dejarlo para después.",
+    "firstBarberTitle": "Primer barbero",
+    "firstServiceTitle": "Primer servicio",
+    "basicDataFallback": "No pudimos guardar los datos básicos. Revisá los campos e intentá nuevamente.",
+    "cashTitle": "Caja inicial opcional",
+    "cashDescription": "Si quieres, registra un saldo inicial para arrancar con caja diaria y mensual.",
+    "cashFallback": "No pudimos registrar la caja inicial. Intentá nuevamente.",
+    "completeTitle": "Todo listo",
+    "completeDescription": "Este es el resumen inicial de tu configuración.",
+    "summary": {
+      "branchCreated": "Sucursal creada",
+      "firstBarber": "Primer barbero",
+      "firstService": "Primer servicio",
+      "openingBalance": "Saldo inicial"
+    },
+    "fields": {
+      "firstName": "Nombre",
+      "lastName": "Apellido",
+      "phone": "Teléfono",
+      "email": "Email",
+      "category": "Categoría",
+      "durationMinutes": "Duración en minutos",
+      "price": "Precio",
+      "openingAmount": "Monto inicial",
+      "note": "Observación"
+    }
+  },
+  "appointmentsPage": {
+    "eyebrow": "Agenda",
+    "title": "Turnos",
+    "missingActiveBranch": "Seleccioná o creá una sucursal para ver la agenda. Mientras no haya una sucursal activa, este módulo no dispara endpoints operativos."
+  }
+}

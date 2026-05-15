@@ -3,11 +3,16 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { AppSidebar } from './AppSidebar';
 import { useAuth } from '../lib/auth';
+import { useDomainLabels } from '../shared/domain/labels';
+import { useI18n } from '../shared/i18n/i18n';
 
 export function AppLayout() {
   const { user, barberias, activeBarberiaId, selectBarberia, logout } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
+  const { t } = useI18n();
+  const labels = useDomainLabels();
+  const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] text-ink">
@@ -15,7 +20,7 @@ export function AppLayout() {
         <AppSidebar
           collapsed={sidebarCollapsed}
           mobileOpen={sidebarMobileOpen}
-          userName={user ? `${user.nombre} ${user.apellido}` : 'Invitado'}
+          userName={userName}
           onToggleCollapse={() => setSidebarCollapsed((current) => !current)}
           onCloseMobile={() => setSidebarMobileOpen(false)}
         />
@@ -27,13 +32,13 @@ export function AppLayout() {
                 type="button"
                 className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-stone-300 bg-white text-stone-700 shadow-sm xl:hidden"
                 onClick={() => setSidebarMobileOpen(true)}
-                aria-label="Abrir navegación"
+                aria-label={t('common.aria.openNavigation')}
               >
                 <Menu size={18} />
               </button>
-              <p className="text-sm uppercase tracking-[0.25em] text-copper">Panel administrativo</p>
-              <h2 className="font-display text-3xl font-semibold">{user ? `${user.nombre} ${user.apellido}` : 'Invitado'}</h2>
-              <p className="mt-1 text-sm text-stone-500">Operación diaria, ventas, compras y agenda desde un solo lugar.</p>
+              <p className="text-sm uppercase tracking-[0.25em] text-copper">{t('layout.adminPanel')}</p>
+              <h2 className="font-display text-3xl font-semibold">{userName}</h2>
+              <p className="mt-1 text-sm text-stone-500">{t('layout.operationsSummary')}</p>
             </div>
             <div className="flex flex-col gap-3 md:flex-row md:items-center">
               <select
@@ -41,7 +46,7 @@ export function AppLayout() {
                 onChange={(event) => void selectBarberia(event.target.value)}
                 className="rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm"
               >
-                <option value="">Seleccionar barbería</option>
+                <option value="">{t('layout.selectBranch', { branch: labels.branch.toLowerCase() })}</option>
                 {barberias.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.nombre}
@@ -49,7 +54,7 @@ export function AppLayout() {
                 ))}
               </select>
               <button onClick={logout} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-black">
-                Cerrar sesión
+                {t('common.actions.logout')}
               </button>
             </div>
           </header>

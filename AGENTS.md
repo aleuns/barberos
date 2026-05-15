@@ -9,6 +9,20 @@
 - Shared contracts and validation live in `packages/shared`.
 - This is a multi-tenant SaaS. Operational data is isolated by `barberiaId`.
 
+## Terminology
+
+- `Owner`: titular de la cuenta o suscripción.
+- `Barbero`: usuario operativo asociado a un profesional.
+- `Administrator`: operador global del SaaS, previsto para una etapa posterior.
+- `Sucursal`: local físico de una cuenta.
+
+Terminology rules:
+
+- Do not call the account holder `Admin`; call them `Owner`.
+- Do not call the global SaaS operator `Super Admin`; call them `Administrator`.
+- When referring to the physical location, prefer `Sucursal` in visible labels and documentation.
+- Do not do a destructive migration from `barberia` to `sucursal` yet; keep compatibility with `barberiaId`, current routes and contracts.
+
 ## Workspace Layout
 
 - `apps/api`: REST API, Prisma schema, tenant-aware modules.

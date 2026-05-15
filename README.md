@@ -2,6 +2,20 @@
 
 Aplicación SaaS multi barbería en monorepo con frontend React y backend Fastify, usando PostgreSQL como única base persistente.
 
+## Terminología
+
+- `Owner`: titular de la cuenta o suscripción.
+- `Barbero`: usuario operativo asociado a un profesional.
+- `Administrator`: operador global del SaaS, previsto para una etapa posterior.
+- `Sucursal`: local físico de una cuenta.
+
+Reglas de nomenclatura:
+
+- No usar `Admin` para el titular de cuenta. Usar `Owner`.
+- No usar `Super Admin` para el operador global del SaaS. Usar `Administrator`.
+- Cuando el sistema se refiera al local físico, tender a usar `Sucursal`.
+- Mantener compatibilidad técnica con `barberiaId`, rutas y contratos actuales hasta una migración planificada.
+
 ## Stack
 
 - Frontend: React, TypeScript, Vite, Tailwind CSS, React Router, Recharts
@@ -22,7 +36,7 @@ Implementado en esta etapa:
 
 - Monorepo base funcional
 - API REST con autenticación JWT
-- Contexto de barbería activa
+- Contexto de sucursal activa
 - Aislamiento multi-tenant por `barberiaId`
 - CRUD de clientes, barberos, servicios, productos y proveedores
 - Módulo de inventario con productos retail, consumo interno, herramientas y suministros
@@ -49,7 +63,7 @@ Pendiente para próximas iteraciones:
 - Pantallas con edición avanzada y filtros más finos
 - Roles y permisos más detallados
 - Más métricas y reportes
-- Múltiples sucursales activas por barbería
+- Múltiples sucursales activas por cuenta
 
 ## Requisitos previos
 
@@ -177,8 +191,8 @@ La landing esta orientada a duenos y gerentes de barberias, con copy comercial, 
 
 1. Registrar un usuario en `/registro`
 2. Iniciar sesión en `/login`
-3. Crear una barbería desde `Configuración`
-4. Seleccionar la barbería activa en la barra superior
+3. Crear una sucursal desde `Configuración`
+4. Seleccionar la sucursal activa en la barra superior
 5. Cargar clientes, barberos, servicios, proveedores y productos
 6. Cargar foto opcional a cada barbero
 7. Crear productos de inventario y definir stock mínimo
