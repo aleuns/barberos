@@ -7,10 +7,12 @@ import { FastifyInstance } from 'fastify';
 import {
   createMercadoPagoSubscriptionCheckout,
   fetchMercadoPagoPayment,
+  getMercadoPagoDebugConfig,
   mapMercadoPagoStatus,
   paidPlanIdMatchesAccountPlan,
   resolveMercadoPagoCheckoutUrl,
   serializeSubscription,
+  summarizeMercadoPagoPreference,
 } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
@@ -142,6 +144,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     try {
+      request.log.info({ mercadopago: getMercadoPagoDebugConfig(), accountId: account.id, countryCode, planId: input.planId }, 'Creating Mercado Pago preference');
+
       const preference = await createMercadoPagoSubscriptionCheckout({
         plan: account.plan,
         planId: input.planId,
@@ -181,6 +185,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       }
 
       const checkoutUrl = resolveMercadoPagoCheckoutUrl(preference);
+      request.log.info({ mercadopago: { ...getMercadoPagoDebugConfig(), ...summarizeMercadoPagoPreference(preference, checkoutUrl) }, accountId: account.id }, 'Mercado Pago preference created');
+
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
         data: {
@@ -196,6 +202,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
+      request.log.error({ mercadopago: getMercadoPagoDebugConfig(), accountId: account.id, error: error instanceof Error ? error.message : 'create_preference_failed' }, 'Mercado Pago preference creation failed');
+
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
         data: {

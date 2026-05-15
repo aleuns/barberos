@@ -1,6 +1,6 @@
 export const productName = 'Barber Manager';
-export const appLoginUrl = 'http://localhost:5173/login';
-export const appRegisterUrl = 'http://localhost:5173/register';
+export const appLoginUrl = 'http://localhost:5174/login';
+export const appRegisterUrl = 'http://localhost:5174/register';
 export const contactEmail = 'hola@barberos.app';
 export const contactWhatsapp = '5491123456789';
 export const shareText = 'Conoce Barber Manager, un sistema online para turnos, caja, ventas, inventario y operación por sucursal.';

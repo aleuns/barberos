@@ -60,11 +60,6 @@ export function PaymentPendingPage() {
       return;
     }
 
-    if (checkoutUrl) {
-      window.location.href = checkoutUrl;
-      return;
-    }
-
     try {
       setLoadingCheckout(true);
       setCheckoutError('');

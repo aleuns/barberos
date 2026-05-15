@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "npm run build -w @barberia/shared",
-    "pretest": "npm run build -w @barberia/shared",
-    "prebuild": "npm run build -w @barberia/shared",
+    "predev": "npm run build -w @barberia/shared && npm run prisma:generate",
+    "pretest": "npm run build -w @barberia/shared && npm run prisma:generate",
+    "prebuild": "npm run build -w @barberia/shared && npm run prisma:generate",
+    "prestart": "npm run prisma:generate",
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test src/**/*.test.ts",

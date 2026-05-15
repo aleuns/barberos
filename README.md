@@ -106,20 +106,22 @@ npm run prisma:generate
 
 En una terminal:
 
+fuser -k 4000/tcp 5173/tcp 5174/tcp 5175/tcp
+
 ```bash
-npm run dev:api
+env -u NODE_OPTIONS npm run dev:api
 ```
 
 En otra terminal:
 
 ```bash
-npm run dev:web
+env -u NODE_OPTIONS npm run dev:web
 ```
 
 En otra terminal, si quieres levantar la landing comercial:
 
 ```bash
-npm run dev:landing
+env -u NODE_OPTIONS npm run dev:landing
 ```
 
 O en una sola:

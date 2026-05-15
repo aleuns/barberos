@@ -22,6 +22,34 @@ const countryCurrencies: Record<string, string> = {
   CL: 'CLP',
 };
 
+function maskCredential(value?: string | null) {
+  if (!value) {
+    return '<missing>';
+  }
+
+  if (value.length <= 12) {
+    return `${value.slice(0, 4)}...${value.slice(-2)}`;
+  }
+
+  return `${value.slice(0, 8)}...${value.slice(-4)}`;
+}
+
+function credentialKind(value?: string | null) {
+  if (!value) {
+    return 'missing';
+  }
+
+  if (value.startsWith('TEST-')) {
+    return 'TEST';
+  }
+
+  if (value.startsWith('APP_USR-')) {
+    return 'APP_USR';
+  }
+
+  return 'OTHER';
+}
+
 function parseConfiguredPrice(value?: string) {
   if (!value) {
     return null;
@@ -105,6 +133,21 @@ export function getPaymentReturnUrls() {
   };
 }
 
+export function getMercadoPagoDebugConfig() {
+  return {
+    env: env.MERCADOPAGO_ENV,
+    accessTokenKind: credentialKind(env.MERCADOPAGO_ACCESS_TOKEN),
+    accessTokenMasked: maskCredential(env.MERCADOPAGO_ACCESS_TOKEN),
+    publicKeyKind: credentialKind(env.MERCADOPAGO_PUBLIC_KEY),
+    publicKeyMasked: maskCredential(env.MERCADOPAGO_PUBLIC_KEY),
+    payerPrefillEnabled: env.MERCADOPAGO_ENV !== 'sandbox',
+    successUrl: env.MERCADOPAGO_SUCCESS_URL,
+    pendingUrl: env.MERCADOPAGO_PENDING_URL,
+    failureUrl: env.MERCADOPAGO_FAILURE_URL,
+    webhookUrl: env.MERCADOPAGO_WEBHOOK_URL ?? null,
+  };
+}
+
 function supportsMercadoPagoAutoReturn(url: string) {
   try {
     const parsed = new URL(url);
@@ -131,7 +174,7 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
 
   const backUrls = getPaymentReturnUrls();
   const autoReturn = supportsMercadoPagoAutoReturn(backUrls.success) ? 'approved' : undefined;
-  const payload = {
+  const payload: Record<string, unknown> = {
     items: [
       {
         title: `${planLabels[input.plan]} - ${input.account.businessName}`,
@@ -144,11 +187,6 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
     back_urls: backUrls,
     auto_return: autoReturn,
     notification_url: env.MERCADOPAGO_WEBHOOK_URL,
-    payer: {
-      email: input.account.owner.email,
-      name: input.account.owner.nombre,
-      surname: input.account.owner.apellido,
-    },
     metadata: {
       accountId: input.account.id,
       subscriptionId: input.subscription.id,
@@ -157,6 +195,14 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
       countryCode,
     },
   };
+
+  if (env.MERCADOPAGO_ENV !== 'sandbox') {
+    payload.payer = {
+      email: input.account.owner.email,
+      name: input.account.owner.nombre,
+      surname: input.account.owner.apellido,
+    };
+  }
 
   const response = await fetch('https://api.mercadopago.com/checkout/preferences', {
     method: 'POST',
@@ -223,4 +269,13 @@ export function resolveMercadoPagoCheckoutUrl(preference: { init_point?: string;
   }
 
   return preference.init_point ?? preference.sandbox_init_point ?? null;
+}
+
+export function summarizeMercadoPagoPreference(preference: { id: string; init_point?: string; sandbox_init_point?: string }, checkoutUrl: string | null) {
+  return {
+    preferenceId: preference.id,
+    hasSandboxInitPoint: Boolean(preference.sandbox_init_point),
+    hasInitPoint: Boolean(preference.init_point),
+    finalCheckoutUrl: checkoutUrl,
+  };
 }
