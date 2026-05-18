@@ -35,6 +35,20 @@ export function normalizeCountryCode(input?: string | null): 'AR' | 'UY' | 'CL' 
 }
 
 export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'LECTOR']);
+export const appPermissionSchema = z.enum([
+  'dashboard',
+  'appointments',
+  'barbers',
+  'sales',
+  'services',
+  'inventory',
+  'cash',
+  'customers',
+  'purchases',
+  'suppliers',
+  'reports',
+  'settings',
+]);
 export const accountPlanSchema = z.enum(['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH']);
 export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH']);
 export const countryCodeSchema = z.string().trim().min(2).max(2).transform((value) => value.toUpperCase());
@@ -208,6 +222,8 @@ export const createBarberiaSchema = z.object({
   pais: z.string().min(2).default('Argentina'),
 });
 
+export const updateBarberiaSchema = createBarberiaSchema;
+
 export const clienteSchema = z.object({
   nombre: z.string().min(2),
   apellido: z.string().min(2),
@@ -348,9 +364,6 @@ export const ventaItemSchema = z.object({
   descuento: z.number().int().nonnegative().default(0),
   subtotal: z.number().int(),
 }).superRefine((value, context) => {
-  if (value.tipoItem === 'PRODUCTO' && !value.productoId) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['productoId'], message: 'El producto es obligatorio para items de producto' });
-  }
   if (value.tipoItem === 'SERVICIO' && !value.servicioId) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['servicioId'], message: 'El servicio es obligatorio para items de servicio' });
   }
@@ -433,6 +446,7 @@ export const conteoInventarioSchema = z.object({
 });
 
 export type UserRole = z.infer<typeof userRoleSchema>;
+export type AppPermission = z.infer<typeof appPermissionSchema>;
 export type AccountPlan = z.infer<typeof accountPlanSchema>;
 export type AccountFeature = z.infer<typeof accountFeatureSchema>;
 export type CountryCode = z.infer<typeof countryCodeSchema>;
@@ -446,6 +460,7 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPagoSubscriptionSchema>;
 export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
 export type CreateBarberiaInput = z.infer<typeof createBarberiaSchema>;
+export type UpdateBarberiaInput = z.infer<typeof updateBarberiaSchema>;
 export type ClienteInput = z.infer<typeof clienteSchema>;
 export type BarberoInput = z.infer<typeof barberoSchema>;
 export type ServicioInput = z.infer<typeof servicioSchema>;
@@ -466,6 +481,22 @@ export type JwtPayload = {
   email: string;
   barberiaId?: string;
 };
+
+export const rolePermissions: Record<UserRole, AppPermission[]> = {
+  OWNER: ['dashboard', 'appointments', 'barbers', 'sales', 'services', 'inventory', 'cash', 'customers', 'purchases', 'suppliers', 'reports', 'settings'],
+  ADMIN: ['dashboard', 'appointments', 'barbers', 'sales', 'services', 'inventory', 'cash', 'customers', 'purchases', 'suppliers', 'reports', 'settings'],
+  BARBERO: ['dashboard', 'appointments', 'sales'],
+  CAJERO: ['dashboard', 'appointments', 'sales', 'cash'],
+  LECTOR: ['dashboard', 'reports'],
+};
+
+export function canAccessPermission(role: UserRole | null | undefined, permission: AppPermission) {
+  if (!role) {
+    return false;
+  }
+
+  return rolePermissions[role].includes(permission);
+}
 
 export const appModules = [
   { key: 'dashboard', label: 'Dashboard', path: '/app/dashboard' },

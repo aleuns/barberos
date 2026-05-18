@@ -3,6 +3,7 @@ import { ajusteInventarioSchema } from '@barberia/shared';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { changeProductStock } from '../services/commerce';
 
@@ -11,7 +12,9 @@ async function requireAdvancedInventory(request: Parameters<typeof requireAccoun
 }
 
 export async function registerInventarioRoutes(app: FastifyInstance) {
-  app.post('/inventario/ajustes', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request, reply) => {
+  const inventoryAccess = [requireAuth, requireTenant, requirePermission('inventory'), requireAdvancedInventory];
+
+  app.post('/inventario/ajustes', { preHandler: inventoryAccess }, async (request, reply) => {
     const input = ajusteInventarioSchema.parse(request.body);
     const { barberiaId } = request.tenant!;
 
@@ -37,7 +40,7 @@ export async function registerInventarioRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/inventario/movimientos', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request) => {
+  app.get('/inventario/movimientos', { preHandler: inventoryAccess }, async (request) => {
     const query = request.query as { productoId?: string; desde?: string; hasta?: string; search?: string };
 
     return prisma.movimientoInventario.findMany({
@@ -65,7 +68,7 @@ export async function registerInventarioRoutes(app: FastifyInstance) {
     });
   });
 
-  app.get('/inventario/stock-bajo', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request) => {
+  app.get('/inventario/stock-bajo', { preHandler: inventoryAccess }, async (request) => {
     const productos = await prisma.producto.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
@@ -79,7 +82,7 @@ export async function registerInventarioRoutes(app: FastifyInstance) {
     return productos.filter((producto) => producto.stockActual <= producto.stockMinimo);
   });
 
-  app.get('/inventario/reportes', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request) => {
+  app.get('/inventario/reportes', { preHandler: inventoryAccess }, async (request) => {
     const barberiaId = request.tenant!.barberiaId;
     const [productos, bestSellersRows, slowRows, sinMovimiento] = await Promise.all([
       prisma.producto.findMany({

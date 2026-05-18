@@ -1,10 +1,13 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
 export async function registerReporteRoutes(app: FastifyInstance) {
-  app.get('/reportes/ingresos-por-dia', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  const reportAccess = [requireAuth, requireTenant, requirePermission('reports')];
+
+  app.get('/reportes/ingresos-por-dia', { preHandler: reportAccess }, async (request) => {
     const movimientos = await prisma.movimientoCaja.findMany({
       where: { barberiaId: request.tenant!.barberiaId, estado: 'CONFIRMADO', tipo: 'INGRESO' },
       orderBy: { fecha: 'asc' },
@@ -20,7 +23,7 @@ export async function registerReporteRoutes(app: FastifyInstance) {
     );
   });
 
-  app.get('/reportes/ingresos-por-barbero', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  app.get('/reportes/ingresos-por-barbero', { preHandler: reportAccess }, async (request) => {
     const items = await prisma.movimientoCaja.groupBy({
       by: ['barberoId'],
       where: { barberiaId: request.tenant!.barberiaId, estado: 'CONFIRMADO', tipo: 'INGRESO', barberoId: { not: null } },
@@ -38,7 +41,7 @@ export async function registerReporteRoutes(app: FastifyInstance) {
     }));
   });
 
-  app.get('/reportes/servicios-mas-vendidos', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  app.get('/reportes/servicios-mas-vendidos', { preHandler: reportAccess }, async (request) => {
     const rows = await prisma.turno.groupBy({
       by: ['servicioId'],
       where: { barberiaId: request.tenant!.barberiaId, estado: 'ATENDIDO' },
@@ -54,7 +57,7 @@ export async function registerReporteRoutes(app: FastifyInstance) {
     }));
   });
 
-  app.get('/reportes/productos-mas-vendidos', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  app.get('/reportes/productos-mas-vendidos', { preHandler: reportAccess }, async (request) => {
     const rows = await prisma.ventaItem.groupBy({
       by: ['productoId'],
       where: { venta: { barberiaId: request.tenant!.barberiaId }, tipoItem: 'PRODUCTO', productoId: { not: null } },
@@ -71,7 +74,7 @@ export async function registerReporteRoutes(app: FastifyInstance) {
     }));
   });
 
-  app.get('/reportes/stock-bajo', { preHandler: [requireAuth, requireTenant] }, async (request) =>
+  app.get('/reportes/stock-bajo', { preHandler: reportAccess }, async (request) =>
     prisma.producto.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,

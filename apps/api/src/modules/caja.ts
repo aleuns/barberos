@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
 function summarizeMovimientos(items: { tipo: 'INGRESO' | 'EGRESO'; importe: number; categoria: string; medioPago: string }[]) {
@@ -31,7 +32,9 @@ function summarizeMovimientos(items: { tipo: 'INGRESO' | 'EGRESO'; importe: numb
 }
 
 export async function registerCajaRoutes(app: FastifyInstance) {
-  app.get('/caja/diaria', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  const cashAccess = [requireAuth, requireTenant, requirePermission('cash')];
+
+  app.get('/caja/diaria', { preHandler: cashAccess }, async (request) => {
     const query = request.query as { fecha?: string };
     const base = query.fecha ? new Date(query.fecha) : new Date();
     const from = new Date(base.getFullYear(), base.getMonth(), base.getDate());
@@ -52,7 +55,7 @@ export async function registerCajaRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get('/caja/mensual', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  app.get('/caja/mensual', { preHandler: cashAccess }, async (request) => {
     const query = request.query as { year?: string; month?: string };
     const now = new Date();
     const year = Number(query.year || now.getFullYear());

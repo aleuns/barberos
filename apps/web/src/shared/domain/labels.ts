@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { useI18n, type TranslateFn } from '../i18n/i18n';
 
 const domainLabelPaths = {
+  barbershop: 'domain.barbershop',
+  barbershopPlural: 'domain.barbershopPlural',
   owner: 'domain.owner',
   administrator: 'domain.administrator',
   barber: 'domain.barber',

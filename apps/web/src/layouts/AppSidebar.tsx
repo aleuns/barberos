@@ -22,6 +22,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../lib/auth';
 import { accountHasFeature, type FrontendAccountFeature } from '../lib/accountPlan';
+import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from '../lib/permissions';
 import { useI18n } from '../shared/i18n/i18n';
 
 type SidebarLeaf = {
@@ -31,6 +32,7 @@ type SidebarLeaf = {
   icon: ReactNode;
   activePaths?: string[];
   requiredFeature?: FrontendAccountFeature;
+  requiredPermission?: AppPermission;
 };
 
 type SidebarGroup = {
@@ -41,6 +43,7 @@ type SidebarGroup = {
   items: SidebarLeaf[];
   activePaths?: string[];
   requiredFeature?: FrontendAccountFeature;
+  requiredPermission?: AppPermission;
 };
 
 type AppSidebarProps = {
@@ -132,26 +135,30 @@ function SidebarGroupBlock({
 
 export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
-  const { account } = useAuth();
+  const { account, barberias, activeBarberiaId } = useAuth();
   const { t } = useI18n();
+  const activeRole = useMemo(() => getActiveBarberiaRole(barberias, activeBarberiaId), [activeBarberiaId, barberias]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
     {
       key: 'dashboard',
       label: t('sidebar.dashboard'),
       path: '/app/dashboard',
       icon: <LayoutDashboard size={18} />,
+      requiredPermission: 'dashboard',
     },
     {
       key: 'turnos',
       label: t('sidebar.appointments'),
       path: '/app/turnos',
       icon: <CalendarClock size={18} />,
+      requiredPermission: 'appointments',
     },
     {
       key: 'barberos',
       label: t('sidebar.barbers'),
       path: '/app/barberos',
       icon: <Scissors size={18} />,
+      requiredPermission: 'barbers',
     },
   ], [t]);
   const groupedItems = useMemo<SidebarGroup[]>(() => [
@@ -160,6 +167,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
       label: t('sidebar.sales'),
       path: '/app/ventas',
       icon: <ReceiptText size={18} />,
+      requiredPermission: 'sales',
       activePaths: ['/app/ventas', '/app/servicios', '/app/productos', '/app/caja-diaria', '/app/caja-mensual', '/app/clientes'],
       items: [
         {
@@ -167,12 +175,14 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
           label: t('sidebar.invoicer'),
           path: '/app/ventas',
           icon: <ReceiptText size={16} />,
+          requiredPermission: 'sales',
         },
         {
           key: 'servicios',
           label: t('sidebar.services'),
           path: '/app/servicios',
           icon: <Scissors size={16} />,
+          requiredPermission: 'services',
         },
         {
           key: 'inventario',
@@ -180,6 +190,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
           path: '/app/productos',
           icon: <Package2 size={16} />,
           requiredFeature: 'ADVANCED_INVENTORY',
+          requiredPermission: 'inventory',
         },
         {
           key: 'caja',
@@ -187,12 +198,14 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
           path: '/app/caja-diaria',
           activePaths: ['/app/caja-diaria', '/app/caja-mensual'],
           icon: <WalletCards size={16} />,
+          requiredPermission: 'cash',
         },
         {
           key: 'clientes',
           label: t('sidebar.customerCurrentAccount'),
           path: '/app/clientes',
           icon: <Users size={16} />,
+          requiredPermission: 'customers',
         },
       ],
     },
@@ -202,6 +215,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
       path: '/app/compras',
       icon: <ShoppingBag size={18} />,
       requiredFeature: 'PURCHASING',
+      requiredPermission: 'purchases',
       activePaths: ['/app/compras', '/app/proveedores'],
       items: [
         {
@@ -209,18 +223,21 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
           label: t('sidebar.registerPurchase'),
           path: '/app/compras',
           icon: <ShoppingBag size={16} />,
+          requiredPermission: 'purchases',
         },
         {
           key: 'proveedores',
           label: t('sidebar.suppliers'),
           path: '/app/proveedores',
           icon: <Truck size={16} />,
+          requiredPermission: 'suppliers',
         },
         {
           key: 'cuenta-proveedores',
           label: t('sidebar.supplierCurrentAccount'),
           path: '/app/proveedores#cuenta-corriente',
           icon: <Store size={16} />,
+          requiredPermission: 'suppliers',
         },
       ],
     },
@@ -231,20 +248,39 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
       label: t('sidebar.reports'),
       path: '/app/reportes',
       icon: <BarChart3 size={18} />,
+      requiredPermission: 'reports',
     },
     {
       key: 'configuracion',
       label: t('sidebar.settings'),
       path: '/app/configuracion',
       icon: <Settings size={18} />,
+      requiredPermission: 'settings',
     },
   ], [t]);
+  const visibleTopLevelItems = useMemo(
+    () => topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
+    [activeRole, topLevelItems],
+  );
+  const visibleGroupedItems = useMemo(
+    () => groupedItems
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
+      }))
+      .filter((group) => (!group.requiredPermission || canAccessPermission(activeRole, group.requiredPermission)) && group.items.length > 0),
+    [activeRole, groupedItems],
+  );
+  const visibleBottomItems = useMemo(
+    () => bottomItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
+    [activeRole, bottomItems],
+  );
   const autoExpanded = useMemo(() => {
-    return groupedItems.reduce<Record<string, boolean>>((accumulator, group) => {
+    return visibleGroupedItems.reduce<Record<string, boolean>>((accumulator, group) => {
       accumulator[group.key] = isActivePath(location.pathname, { path: group.path, activePaths: group.activePaths });
       return accumulator;
     }, {});
-  }, [groupedItems, location.pathname]);
+  }, [location.pathname, visibleGroupedItems]);
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(autoExpanded);
 
@@ -292,7 +328,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
 
         <nav className="mt-8 flex-1 space-y-3 overflow-y-auto pr-1">
           <div className="space-y-2">
-            {topLevelItems.map((item) => (
+            {visibleTopLevelItems.map((item) => (
               <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
             ))}
           </div>
@@ -300,7 +336,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
           <div className="sidebar-divider" />
 
           <div className="space-y-3">
-            {groupedItems.map((group) => (
+            {visibleGroupedItems.map((group) => (
               <SidebarGroupBlock
                 key={group.key}
                 group={group}
@@ -321,7 +357,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
           <div className="sidebar-divider" />
 
           <div className="space-y-2">
-            {bottomItems.map((item) => (
+            {visibleBottomItems.map((item) => (
               <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
             ))}
           </div>

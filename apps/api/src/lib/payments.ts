@@ -11,6 +11,7 @@ import {
   type BillingCycle,
 } from '@barberia/shared';
 import { env } from './env';
+import { resolveEffectiveSubscriptionStatus } from './account-access';
 
 const planLabels: Record<AccountPlan, string> = {
   INITIAL: 'Plan Inicial',
@@ -23,6 +24,31 @@ const countryCurrencies: Record<string, string> = {
   UY: 'UYU',
   CL: 'CLP',
 };
+
+const DEFAULT_GRACE_PERIOD_DAYS = 7;
+
+function addMonths(date: Date, months: number) {
+  const next = new Date(date);
+  next.setMonth(next.getMonth() + months);
+  return next;
+}
+
+function addDays(date: Date, days: number) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+export function buildBillingWindow(startAt = new Date(), billingCycle: BillingCycle = 'monthly') {
+  const normalizedStartAt = new Date(startAt);
+  const nextBillingAt = billingCycle === 'monthly' ? addMonths(normalizedStartAt, 1) : addMonths(normalizedStartAt, 1);
+  const gracePeriodEndsAt = addDays(nextBillingAt, DEFAULT_GRACE_PERIOD_DAYS);
+
+  return {
+    nextBillingAt,
+    gracePeriodEndsAt,
+  };
+}
 
 function maskCredential(value?: string | null) {
   if (!value) {
@@ -121,14 +147,18 @@ export function serializeSubscription(subscription: any) {
     return null;
   }
 
+  const effectiveStatus = resolveEffectiveSubscriptionStatus(subscription);
+
   return {
     id: subscription.id,
     plan: subscription.plan,
     countryCode: subscription.countryCode,
-    status: subscription.status,
+    status: effectiveStatus,
     provider: subscription.provider,
     checkoutUrl: subscription.checkoutUrl,
     activatedAt: subscription.activatedAt,
+    nextBillingAt: subscription.nextBillingAt,
+    gracePeriodEndsAt: subscription.gracePeriodEndsAt,
     externalReference: subscription.externalReference,
     providerReferenceId: subscription.providerReferenceId,
     providerPaymentId: subscription.providerPaymentId,
@@ -148,6 +178,8 @@ export async function createInitialSubscription(tx: any, account: { id: string; 
       status: initial.status,
       provider: initial.provider,
       externalReference: `acct_${account.id}_${Date.now()}`,
+      nextBillingAt: null,
+      gracePeriodEndsAt: null,
     },
   });
 }

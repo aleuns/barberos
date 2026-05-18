@@ -139,7 +139,7 @@ env -u NODE_OPTIONS npm run dev:landing
 O en una sola:
 
 ```bash
-npm run dev
+npm run dev:all
 ```
 
 - API: `http://localhost:4000`

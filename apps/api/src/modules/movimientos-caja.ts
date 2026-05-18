@@ -2,10 +2,13 @@ import { FastifyInstance } from 'fastify';
 import { movimientoCajaSchema } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
 export async function registerMovimientoRoutes(app: FastifyInstance) {
-  app.get('/movimientos-caja', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  const cashAccess = [requireAuth, requireTenant, requirePermission('cash')];
+
+  app.get('/movimientos-caja', { preHandler: cashAccess }, async (request) => {
     const query = request.query as { fecha?: string };
     return prisma.movimientoCaja.findMany({
       where: {
@@ -17,7 +20,7 @@ export async function registerMovimientoRoutes(app: FastifyInstance) {
     });
   });
 
-  app.post('/movimientos-caja', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/movimientos-caja', { preHandler: cashAccess }, async (request, reply) => {
     const input = movimientoCajaSchema.parse(request.body);
     const movimiento = await prisma.movimientoCaja.create({
       data: {
@@ -40,7 +43,7 @@ export async function registerMovimientoRoutes(app: FastifyInstance) {
     return reply.code(201).send(movimiento);
   });
 
-  app.get('/movimientos-caja/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/movimientos-caja/:id', { preHandler: cashAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const movimiento = await prisma.movimientoCaja.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -49,7 +52,7 @@ export async function registerMovimientoRoutes(app: FastifyInstance) {
     return movimiento;
   });
 
-  app.put('/movimientos-caja/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.put('/movimientos-caja/:id', { preHandler: cashAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = movimientoCajaSchema.partial().parse(request.body);
     const result = await prisma.movimientoCaja.updateMany({
@@ -73,7 +76,7 @@ export async function registerMovimientoRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.delete('/movimientos-caja/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/movimientos-caja/:id', { preHandler: cashAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const result = await prisma.movimientoCaja.deleteMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },

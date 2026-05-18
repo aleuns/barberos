@@ -40,12 +40,27 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
     return reply.forbidden('No tienes acceso a la barbería activa');
   }
 
+  const resolvedBarbero = membership.rol === 'BARBERO'
+    ? await prisma.barbero.findFirst({
+        where: {
+          barberiaId,
+          activo: true,
+          email: {
+            equals: request.authUser.email,
+            mode: 'insensitive',
+          },
+        },
+        select: { id: true },
+      })
+    : null;
+
   request.tenant = {
     userId: request.authUser.id,
     accountId: membership.barberia.cuenta?.id ?? null,
     accountPlan: membership.barberia.cuenta?.plan ?? null,
     barberiaId,
     sucursalId: membership.barberia.sucursales[0].id,
+    barberoId: resolvedBarbero?.id ?? null,
     role: membership.rol,
   };
 }

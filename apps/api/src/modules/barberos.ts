@@ -6,6 +6,7 @@ import { barberoSchema, getAccountPlanLimit, type AccountPlan } from '@barberia/
 import { prisma } from '../lib/prisma';
 import { resolveTenantAccount } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';
+import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { barberUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
 
@@ -25,14 +26,21 @@ function getImageExtension(mimeType: string) {
 }
 
 export async function registerBarberoRoutes(app: FastifyInstance) {
-  app.get('/barberos', { preHandler: [requireAuth, requireTenant] }, async (request) =>
+  const barberAccess = [requireAuth, requireTenant, requirePermission('barbers')];
+  const barberLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['barbers', 'appointments', 'sales'])];
+
+  app.get('/barberos', { preHandler: barberLookupAccess }, async (request) =>
     prisma.barbero.findMany({
-      where: { barberiaId: request.tenant!.barberiaId, activo: true },
+      where: {
+        barberiaId: request.tenant!.barberiaId,
+        activo: true,
+        id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
+      },
       orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
     }),
   );
 
-  app.post('/barberos', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/barberos', { preHandler: barberAccess }, async (request, reply) => {
     const input = barberoSchema.parse(request.body);
     const account = await resolveTenantAccount(request);
 
@@ -67,17 +75,21 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     return reply.code(201).send(barbero);
   });
 
-  app.get('/barberos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/barberos/:id', { preHandler: barberLookupAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const barbero = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        ...(request.tenant!.role === 'BARBERO' ? { id: request.tenant!.barberoId ?? '__missing_barbero__' } : {}),
+      },
       include: { turnos: true, ventas: true },
     });
     if (!barbero) return reply.notFound('Barbero no encontrado');
     return barbero;
   });
 
-  app.put('/barberos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.put('/barberos/:id', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = barberoSchema.parse(request.body);
     const result = await prisma.barbero.updateMany({
@@ -96,7 +108,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post('/barberos/:id/foto', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const barbero = await prisma.barbero.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId, activo: true },
@@ -140,7 +152,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     return reply.code(201).send(updated);
   });
 
-  app.delete('/barberos/:id/foto', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const barbero = await prisma.barbero.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -164,7 +176,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     return updated;
   });
 
-  app.delete('/barberos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/barberos/:id', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const existing = await prisma.barbero.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },

@@ -6,6 +6,7 @@ import {
 import { FastifyInstance } from 'fastify';
 import {
   buildMercadoPagoSubscriptionPreferencePayload,
+  buildBillingWindow,
   createMercadoPagoSubscriptionCheckout,
   fetchMercadoPagoPayment,
   fetchMercadoPagoPreference,
@@ -70,6 +71,7 @@ async function syncMercadoPagoSubscription(paymentId: string) {
   }
 
   const nextStatus = mapMercadoPagoStatus(payment.status);
+  const billingWindow = nextStatus === 'ACTIVE' ? buildBillingWindow(new Date()) : null;
 
   return prisma.accountSubscription.update({
     where: { externalReference: payment.external_reference },
@@ -78,6 +80,8 @@ async function syncMercadoPagoSubscription(paymentId: string) {
       providerPaymentId: String(payment.id),
       lastProviderStatus: payment.status_detail ?? payment.status,
       activatedAt: nextStatus === 'ACTIVE' ? new Date() : null,
+      nextBillingAt: billingWindow?.nextBillingAt ?? null,
+      gracePeriodEndsAt: billingWindow?.gracePeriodEndsAt ?? null,
     },
   });
 }
@@ -220,6 +224,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           status: 'PENDING_ACTIVATION',
           provider: 'MANUAL',
           checkoutUrl: null,
+          nextBillingAt: null,
+          gracePeriodEndsAt: null,
         },
       });
 
@@ -295,6 +301,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
             provider: 'MERCADO_PAGO',
             checkoutUrl: null,
             lastProviderStatus: 'mercadopago_not_configured',
+            nextBillingAt: null,
+            gracePeriodEndsAt: null,
           },
         });
 
@@ -315,6 +323,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           provider: 'MERCADO_PAGO',
           providerReferenceId: preference.id,
           checkoutUrl,
+          nextBillingAt: null,
+          gracePeriodEndsAt: null,
         },
       });
 
@@ -332,6 +342,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           provider: 'MERCADO_PAGO',
           checkoutUrl: null,
           lastProviderStatus: error instanceof Error ? error.message : 'create_preference_failed',
+          nextBillingAt: null,
+          gracePeriodEndsAt: null,
         },
       });
 

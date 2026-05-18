@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 
 type SubscriptionStatus = 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
 
-async function createFixture(status: SubscriptionStatus) {
+async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { nextBillingAt?: Date | null; gracePeriodEndsAt?: Date | null }) {
   const suffix = `${status.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const password = 'secret123';
   const passwordHash = await bcrypt.hash(password, 10);
@@ -35,6 +35,8 @@ async function createFixture(status: SubscriptionStatus) {
           status,
           provider: 'MERCADO_PAGO',
           externalReference: `ext-${suffix}`,
+          nextBillingAt: options?.nextBillingAt ?? null,
+          gracePeriodEndsAt: options?.gracePeriodEndsAt ?? null,
         },
       },
     },
@@ -75,6 +77,66 @@ async function createFixture(status: SubscriptionStatus) {
     accountId: account.id,
   };
 }
+
+test('owner login keeps dashboard access during grace period inferred from dates', async () => {
+  const app = await buildServer();
+  const now = new Date();
+  const fixture = await createFixture('ACTIVE', {
+    nextBillingAt: new Date(now.getTime() - 24 * 60 * 60 * 1000),
+    gracePeriodEndsAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'GRACE_PERIOD');
+    assert.equal(body.accessDecision.canAccessDashboard, true);
+    assert.equal(body.accessDecision.status, 'GRACE_PERIOD');
+    assert.equal(body.accessDecision.redirectTo, '/app');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login requires payment when next billing and grace period are expired', async () => {
+  const app = await buildServer();
+  const now = new Date();
+  const fixture = await createFixture('ACTIVE', {
+    nextBillingAt: new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000),
+    gracePeriodEndsAt: new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000),
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'PAST_DUE');
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.status, 'PAST_DUE');
+    assert.equal(body.accessDecision.redirectTo, '/payment/pending');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
 
 async function cleanupFixture(ids: { ownerId: string; barberId: string; barberiaId: string; accountId: string }) {
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: ids.barberiaId } });

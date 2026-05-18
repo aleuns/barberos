@@ -46,7 +46,7 @@ export function AppLayout() {
                 onChange={(event) => void selectBarberia(event.target.value)}
                 className="rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm"
               >
-                <option value="">{t('layout.selectBranch', { branch: labels.branch.toLowerCase() })}</option>
+                <option value="">{t('layout.selectBranch', { branch: labels.barbershop.toLowerCase() })}</option>
                 {barberias.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.nombre}

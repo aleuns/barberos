@@ -2,17 +2,21 @@ import { FastifyInstance } from 'fastify';
 import { servicioSchema } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
 export async function registerServicioRoutes(app: FastifyInstance) {
-  app.get('/servicios', { preHandler: [requireAuth, requireTenant] }, async (request) =>
+  const serviceAccess = [requireAuth, requireTenant, requirePermission('services')];
+  const serviceLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['services', 'appointments', 'sales'])];
+
+  app.get('/servicios', { preHandler: serviceLookupAccess }, async (request) =>
     prisma.servicio.findMany({
       where: { barberiaId: request.tenant!.barberiaId, activo: true },
       orderBy: [{ categoria: 'asc' }, { nombre: 'asc' }],
     }),
   );
 
-  app.post('/servicios', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/servicios', { preHandler: serviceAccess }, async (request, reply) => {
     const input = servicioSchema.parse(request.body);
     const servicio = await prisma.servicio.create({
       data: {
@@ -27,7 +31,7 @@ export async function registerServicioRoutes(app: FastifyInstance) {
     return reply.code(201).send(servicio);
   });
 
-  app.get('/servicios/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/servicios/:id', { preHandler: serviceLookupAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const servicio = await prisma.servicio.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -36,7 +40,7 @@ export async function registerServicioRoutes(app: FastifyInstance) {
     return servicio;
   });
 
-  app.put('/servicios/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.put('/servicios/:id', { preHandler: serviceAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = servicioSchema.parse(request.body);
     const result = await prisma.servicio.updateMany({
@@ -53,7 +57,7 @@ export async function registerServicioRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.delete('/servicios/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/servicios/:id', { preHandler: serviceAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const result = await prisma.servicio.updateMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },

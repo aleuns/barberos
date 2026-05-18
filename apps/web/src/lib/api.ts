@@ -25,11 +25,3 @@ export function setApiToken(token: string | null) {
     delete api.defaults.headers.common.Authorization;
   }
 }
-
-export function setApiBarberiaId(barberiaId: string | null) {
-  if (barberiaId) {
-    api.defaults.headers.common['x-barberia-id'] = barberiaId;
-  } else {
-    delete api.defaults.headers.common['x-barberia-id'];
-  }
-}

@@ -3,6 +3,7 @@ import { atencionEstadoSchema, cobroEstadoSchema, medioPagoSchema, turnoEstadoSc
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
 const appointmentStateSchema = z.object({
@@ -100,8 +101,19 @@ function validateTimeRange(input: { horaInicio: string; horaFin: string }) {
   }
 }
 
+function getScopedBarberoId(request: { tenant?: { role: string; barberoId: string | null } }) {
+  return request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : null;
+}
+
 export async function registerTurnoRoutes(app: FastifyInstance) {
-  app.get('/turnos', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  const appointmentAccess = [requireAuth, requireTenant, requirePermission('appointments')];
+
+  app.get('/turnos', { preHandler: appointmentAccess }, async (request) => {
+    const scopedBarberoId = getScopedBarberoId(request);
+    if (request.tenant!.role === 'BARBERO' && !scopedBarberoId) {
+      throw app.httpErrors.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
+    }
+
     const query = request.query as { fecha?: string; desde?: string; hasta?: string; estado?: string; barberoId?: string };
     const fechaFilter = query.fecha
       ? { gte: toDayStart(query.fecha), lt: toDayEnd(query.fecha) }
@@ -117,16 +129,25 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         barberiaId: request.tenant!.barberiaId,
         fecha: fechaFilter,
         estado: query.estado as any,
-        barberoId: query.barberoId,
+        barberoId: scopedBarberoId ?? query.barberoId,
       },
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
       orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { createdAt: 'asc' }],
     });
   });
 
-  app.post('/turnos', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/turnos', { preHandler: appointmentAccess }, async (request, reply) => {
     const input = turnoSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
+    const scopedBarberoId = getScopedBarberoId(request);
+
+    if (request.tenant!.role === 'BARBERO' && !scopedBarberoId) {
+      return reply.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
+    }
+
+    if (scopedBarberoId && input.barberoId !== scopedBarberoId) {
+      return reply.forbidden('Solo puedes crear turnos para tu propia agenda.');
+    }
 
     validateTimeRange(input);
 
@@ -179,10 +200,15 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     return reply.code(201).send(turno);
   });
 
-  app.get('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/turnos/:id', { preHandler: appointmentAccess }, async (request, reply) => {
     const params = request.params as { id: string };
+    const scopedBarberoId = getScopedBarberoId(request);
     const turno = await prisma.turno.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberoId: scopedBarberoId ?? undefined,
+      },
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
     });
     if (!turno) return reply.notFound('Turno no encontrado');
@@ -192,14 +218,23 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
   async function updateTurno(request: any, reply: any) {
     const params = request.params as { id: string };
     const input = turnoPatchSchema.parse(request.body);
+    const scopedBarberoId = getScopedBarberoId(request);
     const current = await prisma.turno.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberoId: scopedBarberoId ?? undefined,
+      },
     });
     if (!current) return reply.notFound('Turno no encontrado');
 
+    if (scopedBarberoId && input.barberoId && input.barberoId !== scopedBarberoId) {
+      return reply.forbidden('Solo puedes reasignar turnos a tu propia agenda.');
+    }
+
     const merged = {
       clienteId: input.clienteId ?? current.clienteId,
-      barberoId: input.barberoId ?? current.barberoId,
+      barberoId: scopedBarberoId ?? input.barberoId ?? current.barberoId,
       servicioId: input.servicioId ?? current.servicioId,
       fecha: input.fecha ?? current.fecha.toISOString().slice(0, 10),
       horaInicio: input.horaInicio ?? current.horaInicio,
@@ -271,14 +306,19 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     return turno;
   }
 
-  app.put('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, updateTurno);
-  app.patch('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, updateTurno);
+  app.put('/turnos/:id', { preHandler: appointmentAccess }, updateTurno);
+  app.patch('/turnos/:id', { preHandler: appointmentAccess }, updateTurno);
 
-  app.patch('/turnos/:id/estado', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.patch('/turnos/:id/estado', { preHandler: appointmentAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = appointmentStateSchema.parse(request.body);
+    const scopedBarberoId = getScopedBarberoId(request);
     const current = await prisma.turno.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberoId: scopedBarberoId ?? undefined,
+      },
     });
 
     if (!current) {
@@ -302,10 +342,15 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     return turno;
   });
 
-  app.post('/turnos/:id/marcar-atendido', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/turnos/:id/marcar-atendido', { preHandler: appointmentAccess }, async (request, reply) => {
     const params = request.params as { id: string };
+    const scopedBarberoId = getScopedBarberoId(request);
     const current = await prisma.turno.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberoId: scopedBarberoId ?? undefined,
+      },
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
     });
 
@@ -326,22 +371,32 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     return turno;
   });
 
-  app.delete('/turnos/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/turnos/:id', { preHandler: appointmentAccess }, async (request, reply) => {
     const params = request.params as { id: string };
+    const scopedBarberoId = getScopedBarberoId(request);
     const result = await prisma.turno.deleteMany({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberoId: scopedBarberoId ?? undefined,
+      },
     });
     if (!result.count) return reply.notFound('Turno no encontrado');
     return { ok: true };
   });
 
-  app.post('/turnos/:id/generar-movimiento', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/turnos/:id/generar-movimiento', { preHandler: appointmentAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const { barberiaId, sucursalId } = request.tenant!;
     const input = movimientoTurnoSchema.parse(request.body ?? {});
+    const scopedBarberoId = getScopedBarberoId(request);
 
     const turno = await prisma.turno.findFirst({
-      where: { id: params.id, barberiaId },
+      where: {
+        id: params.id,
+        barberiaId,
+        barberoId: scopedBarberoId ?? undefined,
+      },
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
     });
 

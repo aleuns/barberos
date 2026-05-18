@@ -14,6 +14,7 @@ declare module 'fastify' {
       accountPlan: AccountPlan | null;
       barberiaId: string;
       sucursalId: string;
+      barberoId: string | null;
       role: UserRole;
     };
   }

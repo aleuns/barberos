@@ -1,7 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
 import { BarberPhotoUploader } from '../features/barbers/components/BarberPhotoUploader';
+import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { api } from '../lib/api';
+import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
+import { useI18n } from '../shared/i18n/i18n';
 
 type Barber = {
   id: string;
@@ -36,21 +39,29 @@ const emptyForm: BarberFormState = {
 };
 
 export function BarberosPage() {
+  const { t } = useI18n();
   const [barberos, setBarberos] = useState<Barber[]>([]);
   const [search, setSearch] = useState('');
   const [form, setForm] = useState<BarberFormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<ApiErrorDescriptor | null>(null);
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
 
   async function load() {
     setLoading(true);
-    const { data } = await api.get('/barberos');
-    setBarberos(data);
-    setLoading(false);
+    setError(null);
+    try {
+      const { data } = await api.get('/barberos');
+      setBarberos(data);
+    } catch (loadError) {
+      setError(describeApiError(loadError, { fallback: 'No pudimos cargar el equipo. Intentá nuevamente.' }));
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -66,6 +77,7 @@ export function BarberosPage() {
   function resetForm() {
     setEditingId(null);
     setForm(emptyForm);
+    setError(null);
     setPendingPhotoFile(null);
     setPendingPhotoPreview(null);
     setRemovePhoto(false);
@@ -73,6 +85,7 @@ export function BarberosPage() {
 
   function startEditing(barbero: Barber) {
     setEditingId(barbero.id);
+    setError(null);
     setForm({
       nombre: barbero.nombre,
       apellido: barbero.apellido,
@@ -104,6 +117,7 @@ export function BarberosPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
+    setError(null);
 
     const payload = {
       nombre: form.nombre,
@@ -127,17 +141,24 @@ export function BarberosPage() {
 
       resetForm();
       await load();
+    } catch (submitError) {
+      setError(describeApiError(submitError, { fallback: 'No pudimos guardar el barbero. Revisá los datos e intentá nuevamente.' }));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDisable(id: string) {
-    await api.delete(`/barberos/${id}`);
-    if (editingId === id) {
-      resetForm();
+    setError(null);
+    try {
+      await api.delete(`/barberos/${id}`);
+      if (editingId === id) {
+        resetForm();
+      }
+      await load();
+    } catch (deleteError) {
+      setError(describeApiError(deleteError, { fallback: 'No pudimos desactivar el barbero. Intentá nuevamente.' }));
     }
-    await load();
   }
 
   const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
@@ -166,6 +187,8 @@ export function BarberosPage() {
               </button>
             ) : null}
           </div>
+
+          {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
 
           <BarberPhotoUploader
             nombre={form.nombre || editingBarber?.nombre || 'Barbero'}

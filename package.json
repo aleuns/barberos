@@ -9,6 +9,7 @@
   "scripts": {
     "build": "npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web && npm run build -w @barberos/landing",
     "dev": "concurrently \"npm run dev -w @barberia/api\" \"npm run dev -w @barberia/web\"",
+    "dev:all": "concurrently -n API,WEB,LANDING \"env -u NODE_OPTIONS npm run dev:api\" \"env -u NODE_OPTIONS npm run dev:web\" \"env -u NODE_OPTIONS npm run dev:landing\"",
     "dev:api": "npm run dev -w @barberia/api",
     "dev:web": "npm run dev -w @barberia/web",
     "dev:landing": "npm run dev -w @barberos/landing",

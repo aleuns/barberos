@@ -1,6 +1,6 @@
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import type { AccountPlan } from '@barberia/shared';
-import { api, setApiBarberiaId, setApiToken } from './api';
+import { api, setApiToken } from './api';
 
 type AccountState = {
   id: string;
@@ -17,6 +17,8 @@ type AccountState = {
     provider: 'MERCADO_PAGO' | 'MANUAL' | null;
     checkoutUrl?: string | null;
     activatedAt?: string | null;
+    nextBillingAt?: string | null;
+    gracePeriodEndsAt?: string | null;
     externalReference?: string;
     lastProviderStatus?: string | null;
   } | null;
@@ -50,7 +52,7 @@ type AuthContextValue = AuthState & {
   loading: boolean;
   login: (email: string, password: string) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null; accessDecision: AuthState['accessDecision'] }>;
   register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string }) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null }>;
-  createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string }) => Promise<{ id: string; nombre: string }>;
+  createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
   refresh: () => Promise<void>;
   selectBarberia: (barberiaId: string) => Promise<void>;
@@ -70,7 +72,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     setApiToken(state.token);
-    setApiBarberiaId(state.activeBarberiaId);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [state]);
 
@@ -120,14 +121,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
       accessDecision: data.accessDecision,
     });
     setApiToken(data.token);
-    setApiBarberiaId(data.activeBarberiaId);
     return data;
   }
 
-  async function createBarberia(payload: { nombre: string; telefono?: string; direccion?: string; email?: string }) {
+  async function createBarberia(payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) {
     const { data } = await api.post('/barberias', payload);
     setApiToken(data.token);
-    setApiBarberiaId(data.activeBarberiaId);
     setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId }));
     await refresh();
     return data.barberia;
@@ -136,13 +135,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
   function logout() {
     setState({ token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null });
     setApiToken(null);
-    setApiBarberiaId(null);
   }
 
   async function selectBarberia(barberiaId: string) {
     const { data } = await api.post('/barberias/seleccionar', { barberiaId });
     setApiToken(data.token);
-    setApiBarberiaId(data.activeBarberiaId);
     setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId }));
     await refresh();
   }

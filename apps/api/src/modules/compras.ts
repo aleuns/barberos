@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { changeProductStock, createCashMovement, createProveedorCuentaMovimiento } from '../services/commerce';
 
@@ -92,7 +93,9 @@ async function confirmCompra(tx: Tx, compraId: string, userId?: string) {
 }
 
 export async function registerCompraRoutes(app: FastifyInstance) {
-  app.get('/compras', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request) =>
+  const purchaseAccess = [requireAuth, requireTenant, requirePermission('purchases'), requirePurchasing];
+
+  app.get('/compras', { preHandler: purchaseAccess }, async (request) =>
     prisma.compra.findMany({
       where: { barberiaId: request.tenant!.barberiaId },
       include: { detalles: true, proveedor: true, pagos: true },
@@ -100,7 +103,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     }),
   );
 
-  app.post('/compras', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
+  app.post('/compras', { preHandler: purchaseAccess }, async (request, reply) => {
     const input = compraSchema.parse(request.body);
     const { barberiaId } = request.tenant!;
 
@@ -151,7 +154,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/compras/:id', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
+  app.get('/compras/:id', { preHandler: purchaseAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const compra = await prisma.compra.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -170,7 +173,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     return compra;
   });
 
-  app.patch('/compras/:id', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
+  app.patch('/compras/:id', { preHandler: purchaseAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = compraSchema.partial().parse(request.body);
     const current = await prisma.compra.findFirst({
@@ -228,7 +231,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     return compra;
   });
 
-  app.post('/compras/:id/confirmar', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
+  app.post('/compras/:id/confirmar', { preHandler: purchaseAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const compra = await prisma.compra.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -246,7 +249,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post('/compras/:id/pagos', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
+  app.post('/compras/:id/pagos', { preHandler: purchaseAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = pagoProveedorSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
@@ -331,7 +334,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post('/compras/:id/anular', { preHandler: [requireAuth, requireTenant, requirePurchasing] }, async (request, reply) => {
+  app.post('/compras/:id/anular', { preHandler: purchaseAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const { barberiaId } = request.tenant!;
 

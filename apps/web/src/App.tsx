@@ -3,7 +3,9 @@ import { AppLayout } from './layouts/AppLayout';
 import { useAuth } from './lib/auth';
 import { accountHasFeature, getSubscriptionRedirectPath, type FrontendAccountFeature } from './lib/accountPlan';
 import { useOnboarding } from './lib/onboarding';
+import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from './lib/permissions';
 import { LoginPage } from './pages/LoginPage';
+import { SmokeLoginPage } from './pages/SmokeLoginPage';
 import { PaymentCancelledPage } from './pages/PaymentCancelledPage';
 import { PaymentFailurePage } from './pages/PaymentFailurePage';
 import { PaymentPendingPage } from './pages/PaymentPendingPage';
@@ -26,6 +28,8 @@ import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
 
+const showSmokeLogin = import.meta.env.DEV;
+
 function Protected() {
   const { token, loading, account, accessDecision } = useAuth();
   const { loading: onboardingLoading } = useOnboarding();
@@ -46,10 +50,11 @@ function Protected() {
 }
 
 function AppEntry() {
-  const { activeBarberiaId } = useAuth();
+  const { barberias, activeBarberiaId } = useAuth();
   const { completed, skipped } = useOnboarding();
+  const hasOperationalSetup = barberias.length > 0;
 
-  if (!completed && !skipped) {
+  if (!completed && !skipped && !hasOperationalSetup) {
     return <Navigate to="/app/onboarding" replace />;
   }
 
@@ -61,10 +66,11 @@ function AppEntry() {
 }
 
 function OperationalGate() {
-  const { activeBarberiaId } = useAuth();
+  const { barberias, activeBarberiaId } = useAuth();
   const { completed, skipped } = useOnboarding();
+  const hasOperationalSetup = barberias.length > 0;
 
-  if (!completed && !skipped) {
+  if (!completed && !skipped && !hasOperationalSetup) {
     return <Navigate to="/app/onboarding" replace />;
   }
 
@@ -76,10 +82,21 @@ function OperationalGate() {
 }
 
 function ConfigurationGate() {
+  const { barberias, activeBarberiaId } = useAuth();
   const { completed, skipped } = useOnboarding();
+  const activeRole = getActiveBarberiaRole(barberias, activeBarberiaId);
+  const hasOperationalSetup = barberias.length > 0;
 
-  if (!completed && !skipped) {
+  if (!completed && !skipped && !hasOperationalSetup) {
     return <Navigate to="/app/onboarding" replace />;
+  }
+
+  if (!activeBarberiaId && hasOperationalSetup) {
+    return <ConfiguracionPage />;
+  }
+
+  if (!canAccessPermission(activeRole, 'settings')) {
+    return <Navigate to="/app/dashboard" replace />;
   }
 
   return <ConfiguracionPage />;
@@ -95,10 +112,22 @@ function FeatureGate({ feature, children }: { feature: FrontendAccountFeature; c
   return children;
 }
 
+function RoleGate({ permission, children }: { permission: AppPermission; children: JSX.Element }) {
+  const { barberias, activeBarberiaId } = useAuth();
+  const activeRole = getActiveBarberiaRole(barberias, activeBarberiaId);
+
+  if (!canAccessPermission(activeRole, permission)) {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+
+  return children;
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/smoke-login" element={showSmokeLogin ? <SmokeLoginPage /> : <Navigate to="/login" replace />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/registro" element={<RegisterPage />} />
       <Route path="/payment/success" element={<PaymentSuccessPage />} />
@@ -111,19 +140,23 @@ export default function App() {
         <Route index element={<AppEntry />} />
         <Route path="onboarding" element={<OnboardingPage />} />
         <Route path="configuracion" element={<ConfigurationGate />} />
+        <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
+        <Route path="configuracion/barberias" element={<ConfigurationGate />} />
+        <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
+        <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
         <Route element={<OperationalGate />}>
-          <Route path="dashboard" element={<DashboardPage />} />
-          <Route path="clientes" element={<ClientesPage />} />
-          <Route path="barberos" element={<BarberosPage />} />
-          <Route path="servicios" element={<ServiciosPage />} />
-          <Route path="productos" element={<FeatureGate feature="ADVANCED_INVENTORY"><ProductosPage /></FeatureGate>} />
-          <Route path="proveedores" element={<FeatureGate feature="PURCHASING"><ProveedoresPage /></FeatureGate>} />
-          <Route path="compras" element={<FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate>} />
-          <Route path="turnos" element={<TurnosPage />} />
-          <Route path="ventas" element={<VentasPage />} />
-          <Route path="caja-diaria" element={<CajaDiariaPage />} />
-          <Route path="caja-mensual" element={<CajaMensualPage />} />
-          <Route path="reportes" element={<ReportesPage />} />
+          <Route path="dashboard" element={<RoleGate permission="dashboard"><DashboardPage /></RoleGate>} />
+          <Route path="clientes" element={<RoleGate permission="customers"><ClientesPage /></RoleGate>} />
+          <Route path="barberos" element={<RoleGate permission="barbers"><BarberosPage /></RoleGate>} />
+          <Route path="servicios" element={<RoleGate permission="services"><ServiciosPage /></RoleGate>} />
+          <Route path="productos" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><ProductosPage /></FeatureGate></RoleGate>} />
+          <Route path="proveedores" element={<RoleGate permission="suppliers"><FeatureGate feature="PURCHASING"><ProveedoresPage /></FeatureGate></RoleGate>} />
+          <Route path="compras" element={<RoleGate permission="purchases"><FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate></RoleGate>} />
+          <Route path="turnos" element={<RoleGate permission="appointments"><TurnosPage /></RoleGate>} />
+          <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
+          <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />
+          <Route path="caja-mensual" element={<RoleGate permission="cash"><CajaMensualPage /></RoleGate>} />
+          <Route path="reportes" element={<RoleGate permission="reports"><ReportesPage /></RoleGate>} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/app" replace />} />

@@ -1,8 +1,9 @@
-import { createContext, createElement, useContext, useMemo, useState, type PropsWithChildren } from 'react';
+import { createContext, createElement, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import enUSMessages from './locales/en-US.json';
 import esARMessages from './locales/es-AR.json';
 
 export const defaultLocale = 'es-AR';
+const LOCALE_STORAGE_KEY = 'barberia-manager-locale';
 
 export type LocaleCode = 'es-AR' | 'en-US';
 type Messages = typeof esARMessages;
@@ -42,8 +43,24 @@ type I18nContextValue = {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
+function isLocaleCode(value: string | null): value is LocaleCode {
+  return value === 'es-AR' || value === 'en-US';
+}
+
 export function I18nProvider({ children, initialLocale = defaultLocale }: PropsWithChildren<{ initialLocale?: LocaleCode }>) {
-  const [locale, setLocale] = useState<LocaleCode>(initialLocale);
+  const [locale, setLocale] = useState<LocaleCode>(() => {
+    const storedLocale = typeof window !== 'undefined' ? window.localStorage.getItem(LOCALE_STORAGE_KEY) : null;
+    return isLocaleCode(storedLocale) ? storedLocale : initialLocale;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const value = useMemo<I18nContextValue>(() => {
     const messages = localeMessages[locale] ?? localeMessages[defaultLocale];

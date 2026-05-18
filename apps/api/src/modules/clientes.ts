@@ -3,11 +3,16 @@ import { clienteSchema, cobroClienteSchema, getAccountPlanLimit, type AccountPla
 import { prisma } from '../lib/prisma';
 import { resolveTenantAccount } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';
+import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { createCashMovement, createClienteCuentaMovimiento } from '../services/commerce';
 
 export async function registerClienteRoutes(app: FastifyInstance) {
-  app.get('/clientes', { preHandler: [requireAuth, requireTenant] }, async (request) => {
+  const customerManagementAccess = [requireAuth, requireTenant, requirePermission('customers')];
+  const customerLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['customers', 'appointments', 'sales', 'cash'])];
+  const customerCollectionAccess = [requireAuth, requireTenant, requireAnyPermission(['customers', 'cash'])];
+
+  app.get('/clientes', { preHandler: customerLookupAccess }, async (request) => {
     const query = request.query as { search?: string };
     return prisma.cliente.findMany({
       where: {
@@ -26,7 +31,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     });
   });
 
-  app.post('/clientes', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/clientes', { preHandler: customerManagementAccess }, async (request, reply) => {
     const input = clienteSchema.parse(request.body);
     const account = await resolveTenantAccount(request);
 
@@ -57,7 +62,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     return reply.code(201).send(cliente);
   });
 
-  app.get('/clientes/:id/cuenta-corriente', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/clientes/:id/cuenta-corriente', { preHandler: customerCollectionAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const query = request.query as { desde?: string; hasta?: string };
     const cliente = await prisma.cliente.findFirst({
@@ -93,7 +98,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/clientes/:id/cobros', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.post('/clientes/:id/cobros', { preHandler: customerCollectionAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const body = request.body as Record<string, unknown>;
     const input = cobroClienteSchema.extend({ ventaId: clienteSchema.shape.nombre.transform(() => undefined).optional() }).safeParse(body);
@@ -180,7 +185,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/clientes/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.get('/clientes/:id', { preHandler: customerLookupAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const cliente = await prisma.cliente.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -190,7 +195,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     return cliente;
   });
 
-  app.put('/clientes/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.put('/clientes/:id', { preHandler: customerManagementAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = clienteSchema.parse(request.body);
     const cliente = await prisma.cliente.updateMany({
@@ -208,7 +213,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.delete('/clientes/:id', { preHandler: [requireAuth, requireTenant] }, async (request, reply) => {
+  app.delete('/clientes/:id', { preHandler: customerManagementAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const result = await prisma.cliente.updateMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },

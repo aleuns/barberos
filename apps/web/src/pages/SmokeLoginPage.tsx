@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
+
+const smokePassword = 'SeedBarber2026!';
+
+const smokeScenarios = [
+  {
+    title: 'Inicial Trial',
+    subtitle: 'Cuenta gratis con acceso normal',
+    users: [
+      { label: 'Owner', email: 'seed.initial.owner@barbermanager.test' },
+      { label: 'Admin', email: 'seed.initial.admin@barbermanager.test' },
+      { label: 'Barbero', email: 'seed.initial.barbero@barbermanager.test' },
+      { label: 'Cajero', email: 'seed.initial.cajero@barbermanager.test' },
+      { label: 'Lector', email: 'seed.initial.lector@barbermanager.test' },
+    ],
+  },
+  {
+    title: 'Professional Active',
+    subtitle: 'Cuenta premium activa',
+    users: [
+      { label: 'Owner', email: 'seed.professional.active.owner@barbermanager.test' },
+      { label: 'Admin', email: 'seed.professional.active.admin@barbermanager.test' },
+      { label: 'Barbero', email: 'seed.professional.active.barbero@barbermanager.test' },
+      { label: 'Cajero', email: 'seed.professional.active.cajero@barbermanager.test' },
+      { label: 'Lector', email: 'seed.professional.active.lector@barbermanager.test' },
+    ],
+  },
+  {
+    title: 'Multi Branch Active',
+    subtitle: 'Cuenta multi sucursal activa',
+    users: [
+      { label: 'Owner', email: 'seed.multi.active.owner@barbermanager.test' },
+      { label: 'Admin', email: 'seed.multi.active.admin@barbermanager.test' },
+      { label: 'Barbero', email: 'seed.multi.active.barbero@barbermanager.test' },
+      { label: 'Cajero', email: 'seed.multi.active.cajero@barbermanager.test' },
+      { label: 'Lector', email: 'seed.multi.active.lector@barbermanager.test' },
+    ],
+  },
+  {
+    title: 'Cobro pendiente o vencido',
+    subtitle: 'Escenarios para revisar restricciones de pago',
+    users: [
+      { label: 'Pending Payment', email: 'seed.multi.pending.owner@barbermanager.test' },
+      { label: 'Grace Period', email: 'seed.professional.grace.owner@barbermanager.test' },
+      { label: 'Past Due', email: 'seed.professional.pastdue.owner@barbermanager.test' },
+      { label: 'Payment Failed', email: 'seed.professional.failed.owner@barbermanager.test' },
+      { label: 'Suspended', email: 'seed.professional.suspended.owner@barbermanager.test' },
+      { label: 'Cancelled', email: 'seed.professional.cancelled.owner@barbermanager.test' },
+    ],
+  },
+];
+
+export function SmokeLoginPage() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const [busyEmail, setBusyEmail] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  async function handleSmokeLogin(email: string) {
+    try {
+      setBusyEmail(email);
+      setError('');
+      const session = await login(email, smokePassword);
+      navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
+    } catch (loginError) {
+      setError(humanizeApiError(loginError, { authAction: 'login' }));
+    } finally {
+      setBusyEmail(null);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,#2f2117,#161616_58%)] px-6 py-12 text-white">
+      <div className="mx-auto max-w-6xl">
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            <p className="text-sm uppercase tracking-[0.3em] text-amber-300">Smoke Login</p>
+            <h1 className="mt-3 font-display text-4xl text-white">Accesos rápidos de prueba</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-300">
+              Esta pantalla usa los usuarios seed y hace login directo sin escribir usuario ni clave. La contraseña común sigue siendo <span className="font-semibold text-white">SeedBarber2026!</span>.
+            </p>
+          </div>
+          <Link to="/login" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
+            Volver al login
+          </Link>
+        </div>
+
+        {error ? <div className="mt-6 rounded-3xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-100">{error}</div> : null}
+
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          {smokeScenarios.map((scenario) => (
+            <section key={scenario.title} className="rounded-[2rem] border border-white/10 bg-white/5 p-6 shadow-2xl backdrop-blur">
+              <h2 className="font-display text-2xl text-white">{scenario.title}</h2>
+              <p className="mt-2 text-sm text-stone-300">{scenario.subtitle}</p>
+              <div className="mt-5 space-y-3">
+                {scenario.users.map((user) => (
+                  <button
+                    key={user.email}
+                    type="button"
+                    onClick={() => void handleSmokeLogin(user.email)}
+                    disabled={busyEmail !== null}
+                    className="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-left transition hover:border-amber-300/40 hover:bg-black/30 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span>
+                      <span className="block text-sm font-semibold text-white">{user.label}</span>
+                      <span className="block text-xs text-stone-400">{user.email}</span>
+                    </span>
+                    <span className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
+                      {busyEmail === user.email ? 'Ingresando' : 'Entrar'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

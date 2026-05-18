@@ -5,7 +5,50 @@ export type AccessDecision = {
   redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled';
 };
 
-export function buildAccessDecision(account: { isActive: boolean; subscription?: { status: string } | null } | null): AccessDecision {
+type SubscriptionSnapshot = {
+  status: string;
+  nextBillingAt?: Date | string | null;
+  gracePeriodEndsAt?: Date | string | null;
+};
+
+function isValidDate(value?: Date | string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed;
+}
+
+export function resolveEffectiveSubscriptionStatus(subscription?: SubscriptionSnapshot | null, now = new Date()) {
+  const rawStatus = subscription?.status ?? 'ACTIVE';
+
+  if (!subscription) {
+    return rawStatus;
+  }
+
+  if (!['ACTIVE', 'GRACE_PERIOD'].includes(rawStatus)) {
+    return rawStatus;
+  }
+
+  const nextBillingAt = isValidDate(subscription.nextBillingAt);
+  if (!nextBillingAt || now < nextBillingAt) {
+    return rawStatus;
+  }
+
+  const gracePeriodEndsAt = isValidDate(subscription.gracePeriodEndsAt);
+  if (gracePeriodEndsAt && now <= gracePeriodEndsAt) {
+    return 'GRACE_PERIOD';
+  }
+
+  return 'PAST_DUE';
+}
+
+export function buildAccessDecision(account: { isActive: boolean; subscription?: SubscriptionSnapshot | null } | null, now = new Date()): AccessDecision {
   if (!account) {
     return {
       canAccessDashboard: true,
@@ -24,7 +67,7 @@ export function buildAccessDecision(account: { isActive: boolean; subscription?:
     };
   }
 
-  const subscriptionStatus = account.subscription?.status ?? 'ACTIVE';
+  const subscriptionStatus = resolveEffectiveSubscriptionStatus(account.subscription, now);
 
   switch (subscriptionStatus) {
     case 'TRIAL':

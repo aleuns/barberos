@@ -3,6 +3,7 @@ import { productoPatchSchema, productoSchema } from '@barberia/shared';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { changeProductStock } from '../services/commerce';
 
@@ -27,7 +28,10 @@ async function ensureProveedor(barberiaId: string, proveedorId?: string | null) 
 }
 
 export async function registerProductoRoutes(app: FastifyInstance) {
-  app.get('/productos', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request) => {
+  const inventoryAccess = [requireAuth, requireTenant, requirePermission('inventory'), requireAdvancedInventory];
+  const productLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['inventory', 'sales']), requireAdvancedInventory];
+
+  app.get('/productos', { preHandler: productLookupAccess }, async (request) => {
     const query = request.query as {
       search?: string;
       categoria?: string;
@@ -67,7 +71,7 @@ export async function registerProductoRoutes(app: FastifyInstance) {
     });
   });
 
-  app.post('/productos', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request, reply) => {
+  app.post('/productos', { preHandler: inventoryAccess }, async (request, reply) => {
     const input = productoSchema.parse(request.body);
     const { barberiaId } = request.tenant!;
 
@@ -126,7 +130,7 @@ export async function registerProductoRoutes(app: FastifyInstance) {
     return reply.code(201).send(producto);
   });
 
-  app.get('/productos/:id', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request, reply) => {
+  app.get('/productos/:id', { preHandler: productLookupAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const producto = await prisma.producto.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -143,7 +147,7 @@ export async function registerProductoRoutes(app: FastifyInstance) {
     return producto;
   });
 
-  app.get('/productos/:id/movimientos', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request, reply) => {
+  app.get('/productos/:id/movimientos', { preHandler: inventoryAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const producto = await prisma.producto.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
@@ -160,7 +164,7 @@ export async function registerProductoRoutes(app: FastifyInstance) {
     });
   });
 
-  app.patch('/productos/:id', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request, reply) => {
+  app.patch('/productos/:id', { preHandler: inventoryAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = productoPatchSchema.parse(request.body);
     const { barberiaId } = request.tenant!;
@@ -209,7 +213,7 @@ export async function registerProductoRoutes(app: FastifyInstance) {
     return producto;
   });
 
-  app.delete('/productos/:id', { preHandler: [requireAuth, requireTenant, requireAdvancedInventory] }, async (request, reply) => {
+  app.delete('/productos/:id', { preHandler: inventoryAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const result = await prisma.producto.updateMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },

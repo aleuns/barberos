@@ -5,6 +5,17 @@ type ErrorOptions = {
   authAction?: 'login';
 };
 
+export type ApiErrorAction = {
+  type: 'link';
+  to: string;
+  labelKey: string;
+};
+
+export type ApiErrorDescriptor = {
+  message: string;
+  action?: ApiErrorAction;
+};
+
 type ValidationIssue = {
   path?: Array<string | number>;
   message?: string;
@@ -137,45 +148,65 @@ function humanizeValidationMessage(message: unknown) {
   return message;
 }
 
-export function humanizeApiError(error: unknown, options: ErrorOptions = {}) {
+export function describeApiError(error: unknown, options: ErrorOptions = {}): ApiErrorDescriptor {
   if (axios.isAxiosError(error)) {
     if (!error.response) {
-      return 'No se pudo conectar con el servidor. Verificá tu conexión o intentá más tarde.';
+      return { message: 'No se pudo conectar con el servidor. Verificá tu conexión o intentá más tarde.' };
     }
 
     const { status, data } = error.response;
     const backendMessage = humanizeValidationMessage((data as { message?: unknown } | undefined)?.message);
+    const rawBackendMessage = typeof (data as { message?: unknown } | undefined)?.message === 'string'
+      ? (data as { message?: string }).message
+      : null;
+
+    if (status === 403 && rawBackendMessage?.toLowerCase().includes('límite de barberos habilitados')) {
+      return {
+        message: backendMessage || 'Tu plan actual alcanzó el límite de barberos habilitados.',
+        action: {
+          type: 'link',
+          to: '/app/configuracion/plan/estado',
+          labelKey: 'common.actions.upgradePlan',
+        },
+      };
+    }
 
     if (status === 401) {
-      return options.authAction === 'login'
-        ? 'El usuario o la contraseña no son correctos.'
-        : 'Tu sesión ya no es válida. Volvé a ingresar para continuar.';
+      return {
+        message: options.authAction === 'login'
+          ? 'El usuario o la contraseña no son correctos.'
+          : 'Tu sesión ya no es válida. Volvé a ingresar para continuar.',
+      };
     }
 
     if (status === 403) {
-      return 'No tenés permisos para realizar esta acción.';
+      return { message: backendMessage || 'No tenés permisos para realizar esta acción.' };
     }
 
     if (status === 404) {
-      return 'No encontramos la información que estás buscando.';
+      return { message: 'No encontramos la información que estás buscando.' };
     }
 
     if (status === 409) {
-      return backendMessage || 'Ese dato ya está en uso. Revisalo e intentá nuevamente.';
+      return { message: backendMessage || 'Ese dato ya está en uso. Revisalo e intentá nuevamente.' };
     }
 
     if (status >= 400 && status < 500) {
-      return backendMessage || options.fallback || 'No pudimos guardar la información. Revisá los datos e intentá nuevamente.';
+      return { message: backendMessage || options.fallback || 'No pudimos guardar la información. Revisá los datos e intentá nuevamente.' };
     }
 
     if (status >= 500) {
-      return options.fallback || 'No pudimos guardar la información. Intentá nuevamente en unos minutos.';
+      return { message: options.fallback || 'No pudimos guardar la información. Intentá nuevamente en unos minutos.' };
     }
   }
 
   if (error instanceof Error) {
-    return humanizeValidationMessage(error.message) || options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.';
+    return { message: humanizeValidationMessage(error.message) || options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.' };
   }
 
-  return options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.';
+  return { message: options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.' };
+}
+
+export function humanizeApiError(error: unknown, options: ErrorOptions = {}) {
+  return describeApiError(error, options).message;
 }
