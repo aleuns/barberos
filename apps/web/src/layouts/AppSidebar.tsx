@@ -135,7 +135,7 @@ function SidebarGroupBlock({
 
 export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
-  const { account, barberias, activeBarberiaId } = useAuth();
+  const { account, barberias, activeBarberiaId, user } = useAuth();
   const { t } = useI18n();
   const activeRole = useMemo(() => getActiveBarberiaRole(barberias, activeBarberiaId), [activeBarberiaId, barberias]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
@@ -258,6 +258,15 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
       requiredPermission: 'settings',
     },
   ], [t]);
+  const systemItems = useMemo<SidebarLeaf[]>(() => user?.platformRole === 'SUPERADMIN'
+    ? [{
+        key: 'sistema',
+        label: 'Sistema',
+        path: '/app/sistema/estado',
+        activePaths: ['/app/sistema/estado', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria'],
+        icon: <Settings size={18} />,
+      }]
+    : [], [user?.platformRole]);
   const visibleTopLevelItems = useMemo(
     () => topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
     [activeRole, topLevelItems],
@@ -358,6 +367,9 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
 
           <div className="space-y-2">
             {visibleBottomItems.map((item) => (
+              <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
+            ))}
+            {systemItems.map((item) => (
               <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
             ))}
           </div>

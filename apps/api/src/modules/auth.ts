@@ -1,7 +1,10 @@
 import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { loginSchema, registerSchema } from '@barberia/shared';
 import { buildAccessDecision } from '../lib/account-access';
+import { env } from '../lib/env';
+import { sendMail } from '../lib/mail';
 import { createInitialSubscription, serializeSubscription } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
@@ -81,12 +84,16 @@ function serializeSession(app: FastifyInstance, user: any, activeBarberiaId?: st
       sub: user.id,
       email: user.email,
       barberiaId: resolvedBarberiaId ?? undefined,
+      platformRole: user.platformRole,
     }),
     user: {
       id: user.id,
       nombre: user.nombre,
       apellido: user.apellido,
       email: user.email,
+      platformRole: user.platformRole,
+      emailVerifiedAt: user.emailVerifiedAt,
+      emailVerified: Boolean(user.emailVerifiedAt),
     },
     barberias: user.barberias.map((item: any) => ({
       id: item.barberia.id,
@@ -110,6 +117,9 @@ function serializeCurrentUser(user: any, activeBarberiaId?: string | null) {
       nombre: user.nombre,
       apellido: user.apellido,
       email: user.email,
+      platformRole: user.platformRole,
+      emailVerifiedAt: user.emailVerifiedAt,
+      emailVerified: Boolean(user.emailVerifiedAt),
     },
     barberias: user.barberias.map((item: any) => ({
       id: item.barberia.id,
@@ -120,6 +130,49 @@ function serializeCurrentUser(user: any, activeBarberiaId?: string | null) {
     activeBarberiaId: activeBarberiaId ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
+  };
+}
+
+function createEmailVerificationToken() {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+  return { rawToken, tokenHash };
+}
+
+async function issueEmailVerification(user: { id: string; email: string; nombre: string }) {
+  const { rawToken, tokenHash } = createEmailVerificationToken();
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24);
+
+  await prisma.usuario.update({
+    where: { id: user.id },
+    data: {
+      emailVerificationHash: tokenHash,
+      emailVerificationSentAt: new Date(),
+      emailVerificationExpiresAt: expiresAt,
+    },
+  });
+
+  const verificationUrl = new URL(env.EMAIL_VERIFICATION_URL);
+  verificationUrl.searchParams.set('token', rawToken);
+
+  await sendMail({
+    to: user.email,
+    subject: 'Verificá tu correo en Barbería Manager',
+    text: [
+      `Hola ${user.nombre},`,
+      '',
+      'Necesitamos validar tu correo electrónico para completar la seguridad de tu cuenta.',
+      `Abrí este enlace: ${verificationUrl.toString()}`,
+      '',
+      'Si no iniciaste esta acción, podés ignorar este mensaje.',
+    ].join('\n'),
+    html: `<p>Hola ${user.nombre},</p><p>Necesitamos validar tu correo electrónico para completar la seguridad de tu cuenta.</p><p><a href="${verificationUrl.toString()}">Validar correo</a></p><p>Si no iniciaste esta acción, podés ignorar este mensaje.</p>`,
+  });
+
+  return {
+    sentAt: new Date().toISOString(),
+    expiresAt: expiresAt.toISOString(),
   };
 }
 
@@ -190,6 +243,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       return serializeSession(app, hydratedUser, null);
     });
 
+    await issueEmailVerification({
+      id: payload.user.id,
+      email: payload.user.email,
+      nombre: payload.user.nombre,
+    });
+
     return reply.code(201).send(payload);
   });
 
@@ -232,5 +291,81 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     });
 
     return serializeCurrentUser(user, request.authUser?.barberiaId ?? null);
+  });
+
+  app.post('/auth/email-verification/send', { preHandler: [requireAuth] }, async (request) => {
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: {
+        id: true,
+        email: true,
+        nombre: true,
+        emailVerifiedAt: true,
+      },
+    });
+
+    if (user.emailVerifiedAt) {
+      return {
+        alreadyVerified: true,
+        emailVerifiedAt: user.emailVerifiedAt,
+      };
+    }
+
+    const delivery = await issueEmailVerification(user);
+
+    return {
+      alreadyVerified: false,
+      ...delivery,
+    };
+  });
+
+  app.post('/auth/email-verification/confirm', async (request, reply) => {
+    const body = request.body as { token?: string };
+    const rawToken = body?.token?.trim();
+
+    if (!rawToken) {
+      return reply.badRequest('Falta el token de validación.');
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const user = await prisma.usuario.findFirst({
+      where: {
+        emailVerificationHash: tokenHash,
+      },
+      select: {
+        id: true,
+        emailVerifiedAt: true,
+        emailVerificationExpiresAt: true,
+      },
+    });
+
+    if (!user) {
+      return reply.badRequest('El enlace de validación no es válido.');
+    }
+
+    if (user.emailVerifiedAt) {
+      return {
+        verified: true,
+        alreadyVerified: true,
+      };
+    }
+
+    if (!user.emailVerificationExpiresAt || user.emailVerificationExpiresAt.getTime() < Date.now()) {
+      return reply.badRequest('El enlace de validación venció. Solicitá uno nuevo desde Seguridad.');
+    }
+
+    await prisma.usuario.update({
+      where: { id: user.id },
+      data: {
+        emailVerifiedAt: new Date(),
+        emailVerificationHash: null,
+        emailVerificationExpiresAt: null,
+      },
+    });
+
+    return {
+      verified: true,
+      alreadyVerified: false,
+    };
   });
 }

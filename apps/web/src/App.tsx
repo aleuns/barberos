@@ -27,6 +27,11 @@ import { ReportesPage } from './pages/ReportesPage';
 import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
+import { SystemStatusPage } from './pages/SystemStatusPage';
+import { SystemBackupsPage } from './pages/SystemBackupsPage';
+import { SystemAlertsPage } from './pages/SystemAlertsPage';
+import { SystemAuditPage } from './pages/SystemAuditPage';
 
 const showSmokeLogin = import.meta.env.DEV;
 
@@ -50,9 +55,13 @@ function Protected() {
 }
 
 function AppEntry() {
-  const { barberias, activeBarberiaId } = useAuth();
+  const { barberias, activeBarberiaId, user } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
+
+  if (user?.platformRole === 'SUPERADMIN') {
+    return <Navigate to="/app/sistema/estado" replace />;
+  }
 
   if (!completed && !skipped && !hasOperationalSetup) {
     return <Navigate to="/app/onboarding" replace />;
@@ -102,6 +111,16 @@ function ConfigurationGate() {
   return <ConfiguracionPage />;
 }
 
+function SuperadminGate({ children }: { children: JSX.Element }) {
+  const { user } = useAuth();
+
+  if (user?.platformRole !== 'SUPERADMIN') {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+
+  return children;
+}
+
 function FeatureGate({ feature, children }: { feature: FrontendAccountFeature; children: JSX.Element }) {
   const { account } = useAuth();
 
@@ -135,6 +154,7 @@ export default function App() {
       <Route path="/payment/failure" element={<PaymentFailurePage />} />
       <Route path="/payment/suspended" element={<PaymentSuspendedPage />} />
       <Route path="/payment/cancelled" element={<PaymentCancelledPage />} />
+      <Route path="verify-email" element={<VerifyEmailPage />} />
       <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
       <Route path="/app" element={<Protected />}>
         <Route index element={<AppEntry />} />
@@ -143,7 +163,12 @@ export default function App() {
         <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
         <Route path="configuracion/barberias" element={<ConfigurationGate />} />
         <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
+        <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
         <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
+        <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
+        <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
+        <Route path="sistema/alertas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
+        <Route path="sistema/auditoria" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />
         <Route element={<OperationalGate />}>
           <Route path="dashboard" element={<RoleGate permission="dashboard"><DashboardPage /></RoleGate>} />
           <Route path="clientes" element={<RoleGate permission="customers"><ClientesPage /></RoleGate>} />

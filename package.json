@@ -16,6 +16,7 @@
     "build:landing": "npm run build -w @barberos/landing",
     "preview:landing": "npm run preview -w @barberos/landing",
     "mercadopago:whoami": "npm run mercadopago:whoami -w @barberia/api",
+    "superadmin:promote": "npm run superadmin:promote -w @barberia/api",
     "prisma:generate": "npm run prisma:generate -w @barberia/api",
     "prisma:push": "npm run prisma:push -w @barberia/api",
     "seed": "npm run seed -w @barberia/api"

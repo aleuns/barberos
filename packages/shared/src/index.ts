@@ -35,6 +35,7 @@ export function normalizeCountryCode(input?: string | null): 'AR' | 'UY' | 'CL' 
 }
 
 export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'LECTOR']);
+export const platformRoleSchema = z.enum(['USER', 'SUPERADMIN']);
 export const appPermissionSchema = z.enum([
   'dashboard',
   'appointments',
@@ -480,6 +481,7 @@ export type JwtPayload = {
   sub: string;
   email: string;
   barberiaId?: string;
+  platformRole?: z.infer<typeof platformRoleSchema>;
 };
 
 export const rolePermissions: Record<UserRole, AppPermission[]> = {

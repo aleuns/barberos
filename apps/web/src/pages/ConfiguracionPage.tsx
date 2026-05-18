@@ -26,7 +26,7 @@ function formatDate(value: string | null | undefined, locale: string) {
   });
 }
 
-type SettingsSection = 'plan' | 'barberias' | 'preferences';
+type SettingsSection = 'plan' | 'barberias' | 'preferences' | 'security';
 
 type BarberiaRow = {
   id: string;
@@ -53,6 +53,7 @@ const sectionPathMap: Record<SettingsSection, string> = {
   plan: '/app/configuracion/plan/estado',
   barberias: '/app/configuracion/barberias',
   preferences: '/app/configuracion/preferencias',
+  security: '/app/configuracion/seguridad',
 };
 
 function createEmptyBarberiaForm(): BarberiaFormState {
@@ -84,6 +85,10 @@ function buildBarberiaForm(barberia?: BarberiaRow | null): BarberiaFormState {
 function resolveActiveSection(pathname: string, canViewPlan: boolean): SettingsSection {
   if (pathname.endsWith('/configuracion/barberias')) {
     return 'barberias';
+  }
+
+  if (pathname.endsWith('/configuracion/seguridad')) {
+    return 'security';
   }
 
   if (pathname.endsWith('/configuracion/preferencias') || pathname.endsWith('/configuracion/accesibilidad/idioma')) {
@@ -166,7 +171,7 @@ function BarberiaDialog({ open, title, submitLabel, form, submitting, onClose, o
 }
 
 export function ConfiguracionPage() {
-  const { barberias, activeBarberiaId, account, refresh, createBarberia, selectBarberia } = useAuth();
+  const { barberias, activeBarberiaId, account, refresh, createBarberia, selectBarberia, user } = useAuth();
   const { skipped, completed } = useOnboarding();
   const { locale, setLocale, t } = useI18n();
   const location = useLocation();
@@ -179,6 +184,8 @@ export function ConfiguracionPage() {
   const [savingBarberia, setSavingBarberia] = useState(false);
   const [deactivateTarget, setDeactivateTarget] = useState<BarberiaRow | null>(null);
   const [processingBarberiaId, setProcessingBarberiaId] = useState<string | null>(null);
+  const [sendingVerification, setSendingVerification] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isPlatformSuperadmin = false;
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
@@ -314,7 +321,23 @@ export function ConfiguracionPage() {
     canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
     { id: 'barberias' as const, label: t('settingsPage.tabs.barberias') },
     { id: 'preferences' as const, label: t('settingsPage.tabs.preferences') },
+    { id: 'security' as const, label: t('settingsPage.tabs.security') },
   ].filter(Boolean) as Array<{ id: SettingsSection; label: string }>;
+
+  async function handleSendVerificationEmail() {
+    try {
+      setError(null);
+      setVerificationMessage(null);
+      setSendingVerification(true);
+      await api.post('/auth/email-verification/send');
+      setVerificationMessage(t('settingsPage.security.emailVerificationSent'));
+      await refresh();
+    } catch (sendError) {
+      setError(humanizeApiError(sendError, { fallback: t('settingsPage.security.sendVerificationFallback') }));
+    } finally {
+      setSendingVerification(false);
+    }
+  }
 
   const planAction = paymentActionPath
     ? { type: 'internal' as const, to: paymentActionPath, label: t('settingsPage.reviewPaymentAction') }
@@ -542,6 +565,47 @@ export function ConfiguracionPage() {
             <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.futurePreferencesEyebrow')}</p>
             <h2 className="font-display text-2xl text-ink">{t('settingsPage.futurePreferencesTitle')}</h2>
             <p className="mt-3 text-sm text-stone-600">{t('settingsPage.futurePreferencesDescription')}</p>
+          </div>
+        </div>
+      ) : null}
+
+      {activeSection === 'security' ? (
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),320px]">
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.security.eyebrow')}</p>
+            <h2 className="font-display text-3xl text-ink">{t('settingsPage.security.title')}</h2>
+            <p className="mt-2 text-sm text-stone-600">{t('settingsPage.security.description')}</p>
+
+            <div className="mt-6 grid gap-4 md:grid-cols-2">
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">{t('settingsPage.security.emailLabel')}</p>
+                <p className="mt-2 text-lg font-semibold text-ink">{user?.email ?? t('settingsPage.notAvailable')}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">{t('settingsPage.security.statusLabel')}</p>
+                <p className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ${user?.emailVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {user?.emailVerified ? t('settingsPage.security.verifiedBadge') : t('settingsPage.security.unverifiedBadge')}
+                </p>
+                {user?.emailVerifiedAt ? <p className="mt-2 text-sm text-stone-600">{t('settingsPage.security.verifiedAtLabel')}: {formatDate(user.emailVerifiedAt, locale) ?? user.emailVerifiedAt}</p> : null}
+              </div>
+            </div>
+
+            <div className="mt-6 rounded-[1.75rem] border border-dashed border-stone-200 bg-stone-50 p-5 text-sm text-stone-700">
+              <p className="font-semibold text-ink">{t('settingsPage.security.validationTitle')}</p>
+              <p className="mt-2">{user?.emailVerified ? t('settingsPage.security.validationVerifiedDescription') : t('settingsPage.security.validationPendingDescription')}</p>
+              {!user?.emailVerified ? (
+                <button type="button" disabled={sendingVerification} className="mt-4 rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleSendVerificationEmail()}>
+                  {sendingVerification ? t('common.status.saving') : t('settingsPage.security.sendVerificationAction')}
+                </button>
+              ) : null}
+              {verificationMessage ? <p className="mt-3 text-sm text-emerald-700">{verificationMessage}</p> : null}
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.security.nextStepEyebrow')}</p>
+            <h2 className="font-display text-2xl text-ink">{t('settingsPage.security.nextStepTitle')}</h2>
+            <p className="mt-3 text-sm text-stone-600">{t('settingsPage.security.nextStepDescription')}</p>
           </div>
         </div>
       ) : null}

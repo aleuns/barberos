@@ -121,7 +121,8 @@
     "tabs": {
       "plan": "Plan and status",
       "barberias": "Barbershops",
-      "preferences": "Preferences"
+      "preferences": "Preferences",
+      "security": "Security"
     },
     "planStatusEyebrow": "Account",
     "planStatusTitle": "Plan and status",
@@ -181,6 +182,25 @@
     "futurePreferencesEyebrow": "Upcoming",
     "futurePreferencesTitle": "Visual preferences",
     "futurePreferencesDescription": "This block is ready for themes, interface density, and other personal options without touching account administration.",
+    "security": {
+      "eyebrow": "Security",
+      "title": "Security and verification",
+      "description": "Keep your email verification state visible and resend the link when needed.",
+      "emailLabel": "User email",
+      "statusLabel": "Verification status",
+      "verifiedBadge": "Email verified",
+      "unverifiedBadge": "Email not verified",
+      "verifiedAtLabel": "Verified on",
+      "validationTitle": "Email verification",
+      "validationPendingDescription": "The user can operate and pay, but the email is still pending verification. Resend the email from here to complete this step.",
+      "validationVerifiedDescription": "The user email is already verified. There is no need to resend the email unless we later add email changes or reverification.",
+      "sendVerificationAction": "Send verification email",
+      "emailVerificationSent": "We sent the verification email. Check your inbox and spam folder.",
+      "sendVerificationFallback": "We couldn't send the verification email. Try again.",
+      "nextStepEyebrow": "Next phase",
+      "nextStepTitle": "Access hardening",
+      "nextStepDescription": "This section is ready for two-factor auth, account recovery, and richer session auditing later on."
+    },
     "role": "Role: {role}",
     "table": {
       "name": "Name",

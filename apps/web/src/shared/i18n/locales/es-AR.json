@@ -121,7 +121,8 @@
     "tabs": {
       "plan": "Plan y estado",
       "barberias": "Barberías",
-      "preferences": "Preferencias"
+      "preferences": "Preferencias",
+      "security": "Seguridad"
     },
     "planStatusEyebrow": "Cuenta",
     "planStatusTitle": "Plan y estado",
@@ -181,6 +182,25 @@
     "futurePreferencesEyebrow": "Próximamente",
     "futurePreferencesTitle": "Preferencias visuales",
     "futurePreferencesDescription": "Este bloque queda preparado para sumar temas visuales, tamaño de interfaz y otras opciones personales sin tocar la administración de la cuenta.",
+    "security": {
+      "eyebrow": "Seguridad",
+      "title": "Seguridad y validación",
+      "description": "Mantené el estado de validación de tu correo visible y reenviá el enlace cuando haga falta.",
+      "emailLabel": "Correo del usuario",
+      "statusLabel": "Estado de validación",
+      "verifiedBadge": "Correo validado",
+      "unverifiedBadge": "Correo no validado",
+      "verifiedAtLabel": "Validado el",
+      "validationTitle": "Validación de correo",
+      "validationPendingDescription": "Tu usuario puede operar y pagar, pero el correo sigue pendiente de validación. Reenviá el email desde acá para completar este paso.",
+      "validationVerifiedDescription": "El correo del usuario ya está validado. No hace falta reenviar el email salvo que en el futuro sumemos cambios de correo o revalidación.",
+      "sendVerificationAction": "Enviar correo de validación",
+      "emailVerificationSent": "Enviamos el correo de validación. Revisá tu bandeja de entrada y spam.",
+      "sendVerificationFallback": "No pudimos enviar el correo de validación. Intentá nuevamente.",
+      "nextStepEyebrow": "Siguiente fase",
+      "nextStepTitle": "Refuerzo de acceso",
+      "nextStepDescription": "Esta sección queda lista para sumar segundo factor, recuperación de acceso y auditoría de sesiones más adelante."
+    },
     "role": "Rol: {role}",
     "table": {
       "name": "Nombre",

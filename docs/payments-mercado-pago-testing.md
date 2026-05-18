@@ -148,6 +148,11 @@ Ejemplo:
 https://tu-subdominio.ngrok-free.app/api/payments/mercado-pago/webhook
 ```
 
+Importante:
+
+- `MERCADOPAGO_WEBHOOK_URL` debe ser una URL publica real para que el webhook funcione.
+- Si la preferencia queda con `notification_url` en `http://localhost:4000/...`, Mercado Pago no podra confirmar el resultado final desde internet.
+
 ## 7. Endpoint interno esperado
 
 El frontend debe hablar solo con el backend de Barber Manager:
@@ -184,11 +189,12 @@ Comportamiento esperado:
 
 ## 7.1 Endpoints de diagnostico profundo
 
-Para dejar de probar a ciegas, Barber Manager ahora expone dos endpoints de backend para validar la integracion sandbox con datos reales de Mercado Pago:
+Para dejar de probar a ciegas, Barber Manager ahora expone estos endpoints de backend para validar la integracion sandbox con datos reales de Mercado Pago:
 
 ```http
 GET /api/payments/mercadopago/debug/me
 GET /api/payments/mercadopago/status/:paymentId
+GET /api/payments/mercadopago/preference/:preferenceId
 ```
 
 Uso esperado:
@@ -211,10 +217,42 @@ Uso esperado:
   - `collector_id`
   - `merchant_account_id`
   - `payer` con email e identificacion enmascarados
+- `preference/:preferenceId` permite inspeccionar la preferencia real cuando el checkout falla antes de generar `payment_id` o antes de redirigir a Barber Manager.
 
 Cuando la web vuelve por `/payment/success`, `/payment/pending` o `/payment/failure`, las pantallas consultan ese endpoint si reciben `payment_id` o `collection_id`.
 
-## 7.2 Evidencia minima que hay que capturar en cada rechazo
+Si el checkout queda en una pantalla propia de Mercado Pago como `.../congrats/recover/error`, usar `preference/:preferenceId` con el `pref_id` o `preference_id` visible en la URL.
+
+## 7.2 Diagnostico de preferencia rota
+
+Si el endpoint de preferencia devuelve algo como esto:
+
+```json
+{
+  "back_urls": {
+    "failure": "",
+    "pending": "",
+    "success": ""
+  },
+  "notification_url": "http://localhost:4000/api/payments/mercado-pago/webhook"
+}
+```
+
+la preferencia no tiene retorno utilizable para Barber Manager.
+
+Consecuencias:
+
+- Si el checkout falla, Mercado Pago puede no volver a `/payment/failure`.
+- Si el pago queda pendiente o aprobado, el webhook no podra confirmar el estado desde localhost.
+
+Accion recomendada:
+
+1. Exponer frontend y backend con una URL publica temporal.
+2. Configurar `MERCADOPAGO_SUCCESS_URL`, `MERCADOPAGO_PENDING_URL`, `MERCADOPAGO_FAILURE_URL` y `MERCADOPAGO_WEBHOOK_URL` con esas URLs publicas.
+3. Crear una preferencia nueva.
+4. Revalidar `back_urls` y `notification_url` con el endpoint de preferencia.
+
+## 7.3 Evidencia minima que hay que capturar en cada rechazo
 
 Si Mercado Pago rechaza o deja pendiente el cobro, registrar siempre:
 

@@ -15,6 +15,35 @@ enum UserRole {
   LECTOR
 }
 
+enum PlatformRole {
+  USER
+  SUPERADMIN
+}
+
+enum SystemStatus {
+  OK
+  WARNING
+  CRITICAL
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum SystemAlertStatus {
+  ACTIVE
+  RESOLVED
+}
+
+enum BackupRunStatus {
+  SUCCESS
+  FAILED
+  RUNNING
+}
+
 enum AccountPlan {
   INITIAL
   PROFESSIONAL
@@ -184,12 +213,18 @@ model Usuario {
   email                 String                 @unique
   passwordHash          String
   activo                Boolean                @default(true)
+  platformRole          PlatformRole           @default(USER)
+  emailVerifiedAt       DateTime?
+  emailVerificationHash String?
+  emailVerificationSentAt DateTime?
+  emailVerificationExpiresAt DateTime?
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
   ownedAccount          Cuenta?                @relation("CuentaOwner")
   barberias             UsuarioBarberia[]
   movimientosInventario MovimientoInventario[]
   conteosInventario     ConteoInventario[]
+  technicalAuditLogs    TechnicalAuditLog[]
 }
 
 model Cuenta {
@@ -774,4 +809,64 @@ model MovimientoCaja {
   @@index([estado])
   @@index([ventaId])
   @@index([turnoId])
+}
+
+model SystemHealthCheck {
+  id           String       @id @default(cuid())
+  component    String
+  status       SystemStatus
+  checkedAt    DateTime     @default(now())
+  latencyMs    Int?
+  message      String?
+  metadataJson Json?
+
+  @@index([component, checkedAt])
+  @@index([status])
+}
+
+model SystemAlert {
+  id           String            @id @default(cuid())
+  severity     AlertSeverity
+  component    String
+  title        String
+  message      String
+  status       SystemAlertStatus @default(ACTIVE)
+  createdAt    DateTime          @default(now())
+  resolvedAt   DateTime?
+  metadataJson Json?
+
+  @@index([status, severity])
+  @@index([component, createdAt])
+}
+
+model BackupRun {
+  id              String          @id @default(cuid())
+  status          BackupRunStatus
+  startedAt       DateTime
+  finishedAt      DateTime?
+  sizeBytes       BigInt?
+  destination     String?
+  errorMessage    String?
+  checksum        String?
+  restoreTestedAt DateTime?
+  metadataJson    Json?
+
+  @@index([status, startedAt])
+}
+
+model TechnicalAuditLog {
+  id           String    @id @default(cuid())
+  actorUserId  String?
+  action       String
+  entityType   String
+  entityId     String?
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime  @default(now())
+  metadataJson Json?
+  actorUser    Usuario?  @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
 }

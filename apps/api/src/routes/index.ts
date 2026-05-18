@@ -16,9 +16,11 @@ import { registerVentaRoutes } from '../modules/ventas';
 import { registerCajaRoutes } from '../modules/caja';
 import { registerPublicRoutes } from '../modules/public';
 import { registerReporteRoutes } from '../modules/reportes';
+import { registerSystemRoutes } from '../modules/system';
 
 export async function registerRoutes(app: FastifyInstance) {
   await registerPublicRoutes(app);
+  await registerSystemRoutes(app);
   await registerAuthRoutes(app);
   await registerBarberiaRoutes(app);
   await registerDashboardRoutes(app);
