@@ -4,6 +4,7 @@ import { api, resolveAssetUrl } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { accountHasFeature } from '../lib/accountPlan';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { smokeLoginEnabled } from '../lib/runtimeEnv';
 import { useI18n } from '../shared/i18n/i18n';
 
 type PublicAccount = {
@@ -70,8 +71,6 @@ export function LoginPage() {
 
   const heading = brandingEnabled ? publicAccount?.branding?.businessName || publicAccount?.businessName || t('auth.login.eyebrow') : t('auth.login.eyebrow');
   const welcomeText = brandingEnabled ? publicAccount?.branding?.welcomeText : null;
-  const showSmokeLogin = import.meta.env.DEV;
-
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     try {
@@ -95,12 +94,12 @@ export function LoginPage() {
         </div>
         {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
         <button className="mt-6 w-full rounded-2xl px-4 py-3 font-semibold text-white" style={{ backgroundColor: primaryColor }}>{t('auth.login.submit')}</button>
-        {showSmokeLogin ? (
+        {smokeLoginEnabled ? (
           <Link
             className="mt-3 block w-full rounded-2xl border border-stone-300 px-4 py-3 text-center text-sm font-semibold text-stone-700"
             to="/smoke-login"
           >
-            Smoke Login
+            Acceso técnico demo
           </Link>
         ) : null}
         <p className="mt-4 text-sm text-stone-600">

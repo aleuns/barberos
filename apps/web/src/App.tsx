@@ -1,11 +1,12 @@
+import { Suspense, lazy } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { useAuth } from './lib/auth';
 import { accountHasFeature, getSubscriptionRedirectPath, type FrontendAccountFeature } from './lib/accountPlan';
 import { useOnboarding } from './lib/onboarding';
 import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from './lib/permissions';
+import { smokeLoginEnabled } from './lib/runtimeEnv';
 import { LoginPage } from './pages/LoginPage';
-import { SmokeLoginPage } from './pages/SmokeLoginPage';
 import { PaymentCancelledPage } from './pages/PaymentCancelledPage';
 import { PaymentFailurePage } from './pages/PaymentFailurePage';
 import { PaymentPendingPage } from './pages/PaymentPendingPage';
@@ -33,7 +34,7 @@ import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
 
-const showSmokeLogin = import.meta.env.DEV;
+const SmokeLoginPage = smokeLoginEnabled ? lazy(() => import('./pages/SmokeLoginPage').then((module) => ({ default: module.SmokeLoginPage }))) : null;
 
 function Protected() {
   const { token, loading, account, accessDecision } = useAuth();
@@ -146,7 +147,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/smoke-login" element={showSmokeLogin ? <SmokeLoginPage /> : <Navigate to="/login" replace />} />
+      <Route path="/smoke-login" element={smokeLoginEnabled && SmokeLoginPage ? <Suspense fallback={<div className="grid min-h-screen place-items-center text-stone-500">Cargando...</div>}><SmokeLoginPage /></Suspense> : <Navigate to="/login" replace />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/registro" element={<RegisterPage />} />
       <Route path="/payment/success" element={<PaymentSuccessPage />} />

@@ -3,8 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
-const smokePassword = 'SeedBarber2026!';
-
 const smokeScenarios = [
   {
     title: 'Inicial Trial',
@@ -56,14 +54,20 @@ const smokeScenarios = [
 export function SmokeLoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [sharedPassword, setSharedPassword] = useState('');
   const [busyEmail, setBusyEmail] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   async function handleSmokeLogin(email: string) {
+    if (!sharedPassword) {
+      setError('Ingresá la clave compartida del entorno técnico antes de continuar.');
+      return;
+    }
+
     try {
       setBusyEmail(email);
       setError('');
-      const session = await login(email, smokePassword);
+      const session = await login(email, sharedPassword);
       navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
     } catch (loginError) {
       setError(humanizeApiError(loginError, { authAction: 'login' }));
@@ -77,10 +81,10 @@ export function SmokeLoginPage() {
       <div className="mx-auto max-w-6xl">
         <div className="flex items-start justify-between gap-6">
           <div>
-            <p className="text-sm uppercase tracking-[0.3em] text-amber-300">Smoke Login</p>
-            <h1 className="mt-3 font-display text-4xl text-white">Accesos rápidos de prueba</h1>
+            <p className="text-sm uppercase tracking-[0.3em] text-amber-300">Acceso técnico</p>
+            <h1 className="mt-3 font-display text-4xl text-white">Accesos rápidos de desarrollo</h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-300">
-              Esta pantalla usa los usuarios seed y hace login directo sin escribir usuario ni clave. La contraseña común sigue siendo <span className="font-semibold text-white">SeedBarber2026!</span>.
+              Esta pantalla queda reservada para development o staging con flag explícita. Permite entrar con usuarios demo sin escribir email, pero exige una clave compartida conocida solo por el equipo técnico.
             </p>
           </div>
           <Link to="/login" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
@@ -89,6 +93,19 @@ export function SmokeLoginPage() {
         </div>
 
         {error ? <div className="mt-6 rounded-3xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-100">{error}</div> : null}
+
+        <div className="mt-6 max-w-xl rounded-[2rem] border border-white/10 bg-white/5 p-6 shadow-2xl backdrop-blur">
+          <label className="block text-sm text-stone-200">
+            <span className="mb-2 block font-semibold text-white">Clave compartida del entorno técnico</span>
+            <input
+              type="password"
+              value={sharedPassword}
+              onChange={(event) => setSharedPassword(event.target.value)}
+              className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-white placeholder:text-stone-500"
+              placeholder="Ingresá la clave de desarrollo o staging"
+            />
+          </label>
+        </div>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           {smokeScenarios.map((scenario) => (

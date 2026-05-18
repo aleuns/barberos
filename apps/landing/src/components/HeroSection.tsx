@@ -12,12 +12,12 @@ const timeSlots = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00'
 
 const agendaColumns = [
   {
-    barber: 'Barbero Seed',
+    barber: 'Tomas Herrera',
     phone: '3432456767',
     photoUrl: '/barbers/barbero-seed.svg',
     appointments: [
-      { client: 'Cliente Seed Multi Active', service: 'Corte clásico', time: '09:00 - 09:45', state: 'enAtencion' as const },
-      { client: 'Cliente Seed Multi Active', service: 'Fade + barba', time: '10:00 - 10:45', state: 'pendiente' as const },
+      { client: 'Lucas Benitez', service: 'Corte clásico', time: '09:00 - 09:45', state: 'enAtencion' as const },
+      { client: 'Martin Cabrera', service: 'Fade + barba', time: '10:00 - 10:45', state: 'pendiente' as const },
     ],
   },
   {
@@ -25,8 +25,8 @@ const agendaColumns = [
     phone: '456123424',
     photoUrl: '/barbers/melina-lucio.svg',
     appointments: [
-      { client: 'Cliente Seed Multi Active', service: 'Corte + secado', time: '09:15 - 10:00', state: 'pendiente' as const },
-      { client: 'Cliente Seed Multi Active', service: 'Afeitado tradicional', time: '10:00 - 10:30', state: 'atendidoPendiente' as const },
+      { client: 'Diego Ferreyra', service: 'Corte + secado', time: '09:15 - 10:00', state: 'pendiente' as const },
+      { client: 'Nicolas Rivas', service: 'Afeitado tradicional', time: '10:00 - 10:30', state: 'atendidoPendiente' as const },
     ],
   },
   {
@@ -34,8 +34,8 @@ const agendaColumns = [
     phone: '342124122',
     photoUrl: '/barbers/rafael-bertini.svg',
     appointments: [
-      { client: 'Cliente Seed Multi Active', service: 'Perfilado premium', time: '09:00 - 09:30', state: 'confirmado' as const },
-      { client: 'Cliente Seed Multi Active', service: 'Corte y cejas', time: '09:45 - 10:30', state: 'ausente' as const },
+      { client: 'Franco Molina', service: 'Perfilado premium', time: '09:00 - 09:30', state: 'confirmado' as const },
+      { client: 'Lucas Benitez', service: 'Corte y cejas', time: '09:45 - 10:30', state: 'ausente' as const },
     ],
   },
 ] as const;
@@ -195,7 +195,7 @@ export function HeroSection() {
                         <div className="grid grid-cols-2 gap-2 text-[10px] text-stone-600">
                           <div>
                             <span className="mb-1 block">Cliente</span>
-                            <div className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 font-medium text-stone-900">Cliente Seed Multi Active</div>
+                            <div className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 font-medium text-stone-900">Lucas Benitez</div>
                           </div>
                           <div>
                             <span className="mb-1 block">Servicio</span>
