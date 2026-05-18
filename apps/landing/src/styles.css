@@ -96,7 +96,7 @@ img {
 }
 
 .landing-hero-demo {
-  min-height: 22.5rem;
+  min-height: 15.75rem;
 }
 
 .landing-hero-board {
@@ -111,7 +111,7 @@ img {
 .landing-hero-selection {
   position: absolute;
   left: 23.5%;
-  top: 6.65rem;
+  top: 3.95rem;
   width: 18.5%;
   height: 3.2rem;
   border: 2px solid rgba(176, 122, 70, 0.55);
@@ -123,7 +123,7 @@ img {
 .landing-hero-cursor {
   position: absolute;
   left: 18.4%;
-  top: 9.8rem;
+  top: 7.1rem;
   width: 1.6rem;
   height: 1.6rem;
   animation: landing-cursor-move 14s ease-in-out infinite;
@@ -142,7 +142,7 @@ img {
 .landing-hero-dialog {
   position: absolute;
   right: 1.5rem;
-  top: 2.6rem;
+  top: 1.2rem;
   z-index: 20;
   width: min(31rem, 67%);
   border: 1px solid #e7e5e4;
@@ -176,19 +176,14 @@ img {
     opacity: 0;
     transform: translate3d(-1rem, -0.8rem, 0) scale(0.95);
   }
-  22%,
-  32% {
+  18%,
+  28% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
-  44%,
-  72% {
-    opacity: 1;
-    transform: translate3d(9.2rem, -3.6rem, 0) scale(1);
-  }
-  86%,
+  34%,
   100% {
     opacity: 0;
-    transform: translate3d(10.4rem, -4rem, 0) scale(0.96);
+    transform: translate3d(6.8rem, -2.6rem, 0) scale(0.96);
   }
 }

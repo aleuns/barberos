@@ -88,24 +88,7 @@ export function HeroSection() {
           <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] p-4 shadow-glow backdrop-blur sm:p-5">
             <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-r from-gold/20 via-copper/12 to-transparent" />
             <div className="landing-hero-demo relative overflow-hidden rounded-[1.7rem] border border-white/10 bg-stone-100 p-3 shadow-panel sm:p-4">
-              <div className="flex items-center justify-between rounded-[1.3rem] border border-stone-200 bg-white px-4 py-3 shadow-sm">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-copper">Panel administrativo</p>
-                  <h3 className="mt-1 text-xl font-semibold text-stone-900 sm:text-2xl">Owner Seed</h3>
-                  <p className="mt-1 text-xs text-stone-500">Operación diaria, ventas, compras y agenda desde un solo lugar.</p>
-                </div>
-                <div className="hidden items-center gap-2 sm:flex">
-                  <div className="flex items-center gap-2 rounded-full border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-500">
-                    <Search size={14} />
-                    <span>Buscar</span>
-                  </div>
-                  <button type="button" className="rounded-full border border-stone-200 bg-stone-50 p-2 text-stone-500">
-                    <Settings2 size={14} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 rounded-[1.4rem] border border-stone-200 bg-white p-3 shadow-sm sm:p-4">
+              <div className="rounded-[1.4rem] border border-stone-200 bg-white p-3 shadow-sm sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-copper">Agenda diaria</p>
@@ -251,10 +234,6 @@ export function HeroSection() {
                   </div>
                 </div>
               </div>
-
-              <a href={appLoginUrl} className="absolute right-6 top-6 rounded-full border border-white/10 bg-stone-950 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-stone-900">
-                Ingresar
-              </a>
             </div>
           </div>
 
