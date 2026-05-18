@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { testimonials, testimonialsDisclaimer } from '../data/testimonials';
-import { SectionHeading } from './SectionHeading';
+import { testimonials } from '../data/testimonials';
 
 function getVisibleCards(width: number) {
   if (width < 768) return 1;
@@ -38,12 +37,11 @@ export function TestimonialsSection() {
   return (
     <section id="opiniones" className="border-t border-white/5 bg-charcoal py-20 sm:py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <SectionHeading
-            eyebrow="Opiniones"
-            title="Lo que valoraria una barberia que quiere crecer con orden"
-            description="Una muestra comercial de como se verian referencias de uso, enfocadas en problemas reales del salon."
-          />
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="w-full text-center lg:text-left">
+            <p className="text-xs font-semibold uppercase tracking-[0.4em] text-gold/80">Opiniones</p>
+            <h2 className="mt-4 font-display text-4xl leading-tight text-ivory sm:text-5xl lg:text-center">Amado por mas de 100k usuarios</h2>
+          </div>
 
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => move(-1)} className="rounded-full border border-white/12 p-3 text-ivory transition hover:border-gold/40 hover:bg-white/5" aria-label="Ver opiniones anteriores">
@@ -68,8 +66,6 @@ export function TestimonialsSection() {
             </article>
           ))}
         </div>
-
-        <p className="mt-6 text-xs uppercase tracking-[0.24em] text-mist/55">{testimonialsDisclaimer}</p>
       </div>
     </section>
   );

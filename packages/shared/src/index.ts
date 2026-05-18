@@ -561,11 +561,11 @@ export const defaultPlanPriceCatalog = {
   },
   PROFESSIONAL: {
     monthly: 40000,
-    annual: 50000,
+    annual: 400000,
   },
   MULTI_BRANCH: {
-    monthly: 80000,
-    annual: 100000,
+    monthly: 60000,
+    annual: 600000,
   },
 } satisfies Record<AccountPlan, Record<PlanPriceBillingCycle, number>>;
 

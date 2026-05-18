@@ -77,5 +77,3 @@ export function getPlanCycleTotal(planId: keyof typeof landingPlanAccountMap, cy
 export function getPlanSavingsPercentage(planId: keyof typeof landingPlanAccountMap) {
   return getPlanAnnualSavingsPercentage(landingPlanPriceCatalog, landingPlanAccountMap[planId]);
 }
-
-export const plansFootnote = 'Los precios comerciales quedaron centralizados en una sola tabla dentro de la landing para poder migrarlos luego a variables de entorno o a una tabla editable por Administrator sin rehacer la interfaz.';

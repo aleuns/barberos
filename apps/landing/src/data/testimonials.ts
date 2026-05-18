@@ -28,5 +28,3 @@ export const testimonials = [
     metric: 'Menos errores manuales',
   },
 ] as const;
-
-export const testimonialsDisclaimer = 'Opiniones de referencia comercial para ilustrar el tipo de resultado buscado. No representan promesas contractuales ni casos auditados publicados.';

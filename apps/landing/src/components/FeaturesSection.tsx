@@ -10,6 +10,9 @@ export function FeaturesSection() {
           title="Gestion simple para barberias modernas"
           description="Barberos ya resuelve turnos, cobros, caja, inventario y seguimiento comercial con una experiencia pensada para el dia a dia del salon."
         />
+        <p className="mt-4 max-w-3xl text-sm leading-7 text-mist/80 sm:text-base">
+          No todos los planes incluyen todas las funciones. Consulta la comparativa mas abajo para ver que incluye cada opcion.
+        </p>
 
         <div className="mt-12 grid gap-5 lg:grid-cols-2 xl:grid-cols-4">
           {featureGroups.map((group) => (

@@ -28,17 +28,56 @@ const initialForm: LeadForm = {
 export function ContactSection() {
   const [form, setForm] = useState<LeadForm>(initialForm);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const whatsappHref = useMemo(
     () => `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent('Hola, quiero informacion sobre Barberos para mi barberia.')}`,
     [],
   );
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const whatsappLeadHref = useMemo(() => {
+    const text = [
+      'Hola, quiero informacion sobre Barberos para mi barberia.',
+      '',
+      `Nombre: ${form.fullName || '-'}`,
+      `Barberia: ${form.barbershopName || '-'}`,
+      `Ciudad: ${form.city || '-'}`,
+      `WhatsApp: ${form.whatsapp || '-'}`,
+      `Email: ${form.email || '-'}`,
+      `Cantidad de barberos: ${form.barbersCount || '-'}`,
+      `Cantidad de sucursales/barberias: ${form.locationsCount || '-'}`,
+      `Mensaje: ${form.message || '-'}`,
+    ].join('\n');
+
+    return `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent(text)}`;
+  }, [form]);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSubmitted(true);
-    setForm(initialForm);
-    // TODO: conectar este formulario con API o integracion comercial.
+    try {
+      setSubmitting(true);
+      setError(null);
+
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:4000/api'}/public/contact`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(form),
+      });
+
+      if (!response.ok) {
+        throw new Error('No pudimos enviar tus datos en este momento.');
+      }
+
+      setSubmitted(true);
+      setForm(initialForm);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'No pudimos enviar tus datos en este momento.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -53,13 +92,13 @@ export function ContactSection() {
 
           <div className="mt-8 space-y-4 rounded-[1.8rem] border border-white/8 bg-white/[0.03] p-6">
             <p className="text-sm uppercase tracking-[0.26em] text-gold/80">Canales directos</p>
-            <a href={whatsappHref} className="flex items-center gap-3 rounded-2xl border border-gold/25 bg-gold/10 px-4 py-4 text-sm font-semibold text-sand transition hover:bg-gold/20">
+            <a href={whatsappHref} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-2xl border border-gold/25 bg-gold/10 px-4 py-4 text-sm font-semibold text-sand transition hover:bg-gold/20">
               <MessageCircle size={18} /> Hablar por WhatsApp
             </a>
             <a href={`mailto:${contactEmail}`} className="flex items-center gap-3 rounded-2xl border border-white/10 px-4 py-4 text-sm text-mist transition hover:text-ivory">
               <Send size={18} /> {contactEmail}
             </a>
-            <p className="text-sm leading-7 text-mist">Gracias, recibimos tus datos. Te contactaremos a la brevedad.</p>
+            <p className="text-sm leading-7 text-mist">Tambien podes escribir directo por WhatsApp o enviarnos un correo a {contactEmail}.</p>
           </div>
         </div>
 
@@ -94,10 +133,16 @@ export function ContactSection() {
           </div>
 
           <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <button type="submit" className="rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
-              Quiero que me contacten
-            </button>
-            {submitted ? <p className="text-sm text-sand">Gracias, recibimos tus datos. Te contactaremos a la brevedad.</p> : null}
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <button type="submit" disabled={submitting} className="rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand disabled:opacity-60">
+                {submitting ? 'Enviando...' : 'Enviar por correo'}
+              </button>
+              <a href={whatsappLeadHref} target="_blank" rel="noreferrer" className="rounded-full border border-gold/35 bg-gold/10 px-7 py-4 text-sm font-semibold text-sand transition hover:bg-gold/20">
+                Enviar por WhatsApp
+              </a>
+            </div>
+            {submitted ? <p className="text-sm text-sand">Recibimos tus datos correctamente. Te contactaremos a la brevedad.</p> : null}
+            {error ? <p className="text-sm text-rose-300">{error}</p> : null}
           </div>
         </form>
       </div>
