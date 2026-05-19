@@ -7,6 +7,7 @@ import { env } from '../lib/env';
 import { sendMail } from '../lib/mail';
 import { createInitialSubscription, serializeSubscription } from '../lib/payments';
 import { prisma } from '../lib/prisma';
+import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 
 function normalizeSlug(value: string) {
@@ -180,7 +181,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.post('/auth/register', async (request, reply) => {
     const parsedInput = registerSchema.safeParse(request.body);
     if (!parsedInput.success) {
-      return reply.badRequest(parsedInput.error.issues[0]?.message ?? 'No pudimos crear la cuenta. Revisá los datos e intentá nuevamente.');
+      return reply.code(422).send(buildValidationErrorPayload(parsedInput.error));
     }
 
     const input = parsedInput.data;
@@ -268,12 +269,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     });
 
     if (!user || !user.activo) {
-      return reply.unauthorized('Credenciales inválidas');
+      return reply.unauthorized('Email o contraseña incorrectos.');
     }
 
     const isValid = await bcrypt.compare(input.password, user.passwordHash);
     if (!isValid) {
-      return reply.unauthorized('Credenciales inválidas');
+      return reply.unauthorized('Email o contraseña incorrectos.');
     }
 
     return serializeSession(app, user);

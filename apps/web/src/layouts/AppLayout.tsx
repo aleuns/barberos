@@ -20,7 +20,6 @@ export function AppLayout() {
         <AppSidebar
           collapsed={sidebarCollapsed}
           mobileOpen={sidebarMobileOpen}
-          userName={userName}
           onToggleCollapse={() => setSidebarCollapsed((current) => !current)}
           onCloseMobile={() => setSidebarMobileOpen(false)}
         />

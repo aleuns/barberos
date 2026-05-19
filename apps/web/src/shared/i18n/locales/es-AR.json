@@ -1,7 +1,7 @@
 {
   "app": {
-    "brand": "Barber Manager",
-    "subtitle": "Gestion online para owners, sucursales y barberos",
+    "brand": "BarberOS.fashion",
+    "subtitle": "Gestion Online",
     "internalPanel": "Panel interno"
   },
   "common": {
@@ -75,7 +75,7 @@
     "services": "Servicios",
     "inventory": "Inventario",
     "cashDailyMonthly": "Caja diaria / mensual",
-    "customerCurrentAccount": "Cuenta corriente clientes",
+    "customerCurrentAccount": "Clientes",
     "purchases": "Compras",
     "registerPurchase": "Registrar compra",
     "suppliers": "Proveedores",

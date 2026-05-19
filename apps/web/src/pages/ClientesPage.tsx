@@ -1,16 +1,287 @@
-import { ResourcePage } from '../components/ResourcePage';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { api } from '../lib/api';
+import { humanizeApiError } from '../lib/humanizeApiError';
+
+type ClienteRecord = {
+  id: string;
+  nombre: string;
+  apellido: string;
+  telefono: string;
+  email: string | null;
+  saldoCuentaCorriente: number;
+};
+
+type ClienteComercialRecord = {
+  cliente: ClienteRecord;
+  totalPendiente: number;
+  ventasPendientes: number;
+  turnosAtendidosSinFacturar: number;
+  ventas: Array<{
+    id: string;
+    fecha: string;
+    estado: string;
+    total: number;
+    saldoPendiente: number;
+    observacion: string | null;
+  }>;
+  turnos: Array<{
+    id: string;
+    fecha: string;
+    horaInicio: string;
+    estadoCobro: string;
+    servicioNombre: string;
+    barberoNombre: string;
+  }>;
+};
+
+function currency(value: number) {
+  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
+}
+
+function formatShortDate(value: string) {
+  return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(new Date(value));
+}
 
 export function ClientesPage() {
+  const [items, setItems] = useState<ClienteRecord[]>([]);
+  const [commercialItems, setCommercialItems] = useState<ClienteComercialRecord[]>([]);
+  const [search, setSearch] = useState('');
+  const [form, setForm] = useState({ nombre: '', apellido: '', telefono: '', email: '' });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = search ? { search } : undefined;
+      const [clientesResponse, commercialResponse] = await Promise.all([
+        api.get('/clientes', { params }),
+        api.get('/clientes/resumen-comercial', { params }),
+      ]);
+      setItems(clientesResponse.data);
+      setCommercialItems(commercialResponse.data);
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar los clientes.' }));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [search]);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await api.post('/clientes', form);
+      setForm({ nombre: '', apellido: '', telefono: '', email: '' });
+      await load();
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar el cliente. Revisá los datos e intentá nuevamente.' }));
+    }
+  }
+
+  async function handleDelete(id: string) {
+    setError(null);
+    try {
+      await api.delete(`/clientes/${id}`);
+      await load();
+    } catch (deleteError) {
+      setError(humanizeApiError(deleteError, { fallback: 'No pudimos desactivar el cliente. Intentá nuevamente.' }));
+    }
+  }
+
+  const summary = useMemo(() => {
+    return commercialItems.reduce((accumulator, item) => ({
+      clientesActivos: accumulator.clientesActivos + 1,
+      saldoPendiente: accumulator.saldoPendiente + item.totalPendiente,
+      ventasPendientes: accumulator.ventasPendientes + item.ventasPendientes,
+      turnosPendientes: accumulator.turnosPendientes + item.turnosAtendidosSinFacturar,
+    }), {
+      clientesActivos: 0,
+      saldoPendiente: 0,
+      ventasPendientes: 0,
+      turnosPendientes: 0,
+    });
+  }, [commercialItems]);
+
   return (
-    <ResourcePage
-      title="Clientes"
-      endpoint="/clientes"
-      fields={[
-        { name: 'nombre', label: 'Nombre' },
-        { name: 'apellido', label: 'Apellido' },
-        { name: 'telefono', label: 'Teléfono' },
-        { name: 'email', label: 'Email' },
-      ]}
-    />
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <p className="text-sm uppercase tracking-[0.2em] text-copper">Ventas</p>
+          <h1 className="font-display text-4xl text-ink">Clientes</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-stone-600">Seguimiento comercial de clientes atendidos con nota de venta pendiente, saldo abierto o turnos ya atendidos que todavía no pasaron por facturación.</p>
+        </div>
+        <input
+          className="rounded-2xl border border-stone-300 bg-white px-4 py-3"
+          placeholder="Buscar cliente"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </div>
+
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+
+      <div className="grid gap-4 md:grid-cols-4">
+        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+          <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Clientes a seguir</p>
+          <p className="mt-3 font-display text-4xl text-ink">{summary.clientesActivos}</p>
+        </div>
+        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+          <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Saldo pendiente</p>
+          <p className="mt-3 font-display text-4xl text-ink">{currency(summary.saldoPendiente)}</p>
+        </div>
+        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+          <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Ventas abiertas</p>
+          <p className="mt-3 font-display text-4xl text-ink">{summary.ventasPendientes}</p>
+        </div>
+        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+          <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Atendidos sin facturar</p>
+          <p className="mt-3 font-display text-4xl text-ink">{summary.turnosPendientes}</p>
+        </div>
+      </div>
+
+      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+        <div className="mb-5 flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-2xl text-ink">Clientes con gestión pendiente</h2>
+            <p className="mt-1 text-sm text-stone-500">Se muestran clientes con saldo pendiente o con turnos ya atendidos que aún no generaron factura.</p>
+          </div>
+          {loading ? <span className="text-sm text-stone-500">Cargando...</span> : null}
+        </div>
+
+        {commercialItems.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 px-4 py-6 text-sm text-stone-500">No hay clientes con seguimiento comercial pendiente para este filtro.</div>
+        ) : (
+          <div className="space-y-4">
+            {commercialItems.map((item) => (
+              <article key={item.cliente.id} className="rounded-[1.75rem] border border-stone-200 bg-stone-50/70 p-5">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div>
+                    <h3 className="font-display text-2xl text-ink">{item.cliente.nombre} {item.cliente.apellido}</h3>
+                    <p className="mt-1 text-sm text-stone-500">{item.cliente.telefono}{item.cliente.email ? ` · ${item.cliente.email}` : ''}</p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-2xl bg-white px-4 py-3 shadow-sm">
+                      <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500">Saldo actual</p>
+                      <p className="mt-2 text-lg font-semibold text-ink">{currency(item.cliente.saldoCuentaCorriente)}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white px-4 py-3 shadow-sm">
+                      <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500">Ventas abiertas</p>
+                      <p className="mt-2 text-lg font-semibold text-ink">{item.ventasPendientes}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white px-4 py-3 shadow-sm">
+                      <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500">Sin facturar</p>
+                      <p className="mt-2 text-lg font-semibold text-ink">{item.turnosAtendidosSinFacturar}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid gap-4 xl:grid-cols-2">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-ink">Notas de venta y saldo</p>
+                    <div className="mt-3 space-y-3">
+                      {item.ventas.length === 0 ? (
+                        <p className="text-sm text-stone-500">Sin ventas pendientes.</p>
+                      ) : item.ventas.map((venta) => (
+                        <div key={venta.id} className="rounded-2xl bg-stone-50 px-4 py-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm font-medium text-ink">{venta.estado.replaceAll('_', ' ')}</span>
+                            <span className="text-sm text-stone-500">{formatShortDate(venta.fecha)}</span>
+                          </div>
+                          <p className="mt-2 text-sm text-stone-600">{venta.observacion || 'Nota de venta pendiente de cierre.'}</p>
+                          <p className="mt-2 text-sm font-semibold text-ink">Pendiente: {currency(venta.saldoPendiente)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-ink">Atendidos sin facturar</p>
+                    <div className="mt-3 space-y-3">
+                      {item.turnos.length === 0 ? (
+                        <p className="text-sm text-stone-500">Sin turnos atendidos fuera de facturación.</p>
+                      ) : item.turnos.map((turno) => (
+                        <div key={turno.id} className="rounded-2xl bg-stone-50 px-4 py-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm font-medium text-ink">{turno.servicioNombre}</span>
+                            <span className="text-sm text-stone-500">{formatShortDate(turno.fecha)} · {turno.horaInicio}</span>
+                          </div>
+                          <p className="mt-2 text-sm text-stone-600">Atendió {turno.barberoNombre}. Estado de cobro: {turno.estadoCobro.replaceAll('_', ' ').toLowerCase()}.</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[360px,1fr]">
+        <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <h2 className="font-display text-2xl text-ink">Nuevo cliente</h2>
+          <div className="mt-4 space-y-3">
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Nombre</span>
+              <input required value={form.nombre} onChange={(event) => setForm((current) => ({ ...current, nombre: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
+            </label>
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Apellido</span>
+              <input required value={form.apellido} onChange={(event) => setForm((current) => ({ ...current, apellido: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
+            </label>
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Teléfono</span>
+              <input required value={form.telefono} onChange={(event) => setForm((current) => ({ ...current, telefono: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
+            </label>
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Email</span>
+              <input required type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
+            </label>
+          </div>
+          <button className="mt-4 rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">Guardar</button>
+        </form>
+
+        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-display text-2xl text-ink">Padrón general</h2>
+            {loading ? <span className="text-sm text-stone-500">Cargando...</span> : null}
+          </div>
+          <div className="overflow-auto">
+            <table className="min-w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-stone-200 text-stone-500">
+                  <th className="px-3 py-3 font-medium">Nombre</th>
+                  <th className="px-3 py-3 font-medium">Teléfono</th>
+                  <th className="px-3 py-3 font-medium">Email</th>
+                  <th className="px-3 py-3 font-medium">Saldo</th>
+                  <th className="px-3 py-3 font-medium">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id} className="border-b border-stone-100">
+                    <td className="px-3 py-3">{item.nombre} {item.apellido}</td>
+                    <td className="px-3 py-3">{item.telefono}</td>
+                    <td className="px-3 py-3">{item.email ?? 'Sin email'}</td>
+                    <td className="px-3 py-3">{currency(item.saldoCuentaCorriente)}</td>
+                    <td className="px-3 py-3">
+                      <button className="text-sm text-red-600" onClick={() => void handleDelete(item.id)}>
+                        Desactivar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

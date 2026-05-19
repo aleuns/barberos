@@ -122,6 +122,9 @@ export type ReportPreviewSnapshot = {
   movimientosInventario: Array<{ id: string; createdAt: string; tipoMovimiento: string; cantidad: number; productoNombre: string; usuarioNombre: string | null }>;
   comprasPendientes: Array<{ id: string; fecha: string; estado: string; total: number; saldoPendiente: number; proveedorNombre: string }>;
   proveedores: Array<{ id: string; nombre: string; saldoCuentaCorriente: number }>;
+  cierresOperativos: Array<{ fecha: string; ingresos: number; egresos: number; saldo: number }>;
+  diferenciasOperativas: Array<{ fecha: string; ingresos: number; egresos: number; saldo: number; desvio: number }>;
+  sucursalesComparativo: Array<{ sucursalId: string; nombre: string; ventas: number; caja: number; ingresos: number; egresos: number; turnos: number; operaciones: number }>;
 };
 
 const reportModules: ReportModuleDefinition[] = [
@@ -148,8 +151,8 @@ const reportModules: ReportModuleDefinition[] = [
       { id: 'caja-diaria', title: 'Caja diaria', description: 'Ingresos y egresos del día con vista resumida de saldo.', availability: 'available', roles: ['OWNER', 'ADMIN', 'CAJERO'], bullets: ['Saldo del día', 'Cobros y egresos', 'Acceso al cierre'] },
       { id: 'caja-mensual', title: 'Caja mensual', description: 'Seguimiento acumulado del mes para orden financiero operativo.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Mes en curso', 'Saldo neto', 'Comparación futura'] },
       { id: 'egresos', title: 'Egresos', description: 'Registro y análisis de egresos operativos.', availability: 'available', roles: ['OWNER', 'ADMIN', 'CAJERO'], bullets: ['Tipos de egreso', 'Monto total', 'Base para control'] },
-      { id: 'cierres', title: 'Cierres', description: 'Historial de cierres y estado de caja por jornada.', availability: 'planned', roles: ['OWNER', 'ADMIN', 'CAJERO'], bullets: ['Estado abierto/cerrado', 'Responsable', 'Futuras observaciones'] },
-      { id: 'diferencias', title: 'Diferencias de caja', description: 'Detección de desvíos entre efectivo esperado y real.', availability: 'planned', roles: ['OWNER', 'ADMIN'], bullets: ['Alertas de cierre', 'Desvíos', 'Seguimiento responsable'] },
+      { id: 'cierres', title: 'Cierres operativos', description: 'Saldo diario consolidado según ingresos y egresos confirmados.', availability: 'available', roles: ['OWNER', 'ADMIN', 'CAJERO'], bullets: ['Saldo por jornada', 'Ingresos y egresos', 'Base para revisión'] },
+      { id: 'diferencias', title: 'Desvíos operativos', description: 'Jornadas con saldo negativo o desequilibrio operativo detectado.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Alertas de saldo', 'Desvíos detectados', 'Seguimiento responsable'] },
     ],
   },
   {
@@ -197,9 +200,9 @@ const reportModules: ReportModuleDefinition[] = [
     description: 'Comparativo entre sucursales para cuentas multi sede.',
     roles: ['OWNER', 'ADMIN'],
     reports: [
-      { id: 'ventas-sucursal', title: 'Ventas por sucursal', description: 'Comparativo comercial entre sucursales.', availability: 'planned', roles: ['OWNER', 'ADMIN'], bullets: ['Comparativo', 'Ranking', 'Futuro drilldown'] },
-      { id: 'caja-sucursal', title: 'Caja por sucursal', description: 'Caja y saldo operativo por sucursal.', availability: 'planned', roles: ['OWNER', 'ADMIN'], bullets: ['Saldo', 'Cierre', 'Comparación'] },
-      { id: 'comparativo-sucursal', title: 'Comparativo entre sucursales', description: 'Vista integral de performance multi sucursal.', availability: 'planned', roles: ['OWNER', 'ADMIN'], bullets: ['Ventas', 'Caja', 'Actividad'] },
+      { id: 'ventas-sucursal', title: 'Ventas por sucursal', description: 'Comparativo comercial entre sucursales.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Comparativo', 'Ranking', 'Totales del mes'] },
+      { id: 'caja-sucursal', title: 'Caja por sucursal', description: 'Caja y saldo operativo por sucursal.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Saldo', 'Ingresos y egresos', 'Comparación'] },
+      { id: 'comparativo-sucursal', title: 'Comparativo entre sucursales', description: 'Vista integral de performance multi sucursal.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Ventas', 'Caja', 'Actividad'] },
     ],
   },
 ];

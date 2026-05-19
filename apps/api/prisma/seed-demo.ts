@@ -2,11 +2,13 @@ import process from 'node:process';
 import { PrismaClient } from '@prisma/client';
 import {
   assertDemoSeedAllowed,
+  assertStrongSeedPassword,
   describeSeedMode,
   parseBooleanEnv,
+  resolveDemoPassword,
   resolveSeedEnvironment,
 } from '../src/lib/seed-policy';
-import { cleanupSeedBatches, createScenarioBatchFixtures, createSeedBatch, loadSeedEnv, recordSeedAudit } from './seed-support';
+import { createScenarioBatchFixtures, createSeedBatch, loadSeedEnv, recordSeedAudit } from './seed-support';
 
 const prisma = new PrismaClient();
 
@@ -17,18 +19,21 @@ async function main() {
   const allowStaging = parseBooleanEnv(process.env.ALLOW_STAGING_DEMO_SEED);
   const allowProduction = parseBooleanEnv(process.env.ALLOW_PRODUCTION_DEMO_SEED);
   const backupConfirmed = parseBooleanEnv(process.env.BACKUP_CONFIRMED);
-  const acknowledgedRisk = parseBooleanEnv(process.env.I_UNDERSTAND_THIS_CAN_CREATE_DEMO_DATA);
+  const productionDemoPassword = process.env.DEMO_PASSWORD?.trim() || '';
+  const password = resolveDemoPassword();
 
-  assertDemoSeedAllowed(environment, { allowStaging, allowProduction, backupConfirmed, acknowledgedRisk });
+  assertDemoSeedAllowed(environment, {
+    allowStaging,
+    allowProduction,
+    backupConfirmed,
+    demoPasswordDefined: Boolean(productionDemoPassword),
+  });
 
-  if (environment !== 'production') {
-    await cleanupSeedBatches(prisma, 'DEMO', environment);
-  } else {
-    const existingProductionBatches = await prisma.seedBatch.count({ where: { origin: 'DEMO', environment } });
-    if (existingProductionBatches > 0) {
-      throw new Error('Abortado: ya existe un batch demo registrado en producción y seed:demo no elimina datos en ese entorno.');
-    }
+  if (!password) {
+    throw new Error("DEMO_PASSWORD es obligatoria para seed:demo. Definila en tu .env real o ejecuta: DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api");
   }
+
+  assertStrongSeedPassword(password, 'La contraseña demo');
 
   await recordSeedAudit(prisma, 'SEED_DEMO_STARTED', {
     environment,
@@ -44,7 +49,6 @@ async function main() {
     metadataJson: { script: 'seed:demo' },
   });
 
-  const password = process.env.DEMO_SEED_PASSWORD?.trim() || 'SeedBarber2026!';
   const created = await createScenarioBatchFixtures(prisma, { batchId: batch.id, password });
 
   await recordSeedAudit(prisma, 'SEED_DEMO_COMPLETED', {
@@ -57,9 +61,14 @@ async function main() {
 
   console.log(`✅ Seed demo completado (${describeSeedMode(environment)})`);
   console.log(`Batch ID: ${batch.id}`);
-  console.log(`Escenarios creados: ${created.length}`);
-  console.log(`Password común demo: ${password}`);
-  console.table(created);
+  console.log(`Escenarios sincronizados: ${created.length}`);
+  console.table(created.map((scenario) => ({
+    slug: scenario.slug,
+    plan: scenario.plan,
+    subscriptionStatus: scenario.subscriptionStatus,
+    expectedAccess: scenario.expectedAccess,
+    branches: scenario.branches,
+  })));
 }
 
 void main()
@@ -67,7 +76,7 @@ void main()
     console.error(error instanceof Error ? error.message : 'No pudimos generar los datos demo.');
     process.exitCode = 1;
     try {
-      await recordSeedAudit(prisma, 'SEED_DEMO_ABORTED_PRODUCTION', {
+      await recordSeedAudit(prisma, 'SEED_DEMO_ABORTED', {
         script: 'seed:demo',
         error: error instanceof Error ? error.message : 'unknown-error',
         timestamp: new Date().toISOString(),

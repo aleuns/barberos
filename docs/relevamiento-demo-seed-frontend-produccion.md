@@ -38,7 +38,7 @@ La landing pública debe verse comercial y profesional. Los accesos técnicos de
 | `Smoke Login` visible | `apps/web/src/pages/SmokeLoginPage.tsx` | 80 | lenguaje técnico visible | rebajado a acceso técnico interno |
 | link a `/smoke-login` | `apps/web/src/pages/LoginPage.tsx` | 97-104 | acceso técnico visible desde login | ahora protegido por flag |
 | ruta `/smoke-login` | `apps/web/src/App.tsx` | 149 | acceso técnico directo | ahora protegida por flag |
-| emails `seed.*@barbermanager.test` | `apps/web/src/pages/SmokeLoginPage.tsx` | 13-51 | identidad demo visible | quedan solo en modo técnico dev/staging |
+| emails `seed.*@barberos.fashion` | `apps/web/src/pages/SmokeLoginPage.tsx` | 13-51 | identidad demo visible | quedan solo en modo técnico dev/staging |
 | cleanup por `startsWith('seed.')` | `apps/api/prisma/seed.ts` | 146-169 | limpieza por patrón amplio | sigue siendo riesgo a tratar en backend |
 
 ## Riesgo por área
@@ -122,8 +122,13 @@ VITE_ENABLE_PUBLIC_DEMO_LOGIN=false
 APP_ENV=development|staging|demo|production
 ALLOW_PRODUCTION_DEMO_SEED=false
 BACKUP_CONFIRMED=false
-ENABLE_DEMO_LOGIN=false
 ```
+
+Nota de vigencia:
+
+- `ENABLE_DEMO_LOGIN` ya no debe recomendarse como variable operativa actual.
+- Para frontend demo, usar `VITE_ENABLE_PUBLIC_DEMO_LOGIN` y `VITE_ENABLE_SMOKE_LOGIN` segun corresponda.
+- Para seeds demo, usar `DEMO_PASSWORD` junto con `ALLOW_PRODUCTION_DEMO_SEED` y `BACKUP_CONFIRMED` cuando aplique.
 
 ## Seed demo
 
@@ -132,7 +137,7 @@ ENABLE_DEMO_LOGIN=false
 `apps/api/prisma/seed.ts` usa internamente:
 
 - slugs `seed-*`;
-- emails `seed.*@barbermanager.test`;
+- emails `seed.*@barberos.fashion`;
 - nombres visibles `Seed ...`;
 - cleanup por prefijo.
 

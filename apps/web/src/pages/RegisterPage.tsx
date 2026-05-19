@@ -5,6 +5,10 @@ import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
 
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
 const publicPlanToAccountPlan: Record<string, AccountPlan> = {
   initial: 'INITIAL',
   professional: 'PROFESSIONAL',
@@ -40,11 +44,23 @@ export function RegisterPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    const trimmedEmail = form.email.trim();
+
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Ingresá un email válido.');
+      return;
+    }
+
+    if (!form.password.trim()) {
+      setError('Ingresá tu contraseña.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       setError('');
       const normalizedCountryCode = normalizeCountryCode(form.countryCode);
-      const session = await register({ ...form, countryCode: normalizedCountryCode });
+      const session = await register({ ...form, email: trimmedEmail, countryCode: normalizedCountryCode });
       const subscription = session.account?.subscription;
 
       if (!subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE') {
@@ -82,7 +98,7 @@ export function RegisterPage() {
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.firstNamePlaceholder')} value={form.nombre} onChange={(e) => setForm((c) => ({ ...c, nombre: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.lastNamePlaceholder')} value={form.apellido} onChange={(e) => setForm((c) => ({ ...c, apellido: e.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder={t('auth.register.emailPlaceholder')} value={form.email} onChange={(e) => setForm((c) => ({ ...c, email: e.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="email" placeholder={t('auth.register.emailPlaceholder')} value={form.email} onChange={(e) => setForm((c) => ({ ...c, email: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.phonePlaceholder')} value={form.telefono} onChange={(e) => setForm((c) => ({ ...c, telefono: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.businessNamePlaceholder')} value={form.businessName} onChange={(e) => setForm((c) => ({ ...c, businessName: e.target.value }))} required minLength={2} />
           <select className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" value={form.countryCode} onChange={(e) => setForm((c) => ({ ...c, countryCode: e.target.value }))}>

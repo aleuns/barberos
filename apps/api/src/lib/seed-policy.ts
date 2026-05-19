@@ -2,14 +2,13 @@ export type SeedEnvironment = 'development' | 'staging' | 'production';
 
 type SuperadminSeedFlags = {
   allowProduction: boolean;
-  backupConfirmed: boolean;
 };
 
 type DemoSeedFlags = {
   allowStaging: boolean;
   allowProduction: boolean;
   backupConfirmed: boolean;
-  acknowledgedRisk: boolean;
+  demoPasswordDefined: boolean;
 };
 
 export function parseBooleanEnv(value: string | boolean | null | undefined) {
@@ -22,6 +21,17 @@ export function parseBooleanEnv(value: string | boolean | null | undefined) {
   }
 
   return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+export function resolveFirstEnvValue(keys: string[], source: Record<string, string | undefined> = process.env) {
+  for (const key of keys) {
+    const value = source[key]?.trim();
+    if (value) {
+      return value;
+    }
+  }
+
+  return '';
 }
 
 export function resolveSeedEnvironment(source: Record<string, string | undefined> = process.env) {
@@ -68,22 +78,26 @@ export function validateSuperadminPassword(password: string) {
 }
 
 export function assertStrongSuperadminPassword(password: string) {
+  assertStrongSeedPassword(password, 'La contraseña del superadmin');
+}
+
+export function assertStrongSeedPassword(password: string, label = 'La contraseña') {
   const result = validateSuperadminPassword(password);
   if (!result.ok) {
-    throw new Error('La contraseña del superadmin no cumple la política mínima de seguridad. Debe tener al menos 12 caracteres, mayúscula, minúscula, número y símbolo.');
+    throw new Error(`${label} no cumple la política mínima de seguridad. Debe tener al menos 12 caracteres, mayúscula, minúscula, número y símbolo.`);
   }
 }
 
 export function assertSuperadminSeedAllowed(environment: SeedEnvironment, flags: SuperadminSeedFlags) {
-  if (environment === 'production' && (!flags.allowProduction || !flags.backupConfirmed)) {
-    throw new Error('Abortado: seed:superadmin en producción requiere ALLOW_PRODUCTION_SUPERADMIN_SEED=true y BACKUP_CONFIRMED=true.');
+  if (environment === 'production' && !flags.allowProduction) {
+    throw new Error('Abortado: seed:superadmin en producción requiere ALLOW_PRODUCTION_SUPERADMIN_SEED=true.');
   }
 }
 
 export function assertDemoSeedAllowed(environment: SeedEnvironment, flags: DemoSeedFlags) {
   if (environment === 'production') {
-    if (!flags.allowProduction || !flags.backupConfirmed || !flags.acknowledgedRisk) {
-      throw new Error('Abortado: seed:demo en producción requiere ALLOW_PRODUCTION_DEMO_SEED=true, BACKUP_CONFIRMED=true e I_UNDERSTAND_THIS_CAN_CREATE_DEMO_DATA=true.');
+    if (!flags.allowProduction || !flags.backupConfirmed || !flags.demoPasswordDefined) {
+      throw new Error('Abortado: seed:demo en producción requiere ALLOW_PRODUCTION_DEMO_SEED=true, BACKUP_CONFIRMED=true y DEMO_PASSWORD definida.');
     }
     return;
   }
@@ -94,9 +108,25 @@ export function assertDemoSeedAllowed(environment: SeedEnvironment, flags: DemoS
 }
 
 export function assertDevSeedAllowed(environment: SeedEnvironment) {
-  if (environment !== 'development') {
-    throw new Error('Abortado: seed:dev solo puede ejecutarse en development.');
+  if (environment === 'production') {
+    throw new Error('Abortado: seed:dev no puede ejecutarse en production.');
   }
+}
+
+export function resolveSuperadminEmail(source: Record<string, string | undefined> = process.env) {
+  return resolveFirstEnvValue(['ADMIN_EMAIL', 'SUPERADMIN_EMAIL'], source) || 'admin@barberos.fashion';
+}
+
+export function resolveSuperadminPassword(source: Record<string, string | undefined> = process.env) {
+  return resolveFirstEnvValue(['ADMIN_PASSWORD', 'SUPERADMIN_PASSWORD'], source);
+}
+
+export function resolveDemoPassword(source: Record<string, string | undefined> = process.env) {
+  return resolveFirstEnvValue(['DEMO_PASSWORD', 'DEMO_SEED_PASSWORD'], source);
+}
+
+export function resolveDevPassword(source: Record<string, string | undefined> = process.env) {
+  return resolveFirstEnvValue(['DEV_PASSWORD', 'DEV_SEED_PASSWORD', 'DEMO_PASSWORD', 'DEMO_SEED_PASSWORD'], source);
 }
 
 export function splitDisplayName(value: string) {

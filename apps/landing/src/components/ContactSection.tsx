@@ -25,6 +25,10 @@ const initialForm: LeadForm = {
   message: '',
 };
 
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
 export function ContactSection() {
   const [form, setForm] = useState<LeadForm>(initialForm);
   const [submitted, setSubmitted] = useState(false);
@@ -55,6 +59,13 @@ export function ContactSection() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const trimmedEmail = form.email.trim();
+
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Ingresá un email válido.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       setError(null);
@@ -64,11 +75,13 @@ export function ContactSection() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, email: trimmedEmail }),
       });
 
+      const payload = await response.json().catch(() => null) as { message?: string; fields?: Record<string, string> } | null;
+
       if (!response.ok) {
-        throw new Error('No pudimos enviar tus datos en este momento.');
+        throw new Error(payload?.fields?.email || payload?.message || 'No pudimos enviar tus datos en este momento.');
       }
 
       setSubmitted(true);

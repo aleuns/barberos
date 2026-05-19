@@ -31,6 +31,119 @@ export async function registerClienteRoutes(app: FastifyInstance) {
     });
   });
 
+  app.get('/clientes/resumen-comercial', { preHandler: customerLookupAccess }, async (request) => {
+    const query = request.query as { search?: string };
+    const barberiaId = request.tenant!.barberiaId;
+    const clientes = await prisma.cliente.findMany({
+      where: {
+        barberiaId,
+        activo: true,
+        OR: query.search
+          ? [
+              { nombre: { contains: query.search, mode: 'insensitive' } },
+              { apellido: { contains: query.search, mode: 'insensitive' } },
+              { telefono: { contains: query.search, mode: 'insensitive' } },
+              { email: { contains: query.search, mode: 'insensitive' } },
+            ]
+          : undefined,
+      },
+      orderBy: [{ saldoCuentaCorriente: 'desc' }, { nombre: 'asc' }, { apellido: 'asc' }],
+    });
+
+    if (!clientes.length) {
+      return [];
+    }
+
+    const clienteIds = clientes.map((cliente) => cliente.id);
+    const [ventasPendientes, turnosAtendidosSinFacturar] = await Promise.all([
+      prisma.venta.findMany({
+        where: {
+          barberiaId,
+          clienteId: { in: clienteIds },
+          OR: [
+            { saldoPendiente: { gt: 0 } },
+            { estado: { in: ['BORRADOR', 'CONFIRMADA', 'COBRADA_PARCIAL'] } },
+          ],
+        },
+        orderBy: [{ fecha: 'desc' }, { createdAt: 'desc' }],
+        select: {
+          id: true,
+          clienteId: true,
+          fecha: true,
+          estado: true,
+          total: true,
+          saldoPendiente: true,
+          observacion: true,
+        },
+      }),
+      prisma.turno.findMany({
+        where: {
+          barberiaId,
+          clienteId: { in: clienteIds },
+          estadoAtencion: 'ATENDIDO',
+          venta: { is: null },
+        },
+        orderBy: [{ fecha: 'desc' }, { horaInicio: 'desc' }],
+        select: {
+          id: true,
+          clienteId: true,
+          fecha: true,
+          horaInicio: true,
+          estadoCobro: true,
+          servicio: { select: { nombre: true } },
+          barbero: { select: { nombre: true, apellido: true } },
+        },
+      }),
+    ]);
+
+    const salesByClient = ventasPendientes.reduce<Record<string, typeof ventasPendientes>>((accumulator, venta) => {
+      if (!venta.clienteId) {
+        return accumulator;
+      }
+
+      accumulator[venta.clienteId] = accumulator[venta.clienteId] ?? [];
+      accumulator[venta.clienteId].push(venta);
+      return accumulator;
+    }, {});
+
+    const appointmentsByClient = turnosAtendidosSinFacturar.reduce<Record<string, typeof turnosAtendidosSinFacturar>>((accumulator, turno) => {
+      accumulator[turno.clienteId] = accumulator[turno.clienteId] ?? [];
+      accumulator[turno.clienteId].push(turno);
+      return accumulator;
+    }, {});
+
+    return clientes
+      .map((cliente) => {
+        const ventas = salesByClient[cliente.id] ?? [];
+        const turnos = appointmentsByClient[cliente.id] ?? [];
+        const totalPendiente = ventas.reduce((total, venta) => total + Math.max(venta.saldoPendiente, 0), 0);
+
+        return {
+          cliente,
+          totalPendiente,
+          ventasPendientes: ventas.length,
+          turnosAtendidosSinFacturar: turnos.length,
+          ventas: ventas.map((venta) => ({
+            id: venta.id,
+            fecha: venta.fecha,
+            estado: venta.estado,
+            total: venta.total,
+            saldoPendiente: venta.saldoPendiente,
+            observacion: venta.observacion,
+          })),
+          turnos: turnos.map((turno) => ({
+            id: turno.id,
+            fecha: turno.fecha,
+            horaInicio: turno.horaInicio,
+            estadoCobro: turno.estadoCobro,
+            servicioNombre: turno.servicio?.nombre ?? 'Servicio',
+            barberoNombre: turno.barbero ? `${turno.barbero.nombre} ${turno.barbero.apellido}` : 'Barbero',
+          })),
+        };
+      })
+      .filter((item) => item.totalPendiente > 0 || item.turnosAtendidosSinFacturar > 0 || item.cliente.saldoCuentaCorriente > 0);
+  });
+
   app.post('/clientes', { preHandler: customerManagementAccess }, async (request, reply) => {
     const input = clienteSchema.parse(request.body);
     const account = await resolveTenantAccount(request);

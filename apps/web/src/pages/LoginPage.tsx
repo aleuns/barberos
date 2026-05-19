@@ -7,6 +7,10 @@ import { humanizeApiError } from '../lib/humanizeApiError';
 import { smokeLoginEnabled } from '../lib/runtimeEnv';
 import { useI18n } from '../shared/i18n/i18n';
 
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
 type PublicAccount = {
   slug: string;
   plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
@@ -73,9 +77,21 @@ export function LoginPage() {
   const welcomeText = brandingEnabled ? publicAccount?.branding?.welcomeText : null;
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    const trimmedEmail = email.trim();
+
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Ingresá un email válido.');
+      return;
+    }
+
+    if (!password.trim()) {
+      setError('Ingresá tu contraseña.');
+      return;
+    }
+
     try {
       setError('');
-      const session = await login(email, password);
+      const session = await login(trimmedEmail, password);
       navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
     } catch (error) {
       setError(humanizeApiError(error, { authAction: 'login' }));
@@ -89,7 +105,7 @@ export function LoginPage() {
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.login.title')}</h1>
         {welcomeText ? <p className="mt-3 text-sm leading-6 text-stone-600">{welcomeText}</p> : null}
         <div className="mt-6 space-y-4">
-          <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.login.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="email" placeholder={t('auth.login.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
           <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" placeholder={t('auth.login.passwordPlaceholder')} value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}

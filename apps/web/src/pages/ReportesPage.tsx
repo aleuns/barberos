@@ -10,6 +10,10 @@ import { useAuth } from '../lib/auth';
 import { canUseLiveReportsPreview, getVisibleReportModules, resolveInsightsRole, type ReportModuleKey, type ReportPreviewSnapshot } from '../lib/insights';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
+function currency(value: number) {
+  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
+}
+
 export function ReportesPage() {
   const { barberias, activeBarberiaId, user } = useAuth();
   const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
@@ -35,6 +39,9 @@ export function ReportesPage() {
     movimientosInventario: [],
     comprasPendientes: [],
     proveedores: [],
+    cierresOperativos: [],
+    diferenciasOperativas: [],
+    sucursalesComparativo: [],
   });
 
   useEffect(() => {
@@ -103,10 +110,10 @@ export function ReportesPage() {
         return (
           <div className="space-y-4">
             <div className="grid gap-4 md:grid-cols-4">
-              <MetricCard title="Ventas del período" value={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.ticketPromedio.totalVentas)} helper={`${preview.ticketPromedio.cantidadVentas} ventas`} tone="accent" />
-              <MetricCard title="Ticket promedio" value={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.ticketPromedio.promedio)} helper="Promedio real del período" />
-              <MetricCard title="Pendientes" value={String(preview.cuentaCorriente.ventasPendientes)} helper={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.cuentaCorriente.montoPendiente)} tone="warning" />
-              <MetricCard title="Medio principal" value={preview.mediosPago[0]?.medioPago.replaceAll('_', ' ') ?? 'Sin datos'} helper={preview.mediosPago[0] ? new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.mediosPago[0].total) : 'Sin cobros'} />
+              <MetricCard title="Ventas del período" value={currency(preview.ticketPromedio.totalVentas)} helper={`${preview.ticketPromedio.cantidadVentas} ventas`} tone="accent" />
+              <MetricCard title="Ticket promedio" value={currency(preview.ticketPromedio.promedio)} helper="Promedio real del período" />
+              <MetricCard title="Pendientes" value={String(preview.cuentaCorriente.ventasPendientes)} helper={currency(preview.cuentaCorriente.montoPendiente)} tone="warning" />
+              <MetricCard title="Medio principal" value={preview.mediosPago[0]?.medioPago.replaceAll('_', ' ') ?? 'Sin datos'} helper={preview.mediosPago[0] ? currency(preview.mediosPago[0].total) : 'Sin cobros'} />
             </div>
             {preview.ingresosPorDia.length > 0 ? (
               <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -131,35 +138,45 @@ export function ReportesPage() {
         return (
           <div className="space-y-4">
             <div className="grid gap-4 md:grid-cols-4">
-              <MetricCard title="Ingresos hoy" value={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.caja.ingresosDia)} helper="Cobros confirmados" />
-              <MetricCard title="Egresos hoy" value={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.caja.egresosDia)} helper="Salidas confirmadas" />
-              <MetricCard title="Saldo del día" value={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.caja.cajaDelDia)} helper="Caja operativa" tone="accent" />
-              <MetricCard title="Saldo mensual" value={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.caja.saldoMensual)} helper="Acumulado del mes" />
+              <MetricCard title="Ingresos hoy" value={currency(preview.caja.ingresosDia)} helper="Cobros confirmados" />
+              <MetricCard title="Egresos hoy" value={currency(preview.caja.egresosDia)} helper="Salidas confirmadas" />
+              <MetricCard title="Saldo del día" value={currency(preview.caja.cajaDelDia)} helper="Caja operativa" tone="accent" />
+              <MetricCard title="Saldo mensual" value={currency(preview.caja.saldoMensual)} helper="Acumulado del mes" />
             </div>
-            {preview.egresosPorCategoria.length > 0 ? (
+            {preview.cierresOperativos.length > 0 ? (
               <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-                <h3 className="font-display text-3xl text-ink">Egresos por categoría</h3>
-                <p className="mt-2 text-sm leading-6 text-stone-600">Salida operativa agrupada por categoría en el mes actual.</p>
+                <h3 className="font-display text-3xl text-ink">Cierres operativos por jornada</h3>
+                <p className="mt-2 text-sm leading-6 text-stone-600">Saldo diario consolidado a partir de ingresos y egresos confirmados.</p>
                 <div className="mt-4 h-72">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={preview.egresosPorCategoria}>
+                    <BarChart data={preview.cierresOperativos.slice(-10)}>
                       <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="categoria" />
+                      <XAxis dataKey="fecha" />
                       <YAxis />
                       <Tooltip />
-                      <Bar dataKey="total" fill="#161616" radius={[8, 8, 0, 0]} />
+                      <Bar dataKey="saldo" fill="#161616" radius={[8, 8, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
+                {preview.diferenciasOperativas.length > 0 ? (
+                  <div className="mt-4 grid gap-3 md:grid-cols-3">
+                    {preview.diferenciasOperativas.slice(-3).map((item) => (
+                      <div key={item.fecha} className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        <p className="font-semibold">{item.fecha}</p>
+                        <p className="mt-1">Desvío operativo: {currency(item.desvio)}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-            ) : <EmptyState title="Sin egresos para mostrar" description="Cuando existan egresos confirmados, se agruparán por categoría en esta vista." />}
+            ) : <EmptyState title="Sin jornadas para mostrar" description="Cuando existan movimientos confirmados, se verán los cierres operativos por día." />}
           </div>
         );
       case 'barberos':
         return preview.ingresosPorBarbero.length > 0 || preview.turnosAtendidosPorBarbero.length > 0 ? (
           <div className="space-y-4">
             <div className="grid gap-4 md:grid-cols-3">
-              <MetricCard title="Top facturación" value={preview.ingresosPorBarbero[0]?.nombre ?? 'Sin datos'} helper={preview.ingresosPorBarbero[0] ? new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.ingresosPorBarbero[0].total) : 'Sin ventas'} />
+              <MetricCard title="Top facturación" value={preview.ingresosPorBarbero[0]?.nombre ?? 'Sin datos'} helper={preview.ingresosPorBarbero[0] ? currency(preview.ingresosPorBarbero[0].total) : 'Sin ventas'} />
               <MetricCard title="Más atenciones" value={preview.turnosAtendidosPorBarbero[0]?.nombre ?? 'Sin datos'} helper={preview.turnosAtendidosPorBarbero[0] ? `${preview.turnosAtendidosPorBarbero[0].cantidad} turnos atendidos` : 'Sin datos'} tone="accent" />
               <MetricCard title="Servicio líder" value={preview.serviciosMasVendidos[0]?.nombre ?? 'Sin datos'} helper={preview.serviciosMasVendidos[0] ? `${preview.serviciosMasVendidos[0].cantidad} atenciones` : 'Sin datos'} />
             </div>
@@ -186,7 +203,7 @@ export function ReportesPage() {
             <div className="grid gap-4 md:grid-cols-4">
               <MetricCard title="Clientes nuevos" value={String(preview.clientesNuevosPorDia.reduce((total, item) => total + item.total, 0))} helper="Altas del mes" tone="accent" />
               <MetricCard title="Clientes frecuentes" value={String(preview.clientesFrecuentes.length)} helper="Con recurrencia en el período" />
-              <MetricCard title="Clientes con saldo" value={String(preview.cuentaCorriente.clientesConSaldo)} helper={new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.cuentaCorriente.saldoClientes)} tone="warning" />
+              <MetricCard title="Clientes con saldo" value={String(preview.cuentaCorriente.clientesConSaldo)} helper={currency(preview.cuentaCorriente.saldoClientes)} tone="warning" />
               <MetricCard title="Top cliente" value={preview.clientesFrecuentes[0]?.nombre ?? 'Sin datos'} helper={preview.clientesFrecuentes[0] ? `${preview.clientesFrecuentes[0].visitas} visitas` : 'Sin recurrencia suficiente'} />
             </div>
             {preview.clientesNuevosPorDia.length > 0 ? (
@@ -214,7 +231,7 @@ export function ReportesPage() {
             <div className="grid gap-4 md:grid-cols-4">
               <MetricCard title="Stock bajo" value={String(preview.stockBajo.length)} helper="Productos críticos" tone="warning" />
               <MetricCard title="Compras pendientes" value={String(preview.comprasPendientes.length)} helper="Reposiciones abiertas" />
-              <MetricCard title="Proveedor principal" value={preview.proveedores[0]?.nombre ?? 'Sin datos'} helper={preview.proveedores[0] ? new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(preview.proveedores[0].saldoCuentaCorriente) : 'Sin saldo'} />
+              <MetricCard title="Proveedor principal" value={preview.proveedores[0]?.nombre ?? 'Sin datos'} helper={preview.proveedores[0] ? currency(preview.proveedores[0].saldoCuentaCorriente) : 'Sin saldo'} />
               <MetricCard title="Producto líder" value={preview.productosMasVendidos[0]?.nombre ?? 'Sin datos'} helper={preview.productosMasVendidos[0] ? `${preview.productosMasVendidos[0].cantidad} unidades` : 'Sin rotación suficiente'} tone="accent" />
             </div>
             {preview.stockBajo.length > 0 ? (
@@ -233,6 +250,42 @@ export function ReportesPage() {
             ) : <EmptyState title="Sin alertas de stock" description="Cuando existan productos bajo mínimo, aparecerán en esta vista previa." />}
           </div>
         );
+      case 'sucursales':
+        return preview.sucursalesComparativo.length > 0 ? (
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-4">
+              <MetricCard title="Sucursal líder" value={preview.sucursalesComparativo[0]?.nombre ?? 'Sin datos'} helper={preview.sucursalesComparativo[0] ? currency(preview.sucursalesComparativo[0].ventas) : 'Sin ventas'} tone="accent" />
+              <MetricCard title="Caja líder" value={preview.sucursalesComparativo[0]?.nombre ?? 'Sin datos'} helper={preview.sucursalesComparativo[0] ? currency(preview.sucursalesComparativo[0].caja) : 'Sin caja'} />
+              <MetricCard title="Sucursales activas" value={String(preview.sucursalesComparativo.length)} helper="Con movimientos o ventas en el período" />
+              <MetricCard title="Turnos totales" value={String(preview.sucursalesComparativo.reduce((total, item) => total + item.turnos, 0))} helper="Actividad consolidada del mes" />
+            </div>
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+              <h3 className="font-display text-3xl text-ink">Comparativo por sucursal</h3>
+              <p className="mt-2 text-sm leading-6 text-stone-600">Ventas y caja del período para cuentas con más de una sucursal.</p>
+              <div className="mt-4 h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={preview.sucursalesComparativo}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="nombre" />
+                    <YAxis />
+                    <Tooltip />
+                    <Bar dataKey="ventas" fill="#a95d2d" radius={[8, 8, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {preview.sucursalesComparativo.map((item) => (
+                  <div key={item.sucursalId} className="rounded-2xl bg-sand p-4">
+                    <p className="font-semibold text-ink">{item.nombre}</p>
+                    <p className="mt-1 text-sm text-stone-600">Ventas: {currency(item.ventas)}</p>
+                    <p className="text-sm text-stone-600">Caja: {currency(item.caja)}</p>
+                    <p className="text-sm text-stone-600">Turnos: {item.turnos}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : <EmptyState title="Sin comparativo multi sucursal" description="Cuando existan movimientos o ventas por más de una sucursal, aparecerán en este módulo." />;
       default:
         return <EmptyState title="Módulo preparado" description="Este módulo ya está organizado por perfil y listo para incorporar filtros, tablas y exportación futura." />;
     }

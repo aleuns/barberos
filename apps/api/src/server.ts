@@ -4,7 +4,9 @@ import fastifyStatic from '@fastify/static';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import sensible from '@fastify/sensible';
+import { ZodError } from 'zod';
 import { env } from './lib/env';
+import { buildValidationErrorPayload } from './lib/validation-errors';
 import { registerRoutes } from './routes';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
@@ -42,6 +44,29 @@ export async function buildServer() {
   await app.register(sensible);
   await app.register(jwt, {
     secret: env.JWT_SECRET,
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.code(422).send(buildValidationErrorPayload(error));
+    }
+
+    const statusCode = typeof (error as { statusCode?: number }).statusCode === 'number'
+      ? (error as { statusCode: number }).statusCode
+      : 500;
+
+    if (statusCode >= 500) {
+      request.log.error({ err: error }, 'Unhandled API error');
+      return reply.code(500).send({
+        error: 'INTERNAL_SERVER_ERROR',
+        message: 'Ocurrió un error inesperado.',
+      });
+    }
+
+    return reply.code(statusCode).send({
+      error: 'REQUEST_ERROR',
+      message: error.message || 'No pudimos procesar la solicitud.',
+    });
   });
 
   app.get('/health', async () => ({ ok: true }));

@@ -3,9 +3,13 @@ import test from 'node:test';
 import {
   assertDemoSeedAllowed,
   assertDevSeedAllowed,
+  assertStrongSeedPassword,
   assertStrongSuperadminPassword,
   assertSuperadminSeedAllowed,
+  resolveDemoPassword,
   resolveSeedEnvironment,
+  resolveSuperadminEmail,
+  resolveSuperadminPassword,
   splitDisplayName,
   validateSuperadminPassword,
 } from './seed-policy';
@@ -26,10 +30,14 @@ test('assertStrongSuperadminPassword throws for weak passwords', () => {
   assert.doesNotThrow(() => assertStrongSuperadminPassword('Segura1234!Aa'));
 });
 
+test('assertStrongSeedPassword can be reused for demo credentials', () => {
+  assert.throws(() => assertStrongSeedPassword('demo1234', 'La contraseña demo'));
+  assert.doesNotThrow(() => assertStrongSeedPassword('DemoSegura123!Aa', 'La contraseña demo'));
+});
+
 test('assertSuperadminSeedAllowed blocks production without explicit flags', () => {
-  assert.throws(() => assertSuperadminSeedAllowed('production', { allowProduction: false, backupConfirmed: true }));
-  assert.throws(() => assertSuperadminSeedAllowed('production', { allowProduction: true, backupConfirmed: false }));
-  assert.doesNotThrow(() => assertSuperadminSeedAllowed('production', { allowProduction: true, backupConfirmed: true }));
+  assert.throws(() => assertSuperadminSeedAllowed('production', { allowProduction: false }));
+  assert.doesNotThrow(() => assertSuperadminSeedAllowed('production', { allowProduction: true }));
 });
 
 test('assertDemoSeedAllowed enforces staging and production flags', () => {
@@ -37,32 +45,44 @@ test('assertDemoSeedAllowed enforces staging and production flags', () => {
     allowStaging: false,
     allowProduction: false,
     backupConfirmed: false,
-    acknowledgedRisk: false,
+    demoPasswordDefined: false,
   }));
   assert.doesNotThrow(() => assertDemoSeedAllowed('staging', {
     allowStaging: true,
     allowProduction: false,
     backupConfirmed: false,
-    acknowledgedRisk: false,
+    demoPasswordDefined: false,
   }));
   assert.throws(() => assertDemoSeedAllowed('production', {
     allowStaging: true,
     allowProduction: true,
     backupConfirmed: false,
-    acknowledgedRisk: true,
+    demoPasswordDefined: true,
+  }));
+  assert.throws(() => assertDemoSeedAllowed('production', {
+    allowStaging: true,
+    allowProduction: true,
+    backupConfirmed: true,
+    demoPasswordDefined: false,
   }));
   assert.doesNotThrow(() => assertDemoSeedAllowed('production', {
     allowStaging: true,
     allowProduction: true,
     backupConfirmed: true,
-    acknowledgedRisk: true,
+    demoPasswordDefined: true,
   }));
 });
 
 test('assertDevSeedAllowed blocks non development environments', () => {
   assert.throws(() => assertDevSeedAllowed('production'));
-  assert.throws(() => assertDevSeedAllowed('staging'));
+  assert.doesNotThrow(() => assertDevSeedAllowed('staging'));
   assert.doesNotThrow(() => assertDevSeedAllowed('development'));
+});
+
+test('resolve credential env aliases prioritizes ADMIN_* and explicit demo vars', () => {
+  assert.equal(resolveSuperadminEmail({ SUPERADMIN_EMAIL: 'legacy@example.com', ADMIN_EMAIL: 'primary@example.com' }), 'primary@example.com');
+  assert.equal(resolveSuperadminPassword({ SUPERADMIN_PASSWORD: 'legacy', ADMIN_PASSWORD: 'primary' }), 'primary');
+  assert.equal(resolveDemoPassword({ DEMO_SEED_PASSWORD: 'legacy-demo', DEMO_PASSWORD: 'primary-demo' }), 'primary-demo');
 });
 
 test('splitDisplayName generates sensible nombre y apellido', () => {

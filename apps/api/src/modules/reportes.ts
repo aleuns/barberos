@@ -1,4 +1,4 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest } from 'fastify';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
@@ -24,7 +24,11 @@ function dayKey(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-async function resolveReportScope(app: FastifyInstance, request: Parameters<FastifyInstance['get']>[2] extends never ? never : any) {
+function sumImporte(items: Array<{ importe: number }>) {
+  return items.reduce((total, item) => total + item.importe, 0);
+}
+
+async function resolveReportScope(app: FastifyInstance, request: FastifyRequest) {
   const { barberiaId, role, barberoId } = request.tenant!;
   if (role === 'BARBERO' && !barberoId) {
     throw app.httpErrors.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
@@ -152,6 +156,9 @@ export async function registerReporteRoutes(app: FastifyInstance) {
       movimientosInventario,
       comprasPendientes,
       proveedores,
+      ventasPorSucursalRows,
+      movimientosMesPorSucursal,
+      turnosPorSucursalRows,
     ] = await Promise.all([
       prisma.movimientoCaja.findMany({
         where: { ...movimientoWhere, tipo: 'INGRESO' },
@@ -199,16 +206,16 @@ export async function registerReporteRoutes(app: FastifyInstance) {
       }),
       prisma.movimientoCaja.findMany({
         where: { ...movimientoWhere, fecha: { gte: dayStart, lt: nextDay } },
-        select: { tipo: true, importe: true, categoria: true, medioPago: true },
+        select: { tipo: true, importe: true, categoria: true, medioPago: true, sucursalId: true, fecha: true },
       }),
       prisma.movimientoCaja.findMany({
         where: { ...movimientoWhere, fecha: { gte: monthStart } },
-        select: { tipo: true, importe: true, categoria: true, medioPago: true },
+        select: { tipo: true, importe: true, categoria: true, medioPago: true, sucursalId: true, fecha: true },
       }),
       prisma.turno.groupBy({
         by: ['barberoId'],
-        where: { barberiaId, fecha: { gte: monthStart }, estadoAtencion: 'ATENDIDO', barberoId: barberoScope ?? { not: null } },
-        _count: { barberoId: true },
+        where: { barberiaId, fecha: { gte: monthStart }, estadoAtencion: 'ATENDIDO', ...(barberoScope ? { barberoId: barberoScope } : {}) },
+        _count: { _all: true },
       }),
       prisma.cliente.findMany({
         where: { barberiaId, createdAt: { gte: monthStart } },
@@ -247,27 +254,82 @@ export async function registerReporteRoutes(app: FastifyInstance) {
         take: 10,
         select: { id: true, nombre: true, saldoCuentaCorriente: true },
       }),
+      prisma.venta.groupBy({
+        by: ['sucursalId'],
+        where: { ...ventaWhere, fecha: { gte: monthStart } },
+        _sum: { total: true },
+        _count: { id: true },
+      }),
+      prisma.movimientoCaja.findMany({
+        where: { barberiaId, estado: 'CONFIRMADO', fecha: { gte: monthStart }, ...(barberoScope ? { barberoId: barberoScope } : {}) },
+        select: { sucursalId: true, tipo: true, importe: true, fecha: true },
+      }),
+      prisma.turno.groupBy({
+        by: ['sucursalId'],
+        where: { ...turnoWhere, fecha: { gte: monthStart } },
+        _count: { id: true },
+      }),
     ]);
 
     const servicioIds = serviciosRows.map((row) => row.servicioId);
     const productoIds = productosRows.map((row) => row.productoId).filter((value): value is string => Boolean(value));
     const barberoIds = ingresosPorBarberoRows.map((row) => row.barberoId).filter((value): value is string => Boolean(value));
     const clientesIds = clientesFrecuentesRows.map((row) => row.clienteId);
+    const sucursalIds = Array.from(new Set([
+      ...ventasPorSucursalRows.map((row) => row.sucursalId),
+      ...movimientosMesPorSucursal.map((row) => row.sucursalId),
+      ...turnosPorSucursalRows.map((row) => row.sucursalId),
+    ]));
 
-    const [servicios, productos, barberos, clientes] = await Promise.all([
+    const [servicios, productos, barberos, clientes, sucursales] = await Promise.all([
       servicioIds.length ? prisma.servicio.findMany({ where: { id: { in: servicioIds } }, select: { id: true, nombre: true } }) : Promise.resolve([]),
       productoIds.length ? prisma.producto.findMany({ where: { id: { in: productoIds } }, select: { id: true, nombre: true } }) : Promise.resolve([]),
       barberoIds.length ? prisma.barbero.findMany({ where: { id: { in: barberoIds } }, select: { id: true, nombre: true, apellido: true } }) : Promise.resolve([]),
       clientesIds.length ? prisma.cliente.findMany({ where: { id: { in: clientesIds } }, select: { id: true, nombre: true, apellido: true } }) : Promise.resolve([]),
+      sucursalIds.length ? prisma.sucursal.findMany({ where: { id: { in: sucursalIds } }, select: { id: true, nombre: true } }) : Promise.resolve([]),
     ]);
 
-    const ingresosDia = movimientosHoy.filter((item) => item.tipo === 'INGRESO').reduce((total, item) => total + item.importe, 0);
-    const egresosDia = movimientosHoy.filter((item) => item.tipo === 'EGRESO').reduce((total, item) => total + item.importe, 0);
-    const ingresosMes = movimientosMes.filter((item) => item.tipo === 'INGRESO').reduce((total, item) => total + item.importe, 0);
-    const egresosMes = movimientosMes.filter((item) => item.tipo === 'EGRESO').reduce((total, item) => total + item.importe, 0);
+    const ingresosDia = sumImporte(movimientosHoy.filter((item) => item.tipo === 'INGRESO'));
+    const egresosDia = sumImporte(movimientosHoy.filter((item) => item.tipo === 'EGRESO'));
+    const ingresosMes = sumImporte(movimientosMes.filter((item) => item.tipo === 'INGRESO'));
+    const egresosMes = sumImporte(movimientosMes.filter((item) => item.tipo === 'EGRESO'));
     const ticketPromedio = ventasMes.length > 0
       ? Math.round(ventasMes.reduce((total, item) => total + item.total, 0) / ventasMes.length)
       : 0;
+    const cierresOperativos = Object.values(
+      movimientosMes.reduce((acc: Record<string, { fecha: string; ingresos: number; egresos: number; saldo: number }>, item) => {
+        const key = dayKey(item.fecha);
+        acc[key] ??= { fecha: key, ingresos: 0, egresos: 0, saldo: 0 };
+        if (item.tipo === 'INGRESO') {
+          acc[key].ingresos += item.importe;
+        } else {
+          acc[key].egresos += item.importe;
+        }
+        acc[key].saldo = acc[key].ingresos - acc[key].egresos;
+        return acc;
+      }, {}),
+    ).sort((left, right) => left.fecha.localeCompare(right.fecha));
+    const diferenciasOperativas = cierresOperativos
+      .filter((item) => item.saldo < 0)
+      .map((item) => ({ ...item, desvio: Math.abs(item.saldo) }));
+    const sucursalesComparativo = sucursalIds.map((sucursalId) => {
+      const sucursal = sucursales.find((entry) => entry.id === sucursalId);
+      const ventas = ventasPorSucursalRows.find((row) => row.sucursalId === sucursalId);
+      const turnos = turnosPorSucursalRows.find((row) => row.sucursalId === sucursalId);
+      const movimientosSucursal = movimientosMesPorSucursal.filter((row) => row.sucursalId === sucursalId);
+      const ingresos = sumImporte(movimientosSucursal.filter((row) => row.tipo === 'INGRESO'));
+      const egresos = sumImporte(movimientosSucursal.filter((row) => row.tipo === 'EGRESO'));
+      return {
+        sucursalId,
+        nombre: sucursal?.nombre ?? 'Sucursal',
+        ventas: ventas?._sum.total ?? 0,
+        caja: ingresos - egresos,
+        ingresos,
+        egresos,
+        turnos: turnos?._count.id ?? 0,
+        operaciones: ventas?._count.id ?? 0,
+      };
+    }).sort((left, right) => right.ventas - left.ventas);
 
     return {
       ingresosPorDia: Object.values(
@@ -341,7 +403,7 @@ export async function registerReporteRoutes(app: FastifyInstance) {
           const barbero = barberos.find((entry) => entry.id === row.barberoId);
           return barbero ? `${barbero.nombre} ${barbero.apellido}` : 'Sin asignar';
         })(),
-        cantidad: row._count.barberoId,
+        cantidad: row._count._all,
       })),
       clientesNuevosPorDia: Object.values(
         clientesNuevosRows.reduce((acc: Record<string, { fecha: string; total: number }>, item) => {
@@ -376,6 +438,9 @@ export async function registerReporteRoutes(app: FastifyInstance) {
         proveedorNombre: row.proveedor.nombre,
       })),
       proveedores,
+      cierresOperativos,
+      diferenciasOperativas,
+      sucursalesComparativo,
     };
   });
 }

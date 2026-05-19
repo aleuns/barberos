@@ -1,16 +1,16 @@
 # Usuarios de prueba
 
-Este documento describe los usuarios creados por el seed de desarrollo en `apps/api/prisma/seed.ts`.
+Este documento describe los usuarios creados por los seeds explícitos de demo y desarrollo.
 
 ## Como generarlos
 
 Ejecutar:
 
 ```bash
-npm run seed
+DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
 ```
 
-El seed es idempotente para este set de datos: primero elimina usuarios y cuentas previas con prefijo `seed.` y `seed-`, y luego vuelve a crearlos.
+El seed es idempotente para este set de datos y usa tracking por `SeedBatch` y `SeedBatchEntity`. No elimina por prefijos como `seed.` o `seed-`.
 
 ## Acceso rapido desde web
 
@@ -21,11 +21,12 @@ La app expone una pantalla alternativa de login en `/smoke-login` solo en desarr
 
 ## Clave comun
 
-Todos los usuarios seed usan la misma clave:
+Todos los usuarios seed usan la clave definida por ambiente al ejecutar el script:
 
-```text
-SeedBarber2026!
-```
+- `DEMO_PASSWORD` para `seed:demo`
+- `DEV_PASSWORD` o `DEMO_PASSWORD` para `seed:dev`
+
+La contraseña debe cumplir la política mínima de seguridad.
 
 ## Cuentas incluidas
 
@@ -45,57 +46,57 @@ SeedBarber2026!
 
 ### `seed-initial-trial`
 
-- `OWNER`: `seed.initial.owner@barbermanager.test`
-- `ADMIN`: `seed.initial.admin@barbermanager.test`
-- `BARBERO`: `seed.initial.barbero@barbermanager.test`
-- `CAJERO`: `seed.initial.cajero@barbermanager.test`
-- `LECTOR`: `seed.initial.lector@barbermanager.test`
+- `OWNER`: `seed.initial.owner@barberos.fashion`
+- `ADMIN`: `seed.initial.admin@barberos.fashion`
+- `BARBERO`: `seed.initial.barbero@barberos.fashion`
+- `CAJERO`: `seed.initial.cajero@barberos.fashion`
+- `STOCK`: `seed.initial.stock@barberos.fashion`
 
 ### `seed-professional-active`
 
-- `OWNER`: `seed.professional.active.owner@barbermanager.test`
-- `ADMIN`: `seed.professional.active.admin@barbermanager.test`
-- `BARBERO`: `seed.professional.active.barbero@barbermanager.test`
-- `CAJERO`: `seed.professional.active.cajero@barbermanager.test`
-- `LECTOR`: `seed.professional.active.lector@barbermanager.test`
+- `OWNER`: `seed.professional.active.owner@barberos.fashion`
+- `ADMIN`: `seed.professional.active.admin@barberos.fashion`
+- `BARBERO`: `seed.professional.active.barbero@barberos.fashion`
+- `CAJERO`: `seed.professional.active.cajero@barberos.fashion`
+- `STOCK`: `seed.professional.active.stock@barberos.fashion`
 
 ### `seed-multi-active`
 
-- `OWNER`: `seed.multi.active.owner@barbermanager.test`
-- `ADMIN`: `seed.multi.active.admin@barbermanager.test`
-- `BARBERO`: `seed.multi.active.barbero@barbermanager.test`
-- `CAJERO`: `seed.multi.active.cajero@barbermanager.test`
-- `LECTOR`: `seed.multi.active.lector@barbermanager.test`
+- `OWNER`: `seed.multi.active.owner@barberos.fashion`
+- `ADMIN`: `seed.multi.active.admin@barberos.fashion`
+- `BARBERO`: `seed.multi.active.barbero@barberos.fashion`
+- `CAJERO`: `seed.multi.active.cajero@barberos.fashion`
+- `STOCK`: `seed.multi.active.stock@barberos.fashion`
 
 ### `seed-multi-pending-payment`
 
-- `OWNER`: `seed.multi.pending.owner@barbermanager.test`
-- `BARBERO`: `seed.multi.pending.barbero@barbermanager.test`
+- `OWNER`: `seed.multi.pending.owner@barberos.fashion`
+- `BARBERO`: `seed.multi.pending.barbero@barberos.fashion`
 
 ### `seed-professional-grace-period`
 
-- `OWNER`: `seed.professional.grace.owner@barbermanager.test`
-- `BARBERO`: `seed.professional.grace.barbero@barbermanager.test`
+- `OWNER`: `seed.professional.grace.owner@barberos.fashion`
+- `BARBERO`: `seed.professional.grace.barbero@barberos.fashion`
 
 ### `seed-professional-past-due`
 
-- `OWNER`: `seed.professional.pastdue.owner@barbermanager.test`
-- `BARBERO`: `seed.professional.pastdue.barbero@barbermanager.test`
+- `OWNER`: `seed.professional.pastdue.owner@barberos.fashion`
+- `BARBERO`: `seed.professional.pastdue.barbero@barberos.fashion`
 
 ### `seed-professional-payment-failed`
 
-- `OWNER`: `seed.professional.failed.owner@barbermanager.test`
-- `BARBERO`: `seed.professional.failed.barbero@barbermanager.test`
+- `OWNER`: `seed.professional.failed.owner@barberos.fashion`
+- `BARBERO`: `seed.professional.failed.barbero@barberos.fashion`
 
 ### `seed-professional-suspended`
 
-- `OWNER`: `seed.professional.suspended.owner@barbermanager.test`
-- `BARBERO`: `seed.professional.suspended.barbero@barbermanager.test`
+- `OWNER`: `seed.professional.suspended.owner@barberos.fashion`
+- `BARBERO`: `seed.professional.suspended.barbero@barberos.fashion`
 
 ### `seed-professional-cancelled`
 
-- `OWNER`: `seed.professional.cancelled.owner@barbermanager.test`
-- `BARBERO`: `seed.professional.cancelled.barbero@barbermanager.test`
+- `OWNER`: `seed.professional.cancelled.owner@barberos.fashion`
+- `BARBERO`: `seed.professional.cancelled.barbero@barberos.fashion`
 
 ## Verificacion sobre fecha de abono
 

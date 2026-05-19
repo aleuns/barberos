@@ -6,6 +6,8 @@ import {
   assertSuperadminSeedAllowed,
   describeSeedMode,
   parseBooleanEnv,
+  resolveSuperadminEmail,
+  resolveSuperadminPassword,
   resolveSeedEnvironment,
   splitDisplayName,
 } from '../src/lib/seed-policy';
@@ -18,14 +20,13 @@ async function main() {
 
   const environment = resolveSeedEnvironment();
   const allowProduction = parseBooleanEnv(process.env.ALLOW_PRODUCTION_SUPERADMIN_SEED);
-  const backupConfirmed = parseBooleanEnv(process.env.BACKUP_CONFIRMED);
   const resetPassword = parseBooleanEnv(process.env.SUPERADMIN_RESET_PASSWORD);
 
-  assertSuperadminSeedAllowed(environment, { allowProduction, backupConfirmed });
+  assertSuperadminSeedAllowed(environment, { allowProduction });
 
-  const email = process.env.SUPERADMIN_EMAIL?.trim() || 'admin@barberos.fashion';
+  const email = resolveSuperadminEmail();
   const displayName = process.env.SUPERADMIN_NAME?.trim() || 'Administrador Sistema';
-  const password = process.env.SUPERADMIN_PASSWORD?.trim() || '';
+  const password = resolveSuperadminPassword();
   const parsedName = splitDisplayName(displayName);
 
   const existing = await prisma.usuario.findUnique({
@@ -52,36 +53,28 @@ async function main() {
 
   let created = false;
   let passwordUpdated = false;
-  let userId = existing?.id ?? null;
+  created = !existing;
+  passwordUpdated = Boolean(passwordHash);
 
-  if (!existing) {
-    const createdUser = await prisma.usuario.create({
-      data: {
-        nombre: parsedName.nombre,
-        apellido: parsedName.apellido,
-        email,
-        passwordHash: passwordHash!,
-        activo: true,
-        platformRole: 'SUPERADMIN',
-      },
-      select: { id: true },
-    });
-    userId = createdUser.id;
-    created = true;
-    passwordUpdated = true;
-  } else {
-    await prisma.usuario.update({
-      where: { id: existing.id },
-      data: {
-        nombre: parsedName.nombre,
-        apellido: parsedName.apellido,
-        activo: true,
-        platformRole: 'SUPERADMIN',
-        passwordHash: passwordHash,
-      },
-    });
-    passwordUpdated = Boolean(passwordHash);
-  }
+  const user = await prisma.usuario.upsert({
+    where: { email },
+    create: {
+      nombre: parsedName.nombre,
+      apellido: parsedName.apellido,
+      email,
+      passwordHash: passwordHash!,
+      activo: true,
+      platformRole: 'SUPERADMIN',
+    },
+    update: {
+      nombre: parsedName.nombre,
+      apellido: parsedName.apellido,
+      activo: true,
+      platformRole: 'SUPERADMIN',
+      ...(passwordHash ? { passwordHash } : {}),
+    },
+    select: { id: true },
+  });
 
   const action = created
     ? 'SUPERADMIN_BOOTSTRAP_CREATED'
@@ -105,7 +98,7 @@ async function main() {
   console.log(`Usuario creado: ${created ? 'sí' : 'no'}`);
   console.log(`Password actualizada: ${passwordUpdated ? 'sí' : 'no'}`);
   console.log(`Modo: ${describeSeedMode(environment)}`);
-  console.log(`User ID: ${userId}`);
+  console.log(`User ID: ${user.id}`);
 }
 
 void main()

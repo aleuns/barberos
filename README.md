@@ -74,22 +74,28 @@ Pendiente para próximas iteraciones:
 
 1. Copiar `.env.example` a `.env`
 2. Ajustar valores si hace falta
+3. Mantener `.env.example` como fuente de verdad y agregar allí primero cualquier variable nueva
 
-Variables incluidas:
+El archivo `.env.example` está ordenado por secciones:
 
-- `DATABASE_URL`
-- `JWT_SECRET`
-- `PORT`
-- `WEB_ORIGIN`
-- `VITE_API_URL`
-- `API_PUBLIC_URL`
-- `MERCADOPAGO_ACCESS_TOKEN`
-- `MERCADOPAGO_PUBLIC_KEY`
-- `MERCADOPAGO_SELLER_USER_ID`
-- `MERCADOPAGO_SUCCESS_URL`
-- `MERCADOPAGO_PENDING_URL`
-- `MERCADOPAGO_FAILURE_URL`
-- `MERCADOPAGO_WEBHOOK_URL`
+- core
+- URLs y frontend
+- flags operativas locales
+- seeds y bootstrap seguro
+- backups
+- planes comerciales
+- Mercado Pago
+- email transaccional
+
+Variables importantes:
+
+- `DATABASE_URL`, `JWT_SECRET`, `PORT`, `APP_ENV`
+- `WEB_ORIGIN`, `WEB_ORIGINS`, `VITE_API_URL`, `VITE_APP_ENV`
+- `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `DEV_PASSWORD`
+- `BACKUP_*`
+- `PLAN_*`
+- `MERCADOPAGO_*`
+- `SMTP_*`, `EMAIL_VERIFICATION_URL`
 
 ## Levantar PostgreSQL
 
@@ -109,6 +115,95 @@ npm install
 npm run prisma:push
 npm run prisma:generate
 ```
+
+## Seeds seguros
+
+El seed genérico está deshabilitado para evitar cargas accidentales de datos demo o de desarrollo:
+
+```bash
+npm run seed -w @barberia/api
+```
+
+Usar siempre scripts explícitos:
+
+- `seed:superadmin`
+- `seed:demo`
+- `seed:dev`
+
+### Superadmin
+
+Script idempotente y no destructivo. Usa `upsert`, no crea datos demo y no borra datos.
+
+Local:
+
+```bash
+ADMIN_EMAIL=admin@barberos.fashion \
+ADMIN_PASSWORD='Cambiar1234!Segura' \
+npm run seed:superadmin -w @barberia/api
+```
+
+Producción:
+
+```bash
+NODE_ENV=production \
+ADMIN_EMAIL=admin@barberos.fashion \
+ADMIN_PASSWORD='Cambiar1234!Segura' \
+ALLOW_PRODUCTION_SUPERADMIN_SEED=true \
+npm run seed:superadmin -w @barberia/api
+```
+
+Alias admitidos:
+
+- email: `ADMIN_EMAIL` o `SUPERADMIN_EMAIL`
+- password: `ADMIN_PASSWORD` o `SUPERADMIN_PASSWORD`
+
+### Demo
+
+Script idempotente para barberías demo con usuarios, servicios, productos, turnos, ventas, caja y stock. Todo queda trazado por `SeedBatch` y `SeedBatchEntity`.
+
+Local:
+
+```bash
+DEMO_PASSWORD='DemoSegura123!Aa' \
+npm run seed:demo -w @barberia/api
+```
+
+Recuperación local del dataset demo:
+
+```bash
+DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+```
+
+Usar este comando cuando en desarrollo necesites reconstruir los usuarios, barberías y datos operativos demo después de una limpieza o una prueba destructiva.
+
+Producción, solo excepcional:
+
+```bash
+NODE_ENV=production \
+ALLOW_PRODUCTION_DEMO_SEED=true \
+BACKUP_CONFIRMED=true \
+DEMO_PASSWORD='DemoSegura123!Aa' \
+npm run seed:demo -w @barberia/api
+```
+
+### Desarrollo
+
+Script flexible para desarrollo local o staging controlado, bloqueado en producción y sin comandos destructivos.
+
+```bash
+DEV_PASSWORD='DevSegura123!Aa' \
+npm run seed:dev -w @barberia/api
+```
+
+## Prohibiciones explícitas en producción
+
+No ejecutar en producción sin un procedimiento controlado:
+
+- `npx prisma migrate reset`
+- `npx prisma db push --force-reset`
+- `docker compose down -v`
+- `DROP`, `TRUNCATE` o `DELETE` amplios sobre datos operativos
+- `npm run seed` genérico sin saber qué ejecuta
 
 ## Ejecutar en desarrollo
 

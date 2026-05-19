@@ -26,6 +26,13 @@ for (const envPath of envCandidates) {
   dotenv.config({ path: envPath, override: false });
 }
 
+const normalizedProcessEnv = Object.fromEntries(
+  Object.entries(process.env).map(([key, value]) => [
+    key,
+    typeof value === 'string' && value.trim() === '' ? undefined : value,
+  ]),
+);
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(8),
@@ -81,7 +88,7 @@ const envSchema = z.object({
   MERCADO_PAGO_MULTI_BRANCH_PRICE: z.string().optional(),
 });
 
-const parsedEnv = envSchema.parse(process.env);
+const parsedEnv = envSchema.parse(normalizedProcessEnv);
 
 const webOrigins = parsedEnv.WEB_ORIGINS
   ? z.array(z.string().url()).parse(parseWebOrigins(parsedEnv.WEB_ORIGINS))

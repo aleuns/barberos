@@ -11,15 +11,19 @@ npm run seed:superadmin
 Debe ejecutarse con flags explícitos:
 
 ```bash
-SUPERADMIN_EMAIL=admin@barberos.fashion \
-SUPERADMIN_PASSWORD='CAMBIAR_PASSWORD_SEGURA' \
+ADMIN_EMAIL=admin@barberos.fashion \
+ADMIN_PASSWORD='CAMBIAR_PASSWORD_SEGURA' \
 SUPERADMIN_NAME='Administrador Sistema' \
 ALLOW_PRODUCTION_SUPERADMIN_SEED=true \
-BACKUP_CONFIRMED=true \
 npm run seed:superadmin
 ```
 
 Este script es idempotente y no destructivo.
+
+Alias admitidos:
+
+- email: `ADMIN_EMAIL` o `SUPERADMIN_EMAIL`
+- password: `ADMIN_PASSWORD` o `SUPERADMIN_PASSWORD`
 
 ## Prohibido en producción
 
@@ -30,39 +34,53 @@ npm run seed
 npm run seed:demo
 npm run seed:dev
 npx prisma migrate reset
+npx prisma db push --force-reset
+docker compose down -v
 ```
+
+Tampoco usar `DROP`, `TRUNCATE` o `DELETE` amplios sobre datos operativos para “limpiar” entornos reales.
 
 ## Desarrollo
 
 Para cargar fixtures descartables de desarrollo:
 
 ```bash
-npm run seed:dev
+DEV_PASSWORD='DEV_SEGURA_123!Aa' npm run seed:dev
 ```
 
-- `seed:dev` sólo corre en `development`.
-- Puede limpiar batches previos sólo si fueron creados y marcados explícitamente como `DEV` mediante `SeedBatch`.
+- `seed:dev` se bloquea en `production`.
 - No usa prefijos como `seed.`, `Seed` o `seed-` para borrar datos.
+- No imprime passwords ni credenciales demo/dev en logs.
 
 ## Demo / staging
 
 Para datos demo controlados:
 
 ```bash
-ALLOW_STAGING_DEMO_SEED=true npm run seed:demo
+ALLOW_STAGING_DEMO_SEED=true DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo
 ```
+
+Recuperación local rápida del dataset demo:
+
+```bash
+DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+```
+
+Este es el comando recomendado para reconstruir el entorno demo local después de limpiar datos seed o romper el dataset en desarrollo.
 
 En producción sólo se habilita de forma excepcional:
 
 ```bash
 ALLOW_PRODUCTION_DEMO_SEED=true \
 BACKUP_CONFIRMED=true \
-I_UNDERSTAND_THIS_CAN_CREATE_DEMO_DATA=true \
+DEMO_PASSWORD='DemoSegura123!Aa' \
 npm run seed:demo
 ```
 
 - `seed:demo` no borra datos reales en producción.
-- Si necesita limpiar batches anteriores, lo hace únicamente por `SeedBatch`, nunca por nombres, emails o slugs.
+- `seed:demo` es idempotente y vuelve a sincronizar los escenarios demo por claves estables.
+- Nunca borra por nombres, emails, slugs o prefijos como `Demo`, `Seed`, `seed.` o `seed-`.
+- No imprime passwords ni credenciales demo en logs.
 
 ## Bootstrap del superadmin
 
@@ -76,6 +94,7 @@ Comportamiento:
 
 - si no existe, lo crea;
 - si existe, asegura `SUPERADMIN` y `activo=true`;
+- usa `upsert` por email;
 - sólo resetea password con `SUPERADMIN_RESET_PASSWORD=true`.
 
 ## Password del superadmin
@@ -113,6 +132,8 @@ Los scripts registran eventos técnicos cuando es posible, por ejemplo:
 
 Nunca se audita la contraseña en texto plano.
 
+Tampoco se imprimen passwords o credenciales demo/dev en logs de consola.
+
 ## Prueba manual del acceso Superadmin
 
 1. Ejecutar `npm run seed:superadmin` con las variables requeridas.
@@ -124,3 +145,32 @@ Nunca se audita la contraseña en texto plano.
    - `/app/sistema/backups`
    - `/app/sistema/alertas`
    - `/app/sistema/auditoria`
+
+## Comandos seguros resumidos
+
+Producción:
+
+```bash
+NODE_ENV=production ADMIN_EMAIL=admin@barberos.fashion ADMIN_PASSWORD='CAMBIAR_PASSWORD_SEGURA' ALLOW_PRODUCTION_SUPERADMIN_SEED=true npm run seed:superadmin -w @barberia/api
+```
+
+Demo en producción, solo excepcional:
+
+```bash
+NODE_ENV=production ALLOW_PRODUCTION_DEMO_SEED=true BACKUP_CONFIRMED=true DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+```
+
+## Limpieza única del dominio seed legacy
+
+Si ya corriste seeds viejos con `@barbermanager.test` y luego migraste a `@barberos.fashion`, podés eliminar por única vez esos usuarios legacy y toda la historia trackeada de sus batches `DEMO/DEV` con:
+
+```bash
+CONFIRM_LEGACY_SEED_CLEANUP=DELETE_LEGACY_SEED_DOMAIN npm run seed:cleanup-legacy-domain -w @barberia/api
+```
+
+El comando:
+
+- solo apunta a usuarios `@barbermanager.test`
+- solo elimina batches `DEMO/DEV` trackeados que contienen esos usuarios
+- borra también sus `TechnicalAuditLog` asociados por `actorUserId`
+- aborta si quedan usuarios legacy fuera de esos batches para evitar una limpieza ciega

@@ -5,6 +5,12 @@ type ErrorOptions = {
   authAction?: 'login';
 };
 
+type ApiValidationPayload = {
+  error?: string;
+  message?: unknown;
+  fields?: Record<string, string>;
+};
+
 export type ApiErrorAction = {
   type: 'link';
   to: string;
@@ -126,7 +132,11 @@ function humanizeValidationMessage(message: unknown) {
   const normalized = message.toLowerCase();
 
   if (normalized.includes('invalid credentials') || normalized.includes('credenciales inválidas')) {
-    return 'El usuario o la contraseña no son correctos.';
+    return 'Email o contraseña incorrectos.';
+  }
+
+  if (normalized.includes('email o contraseña incorrectos')) {
+    return 'Email o contraseña incorrectos.';
   }
 
   if (normalized.includes('unauthorized') || normalized.includes('sesión inválida')) {
@@ -155,9 +165,11 @@ export function describeApiError(error: unknown, options: ErrorOptions = {}): Ap
     }
 
     const { status, data } = error.response;
-    const backendMessage = humanizeValidationMessage((data as { message?: unknown } | undefined)?.message);
-    const rawBackendMessage = typeof (data as { message?: unknown } | undefined)?.message === 'string'
-      ? (data as { message?: string }).message
+    const payload = (data as ApiValidationPayload | undefined) ?? undefined;
+    const firstFieldMessage = payload?.fields ? Object.values(payload.fields)[0] : null;
+    const backendMessage = firstFieldMessage || humanizeValidationMessage(payload?.message);
+    const rawBackendMessage = typeof payload?.message === 'string'
+      ? payload.message
       : null;
 
     if (status === 403 && rawBackendMessage?.toLowerCase().includes('límite de barberos habilitados')) {
@@ -174,7 +186,7 @@ export function describeApiError(error: unknown, options: ErrorOptions = {}): Ap
     if (status === 401) {
       return {
         message: options.authAction === 'login'
-          ? 'El usuario o la contraseña no son correctos.'
+          ? 'Email o contraseña incorrectos.'
           : 'Tu sesión ya no es válida. Volvé a ingresar para continuar.',
       };
     }

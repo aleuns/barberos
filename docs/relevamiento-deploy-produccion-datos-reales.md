@@ -180,10 +180,18 @@ Variables críticas relevadas o sugeridas:
 - `SMTP_*`
 - `BACKUP_CONFIRMED`
 - `ALLOW_PRODUCTION_DEMO_SEED`
-- `ENABLE_DEMO_LOGIN`
 - `VITE_APP_ENV`
 - `VITE_ENABLE_SMOKE_LOGIN`
 - `VITE_ENABLE_PUBLIC_DEMO_LOGIN`
+- `ADMIN_EMAIL`
+- `ADMIN_PASSWORD`
+- `DEMO_PASSWORD`
+- `DEV_PASSWORD`
+
+Nota de vigencia:
+
+- `ENABLE_DEMO_LOGIN` queda como referencia historica y no debe recomendarse como variable activa.
+- Para bootstrap seguro, priorizar `ADMIN_EMAIL` y `ADMIN_PASSWORD`; `SUPERADMIN_EMAIL` y `SUPERADMIN_PASSWORD` quedan solo como alias legacy compatibles.
 
 Recomendación:
 

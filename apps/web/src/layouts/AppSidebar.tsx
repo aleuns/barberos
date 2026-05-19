@@ -50,7 +50,6 @@ type SidebarGroup = {
 type AppSidebarProps = {
   collapsed: boolean;
   mobileOpen: boolean;
-  userName: string;
   onToggleCollapse: () => void;
   onCloseMobile: () => void;
 };
@@ -134,7 +133,7 @@ function SidebarGroupBlock({
   );
 }
 
-export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
+export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
   const { account, barberias, activeBarberiaId, user } = useAuth();
   const { t } = useI18n();
@@ -331,19 +330,15 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
       <aside className={`app-sidebar ${collapsed ? 'app-sidebar-collapsed' : ''} ${mobileOpen ? 'app-sidebar-open' : ''}`}>
         <div className="sidebar-header-row">
           <BrandLogo collapsed={collapsed} />
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={onToggleCollapse} className="sidebar-icon-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
-              {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-            </button>
-            <button type="button" onClick={onCloseMobile} className="sidebar-icon-button xl:hidden" aria-label={t('common.aria.closeNavigation')}>
-              <X size={18} />
-            </button>
-          </div>
+          <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button type="button" onClick={onCloseMobile} className="sidebar-icon-button xl:hidden" aria-label={t('common.aria.closeNavigation')}>
+            <X size={18} />
+          </button>
         </div>
 
-        {!collapsed && account ? <p className="mt-4 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/62">{t(`auth.register.plans.${account.plan}`)}</p> : null}
-
-        <nav className="mt-8 flex-1 space-y-3 overflow-y-auto pr-1">
+        <nav className="sidebar-scroll mt-8 flex-1 space-y-3 overflow-y-auto pr-2">
           <div className="space-y-2">
             {visibleTopLevelItems.map((item) => (
               <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
@@ -382,18 +377,6 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
             ))}
           </div>
         </nav>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-user-card">
-            <div className="sidebar-user-avatar">BM</div>
-            {!collapsed ? (
-              <div>
-                <p className="text-sm font-medium text-white">{userName}</p>
-                <p className="mt-1 text-xs uppercase tracking-[0.22em] text-white/38">{t('app.internalPanel')}</p>
-              </div>
-            ) : null}
-          </div>
-        </div>
       </aside>
     </>
   );
