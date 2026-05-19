@@ -1,7 +1,8 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { AlertSeverity, BackupRunStatus, SystemAlertStatus, SystemStatus } from '@prisma/client';
+import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
+import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
@@ -72,6 +73,20 @@ function highestStatus(statuses: HealthStatus[]) {
   return 'ok';
 }
 
+function mapTrafficLightToHealthStatus(status: BackupTrafficLight): HealthStatus {
+  switch (status) {
+    case 'GREEN':
+      return 'ok';
+    case 'YELLOW':
+      return 'warning';
+    case 'RED':
+      return 'critical';
+    case 'UNKNOWN':
+    default:
+      return 'warning';
+  }
+}
+
 async function checkDatabaseHealth() {
   const startedAt = Date.now();
   try {
@@ -112,36 +127,54 @@ async function checkDiskHealth() {
 }
 
 async function getLatestBackup() {
-  const latestBackup = await prisma.backupRun.findFirst({
+  const runs = await prisma.backupRun.findMany({
     orderBy: { startedAt: 'desc' },
+    take: 200,
   });
 
-  if (!latestBackup) {
-    return {
-      status: 'critical' as const,
-      lastBackupAt: null,
-      backupAgeHours: null,
-      lastStatus: null,
-      latestBackup: null,
-    };
-  }
-
-  const referenceDate = latestBackup.finishedAt ?? latestBackup.startedAt;
-  const backupAgeHours = Math.round(((Date.now() - referenceDate.getTime()) / (1000 * 60 * 60)) * 10) / 10;
-  const lastStatus = mapBackupStatus(latestBackup.status);
-  const status: HealthStatus = latestBackup.status === 'FAILED'
-    ? 'critical'
-    : backupAgeHours > 30
-      ? 'warning'
-      : 'ok';
+  const summary = await buildSystemBackupSummary(runs);
 
   return {
-    status,
-    lastBackupAt: referenceDate.toISOString(),
-    backupAgeHours,
-    lastStatus,
-    latestBackup,
+    status: mapTrafficLightToHealthStatus(summary.health.status),
+    summary,
   };
+}
+
+async function createAuditEntryIfNeeded(input: {
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+  metadataJson?: unknown;
+  dedupeMinutes?: number;
+}) {
+  const recentSince = new Date(Date.now() - (input.dedupeMinutes ?? 60) * 60 * 1000);
+  const recent = await prisma.technicalAuditLog.findFirst({
+    where: {
+      actorUserId: input.actorUserId,
+      action: input.action,
+      createdAt: { gte: recentSince },
+    },
+    select: { id: true },
+  });
+
+  if (recent) {
+    return;
+  }
+
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: input.actorUserId,
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId ?? null,
+      ip: input.ip ?? null,
+      userAgent: input.userAgent ?? null,
+      metadataJson: input.metadataJson === undefined ? undefined : (input.metadataJson ?? Prisma.JsonNull),
+    },
+  });
 }
 
 async function getPaymentsHealth() {
@@ -293,10 +326,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       api,
       database,
       backups: {
-        status: backups.status,
-        lastBackupAt: backups.lastBackupAt,
-        backupAgeHours: backups.backupAgeHours,
-        lastStatus: backups.lastStatus,
+        status: backups.summary.health.status,
+        label: backups.summary.health.label,
+        message: backups.summary.health.message,
+        lastBackupAt: backups.summary.items[0]?.createdAt ?? null,
+        lastSuccessfulBackupAt: backups.summary.health.lastSuccessfulBackupAt,
+        backupAgeHours: backups.summary.health.hoursSinceLastSuccess,
+        lastStatus: backups.summary.health.lastBackupStatus,
+        backupCount: backups.summary.totalBackups,
+        warningMessage: backups.summary.health.warnings[0] ?? null,
+        nextExpectedRunAt: backups.summary.schedule.nextExpectedRunAt,
+        cronInstalled: backups.summary.schedule.cronInstalled,
+        retentionDays: backups.summary.retentionDays,
+        minKeep: backups.summary.minKeep,
       },
       payments,
       disk,
@@ -311,12 +353,85 @@ export async function registerSystemRoutes(app: FastifyInstance) {
   app.get('/system/health/backups', systemAccess, async () => {
     const backups = await getLatestBackup();
     return {
-      status: backups.status,
-      lastBackupAt: backups.lastBackupAt,
-      backupAgeHours: backups.backupAgeHours,
-      lastStatus: backups.lastStatus,
-      latestBackup: backups.latestBackup ? serializeBackupRun(backups.latestBackup) : null,
+      schedule: backups.summary.schedule,
+      health: backups.summary.health,
+      backupDir: backups.summary.backupDir,
+      backupDirExists: backups.summary.backupDirExists,
+      backupDirAccessible: backups.summary.backupDirAccessible,
+      totalBackups: backups.summary.totalBackups,
+      totalSizeBytes: backups.summary.totalSizeBytes,
+      retentionDays: backups.summary.retentionDays,
+      minKeep: backups.summary.minKeep,
+      warnings: backups.summary.warnings,
+      latestBackup: backups.summary.items[0] ?? null,
     };
+  });
+
+  app.get('/system/backups', systemAccess, async (request) => {
+    const runs = await prisma.backupRun.findMany({
+      orderBy: { startedAt: 'desc' },
+      take: 200,
+    });
+
+    const summary = await buildSystemBackupSummary(runs);
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'BACKUP_STATUS_VIEWED',
+      entityType: 'BackupDirectory',
+      ip: request.ip,
+      userAgent: request.headers['user-agent'] ?? null,
+      metadataJson: {
+        totalBackups: summary.totalBackups,
+        status: summary.health.status,
+      },
+      dedupeMinutes: 15,
+    });
+
+    if (summary.health.status === 'RED') {
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BACKUP_HEALTH_RED_DETECTED',
+        entityType: 'BackupDirectory',
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+        metadataJson: {
+          errors: summary.health.errors,
+        },
+        dedupeMinutes: 360,
+      });
+    }
+
+    if (!summary.backupDirExists || !summary.backupDirAccessible) {
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BACKUP_DIR_INACCESSIBLE',
+        entityType: 'BackupDirectory',
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+        metadataJson: {
+          backupDir: summary.backupDir,
+        },
+        dedupeMinutes: 360,
+      });
+    }
+
+    if (summary.health.hoursSinceLastSuccess !== null && summary.health.hoursSinceLastSuccess > summary.schedule.warningAfterHours) {
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BACKUP_STALE_DETECTED',
+        entityType: 'BackupDirectory',
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+        metadataJson: {
+          hoursSinceLastSuccess: summary.health.hoursSinceLastSuccess,
+          warningAfterHours: summary.schedule.warningAfterHours,
+        },
+        dedupeMinutes: 360,
+      });
+    }
+
+    return summary;
   });
 
   app.get('/system/alerts', systemAccess, async (request) => {

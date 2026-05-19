@@ -2,11 +2,38 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { SystemPageHeader, SystemSectionNav, formatDateTime, toneClass } from './SystemShared';
 
+function backupTone(status: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN') {
+  switch (status) {
+    case 'GREEN':
+      return toneClass('ok');
+    case 'YELLOW':
+      return toneClass('warning');
+    case 'RED':
+      return toneClass('critical');
+    default:
+      return 'border-stone-300 bg-stone-50 text-stone-900';
+  }
+}
+
 type SystemHealth = {
   status: 'ok' | 'warning' | 'critical';
   api: { status: 'ok' | 'warning' | 'critical'; checkedAt: string };
   database: { status: 'ok' | 'warning' | 'critical'; latencyMs: number | null; checkedAt: string };
-  backups: { status: 'ok' | 'warning' | 'critical'; lastBackupAt: string | null; backupAgeHours: number | null; lastStatus: string | null };
+  backups: {
+    status: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
+    label: string;
+    message: string;
+    lastBackupAt: string | null;
+    lastSuccessfulBackupAt: string | null;
+    backupAgeHours: number | null;
+    lastStatus: string | null;
+    backupCount: number;
+    warningMessage: string | null;
+    nextExpectedRunAt: string | null;
+    cronInstalled: boolean | null;
+    retentionDays: number | null;
+    minKeep: number | null;
+  };
   payments: { status: 'ok' | 'warning' | 'critical'; lastWebhookAt: string | null };
   disk: { status: 'ok' | 'warning' | 'critical'; usagePercent: number | null };
   activeAlerts: number;
@@ -39,7 +66,12 @@ export function SystemStatusPage() {
   const cards = [
     { label: 'API', value: health.api.status.toUpperCase(), detail: `Chequeado ${formatDateTime(health.api.checkedAt)}`, status: health.api.status },
     { label: 'PostgreSQL', value: health.database.status.toUpperCase(), detail: health.database.latencyMs !== null ? `${health.database.latencyMs} ms` : 'Sin latencia', status: health.database.status },
-    { label: 'Backups', value: health.backups.lastStatus ?? 'Sin datos', detail: `Último ${formatDateTime(health.backups.lastBackupAt)}`, status: health.backups.status },
+    {
+      label: 'Backups',
+      value: health.backups.label,
+      detail: health.backups.message,
+      status: health.backups.status === 'GREEN' ? 'ok' : health.backups.status === 'YELLOW' ? 'warning' : 'critical',
+    },
     { label: 'Pagos/Webhooks', value: health.payments.status.toUpperCase(), detail: `Último webhook ${formatDateTime(health.payments.lastWebhookAt)}`, status: health.payments.status },
     { label: 'Disco', value: health.disk.usagePercent !== null ? `${health.disk.usagePercent}%` : 'Sin datos', detail: 'Uso actual', status: health.disk.status },
     { label: 'Alertas', value: String(health.activeAlerts), detail: 'Alertas activas', status: health.activeAlerts > 0 ? 'warning' : 'ok' },
@@ -66,6 +98,28 @@ export function SystemStatusPage() {
             <p className="mt-2 text-sm">{card.detail}</p>
           </div>
         ))}
+      </div>
+      <div className={`rounded-3xl border p-6 shadow-sm ${backupTone(health.backups.status)}`}>
+        <h2 className="font-display text-2xl">Continuidad de backups</h2>
+        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em]">Último backup exitoso</p>
+            <p className="mt-2 text-lg font-semibold">{formatDateTime(health.backups.lastSuccessfulBackupAt)}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em]">Próximo esperado</p>
+            <p className="mt-2 text-lg font-semibold">{formatDateTime(health.backups.nextExpectedRunAt)}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em]">Cron</p>
+            <p className="mt-2 text-lg font-semibold">{health.backups.cronInstalled === true ? 'Instalado' : health.backups.cronInstalled === false ? 'No instalado' : 'No verificado'}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em]">Retención</p>
+            <p className="mt-2 text-lg font-semibold">{health.backups.retentionDays ? `${health.backups.retentionDays} días` : 'Sin datos'}</p>
+            <p className="mt-1 text-sm">Mínimo {health.backups.minKeep ?? 'Sin datos'} backups</p>
+          </div>
+        </div>
       </div>
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <h2 className="font-display text-2xl text-ink">Métricas SaaS</h2>

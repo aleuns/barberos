@@ -19,7 +19,10 @@
     "superadmin:promote": "npm run superadmin:promote -w @barberia/api",
     "prisma:generate": "npm run prisma:generate -w @barberia/api",
     "prisma:push": "npm run prisma:push -w @barberia/api",
-    "seed": "npm run seed -w @barberia/api"
+    "seed": "node -e \"console.error('Generic seed disabled. Use npm run seed:superadmin, npm run seed:demo or npm run seed:dev.'); process.exit(1)\"",
+    "seed:superadmin": "npm run seed:superadmin -w @barberia/api",
+    "seed:demo": "npm run seed:demo -w @barberia/api",
+    "seed:dev": "npm run seed:dev -w @barberia/api"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

@@ -870,3 +870,28 @@ model TechnicalAuditLog {
   @@index([entityType, entityId])
   @@index([actorUserId, createdAt])
 }
+
+model SeedBatch {
+  id          String           @id @default(cuid())
+  name        String
+  origin      String
+  environment String
+  createdBy   String?
+  metadataJson Json?
+  createdAt   DateTime         @default(now())
+  entities    SeedBatchEntity[]
+
+  @@index([origin, environment, createdAt])
+}
+
+model SeedBatchEntity {
+  id         String    @id @default(cuid())
+  seedBatchId String
+  entityType String
+  entityId   String
+  createdAt  DateTime  @default(now())
+  seedBatch  SeedBatch @relation(fields: [seedBatchId], references: [id], onDelete: Cascade)
+
+  @@unique([seedBatchId, entityType, entityId])
+  @@index([entityType, entityId])
+}
