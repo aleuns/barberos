@@ -34,7 +34,7 @@ export function normalizeCountryCode(input?: string | null): 'AR' | 'UY' | 'CL' 
   return trimmed.toUpperCase();
 }
 
-export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'LECTOR']);
+export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'STOCK']);
 export const platformRoleSchema = z.enum(['USER', 'SUPERADMIN']);
 export const appPermissionSchema = z.enum([
   'dashboard',
@@ -487,9 +487,9 @@ export type JwtPayload = {
 export const rolePermissions: Record<UserRole, AppPermission[]> = {
   OWNER: ['dashboard', 'appointments', 'barbers', 'sales', 'services', 'inventory', 'cash', 'customers', 'purchases', 'suppliers', 'reports', 'settings'],
   ADMIN: ['dashboard', 'appointments', 'barbers', 'sales', 'services', 'inventory', 'cash', 'customers', 'purchases', 'suppliers', 'reports', 'settings'],
-  BARBERO: ['dashboard', 'appointments', 'sales'],
-  CAJERO: ['dashboard', 'appointments', 'sales', 'cash'],
-  LECTOR: ['dashboard', 'reports'],
+  BARBERO: ['dashboard', 'appointments', 'sales', 'reports'],
+  CAJERO: ['dashboard', 'appointments', 'sales', 'cash', 'reports'],
+  STOCK: ['dashboard', 'inventory', 'purchases', 'suppliers', 'reports'],
 };
 
 export function canAccessPermission(role: UserRole | null | undefined, permission: AppPermission) {

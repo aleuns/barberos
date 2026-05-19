@@ -5,6 +5,7 @@ import { useAuth } from './lib/auth';
 import { accountHasFeature, getSubscriptionRedirectPath, type FrontendAccountFeature } from './lib/accountPlan';
 import { useOnboarding } from './lib/onboarding';
 import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from './lib/permissions';
+import { canAccessReportsCenter, resolveInsightsRole } from './lib/insights';
 import { smokeLoginEnabled } from './lib/runtimeEnv';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentCancelledPage } from './pages/PaymentCancelledPage';
@@ -143,6 +144,17 @@ function RoleGate({ permission, children }: { permission: AppPermission; childre
   return children;
 }
 
+function ReportsGate({ children }: { children: JSX.Element }) {
+  const { barberias, activeBarberiaId, user } = useAuth();
+  const insightsRole = resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId });
+
+  if (!canAccessReportsCenter(insightsRole)) {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+
+  return children;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -182,7 +194,7 @@ export default function App() {
           <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
           <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />
           <Route path="caja-mensual" element={<RoleGate permission="cash"><CajaMensualPage /></RoleGate>} />
-          <Route path="reportes" element={<RoleGate permission="reports"><ReportesPage /></RoleGate>} />
+          <Route path="reportes" element={<ReportsGate><ReportesPage /></ReportsGate>} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/app" replace />} />

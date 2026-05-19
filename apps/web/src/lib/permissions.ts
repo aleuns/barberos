@@ -8,7 +8,7 @@ export type BarberiaMembership = {
 };
 
 export function isAppRole(role: string): role is UserRole {
-  return role === 'OWNER' || role === 'ADMIN' || role === 'BARBERO' || role === 'CAJERO' || role === 'LECTOR';
+  return role === 'OWNER' || role === 'ADMIN' || role === 'BARBERO' || role === 'CAJERO' || role === 'STOCK';
 }
 
 export function getActiveBarberiaRole(barberias: BarberiaMembership[], activeBarberiaId: string | null): UserRole | null {

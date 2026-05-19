@@ -12,7 +12,7 @@ enum UserRole {
   ADMIN
   BARBERO
   CAJERO
-  LECTOR
+  STOCK
 }
 
 enum PlatformRole {

@@ -59,7 +59,7 @@ export function HeroSection() {
             Sistema online para barberias
           </span>
           <h1 className="mt-8 max-w-3xl font-display text-5xl leading-[0.96] text-ivory sm:text-6xl lg:text-7xl">
-            Tu barberia ordenada, rentable y siempre bajo control
+            Tu barberia ordenada, siempre bajo control
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-8 text-mist sm:text-xl">
             Turnos, barberos, clientes, ventas, caja, inventario y reportes en un solo sistema online. Sin servidores, sin instalaciones complicadas y con nuevas funciones todos los meses.

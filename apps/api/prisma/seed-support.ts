@@ -56,7 +56,7 @@ const fullRoleUsers = (prefix: string): SeedUser[] => [
   { email: `${prefix}.admin@barbermanager.test`, nombre: 'Admin', apellido: 'Seed', role: 'ADMIN' },
   { email: `${prefix}.barbero@barbermanager.test`, nombre: 'Barbero', apellido: 'Seed', role: 'BARBERO', createsBarberoProfile: true },
   { email: `${prefix}.cajero@barbermanager.test`, nombre: 'Cajero', apellido: 'Seed', role: 'CAJERO' },
-  { email: `${prefix}.lector@barbermanager.test`, nombre: 'Lector', apellido: 'Seed', role: 'LECTOR' },
+  { email: `${prefix}.stock@barbermanager.test`, nombre: 'Stock', apellido: 'Seed', role: 'STOCK' },
 ];
 
 const ownerAndBarberUsers = (prefix: string): SeedUser[] => [

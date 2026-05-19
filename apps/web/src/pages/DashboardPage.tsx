@@ -1,68 +1,150 @@
-import { useEffect, useState } from 'react';
-import { BarChart, Bar, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { StatCard } from '../components/StatCard';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertCard } from '../components/AlertCard';
+import { EmptyState } from '../components/EmptyState';
+import { MetricCard } from '../components/MetricCard';
+import { PermissionGate } from '../components/PermissionGate';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { buildDashboardViewModel, resolveInsightsRole, type DashboardApiSnapshot } from '../lib/insights';
+import { humanizeApiError } from '../lib/humanizeApiError';
 
 export function DashboardPage() {
-  const { account } = useAuth();
-  const [dashboard, setDashboard] = useState<any>(null);
-  const [ingresos, setIngresos] = useState<any[]>([]);
+  const { account, barberias, activeBarberiaId, user } = useAuth();
+  const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const [dashboard, setDashboard] = useState<DashboardApiSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void Promise.all([api.get('/dashboard'), api.get('/reportes/ingresos-por-dia')]).then(([dash, income]) => {
-      setDashboard(dash.data);
-      setIngresos(income.data);
-    });
-  }, []);
+    if (!role || role === 'SUPERADMIN') {
+      setLoading(false);
+      return;
+    }
 
-  if (!dashboard) {
-    return <div className="text-stone-500">Cargando dashboard...</div>;
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    void api.get('/dashboard')
+      .then((response) => {
+        if (!active) {
+          return;
+        }
+
+        setDashboard(response.data);
+      })
+      .catch((loadError) => {
+        if (!active) {
+          return;
+        }
+
+        setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar el resumen del dashboard. Mostramos la estructura inicial disponible.' }));
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [role]);
+
+  const viewModel = role ? buildDashboardViewModel(role, dashboard) : null;
+
+  if (!role) {
+    return <EmptyState title="Sin perfil operativo activo" description="Seleccioná una barbería activa para ver indicadores y accesos rápidos del dashboard." />;
   }
 
   return (
-    <div className="space-y-6">
-      {account?.subscription?.status === 'GRACE_PERIOD' ? (
-        <div className="rounded-3xl border border-amber-300 bg-amber-50 px-6 py-5 text-sm text-amber-900 shadow-sm">
-          <p className="font-semibold uppercase tracking-[0.2em] text-amber-800">Periodo de gracia</p>
-          <p className="mt-2 leading-7">La cuenta sigue operativa por ahora, pero la suscripción necesita regularización para evitar una suspensión del acceso.</p>
-        </div>
-      ) : null}
-      <div>
-        <p className="text-sm uppercase tracking-[0.2em] text-copper">Resumen</p>
-        <h1 className="font-display text-4xl text-ink">Dashboard</h1>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Caja del día" value={`$ ${dashboard.cajaDelDia}`} tone="accent" />
-        <StatCard label="Ingresos del mes" value={`$ ${dashboard.ingresosMes}`} />
-        <StatCard label="Egresos del mes" value={`$ ${dashboard.egresosMes}`} />
-        <StatCard label="Saldo mensual" value={`$ ${dashboard.saldoMensual}`} />
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[1.5fr,1fr]">
+    <PermissionGate
+      allowed={Boolean(viewModel)}
+      fallback={<EmptyState title="Sin dashboard disponible" description="Este perfil todavía no tiene una vista inicial configurada." />}
+    >
+      <div className="space-y-6">
+        {account?.subscription?.status === 'GRACE_PERIOD' ? (
+          <div className="rounded-3xl border border-amber-300 bg-amber-50 px-6 py-5 text-sm text-amber-900 shadow-sm">
+            <p className="font-semibold uppercase tracking-[0.2em] text-amber-800">Periodo de gracia</p>
+            <p className="mt-2 leading-7">La cuenta sigue operativa por ahora, pero la suscripción necesita regularización para evitar una suspensión del acceso.</p>
+          </div>
+        ) : null}
+
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl">Ingresos por día</h2>
-          <div className="mt-4 h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={ingresos}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="fecha" />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="total" fill="#a95d2d" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <p className="text-sm uppercase tracking-[0.2em] text-copper">Dashboard {viewModel?.roleLabel}</p>
+          <h1 className="mt-2 font-display text-4xl text-ink">{viewModel?.title}</h1>
+          <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">{viewModel?.subtitle}</p>
+          {viewModel?.note ? <p className="mt-4 rounded-2xl bg-sand px-4 py-3 text-sm text-stone-700">{viewModel.note}</p> : null}
+          {error ? <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {viewModel?.metrics.map((metric) => (
+            <MetricCard key={metric.id} title={metric.title} value={metric.value} helper={metric.helper} tone={metric.tone} loading={loading} badge={metric.mock ? 'Inicial' : undefined} />
+          ))}
+        </div>
+
+        {viewModel?.alerts.length ? (
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm uppercase tracking-[0.2em] text-copper">Alertas</p>
+              <h2 className="font-display text-3xl text-ink">Seguimiento inmediato</h2>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-3">
+              {viewModel.alerts.map((alert) => (
+                <AlertCard key={alert.id} title={alert.title} description={alert.description} severity={alert.severity} actionLabel={alert.actionLabel} href={alert.href} />
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="grid gap-6 xl:grid-cols-[1.3fr,1fr]">
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm uppercase tracking-[0.2em] text-copper">Detalle</p>
+                <h2 className="font-display text-3xl text-ink">Lecturas clave del perfil</h2>
+              </div>
+            </div>
+            <div className="mt-5 grid gap-4 lg:grid-cols-2">
+              {viewModel?.panels.map((panel) => (
+                <section key={panel.id} className="rounded-3xl border border-stone-200 bg-stone-50 p-5">
+                  <h3 className="font-display text-2xl text-ink">{panel.title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-stone-600">{panel.description}</p>
+                  <div className="mt-4 space-y-3">
+                    {panel.items.map((item) => (
+                      <div key={`${panel.id}-${item.label}`} className="rounded-2xl bg-white px-4 py-3 shadow-sm">
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <p className="text-sm font-semibold text-ink">{item.label}</p>
+                            {item.helper ? <p className="mt-1 text-xs leading-5 text-stone-500">{item.helper}</p> : null}
+                          </div>
+                          <p className="text-sm font-semibold text-copper">{item.value}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+            {!viewModel?.panels.length ? <EmptyState title="Sin detalle adicional" description="Este perfil tendrá paneles complementarios cuando se conecten más endpoints específicos." /> : null}
+          </div>
+
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <p className="text-sm uppercase tracking-[0.2em] text-copper">Accesos rápidos</p>
+            <h2 className="font-display text-3xl text-ink">Qué hacer ahora</h2>
+            <div className="mt-5 space-y-3">
+              {viewModel?.quickActions.map((action) => (
+                <Link key={action.id} to={action.href} className="block rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 transition hover:border-copper hover:bg-white">
+                  <p className="font-semibold text-ink">{action.title}</p>
+                  <p className="mt-1 text-sm leading-6 text-stone-600">{action.description}</p>
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl">Indicadores</h2>
-          <div className="mt-4 space-y-4 text-sm text-stone-700">
-            <div className="rounded-2xl bg-sand p-4">Turnos de hoy: <strong>{dashboard.turnosHoy}</strong></div>
-            <div className="rounded-2xl bg-sand p-4">Turnos pendientes: <strong>{dashboard.turnosPendientes}</strong></div>
-            <div className="rounded-2xl bg-sand p-4">Barbero top: <strong>{dashboard.barberoMayorFacturacion?.nombre || 'Sin datos'}</strong></div>
-            <div className="rounded-2xl bg-sand p-4">Productos con bajo stock: <strong>{dashboard.productosStockBajo.length}</strong></div>
-          </div>
-        </div>
       </div>
-    </div>
+    </PermissionGate>
   );
 }

@@ -3,7 +3,6 @@ import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
 import { ProblemSection } from './components/ProblemSection';
 import { BenefitsSection } from './components/BenefitsSection';
-import { FeaturesSection } from './components/FeaturesSection';
 import { ReportsSection } from './components/ReportsSection';
 import { HowItWorksSection } from './components/HowItWorksSection';
 import { PlansSection } from './components/PlansSection';
@@ -20,7 +19,6 @@ export default function App() {
         <HeroSection />
         <ProblemSection />
         <BenefitsSection />
-        <FeaturesSection />
         <ReportsSection />
         <HowItWorksSection />
         <PlansSection />

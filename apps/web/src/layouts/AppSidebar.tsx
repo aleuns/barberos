@@ -22,6 +22,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../lib/auth';
 import { accountHasFeature, type FrontendAccountFeature } from '../lib/accountPlan';
+import { canAccessReportsCenter, resolveInsightsRole } from '../lib/insights';
 import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from '../lib/permissions';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -138,6 +139,7 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
   const { account, barberias, activeBarberiaId, user } = useAuth();
   const { t } = useI18n();
   const activeRole = useMemo(() => getActiveBarberiaRole(barberias, activeBarberiaId), [activeBarberiaId, barberias]);
+  const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
     {
       key: 'dashboard',
@@ -281,8 +283,14 @@ export function AppSidebar({ collapsed, mobileOpen, userName, onToggleCollapse, 
     [activeRole, groupedItems],
   );
   const visibleBottomItems = useMemo(
-    () => bottomItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
-    [activeRole, bottomItems],
+    () => bottomItems.filter((item) => {
+      if (item.key === 'reportes') {
+        return canAccessReportsCenter(insightsRole);
+      }
+
+      return !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission);
+    }),
+    [activeRole, bottomItems, insightsRole],
   );
   const autoExpanded = useMemo(() => {
     return visibleGroupedItems.reduce<Record<string, boolean>>((accumulator, group) => {

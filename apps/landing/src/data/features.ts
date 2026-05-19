@@ -7,11 +7,15 @@ export const problemPoints = [
 
 export const benefitCards = [
   {
-    title: 'Menos desorden operativo',
-    description: 'Agenda, clientes y cobros quedan registrados en un mismo flujo para evitar doble trabajo.',
+    title: 'Turnos claros por barbero',
+    description: 'La agenda ordena horarios, estados y atenciones para que el dia no dependa de mensajes cruzados.',
   },
   {
-    title: 'Caja mas clara',
+    title: 'Menos desorden operativo',
+    description: 'Turnos, clientes, servicios y cobros quedan en un mismo flujo para evitar doble carga.',
+  },
+  {
+    title: 'Caja más clara',
     description: 'Ves ingresos, egresos y ventas del dia sin depender de cuentas manuales al cierre.',
   },
   {
@@ -24,7 +28,7 @@ export const benefitCards = [
   },
   {
     title: 'Acceso desde cualquier lugar',
-    description: 'Al ser online, puedes revisar la barberia sin instalar nada y sin servidor propio.',
+    description: 'Al ser online, podes revisar la barberia sin instalar nada y sin servidor propio.',
   },
 ] as const;
 
@@ -49,17 +53,17 @@ export const featureGroups = [
 
 export const reportCards = [
   {
-    title: 'Ventas por periodo',
+    title: 'Ventas',
     chart: [25, 40, 52, 48, 67, 82] as const,
-    stats: ['Comparativo semanal', 'Ticket promedio', 'Servicios vs productos'],
+    stats: ['Ingresos por periodo', 'Ticket promedio', 'Servicios mas vendidos'],
   },
   {
-    title: 'Rendimiento por barbero',
+    title: 'Barberos',
     chart: [18, 30, 45, 58, 61, 74] as const,
-    stats: ['Facturacion por profesional', 'Cantidad de turnos atendidos', 'Ranking del mes'],
+    stats: ['Facturacion por profesional', 'Turnos atendidos', 'Ranking mensual'],
   },
   {
-    title: 'Stock e insumos',
+    title: 'Stock',
     chart: [70, 66, 60, 54, 48, 36] as const,
     stats: ['Alertas de stock bajo', 'Productos mas vendidos', 'Compras pendientes'],
   },

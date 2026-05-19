@@ -59,7 +59,7 @@
     "ADMIN": "Administrador",
     "BARBERO": "Barbero",
     "CAJERO": "Caja",
-    "LECTOR": "Lectura"
+    "STOCK": "Stock"
   },
   "layout": {
     "adminPanel": "Panel administrativo",

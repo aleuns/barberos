@@ -12,7 +12,7 @@ type Fixture = {
   adminId: string;
   barberId: string;
   cashierId: string;
-  readerId: string;
+  stockId: string;
   barberProfileId: string;
   otherBarberProfileId: string;
   clienteId: string;
@@ -27,12 +27,12 @@ async function createRoleFixture(): Promise<Fixture> {
   const suffix = `role-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('secret123', 10);
 
-  const [owner, admin, barber, cashier, reader] = await Promise.all([
+  const [owner, admin, barber, cashier, stock] = await Promise.all([
     prisma.usuario.create({ data: { nombre: 'Owner', apellido: suffix, email: `owner-${suffix}@example.com`, passwordHash } }),
     prisma.usuario.create({ data: { nombre: 'Admin', apellido: suffix, email: `admin-${suffix}@example.com`, passwordHash } }),
     prisma.usuario.create({ data: { nombre: 'Barber', apellido: suffix, email: `barber-${suffix}@example.com`, passwordHash } }),
     prisma.usuario.create({ data: { nombre: 'Cashier', apellido: suffix, email: `cashier-${suffix}@example.com`, passwordHash } }),
-    prisma.usuario.create({ data: { nombre: 'Reader', apellido: suffix, email: `reader-${suffix}@example.com`, passwordHash } }),
+    prisma.usuario.create({ data: { nombre: 'Stock', apellido: suffix, email: `stock-${suffix}@example.com`, passwordHash } }),
   ]);
 
   const account = await prisma.cuenta.create({
@@ -75,7 +75,7 @@ async function createRoleFixture(): Promise<Fixture> {
       { usuarioId: admin.id, barberiaId: barberia.id, rol: 'ADMIN' },
       { usuarioId: barber.id, barberiaId: barberia.id, rol: 'BARBERO' },
       { usuarioId: cashier.id, barberiaId: barberia.id, rol: 'CAJERO' },
-      { usuarioId: reader.id, barberiaId: barberia.id, rol: 'LECTOR' },
+      { usuarioId: stock.id, barberiaId: barberia.id, rol: 'STOCK' },
     ],
   });
 
@@ -213,7 +213,7 @@ async function createRoleFixture(): Promise<Fixture> {
     adminId: admin.id,
     barberId: barber.id,
     cashierId: cashier.id,
-    readerId: reader.id,
+    stockId: stock.id,
     barberProfileId: barberProfile.id,
     otherBarberProfileId: otherBarberProfile.id,
     clienteId: cliente.id,
@@ -232,7 +232,7 @@ async function cleanupRoleFixture(fixture: Fixture) {
   await prisma.cuenta.delete({ where: { id: fixture.accountId } });
   await prisma.usuario.deleteMany({
     where: {
-      id: { in: [fixture.ownerId, fixture.adminId, fixture.barberId, fixture.cashierId, fixture.readerId] },
+      id: { in: [fixture.ownerId, fixture.adminId, fixture.barberId, fixture.cashierId, fixture.stockId] },
     },
   });
 }
@@ -345,24 +345,30 @@ test('CAJERO keeps operational lookups but cannot manage clientes', async () => 
   }
 });
 
-test('LECTOR can access reports but not sales', async () => {
+test('STOCK can access reports and inventory but not sales', async () => {
   const app = await buildServer();
   const fixture = await createRoleFixture();
 
   try {
-    const reader = await prisma.usuario.findUniqueOrThrow({ where: { id: fixture.readerId } });
+    const stock = await prisma.usuario.findUniqueOrThrow({ where: { id: fixture.stockId } });
     const reportsResponse = await app.inject({
       method: 'GET',
       url: '/api/reportes/ingresos-por-dia',
-      headers: authHeader(app, reader.id, reader.email, fixture.barberiaId),
+      headers: authHeader(app, stock.id, stock.email, fixture.barberiaId),
+    });
+    const inventoryResponse = await app.inject({
+      method: 'GET',
+      url: '/api/productos',
+      headers: authHeader(app, stock.id, stock.email, fixture.barberiaId),
     });
     const salesResponse = await app.inject({
       method: 'GET',
       url: '/api/ventas',
-      headers: authHeader(app, reader.id, reader.email, fixture.barberiaId),
+      headers: authHeader(app, stock.id, stock.email, fixture.barberiaId),
     });
 
     assert.equal(reportsResponse.statusCode, 200);
+    assert.equal(inventoryResponse.statusCode, 200);
     assert.equal(salesResponse.statusCode, 403);
   } finally {
     await cleanupRoleFixture(fixture);

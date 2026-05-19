@@ -190,7 +190,7 @@ export function ConfiguracionPage() {
   const isPlatformSuperadmin = false;
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
   const canManagePlan = isPlatformSuperadmin || availableRoles.has('OWNER');
-  const canViewPlan = canManagePlan || availableRoles.has('ADMIN') || availableRoles.has('LECTOR');
+  const canViewPlan = canManagePlan || availableRoles.has('ADMIN');
   const canCreateBarberias = isPlatformSuperadmin || availableRoles.has('OWNER');
   const activeSection = resolveActiveSection(location.pathname, canViewPlan);
 

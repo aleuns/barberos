@@ -12,7 +12,7 @@ const smokeScenarios = [
       { label: 'Admin', email: 'seed.initial.admin@barbermanager.test' },
       { label: 'Barbero', email: 'seed.initial.barbero@barbermanager.test' },
       { label: 'Cajero', email: 'seed.initial.cajero@barbermanager.test' },
-      { label: 'Lector', email: 'seed.initial.lector@barbermanager.test' },
+      { label: 'Stock', email: 'seed.initial.stock@barbermanager.test' },
     ],
   },
   {
@@ -23,7 +23,7 @@ const smokeScenarios = [
       { label: 'Admin', email: 'seed.professional.active.admin@barbermanager.test' },
       { label: 'Barbero', email: 'seed.professional.active.barbero@barbermanager.test' },
       { label: 'Cajero', email: 'seed.professional.active.cajero@barbermanager.test' },
-      { label: 'Lector', email: 'seed.professional.active.lector@barbermanager.test' },
+      { label: 'Stock', email: 'seed.professional.active.stock@barbermanager.test' },
     ],
   },
   {
@@ -34,7 +34,7 @@ const smokeScenarios = [
       { label: 'Admin', email: 'seed.multi.active.admin@barbermanager.test' },
       { label: 'Barbero', email: 'seed.multi.active.barbero@barbermanager.test' },
       { label: 'Cajero', email: 'seed.multi.active.cajero@barbermanager.test' },
-      { label: 'Lector', email: 'seed.multi.active.lector@barbermanager.test' },
+      { label: 'Stock', email: 'seed.multi.active.stock@barbermanager.test' },
     ],
   },
   {
