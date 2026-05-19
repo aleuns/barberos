@@ -1,14 +1,21 @@
 import type { AppointmentRecord } from '../hooks/useAppointmentsBoard';
-import { getAppointmentLayout } from '../utils/appointmentLayout';
+import { getAppointmentLayout, type OverlapAppointmentLayout } from '../utils/appointmentLayout';
 import { appointmentVisualStyles, getAppointmentVisualState } from '../utils/appointmentStatusStyles';
 
 type AppointmentCardProps = {
   turno: AppointmentRecord;
+  layout?: OverlapAppointmentLayout;
   onClick: (turno: AppointmentRecord) => void;
 };
 
-export function AppointmentCard({ turno, onClick }: AppointmentCardProps) {
-  const layout = getAppointmentLayout(turno.horaInicio, turno.horaFin);
+export function AppointmentCard({ turno, layout: providedLayout, onClick }: AppointmentCardProps) {
+  const layout = providedLayout ?? {
+    ...getAppointmentLayout(turno.horaInicio, turno.horaFin),
+    overlapColumnIndex: 0,
+    overlapColumnCount: 1,
+    leftPercent: 0,
+    widthPercent: 100,
+  };
   const visualState = getAppointmentVisualState(turno);
   const styles = appointmentVisualStyles[visualState];
   const compact = layout.height < 72;
@@ -16,8 +23,13 @@ export function AppointmentCard({ turno, onClick }: AppointmentCardProps) {
   return (
     <button
       type="button"
-      className={`absolute left-2 right-2 overflow-hidden rounded-[1.1rem] border p-3 text-left shadow-sm transition hover:shadow-md ${styles.cardClassName}`}
-      style={{ top: layout.top + 2, height: layout.height - 4 }}
+      className={`absolute overflow-hidden rounded-[1.1rem] border p-3 text-left shadow-sm transition hover:shadow-md ${styles.cardClassName}`}
+      style={{
+        top: layout.top + 2,
+        height: layout.height - 4,
+        left: `calc(${layout.leftPercent}% + 8px)`,
+        width: `calc(${layout.widthPercent}% - 12px)`,
+      }}
       onClick={(event) => {
         event.stopPropagation();
         onClick(turno);

@@ -1,11 +1,13 @@
+import axios from 'axios';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { normalizeWhatsappPhone } from '@barberia/shared';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
-import { humanizeApiError } from '../lib/humanizeApiError';
+import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { getRoleLabel } from '../shared/domain/labels';
@@ -28,7 +30,25 @@ function formatDate(value: string | null | undefined, locale: string) {
   });
 }
 
-type SettingsSection = 'plan' | 'barberias' | 'landing' | 'preferences' | 'security';
+function formatConfigurationLoadError(surfaceLabel: string, error: unknown) {
+  const fallback = `No pudimos cargar ${surfaceLabel}.`;
+  const descriptor = describeApiError(error, { fallback });
+
+  if (axios.isAxiosError(error) && error.response) {
+    const payload = typeof error.response.data === 'object' && error.response.data !== null
+      ? error.response.data as { message?: unknown; fields?: Record<string, string> }
+      : null;
+    const fieldMessage = payload?.fields ? Object.values(payload.fields)[0] : null;
+    const backendMessage = typeof payload?.message === 'string' ? payload.message.trim() : null;
+    const detail = fieldMessage || backendMessage || descriptor.message;
+
+    return `Error al cargar ${surfaceLabel} (HTTP ${error.response.status}): ${detail}`;
+  }
+
+  return `Error al cargar ${surfaceLabel}: ${descriptor.message}`;
+}
+
+type SettingsSection = 'plan' | 'barberias' | 'landing' | 'appointments' | 'public-booking' | 'preferences' | 'security';
 
 type BarberiaRow = {
   id: string;
@@ -53,6 +73,16 @@ type BarberiaFormState = {
 
 type LandingConfigFormState = {
   landingEnabled: boolean;
+  bookingEnabled: boolean;
+  bookingMode: 'WHATSAPP' | 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
+  bookingWhatsapp: string;
+  bookingWhatsappText: string;
+  showPrices: boolean;
+  showBarbers: boolean;
+  showServices: boolean;
+  showAddress: boolean;
+  showBookingButton: boolean;
+  showWhatsappButton: boolean;
   landingSlug: string;
   landingTitle: string;
   landingSubtitle: string;
@@ -70,6 +100,58 @@ type LandingConfigFormState = {
   landingAddress: string;
   landingCity: string;
   landingProvince: string;
+};
+
+type AppointmentSettingsFormState = {
+  appointmentOverlapPolicy: 'BLOCK' | 'WARN' | 'ALLOW';
+  appointmentGridIntervalMinutes: 15 | 30;
+  appointmentDefaultStatus: 'PENDIENTE' | 'CONFIRMADO' | 'EN_ATENCION' | 'ATENDIDO' | 'CANCELADO' | 'NO_ASISTIO' | 'BLOQUEADO';
+  createDraftSaleFromAppointment: boolean;
+};
+
+type PublicBookingSettingsFormState = {
+  publicBookingHoldMinutes: number;
+  publicBookingDefaultAppointmentStatus: 'PENDIENTE' | 'CONFIRMADO' | 'EN_ATENCION' | 'ATENDIDO' | 'CANCELADO' | 'NO_ASISTIO' | 'BLOQUEADO';
+  publicBookingCreateDraftSale: boolean;
+  publicBookingAllowChooseBranch: boolean;
+  publicBookingAllowChooseBarber: boolean;
+  publicBookingAllowAnyBarber: boolean;
+  publicBookingBranchMode: 'CHOOSE_BRANCH' | 'DEFAULT_BRANCH' | 'AUTO_BY_AVAILABILITY';
+  defaultSucursalId: string;
+  publicRequestBlocksSlot: boolean;
+  publicBookingRequirePhone: boolean;
+  publicBookingRequireEmail: boolean;
+  publicBookingRequireTransactionalConsent: boolean;
+  publicBookingAskMarketingConsent: boolean;
+};
+
+type LandingBranchRow = {
+  id: string;
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+  active: boolean;
+  isPublicVisible: boolean;
+  acceptsPublicBookings: boolean;
+  publicBookingModeOverride?: 'WHATSAPP' | 'CALENDAR_REQUEST' | 'CALENDAR_AUTO' | null;
+  publicWhatsappPhone?: string | null;
+  publicAddressVisible: boolean;
+  publicOpeningHours?: unknown;
+};
+
+type PublicBookingRequestRow = {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  requestedStartsAt: string;
+  requestedEndsAt: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+  message?: string | null;
+  rejectionReason?: string | null;
+  barber?: { id: string; nombre: string; apellido: string } | null;
+  service: { id: string; nombre: string; duracionMinutos: number; precio: number };
+  sucursal: { id: string; nombre: string };
 };
 
 type LandingServiceRow = {
@@ -110,6 +192,8 @@ const sectionPathMap: Record<SettingsSection, string> = {
   plan: '/app/configuracion/plan/estado',
   barberias: '/app/configuracion/barberias',
   landing: '/app/configuracion/landing',
+  appointments: '/app/configuracion/turnos',
+  'public-booking': '/app/configuracion/reservas-publicas',
   preferences: '/app/configuracion/preferencias',
   security: '/app/configuracion/seguridad',
 };
@@ -117,6 +201,16 @@ const sectionPathMap: Record<SettingsSection, string> = {
 function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
   return {
     landingEnabled: false,
+    bookingEnabled: false,
+    bookingMode: 'WHATSAPP',
+    bookingWhatsapp: '',
+    bookingWhatsappText: '',
+    showPrices: true,
+    showBarbers: true,
+    showServices: true,
+    showAddress: true,
+    showBookingButton: true,
+    showWhatsappButton: true,
     landingSlug: defaultSlug,
     landingTitle: '',
     landingSubtitle: '',
@@ -134,6 +228,33 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     landingAddress: '',
     landingCity: '',
     landingProvince: '',
+  };
+}
+
+function createEmptyAppointmentSettingsForm(): AppointmentSettingsFormState {
+  return {
+    appointmentOverlapPolicy: 'BLOCK',
+    appointmentGridIntervalMinutes: 15,
+    appointmentDefaultStatus: 'PENDIENTE',
+    createDraftSaleFromAppointment: false,
+  };
+}
+
+function createEmptyPublicBookingSettingsForm(): PublicBookingSettingsFormState {
+  return {
+    publicBookingHoldMinutes: 10,
+    publicBookingDefaultAppointmentStatus: 'PENDIENTE',
+    publicBookingCreateDraftSale: false,
+    publicBookingAllowChooseBranch: true,
+    publicBookingAllowChooseBarber: true,
+    publicBookingAllowAnyBarber: false,
+    publicBookingBranchMode: 'CHOOSE_BRANCH',
+    defaultSucursalId: '',
+    publicRequestBlocksSlot: false,
+    publicBookingRequirePhone: true,
+    publicBookingRequireEmail: false,
+    publicBookingRequireTransactionalConsent: true,
+    publicBookingAskMarketingConsent: true,
   };
 }
 
@@ -170,6 +291,14 @@ function resolveActiveSection(pathname: string, canViewPlan: boolean): SettingsS
 
   if (pathname.endsWith('/configuracion/landing')) {
     return 'landing';
+  }
+
+  if (pathname.endsWith('/configuracion/turnos')) {
+    return 'appointments';
+  }
+
+  if (pathname.endsWith('/configuracion/reservas-publicas')) {
+    return 'public-booking';
   }
 
   if (pathname.endsWith('/configuracion/seguridad')) {
@@ -273,12 +402,19 @@ export function ConfiguracionPage() {
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
   const [loadingLanding, setLoadingLanding] = useState(false);
   const [savingLanding, setSavingLanding] = useState(false);
+  const [savingAppointmentSettings, setSavingAppointmentSettings] = useState(false);
+  const [savingPublicBookingSettings, setSavingPublicBookingSettings] = useState(false);
   const [savingProfessionalId, setSavingProfessionalId] = useState<string | null>(null);
   const [savingProfessionalAvailabilityId, setSavingProfessionalAvailabilityId] = useState<string | null>(null);
+  const [processingPublicBookingRequestId, setProcessingPublicBookingRequestId] = useState<string | null>(null);
   const [landingLinkMessage, setLandingLinkMessage] = useState<string | null>(null);
   const [landingForm, setLandingForm] = useState<LandingConfigFormState>(createEmptyLandingForm(account?.slug ?? ''));
+  const [appointmentSettingsForm, setAppointmentSettingsForm] = useState<AppointmentSettingsFormState>(createEmptyAppointmentSettingsForm());
+  const [publicBookingSettingsForm, setPublicBookingSettingsForm] = useState<PublicBookingSettingsFormState>(createEmptyPublicBookingSettingsForm());
   const [landingServices, setLandingServices] = useState<LandingServiceRow[]>([]);
   const [landingProfessionals, setLandingProfessionals] = useState<LandingProfessionalRow[]>([]);
+  const [landingBranches, setLandingBranches] = useState<LandingBranchRow[]>([]);
+  const [publicBookingRequests, setPublicBookingRequests] = useState<PublicBookingRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const isPlatformSuperadmin = false;
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
@@ -309,6 +445,7 @@ export function ConfiguracionPage() {
     [activeBarberiaId, barberiaRows],
   );
   const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
+  const canUsePublicBooking = canUseFeature(account?.plan, 'PUBLIC_BOOKING');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
   const shouldUseSubdomainPreview = !import.meta.env.DEV;
   const landingPreviewUrl = landingSlugValidation.ok
@@ -350,47 +487,107 @@ export function ConfiguracionPage() {
   }, [dialogOpen, editingBarberia]);
 
   useEffect(() => {
-    if (!canUseAccountLanding || activeSection !== 'landing' || !activeBarberiaId) {
+    if (!activeBarberiaId || !['landing', 'appointments', 'public-booking'].includes(activeSection)) {
       return;
     }
 
     let cancelled = false;
 
-    async function loadLandingConfig() {
+    async function loadConfigurationSurfaces() {
       try {
         setLoadingLanding(true);
         setError(null);
-        const { data } = await api.get('/landing-config');
+        const [landingResponse, appointmentResponse, publicBookingResponse, requestsResponse] = await Promise.allSettled([
+          canUseAccountLanding ? api.get('/landing-config') : Promise.resolve({ data: null }),
+          api.get('/appointment-settings'),
+          canUsePublicBooking ? api.get('/public-booking-settings') : Promise.resolve({ data: null }),
+          canUsePublicBooking ? api.get('/public-booking-requests', { params: { status: 'PENDING' } }) : Promise.resolve({ data: [] }),
+        ]);
 
         if (cancelled) {
           return;
         }
 
-        setLandingForm(data.config ? {
-          ...createEmptyLandingForm(account?.slug ?? ''),
-          ...data.config,
-          landingTitle: data.config.landingTitle ?? '',
-          landingSubtitle: data.config.landingSubtitle ?? '',
-          landingBannerImageUrl: data.config.landingBannerImageUrl ?? '',
-          landingBannerPhrase: data.config.landingBannerPhrase ?? '',
-          landingAboutText: data.config.landingAboutText ?? '',
-          landingPrimaryColor: data.config.landingPrimaryColor ?? '#9a5a2b',
-          landingWhatsapp: data.config.landingWhatsapp ?? '',
-          landingInstagram: data.config.landingInstagram ?? '',
-          landingFacebook: data.config.landingFacebook ?? '',
-          landingTiktok: data.config.landingTiktok ?? '',
-          landingWebsite: data.config.landingWebsite ?? '',
-          landingEmail: data.config.landingEmail ?? '',
-          landingPhone: data.config.landingPhone ?? '',
-          landingAddress: data.config.landingAddress ?? '',
-          landingCity: data.config.landingCity ?? '',
-          landingProvince: data.config.landingProvince ?? '',
-        } : createEmptyLandingForm(account?.slug ?? ''));
-        setLandingServices(data.services ?? []);
-        setLandingProfessionals(data.professionals ?? []);
+        const loadErrors: string[] = [];
+
+        if (landingResponse.status === 'fulfilled' && landingResponse.value.data) {
+          const landingData = landingResponse.value.data;
+          setLandingForm(landingData.config ? {
+            ...createEmptyLandingForm(account?.slug ?? ''),
+            ...landingData.config,
+            bookingEnabled: landingData.config.bookingEnabled ?? false,
+            bookingMode: landingData.config.bookingMode ?? 'WHATSAPP',
+            bookingWhatsapp: landingData.config.bookingWhatsapp ?? '',
+            bookingWhatsappText: landingData.config.bookingWhatsappText ?? '',
+            showPrices: landingData.config.showPrices ?? true,
+            showBarbers: landingData.config.showBarbers ?? true,
+            showServices: landingData.config.showServices ?? true,
+            showAddress: landingData.config.showAddress ?? true,
+            showBookingButton: landingData.config.showBookingButton ?? true,
+            showWhatsappButton: landingData.config.showWhatsappButton ?? true,
+            landingTitle: landingData.config.landingTitle ?? '',
+            landingSubtitle: landingData.config.landingSubtitle ?? '',
+            landingBannerImageUrl: landingData.config.landingBannerImageUrl ?? '',
+            landingBannerPhrase: landingData.config.landingBannerPhrase ?? '',
+            landingAboutText: landingData.config.landingAboutText ?? '',
+            landingPrimaryColor: landingData.config.landingPrimaryColor ?? '#9a5a2b',
+            landingWhatsapp: landingData.config.landingWhatsapp ?? '',
+            landingInstagram: landingData.config.landingInstagram ?? '',
+            landingFacebook: landingData.config.landingFacebook ?? '',
+            landingTiktok: landingData.config.landingTiktok ?? '',
+            landingWebsite: landingData.config.landingWebsite ?? '',
+            landingEmail: landingData.config.landingEmail ?? '',
+            landingPhone: landingData.config.landingPhone ?? '',
+            landingAddress: landingData.config.landingAddress ?? '',
+            landingCity: landingData.config.landingCity ?? '',
+            landingProvince: landingData.config.landingProvince ?? '',
+          } : createEmptyLandingForm(account?.slug ?? ''));
+          setLandingServices(landingData.services ?? []);
+          setLandingProfessionals(landingData.professionals ?? []);
+          setLandingBranches(landingData.branches ?? []);
+          if (landingData.appointmentSettings) {
+            setAppointmentSettingsForm(landingData.appointmentSettings);
+          }
+          if (landingData.publicBookingSettings) {
+            setPublicBookingSettingsForm({
+              ...createEmptyPublicBookingSettingsForm(),
+              ...landingData.publicBookingSettings,
+              defaultSucursalId: landingData.publicBookingSettings.defaultSucursalId ?? '',
+            });
+          }
+        } else if (landingResponse.status === 'rejected') {
+          loadErrors.push(formatConfigurationLoadError('/landing-config', landingResponse.reason));
+        }
+
+        if (appointmentResponse.status === 'fulfilled' && appointmentResponse.value.data) {
+          setAppointmentSettingsForm(appointmentResponse.value.data);
+        } else if (appointmentResponse.status === 'rejected') {
+          loadErrors.push(formatConfigurationLoadError('/appointment-settings', appointmentResponse.reason));
+        }
+
+        if (publicBookingResponse.status === 'fulfilled' && publicBookingResponse.value.data) {
+          setPublicBookingSettingsForm({
+            ...createEmptyPublicBookingSettingsForm(),
+            ...publicBookingResponse.value.data,
+            defaultSucursalId: publicBookingResponse.value.data.defaultSucursalId ?? '',
+          });
+        } else if (publicBookingResponse.status === 'rejected') {
+          loadErrors.push(formatConfigurationLoadError('/public-booking-settings', publicBookingResponse.reason));
+        }
+
+        if (requestsResponse.status === 'fulfilled') {
+          setPublicBookingRequests(requestsResponse.value.data ?? []);
+        } else {
+          setPublicBookingRequests([]);
+          loadErrors.push(formatConfigurationLoadError('/public-booking-requests', requestsResponse.reason));
+        }
+
+        if (loadErrors.length > 0) {
+          setError(loadErrors.join(' '));
+        }
       } catch (loadError) {
         if (!cancelled) {
-          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la configuración de la landing.' }));
+          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la configuración operativa.' }));
         }
       } finally {
         if (!cancelled) {
@@ -399,12 +596,12 @@ export function ConfiguracionPage() {
       }
     }
 
-    void loadLandingConfig();
+    void loadConfigurationSurfaces();
 
     return () => {
       cancelled = true;
     };
-  }, [account?.slug, activeBarberiaId, activeSection, canUseAccountLanding]);
+  }, [account?.slug, activeBarberiaId, activeSection, canUseAccountLanding, canUsePublicBooking]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -480,6 +677,8 @@ export function ConfiguracionPage() {
     canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
     { id: 'barberias' as const, label: t('settingsPage.tabs.barberias') },
     { id: 'landing' as const, label: 'Landing' },
+    { id: 'appointments' as const, label: 'Turnos y agenda' },
+    { id: 'public-booking' as const, label: 'Reservas públicas' },
     { id: 'preferences' as const, label: t('settingsPage.tabs.preferences') },
     { id: 'security' as const, label: t('settingsPage.tabs.security') },
   ].filter(Boolean) as Array<{ id: SettingsSection; label: string }>;
@@ -507,6 +706,11 @@ export function ConfiguracionPage() {
       return;
     }
 
+    if (landingForm.bookingEnabled && landingForm.bookingMode === 'WHATSAPP' && !normalizeWhatsappPhone(landingForm.bookingWhatsapp)) {
+      setError('Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.');
+      return;
+    }
+
     try {
       setError(null);
       setLandingLinkMessage(null);
@@ -516,6 +720,63 @@ export function ConfiguracionPage() {
       setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la landing. Revisá el slug y los datos públicos.' }));
     } finally {
       setSavingLanding(false);
+    }
+  }
+
+  async function handleSaveAppointmentSettings(event: FormEvent) {
+    event.preventDefault();
+
+    try {
+      setError(null);
+      setSavingAppointmentSettings(true);
+      await api.put('/appointment-settings', appointmentSettingsForm);
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la configuración de agenda.' }));
+    } finally {
+      setSavingAppointmentSettings(false);
+    }
+  }
+
+  async function handleSavePublicBookingSettings(event: FormEvent) {
+    event.preventDefault();
+
+    try {
+      setError(null);
+      setSavingPublicBookingSettings(true);
+      await api.put('/public-booking-settings', {
+        ...publicBookingSettingsForm,
+        defaultSucursalId: publicBookingSettingsForm.defaultSucursalId || null,
+      });
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la configuración de reservas públicas.' }));
+    } finally {
+      setSavingPublicBookingSettings(false);
+    }
+  }
+
+  async function handleApprovePublicBookingRequest(requestId: string, forceOverlap = false) {
+    try {
+      setError(null);
+      setProcessingPublicBookingRequestId(requestId);
+      await api.post(`/public-booking-requests/${requestId}/approve`, { forceOverlap });
+      setPublicBookingRequests((current) => current.filter((item) => item.id !== requestId));
+    } catch (approveError) {
+      setError(humanizeApiError(approveError, { fallback: 'No pudimos aprobar la solicitud pública.' }));
+    } finally {
+      setProcessingPublicBookingRequestId(null);
+    }
+  }
+
+  async function handleRejectPublicBookingRequest(requestId: string) {
+    try {
+      setError(null);
+      setProcessingPublicBookingRequestId(requestId);
+      await api.post(`/public-booking-requests/${requestId}/reject`, { rejectionReason: null });
+      setPublicBookingRequests((current) => current.filter((item) => item.id !== requestId));
+    } catch (rejectError) {
+      setError(humanizeApiError(rejectError, { fallback: 'No pudimos rechazar la solicitud pública.' }));
+    } finally {
+      setProcessingPublicBookingRequestId(null);
     }
   }
 
@@ -855,6 +1116,126 @@ export function ConfiguracionPage() {
                   <span className="mt-2 block text-stone-500">Cuando esta opción está activa, la landing queda visible en el slug configurado.</span>
                 </label>
 
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-700 md:col-span-2">
+                  <span className="flex items-center gap-3 font-medium text-ink">
+                    <input
+                      type="checkbox"
+                      checked={landingForm.bookingEnabled}
+                      disabled={!canUsePublicBooking}
+                      onChange={(event) => setLandingForm((current) => ({ ...current, bookingEnabled: event.target.checked }))}
+                    />
+                    Habilitar reserva pública
+                  </span>
+                  <span className="mt-2 block text-stone-500">
+                    {canUsePublicBooking
+                      ? 'Elegí si la landing deriva por WhatsApp, toma solicitudes manuales o confirma turnos automáticamente.'
+                      : 'Tu plan actual no permite habilitar reservas públicas desde la landing.'}
+                  </span>
+
+                  {canUsePublicBooking ? (
+                    <div className="mt-4 space-y-4">
+                      <div className="grid gap-3 md:grid-cols-3">
+                        <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_AUTO' ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
+                          <span className="flex items-start gap-3">
+                            <input
+                              type="radio"
+                              name="bookingMode"
+                              checked={landingForm.bookingMode === 'CALENDAR_AUTO'}
+                              onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_AUTO' }))}
+                              disabled={!landingForm.bookingEnabled}
+                            />
+                            <span>
+                              <span className="block font-medium text-ink">Calendar Auto</span>
+                              <span className="mt-1 block text-sm text-stone-500">El cliente toma un hold, confirma datos y el turno real se crea automáticamente.</span>
+                            </span>
+                          </span>
+                        </label>
+
+                        <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_REQUEST' ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
+                          <span className="flex items-start gap-3">
+                            <input
+                              type="radio"
+                              name="bookingMode"
+                              checked={landingForm.bookingMode === 'CALENDAR_REQUEST'}
+                              onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_REQUEST' }))}
+                              disabled={!landingForm.bookingEnabled}
+                            />
+                            <span>
+                              <span className="block font-medium text-ink">Calendar Request</span>
+                              <span className="mt-1 block text-sm text-stone-500">El público propone horario y el equipo lo aprueba desde el panel interno.</span>
+                            </span>
+                          </span>
+                        </label>
+
+                        <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'WHATSAPP' ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
+                          <span className="flex items-start gap-3">
+                            <input
+                              type="radio"
+                              name="bookingMode"
+                              checked={landingForm.bookingMode === 'WHATSAPP'}
+                              onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'WHATSAPP' }))}
+                              disabled={!landingForm.bookingEnabled}
+                            />
+                            <span>
+                              <span className="block font-medium text-ink">WhatsApp</span>
+                              <span className="mt-1 block text-sm text-stone-500">El cliente elige profesional y servicios, ve el resumen y continúa la conversación por WhatsApp.</span>
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        {[
+                          ['showPrices', 'Mostrar precios'],
+                          ['showBarbers', 'Mostrar profesionales'],
+                          ['showServices', 'Mostrar servicios'],
+                          ['showAddress', 'Mostrar dirección'],
+                          ['showBookingButton', 'Mostrar botón de reserva'],
+                          ['showWhatsappButton', 'Mostrar botón de WhatsApp'],
+                        ].map(([field, label]) => (
+                          <label key={field} className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
+                            <span className="flex items-center gap-3 font-medium text-ink">
+                              <input
+                                type="checkbox"
+                                checked={landingForm[field as keyof Pick<LandingConfigFormState, 'showPrices' | 'showBarbers' | 'showServices' | 'showAddress' | 'showBookingButton' | 'showWhatsappButton'>]}
+                                onChange={(event) => setLandingForm((current) => ({ ...current, [field]: event.target.checked }))}
+                              />
+                              {label}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+
+                      {landingForm.bookingEnabled && landingForm.bookingMode === 'WHATSAPP' ? (
+                        <>
+                          <label className="text-sm text-stone-700 md:col-span-2">
+                            <span className="mb-2 block font-medium">WhatsApp para reservas</span>
+                            <input
+                              className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                              placeholder="5491155554444"
+                              value={landingForm.bookingWhatsapp}
+                              onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsapp: event.target.value }))}
+                            />
+                            <span className="mt-2 block text-stone-500">Usá formato internacional sin `00`. Ejemplo: 5491155554444.</span>
+                            {landingForm.bookingWhatsapp && !normalizeWhatsappPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido en formato internacional.</span> : null}
+                          </label>
+
+                          <label className="text-sm text-stone-700 md:col-span-2">
+                            <span className="mb-2 block font-medium">Texto inicial opcional para WhatsApp</span>
+                            <textarea
+                              className="min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3"
+                              value={landingForm.bookingWhatsappText}
+                              onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsappText: event.target.value }))}
+                              placeholder="Hola, quiero coordinar un turno desde la landing."
+                            />
+                            <span className="mt-2 block text-stone-500">Se antepone al resumen automático con profesional, servicios, duración, total y Sucursal.</span>
+                          </label>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
                 <label className="text-sm text-stone-700">
                   <span className="mb-2 block font-medium">Slug público</span>
                   <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSlug} onChange={(event) => setLandingForm((current) => ({ ...current, landingSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} required minLength={3} />
@@ -1039,6 +1420,170 @@ export function ConfiguracionPage() {
             eyebrow="Landing pública"
             title="Tu plan actual no publica una landing propia"
             description="La landing pública por cuenta queda disponible en Profesional y Multi Sucursal. Desde ahí vas a mostrar tu marca, servicios, equipo y la futura reserva online desde una URL propia."
+            ctaLabel="Ver plan y estado"
+            ctaTo="/app/configuracion/plan/estado"
+          />
+        )
+      ) : null}
+
+      {activeSection === 'appointments' ? (
+        <form onSubmit={handleSaveAppointmentSettings} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">Turnos y agenda</p>
+              <h2 className="font-display text-3xl text-ink">Política de agenda interna</h2>
+              <p className="mt-2 max-w-3xl text-sm text-stone-600">Definí cómo se comporta la agenda administrativa frente a superposiciones y qué cadencia base usa la grilla.</p>
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 md:col-span-2">
+              <p className="text-sm font-medium text-ink">Política de solapamiento</p>
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                {[
+                  ['BLOCK', 'Bloquear', 'No permite guardar turnos superpuestos.'],
+                  ['WARN', 'Advertir', 'Muestra conflicto y deja forzar el guardado.'],
+                  ['ALLOW', 'Permitir', 'Guarda turnos superpuestos sin confirmación extra.'],
+                ].map(([value, title, description]) => (
+                  <label key={value} className={`rounded-2xl border px-4 py-4 ${appointmentSettingsForm.appointmentOverlapPolicy === value ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
+                    <span className="flex items-start gap-3">
+                      <input type="radio" name="appointmentOverlapPolicy" checked={appointmentSettingsForm.appointmentOverlapPolicy === value} onChange={() => setAppointmentSettingsForm((current) => ({ ...current, appointmentOverlapPolicy: value as AppointmentSettingsFormState['appointmentOverlapPolicy'] }))} />
+                      <span>
+                        <span className="block font-medium text-ink">{title}</span>
+                        <span className="mt-1 block text-sm text-stone-500">{description}</span>
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <label className="text-sm text-stone-700">
+              <span className="mb-2 block font-medium">Intervalo base de la grilla</span>
+              <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={appointmentSettingsForm.appointmentGridIntervalMinutes} onChange={(event) => setAppointmentSettingsForm((current) => ({ ...current, appointmentGridIntervalMinutes: Number(event.target.value) as 15 | 30 }))}>
+                <option value={15}>15 minutos</option>
+                <option value={30}>30 minutos</option>
+              </select>
+            </label>
+
+            <label className="text-sm text-stone-700">
+              <span className="mb-2 block font-medium">Estado por defecto del turno</span>
+              <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={appointmentSettingsForm.appointmentDefaultStatus} onChange={(event) => setAppointmentSettingsForm((current) => ({ ...current, appointmentDefaultStatus: event.target.value as AppointmentSettingsFormState['appointmentDefaultStatus'] }))}>
+                {['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'BLOQUEADO'].map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+
+            <label className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-700 md:col-span-2">
+              <span className="flex items-center gap-3 font-medium text-ink">
+                <input type="checkbox" checked={appointmentSettingsForm.createDraftSaleFromAppointment} onChange={(event) => setAppointmentSettingsForm((current) => ({ ...current, createDraftSaleFromAppointment: event.target.checked }))} />
+                Crear venta borrador al generar turnos internos
+              </span>
+            </label>
+          </div>
+
+          <div className="mt-6 flex justify-end">
+            <button type="submit" disabled={savingAppointmentSettings} className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {savingAppointmentSettings ? 'Guardando...' : 'Guardar agenda'}
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {activeSection === 'public-booking' ? (
+        canUsePublicBooking ? (
+          <div className="space-y-6">
+            <form onSubmit={handleSavePublicBookingSettings} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+              <div>
+                <p className="text-sm uppercase tracking-[0.18em] text-copper">Reservas públicas</p>
+                <h2 className="font-display text-3xl text-ink">Reglas operativas para la landing</h2>
+                <p className="mt-2 max-w-3xl text-sm text-stone-600">Definí cómo se comportan los holds, qué datos pide el formulario público y cómo se resuelven las solicitudes manuales.</p>
+              </div>
+
+              <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Duración del hold</span>
+                  <input type="number" min={5} max={30} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={publicBookingSettingsForm.publicBookingHoldMinutes} onChange={(event) => setPublicBookingSettingsForm((current) => ({ ...current, publicBookingHoldMinutes: Number(event.target.value) }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Estado inicial del turno público</span>
+                  <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={publicBookingSettingsForm.publicBookingDefaultAppointmentStatus} onChange={(event) => setPublicBookingSettingsForm((current) => ({ ...current, publicBookingDefaultAppointmentStatus: event.target.value as PublicBookingSettingsFormState['publicBookingDefaultAppointmentStatus'] }))}>
+                    {['PENDIENTE', 'CONFIRMADO', 'BLOQUEADO'].map((value) => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Modo de sucursal</span>
+                  <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={publicBookingSettingsForm.publicBookingBranchMode} onChange={(event) => setPublicBookingSettingsForm((current) => ({ ...current, publicBookingBranchMode: event.target.value as PublicBookingSettingsFormState['publicBookingBranchMode'] }))}>
+                    <option value="CHOOSE_BRANCH">El público elige sucursal</option>
+                    <option value="DEFAULT_BRANCH">Usar sucursal por defecto</option>
+                    <option value="AUTO_BY_AVAILABILITY">Resolver por disponibilidad</option>
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2 xl:col-span-1">
+                  <span className="mb-2 block font-medium">Sucursal por defecto</span>
+                  <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={publicBookingSettingsForm.defaultSucursalId} onChange={(event) => setPublicBookingSettingsForm((current) => ({ ...current, defaultSucursalId: event.target.value }))}>
+                    <option value="">Sin forzar</option>
+                    {landingBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {[
+                  ['publicBookingCreateDraftSale', 'Crear venta borrador al confirmar reserva pública'],
+                  ['publicBookingAllowChooseBranch', 'Permitir elegir sucursal'],
+                  ['publicBookingAllowChooseBarber', 'Permitir elegir profesional'],
+                  ['publicBookingAllowAnyBarber', 'Permitir cualquier profesional disponible'],
+                  ['publicRequestBlocksSlot', 'Hacer que solicitudes pendientes bloqueen slots'],
+                  ['publicBookingRequirePhone', 'Exigir teléfono'],
+                  ['publicBookingRequireEmail', 'Exigir email'],
+                  ['publicBookingRequireTransactionalConsent', 'Exigir consentimiento transaccional'],
+                  ['publicBookingAskMarketingConsent', 'Pedir consentimiento comercial'],
+                ].map(([field, label]) => (
+                  <label key={field} className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                    <span className="flex items-center gap-3 font-medium text-ink">
+                      <input type="checkbox" checked={publicBookingSettingsForm[field as keyof Omit<PublicBookingSettingsFormState, 'publicBookingHoldMinutes' | 'publicBookingDefaultAppointmentStatus' | 'publicBookingBranchMode' | 'defaultSucursalId'>] as boolean} onChange={(event) => setPublicBookingSettingsForm((current) => ({ ...current, [field]: event.target.checked }))} />
+                      {label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="mt-6 flex justify-end">
+                <button type="submit" disabled={savingPublicBookingSettings} className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                  {savingPublicBookingSettings ? 'Guardando...' : 'Guardar reglas públicas'}
+                </button>
+              </div>
+            </form>
+
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">Solicitudes pendientes</p>
+              <h2 className="font-display text-3xl text-ink">Bandeja de aprobación manual</h2>
+              <div className="mt-6 space-y-4">
+                {publicBookingRequests.length === 0 ? <p className="text-sm text-stone-500">No hay solicitudes públicas pendientes.</p> : publicBookingRequests.map((item) => (
+                  <article key={item.id} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-copper">{item.sucursal.nombre}</p>
+                        <h3 className="mt-2 text-xl font-semibold text-ink">{item.customerName}</h3>
+                        <p className="mt-1 text-sm text-stone-600">{new Date(item.requestedStartsAt).toLocaleString('es-AR')} · {item.service.nombre} · {item.barber ? `${item.barber.nombre} ${item.barber.apellido}` : 'Sin profesional fijo'}</p>
+                        <p className="mt-1 text-sm text-stone-500">{item.customerPhone}{item.customerEmail ? ` · ${item.customerEmail}` : ''}</p>
+                        {item.message ? <p className="mt-3 text-sm leading-7 text-stone-600">{item.message}</p> : null}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" disabled={processingPublicBookingRequestId === item.id} className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleRejectPublicBookingRequest(item.id)}>Rechazar</button>
+                        <button type="button" disabled={processingPublicBookingRequestId === item.id} className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleApprovePublicBookingRequest(item.id)}>Aprobar</button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <UpgradePlanCard
+            eyebrow="Reservas públicas"
+            title="Tu plan actual no habilita la gestión de reservas públicas"
+            description="Actualizá el plan para configurar modos públicos, holds, solicitudes manuales y reglas operativas desde la landing."
             ctaLabel="Ver plan y estado"
             ctaTo="/app/configuracion/plan/estado"
           />

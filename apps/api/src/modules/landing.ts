@@ -1,13 +1,74 @@
 import { FastifyInstance } from 'fastify';
-import { landingConfigSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema } from '@barberia/shared';
+import { appointmentSettingsSchema, landingConfigSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberia/shared';
+import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
+import { ensureBarberiaSettings } from '../services/public-booking';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
+const publicBookingRequestsQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+const publicBookingRequestDecisionSchema = z.object({
+  forceOverlap: z.boolean().optional().default(false),
+  rejectionReason: z.string().trim().max(500).optional().or(z.literal('')).nullable(),
+});
+
+function toDayStart(value: string) {
+  return new Date(`${value}T00:00:00`);
+}
+
+function toDayEnd(value: string) {
+  return new Date(`${value}T23:59:59.999`);
+}
+
+function toMinutes(time: string) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function hasOverlap(startA: string, endA: string, startB: string, endB: string) {
+  return toMinutes(startA) < toMinutes(endB) && toMinutes(endA) > toMinutes(startB);
+}
+
+async function findOverlapConflicts(params: {
+  barberiaId: string;
+  barberoId: string;
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+}) {
+  const turnos = await prisma.turno.findMany({
+    where: {
+      barberiaId: params.barberiaId,
+      barberoId: params.barberoId,
+      fecha: { gte: toDayStart(params.fecha), lte: toDayEnd(params.fecha) },
+      estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
+    },
+    include: {
+      cliente: { select: { nombre: true, apellido: true } },
+      servicio: { select: { nombre: true } },
+    },
+  });
+
+  return turnos
+    .filter((turno) => hasOverlap(params.horaInicio, params.horaFin, turno.horaInicio, turno.horaFin))
+    .map((turno) => ({
+      id: turno.id,
+      horaInicio: turno.horaInicio,
+      horaFin: turno.horaFin,
+      cliente: `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim(),
+      servicio: turno.servicio.nombre,
+      estado: turno.estado,
+    }));
+}
+
 async function loadLandingConfiguration(barberiaId: string) {
-  const [config, services, professionals] = await Promise.all([
+  const [config, services, professionals, settings, branches] = await Promise.all([
     prisma.landingConfig.findUnique({ where: { barberiaId } }),
     prisma.servicio.findMany({
       where: { barberiaId, activo: true },
@@ -19,6 +80,11 @@ async function loadLandingConfiguration(barberiaId: string) {
         duracionMinutos: true,
         precio: true,
         descripcion: true,
+        isPublicVisible: true,
+        isPublicBookable: true,
+        bufferAfterMinutes: true,
+        requiresApproval: true,
+        showPricePublicly: true,
       },
     }),
     prisma.barbero.findMany({
@@ -32,6 +98,9 @@ async function loadLandingConfiguration(barberiaId: string) {
         publicRole: true,
         bioShort: true,
         activeForPublicBooking: true,
+        acceptsPublicBookings: true,
+        publicCanChoose: true,
+        maxSimultaneousAppointments: true,
         professionalServices: {
           select: { serviceId: true },
         },
@@ -45,12 +114,40 @@ async function loadLandingConfiguration(barberiaId: string) {
         },
       },
     }),
+    ensureBarberiaSettings(barberiaId),
+    prisma.sucursal.findMany({
+      where: { barberiaId, activa: true },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        nombre: true,
+        direccion: true,
+        telefono: true,
+        activa: true,
+        isPublicVisible: true,
+        acceptsPublicBookings: true,
+        publicBookingModeOverride: true,
+        publicWhatsappPhone: true,
+        publicAddressVisible: true,
+        publicOpeningHours: true,
+      },
+    }),
   ]);
 
   return {
     config: config
       ? {
           landingEnabled: config.enabled,
+          bookingEnabled: config.bookingEnabled,
+          bookingMode: config.bookingMode,
+          bookingWhatsapp: config.bookingWhatsapp,
+          bookingWhatsappText: config.bookingWhatsappText,
+          showPrices: config.showPrices,
+          showBarbers: config.showBarbers,
+          showServices: config.showServices,
+          showAddress: config.showAddress,
+          showBookingButton: config.showBookingButton,
+          showWhatsappButton: config.showWhatsappButton,
           landingSlug: config.slug,
           landingTitle: config.title,
           landingSubtitle: config.subtitle,
@@ -77,6 +174,11 @@ async function loadLandingConfiguration(barberiaId: string) {
       durationMinutes: service.duracionMinutos,
       publicPrice: service.precio,
       description: service.descripcion,
+      isPublicVisible: service.isPublicVisible,
+      isPublicBookable: service.isPublicBookable,
+      bufferAfterMinutes: service.bufferAfterMinutes,
+      requiresApproval: service.requiresApproval,
+      showPricePublicly: service.showPricePublicly,
     })),
     professionals: professionals.map((professional) => ({
       id: professional.id,
@@ -85,9 +187,46 @@ async function loadLandingConfiguration(barberiaId: string) {
       publicRole: professional.publicRole,
       bioShort: professional.bioShort,
       activeForPublicBooking: professional.activeForPublicBooking,
+      acceptsPublicBookings: professional.acceptsPublicBookings,
+      publicCanChoose: professional.publicCanChoose,
+      maxSimultaneousAppointments: professional.maxSimultaneousAppointments,
       serviceIds: professional.professionalServices.map((assignment) => assignment.serviceId),
       availability: professional.publicAvailability,
     })),
+    branches: branches.map((branch) => ({
+      id: branch.id,
+      name: branch.nombre,
+      address: branch.direccion,
+      phone: branch.telefono,
+      active: branch.activa,
+      isPublicVisible: branch.isPublicVisible,
+      acceptsPublicBookings: branch.acceptsPublicBookings,
+      publicBookingModeOverride: branch.publicBookingModeOverride,
+      publicWhatsappPhone: branch.publicWhatsappPhone,
+      publicAddressVisible: branch.publicAddressVisible,
+      publicOpeningHours: branch.publicOpeningHours,
+    })),
+    appointmentSettings: {
+      appointmentOverlapPolicy: settings.appointmentOverlapPolicy,
+      appointmentGridIntervalMinutes: settings.appointmentGridIntervalMinutes,
+      appointmentDefaultStatus: settings.appointmentDefaultStatus,
+      createDraftSaleFromAppointment: settings.createDraftSaleFromAppointment,
+    },
+    publicBookingSettings: {
+      publicBookingHoldMinutes: settings.publicBookingHoldMinutes,
+      publicBookingDefaultAppointmentStatus: settings.publicBookingDefaultAppointmentStatus,
+      publicBookingCreateDraftSale: settings.publicBookingCreateDraftSale,
+      publicBookingAllowChooseBranch: settings.publicBookingAllowChooseBranch,
+      publicBookingAllowChooseBarber: settings.publicBookingAllowChooseBarber,
+      publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
+      publicBookingBranchMode: settings.publicBookingBranchMode,
+      defaultSucursalId: settings.defaultSucursalId,
+      publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
+      publicBookingRequirePhone: settings.publicBookingRequirePhone,
+      publicBookingRequireEmail: settings.publicBookingRequireEmail,
+      publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
+      publicBookingAskMarketingConsent: settings.publicBookingAskMarketingConsent,
+    },
   };
 }
 
@@ -120,6 +259,16 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       create: {
         barberiaId: request.tenant!.barberiaId,
         enabled: input.landingEnabled,
+        bookingEnabled: input.bookingEnabled,
+        bookingMode: input.bookingMode,
+        bookingWhatsapp: input.bookingWhatsapp || null,
+        bookingWhatsappText: input.bookingWhatsappText || null,
+        showPrices: input.showPrices,
+        showBarbers: input.showBarbers,
+        showServices: input.showServices,
+        showAddress: input.showAddress,
+        showBookingButton: input.showBookingButton,
+        showWhatsappButton: input.showWhatsappButton,
         slug: input.landingSlug,
         title: input.landingTitle || null,
         subtitle: input.landingSubtitle || null,
@@ -140,6 +289,16 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       },
       update: {
         enabled: input.landingEnabled,
+        bookingEnabled: input.bookingEnabled,
+        bookingMode: input.bookingMode,
+        bookingWhatsapp: input.bookingWhatsapp || null,
+        bookingWhatsappText: input.bookingWhatsappText || null,
+        showPrices: input.showPrices,
+        showBarbers: input.showBarbers,
+        showServices: input.showServices,
+        showAddress: input.showAddress,
+        showBookingButton: input.showBookingButton,
+        showWhatsappButton: input.showWhatsappButton,
         slug: input.landingSlug,
         title: input.landingTitle || null,
         subtitle: input.landingSubtitle || null,
@@ -166,6 +325,128 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         slug: saved.slug,
         enabled: saved.enabled,
       },
+    };
+  });
+
+  app.get('/appointment-settings', { preHandler: landingAccess }, async (request) => {
+    const settings = await ensureBarberiaSettings(request.tenant!.barberiaId);
+
+    return {
+      appointmentOverlapPolicy: settings.appointmentOverlapPolicy,
+      appointmentGridIntervalMinutes: settings.appointmentGridIntervalMinutes,
+      appointmentDefaultStatus: settings.appointmentDefaultStatus,
+      createDraftSaleFromAppointment: settings.createDraftSaleFromAppointment,
+    };
+  });
+
+  app.put('/appointment-settings', { preHandler: landingAccess }, async (request) => {
+    const input = appointmentSettingsSchema.parse(request.body ?? {});
+    const settings = await prisma.barberiaSettings.upsert({
+      where: { barberiaId: request.tenant!.barberiaId },
+      create: {
+        barberiaId: request.tenant!.barberiaId,
+        appointmentOverlapPolicy: input.appointmentOverlapPolicy,
+        appointmentGridIntervalMinutes: input.appointmentGridIntervalMinutes,
+        appointmentDefaultStatus: input.appointmentDefaultStatus,
+        createDraftSaleFromAppointment: input.createDraftSaleFromAppointment,
+      },
+      update: {
+        appointmentOverlapPolicy: input.appointmentOverlapPolicy,
+        appointmentGridIntervalMinutes: input.appointmentGridIntervalMinutes,
+        appointmentDefaultStatus: input.appointmentDefaultStatus,
+        createDraftSaleFromAppointment: input.createDraftSaleFromAppointment,
+      },
+    });
+
+    return {
+      appointmentOverlapPolicy: settings.appointmentOverlapPolicy,
+      appointmentGridIntervalMinutes: settings.appointmentGridIntervalMinutes,
+      appointmentDefaultStatus: settings.appointmentDefaultStatus,
+      createDraftSaleFromAppointment: settings.createDraftSaleFromAppointment,
+    };
+  });
+
+  app.get('/public-booking-settings', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite configurar reservas públicas.');
+    if (denied) {
+      return denied;
+    }
+
+    const settings = await ensureBarberiaSettings(request.tenant!.barberiaId);
+
+    return {
+      publicBookingHoldMinutes: settings.publicBookingHoldMinutes,
+      publicBookingDefaultAppointmentStatus: settings.publicBookingDefaultAppointmentStatus,
+      publicBookingCreateDraftSale: settings.publicBookingCreateDraftSale,
+      publicBookingAllowChooseBranch: settings.publicBookingAllowChooseBranch,
+      publicBookingAllowChooseBarber: settings.publicBookingAllowChooseBarber,
+      publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
+      publicBookingBranchMode: settings.publicBookingBranchMode,
+      defaultSucursalId: settings.defaultSucursalId,
+      publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
+      publicBookingRequirePhone: settings.publicBookingRequirePhone,
+      publicBookingRequireEmail: settings.publicBookingRequireEmail,
+      publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
+      publicBookingAskMarketingConsent: settings.publicBookingAskMarketingConsent,
+    };
+  });
+
+  app.put('/public-booking-settings', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite configurar reservas públicas.');
+    if (denied) {
+      return denied;
+    }
+
+    const input = publicBookingSettingsSchema.parse(request.body ?? {});
+    const settings = await prisma.barberiaSettings.upsert({
+      where: { barberiaId: request.tenant!.barberiaId },
+      create: {
+        barberiaId: request.tenant!.barberiaId,
+        publicBookingHoldMinutes: input.publicBookingHoldMinutes,
+        publicBookingDefaultAppointmentStatus: input.publicBookingDefaultAppointmentStatus,
+        publicBookingCreateDraftSale: input.publicBookingCreateDraftSale,
+        publicBookingAllowChooseBranch: input.publicBookingAllowChooseBranch,
+        publicBookingAllowChooseBarber: input.publicBookingAllowChooseBarber,
+        publicBookingAllowAnyBarber: input.publicBookingAllowAnyBarber,
+        publicBookingBranchMode: input.publicBookingBranchMode,
+        defaultSucursalId: input.defaultSucursalId || null,
+        publicRequestBlocksSlot: input.publicRequestBlocksSlot,
+        publicBookingRequirePhone: input.publicBookingRequirePhone,
+        publicBookingRequireEmail: input.publicBookingRequireEmail,
+        publicBookingRequireTransactionalConsent: input.publicBookingRequireTransactionalConsent,
+        publicBookingAskMarketingConsent: input.publicBookingAskMarketingConsent,
+      },
+      update: {
+        publicBookingHoldMinutes: input.publicBookingHoldMinutes,
+        publicBookingDefaultAppointmentStatus: input.publicBookingDefaultAppointmentStatus,
+        publicBookingCreateDraftSale: input.publicBookingCreateDraftSale,
+        publicBookingAllowChooseBranch: input.publicBookingAllowChooseBranch,
+        publicBookingAllowChooseBarber: input.publicBookingAllowChooseBarber,
+        publicBookingAllowAnyBarber: input.publicBookingAllowAnyBarber,
+        publicBookingBranchMode: input.publicBookingBranchMode,
+        defaultSucursalId: input.defaultSucursalId || null,
+        publicRequestBlocksSlot: input.publicRequestBlocksSlot,
+        publicBookingRequirePhone: input.publicBookingRequirePhone,
+        publicBookingRequireEmail: input.publicBookingRequireEmail,
+        publicBookingRequireTransactionalConsent: input.publicBookingRequireTransactionalConsent,
+        publicBookingAskMarketingConsent: input.publicBookingAskMarketingConsent,
+      },
+    });
+
+    return {
+      publicBookingHoldMinutes: settings.publicBookingHoldMinutes,
+      publicBookingDefaultAppointmentStatus: settings.publicBookingDefaultAppointmentStatus,
+      publicBookingCreateDraftSale: settings.publicBookingCreateDraftSale,
+      publicBookingAllowChooseBranch: settings.publicBookingAllowChooseBranch,
+      publicBookingAllowChooseBarber: settings.publicBookingAllowChooseBarber,
+      publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
+      publicBookingBranchMode: settings.publicBookingBranchMode,
+      defaultSucursalId: settings.defaultSucursalId,
+      publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
+      publicBookingRequirePhone: settings.publicBookingRequirePhone,
+      publicBookingRequireEmail: settings.publicBookingRequireEmail,
+      publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
+      publicBookingAskMarketingConsent: settings.publicBookingAskMarketingConsent,
     };
   });
 
@@ -284,5 +565,186 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       professionalId: input.professionalId,
       availability: input.availability,
     };
+  });
+
+  app.get('/public-booking-requests', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
+    if (denied) {
+      return denied;
+    }
+
+    const query = publicBookingRequestsQuerySchema.parse(request.query ?? {});
+    return prisma.publicBookingRequest.findMany({
+      where: {
+        barberiaId: request.tenant!.barberiaId,
+        status: query.status,
+        requestedStartsAt: query.date ? { gte: toDayStart(query.date), lte: toDayEnd(query.date) } : undefined,
+      },
+      include: {
+        barber: { select: { id: true, nombre: true, apellido: true } },
+        service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
+        sucursal: { select: { id: true, nombre: true } },
+        customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
+        approvedByUser: { select: { id: true, nombre: true, apellido: true } },
+      },
+      orderBy: [{ requestedStartsAt: 'asc' }, { createdAt: 'asc' }],
+    });
+  });
+
+  app.post('/public-booking-requests/:id/approve', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { id: string };
+    const decision = publicBookingRequestDecisionSchema.parse(request.body ?? {});
+    const bookingRequest = await prisma.publicBookingRequest.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        status: 'PENDING',
+      },
+      include: {
+        customer: true,
+        service: true,
+      },
+    });
+
+    if (!bookingRequest) {
+      return reply.notFound('Solicitud pública no encontrada.');
+    }
+
+    if (!bookingRequest.barberId || !bookingRequest.customerId) {
+      return reply.badRequest('La solicitud pública no tiene suficiente información para aprobarse.');
+    }
+
+    const approvedBarberId = bookingRequest.barberId;
+    const approvedCustomerId = bookingRequest.customerId;
+
+    const settings = await ensureBarberiaSettings(request.tenant!.barberiaId);
+    const overlapConflicts = await findOverlapConflicts({
+      barberiaId: request.tenant!.barberiaId,
+      barberoId: bookingRequest.barberId,
+      fecha: bookingRequest.requestedStartsAt.toISOString().slice(0, 10),
+      horaInicio: `${String(bookingRequest.requestedStartsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedStartsAt.getMinutes()).padStart(2, '0')}`,
+      horaFin: `${String(bookingRequest.requestedEndsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedEndsAt.getMinutes()).padStart(2, '0')}`,
+    });
+
+    if (settings.appointmentOverlapPolicy === 'BLOCK' && overlapConflicts.length > 0) {
+      return reply.code(409).send({
+        message: 'La solicitud se superpone con otros turnos y la política actual los bloquea.',
+        overlapPolicy: settings.appointmentOverlapPolicy,
+        conflicts: overlapConflicts,
+        canForce: false,
+      });
+    }
+
+    if (settings.appointmentOverlapPolicy === 'WARN' && overlapConflicts.length > 0 && !decision.forceOverlap) {
+      return reply.code(409).send({
+        message: 'La solicitud se superpone con otros turnos. Confirmá nuevamente para aprobar igual.',
+        overlapPolicy: settings.appointmentOverlapPolicy,
+        conflicts: overlapConflicts,
+        canForce: true,
+      });
+    }
+
+    const turno = await prisma.$transaction(async (tx) => {
+      const createdTurno = await tx.turno.create({
+        data: {
+          barberiaId: request.tenant!.barberiaId,
+          sucursalId: bookingRequest.sucursalId,
+          clienteId: approvedCustomerId,
+          barberoId: approvedBarberId,
+          servicioId: bookingRequest.serviceId,
+          fecha: new Date(`${bookingRequest.requestedStartsAt.toISOString().slice(0, 10)}T00:00:00`),
+          horaInicio: `${String(bookingRequest.requestedStartsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedStartsAt.getMinutes()).padStart(2, '0')}`,
+          horaFin: `${String(bookingRequest.requestedEndsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedEndsAt.getMinutes()).padStart(2, '0')}`,
+          estado: settings.publicBookingDefaultAppointmentStatus,
+          estadoAtencion: 'PENDIENTE',
+          estadoCobro: 'PENDIENTE',
+          precioEstimado: bookingRequest.service.precio,
+          observaciones: bookingRequest.message || `Solicitud pública aprobada desde panel interno`,
+          source: 'PUBLIC_LANDING',
+        },
+      });
+
+      if (settings.publicBookingCreateDraftSale) {
+        await tx.venta.create({
+          data: {
+            barberiaId: request.tenant!.barberiaId,
+            sucursalId: bookingRequest.sucursalId,
+            clienteId: approvedCustomerId,
+            turnoId: createdTurno.id,
+            barberoId: approvedBarberId,
+            fecha: new Date(`${bookingRequest.requestedStartsAt.toISOString().slice(0, 10)}T00:00:00`),
+            estado: 'BORRADOR',
+            subtotal: bookingRequest.service.precio,
+            descuentoTotal: 0,
+            total: bookingRequest.service.precio,
+            saldoPendiente: bookingRequest.service.precio,
+            observacion: bookingRequest.message || 'Solicitud pública aprobada',
+            items: {
+              create: [{
+                tipoItem: 'SERVICIO',
+                servicioId: bookingRequest.serviceId,
+                barberoId: approvedBarberId,
+                descripcion: bookingRequest.service.nombre,
+                cantidad: 1,
+                precioUnitario: bookingRequest.service.precio,
+                descuento: 0,
+                subtotal: bookingRequest.service.precio,
+              }],
+            },
+          },
+        });
+      }
+
+      await tx.publicBookingRequest.update({
+        where: { id: bookingRequest.id },
+        data: {
+          status: 'APPROVED',
+          approvedAt: new Date(),
+          approvedByUserId: request.authUser!.id,
+        },
+      });
+
+      return createdTurno;
+    });
+
+    return { ok: true, turnoId: turno.id };
+  });
+
+  app.post('/public-booking-requests/:id/reject', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { id: string };
+    const decision = publicBookingRequestDecisionSchema.parse(request.body ?? {});
+    const bookingRequest = await prisma.publicBookingRequest.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        status: 'PENDING',
+      },
+      select: { id: true },
+    });
+
+    if (!bookingRequest) {
+      return reply.notFound('Solicitud pública no encontrada.');
+    }
+
+    await prisma.publicBookingRequest.update({
+      where: { id: bookingRequest.id },
+      data: {
+        status: 'REJECTED',
+        rejectedAt: new Date(),
+        rejectionReason: decision.rejectionReason?.trim() || null,
+      },
+    });
+
+    return { ok: true };
   });
 }

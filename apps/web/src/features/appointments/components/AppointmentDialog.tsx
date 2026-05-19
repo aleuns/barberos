@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarberAvatar } from '../../barbers/components/BarberAvatar';
-import type { AppointmentRecord, BarberRecord, ClienteRecord, ServicioRecord } from '../hooks/useAppointmentsBoard';
+import { isAppointmentOverlapError, type AppointmentOverlapError, type AppointmentRecord, type BarberRecord, type ClienteRecord, type SaveTurnoOptions, type ServicioRecord } from '../hooks/useAppointmentsBoard';
 import { parseTimeToMinutes } from '../utils/timeSlots';
 
 type AppointmentDialogProps = {
@@ -11,7 +11,7 @@ type AppointmentDialogProps = {
   servicios: ServicioRecord[];
   barberos: BarberRecord[];
   onClose: () => void;
-  onSave: (payload: Record<string, unknown>, turnoId?: string) => Promise<void>;
+  onSave: (payload: Record<string, unknown>, options?: SaveTurnoOptions) => Promise<void>;
   onMarkAtendido: (turnoId: string) => Promise<void>;
   onOpenFacturador: (turnoId: string) => void;
   onChangeEstado: (turnoId: string, payload: Record<string, unknown>) => Promise<void>;
@@ -46,9 +46,14 @@ const emptyForm: FormState = {
 export function AppointmentDialog({ open, turno, preset, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado }: AppointmentDialogProps) {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [overlapWarning, setOverlapWarning] = useState<AppointmentOverlapError | null>(null);
 
   useEffect(() => {
     if (!open) return;
+
+    setFormError(null);
+    setOverlapWarning(null);
 
     if (turno) {
       setForm({
@@ -78,12 +83,22 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
   const selectedService = useMemo(() => servicios.find((item) => item.id === form.servicioId) ?? null, [form.servicioId, servicios]);
   const duration = Math.max(parseTimeToMinutes(form.horaFin) - parseTimeToMinutes(form.horaInicio), 0);
 
+  useEffect(() => {
+    setFormError(null);
+    setOverlapWarning(null);
+  }, [form]);
+
   if (!open) {
     return null;
   }
 
-  async function handleSave() {
+  async function handleSave(forceOverlap = false) {
+    if (submitting) {
+      return;
+    }
+
     setSubmitting(true);
+    setFormError(null);
     try {
       await onSave({
         clienteId: form.clienteId,
@@ -96,8 +111,18 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
         observaciones: form.observaciones || null,
         precioEstimado: selectedService?.precio ?? 0,
         precioFinal: form.precioFinal ? Number(form.precioFinal) : undefined,
-      }, turno?.id);
+      }, { turnoId: turno?.id, forceOverlap });
       onClose();
+    } catch (error) {
+      if (isAppointmentOverlapError(error)) {
+        if (error.canForce) {
+          setOverlapWarning(error);
+        } else {
+          setFormError(error.message);
+        }
+      } else {
+        setFormError(error instanceof Error ? error.message : 'No se pudo guardar el turno. Revisá los datos e intentá nuevamente.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -134,6 +159,28 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
         </div>
         <div className="grid gap-6 p-6 lg:grid-cols-[1.3fr,0.9fr]">
           <div className="space-y-5">
+            {formError ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{formError}</div> : null}
+            {overlapWarning ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-900">
+                <p className="font-semibold">{overlapWarning.message}</p>
+                {overlapWarning.conflictingAppointments.length ? (
+                  <div className="mt-3 space-y-2">
+                    {overlapWarning.conflictingAppointments.map((conflict) => (
+                      <div key={conflict.id} className="rounded-xl border border-amber-200 bg-white/80 px-3 py-2 text-xs text-amber-900">
+                        <span className="font-semibold">{conflict.horaInicio} - {conflict.horaFin}</span>
+                        <span> · {conflict.servicio}</span>
+                        <span> · {conflict.estado}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" className="rounded-2xl border border-amber-300 px-4 py-2 font-semibold text-amber-900" onClick={() => setOverlapWarning(null)} disabled={submitting}>Volver a revisar</button>
+                  <button type="button" className="rounded-2xl bg-amber-500 px-4 py-2 font-semibold text-white disabled:opacity-60" onClick={() => void handleSave(true)} disabled={submitting}>Guardar igual</button>
+                </div>
+              </div>
+            ) : null}
+
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm text-stone-700"><span className="mb-2 block">Fecha</span><input type="date" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.fecha} onChange={(event) => setForm((current) => ({ ...current, fecha: event.target.value }))} /></label>
               <label className="text-sm text-stone-700"><span className="mb-2 block">Estado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.estado} onChange={(event) => setForm((current) => ({ ...current, estado: event.target.value }))}>{['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO'].map((estado) => <option key={estado} value={estado}>{estado}</option>)}</select></label>
@@ -176,7 +223,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
             <label className="block text-sm text-stone-700"><span className="mb-2 block">Medio de pago</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.medioPago} onChange={(event) => setForm((current) => ({ ...current, medioPago: event.target.value }))}>{['EFECTIVO', 'TRANSFERENCIA', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'MERCADO_PAGO', 'OTRO'].map((medio) => <option key={medio} value={medio}>{medio}</option>)}</select></label>
             <div className="flex flex-wrap gap-2 pt-2">
               <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={onClose}>Cancelar</button>
-              <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleSave()} disabled={submitting || !form.clienteId || !form.servicioId || !form.barberoId || !form.fecha}>Guardar</button>
+              <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleSave()} disabled={submitting || !form.clienteId || !form.servicioId || !form.barberoId || !form.fecha}>{submitting ? 'Guardando...' : 'Guardar'}</button>
               {turno && turno.estadoAtencion !== 'ATENDIDO' ? <button type="button" className="rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleMarkAtendido()} disabled={submitting}>Marcar atendido</button> : null}
               {turno ? <button type="button" className="rounded-2xl bg-copper px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => { onOpenFacturador(turno.id); onClose(); }} disabled={submitting || turno.estadoAtencion !== 'ATENDIDO'}>Abrir facturador</button> : null}
               {turno ? <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleCancelTurno()} disabled={submitting}>Cancelar turno</button> : null}

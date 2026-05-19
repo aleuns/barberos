@@ -222,6 +222,68 @@ enum ConteoInventarioEstado {
   ANULADO
 }
 
+enum PublicBookingMode {
+  WHATSAPP
+  CALENDAR_REQUEST
+  CALENDAR_AUTO
+}
+
+enum AppointmentOverlapPolicy {
+  BLOCK
+  WARN
+  ALLOW
+}
+
+enum PublicBookingBranchMode {
+  CHOOSE_BRANCH
+  DEFAULT_BRANCH
+  AUTO_BY_AVAILABILITY
+}
+
+enum PublicBookingRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum PublicBookingHoldStatus {
+  ACTIVE
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}
+
+enum PublicBookingLeadStatus {
+  NEW
+  CONTACTED
+  CONVERTED
+  DISCARDED
+}
+
+enum PublicBookingSource {
+  PUBLIC_LANDING
+}
+
+enum ClienteSource {
+  ADMIN
+  PUBLIC_LANDING
+  WHATSAPP
+  IMPORT
+}
+
+enum PreferredContactChannel {
+  WHATSAPP
+  EMAIL
+  SMS
+}
+
+enum TurnoSource {
+  ADMIN
+  PUBLIC_LANDING
+}
+
 model Usuario {
   id                    String                 @id @default(cuid())
   nombre                String
@@ -241,6 +303,7 @@ model Usuario {
   movimientosInventario MovimientoInventario[]
   conteosInventario     ConteoInventario[]
   technicalAuditLogs    TechnicalAuditLog[]
+  approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
 }
 
 model Cuenta {
@@ -400,6 +463,10 @@ model Barberia {
   landingConfig              LandingConfig?
   professionalServices       ProfessionalService[]
   professionalAvailabilities ProfessionalAvailability[]
+  settings                   BarberiaSettings?
+  publicBookingRequests      PublicBookingRequest[]
+  publicBookingHolds         PublicBookingHold[]
+  publicBookingLeads         PublicBookingLead[]
 
   @@index([cuentaId])
 }
@@ -411,6 +478,12 @@ model Sucursal {
   direccion       String?
   telefono        String?
   activa          Boolean          @default(true)
+  isPublicVisible Boolean          @default(true)
+  acceptsPublicBookings Boolean    @default(true)
+  publicBookingModeOverride PublicBookingMode?
+  publicWhatsappPhone String?
+  publicAddressVisible Boolean     @default(true)
+  publicOpeningHours Json?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   barberia        Barberia         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
@@ -419,6 +492,11 @@ model Sucursal {
   turnos          Turno[]
   ventas          Venta[]
   movimientosCaja MovimientoCaja[]
+  defaultSettings BarberiaSettings[] @relation("DefaultPublicBookingBranch")
+  serviceAvailabilities ServiceBranchAvailability[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds PublicBookingHold[]
+  publicBookingLeads PublicBookingLead[]
 
   @@index([barberiaId])
 }
@@ -449,6 +527,11 @@ model Cliente {
   fechaNacimiento      String?
   observaciones        String?
   activo               Boolean                   @default(true)
+  source               ClienteSource             @default(ADMIN)
+  normalizedPhone      String?
+  acceptsTransactionalNotifications Boolean      @default(true)
+  acceptsMarketingNotifications Boolean          @default(false)
+  preferredChannel     PreferredContactChannel?
   saldoCuentaCorriente Int                       @default(0)
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @updatedAt
@@ -460,10 +543,14 @@ model Cliente {
   cobros               CobroCliente[]
   movimientosCaja      MovimientoCaja[]
   movimientosCuenta    MovimientoCuentaCliente[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds   PublicBookingHold[]
+  publicBookingLeads   PublicBookingLead[]
 
   @@index([cuentaId])
   @@index([barberiaId, activo])
   @@index([sucursalId])
+  @@index([barberiaId, normalizedPhone])
 }
 
 model Barbero {
@@ -482,6 +569,9 @@ model Barbero {
   porcentajeComision Int              @default(0)
   activo             Boolean          @default(true)
   activeForPublicBooking Boolean      @default(true)
+  acceptsPublicBookings Boolean       @default(true)
+  publicCanChoose    Boolean          @default(true)
+  maxSimultaneousAppointments Int     @default(1)
   publicRole         String?
   bioShort           String?
   observaciones      String?
@@ -495,6 +585,9 @@ model Barbero {
   movimientosCaja    MovimientoCaja[]
   professionalServices ProfessionalService[]
   publicAvailability ProfessionalAvailability[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds PublicBookingHold[]
+  publicBookingLeads PublicBookingLead[]
 
   @@index([cuentaId])
   @@index([barberiaId, activo])
@@ -509,6 +602,11 @@ model Servicio {
   duracionMinutos Int
   precio          Int
   activo          Boolean        @default(true)
+  isPublicVisible Boolean        @default(true)
+  isPublicBookable Boolean       @default(true)
+  bufferAfterMinutes Int         @default(0)
+  requiresApproval Boolean       @default(false)
+  showPricePublicly Boolean      @default(true)
   descripcion     String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
@@ -517,6 +615,10 @@ model Servicio {
   ventaItems      VentaItem[]
   movimientosCaja MovimientoCaja[]
   professionalServices ProfessionalService[]
+  branchAvailabilities ServiceBranchAvailability[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds PublicBookingHold[]
+  publicBookingLeads PublicBookingLead[]
 
   @@index([barberiaId, activo])
 }
@@ -595,6 +697,7 @@ model Turno {
   fecha            DateTime
   horaInicio       String
   horaFin          String
+  source           TurnoSource     @default(ADMIN)
   estado           TurnoEstado     @default(PENDIENTE)
   estadoAtencion   AtencionEstado  @default(PENDIENTE)
   estadoCobro      CobroEstado     @default(PENDIENTE)
@@ -944,6 +1047,16 @@ model LandingConfig {
   id             String   @id @default(cuid())
   barberiaId     String   @unique
   enabled        Boolean  @default(false)
+  bookingEnabled Boolean  @default(false)
+  bookingMode    PublicBookingMode @default(WHATSAPP)
+  bookingWhatsapp String?
+  bookingWhatsappText String?
+  showPrices     Boolean  @default(true)
+  showBarbers    Boolean  @default(true)
+  showServices   Boolean  @default(true)
+  showAddress    Boolean  @default(true)
+  showBookingButton Boolean @default(true)
+  showWhatsappButton Boolean @default(true)
   slug           String   @unique
   title          String?
   subtitle       String?
@@ -997,6 +1110,138 @@ model ProfessionalAvailability {
 
   @@unique([professionalId, dayOfWeek, startTime, endTime])
   @@index([barberiaId, professionalId, dayOfWeek])
+}
+
+model BarberiaSettings {
+  id                                   String                   @id @default(cuid())
+  barberiaId                           String                   @unique
+  appointmentOverlapPolicy             AppointmentOverlapPolicy @default(BLOCK)
+  appointmentGridIntervalMinutes       Int                      @default(15)
+  appointmentDefaultStatus             TurnoEstado              @default(PENDIENTE)
+  createDraftSaleFromAppointment       Boolean                  @default(false)
+  publicBookingHoldMinutes             Int                      @default(10)
+  publicBookingDefaultAppointmentStatus TurnoEstado             @default(PENDIENTE)
+  publicBookingCreateDraftSale         Boolean                  @default(false)
+  publicBookingAllowChooseBranch       Boolean                  @default(true)
+  publicBookingAllowChooseBarber       Boolean                  @default(true)
+  publicBookingAllowAnyBarber          Boolean                  @default(false)
+  publicBookingBranchMode              PublicBookingBranchMode  @default(CHOOSE_BRANCH)
+  defaultSucursalId                    String?
+  publicRequestBlocksSlot              Boolean                  @default(false)
+  publicBookingRequirePhone            Boolean                  @default(true)
+  publicBookingRequireEmail            Boolean                  @default(false)
+  publicBookingRequireTransactionalConsent Boolean              @default(true)
+  publicBookingAskMarketingConsent     Boolean                  @default(true)
+  createdAt                            DateTime                 @default(now())
+  updatedAt                            DateTime                 @updatedAt
+  barberia                             Barberia                 @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  defaultSucursal                      Sucursal?                @relation("DefaultPublicBookingBranch", fields: [defaultSucursalId], references: [id], onDelete: SetNull)
+
+  @@index([defaultSucursalId])
+}
+
+model ServiceBranchAvailability {
+  id               String    @id @default(cuid())
+  serviceId        String
+  sucursalId       String
+  isAvailable      Boolean   @default(true)
+  priceOverride    Int?
+  durationOverride Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  service          Servicio  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  sucursal         Sucursal  @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, sucursalId])
+  @@index([sucursalId])
+}
+
+model PublicBookingRequest {
+  id                String                     @id @default(cuid())
+  barberiaId        String
+  sucursalId        String
+  barberId          String?
+  serviceId         String
+  customerId        String?
+  customerName      String
+  customerPhone     String
+  customerEmail     String?
+  requestedStartsAt DateTime
+  requestedEndsAt   DateTime
+  message           String?
+  status            PublicBookingRequestStatus @default(PENDING)
+  source            PublicBookingSource        @default(PUBLIC_LANDING)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  approvedAt        DateTime?
+  approvedByUserId  String?
+  rejectedAt        DateTime?
+  rejectionReason   String?
+  barberia          Barberia                   @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal          Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  barber            Barbero?                   @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  service           Servicio                   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  customer          Cliente?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  approvedByUser    Usuario?                   @relation("ApprovedPublicBookingRequests", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([barberiaId, status, requestedStartsAt])
+  @@index([sucursalId, requestedStartsAt])
+  @@index([barberId, requestedStartsAt])
+  @@index([customerId])
+}
+
+model PublicBookingHold {
+  id          String                  @id @default(cuid())
+  barberiaId  String
+  sucursalId  String
+  barberId    String
+  serviceId   String
+  customerId  String?
+  startsAt    DateTime
+  endsAt      DateTime
+  expiresAt   DateTime
+  status      PublicBookingHoldStatus @default(ACTIVE)
+  source      PublicBookingSource      @default(PUBLIC_LANDING)
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  confirmedAt DateTime?
+  barberia    Barberia                 @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal    Sucursal                 @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  barber      Barbero                  @relation(fields: [barberId], references: [id], onDelete: Restrict)
+  service     Servicio                 @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  customer    Cliente?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([barberiaId, status, startsAt, endsAt])
+  @@index([barberId, status, startsAt, endsAt])
+  @@index([expiresAt, status])
+}
+
+model PublicBookingLead {
+  id                String                  @id @default(cuid())
+  barberiaId        String
+  sucursalId        String?
+  barberId          String?
+  serviceId         String?
+  customerId        String?
+  customerName      String?
+  customerPhone     String?
+  customerEmail     String?
+  requestedStartsAt DateTime?
+  requestedEndsAt   DateTime?
+  message           String
+  whatsappPhoneUsed String?
+  status            PublicBookingLeadStatus @default(NEW)
+  source            PublicBookingSource     @default(PUBLIC_LANDING)
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  barberia          Barberia                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal          Sucursal?               @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  barber            Barbero?                @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  service           Servicio?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  customer          Cliente?                @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([barberiaId, status, createdAt])
+  @@index([customerId])
 }
 
 model TechnicalAuditLog {

@@ -14,6 +14,9 @@ export const PUBLIC_RATE_LIMITS = {
   contact: { limit: 5, windowMs: 15 * 60 * 1000 },
   availability: { limit: 40, windowMs: 5 * 60 * 1000 },
   bookings: { limit: 5, windowMs: 15 * 60 * 1000 },
+  'booking-holds': { limit: 8, windowMs: 15 * 60 * 1000 },
+  'booking-requests': { limit: 8, windowMs: 15 * 60 * 1000 },
+  'whatsapp-leads': { limit: 10, windowMs: 15 * 60 * 1000 },
 } satisfies Record<string, PublicRateLimitBucket>;
 
 export function consumePublicRateLimit(bucketName: keyof typeof PUBLIC_RATE_LIMITS, key: string, now = Date.now()) {

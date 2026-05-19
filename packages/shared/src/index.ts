@@ -440,6 +440,10 @@ export const clienteSchema = z.object({
   email: z.string().email().optional().or(z.literal('')),
   fechaNacimiento: optionalNullableString,
   observaciones: optionalNullableString,
+  source: z.enum(['ADMIN', 'PUBLIC_LANDING', 'WHATSAPP', 'IMPORT']).optional().default('ADMIN'),
+  acceptsTransactionalNotifications: z.boolean().optional().default(true),
+  acceptsMarketingNotifications: z.boolean().optional().default(false),
+  preferredChannel: z.enum(['WHATSAPP', 'EMAIL', 'SMS']).optional().nullable(),
 });
 
 export const barberoSchema = z.object({
@@ -451,6 +455,12 @@ export const barberoSchema = z.object({
   fotoMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional().nullable(),
   colorCalendario: z.string().default('#a95d2d'),
   porcentajeComision: z.number().min(0).max(100).default(0),
+  activeForPublicBooking: z.boolean().default(true),
+  acceptsPublicBookings: z.boolean().default(true),
+  publicCanChoose: z.boolean().default(true),
+  maxSimultaneousAppointments: z.number().int().positive().default(1),
+  publicRole: optionalNullableString,
+  bioShort: z.string().trim().max(240).optional().nullable(),
   observaciones: optionalNullableString,
 });
 
@@ -460,9 +470,67 @@ export const servicioSchema = z.object({
   duracionMinutos: z.number().int().positive(),
   precio: z.number().int().nonnegative(),
   descripcion: optionalNullableString,
+  isPublicVisible: z.boolean().default(true),
+  isPublicBookable: z.boolean().default(true),
+  bufferAfterMinutes: z.number().int().nonnegative().default(0),
+  requiresApproval: z.boolean().default(false),
+  showPricePublicly: z.boolean().default(true),
 });
 
 export const MAX_BANNER_PHRASE_LENGTH = 90;
+
+export const publicBookingModeSchema = z.enum(['WHATSAPP', 'CALENDAR_REQUEST', 'CALENDAR_AUTO']);
+export const appointmentOverlapPolicySchema = z.enum(['BLOCK', 'WARN', 'ALLOW']);
+export const publicBookingBranchModeSchema = z.enum(['CHOOSE_BRANCH', 'DEFAULT_BRANCH', 'AUTO_BY_AVAILABILITY']);
+export const publicBookingRequestStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']);
+export const publicBookingHoldStatusSchema = z.enum(['ACTIVE', 'CONFIRMED', 'EXPIRED', 'CANCELLED']);
+export const publicBookingLeadStatusSchema = z.enum(['NEW', 'CONTACTED', 'CONVERTED', 'DISCARDED']);
+export const clienteSourceSchema = z.enum(['ADMIN', 'PUBLIC_LANDING', 'WHATSAPP', 'IMPORT']);
+export const preferredContactChannelSchema = z.enum(['WHATSAPP', 'EMAIL', 'SMS']);
+
+export function normalizeWhatsappPhone(value: string | null | undefined) {
+  const normalized = (value ?? '').replace(/\D+/g, '');
+
+  if (normalized.length < 8 || normalized.length > 15) {
+    return null;
+  }
+
+  return normalized;
+}
+
+type WhatsappBookingMessageParams = {
+  customerName?: string | null;
+  professionalName: string;
+  serviceNames: string[];
+  totalDurationMinutes: number;
+  totalEstimatedPrice: number;
+  branchName?: string | null;
+  branchAddress?: string | null;
+};
+
+export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams) {
+  const lines = [
+    'Hola, quiero coordinar una reserva desde la landing.',
+    params.customerName?.trim() ? `Cliente: ${params.customerName.trim()}` : null,
+    `Profesional: ${params.professionalName}`,
+    `Servicios: ${params.serviceNames.join(', ')}`,
+    `Duracion estimada: ${params.totalDurationMinutes} min`,
+    `Total estimado: $${params.totalEstimatedPrice}`,
+    params.branchName ? `Sucursal: ${params.branchName}` : null,
+    params.branchAddress ? `Direccion: ${params.branchAddress}` : null,
+  ].filter((line): line is string => Boolean(line));
+
+  return lines.join('\n');
+}
+
+export function buildWhatsappBookingUrl(phone: string, message: string) {
+  const normalizedPhone = normalizeWhatsappPhone(phone);
+  if (!normalizedPhone) {
+    return null;
+  }
+
+  return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
+}
 
 export const landingSlugSchema = z.string().trim().min(3).max(50).superRefine((value, context) => {
   const validation = validateLandingSlug(value);
@@ -476,6 +544,16 @@ export const landingSlugSchema = z.string().trim().min(3).max(50).superRefine((v
 
 export const landingConfigSchema = z.object({
   landingEnabled: z.boolean(),
+  bookingEnabled: z.boolean().default(false),
+  bookingMode: publicBookingModeSchema.default('WHATSAPP'),
+  bookingWhatsapp: z.string().trim().max(40).optional().nullable(),
+  bookingWhatsappText: z.string().trim().max(500).optional().nullable(),
+  showPrices: z.boolean().default(true),
+  showBarbers: z.boolean().default(true),
+  showServices: z.boolean().default(true),
+  showAddress: z.boolean().default(true),
+  showBookingButton: z.boolean().default(true),
+  showWhatsappButton: z.boolean().default(true),
   landingSlug: landingSlugSchema,
   landingTitle: z.string().trim().max(120).optional().nullable(),
   landingSubtitle: z.string().trim().max(180).optional().nullable(),
@@ -493,6 +571,91 @@ export const landingConfigSchema = z.object({
   landingAddress: z.string().trim().max(160).optional().nullable(),
   landingCity: z.string().trim().max(80).optional().nullable(),
   landingProvince: z.string().trim().max(80).optional().nullable(),
+}).superRefine((value, context) => {
+  if (value.bookingEnabled && value.bookingMode === 'WHATSAPP' && !normalizeWhatsappPhone(value.bookingWhatsapp)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['bookingWhatsapp'],
+      message: 'Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.',
+    });
+  }
+});
+
+export const appointmentSettingsSchema = z.object({
+  appointmentOverlapPolicy: appointmentOverlapPolicySchema.default('BLOCK'),
+  appointmentGridIntervalMinutes: z.union([z.literal(15), z.literal(30)]).default(15),
+  appointmentDefaultStatus: turnoEstadoSchema.default('PENDIENTE'),
+  createDraftSaleFromAppointment: z.boolean().default(false),
+});
+
+export const publicBookingSettingsSchema = z.object({
+  publicBookingHoldMinutes: z.number().int().min(5).max(30).default(10),
+  publicBookingDefaultAppointmentStatus: turnoEstadoSchema.default('PENDIENTE'),
+  publicBookingCreateDraftSale: z.boolean().default(false),
+  publicBookingAllowChooseBranch: z.boolean().default(true),
+  publicBookingAllowChooseBarber: z.boolean().default(true),
+  publicBookingAllowAnyBarber: z.boolean().default(false),
+  publicBookingBranchMode: publicBookingBranchModeSchema.default('CHOOSE_BRANCH'),
+  defaultSucursalId: z.string().cuid().optional().nullable(),
+  publicRequestBlocksSlot: z.boolean().default(false),
+  publicBookingRequirePhone: z.boolean().default(true),
+  publicBookingRequireEmail: z.boolean().default(false),
+  publicBookingRequireTransactionalConsent: z.boolean().default(true),
+  publicBookingAskMarketingConsent: z.boolean().default(true),
+});
+
+export const publicBookingAvailabilityQuerySchema = z.object({
+  serviceId: z.string().cuid(),
+  sucursalId: z.string().cuid().optional(),
+  barberId: z.string().cuid().optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  anyBarber: z.union([z.literal('true'), z.literal('false'), z.boolean()]).optional().transform((value) => value === true || value === 'true'),
+});
+
+export const publicBookingHoldCreateSchema = z.object({
+  serviceId: z.string().cuid(),
+  sucursalId: z.string().cuid(),
+  barberId: z.string().cuid().optional().nullable(),
+  startsAt: z.string().datetime(),
+  customerName: z.string().trim().min(2).optional().nullable(),
+  customerPhone: z.string().trim().min(6).optional().nullable(),
+  anyBarber: z.boolean().optional().default(false),
+});
+
+export const publicBookingConfirmationSchema = z.object({
+  holdId: z.string().cuid(),
+  customerName: z.string().trim().min(2),
+  customerPhone: z.string().trim().min(6),
+  customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  acceptsTransactionalNotifications: z.boolean(),
+  acceptsMarketingNotifications: z.boolean().optional().default(false),
+  preferredChannel: preferredContactChannelSchema.optional().nullable(),
+});
+
+export const publicBookingRequestCreateSchema = z.object({
+  serviceId: z.string().cuid(),
+  sucursalId: z.string().cuid(),
+  barberId: z.string().cuid().optional().nullable(),
+  requestedStartsAt: z.string().datetime(),
+  customerName: z.string().trim().min(2),
+  customerPhone: z.string().trim().min(6),
+  customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  message: z.string().trim().max(500).optional().or(z.literal('')).nullable(),
+  acceptsTransactionalNotifications: z.boolean(),
+  acceptsMarketingNotifications: z.boolean().optional().default(false),
+  preferredChannel: preferredContactChannelSchema.optional().nullable(),
+  anyBarber: z.boolean().optional().default(false),
+});
+
+export const publicWhatsappLeadCreateSchema = z.object({
+  serviceId: z.string().cuid().optional().nullable(),
+  sucursalId: z.string().cuid().optional().nullable(),
+  barberId: z.string().cuid().optional().nullable(),
+  requestedStartsAt: z.string().datetime().optional().nullable(),
+  customerName: z.string().trim().min(2).optional().or(z.literal('')).nullable(),
+  customerPhone: z.string().trim().min(6).optional().or(z.literal('')).nullable(),
+  customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  message: z.string().trim().min(2).max(1000),
 });
 
 export const professionalServiceAssignmentSchema = z.object({

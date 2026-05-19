@@ -578,7 +578,13 @@ export function getBackupHealthSummary(
   if (hasBasicScheduleConfig && input.schedule.lastExpectedRunAt && latestSuccessfulItem) {
     const expectedLastRun = new Date(input.schedule.lastExpectedRunAt);
     if (latestSuccessfulItem.createdAt.getTime() < expectedLastRun.getTime() && now.getTime() - expectedLastRun.getTime() > 60 * 60 * 1000) {
-      errors.push('La última ejecución esperada todavía no tiene un backup exitoso asociado.');
+      const message = 'La última ejecución esperada todavía no tiene un backup exitoso asociado.';
+
+      if (hoursSinceLastSuccess !== null && hoursSinceLastSuccess > input.schedule.errorAfterHours) {
+        errors.push(message);
+      } else {
+        warnings.push(message);
+      }
     }
   }
 

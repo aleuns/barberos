@@ -18,7 +18,12 @@ type BookingFixture = {
   landingSlug: string;
 };
 
-async function createPublicBookingFixture(plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' = 'PROFESSIONAL', enabled = true, multiBranch = false): Promise<BookingFixture> {
+async function createPublicBookingFixture(
+  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' = 'PROFESSIONAL',
+  enabled = true,
+  multiBranch = false,
+  bookingMode: 'CALENDAR_AUTO' | 'CALENDAR_REQUEST' | 'WHATSAPP' = 'CALENDAR_AUTO',
+): Promise<BookingFixture> {
   const suffix = `public-booking-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('secret123', 10);
   const owner = await prisma.usuario.create({
@@ -55,7 +60,7 @@ async function createPublicBookingFixture(plan: 'INITIAL' | 'PROFESSIONAL' | 'MU
     },
   });
 
-  const barberia = await prisma.barberia.create({
+  const createdBarberia = await prisma.barberia.create({
     data: {
       cuentaId: account.id,
       nombre: `Barberia ${suffix}`,
@@ -81,11 +86,19 @@ async function createPublicBookingFixture(plan: 'INITIAL' | 'PROFESSIONAL' | 'MU
       landingConfig: {
         create: {
           enabled,
+          bookingEnabled: enabled,
+          bookingMode,
+          bookingWhatsapp: '+54 9 11 5555-4444',
+          bookingWhatsappText: 'Quiero reservar desde la landing.',
           slug: `landing-${suffix}`,
           title: `Landing ${suffix}`,
         },
       },
     },
+  });
+
+  const barberia = await prisma.barberia.findUniqueOrThrow({
+    where: { id: createdBarberia.id },
     include: { sucursales: true, landingConfig: true },
   });
 
@@ -154,6 +167,45 @@ async function createPublicBookingFixture(plan: 'INITIAL' | 'PROFESSIONAL' | 'MU
   };
 }
 
+async function createAutoBooking(app: Awaited<ReturnType<typeof buildServer>>, fixture: BookingFixture, overrides?: {
+  sucursalId?: string;
+  barberId?: string;
+  serviceId?: string;
+  startsAt?: string;
+}) {
+  const startsAt = overrides?.startsAt ?? '2026-05-21T10:00:00.000Z';
+  const holdResponse = await app.inject({
+    method: 'POST',
+    url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
+    payload: {
+      sucursalId: overrides?.sucursalId ?? fixture.sucursalId,
+      barberId: overrides?.barberId ?? fixture.barberoId,
+      serviceId: overrides?.serviceId ?? fixture.serviceAId,
+      startsAt,
+      anyBarber: false,
+    },
+  });
+
+  assert.equal(holdResponse.statusCode, 201);
+  const holdBody = holdResponse.json();
+
+  const bookingResponse = await app.inject({
+    method: 'POST',
+    url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+    payload: {
+      holdId: holdBody.hold.id,
+      customerName: 'Valentina Rojas',
+      customerPhone: '5491166667777',
+      customerEmail: 'valentina@example.com',
+      acceptsTransactionalNotifications: true,
+      acceptsMarketingNotifications: false,
+      preferredChannel: 'WHATSAPP',
+    },
+  });
+
+  return { holdResponse, holdBody, bookingResponse, bookingBody: bookingResponse.json() };
+}
+
 async function cleanupPublicBookingFixture(fixture: BookingFixture) {
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.barberia.delete({ where: { id: fixture.barberiaId } });
@@ -183,6 +235,8 @@ test('GET /api/public/landing/by-slug devuelve fallback de servicios cuando el p
 
     assert.ok(professional);
     assert.deepEqual(professional.serviceIds.sort(), [fixture.serviceAId, fixture.serviceBId].sort());
+    assert.equal(body.landing.booking.mode, 'CALENDAR_AUTO');
+    assert.equal(body.landing.booking.enabled, true);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -208,7 +262,7 @@ test('GET /api/public/landing/by-slug/:slug/availability respeta la agenda públ
 
     const response = await app.inject({
       method: 'GET',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?professionalId=${fixture.barberoId}&date=2026-05-21&serviceIds=${fixture.serviceAId}`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=2026-05-21&serviceId=${fixture.serviceAId}`,
     });
 
     assert.equal(response.statusCode, 200);
@@ -222,42 +276,41 @@ test('GET /api/public/landing/by-slug/:slug/availability respeta la agenda públ
   }
 });
 
-test('POST /api/public/landing/by-slug/:slug/bookings crea turno y nota de venta pendiente asociada', async () => {
+test('POST /api/public/landing/by-slug/:slug/bookings confirma un hold y crea turno asociado', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();
 
   try {
-    const response = await app.inject({
-      method: 'POST',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
-      payload: {
-        professionalId: fixture.barberoId,
-        serviceIds: [fixture.serviceAId, fixture.serviceBId],
-        date: '2026-05-21',
-        horaInicio: '10:00',
-        customer: {
-          fullName: 'Valentina Rojas',
-          phone: '5491166667777',
-          email: 'valentina@example.com',
-          note: 'Prefiere atención puntual.',
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
         },
       },
     });
 
-    assert.equal(response.statusCode, 201);
-    const body = response.json();
-    assert.equal(body.summary.totalDurationMinutes, 50);
-    assert.equal(body.summary.totalEstimatedPrice, 20000);
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
 
-    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turno.id } });
-    const venta = await prisma.venta.findUniqueOrThrow({ where: { id: body.sale.id }, include: { items: true } });
+    const { bookingResponse, bookingBody } = await createAutoBooking(app, fixture);
+
+    assert.equal(bookingResponse.statusCode, 201);
+
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: bookingBody.turno.id } });
 
     assert.equal(turno.barberoId, fixture.barberoId);
     assert.equal(turno.horaInicio, '10:00');
-    assert.equal(turno.horaFin, '10:50');
-    assert.equal(venta.turnoId, turno.id);
-    assert.equal(venta.estado, 'BORRADOR');
-    assert.equal(venta.items.length, 2);
+    assert.equal(turno.horaFin, '10:30');
+    assert.equal(turno.source, 'PUBLIC_LANDING');
+    assert.equal(bookingBody.sale, null);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -271,16 +324,12 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza si la landing no e
   try {
     const response = await app.inject({
       method: 'POST',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
       payload: {
-        professionalId: fixture.barberoId,
-        serviceIds: [fixture.serviceAId],
-        date: '2026-05-21',
-        horaInicio: '10:00',
-        customer: {
-          fullName: 'Valentina Rojas',
-          phone: '5491166667777',
-        },
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        startsAt: '2026-05-21T10:00:00.000Z',
       },
     });
 
@@ -298,16 +347,12 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza si la cuenta no ti
   try {
     const response = await app.inject({
       method: 'POST',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
       payload: {
-        professionalId: fixture.barberoId,
-        serviceIds: [fixture.serviceAId],
-        date: '2026-05-21',
-        horaInicio: '10:00',
-        customer: {
-          fullName: 'Valentina Rojas',
-          phone: '5491166667777',
-        },
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        startsAt: '2026-05-21T10:00:00.000Z',
       },
     });
 
@@ -318,48 +363,110 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza si la cuenta no ti
   }
 });
 
-test('POST /api/public/landing/by-slug/:slug/bookings limita intentos repetidos desde la misma IP', async () => {
+test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos privados internos', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('INITIAL', true);
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'WHATSAPP');
 
   try {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.landing.booking.mode, 'WHATSAPP');
+    assert.equal(body.landing.booking.whatsapp, '+54 9 11 5555-4444');
+    assert.equal('barberiaId' in body.landing, false);
+    assert.equal('bookingWhatsappText' in body, false);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/bookings rechaza cuando la landing usa modo WHATSAPP', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'WHATSAPP');
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        startsAt: '2026-05-21T10:00:00.000Z',
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json() as { message?: string };
+    assert.equal(body.message, 'La landing no está configurada para confirmación automática de turnos.');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.venta.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/booking-holds limita intentos repetidos desde la misma IP', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true);
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '15:00',
+      },
+    });
+
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const hour = 10 + Math.floor(attempt / 2);
+      const minute = attempt % 2 === 0 ? '00' : '30';
       const response = await app.inject({
         method: 'POST',
-        url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+        url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
         headers: {
           'x-forwarded-for': '203.0.113.25',
         },
         payload: {
-          professionalId: fixture.barberoId,
-          serviceIds: [fixture.serviceAId],
-          date: '2026-05-21',
-          horaInicio: '10:00',
-          customer: {
-            fullName: 'Valentina Rojas',
-            phone: '5491166667777',
-          },
+          sucursalId: fixture.sucursalId,
+          barberId: fixture.barberoId,
+          serviceId: fixture.serviceAId,
+          startsAt: `2026-05-21T${String(hour).padStart(2, '0')}:${minute}:00.000Z`,
         },
       });
 
-      assert.equal(response.statusCode, 403);
+      assert.equal(response.statusCode, 201);
     }
 
     const blocked = await app.inject({
       method: 'POST',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
       headers: {
         'x-forwarded-for': '203.0.113.25',
       },
       payload: {
-        professionalId: fixture.barberoId,
-        serviceIds: [fixture.serviceAId],
-        date: '2026-05-21',
-        horaInicio: '10:00',
-        customer: {
-          fullName: 'Valentina Rojas',
-          phone: '5491166667777',
-        },
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        startsAt: '2026-05-21T14:00:00.000Z',
       },
     });
 
@@ -370,7 +477,7 @@ test('POST /api/public/landing/by-slug/:slug/bookings limita intentos repetidos 
   }
 });
 
-test('POST /api/public/landing/by-slug/:slug/bookings exige y respeta la Sucursal elegida en Multi Sucursal', async () => {
+test('POST /api/public/landing/by-slug/:slug/booking-holds exige y respeta la Sucursal elegida en Multi Sucursal', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true);
 
@@ -387,43 +494,34 @@ test('POST /api/public/landing/by-slug/:slug/bookings exige y respeta la Sucursa
 
     const missingBranch = await app.inject({
       method: 'POST',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
       payload: {
-        professionalId: fixture.secondBarberoId,
-        serviceIds: [fixture.serviceAId],
-        date: '2026-05-21',
-        horaInicio: '14:00',
-        customer: {
-          fullName: 'Valentina Rojas',
-          phone: '5491166667777',
-        },
+        barberId: fixture.secondBarberoId,
+        serviceId: fixture.serviceAId,
+        startsAt: '2026-05-21T14:00:00.000Z',
       },
     });
 
-    assert.equal(missingBranch.statusCode, 400);
+    assert.equal(missingBranch.statusCode, 422);
+    const missingBranchBody = missingBranch.json() as { error?: string; fields?: Record<string, string> };
+    assert.equal(missingBranchBody.error, 'VALIDATION_ERROR');
+    assert.equal(typeof missingBranchBody.fields?.sucursalId, 'string');
 
     const response = await app.inject({
       method: 'POST',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
       payload: {
         sucursalId: fixture.secondSucursalId,
-        professionalId: fixture.secondBarberoId,
-        serviceIds: [fixture.serviceAId],
-        date: '2026-05-21',
-        horaInicio: '14:00',
-        customer: {
-          fullName: 'Valentina Rojas',
-          phone: '5491166667777',
-        },
+        barberId: fixture.secondBarberoId,
+        serviceId: fixture.serviceAId,
+        startsAt: '2026-05-21T14:00:00.000Z',
       },
     });
 
     assert.equal(response.statusCode, 201);
     const body = response.json();
-    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turno.id } });
-
-    assert.equal(turno.sucursalId, fixture.secondSucursalId);
-    assert.equal(turno.barberoId, fixture.secondBarberoId);
+    assert.equal(body.branch.sucursalId, fixture.secondSucursalId);
+    assert.equal(body.professional.professionalId, fixture.secondBarberoId);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

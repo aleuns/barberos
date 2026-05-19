@@ -181,6 +181,8 @@ export default function App() {
         <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
         <Route path="configuracion/barberias" element={<ConfigurationGate />} />
         <Route path="configuracion/landing" element={<ConfigurationGate />} />
+        <Route path="configuracion/turnos" element={<ConfigurationGate />} />
+        <Route path="configuracion/reservas-publicas" element={<ConfigurationGate />} />
         <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
         <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
         <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />

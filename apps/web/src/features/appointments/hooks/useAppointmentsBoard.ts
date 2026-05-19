@@ -1,7 +1,31 @@
+import axios from 'axios';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { humanizeApiError } from '../../../lib/humanizeApiError';
+
+export type AppointmentOverlapConflict = {
+  id: string;
+  horaInicio: string;
+  horaFin: string;
+  estado: string;
+  servicio: string;
+};
+
+export type AppointmentOverlapError = {
+  kind: 'appointment-overlap';
+  code: 'APPOINTMENT_OVERLAP_WARNING' | 'APPOINTMENT_OVERLAP_BLOCKED';
+  message: string;
+  overlap: true;
+  canForce: boolean;
+  overlapPolicy: 'BLOCK' | 'WARN' | 'ALLOW';
+  conflictingAppointments: AppointmentOverlapConflict[];
+};
+
+export type SaveTurnoOptions = {
+  turnoId?: string;
+  forceOverlap?: boolean;
+};
 
 export type BarberRecord = {
   id: string;
@@ -55,6 +79,34 @@ export type AppointmentRecord = {
   movimientoCaja?: MovimientoRecord | null;
 };
 
+export function isAppointmentOverlapError(error: unknown): error is AppointmentOverlapError {
+  return typeof error === 'object'
+    && error !== null
+    && 'kind' in error
+    && (error as { kind?: string }).kind === 'appointment-overlap';
+}
+
+function extractAppointmentOverlapError(error: unknown): AppointmentOverlapError | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) {
+    return null;
+  }
+
+  const payload = error.response.data as Partial<AppointmentOverlapError> | undefined;
+  if (!payload || (payload.code !== 'APPOINTMENT_OVERLAP_WARNING' && payload.code !== 'APPOINTMENT_OVERLAP_BLOCKED')) {
+    return null;
+  }
+
+  return {
+    kind: 'appointment-overlap',
+    code: payload.code,
+    message: payload.message ?? 'Este horario se superpone con otro turno.',
+    overlap: true,
+    canForce: Boolean(payload.canForce),
+    overlapPolicy: payload.overlapPolicy ?? 'BLOCK',
+    conflictingAppointments: Array.isArray(payload.conflictingAppointments) ? payload.conflictingAppointments : [],
+  };
+}
+
 function todayString() {
   const now = new Date();
   const year = now.getFullYear();
@@ -107,13 +159,28 @@ export function useAppointmentsBoard() {
     void load();
   }, [load]);
 
-  async function saveTurno(payload: Record<string, unknown>, turnoId?: string) {
-    if (turnoId) {
-      await api.patch(`/turnos/${turnoId}`, payload);
-    } else {
-      await api.post('/turnos', payload);
+  async function saveTurno(payload: Record<string, unknown>, options?: SaveTurnoOptions) {
+    try {
+      if (options?.turnoId) {
+        await api.patch(`/turnos/${options.turnoId}`, {
+          ...payload,
+          forceOverlap: options.forceOverlap,
+        });
+      } else {
+        await api.post('/turnos', {
+          ...payload,
+          forceOverlap: options?.forceOverlap,
+        });
+      }
+      await load();
+    } catch (error) {
+      const overlapError = extractAppointmentOverlapError(error);
+      if (overlapError) {
+        throw overlapError;
+      }
+
+      throw new Error(humanizeApiError(error, { fallback: 'No se pudo guardar el turno. Revisá los datos e intentá nuevamente.' }));
     }
-    await load();
   }
 
   async function changeTurnoEstado(turnoId: string, payload: Record<string, unknown>) {

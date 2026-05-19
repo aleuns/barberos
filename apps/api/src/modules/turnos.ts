@@ -16,6 +16,14 @@ const movimientoTurnoSchema = z.object({
   medioPago: medioPagoSchema.optional(),
 });
 
+const turnoCreateRequestSchema = z.object({
+  forceOverlap: z.boolean().optional(),
+});
+
+const turnoPatchRequestSchema = z.object({
+  forceOverlap: z.boolean().optional(),
+});
+
 function toDayStart(value: string) {
   return new Date(`${value.slice(0, 10)}T00:00:00`);
 }
@@ -81,6 +89,86 @@ async function assertNoOverlap(params: {
   }
 }
 
+async function findOverlapConflicts(params: {
+  barberiaId: string;
+  barberoId: string;
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  excludeId?: string;
+}) {
+  const dayStart = toDayStart(params.fecha);
+  const dayEnd = toDayEnd(params.fecha);
+  const turnos = await prisma.turno.findMany({
+    where: {
+      barberiaId: params.barberiaId,
+      barberoId: params.barberoId,
+      id: params.excludeId ? { not: params.excludeId } : undefined,
+      fecha: { gte: dayStart, lt: dayEnd },
+      estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
+    },
+    include: {
+      cliente: { select: { nombre: true, apellido: true } },
+      servicio: { select: { nombre: true } },
+    },
+    orderBy: { horaInicio: 'asc' },
+  });
+
+  return turnos
+    .filter((turno) => hasOverlap(params.horaInicio, params.horaFin, turno.horaInicio, turno.horaFin))
+    .map((turno) => ({
+      id: turno.id,
+      horaInicio: turno.horaInicio,
+      horaFin: turno.horaFin,
+      estado: turno.estado,
+      servicio: turno.servicio.nombre,
+    }));
+}
+
+async function getAppointmentOverlapPolicy(barberiaId: string) {
+  const settings = await prisma.barberiaSettings.findUnique({
+    where: { barberiaId },
+    select: { appointmentOverlapPolicy: true },
+  });
+
+  return settings?.appointmentOverlapPolicy ?? 'BLOCK';
+}
+
+async function enforceOverlapPolicy(params: {
+  barberiaId: string;
+  barberoId: string;
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  excludeId?: string;
+  forceOverlap?: boolean;
+}) {
+  const conflicts = await findOverlapConflicts(params);
+  if (conflicts.length === 0) {
+    return null;
+  }
+
+  const policy = await getAppointmentOverlapPolicy(params.barberiaId);
+  if (policy === 'ALLOW') {
+    return null;
+  }
+
+  if (policy === 'WARN' && params.forceOverlap) {
+    return null;
+  }
+
+  return {
+    code: policy === 'WARN' ? 'APPOINTMENT_OVERLAP_WARNING' : 'APPOINTMENT_OVERLAP_BLOCKED',
+    message: policy === 'WARN'
+      ? 'Este turno se superpone con otro turno existente. ¿Querés guardarlo igual?'
+      : 'Este turno se superpone con otro turno existente y la configuración actual no permite solapamientos.',
+    overlap: true,
+    conflictingAppointments: conflicts,
+    overlapPolicy: policy,
+    canForce: policy === 'WARN',
+  };
+}
+
 async function validateTurnoReferences(input: { barberiaId: string; clienteId: string; barberoId: string; servicioId: string }) {
   const [cliente, barbero, servicio] = await Promise.all([
     prisma.cliente.findFirst({ where: { id: input.clienteId, barberiaId: input.barberiaId, activo: true } }),
@@ -137,6 +225,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
   });
 
   app.post('/turnos', { preHandler: appointmentAccess }, async (request, reply) => {
+    const createOptions = turnoCreateRequestSchema.parse(request.body ?? {});
     const input = turnoSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
@@ -162,16 +251,16 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       return reply.badRequest('Cliente, barbero o servicio inválidos');
     }
 
-    try {
-      await assertNoOverlap({
-        barberiaId,
-        barberoId: input.barberoId,
-        fecha: input.fecha,
-        horaInicio: input.horaInicio,
-        horaFin: input.horaFin,
-      });
-    } catch (error) {
-      return reply.conflict(error instanceof Error ? error.message : 'Conflicto de agenda');
+    const overlap = await enforceOverlapPolicy({
+      barberiaId,
+      barberoId: input.barberoId,
+      fecha: input.fecha,
+      horaInicio: input.horaInicio,
+      horaFin: input.horaFin,
+      forceOverlap: createOptions.forceOverlap,
+    });
+    if (overlap) {
+      return reply.code(409).send(overlap);
     }
 
     const estadoAtencion = deriveAtencionEstado(input.estado, input.estadoAtencion);
@@ -216,6 +305,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
   });
 
   async function updateTurno(request: any, reply: any) {
+    const patchOptions = turnoPatchRequestSchema.parse(request.body ?? {});
     const params = request.params as { id: string };
     const input = turnoPatchSchema.parse(request.body);
     const scopedBarberoId = getScopedBarberoId(request);
@@ -264,17 +354,17 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       return reply.badRequest('Cliente, barbero o servicio inválidos');
     }
 
-    try {
-      await assertNoOverlap({
-        barberiaId: request.tenant!.barberiaId,
-        barberoId: merged.barberoId,
-        fecha: merged.fecha,
-        horaInicio: merged.horaInicio,
-        horaFin: merged.horaFin,
-        excludeId: current.id,
-      });
-    } catch (error) {
-      return reply.conflict(error instanceof Error ? error.message : 'Conflicto de agenda');
+    const overlap = await enforceOverlapPolicy({
+      barberiaId: request.tenant!.barberiaId,
+      barberoId: merged.barberoId,
+      fecha: merged.fecha,
+      horaInicio: merged.horaInicio,
+      horaFin: merged.horaFin,
+      excludeId: current.id,
+      forceOverlap: patchOptions.forceOverlap,
+    });
+    if (overlap) {
+      return reply.code(409).send(overlap);
     }
 
     const estadoAtencion = input.estadoAtencion ?? deriveAtencionEstado(merged.estado, merged.estadoAtencion);

@@ -57,9 +57,12 @@ export async function buildServer() {
 
     if (statusCode >= 500) {
       request.log.error({ err: error }, 'Unhandled API error');
+      const detail = env.APP_ENV === 'development' && error instanceof Error
+        ? error.message
+        : undefined;
       return reply.code(500).send({
         error: 'INTERNAL_SERVER_ERROR',
-        message: 'Ocurrió un error inesperado.',
+        message: detail ? `Ocurrió un error inesperado. ${detail}` : 'Ocurrió un error inesperado.',
       });
     }
 

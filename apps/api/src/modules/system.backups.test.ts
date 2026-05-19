@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
+import { buildBackupFileName } from '../lib/backups';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 
@@ -139,8 +140,13 @@ test('GET /api/system/backups lista backups .sql.gz ordenados desc', async () =>
   const fixture = await createFixture();
   const previousBackupDir = env.BACKUP_DIR;
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'barber-manager-backups-'));
-  const latestFile = path.join(tempDir, 'backup-20260519-030000.sql.gz');
-  const olderFile = path.join(tempDir, 'backup-20260518-030000.sql.gz');
+  const now = new Date();
+  const latestCreatedAt = new Date(now.getTime() - (10 * 60 * 1000));
+  const olderCreatedAt = new Date(now.getTime() - (26 * 60 * 60 * 1000));
+  const latestFileName = buildBackupFileName(latestCreatedAt);
+  const olderFileName = buildBackupFileName(olderCreatedAt);
+  const latestFile = path.join(tempDir, latestFileName);
+  const olderFile = path.join(tempDir, olderFileName);
 
   env.BACKUP_DIR = tempDir;
 
@@ -151,12 +157,12 @@ test('GET /api/system/backups lista backups .sql.gz ordenados desc', async () =>
     const backupRun = await prisma.backupRun.create({
       data: {
         status: 'SUCCESS',
-        startedAt: new Date('2026-05-19T03:00:00.000Z'),
-        finishedAt: new Date('2026-05-19T03:05:00.000Z'),
+        startedAt: new Date(latestCreatedAt.getTime() - (5 * 60 * 1000)),
+        finishedAt: latestCreatedAt,
         destination: latestFile,
         sizeBytes: BigInt(17),
         checksum: 'sha256-test',
-        restoreTestedAt: new Date('2026-05-19T04:00:00.000Z'),
+        restoreTestedAt: new Date(now.getTime() - (2 * 60 * 60 * 1000)),
       },
     });
 
@@ -169,10 +175,10 @@ test('GET /api/system/backups lista backups .sql.gz ordenados desc', async () =>
     assert.equal(response.statusCode, 200);
     const body = response.json();
     assert.equal(body.totalBackups, 2);
-    assert.equal(body.items[0].fileName, 'backup-20260519-030000.sql.gz');
-    assert.equal(body.items[1].fileName, 'backup-20260518-030000.sql.gz');
+    assert.equal(body.items[0].fileName, latestFileName);
+    assert.equal(body.items[1].fileName, olderFileName);
     assert.equal(body.items[0].id, backupRun.id);
-    assert.equal(body.items[0].restoreTestedAt, '2026-05-19T04:00:00.000Z');
+    assert.equal(body.items[0].restoreTestedAt, new Date(now.getTime() - (2 * 60 * 60 * 1000)).toISOString());
     assert.equal(body.health.status, 'GREEN');
     assert.equal(typeof body.schedule.nextExpectedRunAt, 'string');
     assert.equal(body.retentionDays, 14);

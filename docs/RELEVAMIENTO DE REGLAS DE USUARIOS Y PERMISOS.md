@@ -132,9 +132,44 @@ En `apps/api/prisma/schema.prisma`:
 - `ADMIN`
 - `BARBERO`
 - `CAJERO`
-- `LECTOR`
+- `STOCK`
 
 También se reflejan en `packages/shared/src/index.ts`.
+
+### Matriz efectiva de permisos por rol
+Fuente actual: `packages/shared/src/index.ts` en `rolePermissions`.
+
+- `OWNER`: `dashboard`, `appointments`, `barbers`, `sales`, `services`, `inventory`, `cash`, `customers`, `purchases`, `suppliers`, `reports`, `settings`
+- `ADMIN`: `dashboard`, `appointments`, `barbers`, `sales`, `services`, `inventory`, `cash`, `customers`, `purchases`, `suppliers`, `reports`, `settings`
+- `BARBERO`: `dashboard`, `appointments`, `sales`, `reports`
+- `CAJERO`: `dashboard`, `appointments`, `sales`, `cash`, `reports`
+- `STOCK`: `dashboard`, `inventory`, `purchases`, `suppliers`, `reports`
+
+### Perfil público y landing pública
+El acceso público no usa ningún rol de `UsuarioBarberia`.
+
+Estado actual verificado:
+
+- Las rutas públicas se registran primero en `apps/api/src/routes/index.ts` mediante `registerPublicRoutes(app)`.
+- La landing pública se sirve desde `GET /api/public/landing/by-slug/:slug` en `apps/api/src/modules/public.ts`.
+- Esa ruta no usa `requireAuth`, `requireTenant` ni `requirePermission`.
+- Por lo tanto, una persona en modo público no visualiza la landing por permisos internos ni por membership: la visualiza como visitante anónimo.
+- El filtro real no es por rol, sino por publicación y plan:
+   - la landing debe existir y tener `enabled=true`
+   - la barbería debe estar activa
+   - la cuenta debe estar activa
+   - el plan debe tener feature `ACCOUNT_LANDING`
+- Si además hay reservas públicas, la disponibilidad y la creación de reservas dependen de:
+   - `bookingEnabled=true`
+   - feature `PUBLIC_BOOKING`
+   - modo `CALENDAR` para consultar disponibilidad o crear turno
+   - en modo `WHATSAPP`, la landing se ve igual, pero no crea turno y deriva la conversación a WhatsApp
+
+Conclusión práctica:
+
+- `OWNER`, `ADMIN`, `BARBERO`, `CAJERO` y `STOCK` aplican al backoffice autenticado.
+- El perfil público no tiene permisos operativos.
+- El visitante público solo puede ver lo que `serializeLanding(...)` expone desde `apps/api/src/modules/public.ts`.
 
 ### Roles faltantes contra el objetivo
 - `SUPERADMIN_PLATFORM`: no existe

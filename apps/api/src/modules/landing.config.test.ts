@@ -97,6 +97,10 @@ function authHeader(app: Awaited<ReturnType<typeof buildServer>>, fixture: Landi
 function landingPayload(slug: string) {
   return {
     landingEnabled: true,
+    bookingEnabled: true,
+    bookingMode: 'CALENDAR_AUTO',
+    bookingWhatsapp: '',
+    bookingWhatsappText: '',
     landingSlug: slug,
     landingTitle: 'Landing de prueba',
     landingSubtitle: 'Presencia pública',
@@ -167,6 +171,65 @@ test('PUT /api/landing-config acepta slug válido y lo normaliza a lowercase', a
 
     const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
     assert.equal(saved.slug, 'barberia-centro');
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PUT /api/landing-config guarda bookingMode WHATSAPP con número válido', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-whatsapp'),
+        bookingMode: 'WHATSAPP',
+        bookingWhatsapp: '+54 9 11 5555-4444',
+        bookingWhatsappText: 'Quiero reservar por WhatsApp.',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(saved.bookingMode, 'WHATSAPP');
+    assert.equal(saved.bookingWhatsapp, '+54 9 11 5555-4444');
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PUT /api/landing-config rechaza reservas por WhatsApp sin número válido', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-whatsapp-invalida'),
+        bookingMode: 'WHATSAPP',
+        bookingWhatsapp: '123',
+      },
+    });
+
+    assert.equal(response.statusCode, 422);
+    const body = response.json() as { fields?: Record<string, string> };
+    assert.equal(body.fields?.bookingWhatsapp, 'Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.');
   } finally {
     await cleanupLandingFixture(fixture);
     await app.close();
