@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
+import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { getPlanLabelKey } from '../lib/accountPlan';
+import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
+import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { getRoleLabel } from '../shared/domain/labels';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -26,7 +28,7 @@ function formatDate(value: string | null | undefined, locale: string) {
   });
 }
 
-type SettingsSection = 'plan' | 'barberias' | 'preferences' | 'security';
+type SettingsSection = 'plan' | 'barberias' | 'landing' | 'preferences' | 'security';
 
 type BarberiaRow = {
   id: string;
@@ -49,12 +51,91 @@ type BarberiaFormState = {
   email: string;
 };
 
+type LandingConfigFormState = {
+  landingEnabled: boolean;
+  landingSlug: string;
+  landingTitle: string;
+  landingSubtitle: string;
+  landingBannerImageUrl: string;
+  landingBannerPhrase: string;
+  landingAboutText: string;
+  landingPrimaryColor: string;
+  landingWhatsapp: string;
+  landingInstagram: string;
+  landingFacebook: string;
+  landingTiktok: string;
+  landingWebsite: string;
+  landingEmail: string;
+  landingPhone: string;
+  landingAddress: string;
+  landingCity: string;
+  landingProvince: string;
+};
+
+type LandingServiceRow = {
+  id: string;
+  name: string;
+  category: string;
+  durationMinutes: number;
+  publicPrice: number;
+  description?: string | null;
+};
+
+type LandingProfessionalRow = {
+  id: string;
+  displayName: string;
+  photoUrl?: string | null;
+  publicRole?: string | null;
+  bioShort?: string | null;
+  activeForPublicBooking: boolean;
+  serviceIds: string[];
+  availability: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  }>;
+};
+
+const weekdayOptions = [
+  { dayOfWeek: 1, label: 'Lunes' },
+  { dayOfWeek: 2, label: 'Martes' },
+  { dayOfWeek: 3, label: 'Miércoles' },
+  { dayOfWeek: 4, label: 'Jueves' },
+  { dayOfWeek: 5, label: 'Viernes' },
+  { dayOfWeek: 6, label: 'Sábado' },
+  { dayOfWeek: 0, label: 'Domingo' },
+];
+
 const sectionPathMap: Record<SettingsSection, string> = {
   plan: '/app/configuracion/plan/estado',
   barberias: '/app/configuracion/barberias',
+  landing: '/app/configuracion/landing',
   preferences: '/app/configuracion/preferencias',
   security: '/app/configuracion/seguridad',
 };
+
+function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
+  return {
+    landingEnabled: false,
+    landingSlug: defaultSlug,
+    landingTitle: '',
+    landingSubtitle: '',
+    landingBannerImageUrl: '',
+    landingBannerPhrase: '',
+    landingAboutText: '',
+    landingPrimaryColor: '#9a5a2b',
+    landingWhatsapp: '',
+    landingInstagram: '',
+    landingFacebook: '',
+    landingTiktok: '',
+    landingWebsite: '',
+    landingEmail: '',
+    landingPhone: '',
+    landingAddress: '',
+    landingCity: '',
+    landingProvince: '',
+  };
+}
 
 function createEmptyBarberiaForm(): BarberiaFormState {
   return {
@@ -85,6 +166,10 @@ function buildBarberiaForm(barberia?: BarberiaRow | null): BarberiaFormState {
 function resolveActiveSection(pathname: string, canViewPlan: boolean): SettingsSection {
   if (pathname.endsWith('/configuracion/barberias')) {
     return 'barberias';
+  }
+
+  if (pathname.endsWith('/configuracion/landing')) {
+    return 'landing';
   }
 
   if (pathname.endsWith('/configuracion/seguridad')) {
@@ -186,6 +271,14 @@ export function ConfiguracionPage() {
   const [processingBarberiaId, setProcessingBarberiaId] = useState<string | null>(null);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
+  const [loadingLanding, setLoadingLanding] = useState(false);
+  const [savingLanding, setSavingLanding] = useState(false);
+  const [savingProfessionalId, setSavingProfessionalId] = useState<string | null>(null);
+  const [savingProfessionalAvailabilityId, setSavingProfessionalAvailabilityId] = useState<string | null>(null);
+  const [landingLinkMessage, setLandingLinkMessage] = useState<string | null>(null);
+  const [landingForm, setLandingForm] = useState<LandingConfigFormState>(createEmptyLandingForm(account?.slug ?? ''));
+  const [landingServices, setLandingServices] = useState<LandingServiceRow[]>([]);
+  const [landingProfessionals, setLandingProfessionals] = useState<LandingProfessionalRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const isPlatformSuperadmin = false;
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
@@ -215,6 +308,15 @@ export function ConfiguracionPage() {
     () => barberiaRows.find((item) => item.id === activeBarberiaId) || null,
     [activeBarberiaId, barberiaRows],
   );
+  const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
+  const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
+  const shouldUseSubdomainPreview = !import.meta.env.DEV;
+  const landingPreviewUrl = landingSlugValidation.ok
+    ? buildPublicLandingUrl(landingSlugValidation.slug, shouldUseSubdomainPreview
+      ? { useSubdomain: true }
+      : { localOrigin: typeof window !== 'undefined' ? window.location.origin : null })
+    : null;
+  const canPreviewLanding = Boolean(landingPreviewUrl) && landingForm.landingEnabled;
   const activeBarberiaCount = useMemo(
     () => barberiaRows.filter((item) => item.activa).length,
     [barberiaRows],
@@ -246,6 +348,63 @@ export function ConfiguracionPage() {
 
     setForm(buildBarberiaForm(editingBarberia));
   }, [dialogOpen, editingBarberia]);
+
+  useEffect(() => {
+    if (!canUseAccountLanding || activeSection !== 'landing' || !activeBarberiaId) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadLandingConfig() {
+      try {
+        setLoadingLanding(true);
+        setError(null);
+        const { data } = await api.get('/landing-config');
+
+        if (cancelled) {
+          return;
+        }
+
+        setLandingForm(data.config ? {
+          ...createEmptyLandingForm(account?.slug ?? ''),
+          ...data.config,
+          landingTitle: data.config.landingTitle ?? '',
+          landingSubtitle: data.config.landingSubtitle ?? '',
+          landingBannerImageUrl: data.config.landingBannerImageUrl ?? '',
+          landingBannerPhrase: data.config.landingBannerPhrase ?? '',
+          landingAboutText: data.config.landingAboutText ?? '',
+          landingPrimaryColor: data.config.landingPrimaryColor ?? '#9a5a2b',
+          landingWhatsapp: data.config.landingWhatsapp ?? '',
+          landingInstagram: data.config.landingInstagram ?? '',
+          landingFacebook: data.config.landingFacebook ?? '',
+          landingTiktok: data.config.landingTiktok ?? '',
+          landingWebsite: data.config.landingWebsite ?? '',
+          landingEmail: data.config.landingEmail ?? '',
+          landingPhone: data.config.landingPhone ?? '',
+          landingAddress: data.config.landingAddress ?? '',
+          landingCity: data.config.landingCity ?? '',
+          landingProvince: data.config.landingProvince ?? '',
+        } : createEmptyLandingForm(account?.slug ?? ''));
+        setLandingServices(data.services ?? []);
+        setLandingProfessionals(data.professionals ?? []);
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la configuración de la landing.' }));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingLanding(false);
+        }
+      }
+    }
+
+    void loadLandingConfig();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [account?.slug, activeBarberiaId, activeSection, canUseAccountLanding]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -320,6 +479,7 @@ export function ConfiguracionPage() {
   const sectionTabs = [
     canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
     { id: 'barberias' as const, label: t('settingsPage.tabs.barberias') },
+    { id: 'landing' as const, label: 'Landing' },
     { id: 'preferences' as const, label: t('settingsPage.tabs.preferences') },
     { id: 'security' as const, label: t('settingsPage.tabs.security') },
   ].filter(Boolean) as Array<{ id: SettingsSection; label: string }>;
@@ -337,6 +497,112 @@ export function ConfiguracionPage() {
     } finally {
       setSendingVerification(false);
     }
+  }
+
+  async function handleSaveLanding(event: FormEvent) {
+    event.preventDefault();
+
+    if (!landingSlugValidation.ok) {
+      setError(landingSlugValidation.message);
+      return;
+    }
+
+    try {
+      setError(null);
+      setLandingLinkMessage(null);
+      setSavingLanding(true);
+      await api.put('/landing-config', landingForm);
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la landing. Revisá el slug y los datos públicos.' }));
+    } finally {
+      setSavingLanding(false);
+    }
+  }
+
+  async function handleCopyLandingLink() {
+    if (!landingPreviewUrl) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(landingPreviewUrl);
+      setLandingLinkMessage('Link copiado al portapapeles.');
+    } catch {
+      setError('No pudimos copiar el link. Podés copiar la URL sugerida manualmente.');
+    }
+  }
+
+  async function handleSaveProfessionalServices(professionalId: string) {
+    const target = landingProfessionals.find((item) => item.id === professionalId);
+    if (!target) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setSavingProfessionalId(professionalId);
+      await api.put(`/landing-config/professional-services/${professionalId}`, { serviceIds: target.serviceIds });
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar los servicios visibles para este profesional.' }));
+    } finally {
+      setSavingProfessionalId(null);
+    }
+  }
+
+  async function handleSaveProfessionalAvailability(professionalId: string) {
+    const target = landingProfessionals.find((item) => item.id === professionalId);
+    if (!target) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setSavingProfessionalAvailabilityId(professionalId);
+      await api.put(`/landing-config/professional-availability/${professionalId}`, {
+        availability: target.availability.filter((range) => range.startTime && range.endTime),
+      });
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la disponibilidad pública de este profesional.' }));
+    } finally {
+      setSavingProfessionalAvailabilityId(null);
+    }
+  }
+
+  function updateProfessionalAvailability(professionalId: string, dayOfWeek: number, patch: { enabled?: boolean; startTime?: string; endTime?: string }) {
+    setLandingProfessionals((current) => current.map((item) => {
+      if (item.id !== professionalId) {
+        return item;
+      }
+
+      const currentRange = item.availability.find((range) => range.dayOfWeek === dayOfWeek);
+
+      if (patch.enabled === false) {
+        return {
+          ...item,
+          availability: item.availability.filter((range) => range.dayOfWeek !== dayOfWeek),
+        };
+      }
+
+      if (!currentRange) {
+        return {
+          ...item,
+          availability: [...item.availability, {
+            dayOfWeek,
+            startTime: patch.startTime ?? '09:00',
+            endTime: patch.endTime ?? '18:00',
+          }].sort((left, right) => left.dayOfWeek - right.dayOfWeek),
+        };
+      }
+
+      return {
+        ...item,
+        availability: item.availability.map((range) => range.dayOfWeek === dayOfWeek ? {
+          ...range,
+          startTime: patch.startTime ?? range.startTime,
+          endTime: patch.endTime ?? range.endTime,
+        } : range),
+      };
+    }));
   }
 
   const planAction = paymentActionPath
@@ -539,6 +805,244 @@ export function ConfiguracionPage() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {activeSection === 'landing' ? (
+        canUseAccountLanding ? (
+          <div className="space-y-6">
+            <form onSubmit={handleSaveLanding} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <p className="text-sm uppercase tracking-[0.18em] text-copper">Landing pública</p>
+                  <h2 className="font-display text-3xl text-ink">Presencia pública por cuenta</h2>
+                  <p className="mt-2 max-w-3xl text-sm text-stone-600">Configurá el slug público, el mensaje principal y los datos de contacto que verá el cliente en la ruta pública.</p>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    disabled={!canPreviewLanding || !landingPreviewUrl}
+                    className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => {
+                      if (landingPreviewUrl) {
+                        window.open(landingPreviewUrl, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                  >
+                    Previsualizar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canPreviewLanding || !landingPreviewUrl}
+                    className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => void handleCopyLandingLink()}
+                  >
+                    Copiar link
+                  </button>
+                </div>
+              </div>
+
+              {loadingLanding ? <p className="mt-5 text-sm text-stone-500">Cargando configuración de landing...</p> : null}
+              {landingPreviewUrl ? <p className="mt-4 text-sm text-stone-600">URL sugerida: <span className="font-semibold text-ink">{landingPreviewUrl}</span></p> : null}
+              {!landingForm.landingEnabled && landingPreviewUrl ? <p className="mt-2 text-sm text-amber-700">Activá la landing para publicar y habilitar la previsualización pública.</p> : null}
+              {landingLinkMessage ? <p className="mt-2 text-sm text-emerald-700">{landingLinkMessage}</p> : null}
+
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                <label className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-700 md:col-span-2">
+                  <span className="flex items-center gap-3 font-medium text-ink">
+                    <input type="checkbox" checked={landingForm.landingEnabled} onChange={(event) => setLandingForm((current) => ({ ...current, landingEnabled: event.target.checked }))} />
+                    Publicar landing pública
+                  </span>
+                  <span className="mt-2 block text-stone-500">Cuando esta opción está activa, la landing queda visible en el slug configurado.</span>
+                </label>
+
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Slug público</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSlug} onChange={(event) => setLandingForm((current) => ({ ...current, landingSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} required minLength={3} />
+                  {!landingSlugValidation.ok ? <span className="mt-2 block text-sm text-red-700">{landingSlugValidation.message}</span> : null}
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Color primario</span>
+                  <input className="h-[50px] w-full rounded-2xl border border-stone-300 px-2 py-2" type="color" value={landingForm.landingPrimaryColor || '#9a5a2b'} onChange={(event) => setLandingForm((current) => ({ ...current, landingPrimaryColor: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2">
+                  <span className="mb-2 block font-medium">Título</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingTitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingTitle: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2">
+                  <span className="mb-2 block font-medium">Subtítulo</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSubtitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingSubtitle: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2">
+                  <span className="mb-2 flex items-center justify-between font-medium">
+                    <span>Frase destacada</span>
+                    <span className="text-xs text-stone-500">{landingForm.landingBannerPhrase.length}/90</span>
+                  </span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingBannerPhrase} maxLength={90} onChange={(event) => setLandingForm((current) => ({ ...current, landingBannerPhrase: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2">
+                  <span className="mb-2 block font-medium">Imagen principal</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="https://..." value={landingForm.landingBannerImageUrl} onChange={(event) => setLandingForm((current) => ({ ...current, landingBannerImageUrl: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2">
+                  <span className="mb-2 block font-medium">Texto sobre la marca</span>
+                  <textarea className="min-h-[160px] w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutText} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutText: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">WhatsApp</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingWhatsapp} onChange={(event) => setLandingForm((current) => ({ ...current, landingWhatsapp: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Teléfono público</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingPhone} onChange={(event) => setLandingForm((current) => ({ ...current, landingPhone: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Email público</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingEmail} onChange={(event) => setLandingForm((current) => ({ ...current, landingEmail: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Sitio web</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingWebsite} onChange={(event) => setLandingForm((current) => ({ ...current, landingWebsite: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Instagram</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingInstagram} onChange={(event) => setLandingForm((current) => ({ ...current, landingInstagram: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Facebook</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingFacebook} onChange={(event) => setLandingForm((current) => ({ ...current, landingFacebook: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">TikTok</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingTiktok} onChange={(event) => setLandingForm((current) => ({ ...current, landingTiktok: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 md:col-span-2">
+                  <span className="mb-2 block font-medium">Dirección</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAddress} onChange={(event) => setLandingForm((current) => ({ ...current, landingAddress: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Ciudad</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingCity} onChange={(event) => setLandingForm((current) => ({ ...current, landingCity: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Provincia</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingProvince} onChange={(event) => setLandingForm((current) => ({ ...current, landingProvince: event.target.value }))} />
+                </label>
+              </div>
+
+              <div className="mt-6 flex justify-end">
+                <button type="submit" disabled={savingLanding || !landingSlugValidation.ok} className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                  {savingLanding ? 'Guardando...' : 'Guardar landing'}
+                </button>
+              </div>
+            </form>
+
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">Servicios por profesional</p>
+              <h2 className="font-display text-3xl text-ink">Qué puede mostrar cada profesional</h2>
+              <p className="mt-2 text-sm text-stone-600">Si un profesional no tiene servicios asociados, la landing pública mostrará todos los servicios activos como fallback.</p>
+
+              <div className="mt-6 grid gap-5 xl:grid-cols-2">
+                {landingProfessionals.map((professional) => (
+                  <article key={professional.id} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <h3 className="font-display text-2xl text-ink">{professional.displayName}</h3>
+                        <p className="mt-1 text-sm text-stone-600">{professional.publicRole || 'Profesional'} · {professional.activeForPublicBooking ? 'Visible en landing' : 'Oculto para la reserva futura'}</p>
+                      </div>
+                      <button type="button" disabled={savingProfessionalId === professional.id} className="rounded-2xl border border-stone-300 px-4 py-3 text-xs font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveProfessionalServices(professional.id)}>
+                        {savingProfessionalId === professional.id ? 'Guardando...' : 'Guardar servicios'}
+                      </button>
+                    </div>
+
+                    <div className="mt-4 grid gap-3">
+                      {landingServices.map((service) => {
+                        const checked = professional.serviceIds.includes(service.id);
+
+                        return (
+                          <label key={service.id} className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) => setLandingProfessionals((current) => current.map((item) => item.id === professional.id ? {
+                                ...item,
+                                serviceIds: event.target.checked ? [...item.serviceIds, service.id] : item.serviceIds.filter((serviceId) => serviceId !== service.id),
+                              } : item))}
+                            />
+                            <span>
+                              <strong className="text-ink">{service.name}</strong>
+                              <span className="block text-xs text-stone-500">{service.category} · {service.durationMinutes} min · ${service.publicPrice}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-6 rounded-[1.5rem] border border-stone-200 bg-white p-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda pública semanal</p>
+                          <p className="mt-1 text-sm text-stone-600">Estas franjas reemplazan el horario genérico de la landing para este profesional.</p>
+                        </div>
+                        <button type="button" disabled={savingProfessionalAvailabilityId === professional.id} className="rounded-2xl border border-stone-300 px-4 py-3 text-xs font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveProfessionalAvailability(professional.id)}>
+                          {savingProfessionalAvailabilityId === professional.id ? 'Guardando...' : 'Guardar agenda'}
+                        </button>
+                      </div>
+
+                      <div className="mt-4 grid gap-3">
+                        {weekdayOptions.map((weekday) => {
+                          const range = professional.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
+
+                          return (
+                            <div key={weekday.dayOfWeek} className="grid gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 md:grid-cols-[160px,1fr,1fr] md:items-center">
+                              <label className="flex items-center gap-3 text-sm font-medium text-ink">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(range)}
+                                  onChange={(event) => updateProfessionalAvailability(professional.id, weekday.dayOfWeek, { enabled: event.target.checked })}
+                                />
+                                <span>{weekday.label}</span>
+                              </label>
+
+                              <label className="text-sm text-stone-700">
+                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Desde</span>
+                                <input
+                                  type="time"
+                                  disabled={!range}
+                                  value={range?.startTime ?? '09:00'}
+                                  onChange={(event) => updateProfessionalAvailability(professional.id, weekday.dayOfWeek, { enabled: true, startTime: event.target.value })}
+                                  className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50"
+                                />
+                              </label>
+
+                              <label className="text-sm text-stone-700">
+                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Hasta</span>
+                                <input
+                                  type="time"
+                                  disabled={!range}
+                                  value={range?.endTime ?? '18:00'}
+                                  onChange={(event) => updateProfessionalAvailability(professional.id, weekday.dayOfWeek, { enabled: true, endTime: event.target.value })}
+                                  className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50"
+                                />
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <UpgradePlanCard
+            eyebrow="Landing pública"
+            title="Tu plan actual no publica una landing propia"
+            description="La landing pública por cuenta queda disponible en Profesional y Multi Sucursal. Desde ahí vas a mostrar tu marca, servicios, equipo y la futura reserva online desde una URL propia."
+            ctaLabel="Ver plan y estado"
+            ctaTo="/app/configuracion/plan/estado"
+          />
+        )
       ) : null}
 
       {activeSection === 'preferences' ? (

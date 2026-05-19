@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import bcrypt from 'bcryptjs';
+import { buildServer } from '../server';
+import { prisma } from '../lib/prisma';
+
+type LandingFixture = {
+  accountId: string;
+  barberiaId: string;
+  ownerId: string;
+  ownerEmail: string;
+};
+
+async function createLandingFixture(): Promise<LandingFixture> {
+  const suffix = `landing-config-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const passwordHash = await bcrypt.hash('secret123', 10);
+
+  const owner = await prisma.usuario.create({
+    data: {
+      nombre: 'Owner',
+      apellido: suffix,
+      email: `owner-${suffix}@example.com`,
+      passwordHash,
+    },
+  });
+
+  const account = await prisma.cuenta.create({
+    data: {
+      ownerId: owner.id,
+      plan: 'PROFESSIONAL',
+      businessName: `Cuenta ${suffix}`,
+      phone: '5491111111111',
+      countryCode: 'AR',
+      slug: `cuenta-${suffix}`,
+      subscription: {
+        create: {
+          plan: 'PROFESSIONAL',
+          countryCode: 'AR',
+          status: 'ACTIVE',
+          provider: 'MANUAL',
+          externalReference: `subscription-${suffix}`,
+        },
+      },
+    },
+  });
+
+  const barberia = await prisma.barberia.create({
+    data: {
+      cuentaId: account.id,
+      nombre: `Barberia ${suffix}`,
+      pais: 'Argentina',
+      ciudad: 'Buenos Aires',
+      activa: true,
+      sucursales: {
+        create: {
+          nombre: 'Sucursal Principal',
+          activa: true,
+        },
+      },
+    },
+  });
+
+  await prisma.usuarioBarberia.create({
+    data: {
+      usuarioId: owner.id,
+      barberiaId: barberia.id,
+      rol: 'OWNER',
+    },
+  });
+
+  return {
+    accountId: account.id,
+    barberiaId: barberia.id,
+    ownerId: owner.id,
+    ownerEmail: owner.email,
+  };
+}
+
+async function cleanupLandingFixture(fixture: LandingFixture) {
+  await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barberia.delete({ where: { id: fixture.barberiaId } });
+  await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.cuenta.delete({ where: { id: fixture.accountId } });
+  await prisma.usuario.deleteMany({ where: { id: fixture.ownerId } });
+}
+
+function authHeader(app: Awaited<ReturnType<typeof buildServer>>, fixture: LandingFixture) {
+  const token = app.jwt.sign({
+    sub: fixture.ownerId,
+    email: fixture.ownerEmail,
+    barberiaId: fixture.barberiaId,
+  });
+
+  return { authorization: `Bearer ${token}` };
+}
+
+function landingPayload(slug: string) {
+  return {
+    landingEnabled: true,
+    landingSlug: slug,
+    landingTitle: 'Landing de prueba',
+    landingSubtitle: 'Presencia pública',
+    landingBannerImageUrl: '',
+    landingBannerPhrase: 'Turnos y marca',
+    landingAboutText: 'Texto de prueba',
+    landingPrimaryColor: '#9a5a2b',
+    landingWhatsapp: '',
+    landingInstagram: '',
+    landingFacebook: '',
+    landingTiktok: '',
+    landingWebsite: '',
+    landingEmail: '',
+    landingPhone: '',
+    landingAddress: '',
+    landingCity: '',
+    landingProvince: '',
+  };
+}
+
+for (const reservedSlug of ['api', 'app', 'www'] as const) {
+  test(`PUT /api/landing-config rechaza slug reservado ${reservedSlug}`, async () => {
+    const app = await buildServer();
+    const fixture = await createLandingFixture();
+
+    try {
+      const response = await app.inject({
+        method: 'PUT',
+        url: '/api/landing-config',
+        headers: {
+          ...authHeader(app, fixture),
+          'content-type': 'application/json',
+        },
+        payload: landingPayload(reservedSlug),
+      });
+
+      assert.equal(response.statusCode, 422);
+      const body = response.json() as { fields?: Record<string, string> };
+      assert.equal(
+        body.fields?.landingSlug,
+        'Ese nombre está reservado para la plataforma. Probá con el nombre de tu barbería.',
+      );
+    } finally {
+      await cleanupLandingFixture(fixture);
+      await app.close();
+    }
+  });
+}
+
+test('PUT /api/landing-config acepta slug válido y lo normaliza a lowercase', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: landingPayload('Barberia-Centro'),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { item: { slug: string } };
+    assert.equal(body.item.slug, 'barberia-centro');
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(saved.slug, 'barberia-centro');
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PUT /api/landing-config rechaza slug duplicado globalmente', async () => {
+  const app = await buildServer();
+  const firstFixture = await createLandingFixture();
+  const secondFixture = await createLandingFixture();
+
+  try {
+    const firstResponse = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, firstFixture),
+        'content-type': 'application/json',
+      },
+      payload: landingPayload('barberia-centro'),
+    });
+
+    assert.equal(firstResponse.statusCode, 200);
+
+    const duplicateResponse = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, secondFixture),
+        'content-type': 'application/json',
+      },
+      payload: landingPayload('barberia-centro'),
+    });
+
+    assert.equal(duplicateResponse.statusCode, 409);
+    const body = duplicateResponse.json() as { message?: string };
+    assert.equal(body.message, 'El slug elegido ya está en uso.');
+  } finally {
+    await cleanupLandingFixture(firstFixture);
+    await cleanupLandingFixture(secondFixture);
+    await app.close();
+  }
+});

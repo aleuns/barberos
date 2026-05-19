@@ -29,6 +29,7 @@ import { ReportesPage } from './pages/ReportesPage';
 import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
+import { PublicLandingPage } from './pages/PublicLandingPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
@@ -168,6 +169,7 @@ export default function App() {
       <Route path="/payment/suspended" element={<PaymentSuspendedPage />} />
       <Route path="/payment/cancelled" element={<PaymentCancelledPage />} />
       <Route path="verify-email" element={<VerifyEmailPage />} />
+      <Route path="/landing/:publicSlug" element={<PublicLandingPage />} />
       <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
       <Route path="/app" element={<Protected />}>
         <Route index element={<AppEntry />} />
@@ -175,6 +177,7 @@ export default function App() {
         <Route path="configuracion" element={<ConfigurationGate />} />
         <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
         <Route path="configuracion/barberias" element={<ConfigurationGate />} />
+        <Route path="configuracion/landing" element={<ConfigurationGate />} />
         <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
         <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
         <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />

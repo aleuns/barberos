@@ -65,7 +65,7 @@ export async function buildServer() {
 
     return reply.code(statusCode).send({
       error: 'REQUEST_ERROR',
-      message: error.message || 'No pudimos procesar la solicitud.',
+      message: error instanceof Error ? error.message : 'No pudimos procesar la solicitud.',
     });
   });
 

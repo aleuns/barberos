@@ -320,6 +320,9 @@ model Barberia {
   movimientosCuentaCliente   MovimientoCuentaCliente[]
   movimientosCuentaProveedor MovimientoCuentaProveedor[]
   conteosInventario          ConteoInventario[]
+  landingConfig              LandingConfig?
+  professionalServices       ProfessionalService[]
+  professionalAvailabilities ProfessionalAvailability[]
 
   @@index([cuentaId])
 }
@@ -401,6 +404,9 @@ model Barbero {
   colorCalendario    String           @default("#a95d2d")
   porcentajeComision Int              @default(0)
   activo             Boolean          @default(true)
+  activeForPublicBooking Boolean      @default(true)
+  publicRole         String?
+  bioShort           String?
   observaciones      String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
@@ -410,6 +416,8 @@ model Barbero {
   turnos             Turno[]
   ventas             Venta[]
   movimientosCaja    MovimientoCaja[]
+  professionalServices ProfessionalService[]
+  publicAvailability ProfessionalAvailability[]
 
   @@index([cuentaId])
   @@index([barberiaId, activo])
@@ -431,6 +439,7 @@ model Servicio {
   turnos          Turno[]
   ventaItems      VentaItem[]
   movimientosCaja MovimientoCaja[]
+  professionalServices ProfessionalService[]
 
   @@index([barberiaId, activo])
 }
@@ -852,6 +861,65 @@ model BackupRun {
   metadataJson    Json?
 
   @@index([status, startedAt])
+}
+
+model LandingConfig {
+  id             String   @id @default(cuid())
+  barberiaId     String   @unique
+  enabled        Boolean  @default(false)
+  slug           String   @unique
+  title          String?
+  subtitle       String?
+  bannerImageUrl String?
+  bannerPhrase   String?
+  aboutText      String?
+  primaryColor   String?
+  whatsapp       String?
+  instagramUrl   String?
+  facebookUrl    String?
+  tiktokUrl      String?
+  websiteUrl     String?
+  publicEmail    String?
+  publicPhone    String?
+  address        String?
+  city           String?
+  province       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  barberia       Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+
+  @@index([enabled])
+}
+
+model ProfessionalService {
+  id             String   @id @default(cuid())
+  barberiaId     String
+  professionalId String
+  serviceId      String
+  createdAt      DateTime @default(now())
+  barberia       Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  professional   Barbero  @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  service        Servicio @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([barberiaId, professionalId, serviceId])
+  @@index([professionalId])
+  @@index([serviceId])
+}
+
+model ProfessionalAvailability {
+  id             String   @id @default(cuid())
+  barberiaId     String
+  professionalId String
+  dayOfWeek      Int
+  startTime      String
+  endTime        String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  barberia       Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  professional   Barbero  @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@unique([professionalId, dayOfWeek, startTime, endTime])
+  @@index([barberiaId, professionalId, dayOfWeek])
 }
 
 model TechnicalAuditLog {

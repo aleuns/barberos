@@ -8,6 +8,7 @@ import { registerServicioRoutes } from '../modules/servicios';
 import { registerProductoRoutes } from '../modules/productos';
 import { registerInventarioRoutes } from '../modules/inventario';
 import { registerPaymentRoutes } from '../modules/payments';
+import { registerLandingRoutes } from '../modules/landing';
 import { registerProveedorRoutes } from '../modules/proveedores';
 import { registerCompraRoutes } from '../modules/compras';
 import { registerTurnoRoutes } from '../modules/turnos';
@@ -30,6 +31,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerProductoRoutes(app);
   await registerInventarioRoutes(app);
   await registerPaymentRoutes(app);
+  await registerLandingRoutes(app);
   await registerProveedorRoutes(app);
   await registerCompraRoutes(app);
   await registerTurnoRoutes(app);

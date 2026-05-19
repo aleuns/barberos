@@ -51,7 +51,7 @@ export const appPermissionSchema = z.enum([
   'settings',
 ]);
 export const accountPlanSchema = z.enum(['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH']);
-export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH']);
+export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'MULTI_BRANCH_LANDING']);
 export const countryCodeSchema = z.string().trim().min(2).max(2).transform((value) => value.toUpperCase());
 export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
 export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
@@ -135,6 +135,118 @@ const registerCountryAliases: Record<string, string> = {
   estados_unidos: 'US',
   unitedstates: 'US',
 };
+
+export const RESERVED_PUBLIC_SUBDOMAINS = [
+  'www',
+  'api',
+  'app',
+  'admin',
+  'login',
+  'checkout',
+  'static',
+  'cdn',
+  'status',
+  'docs',
+  'help',
+  'soporte',
+  'dev',
+  'test',
+  'staging',
+  'sandbox',
+  'barberos',
+  'landing',
+] as const;
+
+const reservedPublicSubdomainSet = new Set<string>(RESERVED_PUBLIC_SUBDOMAINS);
+const landingSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const reservedLandingSlugMessage = 'Ese nombre está reservado para la plataforma. Probá con el nombre de tu barbería.';
+const invalidLandingSlugMessage = 'El slug solo puede tener letras minúsculas, números y guiones.';
+
+export type LandingSlugValidationResult =
+  | { ok: true; slug: string }
+  | { ok: false; message: string };
+
+function normalizeLandingSlugCandidate(slug: string) {
+  return slug.trim().toLowerCase();
+}
+
+function normalizeHostname(hostname: string) {
+  return hostname.trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+function isLocalHostname(hostname: string) {
+  return hostname === 'localhost' || hostname === '127.0.0.1';
+}
+
+export function isReservedPublicSubdomain(slug: string) {
+  const normalized = normalizeLandingSlugCandidate(slug);
+  return normalized.length > 0 && reservedPublicSubdomainSet.has(normalized);
+}
+
+export function validateLandingSlug(slug: string): LandingSlugValidationResult {
+  const normalized = normalizeLandingSlugCandidate(slug);
+
+  if (!normalized) {
+    return { ok: false, message: 'El slug es obligatorio.' };
+  }
+
+  if (normalized.length < 3 || normalized.length > 50) {
+    return { ok: false, message: 'El slug debe tener entre 3 y 50 caracteres.' };
+  }
+
+  if (!landingSlugPattern.test(normalized)) {
+    return { ok: false, message: invalidLandingSlugMessage };
+  }
+
+  if (isReservedPublicSubdomain(normalized)) {
+    return { ok: false, message: reservedLandingSlugMessage };
+  }
+
+  return { ok: true, slug: normalized };
+}
+
+export function resolveLandingSlugFromHost(hostname: string, options?: { baseDomain?: string }) {
+  const normalizedHost = normalizeHostname(hostname);
+  const baseDomain = normalizeHostname(options?.baseDomain ?? 'barberos.fashion');
+
+  if (!normalizedHost || isLocalHostname(normalizedHost) || normalizedHost === baseDomain) {
+    return null;
+  }
+
+  const suffix = `.${baseDomain}`;
+  if (!normalizedHost.endsWith(suffix)) {
+    return null;
+  }
+
+  const candidate = normalizedHost.slice(0, -suffix.length);
+  if (!candidate || candidate.includes('.')) {
+    return null;
+  }
+
+  const validation = validateLandingSlug(candidate);
+  return validation.ok ? validation.slug : null;
+}
+
+export function buildPublicLandingUrl(slug: string, options?: {
+  baseDomain?: string;
+  localOrigin?: string | null;
+  useSubdomain?: boolean;
+  pathPrefix?: string;
+}) {
+  const validation = validateLandingSlug(slug);
+  if (!validation.ok) {
+    return null;
+  }
+
+  if (options?.useSubdomain) {
+    const baseDomain = normalizeHostname(options.baseDomain ?? 'barberos.fashion');
+    return `https://${validation.slug}.${baseDomain}`;
+  }
+
+  const pathPrefix = `/${(options?.pathPrefix ?? 'landing').replace(/^\/+|\/+$/g, '')}`;
+  const localOrigin = options?.localOrigin?.trim().replace(/\/+$/, '') || null;
+  return localOrigin ? `${localOrigin}${pathPrefix}/${validation.slug}` : `${pathPrefix}/${validation.slug}`;
+}
 
 const registerPlanSchema = z.string().trim().transform((value, context) => {
   const normalized = normalizeToken(value).replace(/\s+/g, '_');
@@ -252,6 +364,55 @@ export const servicioSchema = z.object({
   duracionMinutos: z.number().int().positive(),
   precio: z.number().int().nonnegative(),
   descripcion: optionalNullableString,
+});
+
+export const MAX_BANNER_PHRASE_LENGTH = 90;
+
+export const landingSlugSchema = z.string().trim().min(3).max(50).superRefine((value, context) => {
+  const validation = validateLandingSlug(value);
+  if (!validation.ok) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: validation.message,
+    });
+  }
+}).transform((value) => normalizeLandingSlugCandidate(value));
+
+export const landingConfigSchema = z.object({
+  landingEnabled: z.boolean(),
+  landingSlug: landingSlugSchema,
+  landingTitle: z.string().trim().max(120).optional().nullable(),
+  landingSubtitle: z.string().trim().max(180).optional().nullable(),
+  landingBannerImageUrl: z.string().trim().url().optional().or(z.literal('')).nullable(),
+  landingBannerPhrase: z.string().trim().max(MAX_BANNER_PHRASE_LENGTH).optional().nullable(),
+  landingAboutText: z.string().trim().max(2000).optional().nullable(),
+  landingPrimaryColor: z.string().trim().max(20).optional().nullable(),
+  landingWhatsapp: z.string().trim().max(40).optional().nullable(),
+  landingInstagram: z.string().trim().url().optional().or(z.literal('')).nullable(),
+  landingFacebook: z.string().trim().url().optional().or(z.literal('')).nullable(),
+  landingTiktok: z.string().trim().url().optional().or(z.literal('')).nullable(),
+  landingWebsite: z.string().trim().url().optional().or(z.literal('')).nullable(),
+  landingEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  landingPhone: z.string().trim().max(40).optional().nullable(),
+  landingAddress: z.string().trim().max(160).optional().nullable(),
+  landingCity: z.string().trim().max(80).optional().nullable(),
+  landingProvince: z.string().trim().max(80).optional().nullable(),
+});
+
+export const professionalServiceAssignmentSchema = z.object({
+  professionalId: z.string().min(1),
+  serviceIds: z.array(z.string().min(1)).default([]),
+});
+
+export const professionalAvailabilityRangeSchema = z.object({
+  dayOfWeek: z.number().int().min(0).max(6),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/),
+});
+
+export const professionalAvailabilityAssignmentSchema = z.object({
+  professionalId: z.string().min(1),
+  availability: z.array(professionalAvailabilityRangeSchema).default([]),
 });
 
 export const proveedorSchema = z.object({
@@ -536,12 +697,16 @@ export const accountPlanLimits: Record<AccountPlan, { branches: number; barbers:
 
 export const accountPlanFeatures: Record<AccountPlan, AccountFeature[]> = {
   INITIAL: [],
-  PROFESSIONAL: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING'],
-  MULTI_BRANCH: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH'],
+  PROFESSIONAL: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT'],
+  MULTI_BRANCH: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'MULTI_BRANCH_LANDING'],
 };
 
 export function hasAccountFeature(plan: AccountPlan, feature: AccountFeature) {
   return accountPlanFeatures[plan].includes(feature);
+}
+
+export function canUseFeature(plan: AccountPlan, feature: AccountFeature) {
+  return hasAccountFeature(plan, feature);
 }
 
 export function getAccountPlanLimit(plan: AccountPlan, key: keyof (typeof accountPlanLimits)[AccountPlan]) {
