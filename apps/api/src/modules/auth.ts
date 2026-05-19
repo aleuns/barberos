@@ -9,6 +9,7 @@ import { createInitialSubscription, serializeSubscription } from '../lib/payment
 import { prisma } from '../lib/prisma';
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
+import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE } from '../services/referral.service';
 
 function normalizeSlug(value: string) {
   return (
@@ -192,57 +193,76 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
-    const payload = await prisma.$transaction(async (tx: any) => {
-      const user = await tx.usuario.create({
-        data: {
-          nombre: input.nombre,
-          apellido: input.apellido,
-          email: input.email,
-          passwordHash,
-        },
-      });
+    let payload;
 
-      const slug = await buildUniqueAccountSlug(tx, input.businessName);
+    try {
+      payload = await prisma.$transaction(async (tx: any) => {
+        const user = await tx.usuario.create({
+          data: {
+            nombre: input.nombre,
+            apellido: input.apellido,
+            email: input.email,
+            passwordHash,
+          },
+        });
 
-      await tx.cuenta.create({
-        data: {
-          ownerId: user.id,
-          plan: input.plan,
-          businessName: input.businessName,
-          phone: input.telefono,
-          countryCode: input.countryCode,
-          slug,
-          branding: {
-            create: {
-              businessName: input.businessName,
-              welcomeText: `Bienvenido a ${input.businessName}`,
-              whatsappNumber: input.telefono,
-              publicBookingSlug: input.plan === 'INITIAL' ? null : slug,
+        const slug = await buildUniqueAccountSlug(tx, input.businessName);
+
+        await tx.cuenta.create({
+          data: {
+            ownerId: user.id,
+            plan: input.plan,
+            businessName: input.businessName,
+            phone: input.telefono,
+            countryCode: input.countryCode,
+            slug,
+            branding: {
+              create: {
+                businessName: input.businessName,
+                welcomeText: `Bienvenido a ${input.businessName}`,
+                whatsappNumber: input.telefono,
+                publicBookingSlug: input.plan === 'INITIAL' ? null : slug,
+              },
             },
           },
-        },
-      });
+        });
 
-      const account = await tx.cuenta.findUniqueOrThrow({
-        where: { ownerId: user.id },
-        select: { id: true, plan: true, countryCode: true },
-      });
+        const account = await tx.cuenta.findUniqueOrThrow({
+          where: { ownerId: user.id },
+          select: { id: true, plan: true, countryCode: true },
+        });
 
-      await createInitialSubscription(tx, account);
+        const subscription = await createInitialSubscription(tx, account);
+        await ensureReferralCodeForAccount(account.id, tx);
 
-      const hydratedUser = await tx.usuario.findUniqueOrThrow({
-        where: { id: user.id },
-        include: {
-          barberias: {
-            include: { barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } } },
-            orderBy: { createdAt: 'asc' },
+        if (input.referralCode) {
+          await createReferralForNewAccount(account.id, input.referralCode, tx);
+        }
+
+        if (subscription.status === 'TRIAL') {
+          await awardReferralPointsIfEligible(account.id, account.plan, tx);
+        }
+
+        const hydratedUser = await tx.usuario.findUniqueOrThrow({
+          where: { id: user.id },
+          include: {
+            barberias: {
+              include: { barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } } },
+              orderBy: { createdAt: 'asc' },
+            },
+            ownedAccount: { include: { branding: true, subscription: true } },
           },
-          ownedAccount: { include: { branding: true, subscription: true } },
-        },
-      });
+        });
 
-      return serializeSession(app, hydratedUser, null);
-    });
+        return serializeSession(app, hydratedUser, null);
+      });
+    } catch (error) {
+      if (error instanceof Error && (error.message === INVALID_REFERRAL_CODE_MESSAGE || error.message.includes('referido'))) {
+        return reply.badRequest(error.message);
+      }
+
+      throw error;
+    }
 
     await issueEmailVerification({
       id: payload.user.id,

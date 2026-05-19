@@ -51,7 +51,7 @@ type AuthState = {
 type AuthContextValue = AuthState & {
   loading: boolean;
   login: (email: string, password: string) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null; accessDecision: AuthState['accessDecision'] }>;
-  register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string }) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null }>;
+  register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string }) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null }>;
   createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
   refresh: () => Promise<void>;
@@ -110,7 +110,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return data;
   }
 
-  async function register(payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string }) {
+  async function register(payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string }) {
     const { data } = await api.post('/auth/register', payload);
     setState({
       token: data.token,

@@ -2,6 +2,7 @@ import {
   BarChart3,
   CalendarClock,
   ChevronDown,
+  Gift,
   LayoutDashboard,
   Lock,
   Package2,
@@ -252,6 +253,13 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'reports',
     },
     {
+      key: 'referidos',
+      label: t('sidebar.referrals'),
+      path: '/app/referidos',
+      icon: <Gift size={18} />,
+      requiredPermission: 'settings',
+    },
+    {
       key: 'configuracion',
       label: t('sidebar.settings'),
       path: '/app/configuracion',
@@ -264,7 +272,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
         key: 'sistema',
         label: 'Sistema',
         path: '/app/sistema/estado',
-        activePaths: ['/app/sistema/estado', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria'],
+        activePaths: ['/app/sistema/estado', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
         icon: <Settings size={18} />,
       }]
     : [], [user?.platformRole]);

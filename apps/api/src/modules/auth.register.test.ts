@@ -77,7 +77,7 @@ test('register returns a controlled validation error when business name is missi
       },
     });
 
-    assert.equal(response.statusCode, 400);
+    assert.equal(response.statusCode, 422);
     assert.match(response.body, /Falta completar el nombre comercial/);
   } finally {
     await app.close();

@@ -62,6 +62,22 @@ enum AccountSubscriptionStatus {
   CANCELLED
 }
 
+enum ReferralStatus {
+  PENDING
+  ACTIVE
+  POINTS_AWARDED
+  CANCELLED
+  REJECTED
+}
+
+enum ReferralPointLedgerType {
+  REFERRER_REWARD
+  REFERRED_WELCOME_REWARD
+  ADJUSTMENT
+  REDEEMED
+  REVERSED
+}
+
 enum PaymentProvider {
   MERCADO_PAGO
   MANUAL
@@ -241,6 +257,10 @@ model Cuenta {
   owner        Usuario         @relation("CuentaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   branding     AccountBranding?
   subscription AccountSubscription?
+  referralCode ReferralCode?
+  referralsMade Referral[]      @relation("ReferralReferrerAccount")
+  referralsReceived Referral[]  @relation("ReferralReferredAccount")
+  referralLedger ReferralPointLedger[]
   barberias    Barberia[]
   clientes     Cliente[]
   barberos     Barbero[]
@@ -285,6 +305,63 @@ model AccountBranding {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   account            Cuenta   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+model ReferralCode {
+  id        String   @id @default(cuid())
+  accountId String   @unique
+  code      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  account   Cuenta   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  referrals Referral[]
+
+  @@index([active])
+}
+
+model Referral {
+  id                       String         @id @default(cuid())
+  referralCodeId           String
+  referrerAccountId        String
+  referredAccountId        String         @unique
+  status                   ReferralStatus @default(PENDING)
+  initialPlan              AccountPlan?
+  awardedPlan              AccountPlan?
+  referrerAwardedPoints    Int            @default(0)
+  referredAwardedPoints    Int            @default(0)
+  registeredAt             DateTime       @default(now())
+  activatedAt              DateTime?
+  referrerPointsAwardedAt  DateTime?
+  referredPointsAwardedAt  DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+  referralCode             ReferralCode   @relation(fields: [referralCodeId], references: [id], onDelete: Restrict)
+  referrerAccount          Cuenta         @relation("ReferralReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: Cascade)
+  referredAccount          Cuenta         @relation("ReferralReferredAccount", fields: [referredAccountId], references: [id], onDelete: Cascade)
+  pointLedger              ReferralPointLedger[]
+
+  @@index([referralCodeId])
+  @@index([referrerAccountId, status])
+  @@index([referredAccountId, status])
+  @@index([registeredAt])
+  @@index([activatedAt])
+}
+
+model ReferralPointLedger {
+  id          String                  @id @default(cuid())
+  accountId   String
+  referralId  String?
+  type        ReferralPointLedgerType
+  points      Int
+  description String?
+  createdAt   DateTime                @default(now())
+  account     Cuenta                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  referral    Referral?               @relation(fields: [referralId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([referralId])
+  @@index([type, createdAt])
 }
 
 model Barberia {

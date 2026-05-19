@@ -1,6 +1,7 @@
-import { normalizeCountryCode, type AccountPlan } from '@barberia/shared';
-import { FormEvent, useMemo, useState } from 'react';
+import { normalizeCountryCode, normalizeReferralCode, type AccountPlan } from '@barberia/shared';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
@@ -38,9 +39,59 @@ export function RegisterPage() {
     const rawPlan = searchParams.get('plan') ?? 'professional';
     return publicPlanToAccountPlan[rawPlan] ?? 'PROFESSIONAL';
   }, [searchParams]);
-  const [form, setForm] = useState({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: 'AR', plan: initialPlan, password: '' });
+  const initialReferralCode = useMemo(() => normalizeReferralCode(searchParams.get('ref') ?? ''), [searchParams]);
+  const [form, setForm] = useState({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: 'AR', plan: initialPlan, password: '', referralCode: initialReferralCode });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [referralState, setReferralState] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({ status: initialReferralCode ? 'checking' : 'idle', message: '' });
+
+  useEffect(() => {
+    if (!initialReferralCode) {
+      return;
+    }
+
+    setForm((current) => (current.referralCode ? current : { ...current, referralCode: initialReferralCode }));
+  }, [initialReferralCode]);
+
+  useEffect(() => {
+    const normalizedCode = normalizeReferralCode(form.referralCode);
+
+    if (!normalizedCode) {
+      setReferralState({ status: 'idle', message: '' });
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setReferralState({ status: 'checking', message: t('auth.register.referralChecking') });
+      void api.get(`/referrals/codes/${encodeURIComponent(normalizedCode)}/validate`)
+        .then((response) => {
+          if (cancelled) {
+            return;
+          }
+
+          setReferralState({
+            status: response.data.valid ? 'valid' : 'invalid',
+            message: response.data.message,
+          });
+        })
+        .catch(() => {
+          if (cancelled) {
+            return;
+          }
+
+          setReferralState({
+            status: 'invalid',
+            message: t('auth.register.referralInvalid'),
+          });
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [form.referralCode, t]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -60,7 +111,12 @@ export function RegisterPage() {
       setSubmitting(true);
       setError('');
       const normalizedCountryCode = normalizeCountryCode(form.countryCode);
-      const session = await register({ ...form, email: trimmedEmail, countryCode: normalizedCountryCode });
+      const session = await register({
+        ...form,
+        email: trimmedEmail,
+        countryCode: normalizedCountryCode,
+        referralCode: normalizeReferralCode(form.referralCode) || undefined,
+      });
       const subscription = session.account?.subscription;
 
       if (!subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE') {
@@ -106,6 +162,20 @@ export function RegisterPage() {
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
+          <div className="md:col-span-2">
+            <input
+              className={`w-full rounded-2xl border px-4 py-3 ${referralState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : referralState.status === 'invalid' ? 'border-rose-400 bg-rose-50/40' : 'border-stone-300'}`}
+              placeholder={t('auth.register.referralPlaceholder')}
+              value={form.referralCode}
+              onChange={(e) => setForm((current) => ({ ...current, referralCode: normalizeReferralCode(e.target.value) }))}
+            />
+            <p className="mt-2 text-xs leading-5 text-stone-500">{t('auth.register.referralHelp')}</p>
+            {referralState.status !== 'idle' ? (
+              <p className={`mt-2 text-sm ${referralState.status === 'valid' ? 'text-emerald-700' : referralState.status === 'invalid' ? 'text-rose-600' : 'text-stone-500'}`}>
+                {referralState.message}
+              </p>
+            ) : null}
+          </div>
           <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="password" placeholder={t('auth.register.passwordPlaceholder')} value={form.password} onChange={(e) => setForm((c) => ({ ...c, password: e.target.value }))} />
         </div>
         {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}

@@ -15,6 +15,7 @@ export function SystemSectionNav() {
     { to: '/app/sistema/estado', label: 'Estado' },
     { to: '/app/sistema/backups', label: 'Backups' },
     { to: '/app/sistema/alertas', label: 'Alertas' },
+    { to: '/app/sistema/referidos', label: 'Referidos' },
     { to: '/app/sistema/auditoria', label: 'Auditoría técnica' },
   ];
 

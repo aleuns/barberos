@@ -30,11 +30,13 @@ import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
+import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
+import { SystemReferralsPage } from './pages/SystemReferralsPage';
 
 const SmokeLoginPage = smokeLoginEnabled ? lazy(() => import('./pages/SmokeLoginPage').then((module) => ({ default: module.SmokeLoginPage }))) : null;
 
@@ -175,6 +177,7 @@ export default function App() {
         <Route index element={<AppEntry />} />
         <Route path="onboarding" element={<OnboardingPage />} />
         <Route path="configuracion" element={<ConfigurationGate />} />
+        <Route path="referidos" element={<RoleGate permission="settings"><ReferralsPage /></RoleGate>} />
         <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
         <Route path="configuracion/barberias" element={<ConfigurationGate />} />
         <Route path="configuracion/landing" element={<ConfigurationGate />} />
@@ -185,6 +188,7 @@ export default function App() {
         <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
         <Route path="sistema/alertas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
         <Route path="sistema/auditoria" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />
+        <Route path="sistema/referidos" element={<SuperadminGate><SystemReferralsPage /></SuperadminGate>} />
         <Route element={<OperationalGate />}>
           <Route path="dashboard" element={<RoleGate permission="dashboard"><DashboardPage /></RoleGate>} />
           <Route path="clientes" element={<RoleGate permission="customers"><ClientesPage /></RoleGate>} />

@@ -10,6 +10,15 @@ function normalizeToken(value: string) {
     .toLowerCase();
 }
 
+export function normalizeReferralCode(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
 const countryCodeAliases: Record<string, 'AR' | 'UY' | 'CL'> = {
   ar: 'AR',
   argentina: 'AR',
@@ -299,6 +308,10 @@ export const registerSchema = z.object({
   countryCode: registerCountryCodeSchema.default('AR'),
   plan: registerPlanSchema,
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres.'),
+  referralCode: z.union([z.string(), z.undefined()]).transform((value) => {
+    const normalized = normalizeReferralCode(value ?? '');
+    return normalized.length > 0 ? normalized : undefined;
+  }).optional(),
 });
 
 export const createMercadoPagoSubscriptionSchema = z.object({

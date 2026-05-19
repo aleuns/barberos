@@ -24,6 +24,8 @@ import {
 } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
+import { requireSuperadmin } from '../middlewares/platform';
+import { awardReferralPointsIfEligible } from '../services/referral.service';
 
 async function loadOwnedAccount(userId: string) {
   return prisma.cuenta.findUnique({
@@ -70,23 +72,101 @@ async function syncMercadoPagoSubscription(paymentId: string) {
     return null;
   }
 
+  const externalReference = String(payment.external_reference);
+  const providerPaymentId = String(payment.id);
+  const providerStatusDetail = payment.status_detail ?? payment.status;
   const nextStatus = mapMercadoPagoStatus(payment.status);
   const billingWindow = nextStatus === 'ACTIVE' ? buildBillingWindow(new Date()) : null;
 
-  return prisma.accountSubscription.update({
-    where: { externalReference: payment.external_reference },
-    data: {
-      status: nextStatus,
-      providerPaymentId: String(payment.id),
-      lastProviderStatus: payment.status_detail ?? payment.status,
-      activatedAt: nextStatus === 'ACTIVE' ? new Date() : null,
-      nextBillingAt: billingWindow?.nextBillingAt ?? null,
-      gracePeriodEndsAt: billingWindow?.gracePeriodEndsAt ?? null,
-    },
+  return prisma.$transaction(async (tx) => {
+    const subscription = await tx.accountSubscription.update({
+      where: { externalReference },
+      data: {
+        status: nextStatus,
+        providerPaymentId,
+        lastProviderStatus: providerStatusDetail,
+        activatedAt: nextStatus === 'ACTIVE' ? new Date() : null,
+        nextBillingAt: billingWindow?.nextBillingAt ?? null,
+        gracePeriodEndsAt: billingWindow?.gracePeriodEndsAt ?? null,
+      },
+    });
+
+    if (nextStatus === 'ACTIVE') {
+      await awardReferralPointsIfEligible(subscription.accountId, subscription.plan, tx);
+    }
+
+    return subscription;
+  });
+}
+
+async function activateSubscriptionManually(accountId: string, note: string) {
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.accountSubscription.findUnique({
+      where: { accountId },
+      select: {
+        id: true,
+        accountId: true,
+        plan: true,
+        status: true,
+        provider: true,
+      },
+    });
+
+    if (!current) {
+      throw new Error('No encontramos una suscripción asociada a la cuenta indicada.');
+    }
+
+    if (current.status === 'ACTIVE') {
+      return current;
+    }
+
+    if (current.status !== 'PENDING_ACTIVATION' || current.provider !== 'MANUAL') {
+      throw new Error('Solo se pueden activar manualmente suscripciones pendientes con proveedor manual.');
+    }
+
+    const billingWindow = buildBillingWindow(new Date());
+    const subscription = await tx.accountSubscription.update({
+      where: { id: current.id },
+      data: {
+        status: 'ACTIVE',
+        activatedAt: new Date(),
+        nextBillingAt: billingWindow.nextBillingAt,
+        gracePeriodEndsAt: billingWindow.gracePeriodEndsAt,
+        lastProviderStatus: note,
+      },
+    });
+
+    await awardReferralPointsIfEligible(subscription.accountId, subscription.plan, tx);
+
+    return subscription;
   });
 }
 
 export async function registerPaymentRoutes(app: FastifyInstance) {
+  app.post('/admin/payments/accounts/:accountId/activate-manual', { preHandler: [requireAuth, requireSuperadmin] }, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a activar.');
+    }
+
+    try {
+      const subscription = await activateSubscriptionManually(accountId, `manual_activation_by_${request.authUser!.id}`);
+
+      return {
+        accountId,
+        subscription: serializeSubscription(subscription),
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('No encontramos')) {
+        return reply.notFound(error.message);
+      }
+
+      return reply.badRequest(error instanceof Error ? error.message : 'No se pudo activar manualmente la suscripción.');
+    }
+  });
+
   app.get('/payments/mercadopago/debug/me', { preHandler: [requireAuth] }, async () => {
     const user = await fetchMercadoPagoCurrentUser();
 
