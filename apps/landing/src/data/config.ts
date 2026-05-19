@@ -11,7 +11,7 @@ function resolveAppPublicUrl() {
     return 'http://localhost:5174';
   }
 
-  return 'https://barberos.fashion';
+  return 'https://app.barberos.fashion';
 }
 
 const appPublicUrl = resolveAppPublicUrl();
