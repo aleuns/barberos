@@ -713,7 +713,6 @@ async function createScenarioFixtures(
         ? await tx.producto.update({ where: { id: existingProduct.id }, data: productData, select: { id: true, nombre: true, precioVenta: true, stockActual: true } })
         : await tx.producto.create({ data: { barberiaId: barberia.id, codigoInterno: productDefinition.codigoInterno, ...productData }, select: { id: true, nombre: true, precioVenta: true, stockActual: true } });
       track('Producto', product.id);
-      products.push({ ...product, ventaCantidad: productDefinition.ventaCantidad });
 
       const initialMovement = await tx.movimientoInventario.findFirst({
         where: {
@@ -737,14 +736,7 @@ async function createScenarioFixtures(
             },
           })
         : await tx.movimientoInventario.create({
-      products.push({
-        ...product,
-        codigoInterno: productDefinition.codigoInterno,
-        precioCompra: productDefinition.precioCompra,
-        initialStock,
-        ventaCantidad: productDefinition.ventaCantidad,
-        compraCantidad: productDefinition.compraCantidad,
-      });
+            data: {
               barberiaId: barberia.id,
               productoId: product.id,
               tipoMovimiento: 'ENTRADA',
@@ -757,6 +749,14 @@ async function createScenarioFixtures(
               observacion: `Stock inicial demo para ${scenario.businessName}`,
             },
           });
+      products.push({
+        ...product,
+        codigoInterno: productDefinition.codigoInterno,
+        precioCompra: productDefinition.precioCompra,
+        initialStock,
+        ventaCantidad: productDefinition.ventaCantidad,
+        compraCantidad: productDefinition.compraCantidad,
+      });
       track('MovimientoInventario', initialMovementRecord.id);
     }
 
