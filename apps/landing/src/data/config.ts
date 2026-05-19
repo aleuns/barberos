@@ -1,6 +1,23 @@
 export const productName = 'Barber Manager';
-export const appLoginUrl = 'http://localhost:5174/login';
-export const appRegisterUrl = 'http://localhost:5174/register';
+
+function resolveAppPublicUrl() {
+  const configuredUrl = (import.meta.env.VITE_APP_PUBLIC_URL as string | undefined)?.trim().replace(/\/+$/, '');
+
+  if (configuredUrl) {
+    return configuredUrl;
+  }
+
+  if (import.meta.env.DEV) {
+    return 'http://localhost:5174';
+  }
+
+  return 'https://barberos.fashion';
+}
+
+const appPublicUrl = resolveAppPublicUrl();
+
+export const appLoginUrl = `${appPublicUrl}/login`;
+export const appRegisterUrl = `${appPublicUrl}/register`;
 export const contactEmail = 'info@barberos.fashion';
 export const contactWhatsapp = '5492915044843';
 export const shareText = 'Conoce Barber Manager, un sistema online para turnos, caja, ventas, inventario y operación por sucursal.';
