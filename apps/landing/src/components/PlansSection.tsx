@@ -1,3 +1,4 @@
+import { buildRegisterPath, type AccountPlan } from '@barberia/shared';
 import { useMemo, useState } from 'react';
 import {
   formatPlanCurrency,
@@ -9,6 +10,13 @@ import {
   type LandingPlan,
   type LandingPlanId,
 } from '../data/plans';
+import { appRegisterUrl } from '../data/config';
+
+const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
+  initial: 'INITIAL',
+  professional: 'PROFESSIONAL',
+  multi_branch: 'MULTI_BRANCH',
+};
 
 function planPillClass(plan: LandingPlan) {
   return plan.featured
@@ -40,7 +48,7 @@ function renderPriceBlock(plan: LandingPlan, billingCycle: LandingBillingCycle, 
   };
 }
 
-export function PlansSection() {
+export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
   const [billingCycle, setBillingCycle] = useState<LandingBillingCycle>('annual');
   const [expandedPlanId, setExpandedPlanId] = useState<LandingPlanId | null>(null);
   const maxSavings = useMemo(() => Math.max(...plans.map((plan) => getPlanSavingsPercentage(plan.id))), []);
@@ -92,6 +100,10 @@ export function PlansSection() {
               {plans.map((plan) => {
                 const pricing = renderPriceBlock(plan, billingCycle, true);
                 const isExpanded = expandedPlanId === plan.id;
+                const registerHref = `${appRegisterUrl}${buildRegisterPath({
+                  plan: landingPlanIdToAccountPlan[plan.id],
+                  referralCode,
+                })}`;
 
                 return (
                   <article
@@ -133,7 +145,7 @@ export function PlansSection() {
                     </div>
 
                     <a
-                      href={plan.href}
+                      href={registerHref}
                       className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-[#36a700] px-5 py-3.5 text-sm font-semibold uppercase tracking-[0.05em] text-white transition hover:bg-[#309300] sm:text-base"
                     >
                       {plan.cta}

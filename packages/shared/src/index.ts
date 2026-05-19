@@ -19,6 +19,86 @@ export function normalizeReferralCode(value: string) {
     .replace(/[^A-Z0-9]/g, '');
 }
 
+export function resolveRegisterPlanParam(value?: string | null): z.infer<typeof accountPlanSchema> | null {
+  if (!value) {
+    return null;
+  }
+
+  const normalized = normalizeToken(value).replace(/\s+/g, '_');
+
+  switch (normalized) {
+    case 'inicial':
+    case 'initial':
+    case 'initial_plan':
+      return 'INITIAL';
+    case 'pro':
+    case 'professional':
+    case 'professional_monthly':
+    case 'professional_annual':
+      return 'PROFESSIONAL';
+    case 'multi':
+    case 'multi_branch':
+    case 'multi_branch_monthly':
+    case 'multi_branch_annual':
+      return 'MULTI_BRANCH';
+    default:
+      return null;
+  }
+}
+
+export function buildRegisterPlanParam(plan: z.infer<typeof accountPlanSchema>) {
+  switch (plan) {
+    case 'INITIAL':
+      return 'inicial';
+    case 'PROFESSIONAL':
+      return 'pro';
+    case 'MULTI_BRANCH':
+      return 'multi';
+    default:
+      return 'pro';
+  }
+}
+
+export function buildRegisterPath(options: { plan: z.infer<typeof accountPlanSchema>; referralCode?: string | null }) {
+  const params = new URLSearchParams();
+  params.set('plan', buildRegisterPlanParam(options.plan));
+
+  const referralCode = normalizeReferralCode(options.referralCode ?? '');
+  if (referralCode) {
+    params.set('ref', referralCode);
+  }
+
+  return `/register?${params.toString()}`;
+}
+
+export function buildReferralInvitationPath(referralCode?: string | null) {
+  const normalizedCode = normalizeReferralCode(referralCode ?? '');
+  if (!normalizedCode) {
+    return '/';
+  }
+
+  const params = new URLSearchParams({ ref: normalizedCode });
+  return `/?${params.toString()}`;
+}
+
+export function buildReferralPlanSelectionPath(referralCode?: string | null) {
+  return `${buildReferralInvitationPath(referralCode)}#planes`;
+}
+
+export function resolveRegisterEntry(search: string | URLSearchParams) {
+  const params = typeof search === 'string'
+    ? new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+    : search;
+  const referralCode = normalizeReferralCode(params.get('ref') ?? '');
+  const plan = resolveRegisterPlanParam(params.get('plan'));
+
+  return {
+    plan,
+    referralCode,
+    redirectTo: plan ? null : buildReferralPlanSelectionPath(referralCode),
+  };
+}
+
 const countryCodeAliases: Record<string, 'AR' | 'UY' | 'CL'> = {
   ar: 'AR',
   argentina: 'AR',
@@ -121,10 +201,13 @@ export const loginSchema = z.object({
 });
 
 const registerPlanAliases: Record<string, z.infer<typeof accountPlanSchema>> = {
+  inicial: 'INITIAL',
   initial: 'INITIAL',
+  pro: 'PROFESSIONAL',
   professional: 'PROFESSIONAL',
   professional_monthly: 'PROFESSIONAL',
   professional_annual: 'PROFESSIONAL',
+  multi: 'MULTI_BRANCH',
   multi_branch: 'MULTI_BRANCH',
   multi_branch_monthly: 'MULTI_BRANCH',
   multi_branch_annual: 'MULTI_BRANCH',

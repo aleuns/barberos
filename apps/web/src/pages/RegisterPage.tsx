@@ -1,24 +1,15 @@
-import { normalizeCountryCode, normalizeReferralCode, type AccountPlan } from '@barberia/shared';
+import { normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberia/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { buildMarketingSiteUrl } from '../lib/marketingSite';
 import { useI18n } from '../shared/i18n/i18n';
 
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
-
-const publicPlanToAccountPlan: Record<string, AccountPlan> = {
-  initial: 'INITIAL',
-  professional: 'PROFESSIONAL',
-  professional_monthly: 'PROFESSIONAL',
-  professional_annual: 'PROFESSIONAL',
-  multi_branch: 'MULTI_BRANCH',
-  multi_branch_monthly: 'MULTI_BRANCH',
-  multi_branch_annual: 'MULTI_BRANCH',
-};
 
 const countryOptions = [
   { value: 'AR', label: 'Argentina' },
@@ -35,15 +26,29 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { t } = useI18n();
-  const initialPlan = useMemo<AccountPlan>(() => {
-    const rawPlan = searchParams.get('plan') ?? 'professional';
-    return publicPlanToAccountPlan[rawPlan] ?? 'PROFESSIONAL';
-  }, [searchParams]);
-  const initialReferralCode = useMemo(() => normalizeReferralCode(searchParams.get('ref') ?? ''), [searchParams]);
-  const [form, setForm] = useState({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: 'AR', plan: initialPlan, password: '', referralCode: initialReferralCode });
+  const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
+  const selectedPlan = registerEntry.plan;
+  const initialReferralCode = registerEntry.referralCode;
+  const [form, setForm] = useState({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: 'AR', plan: (selectedPlan ?? 'INITIAL') as AccountPlan, password: '', referralCode: initialReferralCode });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [referralState, setReferralState] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({ status: initialReferralCode ? 'checking' : 'idle', message: '' });
+
+  useEffect(() => {
+    if (!registerEntry.redirectTo) {
+      return;
+    }
+
+    window.location.replace(buildMarketingSiteUrl(registerEntry.redirectTo));
+  }, [registerEntry.redirectTo]);
+
+  useEffect(() => {
+    if (!selectedPlan) {
+      return;
+    }
+
+    setForm((current) => (current.plan === selectedPlan ? current : { ...current, plan: selectedPlan }));
+  }, [selectedPlan]);
 
   useEffect(() => {
     if (!initialReferralCode) {
@@ -140,6 +145,18 @@ export function RegisterPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (!selectedPlan) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-sand px-6 text-center text-stone-600">
+        <div>
+          <p className="text-sm uppercase tracking-[0.3em] text-copper">Planes</p>
+          <h1 className="mt-3 font-display text-4xl text-ink">Redirigiendo a la selección de plan</h1>
+          <p className="mt-3 max-w-md text-sm leading-6">Necesitamos que elijas un plan antes de crear la cuenta. Conservamos tu código de referido durante el redireccionamiento.</p>
+        </div>
+      </div>
+    );
   }
 
   return (

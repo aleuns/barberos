@@ -1,5 +1,5 @@
 import { AccountPlan, Prisma, ReferralPointLedgerType, ReferralStatus } from '@prisma/client';
-import { normalizeReferralCode } from '@barberia/shared';
+import { buildReferralInvitationPath, normalizeReferralCode } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -819,7 +819,7 @@ export async function getMyReferralSummary(accountId: string, db: DbClient = pri
   return {
     code: code.code,
     active: code.active,
-    invitationPath: `/register?ref=${encodeURIComponent(code.code)}`,
+    invitationPath: buildReferralInvitationPath(code.code),
     metrics: {
       totalRegistered: Object.values(groupedCounts).reduce((sum, current) => sum + current, 0),
       totalActive: (groupedCounts.ACTIVE ?? 0) + (groupedCounts.POINTS_AWARDED ?? 0),

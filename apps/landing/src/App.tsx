@@ -1,3 +1,5 @@
+import { normalizeReferralCode } from '@barberia/shared';
+import { useMemo } from 'react';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
@@ -12,6 +14,14 @@ import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
 
 export default function App() {
+  const referralCode = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return '';
+    }
+
+    return normalizeReferralCode(new URLSearchParams(window.location.search).get('ref') ?? '');
+  }, []);
+
   return (
     <div className="min-h-screen bg-obsidian text-ivory">
       <Navbar />
@@ -21,7 +31,7 @@ export default function App() {
         <BenefitsSection />
         <ReportsSection />
         <HowItWorksSection />
-        <PlansSection />
+        <PlansSection referralCode={referralCode} />
         <TestimonialsSection />
         <RoadmapSection />
         <ContactSection />

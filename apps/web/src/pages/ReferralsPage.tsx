@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Copy, Gift, MessageCircle, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { buildMarketingSiteUrl } from '../lib/marketingSite';
 
 type ReferralSummary = {
   code: string;
@@ -93,7 +94,7 @@ export function ReferralsPage() {
       return '';
     }
 
-    return `${window.location.origin}${summary.invitationPath}`;
+    return buildMarketingSiteUrl(summary.invitationPath);
   }, [summary]);
 
   async function copyText(value: string, message: string) {
