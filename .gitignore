@@ -36,6 +36,8 @@ apps/web/.env.*.local
 *.db
 *.sqlite
 *.sqlite3
+apps/api/current_schema.sql
+apps/api/migrations_state.sql
 
 # Docker volumes / local data
 postgres_data/
@@ -62,3 +64,6 @@ pids/
 tmp/
 temp/
 backups/
+
+# Local scratch artifacts
+image.png
