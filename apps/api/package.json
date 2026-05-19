@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test src/**/*.test.ts",
     "mercadopago:whoami": "tsx src/scripts/mercadopago-whoami.ts",
+    "plan-prices:update": "tsx src/scripts/update-production-plan-prices.ts",
     "superadmin:promote": "tsx src/scripts/promote-superadmin.ts",
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
