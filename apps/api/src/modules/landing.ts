@@ -11,6 +11,7 @@ import { ensureBarberiaSettings } from '../services/public-booking';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
+import { parseGalleryItems } from '../lib/landing-gallery';
 import { landingUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
 
 const publicBookingRequestsQuerySchema = z.object({
@@ -56,21 +57,6 @@ async function ensureLandingConfigRecord(barberiaId: string) {
       galleryItems: [],
     },
   });
-}
-
-function normalizeGalleryItems(value: Prisma.JsonValue | null | undefined) {
-  if (!Array.isArray(value)) {
-    return [] as Array<{ imageUrl: string; title: string; subtitle: string }>;
-  }
-
-  return value
-    .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-    .map((item) => ({
-      imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : '',
-      title: typeof item.title === 'string' ? item.title : '',
-      subtitle: typeof item.subtitle === 'string' ? item.subtitle : '',
-    }))
-    .slice(0, 3);
 }
 
 function toDayStart(value: string) {
@@ -227,7 +213,7 @@ async function loadLandingConfiguration(barberiaId: string) {
           landingAddress: config.address,
           landingCity: config.city,
           landingProvince: config.province,
-          galleryItems: normalizeGalleryItems(config.galleryItems),
+          galleryItems: parseGalleryItems(config.galleryItems).slice(0, 3),
         }
       : null,
     services: services.map((service) => ({
@@ -494,9 +480,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
-    const galleryItems = normalizeGalleryItems(config.galleryItems);
+    const galleryItems = parseGalleryItems(config.galleryItems);
     while (galleryItems.length < 3) {
-      galleryItems.push({ imageUrl: '', title: '', subtitle: '' });
+      galleryItems.push({ imageUrl: '', title: null, subtitle: null });
     }
 
     const previousImageUrl = galleryItems[index]?.imageUrl || null;
@@ -539,9 +525,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
-    const galleryItems = normalizeGalleryItems(config.galleryItems);
+    const galleryItems = parseGalleryItems(config.galleryItems);
     while (galleryItems.length < 3) {
-      galleryItems.push({ imageUrl: '', title: '', subtitle: '' });
+      galleryItems.push({ imageUrl: '', title: null, subtitle: null });
     }
 
     const previousImageUrl = galleryItems[index]?.imageUrl || null;

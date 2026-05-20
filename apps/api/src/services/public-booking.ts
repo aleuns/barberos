@@ -1,5 +1,6 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
 import { hasAccountFeature, normalizeWhatsappPhone } from '@barberia/shared';
+import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
 
@@ -446,16 +447,7 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
   const categories = [...new Set(services.map((service) => service.category))];
   const mainBranch = visibleBranches[0] ?? null;
   const account = landing.barberia.cuenta!;
-  const galleryItems = Array.isArray(landing.galleryItems)
-    ? landing.galleryItems
-      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-      .map((item) => ({
-        imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : null,
-        title: typeof item.title === 'string' ? item.title : null,
-        subtitle: typeof item.subtitle === 'string' ? item.subtitle : null,
-      }))
-      .slice(0, 3)
-    : [];
+  const galleryItems = parseGalleryItems(landing.galleryItems).slice(0, 3);
 
   return {
     account: {
