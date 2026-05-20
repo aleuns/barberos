@@ -135,3 +135,37 @@ sudo fuser -k 4173/tcp
 ## Nota
 
 Este repo no usa Python para arrancar servicios. No hace falta crear `.venv` ni correr `pip install` o `uvicorn`.
+
+----------------------------------------------------------------------------
+PRODUCCION
+----------------------------------------------------------------------------
+
+Flujo normal cuando tengas muchas cuentas activas - El proceso sano sería:
+
+
+cd ~/apps/barber-manager
+
+# 1. Backup
+docker compose -f docker-compose.prod.yml --env-file .env.production exec -T postgres \
+  pg_dump -U barberia barberia_manager \
+  > ~/backups/barber-manager/backup-predeploy-$(date +%Y%m%d-%H%M).sql
+
+# 2. Pull
+git pull origin main
+
+# 3. Build
+docker compose -f docker-compose.prod.yml --env-file .env.production build
+
+# 4. Migraciones
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api \
+  npx prisma migrate deploy
+
+# 5. Levantar
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+
+# 6. Verificar
+docker compose -f docker-compose.prod.yml --env-file .env.production ps
+
+curl -i https://app.barberos.fashion/health
+curl -I https://barberos.fashion
+curl -I https://app.barberos.fashion

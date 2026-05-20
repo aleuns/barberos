@@ -10,7 +10,7 @@ import { useAuth } from '../lib/auth';
 import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
 import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
-import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
+import { buildPublicLandingUrl, shouldUseSubdomainLandingPreview, validateLandingSlug } from '../lib/publicLanding';
 import { getRoleLabel } from '../shared/domain/labels';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -465,7 +465,9 @@ export function ConfiguracionPage() {
   const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
   const canUsePublicBooking = canUseFeature(account?.plan, 'PUBLIC_BOOKING');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
-  const shouldUseSubdomainPreview = !import.meta.env.DEV;
+  const shouldUseSubdomainPreview = shouldUseSubdomainLandingPreview(
+    typeof window !== 'undefined' ? window.location.hostname : null,
+  );
   const landingPreviewUrl = landingSlugValidation.ok
     ? buildPublicLandingUrl(landingSlugValidation.slug, shouldUseSubdomainPreview
       ? { useSubdomain: true }

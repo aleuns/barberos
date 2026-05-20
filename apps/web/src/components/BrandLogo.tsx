@@ -6,10 +6,11 @@ type BrandLogoProps = {
   collapsed?: boolean;
 };
 
-export function BrandLogo({ subtitle = 'Gestion online para owners, sucursales y barberos', compact = false, collapsed = false }: BrandLogoProps) {
+export function BrandLogo({ subtitle = 'Gestion online', compact = false, collapsed = false }: BrandLogoProps) {
   const { t } = useI18n();
-  const resolvedSubtitle = subtitle === 'Gestion online para owners, sucursales y barberos' ? t('app.subtitle') : subtitle;
-  const logoSize = compact ? 'h-[4.125rem] w-[4.125rem]' : 'h-[4.5rem] w-[4.5rem]';
+  const resolvedSubtitle = subtitle === 'Gestion online' ? t('app.subtitle') : subtitle;
+  //const logoSize = compact ? 'h-[4.125rem] w-[4.125rem]' : 'h-[4.5rem] w-[4.5rem]';
+  const logoSize = compact ? 'h-[4.95rem] w-[4.95rem]' : 'h-[5.4rem] w-[5.4rem]';
 
   return (
     <div className={`flex items-center gap-4 ${collapsed ? '' : 'pr-12'}`}>
@@ -23,7 +24,7 @@ export function BrandLogo({ subtitle = 'Gestion online para owners, sucursales y
       {!collapsed ? (
         <span className="max-w-[190px]">
           <span className={`block font-display text-white ${compact ? 'text-[1.8rem] leading-[0.9]' : 'text-[2.1rem] leading-[0.9]'}`}>BarberOS</span>
-          <span className={`block text-[#dbc38d] ${compact ? 'text-[0.9rem] tracking-[0.34em]' : 'text-[0.98rem] tracking-[0.38em]'}`}>STUDIO</span>
+          <span className={`block text-[#dbc38d] ${compact ? 'text-[0.9rem] tracking-[0.34em]' : 'text-[0.98rem] tracking-[0.38em]'}`}>Fashion</span>
           <span className="mt-1.5 block text-[10px] uppercase tracking-[0.34em] text-white/58">{resolvedSubtitle}</span>
         </span>
       ) : null}
