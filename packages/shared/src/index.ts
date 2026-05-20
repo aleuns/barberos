@@ -253,6 +253,25 @@ const reservedPublicSubdomainSet = new Set<string>(RESERVED_PUBLIC_SUBDOMAINS);
 const landingSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const reservedLandingSlugMessage = 'Ese nombre está reservado para la plataforma. Probá con el nombre de tu barbería.';
 const invalidLandingSlugMessage = 'El slug solo puede tener letras minúsculas, números y guiones.';
+const internalUploadPathPattern = /^\/uploads\/[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/i;
+
+const optionalAssetReferenceSchema = z.string().trim().superRefine((value, context) => {
+  if (!value) {
+    return;
+  }
+
+  if (internalUploadPathPattern.test(value)) {
+    return;
+  }
+
+  const parsed = z.string().url().safeParse(value);
+  if (!parsed.success) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Invalid url',
+    });
+  }
+}).optional().or(z.literal('')).nullable();
 
 export type LandingSlugValidationResult =
   | { ok: true; slug: string }
@@ -506,6 +525,7 @@ type WhatsappBookingMessageParams = {
   totalEstimatedPrice: number;
   branchName?: string | null;
   branchAddress?: string | null;
+  branchPhone?: string | null;
 };
 
 export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams) {
@@ -518,6 +538,7 @@ export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams
     `Total estimado: $${params.totalEstimatedPrice}`,
     params.branchName ? `Sucursal: ${params.branchName}` : null,
     params.branchAddress ? `Direccion: ${params.branchAddress}` : null,
+    params.branchPhone ? `Telefono sucursal: ${params.branchPhone}` : null,
   ].filter((line): line is string => Boolean(line));
 
   return lines.join('\n');
@@ -542,24 +563,37 @@ export const landingSlugSchema = z.string().trim().min(3).max(50).superRefine((v
   }
 }).transform((value) => normalizeLandingSlugCandidate(value));
 
+export const landingGalleryItemSchema = z.object({
+  imageUrl: optionalAssetReferenceSchema,
+  title: z.string().trim().max(80).optional().nullable(),
+  subtitle: z.string().trim().max(180).optional().nullable(),
+});
+
 export const landingConfigSchema = z.object({
   landingEnabled: z.boolean(),
   bookingEnabled: z.boolean().default(false),
   bookingMode: publicBookingModeSchema.default('WHATSAPP'),
   bookingWhatsapp: z.string().trim().max(40).optional().nullable(),
   bookingWhatsappText: z.string().trim().max(500).optional().nullable(),
+  showAboutSection: z.boolean().default(true),
   showPrices: z.boolean().default(true),
   showBarbers: z.boolean().default(true),
   showServices: z.boolean().default(true),
+  showGallery: z.boolean().default(true),
   showAddress: z.boolean().default(true),
   showBookingButton: z.boolean().default(true),
   showWhatsappButton: z.boolean().default(true),
   landingSlug: landingSlugSchema,
   landingTitle: z.string().trim().max(120).optional().nullable(),
   landingSubtitle: z.string().trim().max(180).optional().nullable(),
-  landingBannerImageUrl: z.string().trim().url().optional().or(z.literal('')).nullable(),
+  landingBannerImageUrl: optionalAssetReferenceSchema,
   landingBannerPhrase: z.string().trim().max(MAX_BANNER_PHRASE_LENGTH).optional().nullable(),
+  landingAboutEyebrow: z.string().trim().max(80).optional().nullable(),
+  landingAboutTitle: z.string().trim().max(160).optional().nullable(),
   landingAboutText: z.string().trim().max(2000).optional().nullable(),
+  landingAboutMarca: z.string().trim().max(160).optional().nullable(),
+  landingAboutEquipo: z.string().trim().max(160).optional().nullable(),
+  landingAboutTurnos: z.string().trim().max(160).optional().nullable(),
   landingPrimaryColor: z.string().trim().max(20).optional().nullable(),
   landingWhatsapp: z.string().trim().max(40).optional().nullable(),
   landingInstagram: z.string().trim().url().optional().or(z.literal('')).nullable(),
@@ -571,6 +605,7 @@ export const landingConfigSchema = z.object({
   landingAddress: z.string().trim().max(160).optional().nullable(),
   landingCity: z.string().trim().max(80).optional().nullable(),
   landingProvince: z.string().trim().max(80).optional().nullable(),
+  galleryItems: z.array(landingGalleryItemSchema).max(3).default([]),
 }).superRefine((value, context) => {
   if (value.bookingEnabled && value.bookingMode === 'WHATSAPP' && !normalizeWhatsappPhone(value.bookingWhatsapp)) {
     context.addIssue({

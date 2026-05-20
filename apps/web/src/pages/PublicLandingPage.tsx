@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { buildWhatsappBookingMessage, buildWhatsappBookingUrl } from '@barberia/shared';
+import { buildWhatsappBookingMessage, buildWhatsappBookingUrl, normalizeWhatsappPhone } from '@barberia/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolveLandingSlugFromHost } from '../lib/publicLanding';
 
@@ -21,7 +21,17 @@ type PublicLandingResponse = {
     subtitle?: string | null;
     bannerImageUrl?: string | null;
     bannerPhrase?: string | null;
+    aboutEyebrow?: string | null;
+    aboutTitle?: string | null;
     aboutText?: string | null;
+    aboutMarca?: string | null;
+    aboutEquipo?: string | null;
+    aboutTurnos?: string | null;
+    galleryItems: Array<{
+      imageUrl?: string | null;
+      title?: string | null;
+      subtitle?: string | null;
+    }>;
     primaryColor?: string | null;
     socialLinks: {
       instagram?: string | null;
@@ -43,9 +53,11 @@ type PublicLandingResponse = {
       mode: BookingMode;
       whatsapp?: string | null;
       whatsappText?: string | null;
+      showAboutSection: boolean;
       showPrices: boolean;
       showBarbers: boolean;
       showServices: boolean;
+      showGallery: boolean;
       showAddress: boolean;
       showBookingButton: boolean;
       showWhatsappButton: boolean;
@@ -225,13 +237,80 @@ function combineDateAndTime(date: string, time: string) {
   return new Date(`${date}T${time}:00`).toISOString();
 }
 
-function SocialLinks({ links }: { links: PublicLandingResponse['landing']['socialLinks'] }) {
+function hexToRgba(hex: string, alpha: number) {
+  const normalized = hex.replace('#', '');
+  const expanded = normalized.length === 3
+    ? normalized.split('').map((char) => `${char}${char}`).join('')
+    : normalized;
+
+  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) {
+    return `rgba(154, 90, 43, ${alpha})`;
+  }
+
+  const value = Number.parseInt(expanded, 16);
+  const red = (value >> 16) & 255;
+  const green = (value >> 8) & 255;
+  const blue = value & 255;
+
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
+function getInitials(value: string) {
+  return value
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+function scrollToSection(sectionId: string) {
+  if (typeof document === 'undefined') {
+    return;
+  }
+
+  document.getElementById(sectionId)?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start',
+  });
+}
+
+const galleryFallbackItems = [
+  {
+    title: 'Textura y movimiento',
+    subtitle: 'Espacio editorial listo para campañas, peinados y retratos de marca.',
+    gradient: 'linear-gradient(145deg, #1b1411 0%, #6b4327 48%, #edd1ad 100%)',
+  },
+  {
+    title: 'Look comercial',
+    subtitle: 'Una segunda pieza para reforzar identidad visual y diferencial estético.',
+    gradient: 'linear-gradient(145deg, #181412 0%, #4a3024 46%, #e8d9c2 100%)',
+  },
+  {
+    title: 'Colección de estilo',
+    subtitle: 'La galería puede vivir incluso antes de cargar material definitivo.',
+    gradient: 'linear-gradient(145deg, #17110f 0%, #7d4d2f 44%, #f1dfc3 100%)',
+  },
+];
+
+function buildDirectWhatsappUrl(phone?: string | null) {
+  const normalizedPhone = normalizeWhatsappPhone(phone);
+  return normalizedPhone ? `https://wa.me/${normalizedPhone}` : null;
+}
+
+function SocialLinks({
+  links,
+  bookingWhatsapp,
+}: {
+  links: PublicLandingResponse['landing']['socialLinks'];
+  bookingWhatsapp?: string | null;
+}) {
   const items = [
     links.instagram ? { label: 'Instagram', href: links.instagram } : null,
     links.facebook ? { label: 'Facebook', href: links.facebook } : null,
     links.tiktok ? { label: 'TikTok', href: links.tiktok } : null,
     links.website ? { label: 'Sitio', href: links.website } : null,
-    links.whatsapp ? { label: 'WhatsApp', href: links.whatsapp } : null,
+    (bookingWhatsapp || links.whatsapp) ? { label: 'WhatsApp', href: buildDirectWhatsappUrl(bookingWhatsapp ?? links.whatsapp) } : null,
   ].filter(Boolean) as Array<{ label: string; href: string }>;
 
   if (items.length === 0) {
@@ -239,14 +318,14 @@ function SocialLinks({ links }: { links: PublicLandingResponse['landing']['socia
   }
 
   return (
-    <div className="mt-6 flex flex-wrap gap-3">
+    <div className="mt-6 flex flex-wrap gap-2.5">
       {items.map((item) => (
         <a
           key={item.label}
           href={item.href}
           target="_blank"
           rel="noreferrer"
-          className="rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.16em] text-white/85"
+          className="rounded-full border border-white/12 bg-black/15 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/72 transition hover:border-white/25 hover:text-white"
         >
           {item.label}
         </a>
@@ -268,6 +347,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [anyBarber, setAnyBarber] = useState(false);
+  const [bookingStep, setBookingStep] = useState<'selection' | 'confirm'>('selection');
   const [availability, setAvailability] = useState<PublicAvailabilityResponse | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
@@ -288,48 +368,63 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     [bookableBranches, selectedBranchId],
   );
 
+  const professionalsByBranch = useMemo(
+    () => bookableBranches.map((branch) => ({
+      branch,
+      professionals: data.professionals.filter((professional) => (
+        professional.sucursalId === branch.sucursalId
+        && professional.activeForPublicBooking
+        && professional.acceptsPublicBookings
+      )),
+    })),
+    [bookableBranches, data.professionals],
+  );
+
   const selectedService = useMemo(
     () => visibleServices.find((service) => service.serviceId === selectedServiceId) ?? null,
     [selectedServiceId, visibleServices],
   );
 
-  const branchProfessionals = useMemo(() => {
-    return data.professionals.filter((professional) => {
-      if (!professional.activeForPublicBooking || !professional.acceptsPublicBookings) {
-        return false;
-      }
-      if (selectedBranch && professional.sucursalId !== selectedBranch.sucursalId) {
-        return false;
-      }
-      if (selectedService && !professional.serviceIds.includes(selectedService.serviceId)) {
-        return false;
-      }
-      return true;
-    });
-  }, [data.professionals, selectedBranch, selectedService]);
-
-  const selectableProfessionals = useMemo(
-    () => branchProfessionals.filter((professional) => professional.publicCanChoose),
-    [branchProfessionals],
-  );
-
   const selectedProfessional = useMemo(
-    () => branchProfessionals.find((professional) => professional.professionalId === selectedProfessionalId) ?? null,
-    [branchProfessionals, selectedProfessionalId],
+    () => data.professionals.find((professional) => professional.professionalId === selectedProfessionalId) ?? null,
+    [data.professionals, selectedProfessionalId],
   );
+
+  const professionalServices = useMemo(() => {
+    if (selectedProfessional) {
+      return visibleServices.filter((service) => selectedProfessional.serviceIds.includes(service.serviceId));
+    }
+
+    if (selectedBranch) {
+      const branchProfessionalIds = data.professionals
+        .filter((professional) => professional.sucursalId === selectedBranch.sucursalId && professional.activeForPublicBooking && professional.acceptsPublicBookings)
+        .flatMap((professional) => professional.serviceIds);
+      const allowedIds = new Set(branchProfessionalIds);
+      return visibleServices.filter((service) => allowedIds.has(service.serviceId));
+    }
+
+    return visibleServices;
+  }, [data.professionals, selectedBranch, selectedProfessional, visibleServices]);
 
   const selectedSlot = useMemo(
     () => availability?.slots.find((slot) => `${slot.professionalId}:${slot.horaInicio}` === selectedSlotKey) ?? null,
     [availability, selectedSlotKey],
   );
 
-  const canChooseBarber = settings.publicBookingAllowChooseBarber && selectableProfessionals.length > 0;
-  const canChooseBranch = settings.publicBookingAllowChooseBranch && bookableBranches.length > 1;
+  const canChooseBranch = bookableBranches.length > 1;
+  const canAdvanceToConfirm = Boolean(
+    selectedBranch
+      && selectedProfessional
+      && selectedService
+      && isCustomerValid()
+      && (activeMode === 'WHATSAPP' || selectedSlot),
+  );
 
   useEffect(() => {
     setSelectedSlotKey('');
     setSuccessMessage(null);
     setSubmitError(null);
+    setBookingStep('selection');
   }, [selectedBranchId, selectedServiceId, selectedProfessionalId, selectedDate, anyBarber]);
 
   useEffect(() => {
@@ -339,7 +434,26 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   }, [bookableBranches, selectedBranchId]);
 
   useEffect(() => {
-    if (!selectedService) {
+    if (selectedProfessional && selectedBranch && selectedProfessional.sucursalId !== selectedBranch.sucursalId) {
+      setSelectedProfessionalId('');
+      setSelectedServiceId('');
+    }
+  }, [selectedBranch, selectedProfessional]);
+
+  useEffect(() => {
+    if (bookingStep !== 'confirm' || typeof window === 'undefined') {
+      return;
+    }
+
+    if (window.location.hash !== '#turno') {
+      window.history.replaceState(null, '', '#turno');
+    }
+
+    scrollToSection('turno');
+  }, [bookingStep]);
+
+  useEffect(() => {
+    if (!selectedService || !selectedProfessional) {
       setAvailability(null);
       setAvailabilityError(null);
       return;
@@ -360,11 +474,8 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       date: selectedDate,
       serviceId: selectedService.serviceId,
       sucursalId: selectedBranch.sucursalId,
+      barberId: selectedProfessional.professionalId,
     });
-
-    if (canChooseBarber && selectedProfessionalId) {
-      params.set('barberId', selectedProfessionalId);
-    }
     if (settings.publicBookingAllowAnyBarber && anyBarber) {
       params.set('anyBarber', 'true');
     }
@@ -393,11 +504,10 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     return () => controller.abort();
   }, [
     activeMode,
-    canChooseBarber,
     data.account.publicSlug,
     selectedBranch,
     selectedDate,
-    selectedProfessionalId,
+    selectedProfessional,
     selectedService,
     settings.publicBookingAllowAnyBarber,
     anyBarber,
@@ -416,6 +526,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       totalEstimatedPrice: selectedService.publicPrice,
       branchName: selectedBranch?.name ?? null,
       branchAddress: selectedBranch?.address ?? null,
+      branchPhone: selectedBranch?.phone ?? null,
     });
 
     return buildWhatsappBookingUrl(
@@ -438,6 +549,293 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       return false;
     }
     return true;
+  }
+
+  function handleSelectProfessional(professional: PublicLandingResponse['professionals'][number]) {
+    setAnyBarber(false);
+    setSelectedBranchId(professional.sucursalId);
+    setSelectedProfessionalId(professional.professionalId);
+    setSelectedServiceId((current) => professional.serviceIds.includes(current) ? current : '');
+  }
+
+  function renderSelectionStep() {
+    return (
+      <div className="grid gap-4 lg:grid-cols-[0.42fr,0.58fr]">
+        <div className="space-y-3">
+          {professionalsByBranch.map(({ branch, professionals }) => (
+            <section key={branch.sucursalId} className="rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBranchId(branch.sucursalId);
+                  if (selectedProfessionalId && selectedProfessional?.sucursalId !== branch.sucursalId) {
+                    setSelectedProfessionalId('');
+                    setSelectedServiceId('');
+                  }
+                }}
+                className={`w-full rounded-[1.25rem] border px-4 py-4 text-left ${selectedBranchId === branch.sucursalId ? 'border-transparent text-white' : 'border-white/10 text-stone-200'}`}
+                style={selectedBranchId === branch.sucursalId ? { backgroundColor: primaryColor } : undefined}
+              >
+                <span className="block text-base font-semibold">{branch.name}</span>
+                {branch.address ? <span className="mt-1 block text-xs opacity-75">{branch.address}</span> : null}
+                {branch.phone ? <span className="mt-1 block text-xs opacity-75">{branch.phone}</span> : null}
+              </button>
+
+              <div className="mt-3 space-y-2">
+                {professionals.map((professional) => {
+                  const isSelected = selectedProfessionalId === professional.professionalId;
+                  return (
+                    <button
+                      key={professional.professionalId}
+                      type="button"
+                      onClick={() => handleSelectProfessional(professional)}
+                      className={`flex w-full items-center gap-3 rounded-[1.25rem] border px-3 py-3 text-left ${isSelected ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'}`}
+                      style={isSelected ? { backgroundColor: hexToRgba(primaryColor, 0.95) } : undefined}
+                    >
+                      {professional.photoUrl ? (
+                        <img src={resolveAssetUrl(professional.photoUrl) ?? undefined} alt={professional.displayName} className="h-16 w-16 rounded-[1rem] object-cover" />
+                      ) : (
+                        <div className="grid h-16 w-16 place-items-center rounded-[1rem] bg-white/10 text-sm font-semibold text-white/80">
+                          {getInitials(professional.displayName) || 'BR'}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <span className="block text-sm font-semibold">{professional.displayName}</span>
+                        <span className="mt-1 block text-xs opacity-80">{professional.publicRole || 'Especialidad no definida'}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+
+        <div className="space-y-4 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
+          <div>
+            <p className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">Servicios</p>
+            <div className="grid gap-2">
+              {professionalServices.map((service) => {
+                const checked = selectedServiceId === service.serviceId;
+                return (
+                  <label
+                    key={service.serviceId}
+                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 ${checked ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'}`}
+                    style={checked ? { backgroundColor: primaryColor } : undefined}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => setSelectedServiceId(checked ? '' : service.serviceId)}
+                      className="mt-1"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{service.name}</span>
+                      <span className="mt-1 block text-xs opacity-80">
+                        {service.durationMinutes} min{bookingConfig.showPrices && service.showPricePublicly ? ` · ${formatCurrency(service.publicPrice)}` : ''}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {activeMode !== 'WHATSAPP' && selectedService ? (
+            <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+              <div>
+                <label className="text-xs uppercase tracking-[0.18em] text-white/45" htmlFor="public-booking-date">
+                  Fecha
+                </label>
+                <input
+                  id="public-booking-date"
+                  type="date"
+                  min={getTodayString()}
+                  value={selectedDate}
+                  onChange={(event) => setSelectedDate(event.target.value)}
+                  className="mt-2 w-full rounded-2xl border border-white/10 bg-[#100d0c] px-4 py-3 text-sm text-white outline-none"
+                />
+                <p className="mt-2 text-xs text-stone-300">{formatDateLabel(selectedDate)}</p>
+              </div>
+              <div>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs uppercase tracking-[0.18em] text-white/45">Horarios</p>
+                  {availabilityLoading ? <span className="text-xs text-white/60">Calculando...</span> : null}
+                </div>
+                {availabilityError ? <p className="mt-3 text-sm text-rose-300">{availabilityError}</p> : null}
+                {!availabilityLoading && !availabilityError && availability && availability.slots.length === 0 ? (
+                  <p className="mt-3 text-sm text-stone-300">No hay horarios disponibles para esa fecha.</p>
+                ) : null}
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {availability?.slots.map((slot) => {
+                    const slotKey = `${slot.professionalId}:${slot.horaInicio}`;
+                    return (
+                      <button
+                        key={slotKey}
+                        type="button"
+                        onClick={() => setSelectedSlotKey(slotKey)}
+                        className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-200'}`}
+                        style={selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
+                      >
+                        <span className="block font-semibold">{slot.horaInicio}</span>
+                        <span className="mt-1 block text-xs opacity-75">{slot.professionalName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {(activeMode === 'WHATSAPP' ? Boolean(selectedService) : Boolean(selectedService && selectedSlot)) ? (
+            <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-white/5 p-4">
+              <p className="text-xs uppercase tracking-[0.18em] text-white/45">Tus datos</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  value={customer.customerName}
+                  onChange={(event) => setCustomer((current) => ({ ...current, customerName: event.target.value }))}
+                  placeholder="Nombre y apellido"
+                  className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
+                />
+                <input
+                  value={customer.customerPhone}
+                  onChange={(event) => setCustomer((current) => ({ ...current, customerPhone: event.target.value }))}
+                  placeholder="Teléfono"
+                  className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
+                />
+                <input
+                  type="email"
+                  value={customer.customerEmail}
+                  onChange={(event) => setCustomer((current) => ({ ...current, customerEmail: event.target.value }))}
+                  placeholder="Email"
+                  className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
+                />
+                <textarea
+                  value={customer.message}
+                  onChange={(event) => setCustomer((current) => ({ ...current, message: event.target.value }))}
+                  placeholder="Mensaje o nota"
+                  className="min-h-[100px] rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
+                />
+              </div>
+
+              <label className="flex items-center gap-3 text-sm text-stone-200">
+                <input
+                  type="checkbox"
+                  checked={customer.acceptsTransactionalNotifications}
+                  onChange={(event) => setCustomer((current) => ({ ...current, acceptsTransactionalNotifications: event.target.checked }))}
+                />
+                Acepto recibir avisos relacionados con esta reserva.
+              </label>
+              {settings.publicBookingAskMarketingConsent ? (
+                <label className="flex items-center gap-3 text-sm text-stone-200">
+                  <input
+                    type="checkbox"
+                    checked={customer.acceptsMarketingNotifications}
+                    onChange={(event) => setCustomer((current) => ({ ...current, acceptsMarketingNotifications: event.target.checked }))}
+                  />
+                  Quiero recibir promociones y novedades.
+                </label>
+              ) : null}
+
+              {submitError ? <p className="text-sm text-rose-300">{submitError}</p> : null}
+              {successMessage ? <p className="text-sm text-emerald-300">{successMessage}</p> : null}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingStep('confirm');
+                }}
+                disabled={!canAdvanceToConfirm}
+                className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                style={{ backgroundColor: primaryColor }}
+              >
+                Revisar resumen
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  function renderConfirmationStep() {
+    return (
+      <div className="rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
+        <p className="text-xs uppercase tracking-[0.18em] text-white/45">Resumen</p>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Profesional</p>
+            <p className="mt-2 text-lg font-semibold text-white">{selectedProfessional?.displayName}</p>
+            <p className="mt-1 text-sm text-white/70">{selectedProfessional?.publicRole || 'Especialidad no definida'}</p>
+          </div>
+          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Sucursal</p>
+            <p className="mt-2 text-lg font-semibold text-white">{selectedBranch?.name ?? 'Sin sucursal'}</p>
+            {selectedBranch?.address ? <p className="mt-1 text-sm text-white/70">{selectedBranch.address}</p> : null}
+            {selectedBranch?.phone ? <p className="mt-1 text-sm text-white/70">{selectedBranch.phone}</p> : null}
+          </div>
+          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Servicio</p>
+            <p className="mt-2 text-lg font-semibold text-white">{selectedService?.name}</p>
+            <p className="mt-1 text-sm text-white/70">
+              {selectedService ? `${selectedService.durationMinutes} min` : ''}
+              {selectedService && bookingConfig.showPrices && selectedService.showPricePublicly ? ` · ${formatCurrency(selectedService.publicPrice)}` : ''}
+            </p>
+            <p className="mt-3 text-sm text-white/80">
+              {activeMode === 'WHATSAPP' ? 'Se coordina por chat' : selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : 'Sin horario'}
+            </p>
+          </div>
+          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4 md:col-span-2">
+            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Cliente</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <p className="text-sm text-white"><span className="text-white/50">Nombre:</span> {customer.customerName}</p>
+              <p className="text-sm text-white"><span className="text-white/50">Teléfono:</span> {customer.customerPhone || 'No informado'}</p>
+              <p className="text-sm text-white"><span className="text-white/50">Email:</span> {customer.customerEmail || 'No informado'}</p>
+              <p className="text-sm text-white"><span className="text-white/50">Canal:</span> WhatsApp</p>
+            </div>
+            {customer.message ? <p className="mt-3 text-sm text-white/80">{customer.message}</p> : null}
+          </div>
+        </div>
+
+        {submitError ? <p className="mt-4 text-sm text-rose-300">{submitError}</p> : null}
+        {successMessage ? <p className="mt-4 text-sm text-emerald-300">{successMessage}</p> : null}
+
+        <div className="mt-5 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setBookingStep('selection')}
+            className="rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-white"
+          >
+            Volver a editar
+          </button>
+          {activeMode === 'WHATSAPP' ? (
+            <button
+              type="button"
+              onClick={() => {
+                void handleContinueWhatsapp();
+              }}
+              disabled={submitting || !canAdvanceToConfirm}
+              className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
+              style={{ backgroundColor: primaryColor }}
+            >
+              {submitting ? 'Preparando...' : 'Continuar por WhatsApp'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                void handleSubmitBooking();
+              }}
+              disabled={submitting || !canAdvanceToConfirm}
+              className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
+              style={{ backgroundColor: primaryColor }}
+            >
+              {submitting ? 'Procesando...' : activeMode === 'CALENDAR_AUTO' ? 'Confirmar reserva' : 'Enviar solicitud'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   async function handleContinueWhatsapp() {
@@ -541,238 +939,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       </div>
 
       <div className="mt-5 space-y-4">
-        {canChooseBranch ? (
-          <div>
-            <p className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">Sucursal</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {bookableBranches.map((branch) => (
-                <button
-                  key={branch.sucursalId}
-                  type="button"
-                  onClick={() => setSelectedBranchId(branch.sucursalId)}
-                  className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedBranchId === branch.sucursalId ? 'border-transparent text-white' : 'border-white/10 bg-white/5 text-stone-200'}`}
-                  style={selectedBranchId === branch.sucursalId ? { backgroundColor: primaryColor } : undefined}
-                >
-                  <span className="block font-semibold">{branch.name}</span>
-                  {branch.address ? <span className="mt-1 block text-xs opacity-75">{branch.address}</span> : null}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        <div>
-          <p className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">Servicio</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {visibleServices.map((service) => (
-              <button
-                key={service.serviceId}
-                type="button"
-                onClick={() => setSelectedServiceId(service.serviceId)}
-                className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedServiceId === service.serviceId ? 'border-transparent text-white' : 'border-white/10 bg-white/5 text-stone-200'}`}
-                style={selectedServiceId === service.serviceId ? { backgroundColor: primaryColor } : undefined}
-              >
-                <span className="block font-semibold">{service.name}</span>
-                <span className="mt-1 block text-xs opacity-75">
-                  {service.durationMinutes} min{bookingConfig.showPrices && service.showPricePublicly ? ` · ${formatCurrency(service.publicPrice)}` : ''}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {canChooseBarber && selectedService ? (
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="text-xs uppercase tracking-[0.18em] text-white/45">Profesional</p>
-              {settings.publicBookingAllowAnyBarber ? (
-                <label className="flex items-center gap-2 text-xs text-white/70">
-                  <input
-                    type="checkbox"
-                    checked={anyBarber}
-                    onChange={(event) => {
-                      setAnyBarber(event.target.checked);
-                      if (event.target.checked) {
-                        setSelectedProfessionalId('');
-                      }
-                    }}
-                  />
-                  Cualquiera disponible
-                </label>
-              ) : null}
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {selectableProfessionals.map((professional) => (
-                <button
-                  key={professional.professionalId}
-                  type="button"
-                  onClick={() => {
-                    setAnyBarber(false);
-                    setSelectedProfessionalId(professional.professionalId);
-                  }}
-                  className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedProfessionalId === professional.professionalId ? 'border-transparent text-white' : 'border-white/10 bg-white/5 text-stone-200'}`}
-                  style={selectedProfessionalId === professional.professionalId ? { backgroundColor: primaryColor } : undefined}
-                >
-                  <span className="block font-semibold">{professional.displayName}</span>
-                  <span className="mt-1 block text-xs opacity-75">{professional.publicRole || 'Profesional'}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {activeMode !== 'WHATSAPP' && selectedService ? (
-          <div className="space-y-3 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
-            <div className="grid gap-3 md:grid-cols-[220px,1fr]">
-              <div>
-                <label className="text-xs uppercase tracking-[0.18em] text-white/45" htmlFor="public-booking-date">
-                  Fecha
-                </label>
-                <input
-                  id="public-booking-date"
-                  type="date"
-                  min={getTodayString()}
-                  value={selectedDate}
-                  onChange={(event) => setSelectedDate(event.target.value)}
-                  className="mt-2 w-full rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
-                />
-                <p className="mt-2 text-xs text-stone-300">{formatDateLabel(selectedDate)}</p>
-              </div>
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs uppercase tracking-[0.18em] text-white/45">Horarios</p>
-                  {availabilityLoading ? <span className="text-xs text-white/60">Calculando...</span> : null}
-                </div>
-                {availabilityError ? <p className="mt-3 text-sm text-rose-300">{availabilityError}</p> : null}
-                {!availabilityLoading && !availabilityError && availability && availability.slots.length === 0 ? (
-                  <p className="mt-3 text-sm text-stone-300">No hay horarios disponibles para esa fecha.</p>
-                ) : null}
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {availability?.slots.map((slot) => {
-                    const slotKey = `${slot.professionalId}:${slot.horaInicio}`;
-                    return (
-                      <button
-                        key={slotKey}
-                        type="button"
-                        onClick={() => setSelectedSlotKey(slotKey)}
-                        className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'}`}
-                        style={selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
-                      >
-                        <span className="block font-semibold">{slot.horaInicio}</span>
-                        <span className="mt-1 block text-xs opacity-75">{slot.professionalName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {(activeMode === 'WHATSAPP' ? Boolean(selectedService) : Boolean(selectedSlot)) ? (
-          <div className="space-y-3 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
-            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Tus datos</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                value={customer.customerName}
-                onChange={(event) => setCustomer((current) => ({ ...current, customerName: event.target.value }))}
-                placeholder="Nombre y apellido"
-                className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
-              />
-              <input
-                value={customer.customerPhone}
-                onChange={(event) => setCustomer((current) => ({ ...current, customerPhone: event.target.value }))}
-                placeholder="Telefono"
-                className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
-              />
-              <input
-                type="email"
-                value={customer.customerEmail}
-                onChange={(event) => setCustomer((current) => ({ ...current, customerEmail: event.target.value }))}
-                placeholder="Email"
-                className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
-              />
-              <textarea
-                value={customer.message}
-                onChange={(event) => setCustomer((current) => ({ ...current, message: event.target.value }))}
-                placeholder="Mensaje o nota"
-                className="min-h-[100px] rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
-              />
-            </div>
-
-            <label className="flex items-center gap-3 text-sm text-stone-200">
-              <input
-                type="checkbox"
-                checked={customer.acceptsTransactionalNotifications}
-                onChange={(event) => setCustomer((current) => ({ ...current, acceptsTransactionalNotifications: event.target.checked }))}
-              />
-              Acepto recibir avisos relacionados con esta reserva.
-            </label>
-            {settings.publicBookingAskMarketingConsent ? (
-              <label className="flex items-center gap-3 text-sm text-stone-200">
-                <input
-                  type="checkbox"
-                  checked={customer.acceptsMarketingNotifications}
-                  onChange={(event) => setCustomer((current) => ({ ...current, acceptsMarketingNotifications: event.target.checked }))}
-                />
-                Quiero recibir promociones y novedades.
-              </label>
-            ) : null}
-
-            {submitError ? <p className="text-sm text-rose-300">{submitError}</p> : null}
-            {successMessage ? <p className="text-sm text-emerald-300">{successMessage}</p> : null}
-
-            <div className="flex flex-wrap gap-3">
-              {activeMode === 'WHATSAPP' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleContinueWhatsapp();
-                  }}
-                  disabled={submitting || !isCustomerValid() || !selectedService}
-                  className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
-                  style={{ backgroundColor: primaryColor }}
-                >
-                  {submitting ? 'Preparando...' : 'Continuar por WhatsApp'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleSubmitBooking();
-                  }}
-                  disabled={submitting || !isCustomerValid() || !selectedSlot}
-                  className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
-                  style={{ backgroundColor: primaryColor }}
-                >
-                  {submitting ? 'Procesando...' : activeMode === 'CALENDAR_AUTO' ? 'Confirmar reserva' : 'Enviar solicitud'}
-                </button>
-              )}
-            </div>
-          </div>
-        ) : null}
-
-        <div className="rounded-[1.5rem] border border-white/10 bg-black/20 p-4">
-          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Resumen</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 text-sm">
-            <div>
-              <p className="text-white/45">Sucursal</p>
-              <p className="mt-1 font-semibold text-white">{selectedBranch?.name ?? 'Sin definir'}</p>
-            </div>
-            <div>
-              <p className="text-white/45">Servicio</p>
-              <p className="mt-1 font-semibold text-white">{selectedService?.name ?? 'Elegi un servicio'}</p>
-            </div>
-            <div>
-              <p className="text-white/45">Profesional</p>
-              <p className="mt-1 font-semibold text-white">{selectedProfessional?.displayName ?? (anyBarber ? 'Cualquiera disponible' : 'Sin definir')}</p>
-            </div>
-            <div>
-              <p className="text-white/45">Horario</p>
-              <p className="mt-1 font-semibold text-white">{selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : activeMode === 'WHATSAPP' ? 'Se coordina por chat' : 'Elegi un horario'}</p>
-            </div>
-          </div>
-        </div>
+        {bookingStep === 'selection' ? renderSelectionStep() : renderConfirmationStep()}
       </div>
     </div>
   );
@@ -856,6 +1023,30 @@ export function PublicLandingPage() {
     return data.professionals.filter((professional) => professional.activeForPublicBooking && professional.acceptsPublicBookings);
   }, [data]);
 
+  const activeBranches = useMemo(() => data?.branches.filter((branch) => branch.active) ?? [], [data]);
+
+  const professionalGroups = useMemo(() => {
+    if (!data) {
+      return [] as Array<{ branch: PublicLandingResponse['branches'][number] | null; professionals: PublicLandingResponse['professionals'] }>;
+    }
+
+    const grouped = new Map<string, PublicLandingResponse['professionals']>();
+
+    for (const professional of visibleProfessionals) {
+      const current = grouped.get(professional.sucursalId) ?? [];
+      current.push(professional);
+      grouped.set(professional.sucursalId, current);
+    }
+
+    return Array.from(grouped.entries()).map(([branchId, professionals]) => ({
+      branch: data.branches.find((branch) => branch.sucursalId === branchId) ?? null,
+      professionals,
+    }));
+  }, [data, visibleProfessionals]);
+
+  const bookingTargetId = activeBranches.length > 1 ? 'turno-branches' : 'estilistas';
+  const heroWhatsappUrl = useMemo(() => buildDirectWhatsappUrl(data?.landing.booking.whatsapp ?? data?.landing.socialLinks.whatsapp), [data]);
+
   if (loading) {
     return <div className="grid min-h-screen place-items-center bg-[radial-gradient(circle_at_top,_#f1e7d8,_#f7f1e7_40%,_#fcfbf7)] px-6 text-stone-500">Cargando landing publica...</div>;
   }
@@ -877,119 +1068,366 @@ export function PublicLandingPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,_#fbf7f1_0%,_#fffdf9_34%,_#f5ede3_100%)] text-stone-900">
-      <section className="relative overflow-hidden px-6 py-8 md:px-10 lg:px-16">
-        <div className="absolute inset-0 opacity-95" style={heroStyle} />
-        <div className="absolute -right-16 top-12 h-56 w-56 rounded-full bg-white/10 blur-3xl" />
-        <div className="absolute bottom-0 left-0 h-40 w-full bg-[linear-gradient(180deg,_transparent,_rgba(255,248,241,0.9))]" />
+    <div className="min-h-screen bg-[linear-gradient(180deg,_#f7f0e7_0%,_#fbf7f1_22%,_#fffdf9_55%,_#efe2d0_100%)] text-stone-900">
+      <header className="sticky top-0 z-30 border-b border-stone-200/70 bg-[#f7efe5]/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4 md:px-10 lg:px-16">
+          <a href="#home" className="flex items-center gap-3" onClick={(event) => {
+            event.preventDefault();
+            scrollToSection('home');
+          }}>
+            <div className="grid h-11 w-11 place-items-center rounded-2xl text-sm font-black text-white shadow-lg" style={{ backgroundColor: primaryColor }}>
+              {getInitials(data.account.name).slice(0, 2) || 'BR'}
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.28em] text-stone-500">Barber Shop</p>
+              <p className="text-sm font-semibold text-stone-900">{data.account.name}</p>
+            </div>
+          </a>
 
-        <div className="relative mx-auto grid max-w-7xl gap-8 lg:grid-cols-[1.1fr,0.9fr] lg:items-end">
-          <div className="rounded-[2rem] border border-white/10 bg-black/15 p-8 text-white backdrop-blur-sm">
-            <p className="text-sm uppercase tracking-[0.34em] text-white/70">{data.account.plan === 'MULTI_BRANCH' ? 'Multi sucursal' : 'Profesional'}</p>
-            <h1 className="mt-4 max-w-3xl text-5xl font-semibold leading-tight md:text-6xl">{data.landing.title}</h1>
-            <p className="mt-4 max-w-2xl text-base leading-8 text-white/80">{data.landing.subtitle || 'Presencia publica y turnos reales desde una sola agenda operativa.'}</p>
-            {data.landing.bannerPhrase ? <p className="mt-6 inline-flex rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-semibold text-white/90">{data.landing.bannerPhrase}</p> : null}
-            <SocialLinks links={data.landing.socialLinks} />
+          <nav className="hidden items-center gap-6 text-sm font-semibold text-stone-700 md:flex">
+            <a href="#home" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('home');
+            }}>Home</a>
+            <a href="#estilistas" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('estilistas');
+            }}>Estilistas</a>
+            <a href="#servicios" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('servicios');
+            }}>Servicios</a>
+            <a href="#contacto" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('contacto');
+            }}>Contáctenos</a>
+          </nav>
+
+          {data.landing.booking.enabled && data.landing.booking.showBookingButton ? (
+            <button
+              type="button"
+              onClick={() => scrollToSection(bookingTargetId)}
+              className="rounded-full px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:opacity-95"
+              style={{ backgroundColor: primaryColor }}
+            >
+              Reservar turno
+            </button>
+          ) : null}
+        </div>
+      </header>
+
+      <section id="home" className="relative overflow-hidden px-6 pb-14 pt-8 md:px-10 md:pb-20 lg:px-16 lg:pt-10">
+        <div className="absolute inset-0 opacity-95" style={heroStyle} />
+        <div className="absolute left-[-8rem] top-16 h-64 w-64 rounded-full blur-3xl" style={{ backgroundColor: hexToRgba(primaryColor, 0.24) }} />
+        <div className="absolute right-[-5rem] top-10 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
+        <div className="absolute bottom-0 left-0 h-40 w-full bg-[linear-gradient(180deg,_transparent,_rgba(247,240,231,0.96))]" />
+
+        <div className="relative mx-auto max-w-7xl">
+          <div className="max-w-4xl rounded-[2.25rem] border border-white/10 bg-black/20 p-8 text-white shadow-2xl backdrop-blur-sm md:p-10">
+            <p className="text-xs uppercase tracking-[0.38em] text-white/70">{data.account.plan === 'MULTI_BRANCH' ? 'Barbería multi sucursal' : 'Barbería premium'}</p>
+            <h1 className="mt-4 text-5xl font-semibold leading-[0.95] md:text-6xl lg:text-7xl">{data.landing.title}</h1>
+            <p className="mt-5 max-w-2xl text-base leading-8 text-white/82 md:text-lg">
+              {data.landing.subtitle || 'Cortes, barba y experiencia de barbería contemporánea con presencia pública y agenda conectada a la operación real.'}
+            </p>
+
+            <div className="mt-8 flex flex-wrap gap-3">
+              {data.landing.booking.enabled && data.landing.booking.showBookingButton ? (
+                <button
+                  type="button"
+                  onClick={() => scrollToSection(bookingTargetId)}
+                  className="rounded-full px-6 py-3 text-sm font-semibold text-white shadow-lg"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  Reservar turno
+                </button>
+              ) : null}
+              {data.landing.booking.showWhatsappButton && heroWhatsappUrl ? (
+                <a
+                  href={heroWhatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full border border-white/24 bg-black/15 px-6 py-3 text-sm font-semibold text-white transition hover:border-white/40 hover:bg-black/25"
+                >
+                  WhatsApp
+                </a>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => scrollToSection('servicios')}
+                className="rounded-full border border-white/20 bg-white/10 px-6 py-3 text-sm font-semibold text-white"
+              >
+                Ver servicios
+              </button>
+            </div>
+
+            {data.landing.bannerPhrase ? (
+              <div className="mt-8 inline-flex max-w-xl flex-col rounded-[1.25rem] border border-white/12 bg-black/18 px-4 py-3 text-white/88">
+                <span className="text-[10px] uppercase tracking-[0.24em] text-white/55">Frase destacada</span>
+                <span className="mt-1 text-sm font-medium leading-6 text-white/88">{data.landing.bannerPhrase}</span>
+              </div>
+            ) : null}
+
+            <SocialLinks links={data.landing.socialLinks} bookingWhatsapp={data.landing.booking.whatsapp} />
+          </div>
+        </div>
+      </section>
+
+      {data.landing.booking.showAboutSection ? (
+        <section className="mx-auto grid max-w-7xl gap-6 px-6 pb-10 md:px-10 lg:grid-cols-[0.95fr,1.05fr] lg:px-16">
+        <div className="rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
+          <p className="text-sm uppercase tracking-[0.24em]" style={{ color: primaryColor }}>{data.landing.aboutEyebrow || 'Sobre la barbería'}</p>
+          <h2 className="mt-3 text-4xl font-semibold text-stone-900">{data.landing.aboutTitle || 'Una presencia pública pensada para vender la experiencia'}</h2>
+          <p className="mt-4 text-sm leading-8 text-stone-600">
+            {data.landing.aboutText || `${data.account.name} combina estética, confianza y atención real en una landing pública donde la marca se presenta antes de la reserva.`}
+          </p>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="rounded-[2rem] border border-stone-200 bg-[#f8f1e7] p-6">
+            <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Marca</p>
+            <p className="mt-3 text-2xl font-semibold text-stone-900">{data.landing.aboutMarca || 'Hero visual con CTA directo a turno'}</p>
+          </div>
+          <div className="rounded-[2rem] border border-stone-200 bg-[#fbf7f0] p-6">
+            <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Equipo</p>
+            <p className="mt-3 text-2xl font-semibold text-stone-900">{data.landing.aboutEquipo || 'Staff visible por sucursal para generar confianza'}</p>
+          </div>
+          <div className="rounded-[2rem] border border-stone-200 bg-[#f0e6d8] p-6 md:col-span-2 xl:col-span-1">
+            <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Turnos</p>
+            <p className="mt-3 text-2xl font-semibold text-stone-900">{data.landing.aboutTurnos || 'Reserva real, pero en una sección propia'}</p>
+          </div>
+        </div>
+      </section>
+      ) : null}
+
+      {data.landing.booking.showBarbers ? (
+        <section id="estilistas" className="mx-auto max-w-7xl px-6 py-4 md:px-10 md:py-5 lg:px-16 lg:py-5">
+          <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="text-sm uppercase tracking-[0.24em]" style={{ color: primaryColor }}>Equipo</p>
+              <h2 className="mt-1 text-4xl font-semibold text-stone-900">Estilistas y especialistas</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-7 text-stone-600">
+                Mostrá tu staff como parte del diferencial comercial. Cada profesional aparece con su rol visible.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => scrollToSection(bookingTargetId)}
+              className="rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-800"
+            >
+              Ir a reservar
+            </button>
           </div>
 
+          <div className="mt-4 space-y-4">
+            {professionalGroups.map((group) => (
+              <div key={group.branch?.sucursalId ?? 'default'} className="rounded-[2rem] border border-stone-200 bg-white p-4 shadow-sm md:p-4">
+                <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h3 className="text-3xl font-semibold text-stone-900">{group.branch?.name ?? 'Equipo principal'}</h3>
+                    {group.branch?.address ? <p className="mt-1 text-sm text-stone-600">{group.branch.address}</p> : null}
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {group.professionals.map((professional) => (
+                    <article key={professional.professionalId} className="overflow-hidden rounded-[1.75rem] border border-stone-200 bg-[#fbf8f2]">
+                      <div className="flex flex-col items-start gap-3 px-4 py-4">
+                        {professional.photoUrl ? (
+                          <img src={resolveAssetUrl(professional.photoUrl) ?? undefined} alt={professional.displayName} className="h-40 w-40 rounded-[1.75rem] object-cover" />
+                        ) : (
+                          <div className="grid h-40 w-40 place-items-center rounded-[1.75rem] text-3xl font-semibold text-white" style={{ background: `linear-gradient(145deg, ${hexToRgba(primaryColor, 0.94)}, #1b1713)` }}>
+                            {getInitials(professional.displayName) || 'BR'}
+                          </div>
+                        )}
+                        <div>
+                          <h4 className="text-2xl font-semibold text-stone-900">{professional.displayName}</h4>
+                          <p className="mt-1 text-sm font-semibold" style={{ color: primaryColor }}>{professional.publicRole || 'Especialidad no definida'}</p>
+                        </div>
+                      </div>
+                      <div className="border-t border-stone-200 px-4 py-3">
+                        <p className="text-sm leading-6 text-stone-600">
+                          {professional.bioShort || 'Perfil visible en la landing pública para reforzar confianza antes de reservar.'}
+                        </p>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {data.landing.booking.showServices ? (
+        <section id="servicios" className="mx-auto max-w-7xl px-6 py-12 md:px-10 lg:px-16">
+          <div className="grid gap-8 lg:grid-cols-[0.42fr,0.58fr] lg:items-start">
+            <div className="lg:sticky lg:top-28">
+              <p className="text-sm uppercase tracking-[0.24em]" style={{ color: primaryColor }}>Servicios</p>
+              <h2 className="mt-2 text-4xl font-semibold text-stone-900">Menú comercial con precios y foco visual</h2>
+              <p className="mt-4 text-sm leading-8 text-stone-600">
+                La reserva queda disponible, pero primero se presenta el catálogo de la barbería como una propuesta comercial clara.
+              </p>
+
+              <div className="mt-6 flex flex-wrap gap-2">
+                {data.categories.map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    onClick={() => setSelectedCategory(category)}
+                    className={`rounded-full px-4 py-2 text-sm font-semibold ${selectedCategory === category ? 'text-white' : 'border border-stone-300 bg-white text-stone-700'}`}
+                    style={selectedCategory === category ? { backgroundColor: primaryColor } : undefined}
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4">
+              {visibleServices.map((service, index) => (
+                <article key={service.serviceId} className="grid gap-4 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm md:grid-cols-[0.34fr,0.66fr] md:items-center md:p-7">
+                  <div className="rounded-[1.6rem] p-5 text-white" style={{ background: index % 2 === 0 ? `linear-gradient(145deg, #17120f 0%, ${hexToRgba(primaryColor, 0.94)} 100%)` : `linear-gradient(145deg, #2c2118 0%, #0f0f0f 100%)` }}>
+                    <p className="text-[11px] uppercase tracking-[0.24em] text-white/60">{service.category}</p>
+                    <p className="mt-8 text-3xl font-semibold leading-tight">{service.name}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm leading-7 text-stone-600">{service.description || 'Servicio visible para comunicar la propuesta de valor de la barbería.'}</p>
+                    <div className="mt-5 flex flex-wrap items-center gap-3 text-sm text-stone-600">
+                      <span className="rounded-full bg-stone-100 px-4 py-2">{service.durationMinutes} min</span>
+                      <span className="rounded-full bg-stone-100 px-4 py-2">{service.requiresApproval ? 'Con validación' : 'Reserva directa'}</span>
+                    </div>
+                    <div className="mt-5 flex items-center justify-between gap-4">
+                      <strong className="text-2xl text-stone-900">
+                        {data.landing.booking.showPrices && service.showPricePublicly ? formatCurrency(service.publicPrice) : 'Consultar precio'}
+                      </strong>
+                      <button
+                        type="button"
+                        onClick={() => scrollToSection(bookingTargetId)}
+                        className="rounded-full border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-800"
+                      >
+                        Reservar
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      <section id="turno" className="mx-auto max-w-7xl px-6 py-12 md:px-10 lg:px-16">
+        <div className="mb-8 max-w-3xl space-y-4">
+          <p className="text-sm uppercase tracking-[0.24em]" style={{ color: primaryColor }}>Turnos</p>
+          <h2 className="text-4xl font-semibold text-stone-900">La reserva sigue disponible, pero ahora en un flujo más claro</h2>
+          <p className="text-sm leading-8 text-stone-600">
+            Elegí primero sucursal y profesional desde la columna izquierda. Después completás servicios y datos del lado derecho, y el cierre queda en un resumen limpio antes de confirmar.
+          </p>
+        </div>
+
+        <div id="turno-branches">
           <PublicBookingPanel data={data} primaryColor={primaryColor} />
         </div>
       </section>
 
-      <section className="mx-auto grid max-w-7xl gap-6 px-6 py-12 md:px-10 lg:grid-cols-[0.95fr,1.05fr] lg:px-16">
-        <div className="rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
-          <p className="text-sm uppercase tracking-[0.2em]" style={{ color: primaryColor }}>Sobre la marca</p>
-          <h2 className="mt-3 text-4xl font-semibold text-stone-900">Una landing conectada a la operacion real</h2>
-          <p className="mt-4 text-sm leading-8 text-stone-600">{data.landing.aboutText || `${data.account.name} ya puede mostrar servicios, profesionales y contacto desde una URL publica propia sin crear una agenda paralela.`}</p>
-          <div className="mt-6 space-y-2 text-sm text-stone-600">
-            {data.landing.contact.branchName ? <p><strong className="text-stone-900">Sucursal:</strong> {data.landing.contact.branchName}</p> : null}
-            {data.landing.contact.phone ? <p><strong className="text-stone-900">Telefono:</strong> {data.landing.contact.phone}</p> : null}
-            {data.landing.contact.email ? <p><strong className="text-stone-900">Email:</strong> {data.landing.contact.email}</p> : null}
-            {data.landing.booking.showAddress && data.landing.contact.address ? <p><strong className="text-stone-900">Direccion:</strong> {data.landing.contact.address}</p> : null}
+      {data.landing.booking.showGallery ? (
+        <section className="mx-auto max-w-7xl px-6 py-12 md:px-10 lg:px-16">
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="text-sm uppercase tracking-[0.24em]" style={{ color: primaryColor }}>Galería</p>
+              <h2 className="mt-2 text-4xl font-semibold text-stone-900">Campañas, looks y estilo de marca</h2>
+            </div>
+            <p className="max-w-xl text-sm leading-7 text-stone-600">
+              Piezas visuales cargadas desde Configuración para reforzar estética, confianza y propuesta comercial.
+            </p>
           </div>
-        </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-[2rem] border border-stone-200 bg-stone-50 p-6">
-            <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Servicios</p>
-            <p className="mt-3 text-4xl font-semibold text-stone-900">{data.services.length}</p>
+          <div className="mt-8 grid gap-5 lg:grid-cols-3">
+            {(data.landing.galleryItems.filter((item) => item.imageUrl || item.title || item.subtitle).length > 0
+              ? data.landing.galleryItems
+                .filter((item) => item.imageUrl || item.title || item.subtitle)
+                .map((item, index) => ({ kind: 'uploaded' as const, item, index }))
+              : galleryFallbackItems.map((item, index) => ({ kind: 'fallback' as const, item, index })))
+              .map(({ kind, item, index }) => (
+                <article key={`${item.title ?? 'gallery'}-${index}`} className="overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-sm">
+                  <div className="relative h-[34rem] bg-stone-200" style={kind === 'fallback' ? { background: item.gradient } : undefined}>
+                    {kind === 'uploaded' && item.imageUrl ? <img src={resolveAssetUrl(item.imageUrl) ?? item.imageUrl ?? undefined} alt={item.title ?? `Galería ${index + 1}`} className="h-full w-full object-cover" /> : null}
+                    <div className="absolute inset-0 bg-[linear-gradient(180deg,_rgba(15,15,15,0.02),_rgba(15,15,15,0.62))]" />
+                    <div className="absolute bottom-5 left-5 right-5 rounded-[1.4rem] border border-white/15 bg-black/30 p-5 text-white backdrop-blur-sm">
+                      <p className="text-[11px] uppercase tracking-[0.24em] text-white/70">{kind === 'uploaded' ? 'Editorial' : 'Galería lista para configurar'}</p>
+                      <h3 className="mt-2 text-3xl font-semibold">{item.title || `Pieza ${index + 1}`}</h3>
+                      {item.subtitle ? <p className="mt-3 text-sm leading-7 text-white/82">{item.subtitle}</p> : null}
+                    </div>
+                  </div>
+                </article>
+              ))}
           </div>
-          <div className="rounded-[2rem] border border-stone-200 bg-stone-50 p-6">
-            <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Profesionales</p>
-            <p className="mt-3 text-4xl font-semibold text-stone-900">{visibleProfessionals.length}</p>
+        </section>
+      ) : null}
+
+      <section id="contacto" className="mx-auto max-w-7xl px-6 py-12 md:px-10 lg:px-16">
+        <div className="grid gap-6 lg:grid-cols-[0.9fr,1.1fr]">
+          <div className="rounded-[2rem] border border-stone-200 bg-[#15110d] p-8 text-white shadow-2xl">
+            <p className="text-sm uppercase tracking-[0.24em] text-white/55">Contacto</p>
+            <h2 className="mt-3 text-4xl font-semibold">Visitá, escribinos o reservá online</h2>
+            <p className="mt-4 text-sm leading-8 text-white/75">
+              Centralizá la experiencia comercial de la barbería: contacto, ubicación, servicios y turno desde una sola web pública.
+            </p>
+            <div className="mt-6 space-y-3 text-sm text-white/78">
+              {data.landing.contact.phone ? <p><strong className="text-white">Teléfono:</strong> {data.landing.contact.phone}</p> : null}
+              {data.landing.contact.email ? <p><strong className="text-white">Email:</strong> {data.landing.contact.email}</p> : null}
+              {data.landing.booking.showAddress && data.landing.contact.address ? <p><strong className="text-white">Dirección:</strong> {data.landing.contact.address}</p> : null}
+              {data.landing.contact.city || data.landing.contact.province ? (
+                <p><strong className="text-white">Zona:</strong> {[data.landing.contact.city, data.landing.contact.province].filter(Boolean).join(', ')}</p>
+              ) : null}
+            </div>
           </div>
-          <div className="rounded-[2rem] border border-stone-200 bg-stone-50 p-6">
-            <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Categorias</p>
-            <p className="mt-3 text-4xl font-semibold text-stone-900">{data.categories.length}</p>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {activeBranches.length > 0 ? activeBranches.map((branch) => (
+              <article key={branch.sucursalId} className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
+                <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Sucursal</p>
+                <h3 className="mt-3 text-3xl font-semibold text-stone-900">{branch.name}</h3>
+                {data.landing.booking.showAddress && branch.address ? <p className="mt-3 text-sm leading-7 text-stone-600">{branch.address}</p> : null}
+                {branch.phone ? <p className="mt-2 text-sm text-stone-500">{branch.phone}</p> : null}
+              </article>
+            )) : (
+              <article className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm md:col-span-2">
+                <p className="text-xs uppercase tracking-[0.22em] text-stone-500">Contacto principal</p>
+                <h3 className="mt-3 text-3xl font-semibold text-stone-900">{data.account.name}</h3>
+                {data.landing.booking.showAddress && data.landing.contact.address ? <p className="mt-3 text-sm leading-7 text-stone-600">{data.landing.contact.address}</p> : null}
+              </article>
+            )}
           </div>
         </div>
       </section>
 
-      {data.landing.booking.showServices ? (
-        <section className="mx-auto max-w-7xl px-6 py-6 md:px-10 lg:px-16">
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div>
-              <p className="text-sm uppercase tracking-[0.2em]" style={{ color: primaryColor }}>Servicios</p>
-              <h2 className="mt-2 text-4xl font-semibold text-stone-900">Catalogo publico</h2>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {data.categories.map((category) => (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => setSelectedCategory(category)}
-                  className={`rounded-full px-4 py-2 text-sm font-semibold ${selectedCategory === category ? 'text-white' : 'border border-stone-300 text-stone-700'}`}
-                  style={selectedCategory === category ? { backgroundColor: primaryColor } : undefined}
-                >
-                  {category}
-                </button>
-              ))}
-            </div>
+      <footer className="border-t border-stone-200 bg-[#f2e6d7] px-6 py-8 md:px-10 lg:px-16">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 text-sm text-stone-600 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="font-semibold text-stone-900">{data.account.name}</p>
+            <p className="mt-1">Sitio público impulsado por BarberOS.</p>
           </div>
-
-          <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visibleServices.map((service) => (
-              <article key={service.serviceId} className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
-                <p className="text-xs uppercase tracking-[0.2em] text-stone-500">{service.category}</p>
-                <h3 className="mt-3 text-3xl font-semibold text-stone-900">{service.name}</h3>
-                <p className="mt-3 min-h-[72px] text-sm leading-7 text-stone-600">{service.description || 'Servicio visible en la landing publica.'}</p>
-                <div className="mt-5 flex items-center justify-between text-sm text-stone-600">
-                  <span>{service.durationMinutes} min</span>
-                  <strong className="text-lg text-stone-900">{data.landing.booking.showPrices && service.showPricePublicly ? formatCurrency(service.publicPrice) : 'Consultar'}</strong>
-                </div>
-              </article>
-            ))}
+          <div className="flex flex-wrap gap-4">
+            <a href="#home" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('home');
+            }}>Home</a>
+            <a href="#servicios" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('servicios');
+            }}>Servicios</a>
+            <a href="#turno" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('turno');
+            }}>Turno</a>
+            <a href="#contacto" onClick={(event) => {
+              event.preventDefault();
+              scrollToSection('contacto');
+            }}>Contacto</a>
           </div>
-        </section>
-      ) : null}
-
-      {data.landing.booking.showBarbers ? (
-        <section className="mx-auto max-w-7xl px-6 py-14 md:px-10 lg:px-16">
-          <p className="text-sm uppercase tracking-[0.2em]" style={{ color: primaryColor }}>Equipo</p>
-          <h2 className="mt-2 text-4xl font-semibold text-stone-900">Profesionales visibles</h2>
-          <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visibleProfessionals.map((professional) => (
-              <article key={professional.professionalId} className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
-                <div className="flex items-center gap-4">
-                  {professional.photoUrl ? (
-                    <img src={resolveAssetUrl(professional.photoUrl) ?? undefined} alt={professional.displayName} className="h-20 w-20 rounded-[1.5rem] object-cover" />
-                  ) : (
-                    <div className="grid h-20 w-20 place-items-center rounded-[1.5rem] bg-stone-100 text-lg font-semibold text-stone-500">
-                      {professional.displayName.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
-                  <div>
-                    <h3 className="text-3xl font-semibold text-stone-900">{professional.displayName}</h3>
-                    <p className="text-sm font-semibold" style={{ color: primaryColor }}>{professional.publicRole || 'Profesional'}</p>
-                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{professional.sucursalName}</p>
-                  </div>
-                </div>
-                <p className="mt-4 text-sm leading-7 text-stone-600">{professional.bioShort || 'Disponible para reservas publicas desde esta landing.'}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
+        </div>
+      </footer>
     </div>
   );
 }

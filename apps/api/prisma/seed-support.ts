@@ -34,6 +34,25 @@ type SeedScenario = {
   users: SeedUser[];
 };
 
+type SeedServiceDefinition = {
+  nombre: string;
+  categoria: string;
+  duracionMinutos: number;
+  precio: number;
+  descripcion: string;
+};
+
+type SeedBarberoProfile = {
+  email: string;
+  nombre: string;
+  apellido: string;
+  sucursalIndex: number;
+  telefono: string;
+  porcentajeComision: number;
+  publicRole: string;
+  bioShort: string;
+};
+
 type TrackedEntityType =
   | 'Usuario'
   | 'Cuenta'
@@ -244,6 +263,127 @@ export function loadSeedEnv() {
   for (const envPath of envCandidates) {
     dotenv.config({ path: envPath, override: false });
   }
+}
+
+function buildServiceDefinitionsForScenario(scenario: SeedScenario): SeedServiceDefinition[] {
+  if (scenario.key === 'seed-multi-active') {
+    return [
+      { nombre: 'Corte clásico', categoria: 'Corte y Peinado', duracionMinutos: 40, precio: 16000, descripcion: 'Corte tradicional con terminación prolija y asesoramiento de estilo.' },
+      { nombre: 'Corte y peinado ejecutivo', categoria: 'Corte y Peinado', duracionMinutos: 50, precio: 19000, descripcion: 'Corte premium con styling final para un look definido y profesional.' },
+      { nombre: 'Corte dama: desde', categoria: 'Corte y Peinado', duracionMinutos: 60, precio: 22000, descripcion: 'Corte femenino de base con diagnóstico, forma y terminación personalizada.' },
+      { nombre: 'Skin fade de autor', categoria: 'Corte y Peinado', duracionMinutos: 55, precio: 21000, descripcion: 'Fade alto o medio con detalles de contorno, textura y acabado editorial.' },
+      { nombre: 'Lavado + brushing', categoria: 'Corte y Peinado', duracionMinutos: 35, precio: 12000, descripcion: 'Lavado profesional y peinado de terminación para eventos o rutina semanal.' },
+      { nombre: 'Peinado social', categoria: 'Corte y Peinado', duracionMinutos: 30, precio: 11000, descripcion: 'Styling rápido con producto y forma final para noche, evento o sesión.' },
+      { nombre: 'Color global', categoria: 'Color y Técnica', duracionMinutos: 90, precio: 32000, descripcion: 'Aplicación completa de color con preparación y sellado de brillo.' },
+      { nombre: 'Cobertura de canas', categoria: 'Color y Técnica', duracionMinutos: 75, precio: 24000, descripcion: 'Servicio pensado para cubrir canas y mantener un tono parejo y natural.' },
+      { nombre: 'Reflejos / balayage corto', categoria: 'Color y Técnica', duracionMinutos: 120, precio: 39000, descripcion: 'Técnica de iluminación para cabellos cortos o medios con acabado moderno.' },
+      { nombre: 'Decoloración global', categoria: 'Color y Técnica', duracionMinutos: 150, precio: 45000, descripcion: 'Aclaración integral con evaluación previa y protección capilar.' },
+      { nombre: 'Manicuría express', categoria: 'Manos y Cuidado', duracionMinutos: 30, precio: 9000, descripcion: 'Limpieza, forma y acabado rápido para manos prolijas en poco tiempo.' },
+      { nombre: 'Spa de manos', categoria: 'Manos y Cuidado', duracionMinutos: 45, precio: 13500, descripcion: 'Tratamiento de manos con exfoliación, hidratación y terminación estética.' },
+    ];
+  }
+
+  return [
+    { nombre: 'Corte Signature', categoria: 'Cortes', duracionMinutos: 45, precio: 18000, descripcion: `Servicio estrella de ${scenario.businessName}` },
+    { nombre: 'Barba Premium', categoria: 'Barba', duracionMinutos: 30, precio: 12000, descripcion: `Complemento premium de ${scenario.businessName}` },
+  ];
+}
+
+function buildBarberoProfilesForScenario(scenario: SeedScenario, branches: Array<{ id: string; nombre: string }>, otherUsers: SeedUser[]): SeedBarberoProfile[] {
+  if (scenario.key === 'seed-multi-active') {
+    const primaryUser = otherUsers.find((user) => user.createsBarberoProfile);
+
+    return [
+      {
+        email: primaryUser?.email ?? `${scenario.key}.barbero.principal@barberos.fashion`,
+        nombre: primaryUser?.nombre ?? 'Thiago',
+        apellido: primaryUser?.apellido ?? 'Duarte',
+        sucursalIndex: 0,
+        telefono: '5493333333333',
+        porcentajeComision: 40,
+        publicRole: 'Barbero Senior',
+        bioShort: 'Especialista en fades, contornos y look urbano de alta precisión.',
+      },
+      {
+        email: `${scenario.key}.recoleta.peluquero@barberos.fashion`,
+        nombre: 'Luciano',
+        apellido: 'Mena',
+        sucursalIndex: 0,
+        telefono: '5493333333301',
+        porcentajeComision: 36,
+        publicRole: 'Peluquero Stylist',
+        bioShort: 'Cortes dama, brushing y definición de peinados con acabado comercial.',
+      },
+      {
+        email: `${scenario.key}.recoleta.manicuria@barberos.fashion`,
+        nombre: 'Valeria',
+        apellido: 'Roldan',
+        sucursalIndex: 0,
+        telefono: '5493333333302',
+        porcentajeComision: 30,
+        publicRole: 'Manicurista',
+        bioShort: 'Manos prolijas, spa express y atención de detalle para complementar la experiencia.',
+      },
+      {
+        email: `${scenario.key}.caballito.barbero@barberos.fashion`,
+        nombre: 'Diego',
+        apellido: 'Caballito',
+        sucursalIndex: 1,
+        telefono: '5493444444444',
+        porcentajeComision: 35,
+        publicRole: 'Barbero Clásico',
+        bioShort: 'Corte clásico, perfilado y atención personalizada para clientes frecuentes.',
+      },
+      {
+        email: `${scenario.key}.caballito.colorista@barberos.fashion`,
+        nombre: 'Camila',
+        apellido: 'Serrano',
+        sucursalIndex: 1,
+        telefono: '5493444444401',
+        porcentajeComision: 34,
+        publicRole: 'Colorista',
+        bioShort: 'Color global, cobertura de canas y técnicas de iluminación para cabello corto y medio.',
+      },
+      {
+        email: `${scenario.key}.caballito.peluquero@barberos.fashion`,
+        nombre: 'Nicolas',
+        apellido: 'Ferreyra',
+        sucursalIndex: 1,
+        telefono: '5493444444402',
+        porcentajeComision: 33,
+        publicRole: 'Peluquero',
+        bioShort: 'Cortes modernos, styling social y asesoramiento de imagen para eventos.',
+      },
+    ].filter((profile) => branches[profile.sucursalIndex]);
+  }
+
+  const userBackedProfiles = otherUsers
+    .filter((user) => user.createsBarberoProfile)
+    .map((user) => ({
+      email: user.email,
+      nombre: user.nombre,
+      apellido: user.apellido,
+      sucursalIndex: 0,
+      telefono: '5493333333333',
+      porcentajeComision: 40,
+      publicRole: 'Barbero',
+      bioShort: `Profesional operativo visible para ${scenario.businessName}.`,
+    } satisfies SeedBarberoProfile));
+
+  if (branches[1]) {
+    userBackedProfiles.push({
+      email: `${scenario.key}.branch2.barbero@barberos.fashion`,
+      nombre: 'Diego',
+      apellido: 'Caballito',
+      sucursalIndex: 1,
+      telefono: '5493444444444',
+      porcentajeComision: 35,
+      publicRole: 'Barbero',
+      bioShort: `Profesional operativo visible para ${scenario.businessName}.`,
+    });
+  }
+
+  return userBackedProfiles;
 }
 
 export async function recordSeedAudit(prisma: PrismaClient, action: string, metadataJson: Prisma.InputJsonValue) {
@@ -592,10 +732,7 @@ async function createScenarioFixtures(
         });
     track('Cliente', cliente.id);
 
-    const serviceDefinitions = [
-      { nombre: 'Corte Signature', categoria: 'Cortes', duracionMinutos: 45, precio: 18000, descripcion: `Servicio estrella de ${scenario.businessName}` },
-      { nombre: 'Barba Premium', categoria: 'Barba', duracionMinutos: 30, precio: 12000, descripcion: `Complemento premium de ${scenario.businessName}` },
-    ];
+    const serviceDefinitions = buildServiceDefinitionsForScenario(scenario);
     const services: Array<{ id: string; nombre: string; precio: number }> = [];
     for (const serviceDefinition of serviceDefinitions) {
       const existingService = await tx.servicio.findFirst({
@@ -1167,74 +1304,48 @@ async function createScenarioFixtures(
       });
       track('UsuarioBarberia', membership.id);
 
-      if (user.createsBarberoProfile) {
-        const existingBarbero = await tx.barbero.findFirst({
-          where: { barberiaId: barberia.id, email: user.email },
-          select: { id: true },
-        });
-        const barbero = existingBarbero
-          ? await tx.barbero.update({
-              where: { id: existingBarbero.id },
-              data: {
-                cuentaId: account.id,
-                sucursalId: branches[0].id,
-                nombre: user.nombre,
-                apellido: user.apellido,
-                telefono: '5493333333333',
-                porcentajeComision: 40,
-                activo: true,
-              },
-            })
-          : await tx.barbero.create({
-              data: {
-                cuentaId: account.id,
-                barberiaId: barberia.id,
-                sucursalId: branches[0].id,
-                nombre: user.nombre,
-                apellido: user.apellido,
-                telefono: '5493333333333',
-                email: user.email,
-                porcentajeComision: 40,
-              },
-            });
-        track('Barbero', barbero.id);
-        barberoProfiles.push({ id: barbero.id, nombre: barbero.nombre, apellido: barbero.apellido, sucursalId: branches[0].id });
-      }
     }
 
-    if (branches[1]) {
-      const secondaryBarberoEmail = `${scenario.key}.branch2.barbero@barberos.fashion`;
-      const existingSecondaryBarbero = await tx.barbero.findFirst({
-        where: { barberiaId: barberia.id, email: secondaryBarberoEmail },
+    for (const profile of buildBarberoProfilesForScenario(scenario, branches, otherUsers)) {
+      const targetBranch = branches[profile.sucursalIndex] ?? branches[0];
+      const existingBarbero = await tx.barbero.findFirst({
+        where: { barberiaId: barberia.id, email: profile.email },
         select: { id: true },
       });
-      const secondaryBarbero = existingSecondaryBarbero
+      const barbero = existingBarbero
         ? await tx.barbero.update({
-            where: { id: existingSecondaryBarbero.id },
+            where: { id: existingBarbero.id },
             data: {
               cuentaId: account.id,
-              sucursalId: branches[1].id,
-              nombre: 'Diego',
-              apellido: 'Caballito',
-              telefono: '5493444444444',
-              porcentajeComision: 35,
+              sucursalId: targetBranch.id,
+              nombre: profile.nombre,
+              apellido: profile.apellido,
+              telefono: profile.telefono,
+              porcentajeComision: profile.porcentajeComision,
+              publicRole: profile.publicRole,
+              bioShort: profile.bioShort,
               activo: true,
+              activeForPublicBooking: true,
+              acceptsPublicBookings: true,
+              publicCanChoose: true,
             },
           })
         : await tx.barbero.create({
             data: {
               cuentaId: account.id,
               barberiaId: barberia.id,
-              sucursalId: branches[1].id,
-              nombre: 'Diego',
-              apellido: 'Caballito',
-              telefono: '5493444444444',
-              email: secondaryBarberoEmail,
-              porcentajeComision: 35,
+              sucursalId: targetBranch.id,
+              nombre: profile.nombre,
+              apellido: profile.apellido,
+              telefono: profile.telefono,
+              email: profile.email,
+              porcentajeComision: profile.porcentajeComision,
+              publicRole: profile.publicRole,
+              bioShort: profile.bioShort,
             },
           });
-      track('Barbero', secondaryBarbero.id);
-      barberoProfiles.push({ id: secondaryBarbero.id, nombre: secondaryBarbero.nombre, apellido: secondaryBarbero.apellido, sucursalId: branches[1].id });
+      track('Barbero', barbero.id);
+      barberoProfiles.push({ id: barbero.id, nombre: barbero.nombre, apellido: barbero.apellido, sucursalId: targetBranch.id });
     }
 
     const primaryBarbero = barberoProfiles[0];

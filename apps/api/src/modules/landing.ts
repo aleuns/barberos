@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
 import { appointmentSettingsSchema, landingConfigSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberia/shared';
 import { z } from 'zod';
@@ -7,6 +11,7 @@ import { ensureBarberiaSettings } from '../services/public-booking';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
+import { landingUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
 
 const publicBookingRequestsQuerySchema = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
@@ -17,6 +22,56 @@ const publicBookingRequestDecisionSchema = z.object({
   forceOverlap: z.boolean().optional().default(false),
   rejectionReason: z.string().trim().max(500).optional().or(z.literal('')).nullable(),
 });
+
+const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function getImageExtension(mimeType: string) {
+  switch (mimeType) {
+    case 'image/jpeg':
+      return 'jpg';
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    default:
+      return null;
+  }
+}
+
+async function ensureLandingConfigRecord(barberiaId: string) {
+  const existing = await prisma.landingConfig.findUnique({ where: { barberiaId } });
+  if (existing) {
+    return existing;
+  }
+
+  const barberia = await prisma.barberia.findUnique({
+    where: { id: barberiaId },
+    select: { cuenta: { select: { slug: true } } },
+  });
+
+  return prisma.landingConfig.create({
+    data: {
+      barberiaId,
+      slug: barberia?.cuenta?.slug ?? `landing-${barberiaId.slice(-8)}`,
+      galleryItems: [],
+    },
+  });
+}
+
+function normalizeGalleryItems(value: Prisma.JsonValue | null | undefined) {
+  if (!Array.isArray(value)) {
+    return [] as Array<{ imageUrl: string; title: string; subtitle: string }>;
+  }
+
+  return value
+    .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .map((item) => ({
+      imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : '',
+      title: typeof item.title === 'string' ? item.title : '',
+      subtitle: typeof item.subtitle === 'string' ? item.subtitle : '',
+    }))
+    .slice(0, 3);
+}
 
 function toDayStart(value: string) {
   return new Date(`${value}T00:00:00`);
@@ -142,9 +197,11 @@ async function loadLandingConfiguration(barberiaId: string) {
           bookingMode: config.bookingMode,
           bookingWhatsapp: config.bookingWhatsapp,
           bookingWhatsappText: config.bookingWhatsappText,
+          showAboutSection: config.showAboutSection,
           showPrices: config.showPrices,
           showBarbers: config.showBarbers,
           showServices: config.showServices,
+          showGallery: config.showGallery,
           showAddress: config.showAddress,
           showBookingButton: config.showBookingButton,
           showWhatsappButton: config.showWhatsappButton,
@@ -153,7 +210,12 @@ async function loadLandingConfiguration(barberiaId: string) {
           landingSubtitle: config.subtitle,
           landingBannerImageUrl: config.bannerImageUrl,
           landingBannerPhrase: config.bannerPhrase,
+          landingAboutEyebrow: config.aboutEyebrow,
+          landingAboutTitle: config.aboutTitle,
           landingAboutText: config.aboutText,
+          landingAboutMarca: config.aboutMarca,
+          landingAboutEquipo: config.aboutEquipo,
+          landingAboutTurnos: config.aboutTurnos,
           landingPrimaryColor: config.primaryColor,
           landingWhatsapp: config.whatsapp,
           landingInstagram: config.instagramUrl,
@@ -165,6 +227,7 @@ async function loadLandingConfiguration(barberiaId: string) {
           landingAddress: config.address,
           landingCity: config.city,
           landingProvince: config.province,
+          galleryItems: normalizeGalleryItems(config.galleryItems),
         }
       : null,
     services: services.map((service) => ({
@@ -263,9 +326,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         bookingMode: input.bookingMode,
         bookingWhatsapp: input.bookingWhatsapp || null,
         bookingWhatsappText: input.bookingWhatsappText || null,
+        showAboutSection: input.showAboutSection,
         showPrices: input.showPrices,
         showBarbers: input.showBarbers,
         showServices: input.showServices,
+        showGallery: input.showGallery,
         showAddress: input.showAddress,
         showBookingButton: input.showBookingButton,
         showWhatsappButton: input.showWhatsappButton,
@@ -274,7 +339,12 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         subtitle: input.landingSubtitle || null,
         bannerImageUrl: input.landingBannerImageUrl || null,
         bannerPhrase: input.landingBannerPhrase || null,
+        aboutEyebrow: input.landingAboutEyebrow || null,
+        aboutTitle: input.landingAboutTitle || null,
         aboutText: input.landingAboutText || null,
+        aboutMarca: input.landingAboutMarca || null,
+        aboutEquipo: input.landingAboutEquipo || null,
+        aboutTurnos: input.landingAboutTurnos || null,
         primaryColor: input.landingPrimaryColor || null,
         whatsapp: input.landingWhatsapp || null,
         instagramUrl: input.landingInstagram || null,
@@ -286,6 +356,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         address: input.landingAddress || null,
         city: input.landingCity || null,
         province: input.landingProvince || null,
+        galleryItems: input.galleryItems as Prisma.InputJsonValue,
       },
       update: {
         enabled: input.landingEnabled,
@@ -293,9 +364,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         bookingMode: input.bookingMode,
         bookingWhatsapp: input.bookingWhatsapp || null,
         bookingWhatsappText: input.bookingWhatsappText || null,
+        showAboutSection: input.showAboutSection,
         showPrices: input.showPrices,
         showBarbers: input.showBarbers,
         showServices: input.showServices,
+        showGallery: input.showGallery,
         showAddress: input.showAddress,
         showBookingButton: input.showBookingButton,
         showWhatsappButton: input.showWhatsappButton,
@@ -304,7 +377,12 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         subtitle: input.landingSubtitle || null,
         bannerImageUrl: input.landingBannerImageUrl || null,
         bannerPhrase: input.landingBannerPhrase || null,
+        aboutEyebrow: input.landingAboutEyebrow || null,
+        aboutTitle: input.landingAboutTitle || null,
         aboutText: input.landingAboutText || null,
+        aboutMarca: input.landingAboutMarca || null,
+        aboutEquipo: input.landingAboutEquipo || null,
+        aboutTurnos: input.landingAboutTurnos || null,
         primaryColor: input.landingPrimaryColor || null,
         whatsapp: input.landingWhatsapp || null,
         instagramUrl: input.landingInstagram || null,
@@ -316,6 +394,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         address: input.landingAddress || null,
         city: input.landingCity || null,
         province: input.landingProvince || null,
+        galleryItems: input.galleryItems as Prisma.InputJsonValue,
       },
     });
 
@@ -326,6 +405,161 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         enabled: saved.enabled,
       },
     };
+  });
+
+  app.post('/landing-config/banner-image', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    if (denied) {
+      return denied;
+    }
+
+    const file = await request.file();
+    if (!file) {
+      return reply.badRequest('Debes enviar una imagen');
+    }
+
+    if (!allowedImageTypes.has(file.mimetype)) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const extension = getImageExtension(file.mimetype);
+    if (!extension) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
+    const buffer = await file.toBuffer();
+    const fileName = `${request.tenant!.barberiaId}-banner-${Date.now()}-${randomUUID()}.${extension}`;
+    const absolutePath = path.join(landingUploadsRoot, fileName);
+    const uploadPath = publicUploadPath('landing', fileName);
+
+    await writeFile(absolutePath, buffer);
+    if (config.bannerImageUrl) {
+      await removeUpload(config.bannerImageUrl);
+    }
+
+    await prisma.landingConfig.update({
+      where: { barberiaId: request.tenant!.barberiaId },
+      data: { bannerImageUrl: uploadPath },
+    });
+
+    return reply.code(201).send({ imageUrl: uploadPath });
+  });
+
+  app.delete('/landing-config/banner-image', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    if (denied) {
+      return denied;
+    }
+
+    const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
+    const previousImageUrl = config.bannerImageUrl;
+
+    await prisma.landingConfig.update({
+      where: { barberiaId: request.tenant!.barberiaId },
+      data: { bannerImageUrl: null },
+    });
+
+    if (previousImageUrl) {
+      await removeUpload(previousImageUrl);
+    }
+
+    return { ok: true };
+  });
+
+  app.post('/landing-config/gallery/:index/image', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { index?: string };
+    const index = Number(params.index);
+    if (!Number.isInteger(index) || index < 0 || index > 2) {
+      return reply.badRequest('La posición de galería es inválida.');
+    }
+
+    const file = await request.file();
+    if (!file) {
+      return reply.badRequest('Debes enviar una imagen');
+    }
+
+    if (!allowedImageTypes.has(file.mimetype)) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const extension = getImageExtension(file.mimetype);
+    if (!extension) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
+    const galleryItems = normalizeGalleryItems(config.galleryItems);
+    while (galleryItems.length < 3) {
+      galleryItems.push({ imageUrl: '', title: '', subtitle: '' });
+    }
+
+    const previousImageUrl = galleryItems[index]?.imageUrl || null;
+    const buffer = await file.toBuffer();
+    const fileName = `${request.tenant!.barberiaId}-${index}-${Date.now()}-${randomUUID()}.${extension}`;
+    const absolutePath = path.join(landingUploadsRoot, fileName);
+    const uploadPath = publicUploadPath('landing', fileName);
+
+    await writeFile(absolutePath, buffer);
+    if (previousImageUrl) {
+      await removeUpload(previousImageUrl);
+    }
+
+    galleryItems[index] = {
+      ...galleryItems[index],
+      imageUrl: uploadPath,
+    };
+
+    await prisma.landingConfig.update({
+      where: { barberiaId: request.tenant!.barberiaId },
+      data: { galleryItems: galleryItems as Prisma.InputJsonValue },
+    });
+
+    return reply.code(201).send({
+      index,
+      imageUrl: uploadPath,
+    });
+  });
+
+  app.delete('/landing-config/gallery/:index/image', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { index?: string };
+    const index = Number(params.index);
+    if (!Number.isInteger(index) || index < 0 || index > 2) {
+      return reply.badRequest('La posición de galería es inválida.');
+    }
+
+    const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
+    const galleryItems = normalizeGalleryItems(config.galleryItems);
+    while (galleryItems.length < 3) {
+      galleryItems.push({ imageUrl: '', title: '', subtitle: '' });
+    }
+
+    const previousImageUrl = galleryItems[index]?.imageUrl || null;
+    galleryItems[index] = {
+      ...galleryItems[index],
+      imageUrl: '',
+    };
+
+    await prisma.landingConfig.update({
+      where: { barberiaId: request.tenant!.barberiaId },
+      data: { galleryItems: galleryItems as Prisma.InputJsonValue },
+    });
+
+    if (previousImageUrl) {
+      await removeUpload(previousImageUrl);
+    }
+
+    return { ok: true, index };
   });
 
   app.get('/appointment-settings', { preHandler: landingAccess }, async (request) => {

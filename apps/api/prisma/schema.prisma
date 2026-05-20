@@ -1051,9 +1051,11 @@ model LandingConfig {
   bookingMode    PublicBookingMode @default(WHATSAPP)
   bookingWhatsapp String?
   bookingWhatsappText String?
+  showAboutSection Boolean @default(true)
   showPrices     Boolean  @default(true)
   showBarbers    Boolean  @default(true)
   showServices   Boolean  @default(true)
+  showGallery    Boolean  @default(true)
   showAddress    Boolean  @default(true)
   showBookingButton Boolean @default(true)
   showWhatsappButton Boolean @default(true)
@@ -1062,7 +1064,12 @@ model LandingConfig {
   subtitle       String?
   bannerImageUrl String?
   bannerPhrase   String?
+  aboutEyebrow   String?
+  aboutTitle     String?
   aboutText      String?
+  aboutMarca     String?
+  aboutEquipo    String?
+  aboutTurnos    String?
   primaryColor   String?
   whatsapp       String?
   instagramUrl   String?
@@ -1074,6 +1081,7 @@ model LandingConfig {
   address        String?
   city           String?
   province       String?
+  galleryItems   Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   barberia       Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)

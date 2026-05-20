@@ -6,6 +6,11 @@ type ImageCropDialogProps = {
   imageSrc: string | null;
   onCancel: () => void;
   onConfirm: (file: File, previewUrl: string) => void;
+  aspect?: number;
+  cropShape?: 'round' | 'rect';
+  title?: string;
+  description?: string;
+  fileNameBase?: string;
 };
 
 async function loadImage(src: string) {
@@ -17,19 +22,22 @@ async function loadImage(src: string) {
   });
 }
 
-async function createCroppedFile(imageSrc: string, crop: Area) {
+async function createCroppedFile(imageSrc: string, crop: Area, options?: { aspect?: number; fileNameBase?: string }) {
   const image = await loadImage(imageSrc);
   const canvas = document.createElement('canvas');
-  const size = 480;
-  canvas.width = size;
-  canvas.height = size;
+  const aspect = options?.aspect ?? 1;
+  const maxWidth = aspect >= 1 ? 1200 : 960;
+  const width = maxWidth;
+  const height = Math.round(width / aspect);
+  canvas.width = width;
+  canvas.height = height;
 
   const context = canvas.getContext('2d');
   if (!context) {
     throw new Error('No se pudo preparar el recorte');
   }
 
-  context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, size, size);
+  context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((value) => {
@@ -41,14 +49,14 @@ async function createCroppedFile(imageSrc: string, crop: Area) {
     }, 'image/webp', 0.92);
   });
 
-  const file = new File([blob], `barbero-${Date.now()}.webp`, { type: 'image/webp' });
+  const file = new File([blob], `${options?.fileNameBase ?? 'image'}-${Date.now()}.webp`, { type: 'image/webp' });
   return {
     file,
     previewUrl: URL.createObjectURL(blob),
   };
 }
 
-export function ImageCropDialog({ open, imageSrc, onCancel, onConfirm }: ImageCropDialogProps) {
+export function ImageCropDialog({ open, imageSrc, onCancel, onConfirm, aspect = 1, cropShape = 'round', title, description, fileNameBase }: ImageCropDialogProps) {
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1.2);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
@@ -74,7 +82,7 @@ export function ImageCropDialog({ open, imageSrc, onCancel, onConfirm }: ImageCr
 
     setSubmitting(true);
     try {
-      const cropped = await createCroppedFile(imageSrc, croppedAreaPixels);
+      const cropped = await createCroppedFile(imageSrc, croppedAreaPixels, { aspect, fileNameBase });
       onConfirm(cropped.file, cropped.previewUrl);
     } finally {
       setSubmitting(false);
@@ -90,7 +98,7 @@ export function ImageCropDialog({ open, imageSrc, onCancel, onConfirm }: ImageCr
       <div className="w-full max-w-3xl rounded-[2rem] bg-white shadow-2xl">
         <div className="border-b border-stone-200 px-6 py-4">
           <p className="text-sm uppercase tracking-[0.18em] text-copper">Recortar foto</p>
-          <h2 className="font-display text-3xl text-ink">Ajustá cabeza y torso</h2>
+          <h2 className="font-display text-3xl text-ink">{title ?? 'Ajustá cabeza y torso'}</h2>
         </div>
         <div className="grid gap-6 p-6 lg:grid-cols-[1fr,280px]">
           <div className="relative h-[380px] overflow-hidden rounded-[1.75rem] bg-stone-950">
@@ -98,8 +106,8 @@ export function ImageCropDialog({ open, imageSrc, onCancel, onConfirm }: ImageCr
               image={imageSrc}
               crop={crop}
               zoom={zoom}
-              aspect={1}
-              cropShape="round"
+              aspect={aspect}
+              cropShape={cropShape}
               showGrid={false}
               objectFit="cover"
               onCropChange={setCrop}
@@ -109,7 +117,7 @@ export function ImageCropDialog({ open, imageSrc, onCancel, onConfirm }: ImageCr
           </div>
           <div className="space-y-4">
             <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
-              Priorizá hombros, cuello y rostro. El recorte final se optimiza para avatar y columnas de agenda.
+              {description ?? 'Priorizá hombros, cuello y rostro. El recorte final se optimiza para avatar y columnas de agenda.'}
             </div>
             <label className="block text-sm font-medium text-stone-700">
               Zoom

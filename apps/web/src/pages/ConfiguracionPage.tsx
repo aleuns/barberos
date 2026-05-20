@@ -1,10 +1,11 @@
 import axios from 'axios';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { normalizeWhatsappPhone } from '@barberia/shared';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
+import { ImageUploadCard } from '../components/ImageUploadCard';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';
-import { api } from '../lib/api';
+import { api, resolveAssetUrl } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
 import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
@@ -77,9 +78,11 @@ type LandingConfigFormState = {
   bookingMode: 'WHATSAPP' | 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
   bookingWhatsapp: string;
   bookingWhatsappText: string;
+  showAboutSection: boolean;
   showPrices: boolean;
   showBarbers: boolean;
   showServices: boolean;
+  showGallery: boolean;
   showAddress: boolean;
   showBookingButton: boolean;
   showWhatsappButton: boolean;
@@ -88,7 +91,12 @@ type LandingConfigFormState = {
   landingSubtitle: string;
   landingBannerImageUrl: string;
   landingBannerPhrase: string;
+  landingAboutEyebrow: string;
+  landingAboutTitle: string;
   landingAboutText: string;
+  landingAboutMarca: string;
+  landingAboutEquipo: string;
+  landingAboutTurnos: string;
   landingPrimaryColor: string;
   landingWhatsapp: string;
   landingInstagram: string;
@@ -100,6 +108,13 @@ type LandingConfigFormState = {
   landingAddress: string;
   landingCity: string;
   landingProvince: string;
+  galleryItems: LandingGalleryItemFormState[];
+};
+
+type LandingGalleryItemFormState = {
+  imageUrl: string;
+  title: string;
+  subtitle: string;
 };
 
 type AppointmentSettingsFormState = {
@@ -154,39 +169,9 @@ type PublicBookingRequestRow = {
   sucursal: { id: string; nombre: string };
 };
 
-type LandingServiceRow = {
-  id: string;
-  name: string;
-  category: string;
-  durationMinutes: number;
-  publicPrice: number;
-  description?: string | null;
-};
-
-type LandingProfessionalRow = {
-  id: string;
-  displayName: string;
-  photoUrl?: string | null;
-  publicRole?: string | null;
-  bioShort?: string | null;
-  activeForPublicBooking: boolean;
-  serviceIds: string[];
-  availability: Array<{
-    dayOfWeek: number;
-    startTime: string;
-    endTime: string;
-  }>;
-};
-
-const weekdayOptions = [
-  { dayOfWeek: 1, label: 'Lunes' },
-  { dayOfWeek: 2, label: 'Martes' },
-  { dayOfWeek: 3, label: 'Miércoles' },
-  { dayOfWeek: 4, label: 'Jueves' },
-  { dayOfWeek: 5, label: 'Viernes' },
-  { dayOfWeek: 6, label: 'Sábado' },
-  { dayOfWeek: 0, label: 'Domingo' },
-];
+function createEmptyLandingGalleryItems(): LandingGalleryItemFormState[] {
+  return Array.from({ length: 3 }, () => ({ imageUrl: '', title: '', subtitle: '' }));
+}
 
 const sectionPathMap: Record<SettingsSection, string> = {
   plan: '/app/configuracion/plan/estado',
@@ -205,9 +190,11 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     bookingMode: 'WHATSAPP',
     bookingWhatsapp: '',
     bookingWhatsappText: '',
+    showAboutSection: true,
     showPrices: true,
     showBarbers: true,
     showServices: true,
+    showGallery: true,
     showAddress: true,
     showBookingButton: true,
     showWhatsappButton: true,
@@ -216,7 +203,12 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     landingSubtitle: '',
     landingBannerImageUrl: '',
     landingBannerPhrase: '',
+    landingAboutEyebrow: 'Sobre la barbería',
+    landingAboutTitle: 'Una presencia pública pensada para vender la experiencia',
     landingAboutText: '',
+    landingAboutMarca: 'Hero visual con CTA directo a turno',
+    landingAboutEquipo: 'Staff visible por sucursal para generar confianza',
+    landingAboutTurnos: 'Reserva real, pero en una sección propia',
     landingPrimaryColor: '#9a5a2b',
     landingWhatsapp: '',
     landingInstagram: '',
@@ -228,6 +220,7 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     landingAddress: '',
     landingCity: '',
     landingProvince: '',
+    galleryItems: createEmptyLandingGalleryItems(),
   };
 }
 
@@ -267,6 +260,31 @@ function createEmptyBarberiaForm(): BarberiaFormState {
     telefono: '',
     email: '',
   };
+}
+
+function LandingGroup({
+  eyebrow,
+  title,
+  description,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5 md:col-span-2">
+      <div className="flex flex-col gap-1.5 md:flex-row md:items-start md:justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-[0.24em] text-copper">{eyebrow}</p>
+          <h3 className="mt-1 text-xl font-semibold text-ink">{title}</h3>
+          <p className="mt-2 max-w-3xl text-sm text-stone-500">{description}</p>
+        </div>
+      </div>
+      <div className="mt-5 grid gap-4 md:grid-cols-2">{children}</div>
+    </section>
+  );
 }
 
 function buildBarberiaForm(barberia?: BarberiaRow | null): BarberiaFormState {
@@ -404,15 +422,15 @@ export function ConfiguracionPage() {
   const [savingLanding, setSavingLanding] = useState(false);
   const [savingAppointmentSettings, setSavingAppointmentSettings] = useState(false);
   const [savingPublicBookingSettings, setSavingPublicBookingSettings] = useState(false);
-  const [savingProfessionalId, setSavingProfessionalId] = useState<string | null>(null);
-  const [savingProfessionalAvailabilityId, setSavingProfessionalAvailabilityId] = useState<string | null>(null);
+  const [savingBannerImage, setSavingBannerImage] = useState(false);
+  const [bannerPreviewUrl, setBannerPreviewUrl] = useState<string | null>(null);
+  const [savingGalleryImageIndex, setSavingGalleryImageIndex] = useState<number | null>(null);
+  const [galleryPreviewUrls, setGalleryPreviewUrls] = useState<string[]>(['', '', '']);
   const [processingPublicBookingRequestId, setProcessingPublicBookingRequestId] = useState<string | null>(null);
   const [landingLinkMessage, setLandingLinkMessage] = useState<string | null>(null);
   const [landingForm, setLandingForm] = useState<LandingConfigFormState>(createEmptyLandingForm(account?.slug ?? ''));
   const [appointmentSettingsForm, setAppointmentSettingsForm] = useState<AppointmentSettingsFormState>(createEmptyAppointmentSettingsForm());
   const [publicBookingSettingsForm, setPublicBookingSettingsForm] = useState<PublicBookingSettingsFormState>(createEmptyPublicBookingSettingsForm());
-  const [landingServices, setLandingServices] = useState<LandingServiceRow[]>([]);
-  const [landingProfessionals, setLandingProfessionals] = useState<LandingProfessionalRow[]>([]);
   const [landingBranches, setLandingBranches] = useState<LandingBranchRow[]>([]);
   const [publicBookingRequests, setPublicBookingRequests] = useState<PublicBookingRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -519,9 +537,11 @@ export function ConfiguracionPage() {
             bookingMode: landingData.config.bookingMode ?? 'WHATSAPP',
             bookingWhatsapp: landingData.config.bookingWhatsapp ?? '',
             bookingWhatsappText: landingData.config.bookingWhatsappText ?? '',
+            showAboutSection: landingData.config.showAboutSection ?? true,
             showPrices: landingData.config.showPrices ?? true,
             showBarbers: landingData.config.showBarbers ?? true,
             showServices: landingData.config.showServices ?? true,
+            showGallery: landingData.config.showGallery ?? true,
             showAddress: landingData.config.showAddress ?? true,
             showBookingButton: landingData.config.showBookingButton ?? true,
             showWhatsappButton: landingData.config.showWhatsappButton ?? true,
@@ -529,7 +549,12 @@ export function ConfiguracionPage() {
             landingSubtitle: landingData.config.landingSubtitle ?? '',
             landingBannerImageUrl: landingData.config.landingBannerImageUrl ?? '',
             landingBannerPhrase: landingData.config.landingBannerPhrase ?? '',
+            landingAboutEyebrow: landingData.config.landingAboutEyebrow ?? 'Sobre la barbería',
+            landingAboutTitle: landingData.config.landingAboutTitle ?? 'Una presencia pública pensada para vender la experiencia',
             landingAboutText: landingData.config.landingAboutText ?? '',
+            landingAboutMarca: landingData.config.landingAboutMarca ?? 'Hero visual con CTA directo a turno',
+            landingAboutEquipo: landingData.config.landingAboutEquipo ?? 'Staff visible por sucursal para generar confianza',
+            landingAboutTurnos: landingData.config.landingAboutTurnos ?? 'Reserva real, pero en una sección propia',
             landingPrimaryColor: landingData.config.landingPrimaryColor ?? '#9a5a2b',
             landingWhatsapp: landingData.config.landingWhatsapp ?? '',
             landingInstagram: landingData.config.landingInstagram ?? '',
@@ -541,9 +566,11 @@ export function ConfiguracionPage() {
             landingAddress: landingData.config.landingAddress ?? '',
             landingCity: landingData.config.landingCity ?? '',
             landingProvince: landingData.config.landingProvince ?? '',
+            galleryItems: createEmptyLandingGalleryItems().map((emptyItem, index) => ({
+              ...emptyItem,
+              ...(landingData.config.galleryItems?.[index] ?? {}),
+            })),
           } : createEmptyLandingForm(account?.slug ?? ''));
-          setLandingServices(landingData.services ?? []);
-          setLandingProfessionals(landingData.professionals ?? []);
           setLandingBranches(landingData.branches ?? []);
           if (landingData.appointmentSettings) {
             setAppointmentSettingsForm(landingData.appointmentSettings);
@@ -793,77 +820,98 @@ export function ConfiguracionPage() {
     }
   }
 
-  async function handleSaveProfessionalServices(professionalId: string) {
-    const target = landingProfessionals.find((item) => item.id === professionalId);
-    if (!target) {
+  async function handleUploadBannerImage(file: File | null, previewUrl: string | null) {
+    if (!file) {
       return;
     }
 
     try {
       setError(null);
-      setSavingProfessionalId(professionalId);
-      await api.put(`/landing-config/professional-services/${professionalId}`, { serviceIds: target.serviceIds });
-    } catch (saveError) {
-      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar los servicios visibles para este profesional.' }));
-    } finally {
-      setSavingProfessionalId(null);
-    }
-  }
-
-  async function handleSaveProfessionalAvailability(professionalId: string) {
-    const target = landingProfessionals.find((item) => item.id === professionalId);
-    if (!target) {
-      return;
-    }
-
-    try {
-      setError(null);
-      setSavingProfessionalAvailabilityId(professionalId);
-      await api.put(`/landing-config/professional-availability/${professionalId}`, {
-        availability: target.availability.filter((range) => range.startTime && range.endTime),
+      setSavingBannerImage(true);
+      setBannerPreviewUrl(previewUrl);
+      const formData = new FormData();
+      formData.append('photo', file);
+      const response = await api.post('/landing-config/banner-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
-    } catch (saveError) {
-      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la disponibilidad pública de este profesional.' }));
+
+      setLandingForm((current) => ({
+        ...current,
+        landingBannerImageUrl: response.data.imageUrl ?? current.landingBannerImageUrl,
+      }));
+      setBannerPreviewUrl(null);
+    } catch (uploadError) {
+      setError(humanizeApiError(uploadError, { fallback: 'No pudimos subir la imagen principal de la landing.' }));
     } finally {
-      setSavingProfessionalAvailabilityId(null);
+      setSavingBannerImage(false);
     }
   }
 
-  function updateProfessionalAvailability(professionalId: string, dayOfWeek: number, patch: { enabled?: boolean; startTime?: string; endTime?: string }) {
-    setLandingProfessionals((current) => current.map((item) => {
-      if (item.id !== professionalId) {
-        return item;
-      }
+  async function handleRemoveBannerImage() {
+    try {
+      setError(null);
+      setSavingBannerImage(true);
+      await api.delete('/landing-config/banner-image');
+      setLandingForm((current) => ({
+        ...current,
+        landingBannerImageUrl: '',
+      }));
+      setBannerPreviewUrl(null);
+    } catch (removeError) {
+      setError(humanizeApiError(removeError, { fallback: 'No pudimos quitar la imagen principal de la landing.' }));
+    } finally {
+      setSavingBannerImage(false);
+    }
+  }
 
-      const currentRange = item.availability.find((range) => range.dayOfWeek === dayOfWeek);
+  async function handleUploadGalleryImage(index: number, file: File | null, previewUrl: string | null) {
+    if (!file) {
+      return;
+    }
 
-      if (patch.enabled === false) {
-        return {
-          ...item,
-          availability: item.availability.filter((range) => range.dayOfWeek !== dayOfWeek),
-        };
-      }
+    try {
+      setError(null);
+      setSavingGalleryImageIndex(index);
+      setGalleryPreviewUrls((current) => current.map((item, currentIndex) => currentIndex === index ? (previewUrl ?? '') : item));
+      const formData = new FormData();
+      formData.append('photo', file);
+      const response = await api.post(`/landing-config/gallery/${index}/image`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
 
-      if (!currentRange) {
-        return {
-          ...item,
-          availability: [...item.availability, {
-            dayOfWeek,
-            startTime: patch.startTime ?? '09:00',
-            endTime: patch.endTime ?? '18:00',
-          }].sort((left, right) => left.dayOfWeek - right.dayOfWeek),
-        };
-      }
+      setLandingForm((current) => ({
+        ...current,
+        galleryItems: current.galleryItems.map((galleryItem, galleryIndex) => galleryIndex === index ? {
+          ...galleryItem,
+          imageUrl: response.data.imageUrl ?? galleryItem.imageUrl,
+        } : galleryItem),
+      }));
+      setGalleryPreviewUrls((current) => current.map((item, currentIndex) => currentIndex === index ? '' : item));
+    } catch (uploadError) {
+      setError(humanizeApiError(uploadError, { fallback: `No pudimos subir la imagen de la pieza ${index + 1}.` }));
+    } finally {
+      setSavingGalleryImageIndex(null);
+    }
+  }
 
-      return {
-        ...item,
-        availability: item.availability.map((range) => range.dayOfWeek === dayOfWeek ? {
-          ...range,
-          startTime: patch.startTime ?? range.startTime,
-          endTime: patch.endTime ?? range.endTime,
-        } : range),
-      };
-    }));
+  async function handleRemoveGalleryImage(index: number) {
+    try {
+      setError(null);
+      setSavingGalleryImageIndex(index);
+      await api.delete(`/landing-config/gallery/${index}/image`);
+      setLandingForm((current) => ({
+        ...current,
+        galleryItems: current.galleryItems.map((galleryItem, galleryIndex) => galleryIndex === index ? {
+          ...galleryItem,
+          imageUrl: '',
+        } : galleryItem),
+      }));
+      setGalleryPreviewUrls((current) => current.map((item, currentIndex) => currentIndex === index ? '' : item));
+    } catch (removeError) {
+      setError(humanizeApiError(removeError, { fallback: `No pudimos quitar la imagen de la pieza ${index + 1}.` }));
+    } finally {
+      setSavingGalleryImageIndex(null);
+    }
   }
 
   const planAction = paymentActionPath
@@ -1108,206 +1156,367 @@ export function ConfiguracionPage() {
               {landingLinkMessage ? <p className="mt-2 text-sm text-emerald-700">{landingLinkMessage}</p> : null}
 
               <div className="mt-6 grid gap-4 md:grid-cols-2">
-                <label className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-700 md:col-span-2">
-                  <span className="flex items-center gap-3 font-medium text-ink">
-                    <input type="checkbox" checked={landingForm.landingEnabled} onChange={(event) => setLandingForm((current) => ({ ...current, landingEnabled: event.target.checked }))} />
-                    Publicar landing pública
-                  </span>
-                  <span className="mt-2 block text-stone-500">Cuando esta opción está activa, la landing queda visible en el slug configurado.</span>
-                </label>
+                <LandingGroup
+                  eyebrow="Publicación"
+                  title="Visibilidad y reservas"
+                  description="Definí si la landing está publicada, cómo reserva el cliente y qué bloques se muestran públicamente."
+                >
+                  <label className="rounded-2xl border border-stone-200 bg-white px-4 py-4 text-sm text-stone-700 md:col-span-2">
+                    <span className="flex items-center gap-3 font-medium text-ink">
+                      <input type="checkbox" checked={landingForm.landingEnabled} onChange={(event) => setLandingForm((current) => ({ ...current, landingEnabled: event.target.checked }))} />
+                      Publicar landing pública
+                    </span>
+                    <span className="mt-2 block text-stone-500">Cuando esta opción está activa, la landing queda visible en el slug configurado.</span>
+                  </label>
 
-                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-700 md:col-span-2">
-                  <span className="flex items-center gap-3 font-medium text-ink">
-                    <input
-                      type="checkbox"
-                      checked={landingForm.bookingEnabled}
-                      disabled={!canUsePublicBooking}
-                      onChange={(event) => setLandingForm((current) => ({ ...current, bookingEnabled: event.target.checked }))}
-                    />
-                    Habilitar reserva pública
-                  </span>
-                  <span className="mt-2 block text-stone-500">
-                    {canUsePublicBooking
-                      ? 'Elegí si la landing deriva por WhatsApp, toma solicitudes manuales o confirma turnos automáticamente.'
-                      : 'Tu plan actual no permite habilitar reservas públicas desde la landing.'}
-                  </span>
+                  <div className="rounded-2xl border border-stone-200 bg-white px-4 py-4 text-sm text-stone-700 md:col-span-2">
+                    <span className="flex items-center gap-3 font-medium text-ink">
+                      <input
+                        type="checkbox"
+                        checked={landingForm.bookingEnabled}
+                        disabled={!canUsePublicBooking}
+                        onChange={(event) => setLandingForm((current) => ({ ...current, bookingEnabled: event.target.checked }))}
+                      />
+                      Habilitar reserva pública
+                    </span>
+                    <span className="mt-2 block text-stone-500">
+                      {canUsePublicBooking
+                        ? 'Elegí si la landing deriva por WhatsApp, toma solicitudes manuales o confirma turnos automáticamente.'
+                        : 'Tu plan actual no permite habilitar reservas públicas desde la landing.'}
+                    </span>
 
-                  {canUsePublicBooking ? (
-                    <div className="mt-4 space-y-4">
-                      <div className="grid gap-3 md:grid-cols-3">
-                        <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_AUTO' ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
-                          <span className="flex items-start gap-3">
-                            <input
-                              type="radio"
-                              name="bookingMode"
-                              checked={landingForm.bookingMode === 'CALENDAR_AUTO'}
-                              onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_AUTO' }))}
-                              disabled={!landingForm.bookingEnabled}
-                            />
-                            <span>
-                              <span className="block font-medium text-ink">Calendar Auto</span>
-                              <span className="mt-1 block text-sm text-stone-500">El cliente toma un hold, confirma datos y el turno real se crea automáticamente.</span>
-                            </span>
-                          </span>
-                        </label>
-
-                        <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_REQUEST' ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
-                          <span className="flex items-start gap-3">
-                            <input
-                              type="radio"
-                              name="bookingMode"
-                              checked={landingForm.bookingMode === 'CALENDAR_REQUEST'}
-                              onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_REQUEST' }))}
-                              disabled={!landingForm.bookingEnabled}
-                            />
-                            <span>
-                              <span className="block font-medium text-ink">Calendar Request</span>
-                              <span className="mt-1 block text-sm text-stone-500">El público propone horario y el equipo lo aprueba desde el panel interno.</span>
-                            </span>
-                          </span>
-                        </label>
-
-                        <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'WHATSAPP' ? 'border-ink bg-white' : 'border-stone-200 bg-white/70'}`}>
-                          <span className="flex items-start gap-3">
-                            <input
-                              type="radio"
-                              name="bookingMode"
-                              checked={landingForm.bookingMode === 'WHATSAPP'}
-                              onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'WHATSAPP' }))}
-                              disabled={!landingForm.bookingEnabled}
-                            />
-                            <span>
-                              <span className="block font-medium text-ink">WhatsApp</span>
-                              <span className="mt-1 block text-sm text-stone-500">El cliente elige profesional y servicios, ve el resumen y continúa la conversación por WhatsApp.</span>
-                            </span>
-                          </span>
-                        </label>
-                      </div>
-
-                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        {[
-                          ['showPrices', 'Mostrar precios'],
-                          ['showBarbers', 'Mostrar profesionales'],
-                          ['showServices', 'Mostrar servicios'],
-                          ['showAddress', 'Mostrar dirección'],
-                          ['showBookingButton', 'Mostrar botón de reserva'],
-                          ['showWhatsappButton', 'Mostrar botón de WhatsApp'],
-                        ].map(([field, label]) => (
-                          <label key={field} className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
-                            <span className="flex items-center gap-3 font-medium text-ink">
+                    {canUsePublicBooking ? (
+                      <div className="mt-4 space-y-4">
+                        <div className="grid gap-3 md:grid-cols-3">
+                          <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_AUTO' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>
+                            <span className="flex items-start gap-3">
                               <input
-                                type="checkbox"
-                                checked={landingForm[field as keyof Pick<LandingConfigFormState, 'showPrices' | 'showBarbers' | 'showServices' | 'showAddress' | 'showBookingButton' | 'showWhatsappButton'>]}
-                                onChange={(event) => setLandingForm((current) => ({ ...current, [field]: event.target.checked }))}
+                                type="radio"
+                                name="bookingMode"
+                                checked={landingForm.bookingMode === 'CALENDAR_AUTO'}
+                                onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_AUTO' }))}
+                                disabled={!landingForm.bookingEnabled}
                               />
-                              {label}
+                              <span>
+                                <span className="block font-medium text-ink">Calendar Auto</span>
+                                <span className="mt-1 block text-sm text-stone-500">El cliente toma un hold, confirma datos y el turno real se crea automáticamente.</span>
+                              </span>
                             </span>
                           </label>
-                        ))}
+
+                          <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_REQUEST' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>
+                            <span className="flex items-start gap-3">
+                              <input
+                                type="radio"
+                                name="bookingMode"
+                                checked={landingForm.bookingMode === 'CALENDAR_REQUEST'}
+                                onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_REQUEST' }))}
+                                disabled={!landingForm.bookingEnabled}
+                              />
+                              <span>
+                                <span className="block font-medium text-ink">Calendar Request</span>
+                                <span className="mt-1 block text-sm text-stone-500">El público propone horario y el equipo lo aprueba desde el panel interno.</span>
+                              </span>
+                            </span>
+                          </label>
+
+                          <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'WHATSAPP' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>
+                            <span className="flex items-start gap-3">
+                              <input
+                                type="radio"
+                                name="bookingMode"
+                                checked={landingForm.bookingMode === 'WHATSAPP'}
+                                onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'WHATSAPP' }))}
+                                disabled={!landingForm.bookingEnabled}
+                              />
+                              <span>
+                                <span className="block font-medium text-ink">WhatsApp</span>
+                                <span className="mt-1 block text-sm text-stone-500">El cliente elige profesional y servicios, ve el resumen y continúa la conversación por WhatsApp.</span>
+                              </span>
+                            </span>
+                          </label>
+                        </div>
                       </div>
+                    ) : null}
+                  </div>
 
-                      {landingForm.bookingEnabled && landingForm.bookingMode === 'WHATSAPP' ? (
-                        <>
-                          <label className="text-sm text-stone-700 md:col-span-2">
-                            <span className="mb-2 block font-medium">WhatsApp para reservas</span>
+                  <div className="md:col-span-2">
+                    <p className="mb-3 text-sm font-medium text-ink">Secciones visibles</p>
+                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                      {[
+                        ['showAboutSection', 'Mostrar Acerca Section'],
+                        ['showPrices', 'Mostrar precios'],
+                        ['showBarbers', 'Mostrar profesionales'],
+                        ['showServices', 'Mostrar servicios'],
+                        ['showGallery', 'Mostrar galería'],
+                        ['showAddress', 'Mostrar dirección'],
+                        ['showBookingButton', 'Mostrar botón de reserva'],
+                        ['showWhatsappButton', 'Mostrar botón de WhatsApp'],
+                      ].map(([field, label]) => (
+                        <label key={field} className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
+                          <span className="flex items-center gap-3 font-medium text-ink">
                             <input
-                              className="w-full rounded-2xl border border-stone-300 px-4 py-3"
-                              placeholder="5491155554444"
-                              value={landingForm.bookingWhatsapp}
-                              onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsapp: event.target.value }))}
+                              type="checkbox"
+                              checked={landingForm[field as keyof Pick<LandingConfigFormState, 'showAboutSection' | 'showPrices' | 'showBarbers' | 'showServices' | 'showGallery' | 'showAddress' | 'showBookingButton' | 'showWhatsappButton'>]}
+                              onChange={(event) => setLandingForm((current) => ({ ...current, [field]: event.target.checked }))}
                             />
-                            <span className="mt-2 block text-stone-500">Usá formato internacional sin `00`. Ejemplo: 5491155554444.</span>
-                            {landingForm.bookingWhatsapp && !normalizeWhatsappPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido en formato internacional.</span> : null}
-                          </label>
-
-                          <label className="text-sm text-stone-700 md:col-span-2">
-                            <span className="mb-2 block font-medium">Texto inicial opcional para WhatsApp</span>
-                            <textarea
-                              className="min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3"
-                              value={landingForm.bookingWhatsappText}
-                              onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsappText: event.target.value }))}
-                              placeholder="Hola, quiero coordinar un turno desde la landing."
-                            />
-                            <span className="mt-2 block text-stone-500">Se antepone al resumen automático con profesional, servicios, duración, total y Sucursal.</span>
-                          </label>
-                        </>
-                      ) : null}
+                            {label}
+                          </span>
+                        </label>
+                      ))}
                     </div>
-                  ) : null}
-                </div>
+                  </div>
 
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Slug público</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSlug} onChange={(event) => setLandingForm((current) => ({ ...current, landingSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} required minLength={3} />
-                  {!landingSlugValidation.ok ? <span className="mt-2 block text-sm text-red-700">{landingSlugValidation.message}</span> : null}
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Color primario</span>
-                  <input className="h-[50px] w-full rounded-2xl border border-stone-300 px-2 py-2" type="color" value={landingForm.landingPrimaryColor || '#9a5a2b'} onChange={(event) => setLandingForm((current) => ({ ...current, landingPrimaryColor: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">Título</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingTitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingTitle: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">Subtítulo</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSubtitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingSubtitle: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 flex items-center justify-between font-medium">
-                    <span>Frase destacada</span>
-                    <span className="text-xs text-stone-500">{landingForm.landingBannerPhrase.length}/90</span>
-                  </span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingBannerPhrase} maxLength={90} onChange={(event) => setLandingForm((current) => ({ ...current, landingBannerPhrase: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">Imagen principal</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="https://..." value={landingForm.landingBannerImageUrl} onChange={(event) => setLandingForm((current) => ({ ...current, landingBannerImageUrl: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">Texto sobre la marca</span>
-                  <textarea className="min-h-[160px] w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutText} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutText: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">WhatsApp</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingWhatsapp} onChange={(event) => setLandingForm((current) => ({ ...current, landingWhatsapp: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Teléfono público</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingPhone} onChange={(event) => setLandingForm((current) => ({ ...current, landingPhone: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Email público</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingEmail} onChange={(event) => setLandingForm((current) => ({ ...current, landingEmail: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Sitio web</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingWebsite} onChange={(event) => setLandingForm((current) => ({ ...current, landingWebsite: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Instagram</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingInstagram} onChange={(event) => setLandingForm((current) => ({ ...current, landingInstagram: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Facebook</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingFacebook} onChange={(event) => setLandingForm((current) => ({ ...current, landingFacebook: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">TikTok</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingTiktok} onChange={(event) => setLandingForm((current) => ({ ...current, landingTiktok: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">Dirección</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAddress} onChange={(event) => setLandingForm((current) => ({ ...current, landingAddress: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Ciudad</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingCity} onChange={(event) => setLandingForm((current) => ({ ...current, landingCity: event.target.value }))} />
-                </label>
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Provincia</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingProvince} onChange={(event) => setLandingForm((current) => ({ ...current, landingProvince: event.target.value }))} />
-                </label>
+                  {landingForm.bookingEnabled && landingForm.bookingMode === 'WHATSAPP' ? (
+                    <>
+                      <label className="text-sm text-stone-700 md:col-span-2">
+                        <span className="mb-2 block font-medium">WhatsApp para reservas</span>
+                        <input
+                          className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                          placeholder="5491155554444"
+                          value={landingForm.bookingWhatsapp}
+                          onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsapp: event.target.value }))}
+                        />
+                        <span className="mt-2 block text-stone-500">Usá formato internacional sin `00`. Ejemplo: 5491155554444.</span>
+                        {landingForm.bookingWhatsapp && !normalizeWhatsappPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido en formato internacional.</span> : null}
+                      </label>
+
+                      <label className="text-sm text-stone-700 md:col-span-2">
+                        <span className="mb-2 block font-medium">Texto inicial opcional para WhatsApp</span>
+                        <textarea
+                          className="min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3"
+                          value={landingForm.bookingWhatsappText}
+                          onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsappText: event.target.value }))}
+                          placeholder="Hola, quiero coordinar un turno desde la landing."
+                        />
+                        <span className="mt-2 block text-stone-500">Se antepone al resumen automático con profesional, servicios, duración, total y Sucursal.</span>
+                      </label>
+                    </>
+                  ) : null}
+                </LandingGroup>
+
+                <LandingGroup
+                  eyebrow="Hero"
+                  title="Marca principal"
+                  description="Ordená el bloque superior: URL pública, color, textos y la imagen principal del hero."
+                >
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Slug público</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSlug} onChange={(event) => setLandingForm((current) => ({ ...current, landingSlug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} required minLength={3} />
+                    {!landingSlugValidation.ok ? <span className="mt-2 block text-sm text-red-700">{landingSlugValidation.message}</span> : null}
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Color primario</span>
+                    <input className="h-[50px] w-full rounded-2xl border border-stone-300 px-2 py-2" type="color" value={landingForm.landingPrimaryColor || '#9a5a2b'} onChange={(event) => setLandingForm((current) => ({ ...current, landingPrimaryColor: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Título</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingTitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingTitle: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Subtítulo</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingSubtitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingSubtitle: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 flex items-center justify-between font-medium">
+                      <span>Frase destacada</span>
+                      <span className="text-xs text-stone-500">{landingForm.landingBannerPhrase.length}/90</span>
+                    </span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingBannerPhrase} maxLength={90} onChange={(event) => setLandingForm((current) => ({ ...current, landingBannerPhrase: event.target.value }))} />
+                  </label>
+                  <div className="md:col-span-2">
+                    <ImageUploadCard
+                      title="Imagen principal"
+                      helperText="JPG, PNG o WEBP. Máximo 2 MB. El recorte se optimiza para un hero horizontal de landing."
+                      preview={landingForm.landingBannerImageUrl || bannerPreviewUrl ? (
+                        <div className="overflow-hidden rounded-[1.5rem] border border-stone-200 bg-stone-100">
+                          <img
+                            src={bannerPreviewUrl || resolveAssetUrl(landingForm.landingBannerImageUrl) || landingForm.landingBannerImageUrl || undefined}
+                            alt={landingForm.landingTitle || 'Imagen principal de la landing'}
+                            className="h-72 w-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="grid h-72 place-items-center rounded-[1.5rem] border border-dashed border-stone-300 bg-white text-sm text-stone-500">
+                          Subí la imagen principal del hero
+                        </div>
+                      )}
+                      currentImageUrl={landingForm.landingBannerImageUrl}
+                      previewUrl={bannerPreviewUrl}
+                      onImageChange={(file, previewUrl) => {
+                        void handleUploadBannerImage(file, previewUrl);
+                      }}
+                      onRemove={() => {
+                        void handleRemoveBannerImage();
+                      }}
+                      disabled={savingLanding || savingBannerImage}
+                      aspect={16 / 9}
+                      cropShape="rect"
+                      cropTitle="Ajustá la imagen principal"
+                      cropDescription="Priorizá el plano horizontal que va detrás del título principal. Buscá aire lateral y foco en el look o ambiente."
+                      fileNameBase="landing-banner"
+                    />
+                  </div>
+                </LandingGroup>
+
+                <LandingGroup
+                  eyebrow="Acerca"
+                  title="Relato comercial"
+                  description="Editá el bloque narrativo de la landing: bajada principal y las tres tarjetas que refuerzan marca, equipo y turnos."
+                >
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Acerca: encabezado</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutEyebrow} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutEyebrow: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Acerca: título</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutTitle} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutTitle: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Acerca</span>
+                    <textarea className="min-h-[160px] w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutText} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutText: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Acerca Marca</span>
+                    <textarea className="min-h-[110px] w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutMarca} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutMarca: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Acerca Equipo</span>
+                    <textarea className="min-h-[110px] w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutEquipo} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutEquipo: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Acerca Turnos</span>
+                    <textarea className="min-h-[110px] w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAboutTurnos} onChange={(event) => setLandingForm((current) => ({ ...current, landingAboutTurnos: event.target.value }))} />
+                  </label>
+                </LandingGroup>
+
+                <LandingGroup
+                  eyebrow="Galería"
+                  title="Piezas editoriales"
+                  description="Cargá hasta tres imágenes grandes con título y texto corto para la grilla comercial de la landing."
+                >
+                  <div className="md:col-span-2">
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Formato recomendado: fotos verticales o retratos de campaña</p>
+                    <div className="mt-4 grid gap-4 xl:grid-cols-3">
+                      {landingForm.galleryItems.map((item, index) => (
+                        <div key={`gallery-item-${index}`} className="rounded-[1.5rem] border border-stone-200 bg-white p-4">
+                          <p className="text-xs uppercase tracking-[0.18em] text-copper">Pieza {index + 1}</p>
+                          <div className="mt-4 space-y-3">
+                            <ImageUploadCard
+                              title="Imagen de campaña"
+                              helperText="JPG, PNG o WEBP. Máximo 2 MB. El recorte se optimiza para una pieza editorial vertical."
+                              preview={item.imageUrl || galleryPreviewUrls[index] ? (
+                                <div className="overflow-hidden rounded-[1.25rem] border border-stone-200 bg-stone-100">
+                                  <img
+                                    src={galleryPreviewUrls[index] || resolveAssetUrl(item.imageUrl) || item.imageUrl || undefined}
+                                    alt={item.title || `Pieza ${index + 1}`}
+                                    className="h-72 w-full object-cover"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="grid h-72 place-items-center rounded-[1.25rem] border border-dashed border-stone-300 bg-stone-50 text-sm text-stone-500">
+                                  Subí una imagen vertical para la galería
+                                </div>
+                              )}
+                              currentImageUrl={item.imageUrl}
+                              previewUrl={galleryPreviewUrls[index] || null}
+                              onImageChange={(file, previewUrl) => {
+                                void handleUploadGalleryImage(index, file, previewUrl);
+                              }}
+                              onRemove={() => {
+                                void handleRemoveGalleryImage(index);
+                              }}
+                              disabled={savingLanding || savingGalleryImageIndex === index}
+                              aspect={4 / 5}
+                              cropShape="rect"
+                              cropTitle="Ajustá la pieza editorial"
+                              cropDescription="Priorizá el encuadre vertical de la modelo, el peinado o el look. Esta pieza sale grande en la landing pública."
+                              fileNameBase={`landing-gallery-${index + 1}`}
+                            />
+                            <label className="block text-sm text-stone-700">
+                              <span className="mb-2 block font-medium">Título</span>
+                              <input
+                                className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                                value={item.title}
+                                maxLength={80}
+                                onChange={(event) => setLandingForm((current) => ({
+                                  ...current,
+                                  galleryItems: current.galleryItems.map((galleryItem, galleryIndex) => galleryIndex === index ? {
+                                    ...galleryItem,
+                                    title: event.target.value,
+                                  } : galleryItem),
+                                }))}
+                              />
+                            </label>
+                            <label className="block text-sm text-stone-700">
+                              <span className="mb-2 block font-medium">Texto corto</span>
+                              <textarea
+                                className="min-h-[110px] w-full rounded-2xl border border-stone-300 px-4 py-3"
+                                value={item.subtitle}
+                                maxLength={180}
+                                onChange={(event) => setLandingForm((current) => ({
+                                  ...current,
+                                  galleryItems: current.galleryItems.map((galleryItem, galleryIndex) => galleryIndex === index ? {
+                                    ...galleryItem,
+                                    subtitle: event.target.value,
+                                  } : galleryItem),
+                                }))}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </LandingGroup>
+
+                <LandingGroup
+                  eyebrow="Contacto"
+                  title="Datos públicos y redes"
+                  description="Completá los canales visibles en la landing. El WhatsApp de reservas se define arriba cuando el modo es WhatsApp."
+                >
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">WhatsApp institucional</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingWhatsapp} onChange={(event) => setLandingForm((current) => ({ ...current, landingWhatsapp: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Teléfono público</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingPhone} onChange={(event) => setLandingForm((current) => ({ ...current, landingPhone: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Email público</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingEmail} onChange={(event) => setLandingForm((current) => ({ ...current, landingEmail: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Sitio web</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingWebsite} onChange={(event) => setLandingForm((current) => ({ ...current, landingWebsite: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Instagram</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingInstagram} onChange={(event) => setLandingForm((current) => ({ ...current, landingInstagram: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Facebook</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingFacebook} onChange={(event) => setLandingForm((current) => ({ ...current, landingFacebook: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">TikTok</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingTiktok} onChange={(event) => setLandingForm((current) => ({ ...current, landingTiktok: event.target.value }))} />
+                  </label>
+                  <div className="hidden md:block" />
+                  <label className="text-sm text-stone-700 md:col-span-2">
+                    <span className="mb-2 block font-medium">Dirección</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingAddress} onChange={(event) => setLandingForm((current) => ({ ...current, landingAddress: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Ciudad</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingCity} onChange={(event) => setLandingForm((current) => ({ ...current, landingCity: event.target.value }))} />
+                  </label>
+                  <label className="text-sm text-stone-700">
+                    <span className="mb-2 block font-medium">Provincia</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={landingForm.landingProvince} onChange={(event) => setLandingForm((current) => ({ ...current, landingProvince: event.target.value }))} />
+                  </label>
+                </LandingGroup>
               </div>
 
               <div className="mt-6 flex justify-end">
@@ -1316,104 +1525,6 @@ export function ConfiguracionPage() {
                 </button>
               </div>
             </form>
-
-            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-              <p className="text-sm uppercase tracking-[0.18em] text-copper">Servicios por profesional</p>
-              <h2 className="font-display text-3xl text-ink">Qué puede mostrar cada profesional</h2>
-              <p className="mt-2 text-sm text-stone-600">Si un profesional no tiene servicios asociados, la landing pública mostrará todos los servicios activos como fallback.</p>
-
-              <div className="mt-6 grid gap-5 xl:grid-cols-2">
-                {landingProfessionals.map((professional) => (
-                  <article key={professional.id} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <h3 className="font-display text-2xl text-ink">{professional.displayName}</h3>
-                        <p className="mt-1 text-sm text-stone-600">{professional.publicRole || 'Profesional'} · {professional.activeForPublicBooking ? 'Visible en landing' : 'Oculto para la reserva futura'}</p>
-                      </div>
-                      <button type="button" disabled={savingProfessionalId === professional.id} className="rounded-2xl border border-stone-300 px-4 py-3 text-xs font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveProfessionalServices(professional.id)}>
-                        {savingProfessionalId === professional.id ? 'Guardando...' : 'Guardar servicios'}
-                      </button>
-                    </div>
-
-                    <div className="mt-4 grid gap-3">
-                      {landingServices.map((service) => {
-                        const checked = professional.serviceIds.includes(service.id);
-
-                        return (
-                          <label key={service.id} className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(event) => setLandingProfessionals((current) => current.map((item) => item.id === professional.id ? {
-                                ...item,
-                                serviceIds: event.target.checked ? [...item.serviceIds, service.id] : item.serviceIds.filter((serviceId) => serviceId !== service.id),
-                              } : item))}
-                            />
-                            <span>
-                              <strong className="text-ink">{service.name}</strong>
-                              <span className="block text-xs text-stone-500">{service.category} · {service.durationMinutes} min · ${service.publicPrice}</span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mt-6 rounded-[1.5rem] border border-stone-200 bg-white p-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda pública semanal</p>
-                          <p className="mt-1 text-sm text-stone-600">Estas franjas reemplazan el horario genérico de la landing para este profesional.</p>
-                        </div>
-                        <button type="button" disabled={savingProfessionalAvailabilityId === professional.id} className="rounded-2xl border border-stone-300 px-4 py-3 text-xs font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveProfessionalAvailability(professional.id)}>
-                          {savingProfessionalAvailabilityId === professional.id ? 'Guardando...' : 'Guardar agenda'}
-                        </button>
-                      </div>
-
-                      <div className="mt-4 grid gap-3">
-                        {weekdayOptions.map((weekday) => {
-                          const range = professional.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
-
-                          return (
-                            <div key={weekday.dayOfWeek} className="grid gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 md:grid-cols-[160px,1fr,1fr] md:items-center">
-                              <label className="flex items-center gap-3 text-sm font-medium text-ink">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(range)}
-                                  onChange={(event) => updateProfessionalAvailability(professional.id, weekday.dayOfWeek, { enabled: event.target.checked })}
-                                />
-                                <span>{weekday.label}</span>
-                              </label>
-
-                              <label className="text-sm text-stone-700">
-                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Desde</span>
-                                <input
-                                  type="time"
-                                  disabled={!range}
-                                  value={range?.startTime ?? '09:00'}
-                                  onChange={(event) => updateProfessionalAvailability(professional.id, weekday.dayOfWeek, { enabled: true, startTime: event.target.value })}
-                                  className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50"
-                                />
-                              </label>
-
-                              <label className="text-sm text-stone-700">
-                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Hasta</span>
-                                <input
-                                  type="time"
-                                  disabled={!range}
-                                  value={range?.endTime ?? '18:00'}
-                                  onChange={(event) => updateProfessionalAvailability(professional.id, weekday.dayOfWeek, { enabled: true, endTime: event.target.value })}
-                                  className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50"
-                                />
-                              </label>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </div>
           </div>
         ) : (
           <UpgradePlanCard

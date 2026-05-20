@@ -69,6 +69,8 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         fotoUpdatedAt: input.fotoUrl ? new Date() : null,
         colorCalendario: input.colorCalendario,
         porcentajeComision: input.porcentajeComision,
+        publicRole: input.publicRole || null,
+        bioShort: input.bioShort || null,
         observaciones: input.observaciones || null,
       },
     });
@@ -101,6 +103,8 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         email: input.email || null,
         colorCalendario: input.colorCalendario,
         porcentajeComision: input.porcentajeComision,
+        publicRole: input.publicRole || null,
+        bioShort: input.bioShort || null,
         observaciones: input.observaciones || null,
       },
     });

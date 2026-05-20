@@ -1,0 +1,2 @@
+ALTER TABLE "LandingConfig"
+ADD COLUMN "showGallery" BOOLEAN NOT NULL DEFAULT true;

@@ -15,8 +15,38 @@ type Barber = {
   fotoUrl?: string | null;
   colorCalendario: string;
   porcentajeComision: number;
+  publicRole?: string | null;
+  bioShort?: string | null;
   observaciones?: string | null;
 };
+
+type PublicService = {
+  id: string;
+  name: string;
+  category: string;
+  durationMinutes: number;
+  publicPrice: number;
+};
+
+type PublicProfessionalConfig = {
+  id: string;
+  serviceIds: string[];
+  availability: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  }>;
+};
+
+const weekdayOptions = [
+  { dayOfWeek: 1, label: 'Lunes' },
+  { dayOfWeek: 2, label: 'Martes' },
+  { dayOfWeek: 3, label: 'Miércoles' },
+  { dayOfWeek: 4, label: 'Jueves' },
+  { dayOfWeek: 5, label: 'Viernes' },
+  { dayOfWeek: 6, label: 'Sábado' },
+  { dayOfWeek: 0, label: 'Domingo' },
+];
 
 type BarberFormState = {
   nombre: string;
@@ -25,6 +55,8 @@ type BarberFormState = {
   email: string;
   colorCalendario: string;
   porcentajeComision: string;
+  publicRole: string;
+  bioShort: string;
   observaciones: string;
 };
 
@@ -35,6 +67,8 @@ const emptyForm: BarberFormState = {
   email: '',
   colorCalendario: '#a95d2d',
   porcentajeComision: '0',
+  publicRole: '',
+  bioShort: '',
   observaciones: '',
 };
 
@@ -47,6 +81,11 @@ export function BarberosPage() {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiErrorDescriptor | null>(null);
+  const [publicServices, setPublicServices] = useState<PublicService[]>([]);
+  const [publicProfessionalConfigs, setPublicProfessionalConfigs] = useState<PublicProfessionalConfig[]>([]);
+  const [publicConfigMessage, setPublicConfigMessage] = useState<string | null>(null);
+  const [savingPublicServicesId, setSavingPublicServicesId] = useState<string | null>(null);
+  const [savingPublicAvailabilityId, setSavingPublicAvailabilityId] = useState<string | null>(null);
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
@@ -55,8 +94,42 @@ export function BarberosPage() {
     setLoading(true);
     setError(null);
     try {
-      const { data } = await api.get('/barberos');
-      setBarberos(data);
+      const [barberosResponse, landingResponse] = await Promise.allSettled([
+        api.get('/barberos'),
+        api.get('/landing-config'),
+      ]);
+
+      if (barberosResponse.status === 'fulfilled') {
+        setBarberos(barberosResponse.value.data);
+      } else {
+        throw barberosResponse.reason;
+      }
+
+      if (landingResponse.status === 'fulfilled') {
+        setPublicServices((landingResponse.value.data.services ?? []).map((service: Record<string, unknown>) => ({
+          id: String(service.id),
+          name: String(service.name),
+          category: String(service.category),
+          durationMinutes: Number(service.durationMinutes),
+          publicPrice: Number(service.publicPrice),
+        })));
+        setPublicProfessionalConfigs((landingResponse.value.data.professionals ?? []).map((professional: Record<string, unknown>) => ({
+          id: String(professional.id),
+          serviceIds: Array.isArray(professional.serviceIds) ? professional.serviceIds.map((item) => String(item)) : [],
+          availability: Array.isArray(professional.availability)
+            ? professional.availability.map((range) => ({
+              dayOfWeek: Number((range as Record<string, unknown>).dayOfWeek),
+              startTime: String((range as Record<string, unknown>).startTime),
+              endTime: String((range as Record<string, unknown>).endTime),
+            }))
+            : [],
+        })));
+        setPublicConfigMessage(null);
+      } else {
+        setPublicServices([]);
+        setPublicProfessionalConfigs([]);
+        setPublicConfigMessage('La configuración pública de landing no está disponible para esta cuenta o todavía no fue habilitada.');
+      }
     } catch (loadError) {
       setError(describeApiError(loadError, { fallback: 'No pudimos cargar el equipo. Intentá nuevamente.' }));
     } finally {
@@ -73,6 +146,11 @@ export function BarberosPage() {
     if (!query) return barberos;
     return barberos.filter((barbero) => `${barbero.nombre} ${barbero.apellido}`.toLowerCase().includes(query));
   }, [barberos, search]);
+
+  const publicConfigByBarberId = useMemo(
+    () => new Map(publicProfessionalConfigs.map((item) => [item.id, item])),
+    [publicProfessionalConfigs],
+  );
 
   function resetForm() {
     setEditingId(null);
@@ -93,6 +171,8 @@ export function BarberosPage() {
       email: barbero.email || '',
       colorCalendario: barbero.colorCalendario || '#a95d2d',
       porcentajeComision: String(barbero.porcentajeComision ?? 0),
+      publicRole: barbero.publicRole || '',
+      bioShort: barbero.bioShort || '',
       observaciones: barbero.observaciones || '',
     });
     setPendingPhotoFile(null);
@@ -126,6 +206,8 @@ export function BarberosPage() {
       email: form.email,
       colorCalendario: form.colorCalendario,
       porcentajeComision: Number(form.porcentajeComision || 0),
+      publicRole: form.publicRole || null,
+      bioShort: form.bioShort || null,
       observaciones: form.observaciones || null,
     };
 
@@ -159,6 +241,86 @@ export function BarberosPage() {
     } catch (deleteError) {
       setError(describeApiError(deleteError, { fallback: 'No pudimos desactivar el barbero. Intentá nuevamente.' }));
     }
+  }
+
+  async function handleSavePublicServices(barberoId: string) {
+    const target = publicConfigByBarberId.get(barberoId);
+    if (!target) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setSavingPublicServicesId(barberoId);
+      await api.put(`/landing-config/professional-services/${barberoId}`, { serviceIds: target.serviceIds });
+    } catch (saveError) {
+      setError(describeApiError(saveError, { fallback: 'No pudimos guardar los servicios públicos de este profesional.' }));
+    } finally {
+      setSavingPublicServicesId(null);
+    }
+  }
+
+  async function handleSavePublicAvailability(barberoId: string) {
+    const target = publicConfigByBarberId.get(barberoId);
+    if (!target) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setSavingPublicAvailabilityId(barberoId);
+      await api.put(`/landing-config/professional-availability/${barberoId}`, {
+        availability: target.availability.filter((range) => range.startTime && range.endTime),
+      });
+    } catch (saveError) {
+      setError(describeApiError(saveError, { fallback: 'No pudimos guardar la agenda pública de este profesional.' }));
+    } finally {
+      setSavingPublicAvailabilityId(null);
+    }
+  }
+
+  function updatePublicServiceSelection(barberoId: string, serviceId: string, checked: boolean) {
+    setPublicProfessionalConfigs((current) => current.map((item) => item.id === barberoId ? {
+      ...item,
+      serviceIds: checked ? [...item.serviceIds, serviceId] : item.serviceIds.filter((currentServiceId) => currentServiceId !== serviceId),
+    } : item));
+  }
+
+  function updatePublicAvailability(barberoId: string, dayOfWeek: number, patch: { enabled?: boolean; startTime?: string; endTime?: string }) {
+    setPublicProfessionalConfigs((current) => current.map((item) => {
+      if (item.id !== barberoId) {
+        return item;
+      }
+
+      const currentRange = item.availability.find((range) => range.dayOfWeek === dayOfWeek);
+
+      if (patch.enabled === false) {
+        return {
+          ...item,
+          availability: item.availability.filter((range) => range.dayOfWeek !== dayOfWeek),
+        };
+      }
+
+      if (!currentRange) {
+        return {
+          ...item,
+          availability: [...item.availability, {
+            dayOfWeek,
+            startTime: patch.startTime ?? '09:00',
+            endTime: patch.endTime ?? '18:00',
+          }].sort((left, right) => left.dayOfWeek - right.dayOfWeek),
+        };
+      }
+
+      return {
+        ...item,
+        availability: item.availability.map((range) => range.dayOfWeek === dayOfWeek ? {
+          ...range,
+          startTime: patch.startTime ?? range.startTime,
+          endTime: patch.endTime ?? range.endTime,
+        } : range),
+      };
+    }));
   }
 
   const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
@@ -236,7 +398,26 @@ export function BarberosPage() {
                 <span className="text-sm text-stone-600">{form.colorCalendario}</span>
               </div>
             </label>
+            <label className="text-sm text-stone-700 sm:col-span-2">
+              <span className="mb-2 block">Especialidad visible</span>
+              <input
+                className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                value={form.publicRole}
+                onChange={(event) => setForm((current) => ({ ...current, publicRole: event.target.value }))}
+                placeholder="Ej: Barbero, Peluquero, Colorista, Manicurista"
+              />
+            </label>
           </div>
+
+          <label className="block text-sm text-stone-700">
+            <span className="mb-2 block">Presentación corta</span>
+            <textarea
+              className="min-h-24 w-full rounded-2xl border border-stone-300 px-4 py-3"
+              value={form.bioShort}
+              onChange={(event) => setForm((current) => ({ ...current, bioShort: event.target.value }))}
+              placeholder="Texto breve para mostrar en la landing pública del profesional."
+            />
+          </label>
 
           <label className="block text-sm text-stone-700">
             <span className="mb-2 block">Observaciones</span>
@@ -256,6 +437,12 @@ export function BarberosPage() {
             </div>
           </div>
 
+          {publicConfigMessage ? (
+            <div className="mb-5 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
+              {publicConfigMessage}
+            </div>
+          ) : null}
+
           <div className="grid gap-4 md:grid-cols-2">
             {visibleBarberos.map((barbero) => (
               <article key={barbero.id} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
@@ -265,6 +452,7 @@ export function BarberosPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h3 className="font-display text-2xl text-ink">{barbero.nombre} {barbero.apellido}</h3>
+                        {barbero.publicRole ? <p className="text-sm font-semibold text-copper">{barbero.publicRole}</p> : null}
                         <p className="text-sm text-stone-500">{barbero.telefono}</p>
                         {barbero.email ? <p className="text-sm text-stone-500">{barbero.email}</p> : null}
                       </div>
@@ -272,9 +460,76 @@ export function BarberosPage() {
                         {barbero.porcentajeComision}%
                       </span>
                     </div>
-                    {barbero.observaciones ? <p className="mt-3 text-sm text-stone-600">{barbero.observaciones}</p> : null}
+                    {barbero.bioShort ? <p className="mt-3 text-sm text-stone-600">{barbero.bioShort}</p> : null}
+                    {barbero.observaciones ? <p className="mt-3 text-sm text-stone-500">{barbero.observaciones}</p> : null}
                   </div>
                 </div>
+
+                {publicConfigByBarberId.get(barbero.id) ? (
+                  <div className="mt-5 space-y-4 rounded-[1.5rem] border border-stone-200 bg-white p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-copper">Landing pública</p>
+                        <p className="mt-1 text-sm text-stone-600">Definí qué servicios muestra este profesional y su franja pública semanal.</p>
+                      </div>
+                      <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicServicesId === barbero.id} onClick={() => void handleSavePublicServices(barbero.id)}>
+                        {savingPublicServicesId === barbero.id ? 'Guardando...' : 'Guardar servicios'}
+                      </button>
+                    </div>
+
+                    <div className="grid gap-2">
+                      {publicServices.map((service) => {
+                        const checked = publicConfigByBarberId.get(barbero.id)?.serviceIds.includes(service.id) ?? false;
+
+                        return (
+                          <label key={`${barbero.id}-${service.id}`} className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                            <input type="checkbox" checked={checked} onChange={(event) => updatePublicServiceSelection(barbero.id, service.id, event.target.checked)} />
+                            <span>
+                              <strong className="text-ink">{service.name}</strong>
+                              <span className="block text-xs text-stone-500">{service.category} · {service.durationMinutes} min · ${service.publicPrice}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div className="rounded-[1.25rem] border border-stone-200 bg-stone-50 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda pública semanal</p>
+                          <p className="mt-1 text-sm text-stone-600">Estas franjas alimentan la disponibilidad visible para la reserva pública.</p>
+                        </div>
+                        <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicAvailabilityId === barbero.id} onClick={() => void handleSavePublicAvailability(barbero.id)}>
+                          {savingPublicAvailabilityId === barbero.id ? 'Guardando...' : 'Guardar agenda'}
+                        </button>
+                      </div>
+
+                      <div className="mt-4 grid gap-3">
+                        {weekdayOptions.map((weekday) => {
+                          const range = publicConfigByBarberId.get(barbero.id)?.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
+
+                          return (
+                            <div key={`${barbero.id}-${weekday.dayOfWeek}`} className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 md:grid-cols-[140px,1fr,1fr] md:items-center">
+                              <label className="flex items-center gap-3 text-sm font-medium text-ink">
+                                <input type="checkbox" checked={Boolean(range)} onChange={(event) => updatePublicAvailability(barbero.id, weekday.dayOfWeek, { enabled: event.target.checked })} />
+                                <span>{weekday.label}</span>
+                              </label>
+                              <label className="text-sm text-stone-700">
+                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Desde</span>
+                                <input type="time" disabled={!range} value={range?.startTime ?? '09:00'} onChange={(event) => updatePublicAvailability(barbero.id, weekday.dayOfWeek, { enabled: true, startTime: event.target.value })} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50" />
+                              </label>
+                              <label className="text-sm text-stone-700">
+                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Hasta</span>
+                                <input type="time" disabled={!range} value={range?.endTime ?? '18:00'} onChange={(event) => updatePublicAvailability(barbero.id, weekday.dayOfWeek, { enabled: true, endTime: event.target.value })} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50" />
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button type="button" className="rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white" onClick={() => startEditing(barbero)}>
                     Editar

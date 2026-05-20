@@ -446,6 +446,16 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
   const categories = [...new Set(services.map((service) => service.category))];
   const mainBranch = visibleBranches[0] ?? null;
   const account = landing.barberia.cuenta!;
+  const galleryItems = Array.isArray(landing.galleryItems)
+    ? landing.galleryItems
+      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+      .map((item) => ({
+        imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : null,
+        title: typeof item.title === 'string' ? item.title : null,
+        subtitle: typeof item.subtitle === 'string' ? item.subtitle : null,
+      }))
+      .slice(0, 3)
+    : [];
 
   return {
     account: {
@@ -462,7 +472,13 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
       subtitle: landing.subtitle ?? account.branding?.welcomeText ?? null,
       bannerImageUrl: landing.bannerImageUrl,
       bannerPhrase: landing.bannerPhrase,
+      aboutEyebrow: landing.aboutEyebrow,
+      aboutTitle: landing.aboutTitle,
       aboutText: landing.aboutText,
+      aboutMarca: landing.aboutMarca,
+      aboutEquipo: landing.aboutEquipo,
+      aboutTurnos: landing.aboutTurnos,
+      galleryItems,
       primaryColor: landing.primaryColor ?? account.branding?.primaryColor ?? null,
       socialLinks: {
         instagram: landing.instagramUrl,
@@ -484,9 +500,11 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
         mode: branchForServices ? getEffectiveBookingMode(landing, branchForServices) : landing.bookingMode,
         whatsapp: landing.bookingWhatsapp,
         whatsappText: landing.bookingWhatsappText,
+        showAboutSection: landing.showAboutSection,
         showPrices: landing.showPrices,
         showBarbers: landing.showBarbers,
         showServices: landing.showServices,
+        showGallery: landing.showGallery,
         showAddress: landing.showAddress,
         showBookingButton: landing.showBookingButton,
         showWhatsappButton: landing.showWhatsappButton,
