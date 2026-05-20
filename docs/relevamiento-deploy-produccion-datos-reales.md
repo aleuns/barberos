@@ -20,6 +20,12 @@ El deploy seguro de producción debe hacer solo cuatro cosas sobre la base:
 
 No debe reinicializar datos, no debe sembrar demo, no debe borrar volúmenes y no debe depender de `db push` como mecanismo normal de despliegue.
 
+Nota operativa para dominios públicos:
+
+- la landing pública por cuenta vive en el frontend `web`;
+- el subdominio `{slug}.barberos.fashion` y el fallback `barberos.fashion/landing/{slug}` deben considerarse parte del chequeo post deploy;
+- la guía específica de DNS, TLS y Nginx está en `docs/landing-publica-dominios.md`.
+
 ## 2. Archivos relevados
 
 | Archivo | Existe | Hallazgos | Riesgo | Recomendación |

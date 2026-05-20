@@ -169,3 +169,9 @@ docker compose -f docker-compose.prod.yml --env-file .env.production ps
 curl -i https://app.barberos.fashion/health
 curl -I https://barberos.fashion
 curl -I https://app.barberos.fashion
+curl -I https://barberos.fashion/landing/barberiademo
+curl -I https://barberiademo.barberos.fashion/
+
+Para el detalle de DNS wildcard, TLS y Nginx de la landing pública por cuenta, ver:
+
+- `docs/landing-publica-dominios.md`

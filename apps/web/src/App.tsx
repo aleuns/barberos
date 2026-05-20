@@ -37,6 +37,7 @@ import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
 import { SystemReferralsPage } from './pages/SystemReferralsPage';
+import { resolveHostLandingSlug } from './lib/publicLandingRouting';
 
 const SmokeLoginPage = smokeLoginEnabled ? lazy(() => import('./pages/SmokeLoginPage').then((module) => ({ default: module.SmokeLoginPage }))) : null;
 
@@ -159,6 +160,18 @@ function ReportsGate({ children }: { children: JSX.Element }) {
 }
 
 export default function App() {
+  const hostLandingSlug = typeof window !== 'undefined'
+    ? resolveHostLandingSlug(window.location.hostname)
+    : null;
+
+  if (hostLandingSlug) {
+    return (
+      <Routes>
+        <Route path="*" element={<PublicLandingPage publicSlug={hostLandingSlug} />} />
+      </Routes>
+    );
+  }
+
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

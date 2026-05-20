@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { buildWhatsappBookingMessage, buildWhatsappBookingUrl, normalizeWhatsappPhone } from '@barberia/shared';
 import { api, resolveAssetUrl } from '../lib/api';
-import { resolveLandingSlugFromHost } from '../lib/publicLanding';
+import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
 type BookingMode = 'WHATSAPP' | 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
 
@@ -945,14 +945,18 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   );
 }
 
-export function PublicLandingPage() {
-  const { publicSlug } = useParams();
+export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?: string | null }) {
+  const { publicSlug: routePublicSlug } = useParams();
   const [data, setData] = useState<PublicLandingResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
-  const resolvedSlug = publicSlug ?? (typeof window !== 'undefined' ? resolveLandingSlugFromHost(window.location.hostname) : null);
+  const resolvedSlug = resolvePublicLandingSlug({
+    propPublicSlug,
+    routePublicSlug,
+    hostname: typeof window !== 'undefined' ? window.location.hostname : null,
+  });
 
   useEffect(() => {
     if (!resolvedSlug) {
