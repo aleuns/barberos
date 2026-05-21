@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
 
 type ClienteRecord = {
   id: string;
@@ -51,9 +52,13 @@ export function ClientesPage() {
   const [items, setItems] = useState<ClienteRecord[]>([]);
   const [commercialItems, setCommercialItems] = useState<ClienteComercialRecord[]>([]);
   const [search, setSearch] = useState('');
-  const [form, setForm] = useState({ nombre: '', apellido: '', telefono: '', email: '' });
+  const [form, setForm] = useState({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gridSort, setGridSort] = useState<DataGridSortState>({ columnId: 'nombre', direction: 'asc' });
+  const [gridPage, setGridPage] = useState(1);
+  const [gridPageSize, setGridPageSize] = useState(10);
+  const [abmFormVisible, setAbmFormVisible] = useState(false);
   const activeBranch = useMemo(
     () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
     [activeSucursalId, sucursales],
@@ -67,7 +72,6 @@ export function ClientesPage() {
       const [clientesResponse, commercialResponse] = await Promise.all([
         api.get('/clientes', { params }),
         api.get('/clientes/resumen-comercial', { params }),
-                  <th className="px-3 py-3 font-medium">Sucursal origen</th>
       ]);
       setItems(clientesResponse.data);
       setCommercialItems(commercialResponse.data);
@@ -78,7 +82,6 @@ export function ClientesPage() {
     }
   }
 
-                    <td className="px-3 py-3">{item.sucursal?.nombre ?? 'Sin referencia'}</td>
   useEffect(() => {
     void load();
   }, [activeSucursalId, search]);
@@ -87,8 +90,14 @@ export function ClientesPage() {
     event.preventDefault();
     setError(null);
     try {
-      await api.post('/clientes', form);
-      setForm({ nombre: '', apellido: '', telefono: '', email: '' });
+      const payload = { nombre: form.nombre, apellido: form.apellido, telefono: form.telefono, email: form.email };
+      if (form.id) {
+        await api.put(`/clientes/${form.id}`, payload);
+      } else {
+        await api.post('/clientes', payload);
+      }
+      setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
+      setAbmFormVisible(false);
       await load();
     } catch (submitError) {
       setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar el cliente. Revisá los datos e intentá nuevamente.' }));
@@ -118,6 +127,98 @@ export function ClientesPage() {
       turnosPendientes: 0,
     });
   }, [commercialItems]);
+  const sortedItems = useMemo(() => {
+    const sorted = [...items];
+    sorted.sort((left, right) => {
+      if (!gridSort) {
+        return 0;
+      }
+
+      const factor = gridSort.direction === 'asc' ? 1 : -1;
+      if (gridSort.columnId === 'nombre') {
+        return `${left.nombre} ${left.apellido}`.localeCompare(`${right.nombre} ${right.apellido}`) * factor;
+      }
+      if (gridSort.columnId === 'telefono') {
+        return left.telefono.localeCompare(right.telefono) * factor;
+      }
+      if (gridSort.columnId === 'saldo') {
+        return (left.saldoCuentaCorriente - right.saldoCuentaCorriente) * factor;
+      }
+      return 0;
+    });
+    return sorted;
+  }, [gridSort, items]);
+  const paginatedItems = useMemo(() => {
+    const startIndex = (gridPage - 1) * gridPageSize;
+    return sortedItems.slice(startIndex, startIndex + gridPageSize);
+  }, [gridPage, gridPageSize, sortedItems]);
+  const rosterColumns = useMemo<DataGridColumn<ClienteRecord>[]>(() => [
+    {
+      id: 'nombre',
+      header: 'Nombre',
+      sortable: true,
+      render: (item) => `${item.nombre} ${item.apellido}`,
+    },
+    {
+      id: 'telefono',
+      header: 'Teléfono',
+      sortable: true,
+      render: (item) => item.telefono,
+      width: '160px',
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      render: (item) => item.email ?? 'Sin email',
+      hiddenOnMobile: true,
+    },
+    {
+      id: 'sucursal',
+      header: 'Sucursal origen',
+      render: (item) => item.sucursal?.nombre ?? 'Sin referencia',
+      hiddenOnMobile: true,
+    },
+    {
+      id: 'saldo',
+      header: 'Saldo',
+      sortable: true,
+      align: 'right',
+      render: (item) => currency(item.saldoCuentaCorriente),
+      width: '140px',
+    },
+  ], []);
+  const rosterActions = useMemo<DataGridRowAction<ClienteRecord>[]>(() => [
+    {
+      id: 'editar',
+      label: 'Editar',
+      onClick: (item) => {
+        setForm({ id: item.id, nombre: item.nombre, apellido: item.apellido, telefono: item.telefono, email: item.email ?? '' });
+        setAbmFormVisible(true);
+      },
+      variant: 'secondary',
+    },
+    {
+      id: 'desactivar',
+      label: 'Desactivar',
+      onClick: (item) => void handleDelete(item.id),
+      variant: 'danger',
+    },
+  ], []);
+  const rosterToolbarActions = useMemo<DataGridToolbarAction[]>(() => [
+    {
+      id: 'nuevo-cliente',
+      label: 'Nuevo cliente',
+      onClick: () => {
+        setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
+        setAbmFormVisible(true);
+      },
+      variant: 'primary',
+    },
+  ], []);
+
+  useEffect(() => {
+    setGridPage(1);
+  }, [gridPageSize, items.length, search]);
 
   return (
     <div className="space-y-6">
@@ -240,10 +341,15 @@ export function ClientesPage() {
         )}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[360px,1fr]">
+      {abmFormVisible ? (
         <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl text-ink">Nuevo cliente</h2>
-          <div className="mt-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-2xl text-ink">{form.id ? 'Editar cliente' : 'Nuevo cliente'}</h2>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
+              Volver al padrón
+            </button>
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="block text-sm text-stone-700">
               <span className="mb-2 block">Nombre</span>
               <input required value={form.nombre} onChange={(event) => setForm((current) => ({ ...current, nombre: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
@@ -261,46 +367,48 @@ export function ClientesPage() {
               <input required type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
             </label>
           </div>
-          <button className="mt-4 rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">Guardar</button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">{form.id ? 'Guardar cambios' : 'Guardar'}</button>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
+              Cancelar
+            </button>
+          </div>
         </form>
-
+      ) : (
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4">
             <h2 className="font-display text-2xl text-ink">Padrón general</h2>
-            {loading ? <span className="text-sm text-stone-500">Cargando...</span> : null}
           </div>
-          <div className="overflow-auto">
-            <table className="min-w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-stone-200 text-stone-500">
-                  <th className="px-3 py-3 font-medium">Nombre</th>
-                  <th className="px-3 py-3 font-medium">Teléfono</th>
-                  <th className="px-3 py-3 font-medium">Email</th>
-                  <th className="px-3 py-3 font-medium">Sucursal origen</th>
-                  <th className="px-3 py-3 font-medium">Saldo</th>
-                  <th className="px-3 py-3 font-medium">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id} className="border-b border-stone-100">
-                    <td className="px-3 py-3">{item.nombre} {item.apellido}</td>
-                    <td className="px-3 py-3">{item.telefono}</td>
-                    <td className="px-3 py-3">{item.email ?? 'Sin email'}</td>
-                    <td className="px-3 py-3">{item.sucursal?.nombre ?? 'Sin referencia'}</td>
-                    <td className="px-3 py-3">{currency(item.saldoCuentaCorriente)}</td>
-                    <td className="px-3 py-3">
-                      <button className="text-sm text-red-600" onClick={() => void handleDelete(item.id)}>
-                        Desactivar
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataGrid
+            rows={paginatedItems}
+            columns={rosterColumns}
+            getRowId={(item) => item.id}
+            loading={loading}
+            emptyTitle="No hay clientes cargados para esta cuenta."
+            emptyDescription="Cuando registres clientes, van a aparecer en este padrón compartido."
+            noResultsTitle="No encontramos clientes con ese filtro."
+            noResultsDescription="Probá ajustando la búsqueda actual."
+            searchValue={search}
+            searchPlaceholder="Buscar por nombre, teléfono o email"
+            onSearchChange={setSearch}
+            toolbarActions={rosterToolbarActions}
+            rowActions={rosterActions}
+            sort={gridSort}
+            onSortChange={setGridSort}
+            pagination={{
+              page: gridPage,
+              pageSize: gridPageSize,
+              total: sortedItems.length,
+              pageSizeOptions: [10, 25, 50],
+              onPageChange: setGridPage,
+              onPageSizeChange: setGridPageSize,
+            }}
+            hasActiveFilters={Boolean(search.trim())}
+            mobileCardTitle={(item) => `${item.nombre} ${item.apellido}`}
+            mobileCardDescription={(item) => `${item.telefono} · ${currency(item.saldoCuentaCorriente)}`}
+          />
         </div>
-      </div>
+      )}
     </div>
   );
 }

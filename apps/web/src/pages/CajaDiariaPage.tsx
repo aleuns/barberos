@@ -3,24 +3,120 @@ import { api } from '../lib/api';
 import { StatCard } from '../components/StatCard';
 import { useAuth } from '../lib/auth';
 import { resolveInsightsRole } from '../lib/insights';
+import { DataGrid, type DataGridColumn, type DataGridSortState } from '../shared/components/DataGrid';
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
+}
 
 export function CajaDiariaPage() {
   const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [scope, setScope] = useState<'active' | 'account'>('active');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<DataGridSortState>({ columnId: 'importe', direction: 'desc' });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
   const activeBranch = useMemo(
     () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
     [activeSucursalId, sucursales],
   );
+  const filteredMovimientos = useMemo(() => {
+    if (!data?.movimientos) {
+      return [] as any[];
+    }
+
+    const normalizedSearch = search.trim().toLowerCase();
+    const filtered = data.movimientos.filter((item: any) => {
+      if (!normalizedSearch) {
+        return true;
+      }
+
+      return [item.descripcion, item.tipo, item.categoria, item.medioPago]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedSearch);
+    });
+
+    const sorted = [...filtered];
+    sorted.sort((left: any, right: any) => {
+      if (!sort) {
+        return 0;
+      }
+
+      const factor = sort.direction === 'asc' ? 1 : -1;
+
+      if (sort.columnId === 'descripcion') {
+        return String(left.descripcion || '').localeCompare(String(right.descripcion || '')) * factor;
+      }
+
+      if (sort.columnId === 'tipo') {
+        return String(left.tipo || '').localeCompare(String(right.tipo || '')) * factor;
+      }
+
+      if (sort.columnId === 'importe') {
+        return (Number(left.importe || 0) - Number(right.importe || 0)) * factor;
+      }
+
+      return 0;
+    });
+
+    return sorted;
+  }, [data?.movimientos, search, sort]);
+  const paginatedMovimientos = useMemo(() => {
+    const startIndex = (page - 1) * pageSize;
+    return filteredMovimientos.slice(startIndex, startIndex + pageSize);
+  }, [filteredMovimientos, page, pageSize]);
+  const movementColumns = useMemo<DataGridColumn<any>[]>(() => [
+    {
+      id: 'descripcion',
+      header: 'Descripción',
+      sortable: true,
+      render: (item) => item.descripcion,
+    },
+    {
+      id: 'tipo',
+      header: 'Tipo',
+      sortable: true,
+      render: (item) => item.tipo,
+      width: '140px',
+    },
+    {
+      id: 'categoria',
+      header: 'Categoría',
+      render: (item) => item.categoria || 'Sin categoría',
+      hiddenOnMobile: true,
+    },
+    {
+      id: 'medioPago',
+      header: 'Medio',
+      render: (item) => item.medioPago || 'Sin medio',
+      hiddenOnMobile: true,
+      width: '160px',
+    },
+    {
+      id: 'importe',
+      header: 'Importe',
+      sortable: true,
+      align: 'right',
+      render: (item) => formatCurrency(item.importe || 0),
+      width: '160px',
+    },
+  ], []);
 
   useEffect(() => {
     if (!canUseAccountScope && scope !== 'active') {
       setScope('active');
     }
   }, [canUseAccountScope, scope]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [fecha, pageSize, scope, search]);
 
   useEffect(() => {
     void api.get('/caja/diaria', { params: { fecha, scope } }).then((response) => setData(response.data));
@@ -57,17 +153,35 @@ export function CajaDiariaPage() {
         <StatCard label="Egresos" value={`$ ${data.totalEgresos}`} />
         <StatCard label="Saldo" value={`$ ${data.saldo}`} />
       </div>
-      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-2xl">Movimientos</h2>
-        <div className="mt-4 space-y-2 text-sm">
-          {data.movimientos.map((item: any) => (
-            <div key={item.id} className="flex items-center justify-between rounded-2xl border border-stone-100 px-4 py-3">
-              <span>{item.descripcion}</span>
-              <span>{item.tipo} · $ {item.importe}</span>
-            </div>
-          ))}
-        </div>
+      <div>
+        <p className="text-sm uppercase tracking-[0.18em] text-copper">Historial</p>
+        <h2 className="font-display text-3xl text-ink">Movimientos</h2>
       </div>
+      <DataGrid
+        rows={paginatedMovimientos}
+        columns={movementColumns}
+        getRowId={(item) => item.id}
+        emptyTitle="Todavía no hay movimientos registrados."
+        emptyDescription="Cuando existan ingresos o egresos para esta fecha, van a aparecer acá."
+        noResultsTitle="No encontramos movimientos con ese filtro."
+        noResultsDescription="Probá ajustando la búsqueda o cambiando la fecha consultada."
+        searchValue={search}
+        searchPlaceholder="Buscar por descripción, tipo o categoría"
+        onSearchChange={setSearch}
+        sort={sort}
+        onSortChange={setSort}
+        pagination={{
+          page,
+          pageSize,
+          total: filteredMovimientos.length,
+          pageSizeOptions: [10, 25, 50],
+          onPageChange: setPage,
+          onPageSizeChange: setPageSize,
+        }}
+        hasActiveFilters={Boolean(search.trim())}
+        mobileCardTitle={(item) => item.descripcion}
+        mobileCardDescription={(item) => `${item.tipo} · ${formatCurrency(item.importe || 0)}`}
+      />
     </div>
   );
 }

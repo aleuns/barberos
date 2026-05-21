@@ -322,7 +322,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
         alerts: [
           { id: 'caja', title: 'Caja del día', description: `Saldo operativo actual: ${currency(api?.cajaDelDia ?? 0)}. Revisá ingresos y egresos antes del cierre.`, severity: (api?.egresosDia ?? 0) > (api?.ingresosDia ?? 0) ? 'critical' : 'info', actionLabel: 'Ir a caja', href: '/app/caja-diaria' },
           { id: 'cobros', title: 'Ventas sin cobrar', description: `${integer(api?.ventasPendientesCobro ?? 0)} ventas siguen pendientes de cobro o confirmación.`, severity: (api?.ventasPendientesCobro ?? 0) > 0 ? 'warning' : 'info', actionLabel: 'Revisar ventas', href: '/app/ventas' },
-          { id: 'stock', title: 'Productos críticos', description: lowStockCount > 0 ? `Hay ${lowStockCount} productos por debajo del stock sugerido.` : 'No hay productos críticos en este momento.', severity: lowStockCount > 0 ? 'critical' : 'info', actionLabel: 'Ver inventario', href: '/app/productos' },
+          { id: 'stock', title: 'Productos críticos', description: lowStockCount > 0 ? `Hay ${lowStockCount} productos por debajo del stock sugerido.` : 'No hay productos críticos en este momento.', severity: lowStockCount > 0 ? 'critical' : 'info', actionLabel: 'Ver inventario', href: '/app/inventario' },
         ],
         panels: [
           {
@@ -505,7 +505,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
           { id: 'rotacion', title: 'Producto más vendido', value: topProduct ? integer(topProduct.cantidad) : integer(0), helper: topProduct?.nombre ?? 'Sin rotación suficiente' },
         ],
         alerts: [
-          { id: 'reposicion', title: 'Reposición a seguir', description: lowStockCount > 0 ? `Hay ${lowStockCount} productos críticos y ${integer(api?.productosSinStock ?? 0)} sin stock.` : 'No hay alertas críticas de inventario.', severity: lowStockCount > 0 || (api?.productosSinStock ?? 0) > 0 ? 'critical' : 'info', actionLabel: 'Ver inventario', href: '/app/productos' },
+          { id: 'reposicion', title: 'Reposición a seguir', description: lowStockCount > 0 ? `Hay ${lowStockCount} productos críticos y ${integer(api?.productosSinStock ?? 0)} sin stock.` : 'No hay alertas críticas de inventario.', severity: lowStockCount > 0 || (api?.productosSinStock ?? 0) > 0 ? 'critical' : 'info', actionLabel: 'Ver inventario', href: '/app/inventario' },
         ],
         panels: [
           {
@@ -525,7 +525,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
               : api?.proveedoresConSaldo.slice(0, 3).map((item) => ({ label: item.nombre, value: currency(item.saldoCuentaCorriente), helper: 'Saldo con proveedor' })) ?? [{ label: 'Sin pendientes', value: currency(0), helper: 'No hay compras o saldos abiertos' }],
           },
         ],
-        quickActions: [{ id: 'inventario', title: 'Ver inventario', description: 'Entrá a productos y movimientos.', href: '/app/productos' }],
+        quickActions: [{ id: 'inventario', title: 'Ver inventario', description: 'Entrá a ajustes y movimientos de stock.', href: '/app/inventario' }],
       };
   }
 }

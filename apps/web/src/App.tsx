@@ -18,6 +18,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { ClientesPage } from './pages/ClientesPage';
 import { BarberosPage } from './pages/BarberosPage';
 import { ServiciosPage } from './pages/ServiciosPage';
+import { InventarioPage } from './pages/InventarioPage';
 import { ProductosPage } from './pages/ProductosPage';
 import { ProveedoresPage } from './pages/ProveedoresPage';
 import { ComprasPage } from './pages/ComprasPage';
@@ -210,6 +211,7 @@ export default function App() {
           <Route path="clientes" element={<RoleGate permission="customers"><ClientesPage /></RoleGate>} />
           <Route path="barberos" element={<RoleGate permission="barbers"><BarberosPage /></RoleGate>} />
           <Route path="servicios" element={<RoleGate permission="services"><ServiciosPage /></RoleGate>} />
+          <Route path="inventario" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><InventarioPage /></FeatureGate></RoleGate>} />
           <Route path="productos" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><ProductosPage /></FeatureGate></RoleGate>} />
           <Route path="proveedores" element={<RoleGate permission="suppliers"><FeatureGate feature="PURCHASING"><ProveedoresPage /></FeatureGate></RoleGate>} />
           <Route path="compras" element={<RoleGate permission="purchases"><FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate></RoleGate>} />

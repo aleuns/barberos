@@ -13,6 +13,54 @@ import { accountHasFeature } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
 import { resolveInsightsRole } from '../lib/insights';
+import { DataGrid, type DataGridColumn, type DataGridFilterDefinition, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
+
+function formatSaleDate(value: string) {
+  return new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function resolvePaymentSummary(venta: Venta) {
+  if (!venta.cobros.length) {
+    return 'Sin cobros';
+  }
+
+  const methods = [...new Set(venta.cobros.map((payment) => payment.medioPago).filter(Boolean))];
+  if (methods.length === 1) {
+    return methods[0];
+  }
+
+  return 'Mixto';
+}
+
+function resolveCustomerLabel(venta: Venta) {
+  return venta.cliente ? `${venta.cliente.nombre} ${venta.cliente.apellido}` : 'Venta sin cliente';
+}
+
+function resolveBarberLabel(venta: Venta) {
+  if (venta.barbero) {
+    return `${venta.barbero.nombre} ${venta.barbero.apellido}`;
+  }
+
+  if (venta.turno?.barbero) {
+    return `${venta.turno.barbero.nombre} ${venta.turno.barbero.apellido}`;
+  }
+
+  return 'Sin profesional';
+}
 
 export function VentasPage() {
   const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
@@ -34,12 +82,23 @@ export function VentasPage() {
   const [loadingFacturador, setLoadingFacturador] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<ApiErrorDescriptor | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [turnoSummary, setTurnoSummary] = useState<any>(null);
   const [scope, setScope] = useState<'active' | 'account'>('active');
-  const [editorVisible, setEditorVisible] = useState(() => Boolean(searchParams.get('turnoId')));
+  const [editorVisible, setEditorVisible] = useState(() => Boolean(searchParams.get('turnoId')) || searchParams.get('new') === '1');
   const [historySearch, setHistorySearch] = useState('');
   const [historyStatus, setHistoryStatus] = useState<'ALL' | Venta['estado']>('ALL');
-  const [historySort, setHistorySort] = useState<'date-desc' | 'date-asc' | 'total-desc' | 'total-asc'>('date-desc');
+  const [historyClientId, setHistoryClientId] = useState('ALL');
+  const [historyBarberId, setHistoryBarberId] = useState('ALL');
+  const [historyBranchId, setHistoryBranchId] = useState('ALL');
+  const [historyPaymentMethod, setHistoryPaymentMethod] = useState('ALL');
+  const [historyDateFrom, setHistoryDateFrom] = useState('');
+  const [historyDateTo, setHistoryDateTo] = useState('');
+  const [historyAmountMin, setHistoryAmountMin] = useState('');
+  const [historyAmountMax, setHistoryAmountMax] = useState('');
+  const [historySort, setHistorySort] = useState<DataGridSortState>({ columnId: 'fecha', direction: 'desc' });
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
   const canUseInventoryProducts = accountHasFeature(account?.plan, 'ADVANCED_INVENTORY');
   const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
@@ -55,6 +114,10 @@ export function VentasPage() {
   const isReadOnlySale = Boolean(currentSale && currentSale.estado !== 'BORRADOR');
   const isTurnoFlow = Boolean(searchParams.get('turnoId')) || Boolean(turnoSummary);
   const isEditorMode = editorVisible || isTurnoFlow;
+  const availablePaymentMethods = useMemo(
+    () => [...new Set(ventas.flatMap((venta) => venta.cobros.map((payment) => payment.medioPago)).filter(Boolean))].sort((left, right) => left.localeCompare(right)),
+    [ventas],
+  );
   const customerName = useMemo(() => {
     const customer = clientes.find((item) => item.id === ventaForm.clienteId);
     if (customer) {
@@ -71,6 +134,18 @@ export function VentasPage() {
 
     return turnoSummary?.barberoNombre || 'Pendiente';
   }, [barberos, turnoSummary?.barberoNombre, ventaForm.barberoId]);
+  const hasActiveHistoryFilters = Boolean(
+    historySearch.trim()
+    || historyStatus !== 'ALL'
+    || historyClientId !== 'ALL'
+    || historyBarberId !== 'ALL'
+    || historyBranchId !== 'ALL'
+    || historyPaymentMethod !== 'ALL'
+    || historyDateFrom
+    || historyDateTo
+    || historyAmountMin
+    || historyAmountMax,
+  );
   const visibleVentas = useMemo(() => {
     const normalizedSearch = historySearch.trim().toLowerCase();
     const filtered = ventas.filter((venta) => {
@@ -78,13 +153,50 @@ export function VentasPage() {
         return false;
       }
 
+      if (historyClientId !== 'ALL' && venta.clienteId !== historyClientId) {
+        return false;
+      }
+
+      if (historyBarberId !== 'ALL' && venta.barberoId !== historyBarberId) {
+        return false;
+      }
+
+      if (historyBranchId !== 'ALL' && venta.sucursalId !== historyBranchId) {
+        return false;
+      }
+
+      const paymentSummary = resolvePaymentSummary(venta);
+      if (historyPaymentMethod !== 'ALL' && paymentSummary !== historyPaymentMethod) {
+        return false;
+      }
+
+      const saleDate = venta.fecha.slice(0, 10);
+      if (historyDateFrom && saleDate < historyDateFrom) {
+        return false;
+      }
+
+      if (historyDateTo && saleDate > historyDateTo) {
+        return false;
+      }
+
+      const minAmount = Number(historyAmountMin || 0);
+      if (historyAmountMin && venta.total < minAmount) {
+        return false;
+      }
+
+      const maxAmount = Number(historyAmountMax || 0);
+      if (historyAmountMax && venta.total > maxAmount) {
+        return false;
+      }
+
       if (!normalizedSearch) {
         return true;
       }
 
-      const customerLabel = venta.cliente ? `${venta.cliente.nombre} ${venta.cliente.apellido}` : 'venta sin cliente';
+      const customerLabel = resolveCustomerLabel(venta);
+      const barberLabel = resolveBarberLabel(venta);
       const branchLabel = venta.sucursalId ? sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? '' : '';
-      const haystack = [customerLabel, venta.estado, branchLabel, String(venta.total), String(venta.saldoPendiente)]
+      const haystack = [customerLabel, barberLabel, venta.estado, branchLabel, paymentSummary, String(venta.total), String(venta.saldoPendiente), venta.observacion || '']
         .join(' ')
         .toLowerCase();
 
@@ -93,27 +205,353 @@ export function VentasPage() {
 
     const sorted = [...filtered];
     sorted.sort((left, right) => {
-      if (historySort === 'date-asc') {
-        return new Date(left.fecha).getTime() - new Date(right.fecha).getTime();
+      if (!historySort) {
+        return 0;
       }
 
-      if (historySort === 'total-desc') {
-        return right.total - left.total;
+      const directionFactor = historySort.direction === 'asc' ? 1 : -1;
+
+      if (historySort.columnId === 'fecha') {
+        return (new Date(left.fecha).getTime() - new Date(right.fecha).getTime()) * directionFactor;
       }
 
-      if (historySort === 'total-asc') {
-        return left.total - right.total;
+      if (historySort.columnId === 'cliente') {
+        return resolveCustomerLabel(left).localeCompare(resolveCustomerLabel(right)) * directionFactor;
       }
 
-      return new Date(right.fecha).getTime() - new Date(left.fecha).getTime();
+      if (historySort.columnId === 'profesional') {
+        return resolveBarberLabel(left).localeCompare(resolveBarberLabel(right)) * directionFactor;
+      }
+
+      if (historySort.columnId === 'sucursal') {
+        const leftBranch = left.sucursalId ? sucursales.find((item) => item.id === left.sucursalId)?.nombre ?? '' : '';
+        const rightBranch = right.sucursalId ? sucursales.find((item) => item.id === right.sucursalId)?.nombre ?? '' : '';
+        return leftBranch.localeCompare(rightBranch) * directionFactor;
+      }
+
+      if (historySort.columnId === 'total') {
+        return (left.total - right.total) * directionFactor;
+      }
+
+      if (historySort.columnId === 'estado') {
+        return left.estado.localeCompare(right.estado) * directionFactor;
+      }
+
+      return 0;
     });
 
     return sorted;
-  }, [historySearch, historySort, historyStatus, sucursales, ventas]);
+  }, [historyAmountMax, historyAmountMin, historyBarberId, historyBranchId, historyClientId, historyDateFrom, historyDateTo, historyPaymentMethod, historySearch, historySort, historyStatus, sucursales, ventas]);
+  const paginatedVentas = useMemo(() => {
+    const startIndex = (historyPage - 1) * historyPageSize;
+    return visibleVentas.slice(startIndex, startIndex + historyPageSize);
+  }, [historyPage, historyPageSize, visibleVentas]);
+  const historyColumns = useMemo<DataGridColumn<Venta>[]>(() => [
+    {
+      id: 'fecha',
+      header: 'Fecha',
+      sortable: true,
+      render: (venta) => (
+        <div>
+          <div className="font-medium text-ink">{formatSaleDate(venta.fecha)}</div>
+          <div className="text-xs text-stone-500">{venta.turnoId ? 'Desde turno' : 'Venta manual'}</div>
+        </div>
+      ),
+      width: '180px',
+    },
+    {
+      id: 'cliente',
+      header: 'Cliente',
+      sortable: true,
+      render: (venta) => resolveCustomerLabel(venta),
+    },
+    {
+      id: 'profesional',
+      header: 'Profesional',
+      sortable: true,
+      render: (venta) => resolveBarberLabel(venta),
+      hiddenOnMobile: true,
+    },
+    {
+      id: 'sucursal',
+      header: 'Sucursal',
+      sortable: true,
+      render: (venta) => venta.sucursalId ? sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? 'Sucursal no disponible' : 'Sin sucursal',
+      hiddenOnMobile: true,
+    },
+    {
+      id: 'total',
+      header: 'Total',
+      sortable: true,
+      align: 'right',
+      render: (venta) => formatCurrency(venta.total),
+      width: '140px',
+    },
+    {
+      id: 'estado',
+      header: 'Estado',
+      sortable: true,
+      render: (venta) => (
+        <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${venta.estado === 'ANULADA' ? 'bg-red-50 text-red-700' : venta.saldoPendiente > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+          {venta.estado}
+        </span>
+      ),
+      width: '150px',
+    },
+    {
+      id: 'medioPago',
+      header: 'Medio de pago',
+      render: (venta) => resolvePaymentSummary(venta),
+      hiddenOnMobile: true,
+    },
+  ], [sucursales]);
+  const historyRowActions = useMemo<DataGridRowAction<Venta>[]>(() => [
+    {
+      id: 'abrir',
+      label: 'Abrir',
+      onClick: (venta) => hydrateSale(venta, 'header'),
+      disabled: (venta) => Boolean(venta.sucursalId && venta.sucursalId !== activeSucursalId),
+      variant: 'primary',
+    },
+    {
+      id: 'cobrar',
+      label: 'Cobrar',
+      onClick: (venta) => hydrateSale(venta, venta.saldoPendiente > 0 ? 'payments' : 'header'),
+      hidden: (venta) => venta.saldoPendiente <= 0 || venta.estado === 'ANULADA',
+      disabled: (venta) => Boolean(venta.sucursalId && venta.sucursalId !== activeSucursalId),
+      variant: 'secondary',
+    },
+    {
+      id: 'anular',
+      label: 'Anular',
+      onClick: (venta) => void cancelSale(venta.id),
+      hidden: (venta) => venta.estado === 'ANULADA',
+      disabled: (venta) => Boolean(venta.sucursalId && venta.sucursalId !== activeSucursalId),
+      variant: 'danger',
+    },
+  ], [activeSucursalId]);
+  const historyToolbarActions = useMemo<DataGridToolbarAction[]>(() => [
+    {
+      id: 'new-sale',
+      label: 'Nueva factura',
+      onClick: resetFacturador,
+      variant: 'primary',
+    },
+  ], [resetFacturador]);
+  const historyFilters = useMemo<DataGridFilterDefinition[]>(() => [
+    {
+      id: 'estado',
+      label: 'Estado',
+      type: 'select',
+      value: historyStatus,
+      onChange: (value) => setHistoryStatus(value as 'ALL' | Venta['estado']),
+      options: [
+        { value: 'ALL', label: 'Todos los estados' },
+        { value: 'BORRADOR', label: 'Borrador' },
+        { value: 'CONFIRMADA', label: 'Confirmada' },
+        { value: 'COBRADA_PARCIAL', label: 'Cobrada parcial' },
+        { value: 'COBRADA', label: 'Cobrada' },
+        { value: 'ANULADA', label: 'Anulada' },
+      ],
+    },
+    {
+      id: 'cliente',
+      label: 'Cliente',
+      type: 'select',
+      value: historyClientId,
+      onChange: (value) => setHistoryClientId(String(value)),
+      options: [
+        { value: 'ALL', label: 'Todos los clientes' },
+        ...clientes.map((cliente) => ({ value: cliente.id, label: `${cliente.nombre} ${cliente.apellido}` })),
+      ],
+    },
+    {
+      id: 'barbero',
+      label: 'Profesional',
+      type: 'select',
+      value: historyBarberId,
+      onChange: (value) => setHistoryBarberId(String(value)),
+      options: [
+        { value: 'ALL', label: 'Todos los profesionales' },
+        ...barberos.map((barbero) => ({ value: barbero.id, label: `${barbero.nombre} ${barbero.apellido}` })),
+      ],
+    },
+    {
+      id: 'sucursal',
+      label: 'Sucursal',
+      type: 'select',
+      value: historyBranchId,
+      onChange: (value) => setHistoryBranchId(String(value)),
+      options: [
+        { value: 'ALL', label: 'Todas las sucursales' },
+        ...sucursales.map((sucursal) => ({ value: sucursal.id, label: sucursal.nombre })),
+      ],
+    },
+    {
+      id: 'medioPago',
+      label: 'Medio',
+      type: 'select',
+      value: historyPaymentMethod,
+      onChange: (value) => setHistoryPaymentMethod(String(value)),
+      options: [
+        { value: 'ALL', label: 'Todos los medios' },
+        ...availablePaymentMethods.map((method) => ({ value: method, label: method })),
+      ],
+    },
+  ], [availablePaymentMethods, barberos, clientes, historyBarberId, historyBranchId, historyClientId, historyPaymentMethod, historyStatus, sucursales]);
+  const historyFiltersSlot = (
+    <>
+      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="date" value={historyDateFrom} onChange={(event) => setHistoryDateFrom(event.target.value)} />
+      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="date" value={historyDateTo} onChange={(event) => setHistoryDateTo(event.target.value)} />
+      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="number" min="0" placeholder="Monto desde" value={historyAmountMin} onChange={(event) => setHistoryAmountMin(event.target.value)} />
+      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="number" min="0" placeholder="Monto hasta" value={historyAmountMax} onChange={(event) => setHistoryAmountMax(event.target.value)} />
+    </>
+  );
+  const proceedDisabledReason = activeStep === 'payments'
+    ? validatePayments(subtotal, allPayments)
+    : activeStep === 'items'
+      ? validateItems(items, subtotal)
+      : validateHeader(ventaForm);
+  const proceedLabel = activeStep === 'payments' ? 'Confirmar venta' : 'Siguiente';
+  const editorSection = (
+    <>
+      <InvoiceStepper activeStep={activeStep} maxUnlockedStepIndex={maxUnlockedStepIndex} onSelectStep={goToStep} />
+
+      <div className="xl:hidden">
+        <InvoiceSummaryPanel
+          form={ventaForm}
+          customerName={customerName}
+          barberName={barberName}
+          turnoSummary={turnoSummary}
+          items={items}
+          payments={allPayments}
+          subtotal={subtotal}
+          total={subtotal}
+          totalPaid={paymentState.paid}
+          pending={paymentState.pending}
+          change={paymentState.change}
+          canGoBack={activeStep !== 'header'}
+          canProceed={!proceedDisabledReason}
+          activeStep={activeStep}
+          currentSale={currentSale}
+          proceedLabel={proceedLabel}
+          proceedDisabledReason={proceedDisabledReason}
+          onBack={handleBackStep}
+          onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
+          onSaveDraft={() => void handleSaveDraft()}
+          disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
+          disableDraft={submitting || isReadOnlySale}
+        />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),360px] xl:items-start">
+        <div className="space-y-6">
+          {activeStep === 'header' ? (
+            <InvoiceHeaderStep form={ventaForm} clientes={clientes} barberos={barberos} turnoSummary={turnoSummary} onChange={setFormPatch} disabled={submitting || isReadOnlySale || loadingFacturador} />
+          ) : null}
+
+          {activeStep === 'items' ? (
+            <InvoiceItemsStep
+              draftItem={draftItem}
+              items={items}
+              services={servicios}
+              products={productos}
+              canUseInventoryProducts={canUseInventoryProducts}
+              editingIndex={itemEditingIndex}
+              onChangeDraft={setDraftItemPatch}
+              onSubmitDraft={handleSubmitItem}
+              onEditItem={handleEditItem}
+              onRemoveItem={handleRemoveItem}
+              disabled={submitting || isReadOnlySale || loadingFacturador}
+            />
+          ) : null}
+
+          {activeStep === 'payments' ? (
+            <InvoicePaymentsStep
+              paymentDraft={paymentDraft}
+              payments={allPayments}
+              total={subtotal}
+              totalPaid={paymentState.paid}
+              pending={paymentState.pending}
+              change={paymentState.change}
+              onChangeDraft={setPaymentDraftPatch}
+              onAddPayment={handleAddPayment}
+              onRemovePayment={handleRemovePayment}
+              disabled={submitting || isReadOnlySale || loadingFacturador}
+            />
+          ) : null}
+        </div>
+
+        <div className="hidden xl:block">
+          <InvoiceSummaryPanel
+            form={ventaForm}
+            customerName={customerName}
+            barberName={barberName}
+            turnoSummary={turnoSummary}
+            items={items}
+            payments={allPayments}
+            subtotal={subtotal}
+            total={subtotal}
+            totalPaid={paymentState.paid}
+            pending={paymentState.pending}
+            change={paymentState.change}
+            canGoBack={activeStep !== 'header'}
+            canProceed={!proceedDisabledReason}
+            activeStep={activeStep}
+            currentSale={currentSale}
+            proceedLabel={proceedLabel}
+            proceedDisabledReason={proceedDisabledReason}
+            onBack={handleBackStep}
+            onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
+            onSaveDraft={() => void handleSaveDraft()}
+            disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
+            disableDraft={submitting || isReadOnlySale}
+          />
+        </div>
+      </div>
+    </>
+  );
+  const historySection = (
+    <DataGrid
+      rows={paginatedVentas}
+      columns={historyColumns}
+      getRowId={(venta) => venta.id}
+      loading={loadingFacturador && isTurnoFlow}
+      error={historyError}
+      loadingLabel="Cargando historial de ventas..."
+      emptyTitle={scope === 'account' ? 'No hay facturas registradas todavía.' : 'No hay facturas registradas en esta sucursal.'}
+      emptyDescription={scope === 'account' ? 'Todavía no se generaron ventas para esta cuenta.' : 'Todavía no se generaron ventas para esta sucursal.'}
+      noResultsTitle="No encontramos resultados con esos filtros."
+      noResultsDescription="Probá cambiando la búsqueda, los filtros por campo o el orden actual."
+      searchValue={historySearch}
+      searchPlaceholder="Buscar por cliente, profesional, estado o observación"
+      onSearchChange={setHistorySearch}
+      filters={historyFilters}
+      filtersSlot={historyFiltersSlot}
+      toolbarActions={historyToolbarActions}
+      rowActions={historyRowActions}
+      sort={historySort}
+      onSortChange={setHistorySort}
+      pagination={{
+        page: historyPage,
+        pageSize: historyPageSize,
+        total: visibleVentas.length,
+        pageSizeOptions: [10, 25, 50, 100],
+        onPageChange: setHistoryPage,
+        onPageSizeChange: (pageSize) => {
+          setHistoryPageSize(pageSize);
+          setHistoryPage(1);
+        },
+      }}
+      hasActiveFilters={hasActiveHistoryFilters}
+      mobileCardTitle={(venta) => resolveCustomerLabel(venta)}
+      mobileCardDescription={(venta) => `${formatSaleDate(venta.fecha)} · ${venta.estado}`}
+    />
+  );
 
   async function load() {
     try {
-      setError(null);
+      setHistoryError(null);
       const requests = [
         api.get('/ventas', { params: { scope } }),
         api.get('/clientes'),
@@ -130,7 +568,7 @@ export function VentasPage() {
       setServicios(serviciosRes.data);
       setProductos(productosRes.data.filter((product: Producto) => product.permiteVenta));
     } catch (loadError) {
-      setError(describeApiError(loadError, { fallback: 'No pudimos cargar el facturador. Intentá nuevamente.' }));
+      setHistoryError(describeApiError(loadError, { fallback: 'No pudimos cargar el historial de ventas.' }).message);
     }
   }
 
@@ -145,10 +583,14 @@ export function VentasPage() {
   }, [canUseAccountScope, scope]);
 
   useEffect(() => {
-    if (searchParams.get('turnoId')) {
+    if (searchParams.get('turnoId') || searchParams.get('new') === '1') {
       setEditorVisible(true);
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [historyAmountMax, historyAmountMin, historyBarberId, historyBranchId, historyClientId, historyDateFrom, historyDateTo, historyPageSize, historyPaymentMethod, historySearch, historyStatus, scope]);
 
   useEffect(() => {
     setVentaForm(createEmptyVentaForm());
@@ -167,8 +609,11 @@ export function VentasPage() {
     const nextParams = new URLSearchParams(searchParams);
     if (nextParams.has('turnoId')) {
       nextParams.delete('turnoId');
-      setSearchParams(nextParams, { replace: true });
     }
+    if (nextParams.has('new')) {
+      nextParams.delete('new');
+    }
+    setSearchParams(nextParams, { replace: true });
   }, [activeSucursalId]);
 
   useEffect(() => {
@@ -216,6 +661,7 @@ export function VentasPage() {
     setError(null);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('turnoId');
+    nextParams.set('new', '1');
     setSearchParams(nextParams, { replace: true });
   }
 
@@ -495,14 +941,6 @@ export function VentasPage() {
     }
   }
 
-  const proceedDisabledReason = activeStep === 'payments'
-    ? validatePayments(subtotal, allPayments)
-    : activeStep === 'items'
-      ? validateItems(items, subtotal)
-      : validateHeader(ventaForm);
-
-  const proceedLabel = activeStep === 'payments' ? 'Confirmar venta' : 'Siguiente';
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -515,7 +953,7 @@ export function VentasPage() {
               : scope === 'account'
               ? 'Estás facturando en la sucursal activa, pero el historial muestra ventas de toda la cuenta. Las acciones operativas siguen limitadas a esta sucursal.'
               : activeBranch
-              ? `Estás facturando dentro de ${activeBranch.nombre}. El historial se recarga para esta sucursal y el formulario queda listo para operar.`
+              ? `Estás facturando dentro de ${activeBranch.nombre}. Si llegaste desde un turno, este formulario mantiene los datos precargados.`
               : 'Guiá la carga por pasos y mantené el resumen de la operación siempre a la vista para cobrar con claridad.'}
           </p>
         </div>
@@ -526,163 +964,24 @@ export function VentasPage() {
               <option value="account">Historial de toda la cuenta</option>
             </select>
           ) : null}
-          <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={resetFacturador}>Nueva venta</button>
           {isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setEditorVisible(false)}>Ver historial</button> : null}
         </div>
       </div>
 
       {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
 
-      <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-sm uppercase tracking-[0.18em] text-copper">Historial</p>
-            <h2 className="font-display text-3xl text-ink">Ventas registradas</h2>
-          </div>
-          <div className="flex flex-col gap-3 md:flex-row">
-            <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" placeholder="Buscar por cliente, estado o sucursal" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} />
-            <select className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" value={historyStatus} onChange={(event) => setHistoryStatus(event.target.value as 'ALL' | Venta['estado'])}>
-              <option value="ALL">Todos los estados</option>
-              <option value="BORRADOR">Borrador</option>
-              <option value="CONFIRMADA">Confirmada</option>
-              <option value="COBRADA_PARCIAL">Cobrada parcial</option>
-              <option value="COBRADA">Cobrada</option>
-              <option value="ANULADA">Anulada</option>
-            </select>
-            <select className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" value={historySort} onChange={(event) => setHistorySort(event.target.value as 'date-desc' | 'date-asc' | 'total-desc' | 'total-asc')}>
-              <option value="date-desc">Más recientes primero</option>
-              <option value="date-asc">Más antiguas primero</option>
-              <option value="total-desc">Mayor total primero</option>
-              <option value="total-asc">Menor total primero</option>
-            </select>
-          </div>
-        </div>
-        {loadingFacturador ? <div className="mt-4 text-sm text-stone-500">Preparando desde turno...</div> : null}
-        <div className="mt-4 space-y-3">
-          {visibleVentas.map((venta) => (
-            <article key={venta.id} className="rounded-[1.5rem] border border-stone-200 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-ink">{venta.cliente ? `${venta.cliente.nombre} ${venta.cliente.apellido}` : 'Venta sin cliente'}</p>
-                  <p className="text-sm text-stone-600">{new Date(venta.fecha).toLocaleString()} · {venta.estado}</p>
-                  <p className="text-sm text-stone-600">Total: $ {venta.total} · Saldo: $ {venta.saldoPendiente}</p>
-                  {scope === 'account' && venta.sucursalId && venta.sucursalId !== activeSucursalId ? (
-                    <p className="text-sm text-stone-500">Pertenece a {sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? 'otra sucursal activa'}.</p>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {venta.sucursalId && venta.sucursalId !== activeSucursalId ? (
-                    <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-500">Solo lectura desde esta sucursal</span>
-                  ) : (
-                    <button className="rounded-full bg-ink px-3 py-1 text-xs text-white" onClick={() => hydrateSale(venta, 'header')}>Abrir</button>
-                  )}
-                  {venta.estado !== 'ANULADA' && (!venta.sucursalId || venta.sucursalId === activeSucursalId) ? <button className="rounded-full bg-red-600 px-3 py-1 text-xs text-white" onClick={() => void cancelSale(venta.id)}>Anular</button> : null}
-                </div>
-              </div>
-            </article>
-          ))}
-          {!visibleVentas.length ? <div className="rounded-[1.5rem] border border-dashed border-stone-300 bg-stone-50 px-4 py-8 text-sm text-stone-500">{ventas.length ? 'No hay ventas que coincidan con los filtros actuales.' : scope === 'account' ? 'Todavía no hay ventas registradas en la cuenta.' : 'Todavía no hay ventas registradas en esta sucursal.'}</div> : null}
-        </div>
-      </div>
-
       {isEditorMode ? (
         <>
-          <InvoiceStepper activeStep={activeStep} maxUnlockedStepIndex={maxUnlockedStepIndex} onSelectStep={goToStep} />
-
-          <div className="xl:hidden">
-            <InvoiceSummaryPanel
-              form={ventaForm}
-              customerName={customerName}
-              barberName={barberName}
-              turnoSummary={turnoSummary}
-              items={items}
-              payments={allPayments}
-              subtotal={subtotal}
-              total={subtotal}
-              totalPaid={paymentState.paid}
-              pending={paymentState.pending}
-              change={paymentState.change}
-              canGoBack={activeStep !== 'header'}
-              canProceed={!proceedDisabledReason}
-              activeStep={activeStep}
-              currentSale={currentSale}
-              proceedLabel={proceedLabel}
-              proceedDisabledReason={proceedDisabledReason}
-              onBack={handleBackStep}
-              onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
-              onSaveDraft={() => void handleSaveDraft()}
-              disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
-              disableDraft={submitting || isReadOnlySale}
-            />
-          </div>
-
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),360px] xl:items-start">
-            <div className="space-y-6">
-              {activeStep === 'header' ? (
-                <InvoiceHeaderStep form={ventaForm} clientes={clientes} barberos={barberos} turnoSummary={turnoSummary} onChange={setFormPatch} disabled={submitting || isReadOnlySale || loadingFacturador} />
-              ) : null}
-
-              {activeStep === 'items' ? (
-                <InvoiceItemsStep
-                  draftItem={draftItem}
-                  items={items}
-                  services={servicios}
-                  products={productos}
-                  canUseInventoryProducts={canUseInventoryProducts}
-                  editingIndex={itemEditingIndex}
-                  onChangeDraft={setDraftItemPatch}
-                  onSubmitDraft={handleSubmitItem}
-                  onEditItem={handleEditItem}
-                  onRemoveItem={handleRemoveItem}
-                  disabled={submitting || isReadOnlySale || loadingFacturador}
-                />
-              ) : null}
-
-              {activeStep === 'payments' ? (
-                <InvoicePaymentsStep
-                  paymentDraft={paymentDraft}
-                  payments={allPayments}
-                  total={subtotal}
-                  totalPaid={paymentState.paid}
-                  pending={paymentState.pending}
-                  change={paymentState.change}
-                  onChangeDraft={setPaymentDraftPatch}
-                  onAddPayment={handleAddPayment}
-                  onRemovePayment={handleRemovePayment}
-                  disabled={submitting || isReadOnlySale || loadingFacturador}
-                />
-              ) : null}
+          {editorSection}
+          <div className="space-y-3">
+            <div>
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">Historial</p>
+              <h2 className="font-display text-3xl text-ink">Ventas registradas</h2>
             </div>
-
-            <div className="hidden xl:block">
-              <InvoiceSummaryPanel
-                form={ventaForm}
-                customerName={customerName}
-                barberName={barberName}
-                turnoSummary={turnoSummary}
-                items={items}
-                payments={allPayments}
-                subtotal={subtotal}
-                total={subtotal}
-                totalPaid={paymentState.paid}
-                pending={paymentState.pending}
-                change={paymentState.change}
-                canGoBack={activeStep !== 'header'}
-                canProceed={!proceedDisabledReason}
-                activeStep={activeStep}
-                currentSale={currentSale}
-                proceedLabel={proceedLabel}
-                proceedDisabledReason={proceedDisabledReason}
-                onBack={handleBackStep}
-                onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
-                onSaveDraft={() => void handleSaveDraft()}
-                disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
-                disableDraft={submitting || isReadOnlySale}
-              />
-            </div>
+            {historySection}
           </div>
         </>
-      ) : null}
+      ) : historySection}
     </div>
   );
 }

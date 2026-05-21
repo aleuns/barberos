@@ -170,7 +170,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       path: '/app/ventas',
       icon: <ReceiptText size={18} />,
       requiredPermission: 'sales',
-      activePaths: ['/app/ventas', '/app/servicios', '/app/productos', '/app/caja-diaria', '/app/caja-mensual', '/app/clientes'],
+      activePaths: ['/app/ventas', '/app/servicios', '/app/inventario', '/app/productos', '/app/caja-diaria', '/app/caja-mensual', '/app/clientes'],
       items: [
         {
           key: 'facturador',
@@ -187,9 +187,10 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
           requiredPermission: 'services',
         },
         {
-          key: 'inventario',
-          label: t('sidebar.inventory'),
+          key: 'productos',
+          label: t('sidebar.products'),
           path: '/app/productos',
+          activePaths: ['/app/productos', '/app/inventario'],
           icon: <Package2 size={16} />,
           requiredFeature: 'ADVANCED_INVENTORY',
           requiredPermission: 'inventory',
