@@ -6,6 +6,7 @@ import { AppointmentDialog } from '../features/appointments/components/Appointme
 import { DayNavigator } from '../features/appointments/components/DayNavigator';
 import { type AppointmentRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots } from '../features/appointments/utils/timeSlots';
+import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
 
 type DialogState = {
@@ -21,6 +22,7 @@ function shiftDate(date: string, deltaDays: number) {
 
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
+  const { sucursales, activeSucursalId } = useAuth();
   const navigate = useNavigate();
   const { t } = useI18n();
   const [dialogState, setDialogState] = useState<DialogState | null>(null);
@@ -29,6 +31,7 @@ export function TurnosPage() {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const slotCount = createTimeSlots().length;
   const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
+  const activeBranch = sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {
@@ -75,6 +78,12 @@ export function TurnosPage() {
 
   return (
     <div className="space-y-6">
+      <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm">
+        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Sucursal activa</p>
+        <p className="mt-2 text-lg font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
+        <p className="mt-1 text-sm text-stone-600">La agenda diaria y la disponibilidad se recargan con el contexto de esta sucursal.</p>
+      </div>
+
       <DayNavigator
         date={agenda.selectedDate}
         loading={agenda.loading}

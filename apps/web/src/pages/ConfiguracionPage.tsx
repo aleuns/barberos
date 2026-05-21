@@ -61,6 +61,16 @@ type BarberiaRow = {
   direccion?: string | null;
   ciudad?: string | null;
   pais?: string | null;
+  sucursales?: SucursalRow[];
+};
+
+type SucursalRow = {
+  id: string;
+  nombre: string;
+  direccion?: string | null;
+  telefono?: string | null;
+  deleted: boolean;
+  deletedAt?: string | null;
 };
 
 type BarberiaFormState = {
@@ -70,6 +80,12 @@ type BarberiaFormState = {
   direccion: string;
   telefono: string;
   email: string;
+};
+
+type SucursalFormState = {
+  nombre: string;
+  direccion: string;
+  telefono: string;
 };
 
 type LandingConfigFormState = {
@@ -175,7 +191,7 @@ function createEmptyLandingGalleryItems(): LandingGalleryItemFormState[] {
 
 const sectionPathMap: Record<SettingsSection, string> = {
   plan: '/app/configuracion/plan/estado',
-  barberias: '/app/configuracion/barberias',
+  barberias: '/app/configuracion/sucursales',
   landing: '/app/configuracion/landing',
   appointments: '/app/configuracion/turnos',
   'public-booking': '/app/configuracion/reservas-publicas',
@@ -262,6 +278,14 @@ function createEmptyBarberiaForm(): BarberiaFormState {
   };
 }
 
+function createEmptySucursalForm(): SucursalFormState {
+  return {
+    nombre: '',
+    direccion: '',
+    telefono: '',
+  };
+}
+
 function LandingGroup({
   eyebrow,
   title,
@@ -302,8 +326,24 @@ function buildBarberiaForm(barberia?: BarberiaRow | null): BarberiaFormState {
   };
 }
 
+function buildSucursalForm(sucursal?: SucursalRow | null): SucursalFormState {
+  if (!sucursal) {
+    return createEmptySucursalForm();
+  }
+
+  return {
+    nombre: sucursal.nombre,
+    direccion: sucursal.direccion || '',
+    telefono: sucursal.telefono || '',
+  };
+}
+
 function resolveActiveSection(pathname: string, canViewPlan: boolean): SettingsSection {
   if (pathname.endsWith('/configuracion/barberias')) {
+    return 'barberias';
+  }
+
+  if (pathname.endsWith('/configuracion/sucursales')) {
     return 'barberias';
   }
 
@@ -403,19 +443,25 @@ function BarberiaDialog({ open, title, submitLabel, form, submitting, onClose, o
 }
 
 export function ConfiguracionPage() {
-  const { barberias, activeBarberiaId, account, refresh, createBarberia, selectBarberia, user } = useAuth();
+  const { barberias, activeBarberiaId, account, refresh, user } = useAuth();
   const { skipped, completed } = useOnboarding();
   const { locale, setLocale, t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [barberiaRows, setBarberiaRows] = useState<BarberiaRow[]>([]);
   const [loadingBarberias, setLoadingBarberias] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState<'create' | 'edit' | null>(null);
+  const [dialogOpen, setDialogOpen] = useState<'edit' | null>(null);
   const [editingBarberia, setEditingBarberia] = useState<BarberiaRow | null>(null);
   const [form, setForm] = useState<BarberiaFormState>(createEmptyBarberiaForm());
+  const [sucursalDialogOpen, setSucursalDialogOpen] = useState<'create' | 'edit' | null>(null);
+  const [editingSucursal, setEditingSucursal] = useState<SucursalRow | null>(null);
+  const [sucursalForm, setSucursalForm] = useState<SucursalFormState>(createEmptySucursalForm());
   const [savingBarberia, setSavingBarberia] = useState(false);
-  const [deactivateTarget, setDeactivateTarget] = useState<BarberiaRow | null>(null);
-  const [processingBarberiaId, setProcessingBarberiaId] = useState<string | null>(null);
+  const [savingSucursal, setSavingSucursal] = useState(false);
+  const [showDeletedSucursales, setShowDeletedSucursales] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SucursalRow | null>(null);
+  const [processingSucursalId, setProcessingSucursalId] = useState<string | null>(null);
+  const [barberiasReloadKey, setBarberiasReloadKey] = useState(0);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
   const [loadingLanding, setLoadingLanding] = useState(false);
@@ -438,7 +484,7 @@ export function ConfiguracionPage() {
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
   const canManagePlan = isPlatformSuperadmin || availableRoles.has('OWNER');
   const canViewPlan = canManagePlan || availableRoles.has('ADMIN');
-  const canCreateBarberias = isPlatformSuperadmin || availableRoles.has('OWNER');
+  const canManageSucursales = isPlatformSuperadmin || availableRoles.has('OWNER') || availableRoles.has('ADMIN');
   const activeSection = resolveActiveSection(location.pathname, canViewPlan);
 
   const planLabelKey = getPlanLabelKey(account?.plan);
@@ -462,6 +508,11 @@ export function ConfiguracionPage() {
     () => barberiaRows.find((item) => item.id === activeBarberiaId) || null,
     [activeBarberiaId, barberiaRows],
   );
+  const currentSucursales = currentBarberia?.sucursales ?? [];
+  const visibleSucursales = useMemo(
+    () => showDeletedSucursales ? currentSucursales.filter((item) => item.deleted) : currentSucursales.filter((item) => !item.deleted),
+    [currentSucursales, showDeletedSucursales],
+  );
   const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
   const canUsePublicBooking = canUseFeature(account?.plan, 'PUBLIC_BOOKING');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
@@ -472,18 +523,23 @@ export function ConfiguracionPage() {
       : { localOrigin: typeof window !== 'undefined' ? window.location.origin : null })
     : null;
   const canPreviewLanding = Boolean(landingPreviewUrl) && landingForm.landingEnabled;
-  const activeBarberiaCount = useMemo(
-    () => barberiaRows.filter((item) => item.activa).length,
-    [barberiaRows],
-  );
 
   useEffect(() => {
     async function loadBarberias() {
       try {
         setLoadingBarberias(true);
         setError(null);
-        const { data } = await api.get('/barberias');
-        setBarberiaRows(data);
+        const [barberiasResponse, currentResponse] = await Promise.all([
+          api.get('/barberias'),
+          activeBarberiaId ? api.get('/barberias/actual') : Promise.resolve({ data: { barberia: null } }),
+        ]);
+        const currentData = currentResponse.data?.barberia;
+        const rows = barberiasResponse.data.map((item: BarberiaRow) => (
+          currentData && item.id === currentData.id
+            ? { ...item, sucursales: currentData.sucursales ?? [] }
+            : item
+        ));
+        setBarberiaRows(rows);
       } catch (loadError) {
         setError(humanizeApiError(loadError, { fallback: t('settingsPage.loadBranchesFallback') }));
       } finally {
@@ -492,7 +548,7 @@ export function ConfiguracionPage() {
     }
 
     void loadBarberias();
-  }, [activeBarberiaId, t]);
+  }, [activeBarberiaId, barberiasReloadKey, t]);
 
   useEffect(() => {
     if (!dialogOpen) {
@@ -503,6 +559,16 @@ export function ConfiguracionPage() {
 
     setForm(buildBarberiaForm(editingBarberia));
   }, [dialogOpen, editingBarberia]);
+
+  useEffect(() => {
+    if (!sucursalDialogOpen) {
+      setSucursalForm(createEmptySucursalForm());
+      setEditingSucursal(null);
+      return;
+    }
+
+    setSucursalForm(buildSucursalForm(editingSucursal));
+  }, [editingSucursal, sucursalDialogOpen]);
 
   useEffect(() => {
     if (!activeBarberiaId || !['landing', 'appointments', 'public-booking'].includes(activeSection)) {
@@ -639,61 +705,77 @@ export function ConfiguracionPage() {
       if (dialogOpen === 'edit' && editingBarberia) {
         await api.patch(`/barberias/${editingBarberia.id}`, form);
         await refresh();
-      } else {
-        await createBarberia(form);
       }
 
       setDialogOpen(null);
       setEditingBarberia(null);
       setForm(createEmptyBarberiaForm());
       await refresh();
+      setBarberiasReloadKey((current) => current + 1);
     } catch (submitError) {
-      const fallback = dialogOpen === 'edit' ? t('settingsPage.updateBranchFallback') : t('settingsPage.createBranchFallback');
+      const fallback = t('settingsPage.updateBranchFallback');
       setError(humanizeApiError(submitError, { fallback }));
     } finally {
       setSavingBarberia(false);
     }
   }
 
-  async function handleSelectBarberia(barberiaId: string) {
+  async function handleSubmitSucursal(event: FormEvent) {
+    event.preventDefault();
     try {
       setError(null);
-      setProcessingBarberiaId(barberiaId);
-      await selectBarberia(barberiaId);
+      setSavingSucursal(true);
+
+      if (sucursalDialogOpen === 'edit' && editingSucursal) {
+        await api.patch(`/sucursales/${editingSucursal.id}`, sucursalForm);
+      } else {
+        await api.post('/sucursales', sucursalForm);
+      }
+
+      setSucursalDialogOpen(null);
+      setEditingSucursal(null);
+      setSucursalForm(createEmptySucursalForm());
       await refresh();
-    } catch (selectError) {
-      setError(humanizeApiError(selectError, { fallback: t('settingsPage.selectBranchFallback') }));
+      setBarberiasReloadKey((current) => current + 1);
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: sucursalDialogOpen === 'edit' ? 'No pudimos actualizar la sucursal.' : 'No pudimos crear la sucursal.' }));
     } finally {
-      setProcessingBarberiaId(null);
+      setSavingSucursal(false);
     }
   }
 
-  async function handleDeactivateBarberia() {
-    if (!deactivateTarget) {
+  async function handleToggleSucursalState() {
+    if (!deleteTarget) {
       return;
     }
 
     try {
       setError(null);
-      setProcessingBarberiaId(deactivateTarget.id);
-      await api.post(`/barberias/${deactivateTarget.id}/desactivar`);
-      setDeactivateTarget(null);
+      setProcessingSucursalId(deleteTarget.id);
+      await api.post(`/sucursales/${deleteTarget.id}/${deleteTarget.deleted ? 'restaurar' : 'eliminar'}`);
+      setDeleteTarget(null);
       await refresh();
-    } catch (deactivateError) {
-      setError(humanizeApiError(deactivateError, { fallback: t('settingsPage.deactivateBranchFallback') }));
+      setBarberiasReloadKey((current) => current + 1);
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: deleteTarget.deleted ? 'No pudimos restaurar la sucursal.' : 'No pudimos eliminar la sucursal.' }));
     } finally {
-      setProcessingBarberiaId(null);
+      setProcessingSucursalId(null);
     }
-  }
-
-  function openCreateDialog() {
-    setEditingBarberia(null);
-    setDialogOpen('create');
   }
 
   function openEditDialog(barberia: BarberiaRow) {
     setEditingBarberia(barberia);
     setDialogOpen('edit');
+  }
+
+  function openCreateSucursalDialog() {
+    setEditingSucursal(null);
+    setSucursalDialogOpen('create');
+  }
+
+  function openEditSucursalDialog(sucursal: SucursalRow) {
+    setEditingSucursal(sucursal);
+    setSucursalDialogOpen('edit');
   }
 
   function navigateToSection(section: SettingsSection) {
@@ -702,7 +784,7 @@ export function ConfiguracionPage() {
 
   const sectionTabs = [
     canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
-    { id: 'barberias' as const, label: t('settingsPage.tabs.barberias') },
+    { id: 'barberias' as const, label: 'Sucursales' },
     { id: 'landing' as const, label: 'Landing' },
     { id: 'appointments' as const, label: 'Turnos y agenda' },
     { id: 'public-booking' as const, label: 'Reservas públicas' },
@@ -1005,40 +1087,24 @@ export function ConfiguracionPage() {
           <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div>
-                <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.barbershopsEyebrow')}</p>
-                <h2 className="font-display text-3xl text-ink">{t('settingsPage.barbershopsTitle')}</h2>
+                <p className="text-sm uppercase tracking-[0.18em] text-copper">Operación</p>
+                <h2 className="font-display text-3xl text-ink">Sucursales</h2>
                 <p className="mt-2 max-w-3xl text-sm text-stone-600">
                   {isPlatformSuperadmin
                     ? 'Como Administrator podés cambiar la cuenta activa y entrar a la vista operativa de cada cuenta.'
-                    : 'La cuenta operativa queda determinada por la sesión. En esta etapa el cambio de cuenta está reservado al Administrator.'}
+                    : 'La barbería activa define los datos de cuenta. Desde esta sección el Owner administra el alta, edición y borrado lógico de sucursales.'}
                 </p>
               </div>
-              {canCreateBarberias ? (
-                <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white" onClick={openCreateDialog}>
-                  {t('settingsPage.createBranchAction')}
-                </button>
-              ) : null}
-            </div>
-
-            <div className="mt-5 grid gap-4 lg:grid-cols-[320px,1fr]">
-              <div className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{isPlatformSuperadmin ? 'Cuenta activa' : 'Cuenta activa'}</p>
-                {currentBarberia ? (
-                  <div className="mt-3 text-sm text-stone-700">
-                    <p className="text-lg font-semibold text-ink">{currentBarberia.nombre}</p>
-                    <p className="mt-1">{currentBarberia.ciudad || t('common.noCity')} · {currentBarberia.pais || t('settingsPage.notAvailable')}</p>
-                    <p className="mt-1">{currentBarberia.direccion || t('common.noAddress')}</p>
-                    <p className="mt-1">{currentBarberia.telefono || t('settingsPage.notAvailable')}</p>
-                  </div>
-                ) : (
-                  <p className="mt-3 text-sm text-stone-500">{t('settingsPage.noSelectedBranch')}</p>
-                )}
-              </div>
-
-              <div className="rounded-[1.75rem] border border-dashed border-stone-200 bg-white p-5 text-sm text-stone-600">
-                <p className="font-semibold text-ink">{t('settingsPage.barbershopRulesTitle')}</p>
-                <p className="mt-2">{t('settingsPage.barbershopRulesDescription')}</p>
-                <p className="mt-3">{t('settingsPage.noDeleteNote')}</p>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <label className="flex items-center gap-3 rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700">
+                  <input type="checkbox" checked={showDeletedSucursales} onChange={(event) => setShowDeletedSucursales(event.target.checked)} />
+                  Ver eliminadas
+                </label>
+                {canManageSucursales ? (
+                  <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white" onClick={openCreateSucursalDialog}>
+                    + Crear sucursal
+                  </button>
+                ) : null}
               </div>
             </div>
 
@@ -1047,70 +1113,57 @@ export function ConfiguracionPage() {
                 <thead className="bg-stone-50 text-left text-xs uppercase tracking-[0.18em] text-stone-500">
                   <tr>
                     <th className="px-4 py-3">{t('settingsPage.table.name')}</th>
-                    <th className="px-4 py-3">{t('settingsPage.table.city')}</th>
                     <th className="px-4 py-3">{t('settingsPage.table.address')}</th>
                     <th className="px-4 py-3">{t('settingsPage.table.phone')}</th>
-                    <th className="px-4 py-3">{t('settingsPage.table.status')}</th>
-                    <th className="px-4 py-3">{t('settingsPage.table.current')}</th>
-                    <th className="px-4 py-3">{t('settingsPage.table.role')}</th>
                     <th className="px-4 py-3 text-right">{t('settingsPage.table.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 bg-white">
                   {loadingBarberias ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-stone-500">{t('settingsPage.loadingBranches')}</td>
+                      <td colSpan={4} className="px-4 py-8 text-center text-stone-500">Cargando sucursales...</td>
                     </tr>
-                  ) : barberiaRows.length ? barberiaRows.map((item) => {
-                    const canEdit = isPlatformSuperadmin || item.rol === 'OWNER' || item.rol === 'ADMIN';
-                    const canDeactivate = (isPlatformSuperadmin || item.rol === 'OWNER') && item.activa;
-                    const isCurrent = item.id === activeBarberiaId;
+                  ) : visibleSucursales.length ? visibleSucursales.map((item) => {
+                    const canEdit = canManageSucursales;
 
                     return (
                       <tr key={item.id}>
-                        <td className="px-4 py-4 font-medium text-ink">{item.nombre}</td>
-                        <td className="px-4 py-4 text-stone-600">{item.ciudad || t('common.noCity')}</td>
+                        <td className="px-4 py-4 font-medium text-ink">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-3">
+                              <span>{item.nombre}</span>
+                              {item.deleted ? <span className="inline-flex rounded-full bg-stone-200 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-stone-700">Eliminada</span> : null}
+                            </div>
+                            {item.deleted && item.deletedAt ? <span className="text-xs font-normal text-stone-500">Eliminada el {formatDate(item.deletedAt, locale)}</span> : null}
+                          </div>
+                        </td>
                         <td className="px-4 py-4 text-stone-600">{item.direccion || t('common.noAddress')}</td>
                         <td className="px-4 py-4 text-stone-600">{item.telefono || t('settingsPage.notAvailable')}</td>
                         <td className="px-4 py-4">
-                          <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${item.activa ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-700'}`}>
-                            {item.activa ? t('settingsPage.activeBadge') : t('settingsPage.inactiveBadge')}
-                          </span>
-                        </td>
-                        <td className="px-4 py-4">
-                          {isCurrent ? <span className="inline-flex rounded-full bg-copper/15 px-3 py-1 text-xs font-semibold text-copper">{t('settingsPage.currentBadge')}</span> : <span className="text-stone-400">-</span>}
-                        </td>
-                        <td className="px-4 py-4 text-stone-600">{getRoleLabel(t, item.rol)}</td>
-                        <td className="px-4 py-4">
                           <div className="flex justify-end gap-2">
-                            {isPlatformSuperadmin && !isCurrent && item.activa ? (
-                              <button type="button" disabled={processingBarberiaId === item.id} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSelectBarberia(item.id)}>
-                                Cambiar cuenta activa
+                            {canEdit && !item.deleted ? (
+                              <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => openEditSucursalDialog(item)}>
+                                Editar
                               </button>
                             ) : null}
-                            {canEdit ? (
-                              <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => openEditDialog(item)}>
-                                {t('settingsPage.editBranchAction')}
-                              </button>
-                            ) : null}
-                            {canDeactivate ? (
+                            {availableRoles.has('OWNER') || isPlatformSuperadmin ? (
                               <button
                                 type="button"
-                                disabled={isCurrent || activeBarberiaCount <= 1 || processingBarberiaId === item.id}
-                                className="rounded-2xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                onClick={() => setDeactivateTarget(item)}
+                                disabled={processingSucursalId === item.id}
+                                className={`rounded-2xl px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${item.deleted ? 'border border-emerald-200 text-emerald-700' : 'border border-red-200 text-red-700'}`}
+                                onClick={() => setDeleteTarget(item)}
                               >
-                                {t('settingsPage.deactivateBranchAction')}
+                                {item.deleted ? 'Restaurar' : 'Eliminar'}
                               </button>
                             ) : null}
-                            {!(!isCurrent && item.activa) && !canEdit && !canDeactivate ? <span className="px-3 py-2 text-xs text-stone-400">{t('settingsPage.noRowActions')}</span> : null}
+                            {!canEdit ? <span className="px-3 py-2 text-xs text-stone-400">{t('settingsPage.noRowActions')}</span> : null}
                           </div>
                         </td>
                       </tr>
                     );
                   }) : (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-stone-500">{t('settingsPage.noBranchesAvailable')}</td>
+                      <td colSpan={4} className="px-4 py-8 text-center text-stone-500">{showDeletedSucursales ? 'No hay sucursales eliminadas para esta barbería.' : 'No hay sucursales visibles para esta barbería.'}</td>
                     </tr>
                   )}
                 </tbody>
@@ -1126,6 +1179,7 @@ export function ConfiguracionPage() {
             <form onSubmit={handleSaveLanding} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div>
+
                   <p className="text-sm uppercase tracking-[0.18em] text-copper">Landing pública</p>
                   <h2 className="font-display text-3xl text-ink">Presencia pública por cuenta</h2>
                   <p className="mt-2 max-w-3xl text-sm text-stone-600">Configurá el slug público, el mensaje principal y los datos de contacto que verá el cliente en la ruta pública.</p>
@@ -1776,8 +1830,8 @@ export function ConfiguracionPage() {
 
       <BarberiaDialog
         open={Boolean(dialogOpen)}
-        title={dialogOpen === 'edit' ? t('settingsPage.editBranchTitle') : t('settingsPage.createBranchTitle')}
-        submitLabel={dialogOpen === 'edit' ? t('settingsPage.editBranchSubmit') : t('settingsPage.createBranchSubmit')}
+        title="Editar barbería activa"
+        submitLabel="Guardar cambios"
         form={form}
         submitting={savingBarberia}
         onClose={() => setDialogOpen(null)}
@@ -1786,24 +1840,67 @@ export function ConfiguracionPage() {
         t={t}
       />
 
-      {deactivateTarget ? (
+      <div className={sucursalDialogOpen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4' : 'hidden'}>
+        <div className="w-full max-w-xl rounded-[2rem] bg-white p-6 shadow-2xl">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">Operación</p>
+              <h2 className="font-display text-3xl text-ink">{sucursalDialogOpen === 'edit' ? 'Editar sucursal' : 'Crear sucursal'}</h2>
+            </div>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setSucursalDialogOpen(null)}>
+              Cancelar
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmitSucursal} className="mt-6 space-y-4">
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Nombre</span>
+              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={sucursalForm.nombre} onChange={(event) => setSucursalForm((current) => ({ ...current, nombre: event.target.value }))} />
+            </label>
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Teléfono</span>
+              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={sucursalForm.telefono} onChange={(event) => setSucursalForm((current) => ({ ...current, telefono: event.target.value }))} />
+            </label>
+            <label className="block text-sm text-stone-700">
+              <span className="mb-2 block">Dirección</span>
+              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={sucursalForm.direccion} onChange={(event) => setSucursalForm((current) => ({ ...current, direccion: event.target.value }))} />
+            </label>
+
+            <div className="flex justify-end gap-3">
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setSucursalDialogOpen(null)}>
+                Cancelar
+              </button>
+              <button type="submit" disabled={savingSucursal} className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                {savingSucursal ? t('common.status.saving') : sucursalDialogOpen === 'edit' ? 'Guardar cambios' : 'Crear sucursal'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {deleteTarget ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
           <div className="w-full max-w-lg rounded-[2rem] bg-white p-6 shadow-2xl">
-            <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.barbershopsEyebrow')}</p>
-            <h2 className="mt-2 font-display text-3xl text-ink">{t('settingsPage.deactivateBranchTitle')}</h2>
-            <p className="mt-3 text-sm text-stone-600">{t('settingsPage.deactivateBranchDescription', { name: deactivateTarget.nombre })}</p>
+            <p className="text-sm uppercase tracking-[0.18em] text-copper">Operación</p>
+            <h2 className="mt-2 font-display text-3xl text-ink">{deleteTarget.deleted ? 'Restaurar sucursal' : 'Eliminar sucursal'}</h2>
+            <p className="mt-3 text-sm text-stone-600">
+              {deleteTarget.deleted
+                ? `Vas a restaurar ${deleteTarget.nombre}. La sucursal volverá a quedar visible en la cuenta con todo su historial intacto.`
+                : `Vas a eliminar lógicamente ${deleteTarget.nombre}. No se borra de la base de datos: queda oculta, con fecha de borrado, y luego podés restaurarla.`}
+            </p>
 
             <div className="mt-6 flex justify-end gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setDeactivateTarget(null)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setDeleteTarget(null)}>
                 {t('settingsPage.cancelAction')}
               </button>
-              <button type="button" disabled={processingBarberiaId === deactivateTarget.id} className="rounded-2xl bg-red-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleDeactivateBarberia()}>
-                {t('settingsPage.confirmDeactivateAction')}
+              <button type="button" disabled={processingSucursalId === deleteTarget.id} className={`rounded-2xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 ${deleteTarget.deleted ? 'bg-emerald-600' : 'bg-red-600'}`} onClick={() => void handleToggleSucursalState()}>
+                {deleteTarget.deleted ? 'Restaurar sucursal' : 'Eliminar sucursal'}
               </button>
             </div>
           </div>
         </div>
       ) : null}
+
     </div>
   );
 }

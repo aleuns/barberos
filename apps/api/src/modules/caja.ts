@@ -4,6 +4,32 @@ import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
+async function resolveCashScope(input: {
+  barberiaId: string;
+  activeSucursalId: string;
+  role: string;
+  platformRole?: string | null;
+  requestedScope?: string;
+}) {
+  const canUseAccountScope = input.role === 'OWNER' || input.platformRole === 'SUPERADMIN';
+  const scope = input.requestedScope === 'account' && canUseAccountScope ? 'account' : 'active';
+
+  if (scope === 'active') {
+    return { scope, sucursalIds: [input.activeSucursalId] };
+  }
+
+  const sucursales = await prisma.sucursal.findMany({
+    where: { barberiaId: input.barberiaId, activa: true, deleted: false },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  return {
+    scope,
+    sucursalIds: sucursales.map((item) => item.id),
+  };
+}
+
 function summarizeMovimientos(items: { tipo: 'INGRESO' | 'EGRESO'; importe: number; categoria: string; medioPago: string }[]) {
   const totalIngresos = items.filter((item) => item.tipo === 'INGRESO').reduce((acc, item) => acc + item.importe, 0);
   const totalEgresos = items.filter((item) => item.tipo === 'EGRESO').reduce((acc, item) => acc + item.importe, 0);
@@ -35,13 +61,21 @@ export async function registerCajaRoutes(app: FastifyInstance) {
   const cashAccess = [requireAuth, requireTenant, requirePermission('cash')];
 
   app.get('/caja/diaria', { preHandler: cashAccess }, async (request) => {
-    const query = request.query as { fecha?: string };
+    const query = request.query as { fecha?: string; scope?: string };
     const base = query.fecha ? new Date(query.fecha) : new Date();
     const from = new Date(base.getFullYear(), base.getMonth(), base.getDate());
     const to = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1);
+    const scope = await resolveCashScope({
+      barberiaId: request.tenant!.barberiaId,
+      activeSucursalId: request.tenant!.sucursalId,
+      role: request.tenant!.role,
+      platformRole: request.authUser?.platformRole,
+      requestedScope: query.scope,
+    });
     const movimientos = await prisma.movimientoCaja.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
+        sucursalId: { in: scope.sucursalIds },
         estado: 'CONFIRMADO',
         fecha: { gte: from, lt: to },
       },
@@ -49,6 +83,7 @@ export async function registerCajaRoutes(app: FastifyInstance) {
     });
 
     return {
+      scope: scope.scope,
       fecha: from.toISOString(),
       ...summarizeMovimientos(movimientos as any),
       movimientos,
@@ -56,15 +91,23 @@ export async function registerCajaRoutes(app: FastifyInstance) {
   });
 
   app.get('/caja/mensual', { preHandler: cashAccess }, async (request) => {
-    const query = request.query as { year?: string; month?: string };
+    const query = request.query as { year?: string; month?: string; scope?: string };
     const now = new Date();
     const year = Number(query.year || now.getFullYear());
     const month = Number(query.month || now.getMonth() + 1);
     const from = new Date(year, month - 1, 1);
     const to = new Date(year, month, 1);
+    const scope = await resolveCashScope({
+      barberiaId: request.tenant!.barberiaId,
+      activeSucursalId: request.tenant!.sucursalId,
+      role: request.tenant!.role,
+      platformRole: request.authUser?.platformRole,
+      requestedScope: query.scope,
+    });
     const movimientos = await prisma.movimientoCaja.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
+        sucursalId: { in: scope.sucursalIds },
         estado: 'CONFIRMADO',
         fecha: { gte: from, lt: to },
       },
@@ -82,6 +125,7 @@ export async function registerCajaRoutes(app: FastifyInstance) {
     );
 
     return {
+      scope: scope.scope,
       year,
       month,
       ...summarizeMovimientos(movimientos as any),

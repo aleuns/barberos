@@ -193,6 +193,7 @@ export default function App() {
         <Route path="referidos" element={<RoleGate permission="settings"><ReferralsPage /></RoleGate>} />
         <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
         <Route path="configuracion/barberias" element={<ConfigurationGate />} />
+        <Route path="configuracion/sucursales" element={<ConfigurationGate />} />
         <Route path="configuracion/landing" element={<ConfigurationGate />} />
         <Route path="configuracion/turnos" element={<ConfigurationGate />} />
         <Route path="configuracion/reservas-publicas" element={<ConfigurationGate />} />

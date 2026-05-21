@@ -1,17 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../lib/api';
 import { StatCard } from '../components/StatCard';
+import { useAuth } from '../lib/auth';
+import { resolveInsightsRole } from '../lib/insights';
 
 export function CajaMensualPage() {
+  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
   const today = new Date();
   const [year, setYear] = useState(String(today.getFullYear()));
   const [month, setMonth] = useState(String(today.getMonth() + 1));
   const [data, setData] = useState<any>(null);
+  const [scope, setScope] = useState<'active' | 'account'>('active');
+  const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
+  const activeBranch = useMemo(
+    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, sucursales],
+  );
 
   useEffect(() => {
-    void api.get('/caja/mensual', { params: { year, month } }).then((response) => setData(response.data));
-  }, [year, month]);
+    if (!canUseAccountScope && scope !== 'active') {
+      setScope('active');
+    }
+  }, [canUseAccountScope, scope]);
+
+  useEffect(() => {
+    void api.get('/caja/mensual', { params: { year, month, scope } }).then((response) => setData(response.data));
+  }, [activeSucursalId, month, scope, year]);
 
   if (!data) return <div className="text-stone-500">Cargando caja mensual...</div>;
 
@@ -21,8 +37,21 @@ export function CajaMensualPage() {
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Caja</p>
           <h1 className="font-display text-4xl">Caja mensual</h1>
+          <p className="mt-2 text-sm text-stone-600">
+            {scope === 'account'
+              ? 'Resumen mensual consolidado de toda la cuenta.'
+              : activeBranch
+                ? `Resumen mensual de ${activeBranch.nombre}.`
+                : 'Resumen mensual de la sucursal activa.'}
+          </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          {canUseAccountScope ? (
+            <select className="rounded-2xl border border-stone-300 bg-white px-4 py-3" value={scope} onChange={(e) => setScope(e.target.value as 'active' | 'account')}>
+              <option value="active">Sucursal activa</option>
+              <option value="account">Toda la cuenta</option>
+            </select>
+          ) : null}
           <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" value={month} onChange={(e) => setMonth(e.target.value)} />
           <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" value={year} onChange={(e) => setYear(e.target.value)} />
         </div>

@@ -212,7 +212,7 @@ function getBranchSpecificService(service: LoadedPublicLanding['barberia']['serv
 
 function resolveBranchRequirement(landing: LoadedPublicLanding, sucursalId?: string | null) {
   const settings = extractSettings(landing.barberia.settings);
-  const visibleBranches = landing.barberia.sucursales.filter((branch) => branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
+  const visibleBranches = landing.barberia.sucursales.filter((branch) => !branch.deleted && branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
 
   if (sucursalId) {
     const branch = visibleBranches.find((item) => item.id === sucursalId) ?? null;
@@ -379,7 +379,7 @@ export async function loadPublicLandingContext(slug: string) {
           },
           settings: true,
           sucursales: {
-            where: { activa: true },
+            where: { activa: true, deleted: false },
             orderBy: { createdAt: 'asc' },
           },
           servicios: {
@@ -440,7 +440,7 @@ export function isPublicBookingEnabled(landing: LoadedPublicLanding) {
 
 export function serializePublicLanding(landing: LoadedPublicLanding) {
   const settings = extractSettings(landing.barberia.settings);
-  const visibleBranches = landing.barberia.sucursales.filter((branch) => branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
+  const visibleBranches = landing.barberia.sucursales.filter((branch) => !branch.deleted && branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
   const branchForServices = resolveBranchRequirement(landing, settings.defaultSucursalId) ?? visibleBranches[0] ?? null;
   const services = resolveServicesForLanding(landing, branchForServices);
   const allActiveServiceIds = services.map((service) => service.serviceId);
@@ -695,7 +695,6 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
       where: { id: existing.id },
       data: {
         cuentaId: params.accountId,
-        sucursalId: params.sucursalId,
         nombre: existing.nombre || nombre,
         apellido: existing.apellido || apellido,
         telefono: phone,

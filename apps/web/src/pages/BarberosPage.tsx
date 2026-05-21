@@ -3,6 +3,7 @@ import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
 import { BarberPhotoUploader } from '../features/barbers/components/BarberPhotoUploader';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -74,6 +75,7 @@ const emptyForm: BarberFormState = {
 
 export function BarberosPage() {
   const { t } = useI18n();
+  const { sucursales, activeSucursalId } = useAuth();
   const [barberos, setBarberos] = useState<Barber[]>([]);
   const [search, setSearch] = useState('');
   const [form, setForm] = useState<BarberFormState>(emptyForm);
@@ -139,7 +141,12 @@ export function BarberosPage() {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [activeSucursalId]);
+
+  const activeBranch = useMemo(
+    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, sucursales],
+  );
 
   const visibleBarberos = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -330,8 +337,12 @@ export function BarberosPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Equipo</p>
-          <h1 className="font-display text-4xl text-ink">Barberos y profesionales</h1>
-          <p className="mt-2 max-w-2xl text-sm text-stone-600">Gestioná la ficha profesional, foto de perfil y color de agenda de cada barbero. Las fotos se reutilizan en columnas, selectores y tarjetas.</p>
+          <h1 className="font-display text-4xl text-ink">Barberos de esta sucursal</h1>
+          <p className="mt-2 max-w-2xl text-sm text-stone-600">
+            {activeBranch
+              ? `Estás gestionando el equipo y la agenda pública de ${activeBranch.nombre}.`
+              : 'Gestioná la ficha profesional, foto de perfil y color de agenda de cada barbero.'}
+          </p>
         </div>
         <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar barbero" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>

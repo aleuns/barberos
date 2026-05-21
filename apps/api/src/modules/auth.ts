@@ -64,6 +64,30 @@ function serializeAccount(account: any) {
   };
 }
 
+async function loadActiveSucursales(activeBarberiaId?: string | null) {
+  if (!activeBarberiaId) {
+    return [] as Array<{ id: string; nombre: string; activa: boolean }>;
+  }
+
+  return prisma.sucursal.findMany({
+    where: {
+      barberiaId: activeBarberiaId,
+      activa: true,
+      deleted: false,
+    },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      nombre: true,
+      activa: true,
+    },
+  });
+}
+
+function resolveActiveSucursalId(sucursales: Array<{ id: string }>, requestedSucursalId?: string | null) {
+  return sucursales.find((item) => item.id === requestedSucursalId)?.id ?? sucursales[0]?.id ?? null;
+}
+
 function serializeAccessibleBarberias(user: any, fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>) {
   if (fallbackBarberias) {
     return fallbackBarberias;
@@ -109,9 +133,17 @@ async function resolveAccessibleAccount(user: any, activeBarberiaId?: string | n
   return null;
 }
 
-async function serializeSession(app: FastifyInstance, user: any, activeBarberiaId?: string | null, fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>) {
+async function serializeSession(
+  app: FastifyInstance,
+  user: any,
+  activeBarberiaId?: string | null,
+  activeSucursalId?: string | null,
+  fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+) {
   const resolvedBarberiaId = activeBarberiaId ?? user.barberias[0]?.barberiaId ?? null;
   const accessibleAccount = await resolveAccessibleAccount(user, resolvedBarberiaId);
+  const sucursales = await loadActiveSucursales(resolvedBarberiaId);
+  const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId);
   const accessDecision = buildAccessDecision(accessibleAccount);
 
   return {
@@ -119,6 +151,7 @@ async function serializeSession(app: FastifyInstance, user: any, activeBarberiaI
       sub: user.id,
       email: user.email,
       barberiaId: resolvedBarberiaId ?? undefined,
+      sucursalId: resolvedSucursalId ?? undefined,
       platformRole: user.platformRole,
     }),
     user: {
@@ -132,13 +165,22 @@ async function serializeSession(app: FastifyInstance, user: any, activeBarberiaI
     },
     barberias: serializeAccessibleBarberias(user, fallbackBarberias),
     activeBarberiaId: resolvedBarberiaId,
+    sucursales,
+    activeSucursalId: resolvedSucursalId,
     account: serializeAccount(accessibleAccount),
     accessDecision,
   };
 }
 
-async function serializeCurrentUser(user: any, activeBarberiaId?: string | null, fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>) {
+async function serializeCurrentUser(
+  user: any,
+  activeBarberiaId?: string | null,
+  activeSucursalId?: string | null,
+  fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+) {
   const accessibleAccount = await resolveAccessibleAccount(user, activeBarberiaId ?? null);
+  const sucursales = await loadActiveSucursales(activeBarberiaId ?? null);
+  const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId);
   const accessDecision = buildAccessDecision(accessibleAccount);
 
   return {
@@ -153,6 +195,8 @@ async function serializeCurrentUser(user: any, activeBarberiaId?: string | null,
     },
     barberias: serializeAccessibleBarberias(user, fallbackBarberias),
     activeBarberiaId: activeBarberiaId ?? null,
+    sucursales,
+    activeSucursalId: resolvedSucursalId,
     account: serializeAccount(accessibleAccount),
     accessDecision,
   };
@@ -301,7 +345,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         });
 
         const visibleBarberias = await loadVisibleBarberiasForUser(hydratedUser);
-        return serializeSession(app, hydratedUser, null, visibleBarberias);
+        return serializeSession(app, hydratedUser, null, null, visibleBarberias);
       });
     } catch (error) {
       if (error instanceof Error && (error.message === INVALID_REFERRAL_CODE_MESSAGE || error.message.includes('referido'))) {
@@ -345,7 +389,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     }
 
     const visibleBarberias = await loadVisibleBarberiasForUser(user);
-    return serializeSession(app, user, undefined, visibleBarberias);
+    return serializeSession(app, user, undefined, undefined, visibleBarberias);
   });
 
   app.get('/auth/me', { preHandler: [requireAuth] }, async (request) => {
@@ -360,7 +404,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     });
 
     const visibleBarberias = await loadVisibleBarberiasForUser(user);
-    return serializeCurrentUser(user, request.authUser?.barberiaId ?? null, visibleBarberias);
+    return serializeCurrentUser(user, request.authUser?.barberiaId ?? null, request.authUser?.sucursalId ?? null, visibleBarberias);
   });
 
   app.post('/auth/email-verification/send', { preHandler: [requireAuth] }, async (request) => {

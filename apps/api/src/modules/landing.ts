@@ -157,7 +157,7 @@ async function loadLandingConfiguration(barberiaId: string) {
     }),
     ensureBarberiaSettings(barberiaId),
     prisma.sucursal.findMany({
-      where: { barberiaId, activa: true },
+      where: { barberiaId, activa: true, deleted: false },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true,

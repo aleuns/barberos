@@ -34,12 +34,20 @@ type AccountState = {
   } | null;
 };
 
+type BranchState = {
+  id: string;
+  nombre: string;
+  activa: boolean;
+};
+
 type AuthState = {
   token: string | null;
   user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null } | null;
   // TODO: Renombrar conceptualmente activeBarberiaId/barberias a account semantics in a future migration without breaking current API contracts.
   barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>;
   activeBarberiaId: string | null;
+  sucursales: BranchState[];
+  activeSucursalId: string | null;
   account: AccountState | null;
   accessDecision: {
     canAccessDashboard: boolean;
@@ -51,12 +59,13 @@ type AuthState = {
 
 type AuthContextValue = AuthState & {
   loading: boolean;
-  login: (email: string, password: string) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null; accessDecision: AuthState['accessDecision'] }>;
-  register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string }) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; account: AccountState | null }>;
+  login: (email: string, password: string) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; sucursales: BranchState[]; activeSucursalId: string | null; account: AccountState | null; accessDecision: AuthState['accessDecision'] }>;
+  register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string }) => Promise<{ token: string; user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null }; barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>; activeBarberiaId: string | null; sucursales: BranchState[]; activeSucursalId: string | null; account: AccountState | null }>;
   createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
   refresh: () => Promise<void>;
   selectBarberia: (barberiaId: string) => Promise<void>;
+  selectSucursal: (sucursalId: string) => Promise<void>;
 };
 
 const STORAGE_KEY = 'barberia-manager-auth';
@@ -67,7 +76,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw
       ? JSON.parse(raw)
-      : { token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null };
+      : { token: null, user: null, barberias: [], activeBarberiaId: null, sucursales: [], activeSucursalId: null, account: null, accessDecision: null };
   });
   const [loading, setLoading] = useState(true);
 
@@ -90,7 +99,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const { data } = await api.get('/auth/me');
       setState((current) => ({ ...current, ...data }));
     } catch {
-      setState({ token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null });
+      setState({ token: null, user: null, barberias: [], activeBarberiaId: null, sucursales: [], activeSucursalId: null, account: null, accessDecision: null });
       setApiToken(null);
     } finally {
       setLoading(false);
@@ -104,6 +113,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       user: data.user,
       barberias: data.barberias,
       activeBarberiaId: data.activeBarberiaId,
+      sucursales: data.sucursales,
+      activeSucursalId: data.activeSucursalId,
       account: data.account,
       accessDecision: data.accessDecision,
     });
@@ -118,6 +129,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       user: data.user,
       barberias: data.barberias,
       activeBarberiaId: data.activeBarberiaId,
+      sucursales: data.sucursales,
+      activeSucursalId: data.activeSucursalId,
       account: data.account,
       accessDecision: data.accessDecision,
     });
@@ -128,25 +141,32 @@ export function AuthProvider({ children }: PropsWithChildren) {
   async function createBarberia(payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) {
     const { data } = await api.post('/barberias', payload);
     setApiToken(data.token);
-    setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId }));
+    setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId, activeSucursalId: data.activeSucursalId ?? null }));
     await refresh();
     return data.barberia;
   }
 
   function logout() {
-    setState({ token: null, user: null, barberias: [], activeBarberiaId: null, account: null, accessDecision: null });
+    setState({ token: null, user: null, barberias: [], activeBarberiaId: null, sucursales: [], activeSucursalId: null, account: null, accessDecision: null });
     setApiToken(null);
   }
 
   async function selectBarberia(barberiaId: string) {
     const { data } = await api.post('/barberias/seleccionar', { barberiaId });
     setApiToken(data.token);
-    setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId }));
+    setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId, activeSucursalId: data.activeSucursalId ?? null }));
+    await refresh();
+  }
+
+  async function selectSucursal(sucursalId: string) {
+    const { data } = await api.post('/sucursales/seleccionar', { sucursalId });
+    setApiToken(data.token);
+    setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId, activeSucursalId: data.activeSucursalId }));
     await refresh();
   }
 
   const value = useMemo(
-    () => ({ ...state, loading, login, register, createBarberia, logout, refresh, selectBarberia }),
+    () => ({ ...state, loading, login, register, createBarberia, logout, refresh, selectBarberia, selectSucursal }),
     [state, loading],
   );
 

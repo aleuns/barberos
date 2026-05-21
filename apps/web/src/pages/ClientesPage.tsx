@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 type ClienteRecord = {
@@ -9,6 +10,7 @@ type ClienteRecord = {
   telefono: string;
   email: string | null;
   saldoCuentaCorriente: number;
+  sucursal: { nombre: string } | null;
 };
 
 type ClienteComercialRecord = {
@@ -23,6 +25,7 @@ type ClienteComercialRecord = {
     total: number;
     saldoPendiente: number;
     observacion: string | null;
+    sucursalNombre: string | null;
   }>;
   turnos: Array<{
     id: string;
@@ -31,6 +34,7 @@ type ClienteComercialRecord = {
     estadoCobro: string;
     servicioNombre: string;
     barberoNombre: string;
+    sucursalNombre: string | null;
   }>;
 };
 
@@ -43,12 +47,17 @@ function formatShortDate(value: string) {
 }
 
 export function ClientesPage() {
+  const { sucursales, activeSucursalId } = useAuth();
   const [items, setItems] = useState<ClienteRecord[]>([]);
   const [commercialItems, setCommercialItems] = useState<ClienteComercialRecord[]>([]);
   const [search, setSearch] = useState('');
   const [form, setForm] = useState({ nombre: '', apellido: '', telefono: '', email: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const activeBranch = useMemo(
+    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, sucursales],
+  );
 
   async function load() {
     setLoading(true);
@@ -58,6 +67,7 @@ export function ClientesPage() {
       const [clientesResponse, commercialResponse] = await Promise.all([
         api.get('/clientes', { params }),
         api.get('/clientes/resumen-comercial', { params }),
+                  <th className="px-3 py-3 font-medium">Sucursal origen</th>
       ]);
       setItems(clientesResponse.data);
       setCommercialItems(commercialResponse.data);
@@ -68,9 +78,10 @@ export function ClientesPage() {
     }
   }
 
+                    <td className="px-3 py-3">{item.sucursal?.nombre ?? 'Sin referencia'}</td>
   useEffect(() => {
     void load();
-  }, [search]);
+  }, [activeSucursalId, search]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -114,7 +125,11 @@ export function ClientesPage() {
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Ventas</p>
           <h1 className="font-display text-4xl text-ink">Clientes</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-stone-600">Seguimiento comercial de clientes atendidos con nota de venta pendiente, saldo abierto o turnos ya atendidos que todavía no pasaron por facturación.</p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-stone-600">
+            {activeBranch
+              ? `Padrón compartido de toda la cuenta. Estás operando desde ${activeBranch.nombre}, pero el seguimiento comercial incluye clientes y actividad de todas las sucursales.`
+              : 'Padrón compartido de toda la cuenta con actividad comercial consolidada entre sucursales.'}
+          </p>
         </div>
         <input
           className="rounded-2xl border border-stone-300 bg-white px-4 py-3"
@@ -149,7 +164,7 @@ export function ClientesPage() {
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 className="font-display text-2xl text-ink">Clientes con gestión pendiente</h2>
-            <p className="mt-1 text-sm text-stone-500">Se muestran clientes con saldo pendiente o con turnos ya atendidos que aún no generaron factura.</p>
+            <p className="mt-1 text-sm text-stone-500">Se muestran clientes compartidos en la cuenta, con saldo pendiente o turnos atendidos que aún no generaron factura, sin importar la sucursal.</p>
           </div>
           {loading ? <span className="text-sm text-stone-500">Cargando...</span> : null}
         </div>
@@ -193,6 +208,7 @@ export function ClientesPage() {
                             <span className="text-sm font-medium text-ink">{venta.estado.replaceAll('_', ' ')}</span>
                             <span className="text-sm text-stone-500">{formatShortDate(venta.fecha)}</span>
                           </div>
+                          {venta.sucursalNombre ? <p className="mt-2 text-xs uppercase tracking-[0.18em] text-stone-500">Sucursal: {venta.sucursalNombre}</p> : null}
                           <p className="mt-2 text-sm text-stone-600">{venta.observacion || 'Nota de venta pendiente de cierre.'}</p>
                           <p className="mt-2 text-sm font-semibold text-ink">Pendiente: {currency(venta.saldoPendiente)}</p>
                         </div>
@@ -212,6 +228,7 @@ export function ClientesPage() {
                             <span className="text-sm text-stone-500">{formatShortDate(turno.fecha)} · {turno.horaInicio}</span>
                           </div>
                           <p className="mt-2 text-sm text-stone-600">Atendió {turno.barberoNombre}. Estado de cobro: {turno.estadoCobro.replaceAll('_', ' ').toLowerCase()}.</p>
+                          {turno.sucursalNombre ? <p className="mt-2 text-xs uppercase tracking-[0.18em] text-stone-500">Sucursal: {turno.sucursalNombre}</p> : null}
                         </div>
                       ))}
                     </div>
@@ -259,6 +276,7 @@ export function ClientesPage() {
                   <th className="px-3 py-3 font-medium">Nombre</th>
                   <th className="px-3 py-3 font-medium">Teléfono</th>
                   <th className="px-3 py-3 font-medium">Email</th>
+                  <th className="px-3 py-3 font-medium">Sucursal origen</th>
                   <th className="px-3 py-3 font-medium">Saldo</th>
                   <th className="px-3 py-3 font-medium">Acciones</th>
                 </tr>
@@ -269,6 +287,7 @@ export function ClientesPage() {
                     <td className="px-3 py-3">{item.nombre} {item.apellido}</td>
                     <td className="px-3 py-3">{item.telefono}</td>
                     <td className="px-3 py-3">{item.email ?? 'Sin email'}</td>
+                    <td className="px-3 py-3">{item.sucursal?.nombre ?? 'Sin referencia'}</td>
                     <td className="px-3 py-3">{currency(item.saldoCuentaCorriente)}</td>
                     <td className="px-3 py-3">
                       <button className="text-sm text-red-600" onClick={() => void handleDelete(item.id)}>

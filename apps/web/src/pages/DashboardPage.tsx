@@ -10,8 +10,12 @@ import { buildDashboardViewModel, resolveInsightsRole, type DashboardApiSnapshot
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 export function DashboardPage() {
-  const { account, barberias, activeBarberiaId, user } = useAuth();
+  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
   const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const activeBranch = useMemo(
+    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, sucursales],
+  );
   const [dashboard, setDashboard] = useState<DashboardApiSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +54,7 @@ export function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [activeSucursalId, role]);
 
   const viewModel = role ? buildDashboardViewModel(role, dashboard) : null;
 
@@ -74,7 +78,9 @@ export function DashboardPage() {
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Dashboard {viewModel?.roleLabel}</p>
           <h1 className="mt-2 font-display text-4xl text-ink">{viewModel?.title}</h1>
-          <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">{viewModel?.subtitle}</p>
+          <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">
+            {activeBranch ? `${viewModel?.subtitle} Contexto activo: ${activeBranch.nombre}.` : viewModel?.subtitle}
+          </p>
           {viewModel?.note ? <p className="mt-4 rounded-2xl bg-sand px-4 py-3 text-sm text-stone-700">{viewModel.note}</p> : null}
           {error ? <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
         </div>

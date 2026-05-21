@@ -7,6 +7,7 @@ declare module 'fastify' {
       id: string;
       email: string;
       barberiaId?: string;
+      sucursalId?: string;
       platformRole: PlatformRole;
     };
     tenant?: {

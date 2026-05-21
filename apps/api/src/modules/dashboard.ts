@@ -30,7 +30,7 @@ function sumNumber(items: Array<{ total: number }>) {
 
 export async function registerDashboardRoutes(app: FastifyInstance) {
   app.get('/dashboard', { preHandler: [requireAuth, requireTenant, requirePermission('dashboard')] }, async (request) => {
-    const { barberiaId, role, barberoId } = request.tenant!;
+    const { barberiaId, sucursalId, role, barberoId } = request.tenant!;
     if (role === 'BARBERO' && !barberoId) {
       throw app.httpErrors.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
     }
@@ -41,13 +41,14 @@ export async function registerDashboardRoutes(app: FastifyInstance) {
     const nextDay = addDays(dayStart, 1);
     const monthStart = startOfMonth(now);
 
-    const movimientoWhere = { barberiaId, estado: 'CONFIRMADO' as const, ...(barberoScope ? { barberoId: barberoScope } : {}) };
+    const movimientoWhere = { barberiaId, sucursalId, estado: 'CONFIRMADO' as const, ...(barberoScope ? { barberoId: barberoScope } : {}) };
     const ventaWhere = {
       barberiaId,
+      sucursalId,
       estado: { in: [...confirmedSaleStates] },
       ...(barberoScope ? { barberoId: barberoScope } : {}),
     };
-    const turnoWhere = { barberiaId, ...(barberoScope ? { barberoId: barberoScope } : {}) };
+    const turnoWhere = { barberiaId, sucursalId, ...(barberoScope ? { barberoId: barberoScope } : {}) };
 
     const [
       movimientosHoy,
@@ -109,13 +110,14 @@ export async function registerDashboardRoutes(app: FastifyInstance) {
       prisma.venta.count({
         where: {
           barberiaId,
+          sucursalId,
           estado: { in: ['CONFIRMADA', 'COBRADA_PARCIAL'] },
           saldoPendiente: { gt: 0 },
           ...(barberoScope ? { barberoId: barberoScope } : {}),
         },
       }),
-      prisma.cliente.count({ where: { barberiaId, createdAt: { gte: monthStart } } }),
-      role === 'BARBERO' ? Promise.resolve(1) : prisma.barbero.count({ where: { barberiaId, activo: true } }),
+      prisma.cliente.count({ where: { barberiaId, sucursalId, createdAt: { gte: monthStart } } }),
+      role === 'BARBERO' ? Promise.resolve(1) : prisma.barbero.count({ where: { barberiaId, sucursalId, activo: true } }),
       prisma.turno.groupBy({
         by: ['servicioId'],
         where: { ...turnoWhere, fecha: { gte: monthStart }, estadoAtencion: 'ATENDIDO' },
@@ -153,6 +155,7 @@ export async function registerDashboardRoutes(app: FastifyInstance) {
             by: ['barberoId'],
             where: {
               barberiaId,
+              sucursalId,
               estado: 'CONFIRMADO',
               tipo: 'INGRESO',
               barberoId: { not: null },
@@ -212,6 +215,7 @@ export async function registerDashboardRoutes(app: FastifyInstance) {
         ? prisma.turno.findFirst({
             where: {
               barberiaId,
+              sucursalId,
               barberoId: barberoScope,
               fecha: { gte: dayStart },
               estado: { in: ['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION'] },

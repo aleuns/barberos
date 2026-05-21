@@ -452,6 +452,14 @@ export const createBarberiaSchema = z.object({
 
 export const updateBarberiaSchema = createBarberiaSchema;
 
+export const createSucursalSchema = z.object({
+  nombre: z.string().min(2),
+  telefono: z.string().optional(),
+  direccion: z.string().optional(),
+});
+
+export const updateSucursalSchema = createSucursalSchema;
+
 export const clienteSchema = z.object({
   nombre: z.string().min(2),
   apellido: z.string().min(2),
@@ -917,6 +925,8 @@ export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPag
 export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
 export type CreateBarberiaInput = z.infer<typeof createBarberiaSchema>;
 export type UpdateBarberiaInput = z.infer<typeof updateBarberiaSchema>;
+export type CreateSucursalInput = z.infer<typeof createSucursalSchema>;
+export type UpdateSucursalInput = z.infer<typeof updateSucursalSchema>;
 export type ClienteInput = z.infer<typeof clienteSchema>;
 export type BarberoInput = z.infer<typeof barberoSchema>;
 export type ServicioInput = z.infer<typeof servicioSchema>;
@@ -936,6 +946,7 @@ export type JwtPayload = {
   sub: string;
   email: string;
   barberiaId?: string;
+  sucursalId?: string;
   platformRole?: z.infer<typeof platformRoleSchema>;
 };
 

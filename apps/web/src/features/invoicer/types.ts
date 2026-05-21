@@ -47,6 +47,7 @@ export type VentaCobro = {
 
 export type Venta = {
   id: string;
+  sucursalId?: string;
   clienteId?: string | null;
   turnoId?: string | null;
   barberoId?: string | null;

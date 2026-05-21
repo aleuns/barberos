@@ -116,7 +116,7 @@ function todayString() {
 }
 
 export function useAppointmentsBoard() {
-  const { activeBarberiaId } = useAuth();
+  const { activeBarberiaId, activeSucursalId } = useAuth();
   const [selectedDate, setSelectedDate] = useState(todayString);
   const [turnos, setTurnos] = useState<AppointmentRecord[]>([]);
   const [barberos, setBarberos] = useState<BarberRecord[]>([]);
@@ -153,7 +153,7 @@ export function useAppointmentsBoard() {
     } finally {
       setLoading(false);
     }
-  }, [activeBarberiaId, selectedDate]);
+  }, [activeBarberiaId, activeSucursalId, selectedDate]);
 
   useEffect(() => {
     void load();
@@ -200,6 +200,7 @@ export function useAppointmentsBoard() {
 
   return {
     activeBarberiaId,
+    activeSucursalId,
     selectedDate,
     setSelectedDate,
     turnos,

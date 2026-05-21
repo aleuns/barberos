@@ -478,6 +478,8 @@ model Sucursal {
   direccion       String?
   telefono        String?
   activa          Boolean          @default(true)
+  deleted         Boolean          @default(false)
+  deletedAt       DateTime?
   isPublicVisible Boolean          @default(true)
   acceptsPublicBookings Boolean    @default(true)
   publicBookingModeOverride PublicBookingMode?
@@ -499,6 +501,7 @@ model Sucursal {
   publicBookingLeads PublicBookingLead[]
 
   @@index([barberiaId])
+  @@index([barberiaId, deleted])
 }
 
 model UsuarioBarberia {

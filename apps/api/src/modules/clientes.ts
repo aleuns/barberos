@@ -27,6 +27,11 @@ export async function registerClienteRoutes(app: FastifyInstance) {
             ]
           : undefined,
       },
+      include: {
+        sucursal: {
+          select: { nombre: true },
+        },
+      },
       orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
     });
   });
@@ -74,6 +79,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
           total: true,
           saldoPendiente: true,
           observacion: true,
+          sucursal: { select: { nombre: true } },
         },
       }),
       prisma.turno.findMany({
@@ -92,6 +98,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
           estadoCobro: true,
           servicio: { select: { nombre: true } },
           barbero: { select: { nombre: true, apellido: true } },
+          sucursal: { select: { nombre: true } },
         },
       }),
     ]);
@@ -130,6 +137,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
             total: venta.total,
             saldoPendiente: venta.saldoPendiente,
             observacion: venta.observacion,
+            sucursalNombre: venta.sucursal?.nombre ?? null,
           })),
           turnos: turnos.map((turno) => ({
             id: turno.id,
@@ -138,6 +146,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
             estadoCobro: turno.estadoCobro,
             servicioNombre: turno.servicio?.nombre ?? 'Servicio',
             barberoNombre: turno.barbero ? `${turno.barbero.nombre} ${turno.barbero.apellido}` : 'Barbero',
+            sucursalNombre: turno.sucursal?.nombre ?? null,
           })),
         };
       })
@@ -230,7 +239,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
 
         let venta = null;
         if (ventaId) {
-          venta = await tx.venta.findFirst({ where: { id: ventaId, barberiaId, clienteId: cliente.id } });
+          venta = await tx.venta.findFirst({ where: { id: ventaId, barberiaId, sucursalId, clienteId: cliente.id } });
           if (!venta) {
             throw new Error('La venta indicada no pertenece al cliente');
           }

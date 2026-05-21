@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { getAccountPlanLimit, hasAccountFeature, type AccountPlan, createBarberiaSchema, updateBarberiaSchema } from '@barberia/shared';
+import { getAccountPlanLimit, hasAccountFeature, type AccountPlan, createBarberiaSchema, updateBarberiaSchema, createSucursalSchema, updateSucursalSchema } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 
@@ -38,6 +38,25 @@ function canManageBarberia(role: string | null | undefined) {
 
 function canDeactivateBarberia(role: string | null | undefined) {
   return role === 'OWNER';
+}
+
+async function getActiveBarberiaAccess(request: { authUser?: { id?: string; barberiaId?: string; platformRole?: string | null } }) {
+  const activeBarberiaId = request.authUser?.barberiaId;
+  const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
+
+  if (!activeBarberiaId) {
+    return { activeBarberiaId: null, isPlatformSuperadmin, membership: null };
+  }
+
+  const membership = isPlatformSuperadmin
+    ? null
+    : await getMembershipForUser(request.authUser!.id!, activeBarberiaId);
+
+  return {
+    activeBarberiaId,
+    isPlatformSuperadmin,
+    membership,
+  };
 }
 
 export async function registerBarberiaRoutes(app: FastifyInstance) {
@@ -110,7 +129,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       }
     }
 
-    const barberia = await prisma.$transaction(async (tx: any) => {
+    const { barberia, sucursal } = await prisma.$transaction(async (tx: any) => {
       const created = await tx.barberia.create({
         data: {
           cuentaId: account?.id ?? null,
@@ -126,7 +145,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
         },
       });
 
-      await tx.sucursal.create({
+      const createdSucursal = await tx.sucursal.create({
         data: {
           barberiaId: created.id,
           nombre: 'Sucursal Principal',
@@ -143,17 +162,21 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
         },
       });
 
-      return created;
+      return {
+        barberia: created,
+        sucursal: createdSucursal,
+      };
     });
 
     const token = app.jwt.sign({
       sub: request.authUser!.id,
       email: request.authUser!.email,
       barberiaId: barberia.id,
+      sucursalId: sucursal.id,
       platformRole: request.authUser?.platformRole,
     });
 
-    return reply.code(201).send({ barberia, token, activeBarberiaId: barberia.id });
+    return reply.code(201).send({ barberia, token, activeBarberiaId: barberia.id, activeSucursalId: sucursal.id });
   });
 
   app.patch('/barberias/:id', { preHandler: [requireAuth] }, async (request, reply) => {
@@ -277,20 +300,210 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
 
     const barberia = await prisma.barberia.findUnique({
       where: { id: body.barberiaId },
-      select: { id: true, activa: true },
+      include: {
+        sucursales: {
+          where: { activa: true, deleted: false },
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
 
-    if (!barberia?.activa) {
+    if (!barberia?.activa || barberia.sucursales.length === 0) {
       return reply.forbidden('No puedes seleccionar esa barbería');
     }
+
+    const defaultSucursalId = barberia.sucursales[0].id;
 
     const token = app.jwt.sign({
       sub: request.authUser!.id,
       email: request.authUser!.email,
       barberiaId: barberia.id,
+      sucursalId: defaultSucursalId,
       platformRole: request.authUser?.platformRole,
     });
 
-    return { token, activeBarberiaId: barberia.id };
+    return { token, activeBarberiaId: barberia.id, activeSucursalId: defaultSucursalId };
+  });
+
+  app.post('/sucursales/seleccionar', { preHandler: [requireAuth] }, async (request, reply) => {
+    const body = request.body as { sucursalId?: string };
+    if (!body.sucursalId) {
+      return reply.badRequest('Debes indicar la sucursal a seleccionar');
+    }
+
+    const activeBarberiaId = request.authUser?.barberiaId;
+    if (!activeBarberiaId) {
+      return reply.badRequest('Debes seleccionar una cuenta activa antes de cambiar de sucursal');
+    }
+
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
+
+    if (!isPlatformSuperadmin) {
+      const membership = await prisma.usuarioBarberia.findFirst({
+        where: {
+          usuarioId: request.authUser!.id,
+          barberiaId: activeBarberiaId,
+          barberia: { activa: true },
+        },
+        select: { id: true },
+      });
+
+      if (!membership) {
+        return reply.forbidden('No puedes cambiar de sucursal en esta cuenta');
+      }
+    }
+
+    const sucursal = await prisma.sucursal.findFirst({
+      where: {
+        id: body.sucursalId,
+        barberiaId: activeBarberiaId,
+        activa: true,
+        deleted: false,
+        barberia: { activa: true },
+      },
+      select: { id: true },
+    });
+
+    if (!sucursal) {
+      return reply.forbidden('No puedes seleccionar esa sucursal');
+    }
+
+    const token = app.jwt.sign({
+      sub: request.authUser!.id,
+      email: request.authUser!.email,
+      barberiaId: activeBarberiaId,
+      sucursalId: sucursal.id,
+      platformRole: request.authUser?.platformRole,
+    });
+
+    return { token, activeBarberiaId: activeBarberiaId, activeSucursalId: sucursal.id };
+  });
+
+  app.post('/sucursales', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = createSucursalSchema.parse(request.body);
+    const { activeBarberiaId, isPlatformSuperadmin, membership } = await getActiveBarberiaAccess(request);
+
+    if (!activeBarberiaId) {
+      return reply.badRequest('Debes seleccionar una cuenta activa antes de crear sucursales.');
+    }
+
+    if (!isPlatformSuperadmin && !canManageBarberia(membership?.rol)) {
+      return reply.forbidden('No tienes permisos para crear sucursales en esta cuenta.');
+    }
+
+    const sucursal = await prisma.sucursal.create({
+      data: {
+        barberiaId: activeBarberiaId,
+        nombre: input.nombre,
+        telefono: input.telefono || null,
+        direccion: input.direccion || null,
+      },
+    });
+
+    return reply.code(201).send(sucursal);
+  });
+
+  app.patch('/sucursales/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = updateSucursalSchema.parse(request.body);
+    const { activeBarberiaId, isPlatformSuperadmin, membership } = await getActiveBarberiaAccess(request);
+
+    if (!activeBarberiaId) {
+      return reply.badRequest('Debes seleccionar una cuenta activa antes de editar sucursales.');
+    }
+
+    if (!isPlatformSuperadmin && !canManageBarberia(membership?.rol)) {
+      return reply.forbidden('No tienes permisos para editar sucursales en esta cuenta.');
+    }
+
+    const sucursal = await prisma.sucursal.findFirst({
+      where: { id: params.id, barberiaId: activeBarberiaId },
+      select: { id: true },
+    });
+
+    if (!sucursal) {
+      return reply.notFound('Sucursal no encontrada');
+    }
+
+    const updated = await prisma.sucursal.update({
+      where: { id: params.id },
+      data: {
+        nombre: input.nombre,
+        telefono: input.telefono || null,
+        direccion: input.direccion || null,
+      },
+    });
+
+    return updated;
+  });
+
+  app.post('/sucursales/:id/eliminar', { preHandler: [requireAuth] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const { activeBarberiaId, isPlatformSuperadmin, membership } = await getActiveBarberiaAccess(request);
+
+    if (!activeBarberiaId) {
+      return reply.badRequest('Debes seleccionar una cuenta activa antes de administrar sucursales.');
+    }
+
+    if (!isPlatformSuperadmin && !canDeactivateBarberia(membership?.rol)) {
+      return reply.forbidden('Solo el Owner puede ocultar sucursales.');
+    }
+
+    const sucursal = await prisma.sucursal.findFirst({
+      where: { id: params.id, barberiaId: activeBarberiaId },
+      select: { id: true, deleted: true },
+    });
+
+    if (!sucursal) {
+      return reply.notFound('Sucursal no encontrada');
+    }
+
+    if (sucursal.deleted) {
+      return { ok: true };
+    }
+
+    await prisma.sucursal.update({
+      where: { id: params.id },
+      data: {
+        deleted: true,
+        deletedAt: new Date(),
+      },
+    });
+
+    return { ok: true };
+  });
+
+  app.post('/sucursales/:id/restaurar', { preHandler: [requireAuth] }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const { activeBarberiaId, isPlatformSuperadmin, membership } = await getActiveBarberiaAccess(request);
+
+    if (!activeBarberiaId) {
+      return reply.badRequest('Debes seleccionar una cuenta activa antes de administrar sucursales.');
+    }
+
+    if (!isPlatformSuperadmin && !canDeactivateBarberia(membership?.rol)) {
+      return reply.forbidden('Solo el Owner puede restaurar sucursales.');
+    }
+
+    const sucursal = await prisma.sucursal.findFirst({
+      where: { id: params.id, barberiaId: activeBarberiaId },
+      select: { id: true },
+    });
+
+    if (!sucursal) {
+      return reply.notFound('Sucursal no encontrada');
+    }
+
+    await prisma.sucursal.update({
+      where: { id: params.id },
+      data: {
+        deleted: false,
+        deletedAt: null,
+      },
+    });
+
+    return { ok: true };
   });
 }

@@ -68,7 +68,7 @@ export async function getPublicAccountBySlug(slug: string) {
         where: { activa: true },
         include: {
           sucursales: {
-            where: { activa: true },
+            where: { activa: true, deleted: false },
             orderBy: { createdAt: 'asc' },
             select: {
               id: true,

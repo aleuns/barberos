@@ -15,9 +15,13 @@ function currency(value: number) {
 }
 
 export function ReportesPage() {
-  const { barberias, activeBarberiaId, user } = useAuth();
+  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
   const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
   const modules = useMemo(() => getVisibleReportModules(role), [role]);
+  const activeBranch = useMemo(
+    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, sucursales],
+  );
   const [activeModule, setActiveModule] = useState<ReportModuleKey | null>(modules[0]?.key ?? null);
   const [filters, setFilters] = useState({ period: 'month', scope: 'active', entity: role === 'BARBERO' ? 'mine' : 'all' });
   const [loading, setLoading] = useState(true);
@@ -82,7 +86,7 @@ export function ReportesPage() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [activeSucursalId, role]);
 
   const selectedModule = modules.find((module) => module.key === activeModule) ?? null;
 
@@ -301,7 +305,9 @@ export function ReportesPage() {
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Analítica por perfil</p>
           <h1 className="mt-2 font-display text-4xl text-ink">Reportes</h1>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">
-            Módulos de análisis organizados por perfil. Mostramos lo que cada rol necesita ver y dejamos lista la base para filtros, tablas y exportación futura.
+            {activeBranch
+              ? `Módulos de análisis organizados por perfil, recargados para ${activeBranch.nombre}. Mostramos lo que cada rol necesita ver y dejamos lista la base para filtros, tablas y exportación futura.`
+              : 'Módulos de análisis organizados por perfil. Mostramos lo que cada rol necesita ver y dejamos lista la base para filtros, tablas y exportación futura.'}
           </p>
           {error ? <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
         </div>

@@ -33,6 +33,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     prisma.barbero.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.sucursalId,
         activo: true,
         id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
       },
@@ -83,6 +84,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       where: {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.sucursalId,
         ...(request.tenant!.role === 'BARBERO' ? { id: request.tenant!.barberoId ?? '__missing_barbero__' } : {}),
       },
       include: { turnos: true, ventas: true },
@@ -95,7 +97,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const input = barberoSchema.parse(request.body);
     const result = await prisma.barbero.updateMany({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
       data: {
         nombre: input.nombre,
         apellido: input.apellido,
@@ -115,7 +117,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   app.post('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const barbero = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId, activo: true },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId, activo: true },
     });
 
     if (!barbero) {
@@ -159,7 +161,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   app.delete('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const barbero = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
     });
 
     if (!barbero) {
@@ -183,11 +185,11 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   app.delete('/barberos/:id', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const existing = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
       select: { fotoUrl: true },
     });
     const result = await prisma.barbero.updateMany({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
       data: { activo: false },
     });
     if (!result.count) return reply.notFound('Barbero no encontrado');

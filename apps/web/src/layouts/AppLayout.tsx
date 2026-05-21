@@ -6,13 +6,14 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
 
 export function AppLayout() {
-  const { user, barberias, activeBarberiaId, selectBarberia, logout } = useAuth();
+  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, selectBarberia, selectSucursal, logout } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const { t } = useI18n();
   const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
   const isAdministrator = user?.platformRole === 'SUPERADMIN';
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
+  const activeBranch = sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] text-ink">
@@ -61,6 +62,28 @@ export function AppLayout() {
                   <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
                   <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Cuenta no disponible'}</span>
                   <span className="mt-1 block text-xs text-stone-500">La cuenta queda determinada por tu sesión.</span>
+                </div>
+              )}
+              {sucursales.length > 1 ? (
+                <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
+                  <select
+                    value={activeSucursalId ?? ''}
+                    onChange={(event) => void selectSucursal(event.target.value)}
+                    className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
+                  >
+                    {sucursales.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
+                  <span className="mt-2 block text-sm font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</span>
+                  <span className="mt-1 block text-xs text-stone-500">Toda la operación diaria usa esta sucursal como contexto.</span>
                 </div>
               )}
               <button onClick={logout} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-black">
