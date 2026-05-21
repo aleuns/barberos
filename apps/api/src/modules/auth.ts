@@ -64,7 +64,20 @@ function serializeAccount(account: any) {
   };
 }
 
-function resolveAccessibleAccount(user: any, activeBarberiaId?: string | null) {
+function serializeAccessibleBarberias(user: any, fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>) {
+  if (fallbackBarberias) {
+    return fallbackBarberias;
+  }
+
+  return user.barberias.map((item: any) => ({
+    id: item.barberia.id,
+    nombre: item.barberia.nombre,
+    rol: item.rol,
+    activa: item.barberia.activa,
+  }));
+}
+
+async function resolveAccessibleAccount(user: any, activeBarberiaId?: string | null) {
   if (user.ownedAccount) {
     return user.ownedAccount;
   }
@@ -73,12 +86,32 @@ function resolveAccessibleAccount(user: any, activeBarberiaId?: string | null) {
     ? user.barberias.find((item: any) => item.barberiaId === activeBarberiaId)
     : null) ?? user.barberias[0];
 
-  return membership?.barberia?.cuenta ?? null;
+  if (membership?.barberia?.cuenta) {
+    return membership.barberia.cuenta;
+  }
+
+  if (user.platformRole === 'SUPERADMIN' && activeBarberiaId) {
+    const activeBarberia = await prisma.barberia.findUnique({
+      where: { id: activeBarberiaId },
+      include: {
+        cuenta: {
+          include: {
+            branding: true,
+            subscription: true,
+          },
+        },
+      },
+    });
+
+    return activeBarberia?.cuenta ?? null;
+  }
+
+  return null;
 }
 
-function serializeSession(app: FastifyInstance, user: any, activeBarberiaId?: string | null) {
+async function serializeSession(app: FastifyInstance, user: any, activeBarberiaId?: string | null, fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>) {
   const resolvedBarberiaId = activeBarberiaId ?? user.barberias[0]?.barberiaId ?? null;
-  const accessibleAccount = resolveAccessibleAccount(user, resolvedBarberiaId);
+  const accessibleAccount = await resolveAccessibleAccount(user, resolvedBarberiaId);
   const accessDecision = buildAccessDecision(accessibleAccount);
 
   return {
@@ -97,20 +130,15 @@ function serializeSession(app: FastifyInstance, user: any, activeBarberiaId?: st
       emailVerifiedAt: user.emailVerifiedAt,
       emailVerified: Boolean(user.emailVerifiedAt),
     },
-    barberias: user.barberias.map((item: any) => ({
-      id: item.barberia.id,
-      nombre: item.barberia.nombre,
-      rol: item.rol,
-      activa: item.barberia.activa,
-    })),
+    barberias: serializeAccessibleBarberias(user, fallbackBarberias),
     activeBarberiaId: resolvedBarberiaId,
     account: serializeAccount(accessibleAccount),
     accessDecision,
   };
 }
 
-function serializeCurrentUser(user: any, activeBarberiaId?: string | null) {
-  const accessibleAccount = resolveAccessibleAccount(user, activeBarberiaId ?? null);
+async function serializeCurrentUser(user: any, activeBarberiaId?: string | null, fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>) {
+  const accessibleAccount = await resolveAccessibleAccount(user, activeBarberiaId ?? null);
   const accessDecision = buildAccessDecision(accessibleAccount);
 
   return {
@@ -123,16 +151,34 @@ function serializeCurrentUser(user: any, activeBarberiaId?: string | null) {
       emailVerifiedAt: user.emailVerifiedAt,
       emailVerified: Boolean(user.emailVerifiedAt),
     },
-    barberias: user.barberias.map((item: any) => ({
-      id: item.barberia.id,
-      nombre: item.barberia.nombre,
-      rol: item.rol,
-      activa: item.barberia.activa,
-    })),
+    barberias: serializeAccessibleBarberias(user, fallbackBarberias),
     activeBarberiaId: activeBarberiaId ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
   };
+}
+
+async function loadVisibleBarberiasForUser(user: { platformRole?: string | null }) {
+  if (user.platformRole !== 'SUPERADMIN') {
+    return undefined;
+  }
+
+  const barberias = await prisma.barberia.findMany({
+    where: { activa: true },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      nombre: true,
+      activa: true,
+    },
+  });
+
+  return barberias.map((item) => ({
+    id: item.id,
+    nombre: item.nombre,
+    rol: 'ADMINISTRATOR',
+    activa: item.activa,
+  }));
 }
 
 function createEmailVerificationToken() {
@@ -254,7 +300,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           },
         });
 
-        return serializeSession(app, hydratedUser, null);
+        const visibleBarberias = await loadVisibleBarberiasForUser(hydratedUser);
+        return serializeSession(app, hydratedUser, null, visibleBarberias);
       });
     } catch (error) {
       if (error instanceof Error && (error.message === INVALID_REFERRAL_CODE_MESSAGE || error.message.includes('referido'))) {
@@ -297,7 +344,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       return reply.unauthorized('Email o contraseña incorrectos.');
     }
 
-    return serializeSession(app, user);
+    const visibleBarberias = await loadVisibleBarberiasForUser(user);
+    return serializeSession(app, user, undefined, visibleBarberias);
   });
 
   app.get('/auth/me', { preHandler: [requireAuth] }, async (request) => {
@@ -311,7 +359,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       },
     });
 
-    return serializeCurrentUser(user, request.authUser?.barberiaId ?? null);
+    const visibleBarberias = await loadVisibleBarberiasForUser(user);
+    return serializeCurrentUser(user, request.authUser?.barberiaId ?? null, visibleBarberias);
   });
 
   app.post('/auth/email-verification/send', { preHandler: [requireAuth] }, async (request) => {

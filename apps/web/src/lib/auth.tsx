@@ -37,6 +37,7 @@ type AccountState = {
 type AuthState = {
   token: string | null;
   user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null } | null;
+  // TODO: Renombrar conceptualmente activeBarberiaId/barberias a account semantics in a future migration without breaking current API contracts.
   barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>;
   activeBarberiaId: string | null;
   account: AccountState | null;

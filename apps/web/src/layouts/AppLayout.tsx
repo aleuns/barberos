@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { AppSidebar } from './AppSidebar';
 import { useAuth } from '../lib/auth';
-import { useDomainLabels } from '../shared/domain/labels';
 import { useI18n } from '../shared/i18n/i18n';
 
 export function AppLayout() {
@@ -11,8 +10,9 @@ export function AppLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const { t } = useI18n();
-  const labels = useDomainLabels();
   const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
+  const isAdministrator = user?.platformRole === 'SUPERADMIN';
+  const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] text-ink">
@@ -40,18 +40,29 @@ export function AppLayout() {
               <p className="mt-1 text-sm text-stone-500">{t('layout.operationsSummary')}</p>
             </div>
             <div className="flex flex-col gap-3 md:flex-row md:items-center">
-              <select
-                value={activeBarberiaId ?? ''}
-                onChange={(event) => void selectBarberia(event.target.value)}
-                className="rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm"
-              >
-                <option value="">{t('layout.selectBranch', { branch: labels.barbershop.toLowerCase() })}</option>
-                {barberias.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.nombre}
-                  </option>
-                ))}
-              </select>
+              {isAdministrator ? (
+                <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
+                  <select
+                    value={activeBarberiaId ?? ''}
+                    onChange={(event) => void selectBarberia(event.target.value)}
+                    className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
+                  >
+                    <option value="">Seleccionar cuenta</option>
+                    {barberias.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
+                  <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Cuenta no disponible'}</span>
+                  <span className="mt-1 block text-xs text-stone-500">La cuenta queda determinada por tu sesión.</span>
+                </div>
+              )}
               <button onClick={logout} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-black">
                 {t('common.actions.logout')}
               </button>

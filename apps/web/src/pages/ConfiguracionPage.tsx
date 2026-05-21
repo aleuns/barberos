@@ -10,7 +10,7 @@ import { useAuth } from '../lib/auth';
 import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
 import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
-import { buildPublicLandingUrl, shouldUseSubdomainLandingPreview, validateLandingSlug } from '../lib/publicLanding';
+import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { getRoleLabel } from '../shared/domain/labels';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -434,7 +434,7 @@ export function ConfiguracionPage() {
   const [landingBranches, setLandingBranches] = useState<LandingBranchRow[]>([]);
   const [publicBookingRequests, setPublicBookingRequests] = useState<PublicBookingRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const isPlatformSuperadmin = false;
+  const isPlatformSuperadmin = user?.platformRole === 'SUPERADMIN';
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
   const canManagePlan = isPlatformSuperadmin || availableRoles.has('OWNER');
   const canViewPlan = canManagePlan || availableRoles.has('ADMIN');
@@ -465,9 +465,7 @@ export function ConfiguracionPage() {
   const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
   const canUsePublicBooking = canUseFeature(account?.plan, 'PUBLIC_BOOKING');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
-  const shouldUseSubdomainPreview = shouldUseSubdomainLandingPreview(
-    typeof window !== 'undefined' ? window.location.hostname : null,
-  );
+  const shouldUseSubdomainPreview = !import.meta.env.DEV;
   const landingPreviewUrl = landingSlugValidation.ok
     ? buildPublicLandingUrl(landingSlugValidation.slug, shouldUseSubdomainPreview
       ? { useSubdomain: true }
@@ -1009,7 +1007,11 @@ export function ConfiguracionPage() {
               <div>
                 <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.barbershopsEyebrow')}</p>
                 <h2 className="font-display text-3xl text-ink">{t('settingsPage.barbershopsTitle')}</h2>
-                <p className="mt-2 max-w-3xl text-sm text-stone-600">{t('settingsPage.barbershopsDescription')}</p>
+                <p className="mt-2 max-w-3xl text-sm text-stone-600">
+                  {isPlatformSuperadmin
+                    ? 'Como Administrator podés cambiar la cuenta activa y entrar a la vista operativa de cada cuenta.'
+                    : 'La cuenta operativa queda determinada por la sesión. En esta etapa el cambio de cuenta está reservado al Administrator.'}
+                </p>
               </div>
               {canCreateBarberias ? (
                 <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white" onClick={openCreateDialog}>
@@ -1020,7 +1022,7 @@ export function ConfiguracionPage() {
 
             <div className="mt-5 grid gap-4 lg:grid-cols-[320px,1fr]">
               <div className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{t('settingsPage.activeBranchTitle')}</p>
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{isPlatformSuperadmin ? 'Cuenta activa' : 'Cuenta activa'}</p>
                 {currentBarberia ? (
                   <div className="mt-3 text-sm text-stone-700">
                     <p className="text-lg font-semibold text-ink">{currentBarberia.nombre}</p>
@@ -1081,9 +1083,9 @@ export function ConfiguracionPage() {
                         <td className="px-4 py-4 text-stone-600">{getRoleLabel(t, item.rol)}</td>
                         <td className="px-4 py-4">
                           <div className="flex justify-end gap-2">
-                            {!isCurrent && item.activa ? (
+                            {isPlatformSuperadmin && !isCurrent && item.activa ? (
                               <button type="button" disabled={processingBarberiaId === item.id} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSelectBarberia(item.id)}>
-                                {t('settingsPage.selectBranchAction')}
+                                Cambiar cuenta activa
                               </button>
                             ) : null}
                             {canEdit ? (

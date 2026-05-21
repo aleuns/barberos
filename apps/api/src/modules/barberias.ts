@@ -3,8 +3,8 @@ import { getAccountPlanLimit, hasAccountFeature, type AccountPlan, createBarberi
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 
-function hasPlatformSuperadminAccess() {
-  return false;
+function hasPlatformSuperadminAccess(platformRole?: string | null) {
+  return platformRole === 'SUPERADMIN';
 }
 
 async function getAccountForUser(userId: string) {
@@ -42,6 +42,27 @@ function canDeactivateBarberia(role: string | null | undefined) {
 
 export async function registerBarberiaRoutes(app: FastifyInstance) {
   app.get('/barberias', { preHandler: [requireAuth] }, async (request) => {
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
+
+    if (isPlatformSuperadmin) {
+      const barberias = await prisma.barberia.findMany({
+        where: { activa: true },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      return barberias.map((item) => ({
+        id: item.id,
+        nombre: item.nombre,
+        rol: 'ADMINISTRATOR',
+        activa: item.activa,
+        telefono: item.telefono,
+        email: item.email,
+        direccion: item.direccion,
+        ciudad: item.ciudad,
+        pais: item.pais,
+      }));
+    }
+
     const barberias = await prisma.usuarioBarberia.findMany({
       where: { usuarioId: request.authUser!.id },
       include: { barberia: true },
@@ -63,7 +84,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
 
   app.post('/barberias', { preHandler: [requireAuth] }, async (request, reply) => {
     const input = createBarberiaSchema.parse(request.body);
-    const isPlatformSuperadmin = hasPlatformSuperadminAccess();
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
 
     const account = await getAccountForUser(request.authUser!.id);
 
@@ -129,6 +150,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       sub: request.authUser!.id,
       email: request.authUser!.email,
       barberiaId: barberia.id,
+      platformRole: request.authUser?.platformRole,
     });
 
     return reply.code(201).send({ barberia, token, activeBarberiaId: barberia.id });
@@ -138,7 +160,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const input = updateBarberiaSchema.parse(request.body);
     const membership = await getMembershipForUser(request.authUser!.id, params.id);
-    const isPlatformSuperadmin = hasPlatformSuperadminAccess();
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
 
     if (!membership && !isPlatformSuperadmin) {
       return reply.forbidden('No puedes editar esta barbería.');
@@ -166,7 +188,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
   app.post('/barberias/:id/desactivar', { preHandler: [requireAuth] }, async (request, reply) => {
     const params = request.params as { id: string };
     const membership = await getMembershipForUser(request.authUser!.id, params.id);
-    const isPlatformSuperadmin = hasPlatformSuperadminAccess();
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
 
     if (!membership && !isPlatformSuperadmin) {
       return reply.forbidden('No puedes desactivar esta barbería.');
@@ -215,6 +237,17 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       return reply.send({ barberia: null });
     }
 
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
+
+    if (isPlatformSuperadmin) {
+      const barberia = await prisma.barberia.findUnique({
+        where: { id: request.authUser.barberiaId },
+        include: { sucursales: true },
+      });
+
+      return { barberia, rol: 'ADMINISTRATOR' };
+    }
+
     const membership = await prisma.usuarioBarberia.findFirst({
       where: {
         usuarioId: request.authUser.id,
@@ -236,24 +269,28 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       return reply.badRequest('Debes indicar la barbería a seleccionar');
     }
 
-    const membership = await prisma.usuarioBarberia.findFirst({
-      where: {
-        usuarioId: request.authUser!.id,
-        barberiaId: body.barberiaId,
-      },
-      include: { barberia: true },
+    const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
+
+    if (!isPlatformSuperadmin) {
+      return reply.forbidden('Solo un Administrator puede cambiar de cuenta activa.');
+    }
+
+    const barberia = await prisma.barberia.findUnique({
+      where: { id: body.barberiaId },
+      select: { id: true, activa: true },
     });
 
-    if (!membership || !membership.barberia.activa) {
+    if (!barberia?.activa) {
       return reply.forbidden('No puedes seleccionar esa barbería');
     }
 
     const token = app.jwt.sign({
       sub: request.authUser!.id,
       email: request.authUser!.email,
-      barberiaId: membership.barberiaId,
+      barberiaId: barberia.id,
+      platformRole: request.authUser?.platformRole,
     });
 
-    return { token, activeBarberiaId: membership.barberiaId };
+    return { token, activeBarberiaId: barberia.id };
   });
 }
