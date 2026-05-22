@@ -209,7 +209,7 @@ export function getPaymentReturnUrls() {
 }
 
 export function getRecurringPaymentReturnUrl() {
-  return env.MERCADOPAGO_PENDING_URL;
+  return new URL('/', env.MERCADOPAGO_PENDING_URL).toString();
 }
 
 export function getMercadoPagoDebugConfig() {

@@ -81,7 +81,7 @@ test('buildMercadoPagoRecurringSubscriptionPayload includes recurring metadata a
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.equal(payload?.back_url, 'http://localhost:5174/payment/pending');
+  assert.equal(payload?.back_url, 'http://localhost:5174/');
   assert.equal(payload?.payer_email, 'owner@example.com');
   assert.deepEqual(payload?.auto_recurring, {
     frequency: 1,
@@ -169,7 +169,7 @@ test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troublesh
     reason: 'Plan Profesional - Barber Manager',
     external_reference: 'acct_123',
     payer_email: 'buyer@example.com',
-    back_url: 'https://example.test/payment/pending',
+    back_url: 'https://example.test/',
     notification_url: 'https://example.test/api/payments/mercado-pago/webhook',
     status: 'pending',
     auto_recurring: {
@@ -185,7 +185,7 @@ test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troublesh
     reason: 'Plan Profesional - Barber Manager',
     externalReference: 'acct_123',
     payerEmailMasked: 'bu***@example.com',
-    backUrl: 'https://example.test/payment/pending',
+    backUrl: 'https://example.test/',
     notificationUrl: 'https://example.test/api/payments/mercado-pago/webhook',
     status: 'pending',
     frequency: 1,
