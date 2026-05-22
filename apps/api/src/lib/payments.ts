@@ -25,6 +25,10 @@ const countryCurrencies: Record<string, string> = {
   CL: 'CLP',
 };
 
+const recurringFrequencyByCycle: Record<BillingCycle, { frequency: number; frequencyType: 'months' }> = {
+  monthly: { frequency: 1, frequencyType: 'months' },
+};
+
 const DEFAULT_GRACE_PERIOD_DAYS = 7;
 
 function addMonths(date: Date, months: number) {
@@ -155,14 +159,26 @@ export function serializeSubscription(subscription: any) {
     countryCode: subscription.countryCode,
     status: effectiveStatus,
     provider: subscription.provider,
+    providerReferenceType: subscription.providerReferenceType,
+    changeStatus: subscription.changeStatus,
+    pendingPlan: subscription.pendingPlan,
+    changeEffectiveAt: subscription.changeEffectiveAt,
+    cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
     checkoutUrl: subscription.checkoutUrl,
     activatedAt: subscription.activatedAt,
     nextBillingAt: subscription.nextBillingAt,
     gracePeriodEndsAt: subscription.gracePeriodEndsAt,
+    cancelledAt: subscription.cancelledAt,
     externalReference: subscription.externalReference,
     providerReferenceId: subscription.providerReferenceId,
     providerPaymentId: subscription.providerPaymentId,
     lastProviderStatus: subscription.lastProviderStatus,
+    lastPaymentStatus: subscription.lastPaymentStatus,
+    lastPaymentAt: subscription.lastPaymentAt,
+    recurringAmount: subscription.recurringAmount,
+    recurringCurrency: subscription.recurringCurrency,
+    recurringInterval: subscription.recurringInterval,
+    recurringIntervalUnit: subscription.recurringIntervalUnit,
   };
 }
 
@@ -190,6 +206,10 @@ export function getPaymentReturnUrls() {
     pending: `${env.MERCADOPAGO_PENDING_URL}?provider=mercado_pago`,
     failure: `${env.MERCADOPAGO_FAILURE_URL}?provider=mercado_pago`,
   };
+}
+
+export function getRecurringPaymentReturnUrl() {
+  return `${env.MERCADOPAGO_PENDING_URL}?provider=mercado_pago&flow=recurring`;
 }
 
 export function getMercadoPagoDebugConfig() {
@@ -261,6 +281,45 @@ export function buildMercadoPagoSubscriptionPreferencePayload(input: {
   return payload;
 }
 
+export function buildMercadoPagoRecurringSubscriptionPayload(input: {
+  plan: AccountPlan;
+  planId: ReturnType<typeof accountPlanToPaidPlanId>;
+  billingCycle: BillingCycle;
+  countryCode: string;
+  account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
+  subscription: { id: string; externalReference: string };
+}) {
+  const countryCode = normalizeCountryCode(input.countryCode);
+  const config = getMercadoPagoConfig(input.plan, countryCode);
+  if (!config) {
+    return null;
+  }
+
+  const recurring = recurringFrequencyByCycle[input.billingCycle];
+
+  return {
+    reason: `${planLabels[input.plan]} - ${input.account.businessName}`,
+    external_reference: input.subscription.externalReference,
+    payer_email: input.account.owner.email,
+    back_url: getRecurringPaymentReturnUrl(),
+    notification_url: env.MERCADOPAGO_WEBHOOK_URL,
+    status: 'pending',
+    auto_recurring: {
+      frequency: recurring.frequency,
+      frequency_type: recurring.frequencyType,
+      transaction_amount: config.price,
+      currency_id: config.currencyId,
+    },
+    metadata: {
+      accountId: input.account.id,
+      subscriptionId: input.subscription.id,
+      planId: input.planId,
+      billingCycle: input.billingCycle,
+      countryCode,
+    },
+  } satisfies Record<string, unknown>;
+}
+
 export function summarizeMercadoPagoPreferencePayload(payload: Record<string, unknown>) {
   const items = Array.isArray(payload.items) ? payload.items as Array<Record<string, unknown>> : [];
   const firstItem = items[0] ?? null;
@@ -289,6 +348,29 @@ export function summarizeMercadoPagoPreferencePayload(payload: Record<string, un
           surname: payer.surname ?? null,
         }
       : null,
+  };
+}
+
+export function summarizeMercadoPagoRecurringSubscriptionPayload(payload: Record<string, unknown>) {
+  const autoRecurring = payload.auto_recurring as {
+    frequency?: number | null;
+    frequency_type?: string | null;
+    transaction_amount?: number | null;
+    currency_id?: string | null;
+  } | undefined;
+
+  return {
+    reason: payload.reason ?? null,
+    externalReference: payload.external_reference ?? null,
+    payerEmailMasked: typeof payload.payer_email === 'string' ? maskEmail(payload.payer_email) : null,
+    backUrl: payload.back_url ?? null,
+    notificationUrl: payload.notification_url ?? null,
+    status: payload.status ?? null,
+    frequency: autoRecurring?.frequency ?? null,
+    frequencyType: autoRecurring?.frequency_type ?? null,
+    transactionAmount: autoRecurring?.transaction_amount ?? null,
+    currencyId: autoRecurring?.currency_id ?? null,
+    metadata: payload.metadata ?? null,
   };
 }
 
@@ -376,6 +458,145 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
     date_created?: string;
     collector_id?: number | string;
   }>;
+}
+
+export async function createMercadoPagoRecurringSubscription(input: {
+  plan: AccountPlan;
+  planId: ReturnType<typeof accountPlanToPaidPlanId>;
+  billingCycle: BillingCycle;
+  countryCode: string;
+  account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
+  subscription: { id: string; externalReference: string };
+}) {
+  billingCycleSchema.parse(input.billingCycle);
+  const config = getMercadoPagoConfig(input.plan, normalizeCountryCode(input.countryCode));
+  const payload = buildMercadoPagoRecurringSubscriptionPayload(input);
+  if (!config || !payload) {
+    return null;
+  }
+
+  const response = await fetch('https://api.mercadopago.com/preapproval', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(humanizeMercadoPagoApiError(errorText));
+  }
+
+  return response.json() as Promise<{
+    id: string;
+    status?: string | null;
+    external_reference?: string | null;
+    reason?: string | null;
+    init_point?: string | null;
+    sandbox_init_point?: string | null;
+    back_url?: string | null;
+    date_created?: string | null;
+    last_modified?: string | null;
+    next_payment_date?: string | null;
+    auto_recurring?: {
+      frequency?: number | null;
+      frequency_type?: string | null;
+      transaction_amount?: number | null;
+      currency_id?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+    } | null;
+  }>;
+}
+
+export async function updateMercadoPagoRecurringSubscription(input: {
+  preapprovalId: string;
+  plan: AccountPlan;
+  billingCycle: BillingCycle;
+  countryCode: string;
+  businessName: string;
+  status?: 'pending' | 'authorized' | 'paused' | 'cancelled';
+}) {
+  const config = getMercadoPagoConfig(input.plan, normalizeCountryCode(input.countryCode));
+  if (!config) {
+    return null;
+  }
+
+  const recurring = recurringFrequencyByCycle[input.billingCycle];
+  const payload = {
+    reason: `${planLabels[input.plan]} - ${input.businessName}`,
+    status: input.status,
+    auto_recurring: {
+      frequency: recurring.frequency,
+      frequency_type: recurring.frequencyType,
+      transaction_amount: config.price,
+      currency_id: config.currencyId,
+    },
+  } satisfies Record<string, unknown>;
+
+  const response = await fetch(`https://api.mercadopago.com/preapproval/${input.preapprovalId}`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${config.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(humanizeMercadoPagoApiError(errorText));
+  }
+
+  return response.json() as Promise<{
+    id: string;
+    status?: string | null;
+    external_reference?: string | null;
+    reason?: string | null;
+    back_url?: string | null;
+    init_point?: string | null;
+    sandbox_init_point?: string | null;
+    date_created?: string | null;
+    last_modified?: string | null;
+    next_payment_date?: string | null;
+    payer_email?: string | null;
+    auto_recurring?: {
+      frequency?: number | null;
+      frequency_type?: string | null;
+      transaction_amount?: number | null;
+      currency_id?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+    } | null;
+  }>;
+}
+
+export async function cancelMercadoPagoRecurringSubscription(input: {
+  preapprovalId: string;
+  plan: AccountPlan;
+  billingCycle: BillingCycle;
+  countryCode: string;
+  businessName: string;
+}) {
+  return updateMercadoPagoRecurringSubscription({
+    ...input,
+    status: 'cancelled',
+  });
+}
+
+export async function reactivateMercadoPagoRecurringSubscription(input: {
+  preapprovalId: string;
+  plan: AccountPlan;
+  billingCycle: BillingCycle;
+  countryCode: string;
+  businessName: string;
+}) {
+  return updateMercadoPagoRecurringSubscription({
+    ...input,
+    status: 'authorized',
+  });
 }
 
 export async function fetchMercadoPagoPayment(paymentId: string) {
@@ -522,6 +743,75 @@ export function sanitizeMercadoPagoPayment(payment: Awaited<ReturnType<typeof fe
   };
 }
 
+export async function fetchMercadoPagoPreapproval(preapprovalId: string) {
+  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+    return null;
+  }
+
+  const response = await fetch(`https://api.mercadopago.com/preapproval/${preapprovalId}`, {
+    headers: {
+      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(humanizeMercadoPagoApiError(errorText));
+  }
+
+  return response.json() as Promise<{
+    id: string;
+    status?: string | null;
+    external_reference?: string | null;
+    reason?: string | null;
+    back_url?: string | null;
+    init_point?: string | null;
+    sandbox_init_point?: string | null;
+    date_created?: string | null;
+    last_modified?: string | null;
+    next_payment_date?: string | null;
+    payer_email?: string | null;
+    auto_recurring?: {
+      frequency?: number | null;
+      frequency_type?: string | null;
+      transaction_amount?: number | null;
+      currency_id?: string | null;
+      start_date?: string | null;
+      end_date?: string | null;
+    } | null;
+  }>;
+}
+
+export async function fetchMercadoPagoAuthorizedPayment(authorizedPaymentId: string) {
+  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+    return null;
+  }
+
+  const response = await fetch(`https://api.mercadopago.com/authorized_payments/${authorizedPaymentId}`, {
+    headers: {
+      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(humanizeMercadoPagoApiError(errorText));
+  }
+
+  return response.json() as Promise<{
+    id: string | number;
+    status?: string | null;
+    status_detail?: string | null;
+    external_reference?: string | null;
+    preapproval_id?: string | null;
+    reason?: string | null;
+    date_created?: string | null;
+    date_last_updated?: string | null;
+    transaction_amount?: number | null;
+    currency_id?: string | null;
+  }>;
+}
+
 export function sanitizeMercadoPagoPreference(preference: Awaited<ReturnType<typeof fetchMercadoPagoPreference>>) {
   if (!preference) {
     return null;
@@ -560,6 +850,46 @@ export function sanitizeMercadoPagoPreference(preference: Awaited<ReturnType<typ
   };
 }
 
+export function sanitizeMercadoPagoPreapproval(preapproval: Awaited<ReturnType<typeof fetchMercadoPagoPreapproval>>) {
+  if (!preapproval) {
+    return null;
+  }
+
+  return {
+    id: preapproval.id,
+    status: preapproval.status ?? null,
+    external_reference: preapproval.external_reference ?? null,
+    reason: preapproval.reason ?? null,
+    back_url: preapproval.back_url ?? null,
+    init_point: preapproval.init_point ?? null,
+    sandbox_init_point: preapproval.sandbox_init_point ?? null,
+    date_created: preapproval.date_created ?? null,
+    last_modified: preapproval.last_modified ?? null,
+    next_payment_date: preapproval.next_payment_date ?? null,
+    payer_email_masked: maskEmail(preapproval.payer_email),
+    auto_recurring: preapproval.auto_recurring ?? null,
+  };
+}
+
+export function sanitizeMercadoPagoAuthorizedPayment(authorizedPayment: Awaited<ReturnType<typeof fetchMercadoPagoAuthorizedPayment>>) {
+  if (!authorizedPayment) {
+    return null;
+  }
+
+  return {
+    id: authorizedPayment.id,
+    status: authorizedPayment.status ?? null,
+    status_detail: authorizedPayment.status_detail ?? null,
+    external_reference: authorizedPayment.external_reference ?? null,
+    preapproval_id: authorizedPayment.preapproval_id ?? null,
+    reason: authorizedPayment.reason ?? null,
+    date_created: authorizedPayment.date_created ?? null,
+    date_last_updated: authorizedPayment.date_last_updated ?? null,
+    transaction_amount: authorizedPayment.transaction_amount ?? null,
+    currency_id: authorizedPayment.currency_id ?? null,
+  };
+}
+
 export function mapMercadoPagoStatus(status: string) {
   switch (status) {
     case 'approved':
@@ -575,11 +905,42 @@ export function mapMercadoPagoStatus(status: string) {
   }
 }
 
+export function mapMercadoPagoPreapprovalStatus(status?: string | null) {
+  switch ((status ?? '').toLowerCase()) {
+    case 'authorized':
+      return 'ACTIVE' as const;
+    case 'paused':
+      return 'SUSPENDED' as const;
+    case 'cancelled':
+      return 'CANCELLED' as const;
+    case 'rejected':
+      return 'PAYMENT_FAILED' as const;
+    case 'pending':
+    default:
+      return 'PENDING_PAYMENT' as const;
+  }
+}
+
+export function mapMercadoPagoAuthorizedPaymentStatus(status?: string | null) {
+  switch ((status ?? '').toLowerCase()) {
+    case 'authorized':
+    case 'approved':
+      return 'ACTIVE' as const;
+    case 'cancelled':
+      return 'CANCELLED' as const;
+    case 'rejected':
+      return 'PAYMENT_FAILED' as const;
+    case 'pending':
+    default:
+      return 'PENDING_PAYMENT' as const;
+  }
+}
+
 export function paidPlanIdMatchesAccountPlan(planId: 'professional_monthly' | 'multi_branch_monthly', plan: AccountPlan) {
   return planIdToAccountPlan(planId) === plan;
 }
 
-export function resolveMercadoPagoCheckoutUrl(preference: { init_point?: string; sandbox_init_point?: string }) {
+export function resolveMercadoPagoCheckoutUrl(preference: { init_point?: string | null; sandbox_init_point?: string | null }) {
   if (env.MERCADOPAGO_ENV === 'sandbox') {
     return preference.sandbox_init_point ?? preference.init_point ?? null;
   }
@@ -594,6 +955,16 @@ export function summarizeMercadoPagoPreference(preference: { id: string; init_po
     collectorId: 'collector_id' in preference ? (preference as { collector_id?: string | number }).collector_id ?? null : null,
     hasSandboxInitPoint: Boolean(preference.sandbox_init_point),
     hasInitPoint: Boolean(preference.init_point),
+    finalCheckoutUrl: checkoutUrl,
+  };
+}
+
+export function summarizeMercadoPagoPreapproval(preapproval: { id: string; init_point?: string | null; sandbox_init_point?: string | null; status?: string | null }, checkoutUrl: string | null) {
+  return {
+    preapprovalId: preapproval.id,
+    status: preapproval.status ?? null,
+    hasSandboxInitPoint: Boolean(preapproval.sandbox_init_point),
+    hasInitPoint: Boolean(preapproval.init_point),
     finalCheckoutUrl: checkoutUrl,
   };
 }

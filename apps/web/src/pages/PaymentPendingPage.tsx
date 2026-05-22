@@ -14,10 +14,18 @@ type SubscriptionSnapshot = {
   countryCode?: string;
   status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
   provider: 'MERCADO_PAGO' | 'MANUAL' | null;
+  providerReferenceType?: 'CHECKOUT_PREFERENCE' | 'PREAPPROVAL' | null;
   checkoutUrl?: string | null;
   providerReferenceId?: string | null;
   providerPaymentId?: string | null;
   lastProviderStatus?: string | null;
+  lastPaymentStatus?: string | null;
+  lastPaymentAt?: string | null;
+  cancelledAt?: string | null;
+  recurringAmount?: number | null;
+  recurringCurrency?: string | null;
+  recurringInterval?: number | null;
+  recurringIntervalUnit?: string | null;
 };
 
 const planLabels: Record<AccountPlan, string> = {
@@ -62,6 +70,7 @@ export function PaymentPendingPage() {
   const queryParams = extractMercadoPagoReturnParams(searchParams);
   const paymentId = resolveMercadoPagoPaymentId(searchParams);
   const returnPreferenceId = searchParams.get('preference_id');
+  const returnPreapprovalId = searchParams.get('preapproval_id');
   const statusDetailMessage = humanizeMercadoPagoStatusDetail(paymentDiagnostic?.status_detail ?? searchParams.get('status_detail'));
 
   useEffect(() => {
@@ -106,6 +115,7 @@ export function PaymentPendingPage() {
             site_id: searchParams.get('site_id') ?? undefined,
             processing_mode: searchParams.get('processing_mode') ?? undefined,
             merchant_account_id: searchParams.get('merchant_account_id') ?? undefined,
+            preapproval_id: searchParams.get('preapproval_id') ?? undefined,
           },
         });
 
@@ -113,7 +123,11 @@ export function PaymentPendingPage() {
           setSubscription(response.data.subscription);
           setCheckoutUrl(response.data.subscription?.checkoutUrl ?? null);
 
-          const preferenceId = returnPreferenceId ?? response.data.subscription?.providerReferenceId ?? null;
+          const referenceType = response.data.subscription?.providerReferenceType ?? account?.subscription?.providerReferenceType ?? null;
+          const preferenceId = referenceType === 'CHECKOUT_PREFERENCE'
+            ? (returnPreferenceId ?? response.data.subscription?.providerReferenceId ?? null)
+            : null;
+
           if (preferenceId) {
             try {
               const preferenceResponse = await api.get(`/payments/mercadopago/preference/${preferenceId}`);
@@ -135,7 +149,7 @@ export function PaymentPendingPage() {
     return () => {
       cancelled = true;
     };
-  }, [paymentId, returnPreferenceId, searchParams, token]);
+  }, [account?.subscription?.providerReferenceType, paymentId, returnPreapprovalId, returnPreferenceId, searchParams, token]);
 
   const normalizedCountryCode = normalizeCountryCode(subscription?.countryCode ?? account?.countryCode ?? '');
   const supportsAutomaticCheckout = supportsMercadoPagoCountry(normalizedCountryCode);
@@ -151,7 +165,7 @@ export function PaymentPendingPage() {
     try {
       setLoadingCheckout(true);
       setCheckoutError('');
-      const { data } = await api.post('/payments/mercado-pago/subscriptions', {
+      const { data } = await api.post('/payments/mercado-pago/recurring-subscriptions', {
         accountId: account.id,
         planId,
         billingCycle: 'monthly',
@@ -222,7 +236,10 @@ export function PaymentPendingPage() {
               Estado actual: <span className="font-semibold text-ivory">{subscription?.status ?? 'PENDING_PAYMENT'}</span>
               {paymentDiagnostic?.status ? <span className="ml-3">Pago MP: <span className="font-semibold text-ivory">{paymentDiagnostic.status}</span></span> : null}
               {paymentDiagnostic?.status_detail ? <p className="mt-2">Detalle técnico: <span className="font-semibold text-ivory">{paymentDiagnostic.status_detail}</span></p> : null}
+              {subscription?.providerReferenceType === 'PREAPPROVAL' && subscription.providerReferenceId ? <p className="mt-2">Suscripción MP: <span className="font-semibold text-ivory">{subscription.providerReferenceId}</span></p> : null}
               {preferenceDiagnostic?.id ? <p className="mt-2">Preferencia MP: <span className="font-semibold text-ivory">{preferenceDiagnostic.id}</span></p> : null}
+              {subscription?.lastPaymentStatus ? <p className="mt-2">Último estado de cobro: <span className="font-semibold text-ivory">{subscription.lastPaymentStatus}</span></p> : null}
+              {subscription?.recurringAmount ? <p className="mt-2">Monto recurrente: <span className="font-semibold text-ivory">{formatCurrency(subscription.recurringAmount)}</span>{subscription.recurringCurrency ? ` ${subscription.recurringCurrency}` : ''}</p> : null}
               {statusDetailMessage ? <p className="mt-2 text-amber-200">{statusDetailMessage}</p> : null}
             </div>
             {preferenceWarnings.length > 0 ? (

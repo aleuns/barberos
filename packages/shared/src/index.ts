@@ -145,6 +145,7 @@ export const countryCodeSchema = z.string().trim().min(2).max(2).transform((valu
 export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
 export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
 export const paymentProviderSchema = z.enum(['MERCADO_PAGO', 'MANUAL']);
+export const accountPlanChangeStatusSchema = z.enum(['NONE', 'UPGRADE_PENDING', 'DOWNGRADE_SCHEDULED', 'CANCELLATION_SCHEDULED', 'CANCELLED', 'REACTIVATION_PENDING']);
 export const billingCycleSchema = z.enum(['monthly']);
 export const planPriceBillingCycleSchema = z.enum(['monthly', 'annual']);
 export const paidPlanIdSchema = z.enum(['professional_monthly', 'multi_branch_monthly']);
@@ -437,6 +438,34 @@ export const createMercadoPagoSubscriptionSchema = z.object({
 });
 
 export const createMercadoPagoPreferenceSchema = createMercadoPagoSubscriptionSchema;
+
+export const changeAccountPlanSchema = z.object({
+  accountId: z.string().min(1),
+  targetPlan: accountPlanSchema,
+  billingCycle: billingCycleSchema.default('monthly'),
+  country: z.string().trim().transform((value, context) => {
+    const normalized = normalizeCountryCode(value);
+    const parsedCountry = countryCodeSchema.safeParse(normalized);
+    if (parsedCountry.success) {
+      return parsedCountry.data;
+    }
+
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'El país seleccionado no es válido.',
+    });
+
+    return z.NEVER;
+  }),
+});
+
+export const cancelAccountSubscriptionSchema = z.object({
+  accountId: z.string().min(1),
+});
+
+export const reactivateAccountSubscriptionSchema = z.object({
+  accountId: z.string().min(1),
+});
 
 export const createBarberiaSchema = z.object({
   nombre: z.string().min(2),
@@ -917,12 +946,16 @@ export type CountryCode = z.infer<typeof countryCodeSchema>;
 export type MercadoPagoCountry = z.infer<typeof mercadoPagoCountrySchema>;
 export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 export type PaymentProvider = z.infer<typeof paymentProviderSchema>;
+export type AccountPlanChangeStatus = z.infer<typeof accountPlanChangeStatusSchema>;
 export type BillingCycle = z.infer<typeof billingCycleSchema>;
 export type PaidPlanId = z.infer<typeof paidPlanIdSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPagoSubscriptionSchema>;
 export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
+export type ChangeAccountPlanInput = z.infer<typeof changeAccountPlanSchema>;
+export type CancelAccountSubscriptionInput = z.infer<typeof cancelAccountSubscriptionSchema>;
+export type ReactivateAccountSubscriptionInput = z.infer<typeof reactivateAccountSubscriptionSchema>;
 export type CreateBarberiaInput = z.infer<typeof createBarberiaSchema>;
 export type UpdateBarberiaInput = z.infer<typeof updateBarberiaSchema>;
 export type CreateSucursalInput = z.infer<typeof createSucursalSchema>;
@@ -1135,4 +1168,21 @@ export function accountPlanToPaidPlanId(plan: AccountPlan): PaidPlanId | null {
   }
 
   return null;
+}
+
+export function getAccountPlanTier(plan: AccountPlan) {
+  switch (plan) {
+    case 'INITIAL':
+      return 0;
+    case 'PROFESSIONAL':
+      return 1;
+    case 'MULTI_BRANCH':
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+export function compareAccountPlanTier(left: AccountPlan, right: AccountPlan) {
+  return getAccountPlanTier(left) - getAccountPlanTier(right);
 }

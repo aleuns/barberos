@@ -99,8 +99,8 @@ Flujo esperado:
 2. Confirmar que `npm run mercadopago:whoami` devuelve `matchesConfiguredSeller: true`.
 3. Register con plan pago.
 4. Crear `Account` con estado `pending_payment`.
-5. Backend crea la preferencia con el vendedor TEST.
-6. Frontend redirige a `sandbox_init_point`.
+5. Backend crea la suscripcion recurrente `preapproval` con el vendedor TEST.
+6. Frontend redirige a `sandbox_init_point` o `init_point` de la suscripcion.
 7. Iniciar sesión en checkout con la cuenta compradora TEST.
 8. Pagar con una tarjeta de prueba aprobada.
 9. Volver por `success`, `pending` o `failure`.
@@ -111,6 +111,7 @@ Resultado esperado:
 
 - `success_url` por si sola no activa nada.
 - El dashboard queda habilitado solo si la suscripcion pasa a `ACTIVE` desde backend.
+- En upgrades, `Cuenta.plan` no debe cambiar hasta que Mercado Pago informe la suscripcion recurrente como `ACTIVE`.
 
 ## 5. Comandos exactos
 
@@ -158,7 +159,7 @@ Importante:
 El frontend debe hablar solo con el backend de Barber Manager:
 
 ```http
-POST /api/payments/mercado-pago/subscriptions
+POST /api/payments/mercado-pago/recurring-subscriptions
 ```
 
 Payload:
@@ -176,14 +177,18 @@ Response:
 
 ```json
 {
-  "checkoutUrl": "https://..."
+  "checkoutUrl": "https://...",
+  "subscription": {
+    "providerReferenceType": "PREAPPROVAL",
+    "providerReferenceId": "preapp_123"
+  }
 }
 ```
 
 Comportamiento esperado:
 
 - El frontend llama al backend.
-- El backend crea el checkout usando el `MERCADOPAGO_ACCESS_TOKEN` privado.
+- El backend crea la suscripcion recurrente usando el `MERCADOPAGO_ACCESS_TOKEN` privado.
 - El frontend recibe `checkoutUrl`.
 - El frontend redirige a Mercado Pago.
 
@@ -195,6 +200,8 @@ Para dejar de probar a ciegas, Barber Manager ahora expone estos endpoints de ba
 GET /api/payments/mercadopago/debug/me
 GET /api/payments/mercadopago/status/:paymentId
 GET /api/payments/mercadopago/preference/:preferenceId
+GET /api/payments/mercadopago/preapproval/:preapprovalId
+GET /api/payments/mercadopago/authorized-payment/:authorizedPaymentId
 ```
 
 Uso esperado:
@@ -218,6 +225,46 @@ Uso esperado:
   - `merchant_account_id`
   - `payer` con email e identificacion enmascarados
 - `preference/:preferenceId` permite inspeccionar la preferencia real cuando el checkout falla antes de generar `payment_id` o antes de redirigir a Barber Manager.
+- `preapproval/:preapprovalId` permite inspeccionar la suscripcion recurrente creada en Mercado Pago, su estado y proximo cobro.
+- `authorized-payment/:authorizedPaymentId` permite inspeccionar el cobro concreto asociado a una suscripcion recurrente.
+
+## 7.2 Webhooks recurrentes esperados
+
+El webhook de Barber Manager ahora debe aceptar y procesar estos recursos de Mercado Pago:
+
+- `payment`
+- `preapproval`
+- `authorized_payment`
+
+Comportamiento esperado:
+
+- Cada webhook se audita en `PaymentWebhookEvent`.
+- `preapproval` sincroniza el estado general de la suscripcion recurrente.
+- `authorized_payment` actualiza el ultimo estado de cobro y puede re-sincronizar la suscripcion asociada.
+- El plan operativo de la cuenta se actualiza solo cuando la suscripcion queda `ACTIVE`.
+
+## 7.3 Politica local de cambios de plan
+
+Primera version implementada para Barber Manager:
+
+- Upgrade: crea un `preapproval` nuevo. La cuenta queda con `changeStatus = UPGRADE_PENDING` y el plan operativo no cambia hasta que Mercado Pago confirme la nueva suscripcion. Cuando el nuevo `preapproval` queda `ACTIVE`, Barber Manager intenta cancelar la suscripcion anterior y recien ahi activa el nuevo plan.
+- Downgrade entre planes pagos: se programa localmente con `changeStatus = DOWNGRADE_SCHEDULED`, se mantiene el plan actual hasta `changeEffectiveAt` y se actualiza el `preapproval` actual para que el proximo cobro use el importe del plan menor.
+- Downgrade a `INITIAL`: se programa para fin de ciclo y se cancela la renovacion automatica en Mercado Pago en el momento de la solicitud.
+- Cancelacion del servicio: usa `changeStatus = CANCELLATION_SCHEDULED`, cancela la renovacion automatica en Mercado Pago y mantiene acceso premium hasta `changeEffectiveAt`. Al vencer, la cuenta vuelve a `INITIAL` con estado `TRIAL`.
+- Reactivacion: si la cancelacion todavia no vencio, intenta reactivar el `preapproval` actual y limpia la cancelacion programada.
+
+Auditoria local:
+
+- Los webhooks siguen en `PaymentWebhookEvent`.
+- Los cambios funcionales de plan y lifecycle quedan en `AccountSubscriptionChange`.
+
+Endpoints nuevos:
+
+```http
+POST /api/payments/subscription/change-plan
+POST /api/payments/subscription/cancel
+POST /api/payments/subscription/reactivate
+```
 
 Cuando la web vuelve por `/payment/success`, `/payment/pending` o `/payment/failure`, las pantallas consultan ese endpoint si reciben `payment_id` o `collection_id`.
 

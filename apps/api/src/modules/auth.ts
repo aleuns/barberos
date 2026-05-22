@@ -9,6 +9,7 @@ import { createInitialSubscription, serializeSubscription } from '../lib/payment
 import { prisma } from '../lib/prisma';
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
+import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE } from '../services/referral.service';
 
 function normalizeSlug(value: string) {
@@ -133,6 +134,26 @@ async function resolveAccessibleAccount(user: any, activeBarberiaId?: string | n
   return null;
 }
 
+async function resolveUpToDateAccessibleAccount(user: any, activeBarberiaId?: string | null) {
+  const accessibleAccount = await resolveAccessibleAccount(user, activeBarberiaId);
+  if (!accessibleAccount?.subscription) {
+    return accessibleAccount;
+  }
+
+  const updatedSubscription = await applyDueSubscriptionTransition(prisma, accessibleAccount.id);
+  if (!updatedSubscription) {
+    return accessibleAccount;
+  }
+
+  return prisma.cuenta.findUnique({
+    where: { id: accessibleAccount.id },
+    include: {
+      branding: true,
+      subscription: true,
+    },
+  });
+}
+
 async function serializeSession(
   app: FastifyInstance,
   user: any,
@@ -141,7 +162,7 @@ async function serializeSession(
   fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
 ) {
   const resolvedBarberiaId = activeBarberiaId ?? user.barberias[0]?.barberiaId ?? null;
-  const accessibleAccount = await resolveAccessibleAccount(user, resolvedBarberiaId);
+  const accessibleAccount = await resolveUpToDateAccessibleAccount(user, resolvedBarberiaId);
   const sucursales = await loadActiveSucursales(resolvedBarberiaId);
   const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId);
   const accessDecision = buildAccessDecision(accessibleAccount);
@@ -178,7 +199,7 @@ async function serializeCurrentUser(
   activeSucursalId?: string | null,
   fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
 ) {
-  const accessibleAccount = await resolveAccessibleAccount(user, activeBarberiaId ?? null);
+  const accessibleAccount = await resolveUpToDateAccessibleAccount(user, activeBarberiaId ?? null);
   const sucursales = await loadActiveSucursales(activeBarberiaId ?? null);
   const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId);
   const accessDecision = buildAccessDecision(accessibleAccount);

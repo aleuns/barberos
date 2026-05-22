@@ -83,6 +83,31 @@ enum PaymentProvider {
   MANUAL
 }
 
+enum PaymentProviderReferenceType {
+  CHECKOUT_PREFERENCE
+  PREAPPROVAL
+}
+
+enum AccountPlanChangeStatus {
+  NONE
+  UPGRADE_PENDING
+  DOWNGRADE_SCHEDULED
+  CANCELLATION_SCHEDULED
+  CANCELLED
+  REACTIVATION_PENDING
+}
+
+enum AccountSubscriptionChangeType {
+  UPGRADE
+  DOWNGRADE
+  CANCELLATION
+  REACTIVATION
+  WEBHOOK_SYNC
+  PAYMENT_APPROVED
+  PAYMENT_FAILED
+  REPLACED
+}
+
 enum TurnoEstado {
   PENDIENTE
   CONFIRMADO
@@ -327,6 +352,8 @@ model Cuenta {
   barberias    Barberia[]
   clientes     Cliente[]
   barberos     Barbero[]
+  paymentWebhookEvents PaymentWebhookEvent[]
+  subscriptionChanges AccountSubscriptionChange[]
 }
 
 model AccountSubscription {
@@ -337,21 +364,86 @@ model AccountSubscription {
   status             AccountSubscriptionStatus @default(TRIAL)
   provider           PaymentProvider?
   externalReference  String                    @unique
+  providerReferenceType PaymentProviderReferenceType?
   providerReferenceId String?
   providerPaymentId  String?
+  changeStatus       AccountPlanChangeStatus   @default(NONE)
+  pendingPlan        AccountPlan?
+  changeEffectiveAt  DateTime?
+  cancelAtPeriodEnd  Boolean                   @default(false)
   checkoutUrl        String?
   lastProviderStatus String?
+  lastPaymentStatus  String?
+  lastPaymentAt      DateTime?
   activatedAt        DateTime?
   nextBillingAt      DateTime?
   gracePeriodEndsAt  DateTime?
+  cancelledAt        DateTime?
+  recurringAmount    Int?
+  recurringCurrency  String?
+  recurringInterval  Int?
+  recurringIntervalUnit String?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
   account            Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  webhookEvents      PaymentWebhookEvent[]
+  changes            AccountSubscriptionChange[]
 
   @@index([status])
   @@index([provider])
+  @@index([providerReferenceType])
+  @@index([providerReferenceId])
+  @@index([changeStatus])
+  @@index([changeEffectiveAt])
   @@index([nextBillingAt])
   @@index([gracePeriodEndsAt])
+}
+
+model AccountSubscriptionChange {
+  id                    String                        @id @default(cuid())
+  accountId             String
+  subscriptionId        String?
+  type                  AccountSubscriptionChangeType
+  status                AccountPlanChangeStatus?
+  fromPlan              AccountPlan?
+  toPlan                AccountPlan?
+  fromProviderReferenceId String?
+  toProviderReferenceId String?
+  effectiveAt           DateTime?
+  note                  String?
+  payloadJson           Json?
+  processedAt           DateTime?
+  createdAt             DateTime                      @default(now())
+  account               Cuenta                        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  subscription          AccountSubscription?          @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([subscriptionId])
+  @@index([type])
+  @@index([status])
+}
+
+model PaymentWebhookEvent {
+  id               String          @id @default(cuid())
+  provider         PaymentProvider
+  eventType        String?
+  action           String?
+  resourceType     String?
+  resourceId       String?
+  externalReference String?
+  requestId        String?
+  accountId        String?
+  subscriptionId   String?
+  payloadJson      Json?
+  processedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  account          Cuenta?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  subscription     AccountSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([provider, resourceType, resourceId])
+  @@index([accountId])
+  @@index([subscriptionId])
+  @@index([createdAt])
 }
 
 model AccountBranding {

@@ -15,12 +15,26 @@ type AccountState = {
     countryCode: string;
     status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
     provider: 'MERCADO_PAGO' | 'MANUAL' | null;
+    providerReferenceType?: 'CHECKOUT_PREFERENCE' | 'PREAPPROVAL' | null;
+    changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
+    pendingPlan?: AccountPlan | null;
+    changeEffectiveAt?: string | null;
+    cancelAtPeriodEnd?: boolean;
     checkoutUrl?: string | null;
     activatedAt?: string | null;
     nextBillingAt?: string | null;
     gracePeriodEndsAt?: string | null;
+    cancelledAt?: string | null;
     externalReference?: string;
+    providerReferenceId?: string | null;
+    providerPaymentId?: string | null;
     lastProviderStatus?: string | null;
+    lastPaymentStatus?: string | null;
+    lastPaymentAt?: string | null;
+    recurringAmount?: number | null;
+    recurringCurrency?: string | null;
+    recurringInterval?: number | null;
+    recurringIntervalUnit?: string | null;
   } | null;
   branding: {
     businessName?: string | null;

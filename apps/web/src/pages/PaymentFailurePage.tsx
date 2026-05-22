@@ -67,7 +67,7 @@ export function PaymentFailurePage() {
     setSubmitting(true);
     setMessage('');
     try {
-      const { data } = await api.post('/payments/mercado-pago/subscriptions', {
+      const { data } = await api.post('/payments/mercado-pago/recurring-subscriptions', {
         accountId: account.id,
         planId,
         billingCycle: 'monthly',

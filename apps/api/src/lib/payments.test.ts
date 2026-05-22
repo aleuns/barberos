@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildMercadoPagoRecurringSubscriptionPayload,
   buildMercadoPagoSubscriptionPreferencePayload,
+  getMercadoPagoConfig,
   humanizeMercadoPagoApiError,
+  mapMercadoPagoPreapprovalStatus,
   mapMercadoPagoStatus,
   resolveMercadoPagoCheckoutUrl,
+  sanitizeMercadoPagoPreapproval,
+  summarizeMercadoPagoRecurringSubscriptionPayload,
   sanitizeMercadoPagoPayment,
   summarizeMercadoPagoPreference,
   summarizeMercadoPagoPreferencePayload,
@@ -49,6 +54,40 @@ test('buildMercadoPagoSubscriptionPreferencePayload includes back_urls and omits
     failure: 'http://localhost:5174/payment/failure?provider=mercado_pago',
   });
   assert.equal('payer' in (payload ?? {}), false);
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload includes recurring metadata and pending back_url', () => {
+  const expectedAmount = getMercadoPagoConfig('PROFESSIONAL', 'AR')?.price;
+  const payload = buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: 'owner@example.com',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  });
+
+  assert.ok(payload);
+  assert.equal(typeof expectedAmount, 'number');
+  assert.equal(payload?.back_url, 'http://localhost:5174/payment/pending?provider=mercado_pago&flow=recurring');
+  assert.equal(payload?.payer_email, 'owner@example.com');
+  assert.deepEqual(payload?.auto_recurring, {
+    frequency: 1,
+    frequency_type: 'months',
+    transaction_amount: expectedAmount,
+    currency_id: 'ARS',
+  });
 });
 
 test('summarizeMercadoPagoPreference reports url availability', () => {
@@ -124,12 +163,51 @@ test('summarizeMercadoPagoPreferencePayload keeps troubleshooting fields and mas
   });
 });
 
+test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troubleshooting fields', () => {
+  const payload = summarizeMercadoPagoRecurringSubscriptionPayload({
+    reason: 'Plan Profesional - Barber Manager',
+    external_reference: 'acct_123',
+    payer_email: 'buyer@example.com',
+    back_url: 'https://example.test/payment/pending?provider=mercado_pago&flow=recurring',
+    notification_url: 'https://example.test/api/payments/mercado-pago/webhook',
+    status: 'pending',
+    auto_recurring: {
+      frequency: 1,
+      frequency_type: 'months',
+      transaction_amount: 40000,
+      currency_id: 'ARS',
+    },
+    metadata: { planId: 'professional_monthly' },
+  });
+
+  assert.deepEqual(payload, {
+    reason: 'Plan Profesional - Barber Manager',
+    externalReference: 'acct_123',
+    payerEmailMasked: 'bu***@example.com',
+    backUrl: 'https://example.test/payment/pending?provider=mercado_pago&flow=recurring',
+    notificationUrl: 'https://example.test/api/payments/mercado-pago/webhook',
+    status: 'pending',
+    frequency: 1,
+    frequencyType: 'months',
+    transactionAmount: 40000,
+    currencyId: 'ARS',
+    metadata: { planId: 'professional_monthly' },
+  });
+});
+
 test('mapMercadoPagoStatus maps provider states into subscription states', () => {
   assert.equal(mapMercadoPagoStatus('approved'), 'ACTIVE');
   assert.equal(mapMercadoPagoStatus('rejected'), 'PAYMENT_FAILED');
   assert.equal(mapMercadoPagoStatus('cancelled'), 'PAYMENT_FAILED');
   assert.equal(mapMercadoPagoStatus('refunded'), 'CANCELLED');
   assert.equal(mapMercadoPagoStatus('in_process'), 'PENDING_PAYMENT');
+});
+
+test('mapMercadoPagoPreapprovalStatus maps provider states into recurring subscription states', () => {
+  assert.equal(mapMercadoPagoPreapprovalStatus('authorized'), 'ACTIVE');
+  assert.equal(mapMercadoPagoPreapprovalStatus('pending'), 'PENDING_PAYMENT');
+  assert.equal(mapMercadoPagoPreapprovalStatus('paused'), 'SUSPENDED');
+  assert.equal(mapMercadoPagoPreapprovalStatus('cancelled'), 'CANCELLED');
 });
 
 test('humanizeMercadoPagoApiError explains same user sandbox failure', () => {
@@ -230,6 +308,49 @@ test('sanitizeMercadoPagoPayment hides sensitive payer fields and preserves stat
           type: 'DNI',
           numberMasked: '12***78',
         },
+      },
+    },
+  );
+});
+
+test('sanitizeMercadoPagoPreapproval keeps recurring fields and masks payer email', () => {
+  assert.deepEqual(
+    sanitizeMercadoPagoPreapproval({
+      id: 'pre_123',
+      status: 'authorized',
+      external_reference: 'acct_123',
+      reason: 'Plan Profesional - Barber Manager',
+      back_url: 'https://example.test/payment/pending?provider=mercado_pago&flow=recurring',
+      init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_123',
+      sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_123',
+      date_created: '2026-01-01T00:00:00.000-04:00',
+      last_modified: '2026-01-01T00:01:00.000-04:00',
+      next_payment_date: '2026-02-01T00:00:00.000-04:00',
+      payer_email: 'buyer@example.com',
+      auto_recurring: {
+        frequency: 1,
+        frequency_type: 'months',
+        transaction_amount: 40000,
+        currency_id: 'ARS',
+      },
+    }),
+    {
+      id: 'pre_123',
+      status: 'authorized',
+      external_reference: 'acct_123',
+      reason: 'Plan Profesional - Barber Manager',
+      back_url: 'https://example.test/payment/pending?provider=mercado_pago&flow=recurring',
+      init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_123',
+      sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_123',
+      date_created: '2026-01-01T00:00:00.000-04:00',
+      last_modified: '2026-01-01T00:01:00.000-04:00',
+      next_payment_date: '2026-02-01T00:00:00.000-04:00',
+      payer_email_masked: 'bu***@example.com',
+      auto_recurring: {
+        frequency: 1,
+        frequency_type: 'months',
+        transaction_amount: 40000,
+        currency_id: 'ARS',
       },
     },
   );
