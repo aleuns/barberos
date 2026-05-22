@@ -1,4 +1,4 @@
-import { buildRegisterPath, type AccountPlan } from '@barberia/shared';
+import { normalizeReferralCode, type AccountPlan } from '@barberia/shared';
 import { useMemo, useState } from 'react';
 import {
   formatPlanCurrency,
@@ -10,7 +10,6 @@ import {
   type LandingPlan,
   type LandingPlanId,
 } from '../data/plans';
-import { appRegisterUrl } from '../data/config';
 
 const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
   initial: 'INITIAL',
@@ -100,10 +99,14 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
               {plans.map((plan) => {
                 const pricing = renderPriceBlock(plan, billingCycle, true);
                 const isExpanded = expandedPlanId === plan.id;
-                const registerHref = `${appRegisterUrl}${buildRegisterPath({
-                  plan: landingPlanIdToAccountPlan[plan.id],
-                  referralCode,
-                })}`;
+                const normalizedReferralCode = normalizeReferralCode(referralCode);
+                const registerUrl = new URL(plan.href);
+
+                if (normalizedReferralCode) {
+                  registerUrl.searchParams.set('ref', normalizedReferralCode);
+                }
+
+                const registerHref = registerUrl.toString();
 
                 return (
                   <article
