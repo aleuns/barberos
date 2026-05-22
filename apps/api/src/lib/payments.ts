@@ -340,14 +340,12 @@ export function buildMercadoPagoRecurringSubscriptionPayload(input: {
   }
 
   const recurring = recurringFrequencyByCycle[input.billingCycle];
-  const backUrl = getRecurringPaymentReturnUrl(options?.backUrl);
   const notificationUrl = options?.notificationUrl === undefined ? env.MERCADOPAGO_NOTIFICATION_URL : options.notificationUrl;
 
   return {
     reason: `${planLabels[input.plan]} - ${input.account.businessName}`,
     external_reference: input.subscription.externalReference,
     payer_email: input.account.owner.email,
-    back_url: backUrl,
     ...(notificationUrl ? { notification_url: notificationUrl } : {}),
     status: 'pending',
     auto_recurring: {

@@ -58,7 +58,7 @@ test('buildMercadoPagoSubscriptionPreferencePayload includes back_urls and omits
   assert.equal('payer' in (payload ?? {}), false);
 });
 
-test('buildMercadoPagoRecurringSubscriptionPayload includes recurring metadata and pending back_url', () => {
+test('buildMercadoPagoRecurringSubscriptionPayload omits back_url and keeps recurring metadata', () => {
   const expectedAmount = getMercadoPagoConfig('PROFESSIONAL', 'AR')?.price;
   const payload = buildMercadoPagoRecurringSubscriptionPayload({
     plan: 'PROFESSIONAL',
@@ -79,13 +79,12 @@ test('buildMercadoPagoRecurringSubscriptionPayload includes recurring metadata a
       externalReference: 'acct_acct_123_external',
     },
   }, {
-    backUrl: 'https://app.barberos.fashion/payment/mercadopago/return',
     notificationUrl: 'https://api.barberos.fashion/api/payments/mercado-pago/webhook',
   });
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.equal(payload?.back_url, 'https://app.barberos.fashion/payment/mercadopago/return');
+  assert.equal('back_url' in (payload ?? {}), false);
   assert.equal(payload?.payer_email, 'owner@example.com');
   assert.deepEqual(payload?.auto_recurring, {
     frequency: 1,
