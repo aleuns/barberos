@@ -53,12 +53,33 @@ import { awardReferralPointsIfEligible } from '../services/referral.service';
 async function loadOwnedAccount(userId: string) {
   return prisma.cuenta.findUnique({
     where: { ownerId: userId },
+  import { env } from '../lib/env';
     include: {
       owner: true,
       subscription: true,
     },
   });
 }
+
+    app.get('/payments/mercado-pago/return', async (request, reply) => {
+      const redirectUrl = new URL('/payment/mercadopago/return', env.WEB_ORIGIN);
+      const query = request.query as Record<string, string | string[] | undefined>;
+
+      for (const [key, value] of Object.entries(query)) {
+        if (typeof value === 'string') {
+          redirectUrl.searchParams.append(key, value);
+          continue;
+        }
+
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            redirectUrl.searchParams.append(key, item);
+          }
+        }
+      }
+
+      return reply.redirect(302, redirectUrl.toString());
+    });
 
 async function loadAccessibleAccount(userId: string, barberiaId?: string | null) {
   const ownedAccount = await loadOwnedAccount(userId);
@@ -419,6 +440,26 @@ async function activateSubscriptionManually(accountId: string, note: string) {
 }
 
 export async function registerPaymentRoutes(app: FastifyInstance) {
+  app.get('/payments/mercado-pago/return', async (request, reply) => {
+    const redirectUrl = new URL('/payment/mercadopago/return', env.WEB_ORIGIN);
+    const query = request.query as Record<string, string | string[] | undefined>;
+
+    for (const [key, value] of Object.entries(query)) {
+      if (typeof value === 'string') {
+        redirectUrl.searchParams.append(key, value);
+        continue;
+      }
+
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          redirectUrl.searchParams.append(key, item);
+        }
+      }
+    }
+
+    return reply.redirect(302, redirectUrl.toString());
+  });
+
   app.post('/admin/payments/accounts/:accountId/activate-manual', { preHandler: [requireAuth, requireSuperadmin] }, async (request, reply) => {
     const params = request.params as { accountId?: string };
     const accountId = params.accountId?.trim();
@@ -1040,6 +1081,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           id: account.subscription.id,
           externalReference: account.subscription.externalReference,
         },
+        logger: request.log,
       });
 
       if (!preapproval) {

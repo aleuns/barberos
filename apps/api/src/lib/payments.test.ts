@@ -58,7 +58,7 @@ test('buildMercadoPagoSubscriptionPreferencePayload includes back_urls and omits
   assert.equal('payer' in (payload ?? {}), false);
 });
 
-test('buildMercadoPagoRecurringSubscriptionPayload omits back_url and keeps recurring metadata', () => {
+test('buildMercadoPagoRecurringSubscriptionPayload sends string back_url and keeps recurring metadata', () => {
   const expectedAmount = getMercadoPagoConfig('PROFESSIONAL', 'AR')?.price;
   const payload = buildMercadoPagoRecurringSubscriptionPayload({
     plan: 'PROFESSIONAL',
@@ -79,12 +79,15 @@ test('buildMercadoPagoRecurringSubscriptionPayload omits back_url and keeps recu
       externalReference: 'acct_acct_123_external',
     },
   }, {
+    backUrl: 'https://api.barberos.fashion/api/payments/mercado-pago/return',
     notificationUrl: 'https://api.barberos.fashion/api/payments/mercado-pago/webhook',
   });
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.equal('back_url' in (payload ?? {}), false);
+  assert.equal(payload?.back_url, 'https://api.barberos.fashion/api/payments/mercado-pago/return');
+  assert.equal('back_urls' in (payload ?? {}), false);
+  assert.equal('auto_return' in (payload ?? {}), false);
   assert.equal(payload?.payer_email, 'owner@example.com');
   assert.deepEqual(payload?.auto_recurring, {
     frequency: 1,
@@ -99,9 +102,16 @@ test('validateMercadoPagoBackUrl accepts explicit production https url', () => {
     validateMercadoPagoBackUrl('https://app.barberos.fashion/payment/mercadopago/return', { requireHttps: true }),
     {
       valid: true,
-      normalizedUrl: 'https://app.barberos.fashion/payment/mercadopago/return',
+      value: 'https://app.barberos.fashion/payment/mercadopago/return',
     },
   );
+});
+
+test('validateMercadoPagoBackUrl rejects invisible characters', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('https://api.barberos.fashion/api/payments/mercado-pago/return\n', { requireHttps: true }), {
+    valid: false,
+    reason: 'leading_or_trailing_whitespace',
+  });
 });
 
 test('validateMercadoPagoBackUrl rejects relative path', () => {
@@ -234,6 +244,29 @@ test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troublesh
     externalReference: 'acct_123',
     payerEmailMasked: 'bu***@example.com',
     backUrl: 'https://example.test/',
+    payloadJson: JSON.stringify({
+      reason: 'Plan Profesional - Barber Manager',
+      external_reference: 'acct_123',
+      payer_email: 'buyer@example.com',
+      back_url: 'https://example.test/',
+      notification_url: 'https://example.test/api/payments/mercado-pago/webhook',
+      status: 'pending',
+      auto_recurring: {
+        frequency: 1,
+        frequency_type: 'months',
+        transaction_amount: 40000,
+        currency_id: 'ARS',
+      },
+      metadata: { planId: 'professional_monthly' },
+    }),
+    backUrlJson: '"https://example.test/"',
+    backUrlType: 'string',
+    backUrlLength: 'https://example.test/'.length,
+    backUrlCharCodes: Array.from('https://example.test/').map((char) => char.charCodeAt(0)),
+    hasBackUrlsObject: false,
+    hasAutoReturn: false,
+    backUrlIsArray: false,
+    backUrlIsObject: false,
     notificationUrl: 'https://example.test/api/payments/mercado-pago/webhook',
     status: 'pending',
     frequency: 1,
@@ -242,6 +275,33 @@ test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troublesh
     currencyId: 'ARS',
     metadata: { planId: 'professional_monthly' },
   });
+});
+
+test('summarizeMercadoPagoRecurringSubscriptionPayload includes raw back_url diagnostics', () => {
+  const payload = summarizeMercadoPagoRecurringSubscriptionPayload({
+    reason: 'Plan Profesional - Barber Manager',
+    external_reference: 'acct_123',
+    payer_email: 'buyer@example.com',
+    back_url: 'https://api.barberos.fashion/api/payments/mercado-pago/return',
+    notification_url: 'https://api.barberos.fashion/api/payments/mercado-pago/webhook',
+    status: 'pending',
+    auto_recurring: {
+      frequency: 1,
+      frequency_type: 'months',
+      transaction_amount: 40000,
+      currency_id: 'ARS',
+    },
+    metadata: { planId: 'professional_monthly' },
+  });
+
+  assert.equal(payload.backUrl, 'https://api.barberos.fashion/api/payments/mercado-pago/return');
+  assert.equal(payload.backUrlJson, '"https://api.barberos.fashion/api/payments/mercado-pago/return"');
+  assert.equal(payload.backUrlType, 'string');
+  assert.equal(payload.hasBackUrlsObject, false);
+  assert.equal(payload.hasAutoReturn, false);
+  assert.equal(payload.backUrlIsArray, false);
+  assert.equal(payload.backUrlIsObject, false);
+  assert.ok(Array.isArray(payload.backUrlCharCodes));
 });
 
 test('mapMercadoPagoStatus maps provider states into subscription states', () => {
