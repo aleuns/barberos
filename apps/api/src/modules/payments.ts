@@ -27,6 +27,7 @@ import {
   mapMercadoPagoAuthorizedPaymentStatus,
   mapMercadoPagoPreapprovalStatus,
   mapMercadoPagoStatus,
+  MercadoPagoApiError,
   paidPlanIdMatchesAccountPlan,
   resolveMercadoPagoCheckoutUrl,
   sanitizeMercadoPagoAuthorizedPayment,
@@ -1095,7 +1096,16 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
-      request.log.error({ mercadopago: getMercadoPagoDebugConfig(), accountId: account.id, error: error instanceof Error ? error.message : 'create_preapproval_failed' }, 'Mercado Pago recurring subscription creation failed');
+      request.log.error({
+        mercadopago: {
+          ...getMercadoPagoDebugConfig(),
+          errorStatusCode: error instanceof MercadoPagoApiError ? error.statusCode : null,
+          errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
+          errorRaw: error instanceof MercadoPagoApiError ? error.raw : null,
+        },
+        accountId: account.id,
+        error: error instanceof Error ? error.message : 'create_preapproval_failed',
+      }, 'Mercado Pago recurring subscription creation failed');
 
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
