@@ -208,8 +208,51 @@ export function getPaymentReturnUrls() {
   };
 }
 
-export function getRecurringPaymentReturnUrl() {
-  return new URL('/', env.MERCADOPAGO_PENDING_URL).toString();
+type MercadoPagoBackUrlValidationResult =
+  | { valid: true; normalizedUrl: string }
+  | { valid: false; reason: string };
+
+export function validateMercadoPagoBackUrl(value?: string | null, options?: { requireHttps?: boolean }): MercadoPagoBackUrlValidationResult {
+  const candidate = typeof value === 'string' ? value.trim() : '';
+  if (!candidate) {
+    return { valid: false, reason: 'missing' };
+  }
+
+  const normalizedCandidate = candidate.toLowerCase();
+  if (normalizedCandidate.includes('undefined') || normalizedCandidate.includes('null')) {
+    return { valid: false, reason: 'contains_invalid_token' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { valid: false, reason: 'invalid_url' };
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return { valid: false, reason: 'invalid_protocol' };
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(hostname)) {
+    return { valid: false, reason: 'local_hostname' };
+  }
+
+  if ((options?.requireHttps ?? env.MERCADOPAGO_ENV === 'production') && parsed.protocol !== 'https:') {
+    return { valid: false, reason: 'https_required' };
+  }
+
+  return { valid: true, normalizedUrl: parsed.toString() };
+}
+
+export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL) {
+  const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: env.MERCADOPAGO_ENV === 'production' });
+  if (!validation.valid) {
+    throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
+  }
+
+  return validation.normalizedUrl;
 }
 
 export function getMercadoPagoDebugConfig() {
@@ -222,10 +265,11 @@ export function getMercadoPagoDebugConfig() {
     publicKeyMasked: maskCredential(env.MERCADOPAGO_PUBLIC_KEY),
     configuredSellerUserId: env.MERCADOPAGO_SELLER_USER_ID ?? null,
     payerPrefillEnabled: env.MERCADOPAGO_ENV !== 'sandbox',
+    backUrl: env.MERCADOPAGO_BACK_URL ?? null,
     successUrl: env.MERCADOPAGO_SUCCESS_URL,
     pendingUrl: env.MERCADOPAGO_PENDING_URL,
     failureUrl: env.MERCADOPAGO_FAILURE_URL,
-    webhookUrl: env.MERCADOPAGO_WEBHOOK_URL ?? null,
+    notificationUrl: env.MERCADOPAGO_NOTIFICATION_URL ?? null,
   };
 }
 
@@ -256,7 +300,7 @@ export function buildMercadoPagoSubscriptionPreferencePayload(input: {
     ],
     external_reference: input.subscription.externalReference,
     back_urls: backUrls,
-    notification_url: env.MERCADOPAGO_WEBHOOK_URL,
+    notification_url: env.MERCADOPAGO_NOTIFICATION_URL,
     metadata: {
       accountId: input.account.id,
       subscriptionId: input.subscription.id,
@@ -288,7 +332,7 @@ export function buildMercadoPagoRecurringSubscriptionPayload(input: {
   countryCode: string;
   account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
   subscription: { id: string; externalReference: string };
-}) {
+}, options?: { backUrl?: string; notificationUrl?: string | null }) {
   const countryCode = normalizeCountryCode(input.countryCode);
   const config = getMercadoPagoConfig(input.plan, countryCode);
   if (!config) {
@@ -296,13 +340,15 @@ export function buildMercadoPagoRecurringSubscriptionPayload(input: {
   }
 
   const recurring = recurringFrequencyByCycle[input.billingCycle];
+  const backUrl = getRecurringPaymentReturnUrl(options?.backUrl);
+  const notificationUrl = options?.notificationUrl === undefined ? env.MERCADOPAGO_NOTIFICATION_URL : options.notificationUrl;
 
   return {
     reason: `${planLabels[input.plan]} - ${input.account.businessName}`,
     external_reference: input.subscription.externalReference,
     payer_email: input.account.owner.email,
-    back_url: getRecurringPaymentReturnUrl(),
-    notification_url: env.MERCADOPAGO_WEBHOOK_URL,
+    back_url: backUrl,
+    ...(notificationUrl ? { notification_url: notificationUrl } : {}),
     status: 'pending',
     auto_recurring: {
       frequency: recurring.frequency,
@@ -429,7 +475,7 @@ export function humanizeMercadoPagoApiError(raw: string) {
     return 'Mercado Pago rechazó la credencial configurada en el backend. Revisá la credencial del vendedor configurada en .env.';
   }
 
-  if (details.includes('invalid back_urls') || details.includes('back_urls') || details.includes('invalid notification_url')) {
+  if (details.includes('invalid value for back_url') || details.includes('invalid back_url') || details.includes('invalid back_urls') || details.includes('back_url') || details.includes('back_urls') || details.includes('invalid notification_url')) {
     return 'Mercado Pago rechazó la configuración de retorno o webhook. Revisá las URLs success, pending, failure y notification_url del backend.';
   }
 

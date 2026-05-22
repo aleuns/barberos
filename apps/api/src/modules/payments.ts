@@ -1104,6 +1104,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       request.log.error({
         mercadopago: {
           ...getMercadoPagoDebugConfig(),
+          payload: recurringPayloadSummary,
           errorStatusCode: error instanceof MercadoPagoApiError ? error.statusCode : null,
           errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
           errorRaw: error instanceof MercadoPagoApiError ? error.raw : null,

@@ -15,6 +15,7 @@ import {
   summarizeMercadoPagoPreference,
   summarizeMercadoPagoPreferencePayload,
   summarizeMercadoPagoUser,
+  validateMercadoPagoBackUrl,
 } from './payments';
 
 test('resolveMercadoPagoCheckoutUrl prefers sandbox url in sandbox env', () => {
@@ -77,17 +78,65 @@ test('buildMercadoPagoRecurringSubscriptionPayload includes recurring metadata a
       id: 'sub_123',
       externalReference: 'acct_acct_123_external',
     },
+  }, {
+    backUrl: 'https://app.barberos.fashion/payment/mercadopago/return',
+    notificationUrl: 'https://api.barberos.fashion/api/payments/mercado-pago/webhook',
   });
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.equal(payload?.back_url, 'http://localhost:5174/');
+  assert.equal(payload?.back_url, 'https://app.barberos.fashion/payment/mercadopago/return');
   assert.equal(payload?.payer_email, 'owner@example.com');
   assert.deepEqual(payload?.auto_recurring, {
     frequency: 1,
     frequency_type: 'months',
     transaction_amount: expectedAmount,
     currency_id: 'ARS',
+  });
+});
+
+test('validateMercadoPagoBackUrl accepts explicit production https url', () => {
+  assert.deepEqual(
+    validateMercadoPagoBackUrl('https://app.barberos.fashion/payment/mercadopago/return', { requireHttps: true }),
+    {
+      valid: true,
+      normalizedUrl: 'https://app.barberos.fashion/payment/mercadopago/return',
+    },
+  );
+});
+
+test('validateMercadoPagoBackUrl rejects relative path', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('/payment/success', { requireHttps: true }), {
+    valid: false,
+    reason: 'invalid_url',
+  });
+});
+
+test('validateMercadoPagoBackUrl rejects url without protocol', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('app.barberos.fashion/payment/success', { requireHttps: true }), {
+    valid: false,
+    reason: 'invalid_url',
+  });
+});
+
+test('validateMercadoPagoBackUrl rejects localhost', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('http://localhost:5173/payment/success', { requireHttps: true }), {
+    valid: false,
+    reason: 'local_hostname',
+  });
+});
+
+test('validateMercadoPagoBackUrl rejects undefined path fragments', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('undefined/payment/success', { requireHttps: true }), {
+    valid: false,
+    reason: 'contains_invalid_token',
+  });
+});
+
+test('validateMercadoPagoBackUrl rejects empty string', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('', { requireHttps: true }), {
+    valid: false,
+    reason: 'missing',
   });
 });
 
