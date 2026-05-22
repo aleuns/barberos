@@ -215,6 +215,10 @@ export function describeApiError(error: unknown, options: ErrorOptions = {}): Ap
   if (error instanceof Error) {
     return { message: humanizeValidationMessage(error.message) || options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.' };
   }
+  
+  if (typeof error === 'string') {
+    return { message: humanizeValidationMessage(error) || options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.' };
+  }
 
   return { message: options.fallback || 'Ocurrió un problema inesperado. Intentá nuevamente.' };
 }
