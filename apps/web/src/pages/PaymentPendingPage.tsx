@@ -74,6 +74,12 @@ export function PaymentPendingPage() {
   const statusDetailMessage = humanizeMercadoPagoStatusDetail(paymentDiagnostic?.status_detail ?? searchParams.get('status_detail'));
 
   useEffect(() => {
+    if (!token && !account) {
+      setCheckoutError('Tu sesión ya no es válida. Volvé a ingresar para continuar con el pago.');
+    }
+  }, [account, token]);
+
+  useEffect(() => {
     if (!token) {
       return;
     }
@@ -141,8 +147,10 @@ export function PaymentPendingPage() {
             }
           }
         }
-      } catch {
-        return undefined;
+      } catch (error) {
+        if (!cancelled) {
+          setCheckoutError(humanizeApiError(error, { fallback: 'No pudimos consultar el estado de tu suscripción. Volvé a iniciar sesión e intentá nuevamente.' }));
+        }
       }
     })();
 
