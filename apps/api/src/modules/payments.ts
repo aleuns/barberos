@@ -983,6 +983,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       });
     }
 
+    let recurringPayloadSummary: ReturnType<typeof summarizeMercadoPagoRecurringSubscriptionPayload> | null = null;
+
     try {
       const recurringPayload = buildMercadoPagoRecurringSubscriptionPayload({
         plan: targetPlan,
@@ -1003,20 +1005,20 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           externalReference: account.subscription.externalReference,
         },
       });
-      const payload = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
+      recurringPayloadSummary = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
 
       request.log.info({
         mercadopago: {
           ...getMercadoPagoDebugConfig(),
-          payload,
+          payload: recurringPayloadSummary,
           internalUserId: request.authUser!.id,
           accountId: account.id,
           currentPlan: account.plan,
           targetPlan,
           planId: input.planId,
           billingCycle: input.billingCycle,
-          amount: payload.transactionAmount ?? null,
-          currencyId: payload.currencyId ?? null,
+          amount: recurringPayloadSummary.transactionAmount ?? null,
+          currencyId: recurringPayloadSummary.currencyId ?? null,
         },
       }, 'Creating Mercado Pago recurring subscription');
 
@@ -1130,7 +1132,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
         message: 'No pudimos iniciar la suscripción recurrente de Mercado Pago en este entorno. Verificá la configuración del backend para continuar con el pago.',
         debug: {
-          payload,
+          payload: recurringPayloadSummary,
           providerError,
         },
       });
