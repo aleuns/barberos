@@ -30,6 +30,7 @@ import {
   MercadoPagoApiError,
   paidPlanIdMatchesAccountPlan,
   resolveMercadoPagoCheckoutUrl,
+  sanitizeMercadoPagoApiError,
   sanitizeMercadoPagoAuthorizedPayment,
   sanitizeMercadoPagoPayment,
   sanitizeMercadoPagoPreapproval,
@@ -983,7 +984,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     try {
-      const payload = summarizeMercadoPagoRecurringSubscriptionPayload(buildMercadoPagoRecurringSubscriptionPayload({
+      const recurringPayload = buildMercadoPagoRecurringSubscriptionPayload({
         plan: targetPlan,
         planId: input.planId,
         billingCycle: input.billingCycle,
@@ -1001,7 +1002,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           id: account.subscription.id,
           externalReference: account.subscription.externalReference,
         },
-      }) ?? {});
+      });
+      const payload = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
 
       request.log.info({
         mercadopago: {
@@ -1096,12 +1098,14 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
+      const providerError = error instanceof MercadoPagoApiError ? sanitizeMercadoPagoApiError(error.raw) : null;
       request.log.error({
         mercadopago: {
           ...getMercadoPagoDebugConfig(),
           errorStatusCode: error instanceof MercadoPagoApiError ? error.statusCode : null,
           errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
           errorRaw: error instanceof MercadoPagoApiError ? error.raw : null,
+          providerError,
         },
         accountId: account.id,
         error: error instanceof Error ? error.message : 'create_preapproval_failed',
@@ -1125,6 +1129,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         checkoutUrl: null,
         subscription: serializeSubscription(subscription),
         message: 'No pudimos iniciar la suscripción recurrente de Mercado Pago en este entorno. Verificá la configuración del backend para continuar con el pago.',
+        debug: {
+          payload,
+          providerError,
+        },
       });
     }
   });

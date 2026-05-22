@@ -54,6 +54,9 @@ Implementado en esta etapa:
 - Caja diaria y mensual
 - Reportes básicos de inventario, stock y ventas
 - Frontend administrativo conectado a la API real
+- Servicio de suscripciones por cuenta con estados persistidos, cambios de plan programados y acceso controlado por estado efectivo
+- Integracion recurrente con Mercado Pago via `preapproval`, webhooks y auditoria tecnica/funcional
+- Pantallas de pago pendiente, exito, falla, suspension y cancelacion integradas al flujo de acceso
 
 Pendiente para próximas iteraciones:
 
@@ -64,6 +67,11 @@ Pendiente para próximas iteraciones:
 - Roles y permisos más detallados
 - Más métricas y reportes
 - Múltiples sucursales activas por cuenta
+
+## Documentacion clave
+
+- `docs/servicio-suscripciones.md`: servicio de suscripciones, cambios de plan, webhooks, acceso y trazabilidad.
+- `docs/payments-mercado-pago-testing.md`: sandbox, configuracion y pruebas locales de Mercado Pago.
 
 ## Requisitos previos
 

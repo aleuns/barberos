@@ -8,6 +8,7 @@ import {
   mapMercadoPagoPreapprovalStatus,
   mapMercadoPagoStatus,
   resolveMercadoPagoCheckoutUrl,
+  sanitizeMercadoPagoApiError,
   sanitizeMercadoPagoPreapproval,
   summarizeMercadoPagoRecurringSubscriptionPayload,
   sanitizeMercadoPagoPayment,
@@ -226,6 +227,32 @@ test('humanizeMercadoPagoApiError explains invalid seller token', () => {
   }));
 
   assert.match(message, /revisá la credencial del vendedor configurada en \.env/i);
+});
+
+test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', () => {
+  const raw = JSON.stringify({
+    message: 'invalid back_urls',
+    error: 'bad_request',
+    cause: [
+      {
+        code: 'invalid_back_url',
+        description: 'back_url must be valid',
+      },
+    ],
+  });
+
+  assert.deepEqual(sanitizeMercadoPagoApiError(raw), {
+    message: 'invalid back_urls',
+    error: 'bad_request',
+    causes: [
+      {
+        code: 'invalid_back_url',
+        description: 'back_url must be valid',
+      },
+    ],
+    raw,
+    humanizedMessage: 'Mercado Pago rechazó la configuración de retorno o webhook. Revisá las URLs success, pending, failure y notification_url del backend.',
+  });
 });
 
 test('summarizeMercadoPagoUser masks sensitive fields', () => {

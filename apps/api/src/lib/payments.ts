@@ -436,6 +436,30 @@ export function humanizeMercadoPagoApiError(raw: string) {
   return 'Mercado Pago no pudo crear el checkout en este entorno. Revisá la configuración del vendedor de prueba y volvé a intentar.';
 }
 
+export function sanitizeMercadoPagoApiError(raw: string) {
+  const parsed = parseMercadoPagoApiError(raw);
+  if (!parsed) {
+    return {
+      message: null,
+      error: null,
+      causes: [],
+      raw,
+      humanizedMessage: humanizeMercadoPagoApiError(raw),
+    };
+  }
+
+  return {
+    message: parsed.message ?? null,
+    error: parsed.error ?? null,
+    causes: (parsed.cause ?? []).map((item) => ({
+      code: item.code ?? null,
+      description: item.description ?? null,
+    })),
+    raw,
+    humanizedMessage: humanizeMercadoPagoApiError(raw),
+  };
+}
+
 function buildMercadoPagoApiError(statusCode: number, raw: string) {
   return new MercadoPagoApiError(statusCode, raw);
 }
@@ -504,7 +528,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(humanizeMercadoPagoApiError(errorText));
+    throw buildMercadoPagoApiError(response.status, errorText);
   }
 
   return response.json() as Promise<{
