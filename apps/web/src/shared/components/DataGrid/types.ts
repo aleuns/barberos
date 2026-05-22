@@ -13,6 +13,8 @@ export type DataGridColumn<T> = {
   accessor?: (row: T) => ReactNode;
   render?: (row: T) => ReactNode;
   sortable?: boolean;
+  searchable?: boolean;
+  searchLabel?: string;
   filterable?: boolean;
   filterType?: 'text' | 'number' | 'date-range' | 'select' | 'multiselect' | 'amount-range' | 'boolean' | 'status';
   align?: 'left' | 'center' | 'right';
@@ -77,6 +79,8 @@ export type DataGridProps<T> = {
   searchValue?: string;
   searchPlaceholder?: string;
   onSearchChange?: (value: string) => void;
+  searchTargetColumnId?: string | null;
+  onSearchTargetChange?: (columnId: string | null) => void;
   filters?: DataGridFilterDefinition[];
   filtersSlot?: ReactNode;
   toolbarActions?: DataGridToolbarAction[];

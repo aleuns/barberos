@@ -13,7 +13,7 @@ import { accountHasFeature } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
 import { resolveInsightsRole } from '../lib/insights';
-import { DataGrid, type DataGridColumn, type DataGridFilterDefinition, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
+import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
 
 function formatSaleDate(value: string) {
   return new Intl.DateTimeFormat('es-AR', {
@@ -31,6 +31,21 @@ function formatCurrency(value: number) {
     currency: 'ARS',
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+function formatDateInputValue(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function resolveDefaultHistoryRange() {
+  const today = new Date();
+  const fromDate = new Date(today);
+  fromDate.setDate(fromDate.getDate() - 45);
+
+  return {
+    from: formatDateInputValue(fromDate),
+    to: formatDateInputValue(today),
+  };
 }
 
 function resolvePaymentSummary(venta: Venta) {
@@ -62,7 +77,52 @@ function resolveBarberLabel(venta: Venta) {
   return 'Sin profesional';
 }
 
+type HistorySearchTarget = 'all' | 'cliente' | 'profesional' | 'sucursal' | 'estado' | 'medioPago';
+
+function resolveVentaSearchValue(venta: Venta, target: HistorySearchTarget, sucursales: Array<{ id: string; nombre: string }>) {
+  if (target === 'cliente') {
+    return resolveCustomerLabel(venta);
+  }
+
+  if (target === 'profesional') {
+    return resolveBarberLabel(venta);
+  }
+
+  if (target === 'sucursal') {
+    return venta.sucursalId ? sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? '' : 'Sin sucursal';
+  }
+
+  if (target === 'estado') {
+    return venta.estado;
+  }
+
+  if (target === 'medioPago') {
+    return resolvePaymentSummary(venta);
+  }
+
+  return [
+    resolveCustomerLabel(venta),
+    resolveBarberLabel(venta),
+    venta.estado,
+    venta.sucursalId ? sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? '' : '',
+    resolvePaymentSummary(venta),
+    String(venta.total),
+    String(venta.saldoPendiente),
+    venta.observacion || '',
+  ].join(' ');
+}
+
+const historySearchPlaceholderByTarget: Record<HistorySearchTarget, string> = {
+  all: 'Buscar en cliente, profesional, sucursal, estado u observacion',
+  cliente: 'Buscar por nombre del cliente',
+  profesional: 'Buscar por nombre del profesional',
+  sucursal: 'Buscar por nombre de la sucursal',
+  estado: 'Buscar por estado de la venta',
+  medioPago: 'Buscar por medio de pago',
+};
+
 export function VentasPage() {
+  const defaultHistoryRange = useMemo(resolveDefaultHistoryRange, []);
   const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [ventas, setVentas] = useState<Venta[]>([]);
@@ -87,15 +147,9 @@ export function VentasPage() {
   const [scope, setScope] = useState<'active' | 'account'>('active');
   const [editorVisible, setEditorVisible] = useState(() => Boolean(searchParams.get('turnoId')) || searchParams.get('new') === '1');
   const [historySearch, setHistorySearch] = useState('');
-  const [historyStatus, setHistoryStatus] = useState<'ALL' | Venta['estado']>('ALL');
-  const [historyClientId, setHistoryClientId] = useState('ALL');
-  const [historyBarberId, setHistoryBarberId] = useState('ALL');
-  const [historyBranchId, setHistoryBranchId] = useState('ALL');
-  const [historyPaymentMethod, setHistoryPaymentMethod] = useState('ALL');
-  const [historyDateFrom, setHistoryDateFrom] = useState('');
-  const [historyDateTo, setHistoryDateTo] = useState('');
-  const [historyAmountMin, setHistoryAmountMin] = useState('');
-  const [historyAmountMax, setHistoryAmountMax] = useState('');
+  const [historySearchTarget, setHistorySearchTarget] = useState<HistorySearchTarget>('all');
+  const [historyDateFrom] = useState(defaultHistoryRange.from);
+  const [historyDateTo] = useState(defaultHistoryRange.to);
   const [historySort, setHistorySort] = useState<DataGridSortState>({ columnId: 'fecha', direction: 'desc' });
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
@@ -114,10 +168,6 @@ export function VentasPage() {
   const isReadOnlySale = Boolean(currentSale && currentSale.estado !== 'BORRADOR');
   const isTurnoFlow = Boolean(searchParams.get('turnoId')) || Boolean(turnoSummary);
   const isEditorMode = editorVisible || isTurnoFlow;
-  const availablePaymentMethods = useMemo(
-    () => [...new Set(ventas.flatMap((venta) => venta.cobros.map((payment) => payment.medioPago)).filter(Boolean))].sort((left, right) => left.localeCompare(right)),
-    [ventas],
-  );
   const customerName = useMemo(() => {
     const customer = clientes.find((item) => item.id === ventaForm.clienteId);
     if (customer) {
@@ -134,42 +184,10 @@ export function VentasPage() {
 
     return turnoSummary?.barberoNombre || 'Pendiente';
   }, [barberos, turnoSummary?.barberoNombre, ventaForm.barberoId]);
-  const hasActiveHistoryFilters = Boolean(
-    historySearch.trim()
-    || historyStatus !== 'ALL'
-    || historyClientId !== 'ALL'
-    || historyBarberId !== 'ALL'
-    || historyBranchId !== 'ALL'
-    || historyPaymentMethod !== 'ALL'
-    || historyDateFrom
-    || historyDateTo
-    || historyAmountMin
-    || historyAmountMax,
-  );
+  const hasActiveHistoryFilters = Boolean(historySearch.trim());
   const visibleVentas = useMemo(() => {
     const normalizedSearch = historySearch.trim().toLowerCase();
     const filtered = ventas.filter((venta) => {
-      if (historyStatus !== 'ALL' && venta.estado !== historyStatus) {
-        return false;
-      }
-
-      if (historyClientId !== 'ALL' && venta.clienteId !== historyClientId) {
-        return false;
-      }
-
-      if (historyBarberId !== 'ALL' && venta.barberoId !== historyBarberId) {
-        return false;
-      }
-
-      if (historyBranchId !== 'ALL' && venta.sucursalId !== historyBranchId) {
-        return false;
-      }
-
-      const paymentSummary = resolvePaymentSummary(venta);
-      if (historyPaymentMethod !== 'ALL' && paymentSummary !== historyPaymentMethod) {
-        return false;
-      }
-
       const saleDate = venta.fecha.slice(0, 10);
       if (historyDateFrom && saleDate < historyDateFrom) {
         return false;
@@ -179,28 +197,11 @@ export function VentasPage() {
         return false;
       }
 
-      const minAmount = Number(historyAmountMin || 0);
-      if (historyAmountMin && venta.total < minAmount) {
-        return false;
-      }
-
-      const maxAmount = Number(historyAmountMax || 0);
-      if (historyAmountMax && venta.total > maxAmount) {
-        return false;
-      }
-
       if (!normalizedSearch) {
         return true;
       }
 
-      const customerLabel = resolveCustomerLabel(venta);
-      const barberLabel = resolveBarberLabel(venta);
-      const branchLabel = venta.sucursalId ? sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? '' : '';
-      const haystack = [customerLabel, barberLabel, venta.estado, branchLabel, paymentSummary, String(venta.total), String(venta.saldoPendiente), venta.observacion || '']
-        .join(' ')
-        .toLowerCase();
-
-      return haystack.includes(normalizedSearch);
+      return resolveVentaSearchValue(venta, historySearchTarget, sucursales).toLowerCase().includes(normalizedSearch);
     });
 
     const sorted = [...filtered];
@@ -241,7 +242,7 @@ export function VentasPage() {
     });
 
     return sorted;
-  }, [historyAmountMax, historyAmountMin, historyBarberId, historyBranchId, historyClientId, historyDateFrom, historyDateTo, historyPaymentMethod, historySearch, historySort, historyStatus, sucursales, ventas]);
+  }, [historyDateFrom, historyDateTo, historySearch, historySearchTarget, historySort, sucursales, ventas]);
   const paginatedVentas = useMemo(() => {
     const startIndex = (historyPage - 1) * historyPageSize;
     return visibleVentas.slice(startIndex, startIndex + historyPageSize);
@@ -263,12 +264,14 @@ export function VentasPage() {
       id: 'cliente',
       header: 'Cliente',
       sortable: true,
+      searchable: true,
       render: (venta) => resolveCustomerLabel(venta),
     },
     {
       id: 'profesional',
       header: 'Profesional',
       sortable: true,
+      searchable: true,
       render: (venta) => resolveBarberLabel(venta),
       hiddenOnMobile: true,
     },
@@ -276,6 +279,7 @@ export function VentasPage() {
       id: 'sucursal',
       header: 'Sucursal',
       sortable: true,
+      searchable: true,
       render: (venta) => venta.sucursalId ? sucursales.find((item) => item.id === venta.sucursalId)?.nombre ?? 'Sucursal no disponible' : 'Sin sucursal',
       hiddenOnMobile: true,
     },
@@ -291,6 +295,7 @@ export function VentasPage() {
       id: 'estado',
       header: 'Estado',
       sortable: true,
+      searchable: true,
       render: (venta) => (
         <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${venta.estado === 'ANULADA' ? 'bg-red-50 text-red-700' : venta.saldoPendiente > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {venta.estado}
@@ -301,6 +306,7 @@ export function VentasPage() {
     {
       id: 'medioPago',
       header: 'Medio de pago',
+      searchable: true,
       render: (venta) => resolvePaymentSummary(venta),
       hiddenOnMobile: true,
     },
@@ -338,75 +344,6 @@ export function VentasPage() {
       variant: 'primary',
     },
   ], [resetFacturador]);
-  const historyFilters = useMemo<DataGridFilterDefinition[]>(() => [
-    {
-      id: 'estado',
-      label: 'Estado',
-      type: 'select',
-      value: historyStatus,
-      onChange: (value) => setHistoryStatus(value as 'ALL' | Venta['estado']),
-      options: [
-        { value: 'ALL', label: 'Todos los estados' },
-        { value: 'BORRADOR', label: 'Borrador' },
-        { value: 'CONFIRMADA', label: 'Confirmada' },
-        { value: 'COBRADA_PARCIAL', label: 'Cobrada parcial' },
-        { value: 'COBRADA', label: 'Cobrada' },
-        { value: 'ANULADA', label: 'Anulada' },
-      ],
-    },
-    {
-      id: 'cliente',
-      label: 'Cliente',
-      type: 'select',
-      value: historyClientId,
-      onChange: (value) => setHistoryClientId(String(value)),
-      options: [
-        { value: 'ALL', label: 'Todos los clientes' },
-        ...clientes.map((cliente) => ({ value: cliente.id, label: `${cliente.nombre} ${cliente.apellido}` })),
-      ],
-    },
-    {
-      id: 'barbero',
-      label: 'Profesional',
-      type: 'select',
-      value: historyBarberId,
-      onChange: (value) => setHistoryBarberId(String(value)),
-      options: [
-        { value: 'ALL', label: 'Todos los profesionales' },
-        ...barberos.map((barbero) => ({ value: barbero.id, label: `${barbero.nombre} ${barbero.apellido}` })),
-      ],
-    },
-    {
-      id: 'sucursal',
-      label: 'Sucursal',
-      type: 'select',
-      value: historyBranchId,
-      onChange: (value) => setHistoryBranchId(String(value)),
-      options: [
-        { value: 'ALL', label: 'Todas las sucursales' },
-        ...sucursales.map((sucursal) => ({ value: sucursal.id, label: sucursal.nombre })),
-      ],
-    },
-    {
-      id: 'medioPago',
-      label: 'Medio',
-      type: 'select',
-      value: historyPaymentMethod,
-      onChange: (value) => setHistoryPaymentMethod(String(value)),
-      options: [
-        { value: 'ALL', label: 'Todos los medios' },
-        ...availablePaymentMethods.map((method) => ({ value: method, label: method })),
-      ],
-    },
-  ], [availablePaymentMethods, barberos, clientes, historyBarberId, historyBranchId, historyClientId, historyPaymentMethod, historyStatus, sucursales]);
-  const historyFiltersSlot = (
-    <>
-      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="date" value={historyDateFrom} onChange={(event) => setHistoryDateFrom(event.target.value)} />
-      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="date" value={historyDateTo} onChange={(event) => setHistoryDateTo(event.target.value)} />
-      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="number" min="0" placeholder="Monto desde" value={historyAmountMin} onChange={(event) => setHistoryAmountMin(event.target.value)} />
-      <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700" type="number" min="0" placeholder="Monto hasta" value={historyAmountMax} onChange={(event) => setHistoryAmountMax(event.target.value)} />
-    </>
-  );
   const proceedDisabledReason = activeStep === 'payments'
     ? validatePayments(subtotal, allPayments)
     : activeStep === 'items'
@@ -522,12 +459,12 @@ export function VentasPage() {
       emptyTitle={scope === 'account' ? 'No hay facturas registradas todavía.' : 'No hay facturas registradas en esta sucursal.'}
       emptyDescription={scope === 'account' ? 'Todavía no se generaron ventas para esta cuenta.' : 'Todavía no se generaron ventas para esta sucursal.'}
       noResultsTitle="No encontramos resultados con esos filtros."
-      noResultsDescription="Probá cambiando la búsqueda, los filtros por campo o el orden actual."
+      noResultsDescription={`Probá con otro seeker o ampliamos el rango. Por ahora se muestran los ultimos 45 dias hasta ${historyDateTo}.`}
       searchValue={historySearch}
-      searchPlaceholder="Buscar por cliente, profesional, estado o observación"
+      searchPlaceholder={historySearchPlaceholderByTarget[historySearchTarget]}
       onSearchChange={setHistorySearch}
-      filters={historyFilters}
-      filtersSlot={historyFiltersSlot}
+      searchTargetColumnId={historySearchTarget === 'all' ? null : historySearchTarget}
+      onSearchTargetChange={(columnId) => setHistorySearchTarget((columnId as HistorySearchTarget | null) ?? 'all')}
       toolbarActions={historyToolbarActions}
       rowActions={historyRowActions}
       sort={historySort}
@@ -590,7 +527,7 @@ export function VentasPage() {
 
   useEffect(() => {
     setHistoryPage(1);
-  }, [historyAmountMax, historyAmountMin, historyBarberId, historyBranchId, historyClientId, historyDateFrom, historyDateTo, historyPageSize, historyPaymentMethod, historySearch, historyStatus, scope]);
+  }, [historyDateFrom, historyDateTo, historyPageSize, historySearch, historySearchTarget, scope]);
 
   useEffect(() => {
     setVentaForm(createEmptyVentaForm());

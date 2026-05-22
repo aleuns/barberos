@@ -5,6 +5,7 @@ import { FastifyInstance } from 'fastify';
 import { barberoSchema, getAccountPlanLimit, type AccountPlan } from '@barberia/shared';
 import { prisma } from '../lib/prisma';
 import { resolveTenantAccount } from '../lib/account';
+import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, resolveProfessionalServiceIds } from '../lib/public-booking';
 import { requireAuth } from '../middlewares/auth';
 import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
@@ -25,21 +26,97 @@ function getImageExtension(mimeType: string) {
   }
 }
 
+function parsePublicOpeningHours(publicOpeningHours: unknown) {
+  if (!publicOpeningHours || typeof publicOpeningHours !== 'object' || Array.isArray(publicOpeningHours)) {
+    return null;
+  }
+
+  const schedule = Object.entries(publicOpeningHours as Record<string, unknown>).flatMap(([dayOfWeek, entries]) => {
+    if (!Array.isArray(entries)) {
+      return [];
+    }
+
+    return entries.flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') {
+        return [];
+      }
+
+      const candidate = entry as Record<string, unknown>;
+      if (typeof candidate.start !== 'string' || typeof candidate.end !== 'string') {
+        return [];
+      }
+
+      return [{
+        dayOfWeek: Number(dayOfWeek),
+        startTime: candidate.start,
+        endTime: candidate.end,
+      }];
+    });
+  });
+
+  return schedule.length > 0 ? schedule : null;
+}
+
 export async function registerBarberoRoutes(app: FastifyInstance) {
   const barberAccess = [requireAuth, requireTenant, requirePermission('barbers')];
   const barberLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['barbers', 'appointments', 'sales'])];
 
-  app.get('/barberos', { preHandler: barberLookupAccess }, async (request) =>
-    prisma.barbero.findMany({
-      where: {
-        barberiaId: request.tenant!.barberiaId,
-        sucursalId: request.tenant!.sucursalId,
-        activo: true,
-        id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
-      },
-      orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
-    }),
-  );
+  app.get('/barberos', { preHandler: barberLookupAccess }, async (request) => {
+    const [barberos, activeServices] = await Promise.all([
+      prisma.barbero.findMany({
+        where: {
+          barberiaId: request.tenant!.barberiaId,
+          sucursalId: request.tenant!.sucursalId,
+          activo: true,
+          id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
+        },
+        orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
+        include: {
+          professionalServices: {
+            select: { serviceId: true },
+          },
+          publicAvailability: {
+            select: {
+              dayOfWeek: true,
+              startTime: true,
+              endTime: true,
+            },
+            orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+          },
+          sucursal: {
+            select: {
+              publicOpeningHours: true,
+            },
+          },
+        },
+      }),
+      prisma.servicio.findMany({
+        where: {
+          barberiaId: request.tenant!.barberiaId,
+          activo: true,
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    const activeServiceIds = activeServices.map((service) => service.id);
+
+    return barberos.map(({ professionalServices, publicAvailability, sucursal, ...barbero }) => ({
+      ...barbero,
+      serviceIds: resolveProfessionalServiceIds(
+        professionalServices.map((assignment) => assignment.serviceId),
+        activeServiceIds,
+      ),
+      availability: publicAvailability.length > 0
+        ? publicAvailability
+        : parsePublicOpeningHours(sucursal.publicOpeningHours) ?? Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
+            ranges.map((range) => ({
+              dayOfWeek: Number(dayOfWeek),
+              startTime: range.start,
+              endTime: range.end,
+            }))),
+    }));
+  });
 
   app.post('/barberos', { preHandler: barberAccess }, async (request, reply) => {
     const input = barberoSchema.parse(request.body);

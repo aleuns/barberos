@@ -36,6 +36,12 @@ export type BarberRecord = {
   fotoUrl?: string | null;
   colorCalendario: string;
   porcentajeComision: number;
+  serviceIds: string[];
+  availability: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  }>;
 };
 
 export type ClienteRecord = {

@@ -4,7 +4,7 @@ type BarberAvatarProps = {
   nombre: string;
   apellido: string;
   fotoUrl?: string | null;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 };
 
@@ -12,6 +12,7 @@ const sizeClasses = {
   sm: 'h-10 w-10 text-sm',
   md: 'h-14 w-14 text-base',
   lg: 'h-20 w-20 text-xl',
+  xl: 'h-32 w-32 text-3xl',
 };
 
 export function BarberAvatar({ nombre, apellido, fotoUrl, size = 'md', className = '' }: BarberAvatarProps) {

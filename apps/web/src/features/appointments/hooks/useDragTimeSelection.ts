@@ -39,17 +39,17 @@ export function useDragTimeSelection(onComplete: (selection: { barberoId: string
     };
   }, [onComplete]);
 
-  function startSelection(barberoId: string, slotIndex: number) {
-    setSelection({ barberoId, startSlot: slotIndex, endSlot: slotIndex, valid: true });
+  function startSelection(barberoId: string, slotIndex: number, valid = true) {
+    setSelection({ barberoId, startSlot: slotIndex, endSlot: slotIndex, valid });
   }
 
-  function updateSelection(barberoId: string, slotIndex: number) {
+  function updateSelection(barberoId: string, slotIndex: number, valid = true) {
     setSelection((current) => {
       if (!current) return current;
       if (current.barberoId !== barberoId) {
         return { ...current, valid: false };
       }
-      return { ...current, endSlot: slotIndex, valid: true };
+      return { ...current, endSlot: slotIndex, valid };
     });
   }
 

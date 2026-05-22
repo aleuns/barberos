@@ -80,6 +80,14 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
     });
   }, [open, preset, turno]);
 
+  const selectedBarber = useMemo(() => barberos.find((item) => item.id === form.barberoId) ?? null, [barberos, form.barberoId]);
+  const availableServices = useMemo(() => {
+    if (!selectedBarber) {
+      return servicios;
+    }
+
+    return servicios.filter((item) => selectedBarber.serviceIds.includes(item.id));
+  }, [selectedBarber, servicios]);
   const selectedService = useMemo(() => servicios.find((item) => item.id === form.servicioId) ?? null, [form.servicioId, servicios]);
   const duration = Math.max(parseTimeToMinutes(form.horaFin) - parseTimeToMinutes(form.horaInicio), 0);
 
@@ -87,6 +95,16 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
     setFormError(null);
     setOverlapWarning(null);
   }, [form]);
+
+  useEffect(() => {
+    if (!form.servicioId) {
+      return;
+    }
+
+    if (!availableServices.some((service) => service.id === form.servicioId)) {
+      setForm((current) => ({ ...current, servicioId: '' }));
+    }
+  }, [availableServices, form.servicioId]);
 
   if (!open) {
     return null;
@@ -205,8 +223,14 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm text-stone-700"><span className="mb-2 block">Cliente</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.clienteId} onChange={(event) => setForm((current) => ({ ...current, clienteId: event.target.value }))}><option value="">Seleccioná un cliente</option>{clientes.map((cliente) => <option key={cliente.id} value={cliente.id}>{cliente.nombre} {cliente.apellido}</option>)}</select></label>
-              <label className="text-sm text-stone-700"><span className="mb-2 block">Servicio</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.servicioId} onChange={(event) => setForm((current) => ({ ...current, servicioId: event.target.value }))}><option value="">Seleccioná un servicio</option>{servicios.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}</select></label>
+              <label className="text-sm text-stone-700"><span className="mb-2 block">Servicio</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3 disabled:cursor-not-allowed disabled:bg-stone-100" value={form.servicioId} onChange={(event) => setForm((current) => ({ ...current, servicioId: event.target.value }))} disabled={!selectedBarber}><option value="">{selectedBarber ? 'Seleccioná un servicio' : 'Elegí primero un barbero'}</option>{availableServices.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}</select></label>
             </div>
+
+            {selectedBarber && availableServices.length === 0 ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Este barbero no tiene servicios habilitados en su configuración actual.
+              </div>
+            ) : null}
 
             <label className="block text-sm text-stone-700"><span className="mb-2 block">Observación</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.observaciones} onChange={(event) => setForm((current) => ({ ...current, observaciones: event.target.value }))} /></label>
           </div>

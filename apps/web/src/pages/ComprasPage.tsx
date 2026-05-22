@@ -27,6 +27,31 @@ function formatPurchaseDate(value: string) {
   return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(value));
 }
 
+type PurchaseSearchTarget = 'all' | 'proveedor' | 'estado' | 'items';
+
+function resolvePurchaseSearchValue(purchase: Purchase, target: PurchaseSearchTarget) {
+  if (target === 'proveedor') {
+    return purchase.proveedor.nombre;
+  }
+
+  if (target === 'estado') {
+    return purchase.estado;
+  }
+
+  if (target === 'items') {
+    return purchase.detalles.map((item) => item.descripcion).join(' ');
+  }
+
+  return [purchase.proveedor.nombre, purchase.estado, ...purchase.detalles.map((item) => item.descripcion)].join(' ');
+}
+
+const purchaseSearchPlaceholderByTarget: Record<PurchaseSearchTarget, string> = {
+  all: 'Buscar en proveedor, estado o items',
+  proveedor: 'Buscar por nombre del proveedor',
+  estado: 'Buscar por estado de la compra',
+  items: 'Buscar por descripcion de items',
+};
+
 export function ComprasPage() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -39,8 +64,8 @@ export function ComprasPage() {
   const [payment, setPayment] = useState({ fecha: new Date().toISOString().slice(0, 10), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
   const [error, setError] = useState<string | null>(null);
   const [historySearch, setHistorySearch] = useState('');
+  const [historySearchTarget, setHistorySearchTarget] = useState<PurchaseSearchTarget>('all');
   const [historyStatus, setHistoryStatus] = useState<'ALL' | Purchase['estado']>('ALL');
-  const [historyProviderId, setHistoryProviderId] = useState('ALL');
   const [historySort, setHistorySort] = useState<DataGridSortState>({ columnId: 'fecha', direction: 'desc' });
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
@@ -55,18 +80,11 @@ export function ComprasPage() {
         return false;
       }
 
-      if (historyProviderId !== 'ALL' && purchase.proveedor.id !== historyProviderId) {
-        return false;
-      }
-
       if (!normalizedSearch) {
         return true;
       }
 
-      return [purchase.proveedor.nombre, purchase.estado, ...purchase.detalles.map((item) => item.descripcion)]
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedSearch);
+      return resolvePurchaseSearchValue(purchase, historySearchTarget).toLowerCase().includes(normalizedSearch);
     });
 
     const sorted = [...filtered];
@@ -92,7 +110,7 @@ export function ComprasPage() {
     });
 
     return sorted;
-  }, [historyProviderId, historySearch, historySort, historyStatus, purchases]);
+  }, [historySearch, historySearchTarget, historySort, historyStatus, purchases]);
   const paginatedPurchases = useMemo(() => {
     const startIndex = (historyPage - 1) * historyPageSize;
     return filteredPurchases.slice(startIndex, startIndex + historyPageSize);
@@ -109,18 +127,21 @@ export function ComprasPage() {
       id: 'proveedor',
       header: 'Proveedor',
       sortable: true,
+      searchable: true,
       render: (purchase) => purchase.proveedor.nombre,
     },
     {
       id: 'estado',
       header: 'Estado',
       sortable: true,
+      searchable: true,
       render: (purchase) => purchase.estado,
       width: '160px',
     },
     {
       id: 'items',
       header: 'Items',
+      searchable: true,
       render: (purchase) => `${purchase.detalles.length} item(s)`,
       hiddenOnMobile: true,
       width: '120px',
@@ -202,18 +223,7 @@ export function ComprasPage() {
         { value: 'ANULADA', label: 'Anulada' },
       ],
     },
-    {
-      id: 'proveedor',
-      label: 'Proveedor',
-      type: 'select',
-      value: historyProviderId,
-      onChange: (value) => setHistoryProviderId(String(value)),
-      options: [
-        { value: 'ALL', label: 'Todos los proveedores' },
-        ...providers.map((provider) => ({ value: provider.id, label: provider.nombre })),
-      ],
-    },
-  ], [historyProviderId, historyStatus, providers]);
+  ], [historyStatus]);
   const historyToolbarActions = useMemo<DataGridToolbarAction[]>(() => [
     {
       id: 'nueva-compra',
@@ -253,7 +263,7 @@ export function ComprasPage() {
 
   useEffect(() => {
     setHistoryPage(1);
-  }, [historyPageSize, historyProviderId, historySearch, historyStatus]);
+  }, [historyPageSize, historySearch, historySearchTarget, historyStatus]);
 
   function addItem() {
     const product = products.find((item) => item.id === draftItem.productoId);
@@ -458,10 +468,12 @@ export function ComprasPage() {
             emptyTitle="Todavía no hay compras registradas."
             emptyDescription="Cuando registres compras a proveedores, van a aparecer acá."
             noResultsTitle="No encontramos compras con esos filtros."
-            noResultsDescription="Probá cambiando la búsqueda, el proveedor o el estado seleccionado."
+            noResultsDescription="Probá cambiando el seeker activo o el estado seleccionado."
             searchValue={historySearch}
-            searchPlaceholder="Buscar por proveedor, estado o ítems"
+            searchPlaceholder={purchaseSearchPlaceholderByTarget[historySearchTarget]}
             onSearchChange={setHistorySearch}
+            searchTargetColumnId={historySearchTarget === 'all' ? null : historySearchTarget}
+            onSearchTargetChange={(columnId) => setHistorySearchTarget((columnId as PurchaseSearchTarget | null) ?? 'all')}
             filters={historyFilters}
             toolbarActions={historyToolbarActions}
             rowActions={historyRowActions}
@@ -475,7 +487,7 @@ export function ComprasPage() {
               onPageChange: setHistoryPage,
               onPageSizeChange: setHistoryPageSize,
             }}
-            hasActiveFilters={Boolean(historySearch.trim()) || historyStatus !== 'ALL' || historyProviderId !== 'ALL'}
+            hasActiveFilters={Boolean(historySearch.trim()) || historyStatus !== 'ALL'}
             mobileCardTitle={(purchase) => purchase.proveedor.nombre}
             mobileCardDescription={(purchase) => `${formatPurchaseDate(purchase.fecha)} · ${purchase.estado} · ${formatCurrency(purchase.total)}`}
           />

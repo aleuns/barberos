@@ -89,15 +89,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void refresh();
   }, []);
 
-  async function refresh() {
-    if (!state.token) {
+  async function refresh(tokenOverride?: string | null) {
+    const token = tokenOverride ?? state.token;
+    if (!token) {
       setLoading(false);
       return;
     }
     try {
-      setApiToken(state.token);
+      setApiToken(token);
       const { data } = await api.get('/auth/me');
-      setState((current) => ({ ...current, ...data }));
+      setState((current) => ({ ...current, token, ...data }));
     } catch {
       setState({ token: null, user: null, barberias: [], activeBarberiaId: null, sucursales: [], activeSucursalId: null, account: null, accessDecision: null });
       setApiToken(null);
@@ -142,7 +143,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { data } = await api.post('/barberias', payload);
     setApiToken(data.token);
     setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId, activeSucursalId: data.activeSucursalId ?? null }));
-    await refresh();
+    await refresh(data.token);
     return data.barberia;
   }
 
@@ -155,14 +156,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { data } = await api.post('/barberias/seleccionar', { barberiaId });
     setApiToken(data.token);
     setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId, activeSucursalId: data.activeSucursalId ?? null }));
-    await refresh();
+    await refresh(data.token);
   }
 
   async function selectSucursal(sucursalId: string) {
     const { data } = await api.post('/sucursales/seleccionar', { sucursalId });
     setApiToken(data.token);
     setState((current) => ({ ...current, token: data.token, activeBarberiaId: data.activeBarberiaId, activeSucursalId: data.activeSucursalId }));
-    await refresh();
+    await refresh(data.token);
   }
 
   const value = useMemo(

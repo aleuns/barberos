@@ -9,12 +9,43 @@ function formatCurrency(value: number) {
   return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
 }
 
+type CashSearchTarget = 'all' | 'descripcion' | 'tipo' | 'categoria' | 'medioPago';
+
+function resolveMovementSearchValue(item: any, target: CashSearchTarget) {
+  if (target === 'descripcion') {
+    return item.descripcion || '';
+  }
+
+  if (target === 'tipo') {
+    return item.tipo || '';
+  }
+
+  if (target === 'categoria') {
+    return item.categoria || '';
+  }
+
+  if (target === 'medioPago') {
+    return item.medioPago || '';
+  }
+
+  return [item.descripcion, item.tipo, item.categoria, item.medioPago].filter(Boolean).join(' ');
+}
+
+const cashSearchPlaceholderByTarget: Record<CashSearchTarget, string> = {
+  all: 'Buscar en descripcion, tipo, categoria o medio',
+  descripcion: 'Buscar por descripcion',
+  tipo: 'Buscar por tipo',
+  categoria: 'Buscar por categoria',
+  medioPago: 'Buscar por medio de pago',
+};
+
 export function CajaDiariaPage() {
   const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [scope, setScope] = useState<'active' | 'account'>('active');
   const [search, setSearch] = useState('');
+  const [searchTarget, setSearchTarget] = useState<CashSearchTarget>('all');
   const [sort, setSort] = useState<DataGridSortState>({ columnId: 'importe', direction: 'desc' });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -35,11 +66,7 @@ export function CajaDiariaPage() {
         return true;
       }
 
-      return [item.descripcion, item.tipo, item.categoria, item.medioPago]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedSearch);
+      return resolveMovementSearchValue(item, searchTarget).toLowerCase().includes(normalizedSearch);
     });
 
     const sorted = [...filtered];
@@ -66,7 +93,7 @@ export function CajaDiariaPage() {
     });
 
     return sorted;
-  }, [data?.movimientos, search, sort]);
+  }, [data?.movimientos, search, searchTarget, sort]);
   const paginatedMovimientos = useMemo(() => {
     const startIndex = (page - 1) * pageSize;
     return filteredMovimientos.slice(startIndex, startIndex + pageSize);
@@ -76,24 +103,28 @@ export function CajaDiariaPage() {
       id: 'descripcion',
       header: 'Descripción',
       sortable: true,
+      searchable: true,
       render: (item) => item.descripcion,
     },
     {
       id: 'tipo',
       header: 'Tipo',
       sortable: true,
+      searchable: true,
       render: (item) => item.tipo,
       width: '140px',
     },
     {
       id: 'categoria',
       header: 'Categoría',
+      searchable: true,
       render: (item) => item.categoria || 'Sin categoría',
       hiddenOnMobile: true,
     },
     {
       id: 'medioPago',
       header: 'Medio',
+      searchable: true,
       render: (item) => item.medioPago || 'Sin medio',
       hiddenOnMobile: true,
       width: '160px',
@@ -116,7 +147,7 @@ export function CajaDiariaPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [fecha, pageSize, scope, search]);
+  }, [fecha, pageSize, scope, search, searchTarget]);
 
   useEffect(() => {
     void api.get('/caja/diaria', { params: { fecha, scope } }).then((response) => setData(response.data));
@@ -166,8 +197,10 @@ export function CajaDiariaPage() {
         noResultsTitle="No encontramos movimientos con ese filtro."
         noResultsDescription="Probá ajustando la búsqueda o cambiando la fecha consultada."
         searchValue={search}
-        searchPlaceholder="Buscar por descripción, tipo o categoría"
+        searchPlaceholder={cashSearchPlaceholderByTarget[searchTarget]}
         onSearchChange={setSearch}
+        searchTargetColumnId={searchTarget === 'all' ? null : searchTarget}
+        onSearchTargetChange={(columnId) => setSearchTarget((columnId as CashSearchTarget | null) ?? 'all')}
         sort={sort}
         onSortChange={setSort}
         pagination={{

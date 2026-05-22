@@ -367,3 +367,83 @@ test('POST /api/turnos no considera solapado cuando un turno empieza al terminar
     await app.close();
   }
 });
+
+test('POST /api/turnos rechaza un servicio no habilitado para el barbero', async () => {
+  const app = await buildServer();
+  const fixture = await createOverlapFixture();
+
+  try {
+    const manicura = await prisma.servicio.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        nombre: 'Manicura test',
+        categoria: 'Manicuria',
+        duracionMinutos: 45,
+        precio: 20000,
+      },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.servicioId }],
+        },
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/turnos',
+      headers: authHeader(app, fixture),
+      payload: {
+        ...createTurnoPayload(fixture),
+        servicioId: manicura.id,
+        horaInicio: '11:00',
+        horaFin: '11:45',
+        precioEstimado: 20000,
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body, /servicio elegido no está habilitado/i);
+  } finally {
+    await cleanupOverlapFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/turnos rechaza horarios fuera de la agenda habilitada del barbero', async () => {
+  const app = await buildServer();
+  const fixture = await createOverlapFixture();
+
+  try {
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 3,
+        startTime: '14:00',
+        endTime: '18:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/turnos',
+      headers: authHeader(app, fixture),
+      payload: {
+        ...createTurnoPayload(fixture),
+        fecha: '2026-06-10',
+        horaInicio: '11:00',
+        horaFin: '11:30',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body, /fuera de la agenda habilitada/i);
+  } finally {
+    await cleanupOverlapFixture(fixture);
+    await app.close();
+  }
+});

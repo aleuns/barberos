@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { atencionEstadoSchema, cobroEstadoSchema, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberia/shared';
 import { z } from 'zod';
+import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
@@ -172,7 +173,26 @@ async function enforceOverlapPolicy(params: {
 async function validateTurnoReferences(input: { barberiaId: string; clienteId: string; barberoId: string; servicioId: string }) {
   const [cliente, barbero, servicio] = await Promise.all([
     prisma.cliente.findFirst({ where: { id: input.clienteId, barberiaId: input.barberiaId, activo: true } }),
-    prisma.barbero.findFirst({ where: { id: input.barberoId, barberiaId: input.barberiaId, activo: true } }),
+    prisma.barbero.findFirst({
+      where: { id: input.barberoId, barberiaId: input.barberiaId, activo: true },
+      include: {
+        professionalServices: {
+          select: { serviceId: true },
+        },
+        publicAvailability: {
+          select: {
+            dayOfWeek: true,
+            startTime: true,
+            endTime: true,
+          },
+        },
+        sucursal: {
+          select: {
+            publicOpeningHours: true,
+          },
+        },
+      },
+    }),
     prisma.servicio.findFirst({ where: { id: input.servicioId, barberiaId: input.barberiaId, activo: true } }),
   ]);
 
@@ -191,6 +211,90 @@ function validateTimeRange(input: { horaInicio: string; horaFin: string }) {
 
 function getScopedBarberoId(request: { tenant?: { role: string; barberoId: string | null } }) {
   return request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : null;
+}
+
+function parsePublicOpeningHours(publicOpeningHours: unknown) {
+  if (!publicOpeningHours || typeof publicOpeningHours !== 'object' || Array.isArray(publicOpeningHours)) {
+    return [] as Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
+  }
+
+  return Object.entries(publicOpeningHours as Record<string, unknown>).flatMap(([dayOfWeek, entries]) => {
+    if (!Array.isArray(entries)) {
+      return [];
+    }
+
+    return entries.flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') {
+        return [];
+      }
+
+      const candidate = entry as Record<string, unknown>;
+      if (typeof candidate.start !== 'string' || typeof candidate.end !== 'string') {
+        return [];
+      }
+
+      return [{
+        dayOfWeek: Number(dayOfWeek),
+        startTime: candidate.start,
+        endTime: candidate.end,
+      }];
+    });
+  });
+}
+
+function getDefaultAvailability() {
+  return Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
+    ranges.map((range) => ({
+      dayOfWeek: Number(dayOfWeek),
+      startTime: range.start,
+      endTime: range.end,
+    })));
+}
+
+function isTimeRangeWithinAvailability(params: {
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  availability: Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
+}) {
+  const dayOfWeek = new Date(`${params.fecha}T12:00:00`).getDay();
+  const dayRanges = params.availability.filter((range) => range.dayOfWeek === dayOfWeek);
+
+  return dayRanges.some((range) => (
+    toMinutes(params.horaInicio) >= toMinutes(range.startTime)
+    && toMinutes(params.horaFin) <= toMinutes(range.endTime)
+  ));
+}
+
+function assertTurnoFitsBarberoConfiguration(params: {
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+  servicioId: string;
+  barbero: {
+    professionalServices: Array<{ serviceId: string }>;
+    publicAvailability: Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
+    sucursal: { publicOpeningHours: unknown } | null;
+  };
+}) {
+  const assignedServiceIds = params.barbero.professionalServices.map((assignment) => assignment.serviceId);
+  if (assignedServiceIds.length > 0 && !assignedServiceIds.includes(params.servicioId)) {
+    throw new Error('El servicio elegido no está habilitado para este barbero.');
+  }
+
+  const availability = params.barbero.publicAvailability.length > 0
+    ? params.barbero.publicAvailability
+    : parsePublicOpeningHours(params.barbero.sucursal?.publicOpeningHours);
+
+  const effectiveAvailability = availability.length > 0 ? availability : getDefaultAvailability();
+  if (!isTimeRangeWithinAvailability({
+    fecha: params.fecha,
+    horaInicio: params.horaInicio,
+    horaFin: params.horaFin,
+    availability: effectiveAvailability,
+  })) {
+    throw new Error('El horario elegido queda fuera de la agenda habilitada para este barbero.');
+  }
 }
 
 export async function registerTurnoRoutes(app: FastifyInstance) {
@@ -249,6 +353,18 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
 
     if (!cliente || !barbero || !servicio) {
       return reply.badRequest('Cliente, barbero o servicio inválidos');
+    }
+
+    try {
+      assertTurnoFitsBarberoConfiguration({
+        fecha: input.fecha,
+        horaInicio: input.horaInicio,
+        horaFin: input.horaFin,
+        servicioId: input.servicioId,
+        barbero,
+      });
+    } catch (error) {
+      return reply.badRequest(error instanceof Error ? error.message : 'Configuración de agenda inválida para este barbero.');
     }
 
     const overlap = await enforceOverlapPolicy({
@@ -352,6 +468,18 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
 
     if (!cliente || !barbero || !servicio) {
       return reply.badRequest('Cliente, barbero o servicio inválidos');
+    }
+
+    try {
+      assertTurnoFitsBarberoConfiguration({
+        fecha: merged.fecha,
+        horaInicio: merged.horaInicio,
+        horaFin: merged.horaFin,
+        servicioId: merged.servicioId,
+        barbero,
+      });
+    } catch (error) {
+      return reply.badRequest(error instanceof Error ? error.message : 'Configuración de agenda inválida para este barbero.');
     }
 
     const overlap = await enforceOverlapPolicy({

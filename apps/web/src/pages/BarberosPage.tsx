@@ -73,11 +73,15 @@ const emptyForm: BarberFormState = {
   observaciones: '',
 };
 
+type ViewMode = 'list' | 'form' | 'services';
+
 export function BarberosPage() {
-  const { t } = useI18n();
+  useI18n();
   const { sucursales, activeSucursalId } = useAuth();
   const [barberos, setBarberos] = useState<Barber[]>([]);
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [selectedBarberId, setSelectedBarberId] = useState<string | null>(null);
   const [form, setForm] = useState<BarberFormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -159,6 +163,17 @@ export function BarberosPage() {
     [publicProfessionalConfigs],
   );
 
+  const selectedBarber = useMemo(
+    () => selectedBarberId ? barberos.find((barbero) => barbero.id === selectedBarberId) ?? null : null,
+    [barberos, selectedBarberId],
+  );
+
+  useEffect(() => {
+    if (viewMode === 'services' && selectedBarberId && !selectedBarber && !loading) {
+      closeServices();
+    }
+  }, [loading, selectedBarber, selectedBarberId, viewMode]);
+
   function resetForm() {
     setEditingId(null);
     setForm(emptyForm);
@@ -168,8 +183,14 @@ export function BarberosPage() {
     setRemovePhoto(false);
   }
 
+  function startCreating() {
+    resetForm();
+    setViewMode('form');
+  }
+
   function startEditing(barbero: Barber) {
     setEditingId(barbero.id);
+    setViewMode('form');
     setError(null);
     setForm({
       nombre: barbero.nombre,
@@ -185,6 +206,23 @@ export function BarberosPage() {
     setPendingPhotoFile(null);
     setPendingPhotoPreview(null);
     setRemovePhoto(false);
+  }
+
+  function closeForm() {
+    resetForm();
+    setViewMode('list');
+  }
+
+  function startManagingServices(barbero: Barber) {
+    setSelectedBarberId(barbero.id);
+    setError(null);
+    setViewMode('services');
+  }
+
+  function closeServices() {
+    setSelectedBarberId(null);
+    setError(null);
+    setViewMode('list');
   }
 
   async function syncPhoto(barberoId: string, currentPhotoUrl?: string | null) {
@@ -230,6 +268,7 @@ export function BarberosPage() {
 
       resetForm();
       await load();
+      setViewMode('list');
     } catch (submitError) {
       setError(describeApiError(submitError, { fallback: 'No pudimos guardar el barbero. Revisá los datos e intentá nuevamente.' }));
     } finally {
@@ -243,6 +282,10 @@ export function BarberosPage() {
       await api.delete(`/barberos/${id}`);
       if (editingId === id) {
         resetForm();
+        setViewMode('list');
+      }
+      if (selectedBarberId === id) {
+        closeServices();
       }
       await load();
     } catch (deleteError) {
@@ -331,6 +374,7 @@ export function BarberosPage() {
   }
 
   const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
+    const selectedPublicConfig = selectedBarberId ? publicConfigByBarberId.get(selectedBarberId) ?? null : null;
 
   return (
     <div className="space-y-6">
@@ -344,24 +388,29 @@ export function BarberosPage() {
               : 'Gestioná la ficha profesional, foto de perfil y color de agenda de cada barbero.'}
           </p>
         </div>
-        <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar barbero" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar barbero" value={search} onChange={(event) => setSearch(event.target.value)} />
+          {viewMode === 'list' ? (
+            <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={startCreating}>
+              Nuevo barbero
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[420px,1fr]">
+      {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
+
+      {viewMode === 'form' ? (
         <form onSubmit={handleSubmit} className="space-y-5 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-3xl text-ink">{editingId ? 'Editar barbero' : 'Nuevo barbero'}</h2>
               <p className="text-sm text-stone-500">Completá la ficha y ajustá la foto con recorte circular.</p>
             </div>
-            {editingId ? (
-              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={resetForm}>
-                Cancelar
-              </button>
-            ) : null}
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={closeForm}>
+              Cancelar
+            </button>
           </div>
-
-          {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
 
           <BarberPhotoUploader
             nombre={form.nombre || editingBarber?.nombre || 'Barbero'}
@@ -439,7 +488,114 @@ export function BarberosPage() {
             {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Crear barbero'}
           </button>
         </form>
+      ) : null}
 
+      {viewMode === 'services' ? (
+        <div className="space-y-6 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex items-start gap-4">
+              {selectedBarber ? (
+                <BarberAvatar nombre={selectedBarber.nombre} apellido={selectedBarber.apellido} fotoUrl={selectedBarber.fotoUrl} size="xl" />
+              ) : null}
+              <div>
+                <p className="text-sm uppercase tracking-[0.18em] text-copper">Servicios del profesional</p>
+                <h2 className="font-display text-3xl text-ink">
+                  {selectedBarber ? `${selectedBarber.nombre} ${selectedBarber.apellido}` : 'Profesional no disponible'}
+                </h2>
+                <p className="mt-2 max-w-3xl text-sm text-stone-600">
+                  Los servicios son comunes a toda la cuenta. Acá definís cuáles ofrece este profesional en la landing pública y su agenda semanal visible.
+                </p>
+              </div>
+            </div>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={closeServices}>
+              Volver al equipo
+            </button>
+          </div>
+
+          {publicConfigMessage ? (
+            <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
+              {publicConfigMessage}
+            </div>
+          ) : null}
+
+          {!selectedBarber ? (
+            <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
+              El barbero seleccionado ya no está disponible en esta sucursal.
+            </div>
+          ) : !selectedPublicConfig ? (
+            <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
+              Este profesional todavía no tiene configuración pública disponible.
+            </div>
+          ) : (
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr),minmax(0,1fr)]">
+              <section className="space-y-4 rounded-[1.5rem] border border-stone-200 bg-stone-50 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.18em] text-copper">Servicios públicos</p>
+                    <p className="mt-1 text-sm text-stone-600">Elegí una sola vez qué servicios de la cuenta muestra este profesional.</p>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicServicesId === selectedBarber.id} onClick={() => void handleSavePublicServices(selectedBarber.id)}>
+                    {savingPublicServicesId === selectedBarber.id ? 'Guardando...' : 'Guardar servicios'}
+                  </button>
+                </div>
+
+                <div className="grid gap-2">
+                  {publicServices.map((service) => {
+                    const checked = selectedPublicConfig.serviceIds.includes(service.id);
+
+                    return (
+                      <label key={`${selectedBarber.id}-${service.id}`} className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
+                        <input type="checkbox" checked={checked} onChange={(event) => updatePublicServiceSelection(selectedBarber.id, service.id, event.target.checked)} />
+                        <span>
+                          <strong className="text-ink">{service.name}</strong>
+                          <span className="block text-xs text-stone-500">{service.category} · {service.durationMinutes} min · ${service.publicPrice}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda pública semanal</p>
+                    <p className="mt-1 text-sm text-stone-600">Estas franjas alimentan la disponibilidad visible para la reserva pública.</p>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicAvailabilityId === selectedBarber.id} onClick={() => void handleSavePublicAvailability(selectedBarber.id)}>
+                    {savingPublicAvailabilityId === selectedBarber.id ? 'Guardando...' : 'Guardar agenda'}
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3">
+                  {weekdayOptions.map((weekday) => {
+                    const range = selectedPublicConfig.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
+
+                    return (
+                      <div key={`${selectedBarber.id}-${weekday.dayOfWeek}`} className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 md:grid-cols-[140px,1fr,1fr] md:items-center">
+                        <label className="flex items-center gap-3 text-sm font-medium text-ink">
+                          <input type="checkbox" checked={Boolean(range)} onChange={(event) => updatePublicAvailability(selectedBarber.id, weekday.dayOfWeek, { enabled: event.target.checked })} />
+                          <span>{weekday.label}</span>
+                        </label>
+                        <label className="text-sm text-stone-700">
+                          <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Desde</span>
+                          <input type="time" disabled={!range} value={range?.startTime ?? '09:00'} onChange={(event) => updatePublicAvailability(selectedBarber.id, weekday.dayOfWeek, { enabled: true, startTime: event.target.value })} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50" />
+                        </label>
+                        <label className="text-sm text-stone-700">
+                          <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Hasta</span>
+                          <input type="time" disabled={!range} value={range?.endTime ?? '18:00'} onChange={(event) => updatePublicAvailability(selectedBarber.id, weekday.dayOfWeek, { enabled: true, endTime: event.target.value })} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50" />
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {viewMode === 'list' ? (
         <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
@@ -448,17 +604,11 @@ export function BarberosPage() {
             </div>
           </div>
 
-          {publicConfigMessage ? (
-            <div className="mb-5 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
-              {publicConfigMessage}
-            </div>
-          ) : null}
-
           <div className="grid gap-4 md:grid-cols-2">
             {visibleBarberos.map((barbero) => (
               <article key={barbero.id} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
-                <div className="flex items-start gap-4">
-                  <BarberAvatar nombre={barbero.nombre} apellido={barbero.apellido} fotoUrl={barbero.fotoUrl} size="lg" />
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <BarberAvatar nombre={barbero.nombre} apellido={barbero.apellido} fotoUrl={barbero.fotoUrl} size="xl" className="mx-auto sm:mx-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -471,79 +621,24 @@ export function BarberosPage() {
                         {barbero.porcentajeComision}%
                       </span>
                     </div>
+
                     {barbero.bioShort ? <p className="mt-3 text-sm text-stone-600">{barbero.bioShort}</p> : null}
                     {barbero.observaciones ? <p className="mt-3 text-sm text-stone-500">{barbero.observaciones}</p> : null}
+
+                    <div className="mt-4 rounded-[1.25rem] border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
+                      {publicConfigByBarberId.get(barbero.id)
+                        ? 'Servicios públicos y agenda disponibles desde el botón Servicios.'
+                        : 'La configuración pública de este profesional todavía no está disponible.'}
+                    </div>
                   </div>
                 </div>
-
-                {publicConfigByBarberId.get(barbero.id) ? (
-                  <div className="mt-5 space-y-4 rounded-[1.5rem] border border-stone-200 bg-white p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-copper">Landing pública</p>
-                        <p className="mt-1 text-sm text-stone-600">Definí qué servicios muestra este profesional y su franja pública semanal.</p>
-                      </div>
-                      <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicServicesId === barbero.id} onClick={() => void handleSavePublicServices(barbero.id)}>
-                        {savingPublicServicesId === barbero.id ? 'Guardando...' : 'Guardar servicios'}
-                      </button>
-                    </div>
-
-                    <div className="grid gap-2">
-                      {publicServices.map((service) => {
-                        const checked = publicConfigByBarberId.get(barbero.id)?.serviceIds.includes(service.id) ?? false;
-
-                        return (
-                          <label key={`${barbero.id}-${service.id}`} className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
-                            <input type="checkbox" checked={checked} onChange={(event) => updatePublicServiceSelection(barbero.id, service.id, event.target.checked)} />
-                            <span>
-                              <strong className="text-ink">{service.name}</strong>
-                              <span className="block text-xs text-stone-500">{service.category} · {service.durationMinutes} min · ${service.publicPrice}</span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-
-                    <div className="rounded-[1.25rem] border border-stone-200 bg-stone-50 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda pública semanal</p>
-                          <p className="mt-1 text-sm text-stone-600">Estas franjas alimentan la disponibilidad visible para la reserva pública.</p>
-                        </div>
-                        <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicAvailabilityId === barbero.id} onClick={() => void handleSavePublicAvailability(barbero.id)}>
-                          {savingPublicAvailabilityId === barbero.id ? 'Guardando...' : 'Guardar agenda'}
-                        </button>
-                      </div>
-
-                      <div className="mt-4 grid gap-3">
-                        {weekdayOptions.map((weekday) => {
-                          const range = publicConfigByBarberId.get(barbero.id)?.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
-
-                          return (
-                            <div key={`${barbero.id}-${weekday.dayOfWeek}`} className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 md:grid-cols-[140px,1fr,1fr] md:items-center">
-                              <label className="flex items-center gap-3 text-sm font-medium text-ink">
-                                <input type="checkbox" checked={Boolean(range)} onChange={(event) => updatePublicAvailability(barbero.id, weekday.dayOfWeek, { enabled: event.target.checked })} />
-                                <span>{weekday.label}</span>
-                              </label>
-                              <label className="text-sm text-stone-700">
-                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Desde</span>
-                                <input type="time" disabled={!range} value={range?.startTime ?? '09:00'} onChange={(event) => updatePublicAvailability(barbero.id, weekday.dayOfWeek, { enabled: true, startTime: event.target.value })} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50" />
-                              </label>
-                              <label className="text-sm text-stone-700">
-                                <span className="mb-2 block text-xs uppercase tracking-[0.14em] text-stone-500">Hasta</span>
-                                <input type="time" disabled={!range} value={range?.endTime ?? '18:00'} onChange={(event) => updatePublicAvailability(barbero.id, weekday.dayOfWeek, { enabled: true, endTime: event.target.value })} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50" />
-                              </label>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
 
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button type="button" className="rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white" onClick={() => startEditing(barbero)}>
                     Editar
+                  </button>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => startManagingServices(barbero)}>
+                    Servicios
                   </button>
                   <button type="button" className="rounded-2xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600" onClick={() => void handleDisable(barbero.id)}>
                     Desactivar
@@ -559,7 +654,7 @@ export function BarberosPage() {
             ) : null}
           </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

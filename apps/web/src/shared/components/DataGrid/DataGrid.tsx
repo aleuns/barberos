@@ -66,6 +66,8 @@ export function DataGrid<T>({
   searchValue,
   searchPlaceholder,
   onSearchChange,
+  searchTargetColumnId,
+  onSearchTargetChange,
   filters,
   filtersSlot,
   toolbarActions,
@@ -79,6 +81,17 @@ export function DataGrid<T>({
   onRowClick,
 }: DataGridProps<T>) {
   const visibleColumns = columns;
+  const searchTargetColumn = searchTargetColumnId ? visibleColumns.find((column) => column.id === searchTargetColumnId) ?? null : null;
+
+  function handleHeaderClick(column: DataGridColumn<T>) {
+    if (column.searchable && onSearchTargetChange) {
+      onSearchTargetChange(searchTargetColumnId === column.id ? null : column.id);
+    }
+
+    if (column.sortable && onSortChange) {
+      onSortChange(resolveNextSort(sort ?? null, column.id));
+    }
+  }
 
   return (
     <div className="overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-sm">
@@ -86,6 +99,8 @@ export function DataGrid<T>({
         searchValue={searchValue}
         searchPlaceholder={searchPlaceholder}
         onSearchChange={onSearchChange}
+        searchTargetLabel={searchTargetColumn?.searchLabel ?? searchTargetColumn?.header ?? null}
+        onClearSearchTarget={searchTargetColumn ? () => onSearchTargetChange?.(null) : undefined}
         filters={filters}
         filtersSlot={filtersSlot}
         toolbarActions={toolbarActions}
@@ -115,14 +130,14 @@ export function DataGrid<T>({
                       className={`px-4 py-3 font-medium ${resolveAlignClassName(column.align)} ${column.className ?? ''}`}
                       style={column.width ? { width: column.width } : undefined}
                     >
-                      {column.sortable && onSortChange ? (
+                      {(column.sortable && onSortChange) || (column.searchable && onSearchTargetChange) ? (
                         <button
                           type="button"
-                          className={`inline-flex items-center gap-2 ${resolveAlignClassName(column.align) === 'text-right' ? 'ml-auto' : ''}`}
-                          onClick={() => onSortChange(resolveNextSort(sort ?? null, column.id))}
+                          className={`inline-flex items-center gap-2 ${resolveAlignClassName(column.align) === 'text-right' ? 'ml-auto' : ''} ${searchTargetColumnId === column.id ? 'text-copper' : ''}`}
+                          onClick={() => handleHeaderClick(column)}
                         >
                           <span>{column.header}</span>
-                          {sortIndicator(sort ?? null, column.id)}
+                          {column.sortable ? sortIndicator(sort ?? null, column.id) : null}
                         </button>
                       ) : column.header}
                     </th>

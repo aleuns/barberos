@@ -4,7 +4,7 @@ import { BarberScheduleColumn } from './BarberScheduleColumn';
 import { CalendarTimeColumn } from './CalendarTimeColumn';
 import { useDragTimeSelection } from '../hooks/useDragTimeSelection';
 import type { AppointmentRecord, BarberRecord } from '../hooks/useAppointmentsBoard';
-import { BARBER_COLUMN_WIDTH, createTimeSlots, slotIndexToTime, TIME_COLUMN_WIDTH } from '../utils/timeSlots';
+import { BARBER_COLUMN_WIDTH, createTimeSlots, parseTimeToMinutes, SLOT_MINUTES, slotIndexToTime, TIME_COLUMN_WIDTH } from '../utils/timeSlots';
 
 type AppointmentsBoardProps = {
   barberos: BarberRecord[];
@@ -18,6 +18,19 @@ type AppointmentsBoardProps = {
 
 export function AppointmentsBoard({ barberos, turnos, date, loading, containerRef, onOpenCreate, onOpenEdit }: AppointmentsBoardProps) {
   const slots = useMemo(() => createTimeSlots(), []);
+  const disabledSlotIndicesByBarber = useMemo(() => new Map(barberos.map((barbero) => {
+    const dayOfWeek = new Date(`${date}T12:00:00`).getDay();
+    const dayRanges = barbero.availability.filter((range) => range.dayOfWeek === dayOfWeek);
+    const disabledIndices = slots
+      .filter((slot) => {
+        const slotStart = slot.minutes;
+        const slotEnd = slot.minutes + SLOT_MINUTES;
+        return !dayRanges.some((range) => slotStart >= parseTimeToMinutes(range.startTime) && slotEnd <= parseTimeToMinutes(range.endTime));
+      })
+      .map((slot) => slot.index);
+
+    return [barbero.id, disabledIndices];
+  })), [barberos, date, slots]);
   const groupedAppointments = useMemo(() => {
     const map = new Map<string, AppointmentRecord[]>();
     for (const turno of turnos) {
@@ -54,7 +67,7 @@ export function AppointmentsBoard({ barberos, turnos, date, loading, containerRe
             <div className="grid" style={{ gridTemplateColumns }}>
               <CalendarTimeColumn slots={slots} />
               {barberos.map((barbero) => (
-                <BarberScheduleColumn key={barbero.id} barbero={barbero} slots={slots} turnos={groupedAppointments.get(barbero.id) ?? []} selection={dragSelection.selection} onStartSelection={dragSelection.startSelection} onUpdateSelection={dragSelection.updateSelection} onAppointmentClick={onOpenEdit} />
+                <BarberScheduleColumn key={barbero.id} barbero={barbero} slots={slots} turnos={groupedAppointments.get(barbero.id) ?? []} disabledSlotIndices={disabledSlotIndicesByBarber.get(barbero.id) ?? []} selection={dragSelection.selection} onStartSelection={dragSelection.startSelection} onUpdateSelection={dragSelection.updateSelection} onAppointmentClick={onOpenEdit} />
               ))}
             </div>
           ) : (

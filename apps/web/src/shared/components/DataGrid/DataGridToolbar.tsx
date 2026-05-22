@@ -5,6 +5,8 @@ type DataGridToolbarProps = {
   searchValue?: string;
   searchPlaceholder?: string;
   onSearchChange?: (value: string) => void;
+  searchTargetLabel?: string | null;
+  onClearSearchTarget?: () => void;
   filters?: DataGridFilterDefinition[];
   filtersSlot?: ReactNode;
   toolbarActions?: DataGridToolbarAction[];
@@ -46,20 +48,28 @@ function renderFilter(filter: DataGridFilterDefinition) {
   );
 }
 
-export function DataGridToolbar({ searchValue, searchPlaceholder, onSearchChange, filters, filtersSlot, toolbarActions }: DataGridToolbarProps) {
+export function DataGridToolbar({ searchValue, searchPlaceholder, onSearchChange, searchTargetLabel, onClearSearchTarget, filters, filtersSlot, toolbarActions }: DataGridToolbarProps) {
   const hasFilters = Boolean(filters?.length || filtersSlot);
+  const resolvedPlaceholder = searchTargetLabel ? `Buscar por ${searchTargetLabel.toLowerCase()}` : searchPlaceholder || 'Buscar...';
 
   return (
     <div className="flex flex-col gap-4 border-b border-stone-200 px-4 py-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-1 flex-col gap-3 md:flex-row">
           {onSearchChange ? (
-            <input
-              className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700 md:max-w-sm"
-              placeholder={searchPlaceholder || 'Buscar...'}
-              value={searchValue ?? ''}
-              onChange={(event) => onSearchChange(event.target.value)}
-            />
+            <div className="w-full md:max-w-sm">
+              <input
+                className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-700"
+                placeholder={resolvedPlaceholder}
+                value={searchValue ?? ''}
+                onChange={(event) => onSearchChange(event.target.value)}
+              />
+              {searchTargetLabel && onClearSearchTarget ? (
+                <button type="button" className="sr-only" onClick={onClearSearchTarget}>
+                  Limpiar seeker
+                </button>
+              ) : null}
+            </div>
           ) : null}
           {hasFilters ? (
             <div className="flex flex-1 flex-col gap-3 md:flex-row md:flex-wrap">
