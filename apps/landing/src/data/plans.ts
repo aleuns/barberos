@@ -69,7 +69,7 @@ export const plans: LandingPlan[] = [
     limits: ['1 Cuenta y 1 Owner', '1 Sucursal', 'Hasta 5 barberos', 'Hasta 5 usuarios adicionales', 'Clientes y turnos mensuales ilimitados razonables'],
     includes: ['Dashboard Owner y Barbero', 'Agenda completa y calendario por barbero', 'Productos, inventario, facturador y ventas', 'Caja diaria/mensual y cuentas corrientes', 'Compras, proveedores y notas de venta', 'Logo propio, color principal y link público de turnos'],
     compactHighlights: ['1 barbería', 'Hasta 3 barberos', 'Ventas y caja', 'Reportes', 'Soporte prioritario'],
-    href: `${appRegisterUrl}?plan=pro`,
+    href: `${appRegisterUrl}?plan=professional`,
     cta: 'Contratar',
     featured: true,
   },
