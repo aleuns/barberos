@@ -437,7 +437,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       }
     }
 
-    return reply.redirect(302, redirectUrl.toString());
+    return reply.redirect(redirectUrl.toString(), 302);
   });
 
   app.post('/admin/payments/accounts/:accountId/activate-manual', { preHandler: [requireAuth, requireSuperadmin] }, async (request, reply) => {
