@@ -74,6 +74,7 @@
     "invoicer": "Invoicer",
     "services": "Services",
     "inventory": "Inventory",
+    "products": "Products",
     "cashDailyMonthly": "Daily / monthly cash",
     "customerCurrentAccount": "Customers",
     "purchases": "Purchases",
