@@ -12,6 +12,8 @@ import {
 } from '@barberia/shared';
 import { env } from './env';
 import { resolveEffectiveSubscriptionStatus } from './account-access';
+import { prisma } from './prisma';
+import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 
 const planLabels: Record<AccountPlan, string> = {
   INITIAL: 'Plan Inicial',
@@ -134,6 +136,23 @@ export function getMercadoPagoConfig(plan: AccountPlan, countryCode: string) {
   };
 }
 
+async function getMercadoPagoConfigAsync(plan: AccountPlan, countryCode: string) {
+  if (!accountPlanRequiresPayment(plan) || !supportsMercadoPagoCountry(countryCode)) {
+    return null;
+  }
+
+  const snapshot = await resolvePlanCommercialSnapshot(prisma, plan);
+  if (!env.MERCADOPAGO_ACCESS_TOKEN || !snapshot.amount) {
+    return null;
+  }
+
+  return {
+    accessToken: env.MERCADOPAGO_ACCESS_TOKEN,
+    price: snapshot.amount,
+    currencyId: countryCurrencies[countryCode] ?? snapshot.currency ?? 'ARS',
+  };
+}
+
 export function resolveInitialSubscriptionState(plan: AccountPlan, countryCode: string) {
   if (!accountPlanRequiresPayment(plan)) {
     return { status: 'TRIAL' as const, provider: null };
@@ -179,21 +198,34 @@ export function serializeSubscription(subscription: any) {
     recurringCurrency: subscription.recurringCurrency,
     recurringInterval: subscription.recurringInterval,
     recurringIntervalUnit: subscription.recurringIntervalUnit,
+    currentPeriodStart: subscription.currentPeriodStart,
+    currentPeriodEnd: subscription.currentPeriodEnd,
+    planPriceAtSubscription: subscription.planPriceAtSubscription,
+    planCurrencyAtSubscription: subscription.planCurrencyAtSubscription,
+    pauseRequestedAt: subscription.pauseRequestedAt,
+    pausedAt: subscription.pausedAt,
+    previousProviderReferenceId: subscription.previousProviderReferenceId,
+    replacementProviderReferenceId: subscription.replacementProviderReferenceId,
+    changeReason: subscription.changeReason,
   };
 }
 
 export async function createInitialSubscription(tx: any, account: { id: string; plan: AccountPlan; countryCode: string }) {
   const countryCode = normalizeCountryCode(account.countryCode);
   const initial = resolveInitialSubscriptionState(account.plan, countryCode);
+  const planSnapshot = await resolvePlanCommercialSnapshot(tx, account.plan);
 
   return tx.accountSubscription.create({
     data: {
       accountId: account.id,
+      planCatalogId: planSnapshot.planId,
       plan: account.plan,
       countryCode,
       status: initial.status,
       provider: initial.provider,
       externalReference: `acct_${account.id}_${Date.now()}`,
+      planPriceAtSubscription: planSnapshot.amount,
+      planCurrencyAtSubscription: planSnapshot.currency,
       nextBillingAt: null,
       gracePeriodEndsAt: null,
     },
@@ -289,9 +321,9 @@ export function buildMercadoPagoSubscriptionPreferencePayload(input: {
   countryCode: string;
   account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
   subscription: { id: string; externalReference: string };
-}) {
+}, options?: { config?: { price: number; currencyId: string } | null }) {
   const countryCode = normalizeCountryCode(input.countryCode);
-  const config = getMercadoPagoConfig(input.plan, countryCode);
+  const config = options?.config ?? getMercadoPagoConfig(input.plan, countryCode);
   if (!config) {
     return null;
   }
@@ -341,9 +373,9 @@ export function buildMercadoPagoRecurringSubscriptionPayload(input: {
   countryCode: string;
   account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
   subscription: { id: string; externalReference: string };
-}, options?: { backUrl?: string; notificationUrl?: string | null }) {
+}, options?: { backUrl?: string; notificationUrl?: string | null; config?: { price: number; currencyId: string } | null }) {
   const countryCode = normalizeCountryCode(input.countryCode);
-  const config = getMercadoPagoConfig(input.plan, countryCode);
+  const config = options?.config ?? getMercadoPagoConfig(input.plan, countryCode);
   if (!config) {
     return null;
   }
@@ -539,8 +571,8 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
   subscription: { id: string; externalReference: string };
 }) {
   billingCycleSchema.parse(input.billingCycle);
-  const config = getMercadoPagoConfig(input.plan, normalizeCountryCode(input.countryCode));
-  const payload = buildMercadoPagoSubscriptionPreferencePayload(input);
+  const config = await getMercadoPagoConfigAsync(input.plan, normalizeCountryCode(input.countryCode));
+  const payload = buildMercadoPagoSubscriptionPreferencePayload(input, { config });
   if (!config || !payload) {
     return null;
   }
@@ -578,8 +610,8 @@ export async function createMercadoPagoRecurringSubscription(input: {
   logger?: { info: (payload: unknown, message?: string) => void };
 }) {
   billingCycleSchema.parse(input.billingCycle);
-  const config = getMercadoPagoConfig(input.plan, normalizeCountryCode(input.countryCode));
-  const payload = buildMercadoPagoRecurringSubscriptionPayload(input);
+  const config = await getMercadoPagoConfigAsync(input.plan, normalizeCountryCode(input.countryCode));
+  const payload = buildMercadoPagoRecurringSubscriptionPayload(input, { config });
   if (!config || !payload) {
     return null;
   }
@@ -645,7 +677,7 @@ export async function updateMercadoPagoRecurringSubscription(input: {
   businessName: string;
   status?: 'pending' | 'authorized' | 'paused' | 'cancelled';
 }) {
-  const config = getMercadoPagoConfig(input.plan, normalizeCountryCode(input.countryCode));
+  const config = await getMercadoPagoConfigAsync(input.plan, normalizeCountryCode(input.countryCode));
   if (!config) {
     return null;
   }

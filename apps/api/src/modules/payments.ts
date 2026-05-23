@@ -11,6 +11,7 @@ import {
 } from '@barberia/shared';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import {
   buildMercadoPagoSubscriptionPreferencePayload,
   buildMercadoPagoRecurringSubscriptionPayload,
@@ -49,7 +50,36 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import { applyDueSubscriptionTransition, recordAccountSubscriptionChange } from '../services/account-subscription.service';
+import { calculateProration, listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { awardReferralPointsIfEligible } from '../services/referral.service';
+
+const pauseAccountSubscriptionSchema = z.object({
+  accountId: z.string().min(1),
+});
+
+const requestAccountDeletionSchema = z.object({
+  accountId: z.string().min(1),
+  reason: z.string().trim().max(500).optional(),
+});
+
+function resolveSubscriptionPeriodBounds(subscription: {
+  currentPeriodStart?: Date | null;
+  currentPeriodEnd?: Date | null;
+  activatedAt?: Date | null;
+  nextBillingAt?: Date | null;
+}) {
+  const end = subscription.currentPeriodEnd ?? subscription.nextBillingAt ?? buildBillingWindow(new Date()).nextBillingAt;
+  const start = subscription.currentPeriodStart ?? subscription.activatedAt ?? (() => {
+    const baseline = new Date(end);
+    baseline.setMonth(baseline.getMonth() - 1);
+    return baseline;
+  })();
+
+  return {
+    currentPeriodStart: start,
+    currentPeriodEnd: end,
+  };
+}
 
 async function loadOwnedAccount(userId: string) {
   return prisma.cuenta.findUnique({
@@ -105,7 +135,7 @@ async function loadCurrentOwnedAccount(userId: string) {
 }
 
 function isTransitionScheduled(subscription: {
-  changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
+  changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'PAUSE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
   changeEffectiveAt?: Date | string | null;
 }, now = new Date()) {
   if (!subscription.changeEffectiveAt) {
@@ -117,7 +147,7 @@ function isTransitionScheduled(subscription: {
     return false;
   }
 
-  return ['DOWNGRADE_SCHEDULED', 'CANCELLATION_SCHEDULED'].includes(subscription.changeStatus ?? '') && effectiveAt.getTime() > now.getTime();
+  return ['DOWNGRADE_SCHEDULED', 'PAUSE_SCHEDULED', 'CANCELLATION_SCHEDULED'].includes(subscription.changeStatus ?? '') && effectiveAt.getTime() > now.getTime();
 }
 
 function resolveScheduledChangeEffectiveAt(subscription: { nextBillingAt?: Date | null }) {
@@ -424,6 +454,11 @@ async function activateSubscriptionManually(accountId: string, note: string) {
 }
 
 export async function registerPaymentRoutes(app: FastifyInstance) {
+  app.get('/payments/plans', async () => {
+    const plans = await listPlanCatalog(prisma, { publiclyAvailableOnly: true, activeOnly: true });
+    return { plans };
+  });
+
   app.get('/payments/mercado-pago/return', async (request, reply) => {
     const redirectUrl = new URL('/payment/mercadopago/return', env.WEB_ORIGIN);
     const query = request.query as Record<string, string | string[] | undefined>;
@@ -688,6 +723,33 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     };
   });
 
+  app.post('/payments/subscription/preview-change', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = changeAccountPlanSchema.parse(request.body);
+    const account = await loadCurrentOwnedAccount(request.authUser!.id);
+
+    if (!account || !account.subscription || account.id !== input.accountId) {
+      return reply.forbidden('No puedes calcular cambios para esa cuenta.');
+    }
+
+    const currentPlan = await resolvePlanCommercialSnapshot(prisma, account.plan);
+    const targetPlan = await resolvePlanCommercialSnapshot(prisma, input.targetPlan);
+    const { currentPeriodStart, currentPeriodEnd } = resolveSubscriptionPeriodBounds(account.subscription);
+    const proration = calculateProration({
+      currentAmount: account.subscription.planPriceAtSubscription ?? account.subscription.recurringAmount ?? currentPlan.amount,
+      targetAmount: targetPlan.amount,
+      currentPeriodStart,
+      currentPeriodEnd,
+    });
+
+    return {
+      currentPlan,
+      targetPlan,
+      currentPeriodStart,
+      currentPeriodEnd,
+      proration,
+    };
+  });
+
   app.post('/payments/subscription/change-plan', { preHandler: [requireAuth] }, async (request, reply) => {
     const input = changeAccountPlanSchema.parse(request.body);
     let account = await loadCurrentOwnedAccount(request.authUser!.id);
@@ -708,6 +770,16 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     await prisma.cuenta.update({
       where: { id: account.id },
       data: { countryCode },
+    });
+
+    const currentPlanSnapshot = await resolvePlanCommercialSnapshot(prisma, currentPlan);
+    const targetPlanSnapshot = await resolvePlanCommercialSnapshot(prisma, targetPlan);
+    const { currentPeriodStart, currentPeriodEnd } = resolveSubscriptionPeriodBounds(account.subscription);
+    const proration = calculateProration({
+      currentAmount: account.subscription.planPriceAtSubscription ?? account.subscription.recurringAmount ?? currentPlanSnapshot.amount,
+      targetAmount: targetPlanSnapshot.amount,
+      currentPeriodStart,
+      currentPeriodEnd,
     });
 
     if (comparison > 0) {
@@ -757,6 +829,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           pendingPlan: targetPlan,
           changeEffectiveAt: null,
           cancelAtPeriodEnd: false,
+          previousProviderReferenceId: account.subscription.providerReferenceId,
+          replacementProviderReferenceId: preapproval.id,
+          changeReason: 'upgrade',
           checkoutUrl,
           lastProviderStatus: 'upgrade_pending',
         },
@@ -774,6 +849,27 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         note: 'upgrade_requested',
       });
 
+      await recordSubscriptionEvent(prisma, {
+        accountId: account.id,
+        subscriptionId: subscription.id,
+        eventType: 'PLAN_UPGRADED',
+        fromPlanCode: currentPlan,
+        toPlanCode: targetPlan,
+        amount: Math.max(proration.differentialAmount, 0),
+        currency: targetPlanSnapshot.currency,
+        proratedAmount: proration.proratedTargetAmount,
+        creditAmount: proration.creditAmount,
+        provider: 'MERCADO_PAGO',
+        providerReferenceId: preapproval.id,
+        performedByUserId: request.authUser!.id,
+        metadataJson: {
+          currentPeriodStart,
+          currentPeriodEnd,
+          remainingDays: proration.remainingDays,
+          totalDays: proration.totalDays,
+        },
+      });
+
       if (mapMercadoPagoPreapprovalStatus(preapproval.status) === 'ACTIVE') {
         await syncMercadoPagoPreapprovalSubscription(preapproval.id);
         account = await loadCurrentOwnedAccount(request.authUser!.id);
@@ -782,6 +878,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return {
         checkoutUrl,
         subscription: serializeSubscription(account?.subscription ?? subscription),
+        proration,
+        currentPlan: currentPlanSnapshot,
+        targetPlan: targetPlanSnapshot,
         message: 'Tu cambio de plan se aplicará cuando Mercado Pago confirme la nueva suscripción.',
       };
     }
@@ -824,8 +923,20 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         note: 'downgrade_to_initial_scheduled',
       });
 
+      await recordSubscriptionEvent(prisma, {
+        accountId: account.id,
+        subscriptionId: subscription.id,
+        eventType: 'PLAN_DOWNGRADED_SCHEDULED',
+        fromPlanCode: currentPlan,
+        toPlanCode: targetPlan,
+        currency: targetPlanSnapshot.currency,
+        performedByUserId: request.authUser!.id,
+        metadataJson: { effectiveAt },
+      });
+
       return reply.code(202).send({
         subscription: serializeSubscription(subscription),
+        proration,
         message: 'Tu plan actual seguirá activo hasta el final del período ya abonado. El nuevo plan se aplicará en el próximo ciclo.',
       });
     }
@@ -866,8 +977,20 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       note: 'downgrade_scheduled',
     });
 
+    await recordSubscriptionEvent(prisma, {
+      accountId: account.id,
+      subscriptionId: subscription.id,
+      eventType: 'PLAN_DOWNGRADED_SCHEDULED',
+      fromPlanCode: currentPlan,
+      toPlanCode: targetPlan,
+      currency: targetPlanSnapshot.currency,
+      performedByUserId: request.authUser!.id,
+      metadataJson: { effectiveAt },
+    });
+
     return reply.code(202).send({
       subscription: serializeSubscription(subscription),
+      proration,
       message: 'Tu plan actual seguirá activo hasta el final del período ya abonado. El nuevo plan se aplicará en el próximo ciclo.',
     });
   });
@@ -916,9 +1039,73 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       note: 'cancellation_scheduled',
     });
 
+    await recordSubscriptionEvent(prisma, {
+      accountId: account.id,
+      subscriptionId: subscription.id,
+      eventType: 'CANCELLATION_REQUESTED',
+      fromPlanCode: account.plan,
+      toPlanCode: 'INITIAL',
+      provider: account.subscription.provider ?? null,
+      providerReferenceId: account.subscription.providerReferenceId,
+      performedByUserId: request.authUser!.id,
+      metadataJson: { effectiveAt },
+    });
+
     return reply.code(202).send({
       subscription: serializeSubscription(subscription),
       message: 'No se realizarán nuevos cobros. Tu plan seguirá activo hasta el final del período vigente.',
+    });
+  });
+
+  app.post('/payments/subscription/pause', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = pauseAccountSubscriptionSchema.parse(request.body);
+    const account = await loadCurrentOwnedAccount(request.authUser!.id);
+
+    if (!account || !account.subscription || account.id !== input.accountId) {
+      return reply.forbidden('No puedes pausar esa cuenta.');
+    }
+
+    const effectiveAt = resolveScheduledChangeEffectiveAt(account.subscription);
+
+    if (account.subscription.providerReferenceType === 'PREAPPROVAL' && account.subscription.providerReferenceId) {
+      await updateMercadoPagoRecurringSubscription({
+        preapprovalId: account.subscription.providerReferenceId,
+        plan: account.subscription.plan,
+        billingCycle: 'monthly',
+        countryCode: account.subscription.countryCode,
+        businessName: account.businessName,
+        status: 'paused',
+      });
+    }
+
+    const subscription = await prisma.accountSubscription.update({
+      where: { accountId: account.id },
+      data: {
+        changeStatus: 'PAUSE_SCHEDULED',
+        pendingPlan: null,
+        changeEffectiveAt: effectiveAt,
+        cancelAtPeriodEnd: true,
+        pauseRequestedAt: new Date(),
+        checkoutUrl: null,
+        lastProviderStatus: 'pause_scheduled',
+      },
+    });
+
+    await recordSubscriptionEvent(prisma, {
+      accountId: account.id,
+      subscriptionId: subscription.id,
+      eventType: 'PLAN_PAUSED',
+      fromPlanCode: account.plan,
+      toPlanCode: account.plan,
+      provider: account.subscription.provider ?? null,
+      providerReferenceId: account.subscription.providerReferenceId,
+      performedByUserId: request.authUser!.id,
+      metadataJson: { effectiveAt, scheduled: true },
+    });
+
+    return reply.code(202).send({
+      subscription: serializeSubscription(subscription),
+      message: 'La pausa quedó programada para el final del período vigente. No se generarán nuevos cobros.',
     });
   });
 
@@ -930,8 +1117,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.forbidden('No puedes reactivar esa cuenta.');
     }
 
-    if (account.subscription.changeStatus !== 'CANCELLATION_SCHEDULED' || !account.subscription.providerReferenceId) {
-      return reply.badRequest('No hay una cancelación programada que se pueda reactivar.');
+    if (!['CANCELLATION_SCHEDULED', 'PAUSE_SCHEDULED'].includes(account.subscription.changeStatus) || !account.subscription.providerReferenceId) {
+      return reply.badRequest('No hay una cancelación o pausa programada que se pueda reactivar.');
     }
 
     await reactivateMercadoPagoRecurringSubscription({
@@ -964,9 +1151,59 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       note: 'reactivation_requested',
     });
 
+    await recordSubscriptionEvent(prisma, {
+      accountId: account.id,
+      subscriptionId: subscription.id,
+      eventType: 'PLAN_REACTIVATED',
+      fromPlanCode: account.plan,
+      toPlanCode: account.plan,
+      provider: account.subscription.provider ?? null,
+      providerReferenceId: account.subscription.providerReferenceId,
+      performedByUserId: request.authUser!.id,
+      metadataJson: { previousChangeStatus: account.subscription.changeStatus },
+    });
+
     return {
       subscription: serializeSubscription(subscription),
       message: 'La renovación automática fue reactivada. Tu servicio seguirá cobrando normalmente en el próximo ciclo.',
+    };
+  });
+
+  app.post('/payments/account/request-deletion', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = requestAccountDeletionSchema.parse(request.body);
+    const account = await loadCurrentOwnedAccount(request.authUser!.id);
+
+    if (!account || account.id !== input.accountId) {
+      return reply.forbidden('No puedes solicitar la baja definitiva de esa cuenta.');
+    }
+
+    const updatedAccount = await prisma.cuenta.update({
+      where: { id: account.id },
+      data: {
+        deletionRequestedAt: new Date(),
+        deletionReason: input.reason ?? null,
+        deletionSource: 'CUSTOMER',
+        canBeRestored: true,
+      },
+    });
+
+    if (account.subscription) {
+      await recordSubscriptionEvent(prisma, {
+        accountId: account.id,
+        subscriptionId: account.subscription.id,
+        eventType: 'ACCOUNT_SOFT_DELETED',
+        fromPlanCode: account.plan,
+        toPlanCode: account.plan,
+        performedByUserId: request.authUser!.id,
+        metadataJson: { requestedOnly: true, reason: input.reason ?? null },
+      });
+    }
+
+    return {
+      accountId: updatedAccount.id,
+      deletionRequestedAt: updatedAccount.deletionRequestedAt,
+      canBeRestored: updatedAccount.canBeRestored,
+      message: 'La solicitud de baja definitiva quedó registrada. Tus datos no se eliminarán físicamente.',
     };
   });
 

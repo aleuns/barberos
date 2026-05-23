@@ -49,6 +49,11 @@ function serializeAccount(account: any) {
     phone: account.phone,
     countryCode: account.countryCode,
     slug: account.slug,
+    isActive: account.isActive,
+    deletedAt: account.deletedAt ?? null,
+    deletionRequestedAt: account.deletionRequestedAt ?? null,
+    deletionReason: account.deletionReason ?? null,
+    canBeRestored: account.canBeRestored ?? true,
     subscription: serializeSubscription(account.subscription),
     branding: account.branding
       ? {

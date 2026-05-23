@@ -12,7 +12,7 @@ type SubscriptionSnapshot = {
   id?: string;
   plan?: AccountPlan;
   countryCode?: string;
-  status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+  status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
   provider: 'MERCADO_PAGO' | 'MANUAL' | null;
   providerReferenceType?: 'CHECKOUT_PREFERENCE' | 'PREAPPROVAL' | null;
   checkoutUrl?: string | null;

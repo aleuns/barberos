@@ -1,11 +1,33 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
+import { accountPlanSchema } from '@barberia/shared';
 import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
+import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
+import { listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+
+const updatePlanCatalogSchema = z.object({
+  name: z.string().trim().min(2).optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  active: z.boolean().optional(),
+  publiclyAvailable: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+  maxBranches: z.number().int().nullable().optional(),
+  maxBarbers: z.number().int().nullable().optional(),
+  maxUsers: z.number().int().nullable().optional(),
+  amount: z.number().int().nonnegative().optional(),
+  currency: z.string().trim().min(3).max(3).optional(),
+  featuresJson: z.unknown().optional(),
+});
+
+const restoreAccountSchema = z.object({
+  targetPlan: accountPlanSchema.optional(),
+  restoreSubscription: z.boolean().default(false),
+});
 
 type HealthStatus = 'ok' | 'warning' | 'critical';
 
@@ -562,5 +584,181 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/metrics-summary', systemAccess, async () => {
     return getMetricsSummary();
+  });
+
+  app.get('/system/plans', systemAccess, async () => {
+    const items = await listPlanCatalog(prisma, { activeOnly: false });
+    return { items };
+  });
+
+  app.put('/system/plans/:code', systemAccess, async (request, reply) => {
+    const params = request.params as { code?: string };
+    const parsedCode = accountPlanSchema.safeParse(params.code ?? '');
+    if (!parsedCode.success) {
+      return reply.badRequest('Código de plan inválido.');
+    }
+
+    const input = updatePlanCatalogSchema.parse(request.body);
+    const plan = await prisma.planCatalog.findUnique({ where: { code: parsedCode.data }, include: { prices: { where: { validTo: null }, orderBy: { validFrom: 'desc' }, take: 1 } } });
+    if (!plan) {
+      return reply.notFound('No encontramos el plan solicitado.');
+    }
+
+    const nextCurrency = input.currency ?? plan.currency;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.planCatalog.update({
+        where: { id: plan.id },
+        data: {
+          name: input.name ?? undefined,
+          description: input.description === undefined ? undefined : input.description,
+          active: input.active ?? undefined,
+          publiclyAvailable: input.publiclyAvailable ?? undefined,
+          sortOrder: input.sortOrder ?? undefined,
+          maxBranches: input.maxBranches === undefined ? undefined : input.maxBranches,
+          maxBarbers: input.maxBarbers === undefined ? undefined : input.maxBarbers,
+          maxUsers: input.maxUsers === undefined ? undefined : input.maxUsers,
+          currency: nextCurrency,
+          featuresJson: input.featuresJson === undefined ? undefined : (input.featuresJson as Prisma.InputJsonValue),
+        },
+      });
+
+      const currentOpenPrice = plan.prices[0] ?? null;
+      const priceChanged = input.amount !== undefined && (currentOpenPrice?.amount !== input.amount || currentOpenPrice?.currency !== nextCurrency);
+      if (priceChanged) {
+        const now = new Date();
+        if (currentOpenPrice) {
+          await tx.planPrice.update({
+            where: { id: currentOpenPrice.id },
+            data: { validTo: now },
+          });
+        }
+
+        await tx.planPrice.create({
+          data: {
+            planId: plan.id,
+            amount: input.amount!,
+            currency: nextCurrency,
+            validFrom: now,
+            createdByUserId: request.authUser!.id,
+          },
+        });
+      }
+    });
+
+    const snapshot = await resolvePlanCommercialSnapshot(prisma, parsedCode.data);
+    return { item: snapshot };
+  });
+
+  app.get('/system/subscriptions', systemAccess, async () => {
+    const items = await prisma.cuenta.findMany({
+      include: {
+        owner: {
+          select: { id: true, nombre: true, apellido: true, email: true },
+        },
+        subscription: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+
+    return {
+      items: items.map((account) => ({
+        accountId: account.id,
+        businessName: account.businessName,
+        owner: account.owner,
+        plan: account.plan,
+        isActive: account.isActive,
+        deletedAt: account.deletedAt,
+        deletionRequestedAt: account.deletionRequestedAt,
+        deletionReason: account.deletionReason,
+        subscription: account.subscription
+          ? {
+              id: account.subscription.id,
+              status: account.subscription.status,
+              changeStatus: account.subscription.changeStatus,
+              nextBillingAt: account.subscription.nextBillingAt,
+              currentPeriodEnd: account.subscription.currentPeriodEnd,
+              providerReferenceId: account.subscription.providerReferenceId,
+              recurringAmount: account.subscription.recurringAmount,
+              recurringCurrency: account.subscription.recurringCurrency,
+              planPriceAtSubscription: account.subscription.planPriceAtSubscription,
+              planCurrencyAtSubscription: account.subscription.planCurrencyAtSubscription,
+            }
+          : null,
+      })),
+    };
+  });
+
+  app.post('/system/accounts/:accountId/restore', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a restaurar.');
+    }
+
+    const input = restoreAccountSchema.parse(request.body ?? {});
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      include: { subscription: true },
+    });
+
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta a restaurar.');
+    }
+
+    const targetPlan = input.targetPlan ?? account.plan;
+
+    const restored = await prisma.$transaction(async (tx) => {
+      const updatedAccount = await tx.cuenta.update({
+        where: { id: accountId },
+        data: {
+          isActive: true,
+          plan: targetPlan,
+          deletedAt: null,
+          deletedBy: null,
+          deletionReason: null,
+          deletionRequestedAt: null,
+          deletionSource: null,
+          canBeRestored: true,
+        },
+      });
+
+      if (account.subscription) {
+        await tx.accountSubscription.update({
+          where: { accountId },
+          data: {
+            plan: targetPlan,
+            status: input.restoreSubscription ? 'TRIAL' : account.subscription.status,
+            changeStatus: 'NONE',
+            pendingPlan: null,
+            changeEffectiveAt: null,
+            cancelAtPeriodEnd: false,
+            pausedAt: null,
+            pauseRequestedAt: null,
+            cancelledAt: input.restoreSubscription ? null : account.subscription.cancelledAt,
+            lastProviderStatus: 'restored_by_superadmin',
+          },
+        });
+
+        await recordSubscriptionEvent(tx, {
+          accountId,
+          subscriptionId: account.subscription.id,
+          eventType: 'REACTIVATED_BY_SUPERADMIN',
+          fromPlanCode: account.plan,
+          toPlanCode: targetPlan,
+          performedByUserId: request.authUser!.id,
+          metadataJson: { restoreSubscription: input.restoreSubscription },
+        });
+      }
+
+      return updatedAccount;
+    });
+
+    return {
+      accountId: restored.id,
+      plan: restored.plan,
+      isActive: restored.isActive,
+    };
   });
 }

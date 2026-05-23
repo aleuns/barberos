@@ -55,6 +55,7 @@ enum AccountSubscriptionStatus {
   PENDING_PAYMENT
   PENDING_ACTIVATION
   ACTIVE
+  PAUSED
   PAST_DUE
   GRACE_PERIOD
   PAYMENT_FAILED
@@ -92,9 +93,33 @@ enum AccountPlanChangeStatus {
   NONE
   UPGRADE_PENDING
   DOWNGRADE_SCHEDULED
+  PAUSE_SCHEDULED
   CANCELLATION_SCHEDULED
   CANCELLED
   REACTIVATION_PENDING
+}
+
+enum AccountDeletionSource {
+  CUSTOMER
+  SUPERADMIN
+  SYSTEM
+}
+
+enum SubscriptionEventType {
+  PLAN_CREATED
+  PAYMENT_PENDING
+  PAYMENT_APPROVED
+  PAYMENT_FAILED
+  PLAN_UPGRADED
+  PLAN_DOWNGRADED_SCHEDULED
+  PLAN_DOWNGRADED_APPLIED
+  PLAN_PAUSED
+  PLAN_REACTIVATED
+  CANCELLATION_REQUESTED
+  CANCELLATION_APPLIED
+  ACCOUNT_SOFT_DELETED
+  ACCOUNT_RESTORED
+  REACTIVATED_BY_SUPERADMIN
 }
 
 enum AccountSubscriptionChangeType {
@@ -327,6 +352,8 @@ model Usuario {
   barberias             UsuarioBarberia[]
   movimientosInventario MovimientoInventario[]
   conteosInventario     ConteoInventario[]
+  createdPlanPrices     PlanPrice[]             @relation("PlanPriceCreatedBy")
+  performedSubscriptionEvents SubscriptionEvent[] @relation("SubscriptionEventPerformedBy")
   technicalAuditLogs    TechnicalAuditLog[]
   approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
 }
@@ -340,11 +367,18 @@ model Cuenta {
   countryCode  String          @default("AR")
   slug         String          @unique
   isActive     Boolean         @default(true)
+  deletedAt    DateTime?
+  deletedBy    String?
+  deletionReason String?
+  deletionRequestedAt DateTime?
+  deletionSource AccountDeletionSource?
+  canBeRestored Boolean        @default(true)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   owner        Usuario         @relation("CuentaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   branding     AccountBranding?
   subscription AccountSubscription?
+  planCatalog  PlanCatalog?    @relation(fields: [plan], references: [code])
   referralCode ReferralCode?
   referralsMade Referral[]      @relation("ReferralReferrerAccount")
   referralsReceived Referral[]  @relation("ReferralReferredAccount")
@@ -354,11 +388,53 @@ model Cuenta {
   barberos     Barbero[]
   paymentWebhookEvents PaymentWebhookEvent[]
   subscriptionChanges AccountSubscriptionChange[]
+  subscriptionEvents SubscriptionEvent[]
+
+  @@index([isActive, deletedAt])
+}
+
+model PlanCatalog {
+  id                String                @id @default(cuid())
+  code              AccountPlan           @unique
+  name              String
+  description       String?
+  currency          String                @default("ARS")
+  active            Boolean               @default(true)
+  publiclyAvailable Boolean               @default(true)
+  sortOrder         Int                   @default(0)
+  maxBranches       Int?
+  maxBarbers        Int?
+  maxUsers          Int?
+  featuresJson      Json?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  prices            PlanPrice[]
+  subscriptions     AccountSubscription[]
+  accounts          Cuenta[]
+
+  @@index([active, publiclyAvailable, sortOrder])
+}
+
+model PlanPrice {
+  id              String      @id @default(cuid())
+  planId          String
+  amount          Int
+  currency        String
+  validFrom       DateTime
+  validTo         DateTime?
+  createdByUserId String?
+  createdAt       DateTime    @default(now())
+  plan            PlanCatalog @relation(fields: [planId], references: [id], onDelete: Cascade)
+  createdByUser   Usuario?    @relation("PlanPriceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([planId, validFrom])
+  @@index([planId, validTo])
 }
 
 model AccountSubscription {
   id                 String                    @id @default(cuid())
   accountId          String                    @unique
+  planCatalogId      String?
   plan               AccountPlan
   countryCode        String
   status             AccountSubscriptionStatus @default(TRIAL)
@@ -371,30 +447,43 @@ model AccountSubscription {
   pendingPlan        AccountPlan?
   changeEffectiveAt  DateTime?
   cancelAtPeriodEnd  Boolean                   @default(false)
+  pauseRequestedAt   DateTime?
+  pausedAt           DateTime?
   checkoutUrl        String?
   lastProviderStatus String?
   lastPaymentStatus  String?
   lastPaymentAt      DateTime?
   activatedAt        DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
   nextBillingAt      DateTime?
   gracePeriodEndsAt  DateTime?
   cancelledAt        DateTime?
+  planPriceAtSubscription Int?
+  planCurrencyAtSubscription String?
   recurringAmount    Int?
   recurringCurrency  String?
   recurringInterval  Int?
   recurringIntervalUnit String?
+  previousProviderReferenceId String?
+  replacementProviderReferenceId String?
+  changeReason       String?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
   account            Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  planCatalog        PlanCatalog?              @relation(fields: [planCatalogId], references: [id], onDelete: SetNull)
   webhookEvents      PaymentWebhookEvent[]
   changes            AccountSubscriptionChange[]
+  events             SubscriptionEvent[]
 
   @@index([status])
+  @@index([planCatalogId])
   @@index([provider])
   @@index([providerReferenceType])
   @@index([providerReferenceId])
   @@index([changeStatus])
   @@index([changeEffectiveAt])
+  @@index([currentPeriodEnd])
   @@index([nextBillingAt])
   @@index([gracePeriodEndsAt])
 }
@@ -444,6 +533,31 @@ model PaymentWebhookEvent {
   @@index([accountId])
   @@index([subscriptionId])
   @@index([createdAt])
+}
+
+model SubscriptionEvent {
+  id                String                @id @default(cuid())
+  accountId         String
+  subscriptionId    String?
+  eventType         SubscriptionEventType
+  fromPlanCode      AccountPlan?
+  toPlanCode        AccountPlan?
+  amount            Int?
+  currency          String?
+  proratedAmount    Int?
+  creditAmount      Int?
+  provider          PaymentProvider?
+  providerReferenceId String?
+  metadataJson      Json?
+  performedByUserId String?
+  createdAt         DateTime              @default(now())
+  account           Cuenta                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  subscription      AccountSubscription?  @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  performedByUser   Usuario?              @relation("SubscriptionEventPerformedBy", fields: [performedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([subscriptionId, createdAt])
+  @@index([eventType, createdAt])
 }
 
 model AccountBranding {

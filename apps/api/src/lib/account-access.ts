@@ -89,11 +89,12 @@ export function buildAccessDecision(account: { isActive: boolean; subscription?:
         reason: 'PAYMENT_REQUIRED',
         redirectTo: '/payment/pending',
       };
+    case 'PAUSED':
     case 'SUSPENDED':
       return {
         canAccessDashboard: false,
         status: subscriptionStatus,
-        reason: 'SUBSCRIPTION_SUSPENDED',
+        reason: subscriptionStatus === 'PAUSED' ? 'SUBSCRIPTION_PAUSED' : 'SUBSCRIPTION_SUSPENDED',
         redirectTo: '/payment/suspended',
       };
     case 'CANCELLED':

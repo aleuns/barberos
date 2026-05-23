@@ -10,12 +10,14 @@ import { buildValidationErrorPayload } from './lib/validation-errors';
 import { registerRoutes } from './routes';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
+import { ensurePlanCatalogSeeded } from './services/plan-catalog.service';
 
 export async function buildServer() {
   const app = Fastify({ logger: true });
   const allowedOrigins = new Set(env.WEB_ORIGINS_LIST);
 
   await ensureUploadsDirectories();
+  await ensurePlanCatalogSeeded(prisma);
 
   await app.register(cors, {
     origin(origin, callback) {

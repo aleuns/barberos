@@ -1,7 +1,7 @@
 import { accountPlanToPaidPlanId, canUseFeature as sharedCanUseFeature, hasAccountFeature, type AccountPlan } from '@barberia/shared';
 
 export type FrontendAccountFeature = 'ADVANCED_INVENTORY' | 'PURCHASING' | 'CUSTOM_BRANDING' | 'PUBLIC_BOOKING' | 'MULTI_BRANCH' | 'ACCOUNT_LANDING' | 'PROFESSIONAL_SERVICE_ASSIGNMENT' | 'MULTI_BRANCH_LANDING';
-export type FrontendSubscriptionStatus = 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+export type FrontendSubscriptionStatus = 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
 
 export function accountHasFeature(plan: AccountPlan | null | undefined, feature: FrontendAccountFeature) {
   if (!plan) {
@@ -43,6 +43,7 @@ export function getSubscriptionRedirectPath(status: FrontendSubscriptionStatus |
     case 'PAYMENT_FAILED':
       return '/payment/pending';
     case 'SUSPENDED':
+    case 'PAUSED':
       return '/payment/suspended';
     case 'CANCELLED':
       return '/payment/cancelled';
