@@ -131,6 +131,7 @@ function normalizeNullableString(value: string) {
 
 export function SystemMercadoPagoPage() {
   const [config, setConfig] = useState<MercadoPagoConfigResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftState>(initialDraft);
   const [saving, setSaving] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
@@ -144,23 +145,29 @@ export function SystemMercadoPagoPage() {
   const [testSubscriptionResult, setTestSubscriptionResult] = useState<TestSubscriptionResponse | null>(null);
 
   async function load() {
-    const response = await api.get<MercadoPagoConfigResponse>('/system/mercadopago');
-    const nextConfig = response.data;
-    setConfig(nextConfig);
-    setDraft({
-      environment: nextConfig.environment,
-      sellerUserId: nextConfig.sellerUserId ?? '',
-      backUrl: nextConfig.backUrl ?? '',
-      notificationUrl: nextConfig.notificationUrl ?? '',
-      successUrl: nextConfig.successUrl ?? '',
-      failureUrl: nextConfig.failureUrl ?? '',
-      pendingUrl: nextConfig.pendingUrl ?? '',
-      enabledCountries: nextConfig.enabledCountries.join(', '),
-      accessToken: '',
-      publicKey: '',
-      clientSecret: '',
-      webhookSecret: '',
-    });
+    try {
+      const response = await api.get<MercadoPagoConfigResponse>('/system/mercadopago');
+      const nextConfig = response.data;
+      setConfig(nextConfig);
+      setLoadError(null);
+      setDraft({
+        environment: nextConfig.environment,
+        sellerUserId: nextConfig.sellerUserId ?? '',
+        backUrl: nextConfig.backUrl ?? '',
+        notificationUrl: nextConfig.notificationUrl ?? '',
+        successUrl: nextConfig.successUrl ?? '',
+        failureUrl: nextConfig.failureUrl ?? '',
+        pendingUrl: nextConfig.pendingUrl ?? '',
+        enabledCountries: nextConfig.enabledCountries.join(', '),
+        accessToken: '',
+        publicKey: '',
+        clientSecret: '',
+        webhookSecret: '',
+      });
+    } catch (error: any) {
+      setConfig(null);
+      setLoadError(error?.response?.data?.message ?? 'No pudimos cargar la configuración de Mercado Pago.');
+    }
   }
 
   useEffect(() => {
@@ -272,8 +279,24 @@ export function SystemMercadoPagoPage() {
     }
   }
 
-  if (!config) {
+  if (!config && !loadError) {
     return <div className="text-stone-500">Cargando configuración de Mercado Pago...</div>;
+  }
+
+  if (!config) {
+    return (
+      <div className="space-y-6">
+        <SystemPageHeader title="Mercado Pago" description="Credenciales operativas, settings no secretos, validación contra users/me y pruebas controladas de suscripción recurrente." />
+        <SystemSectionNav />
+        <div className="rounded-3xl border border-rose-300 bg-rose-50 p-5 text-sm text-rose-900 shadow-sm">
+          <p className="font-semibold">No pudimos cargar Mercado Pago.</p>
+          <p className="mt-2">{loadError}</p>
+          <button type="button" className="mt-4 rounded-2xl border border-rose-300 bg-white px-4 py-2 font-semibold text-rose-900" onClick={() => void load()}>
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const valueCards = [

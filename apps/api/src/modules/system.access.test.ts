@@ -9,12 +9,17 @@ type Fixture = {
   superadminEmail: string;
   ownerId: string;
   ownerEmail: string;
+  sourceOwnerId: string;
   adminId: string;
   adminEmail: string;
   barberId: string;
   barberEmail: string;
   barberiaId: string;
+  sucursalId: string;
   accountId: string;
+  sourceBarberiaId: string;
+  sourceSucursalId: string;
+  sourceAccountId: string;
   password: string;
 };
 
@@ -23,7 +28,7 @@ async function createFixture(): Promise<Fixture> {
   const password = 'Segura1234!Aa';
   const passwordHash = await bcrypt.hash(password, 10);
 
-  const [superadmin, owner, admin, barber] = await Promise.all([
+  const [superadmin, owner, sourceOwner, admin, barber] = await Promise.all([
     prisma.usuario.create({
       data: {
         nombre: 'Administrador',
@@ -34,6 +39,7 @@ async function createFixture(): Promise<Fixture> {
       },
     }),
     prisma.usuario.create({ data: { nombre: 'Owner', apellido: suffix, email: `owner-${suffix}@example.com`, passwordHash } }),
+    prisma.usuario.create({ data: { nombre: 'Owner Origen', apellido: suffix, email: `owner-source-${suffix}@example.com`, passwordHash } }),
     prisma.usuario.create({ data: { nombre: 'Admin', apellido: suffix, email: `admin-${suffix}@example.com`, passwordHash } }),
     prisma.usuario.create({ data: { nombre: 'Barbero', apellido: suffix, email: `barber-${suffix}@example.com`, passwordHash } }),
   ]);
@@ -66,6 +72,39 @@ async function createFixture(): Promise<Fixture> {
     },
   });
 
+  const sucursal = await prisma.sucursal.create({
+    data: {
+      barberiaId: barberia.id,
+      nombre: `Sucursal ${suffix}`,
+    },
+  });
+
+  const sourceAccount = await prisma.cuenta.create({
+    data: {
+      ownerId: sourceOwner.id,
+      plan: 'INITIAL',
+      businessName: `Cuenta origen ${suffix}`,
+      phone: '5491111111112',
+      countryCode: 'AR',
+      slug: `cuenta-origen-${suffix}`,
+    },
+  });
+
+  const sourceBarberia = await prisma.barberia.create({
+    data: {
+      cuentaId: sourceAccount.id,
+      nombre: `Barberia origen ${suffix}`,
+      pais: 'Argentina',
+    },
+  });
+
+  const sourceSucursal = await prisma.sucursal.create({
+    data: {
+      barberiaId: sourceBarberia.id,
+      nombre: `Sucursal origen ${suffix}`,
+    },
+  });
+
   await prisma.usuarioBarberia.createMany({
     data: [
       { usuarioId: owner.id, barberiaId: barberia.id, rol: 'OWNER' },
@@ -79,29 +118,63 @@ async function createFixture(): Promise<Fixture> {
     superadminEmail: superadmin.email,
     ownerId: owner.id,
     ownerEmail: owner.email,
+    sourceOwnerId: sourceOwner.id,
     adminId: admin.id,
     adminEmail: admin.email,
     barberId: barber.id,
     barberEmail: barber.email,
     barberiaId: barberia.id,
+    sucursalId: sucursal.id,
     accountId: account.id,
+    sourceBarberiaId: sourceBarberia.id,
+    sourceSucursalId: sourceSucursal.id,
+    sourceAccountId: sourceAccount.id,
     password,
   };
 }
 
 async function cleanupFixture(fixture: Fixture) {
+  await prisma.technicalAuditLog.deleteMany({
+    where: {
+      OR: [
+        { actorUserId: fixture.superadminId },
+        { entityId: { in: [fixture.accountId, fixture.sourceAccountId] } },
+      ],
+    },
+  });
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
-  await prisma.barberia.delete({ where: { id: fixture.barberiaId } });
-  await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
-  await prisma.cuenta.delete({ where: { id: fixture.accountId } });
+  await prisma.sucursal.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.sourceBarberiaId] } } });
+  await prisma.barberia.deleteMany({ where: { id: { in: [fixture.barberiaId, fixture.sourceBarberiaId] } } });
+  await prisma.accountSubscription.deleteMany({ where: { accountId: { in: [fixture.accountId, fixture.sourceAccountId] } } });
+  await prisma.cuenta.deleteMany({ where: { id: { in: [fixture.accountId, fixture.sourceAccountId] } } });
   await prisma.usuario.deleteMany({ where: { id: { in: [fixture.superadminId, fixture.ownerId, fixture.adminId, fixture.barberId] } } });
+  await prisma.usuario.deleteMany({ where: { id: fixture.sourceOwnerId } });
 }
 
-function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: string; email: string; barberiaId?: string; platformRole?: 'USER' | 'SUPERADMIN' }) {
+function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: {
+  id: string;
+  email: string;
+  barberiaId?: string;
+  sucursalId?: string | null;
+  allSucursales?: boolean;
+  impersonation?: {
+    active: boolean;
+    targetAccountId: string;
+    targetBarberiaId: string;
+    targetOwnerUserId: string;
+    targetBusinessName?: string | null;
+    sourceBarberiaId?: string | null;
+    sourceSucursalId?: string | null;
+  } | null;
+  platformRole?: 'USER' | 'SUPERADMIN';
+}) {
   const token = app.jwt.sign({
     sub: input.id,
     email: input.email,
     barberiaId: input.barberiaId,
+    sucursalId: input.sucursalId,
+    allSucursales: input.allSucursales,
+    impersonation: input.impersonation,
     platformRole: input.platformRole,
   });
 
@@ -217,3 +290,94 @@ for (const role of ['OWNER', 'ADMIN', 'BARBERO'] as const) {
     }
   });
 }
+
+test('only superadmin can start impersonation', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/system/accounts/${fixture.accountId}/impersonation/start`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        platformRole: 'USER',
+      }),
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('superadmin start and stop impersonation writes audit events and restores context', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const startResponse = await app.inject({
+      method: 'POST',
+      url: `/api/system/accounts/${fixture.accountId}/impersonation/start`,
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.sourceBarberiaId,
+        sucursalId: fixture.sourceSucursalId,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(startResponse.statusCode, 200);
+    const startBody = startResponse.json();
+    assert.equal(startBody.activeBarberiaId, fixture.barberiaId);
+    assert.equal(startBody.activeSucursalId, null);
+    assert.equal(startBody.allSucursales, true);
+    assert.equal(startBody.impersonation.active, true);
+    assert.equal(startBody.impersonation.targetAccountId, fixture.accountId);
+
+    const startedAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'SUPERADMIN_IMPERSONATION_STARTED',
+        entityId: fixture.accountId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(startedAudit);
+
+    const stopResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/impersonation/stop',
+      headers: {
+        authorization: `Bearer ${startBody.token}`,
+      },
+    });
+
+    assert.equal(stopResponse.statusCode, 200);
+    const stopBody = stopResponse.json();
+    assert.equal(stopBody.impersonation, null);
+    assert.equal(stopBody.activeBarberiaId, fixture.sourceBarberiaId);
+    assert.equal(stopBody.activeSucursalId, fixture.sourceSucursalId);
+    assert.equal(stopBody.allSucursales, false);
+
+    const endedAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'SUPERADMIN_IMPERSONATION_ENDED',
+        entityId: fixture.accountId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(endedAudit);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});

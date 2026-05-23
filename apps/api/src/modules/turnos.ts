@@ -300,6 +300,15 @@ function assertTurnoFitsBarberoConfiguration(params: {
 export async function registerTurnoRoutes(app: FastifyInstance) {
   const appointmentAccess = [requireAuth, requireTenant, requirePermission('appointments')];
 
+  function requireConcreteSucursal(reply: any, sucursalId: string | null) {
+    if (sucursalId) {
+      return sucursalId;
+    }
+
+    reply.badRequest('Debes seleccionar una sucursal concreta para registrar o modificar turnos.');
+    return null;
+  }
+
   app.get('/turnos', { preHandler: appointmentAccess }, async (request) => {
     const scopedBarberoId = getScopedBarberoId(request);
     if (request.tenant!.role === 'BARBERO' && !scopedBarberoId) {
@@ -333,6 +342,11 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const input = turnoSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     if (request.tenant!.role === 'BARBERO' && !scopedBarberoId) {
       return reply.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
@@ -385,7 +399,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const turno = await prisma.turno.create({
       data: {
         barberiaId,
-        sucursalId,
+        sucursalId: activeSucursalId,
         clienteId: input.clienteId,
         barberoId: input.barberoId,
         servicioId: input.servicioId,
@@ -425,6 +439,11 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const input = turnoPatchSchema.parse(request.body);
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
     const current = await prisma.turno.findFirst({
       where: {
         id: params.id,
@@ -505,6 +524,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const turno = await prisma.turno.update({
       where: { id: current.id },
       data: {
+        sucursalId: activeSucursalId,
         fecha: new Date(merged.fecha),
         horaInicio: merged.horaInicio,
         horaFin: merged.horaFin,
@@ -608,6 +628,11 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const { barberiaId, sucursalId } = request.tenant!;
     const input = movimientoTurnoSchema.parse(request.body ?? {});
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     const turno = await prisma.turno.findFirst({
       where: {
@@ -627,7 +652,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const movimiento = await prisma.movimientoCaja.create({
       data: {
         barberiaId,
-        sucursalId,
+        sucursalId: activeSucursalId,
         fecha: turno.fecha,
         tipo: 'INGRESO',
         categoria: 'SERVICIO',

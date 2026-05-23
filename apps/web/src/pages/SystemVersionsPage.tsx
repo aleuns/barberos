@@ -23,15 +23,23 @@ type VersionResponse = {
 
 export function SystemVersionsPage() {
   const [snapshot, setSnapshot] = useState<VersionResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     void api.get<VersionResponse>('/system/version').then((response) => {
       setSnapshot(response.data);
+      setLoadError(null);
+    }).catch(() => {
+      setLoadError('No pudimos cargar la versión técnica del sistema.');
     });
   }, []);
 
-  if (!snapshot) {
+  if (!snapshot && !loadError) {
     return <div className="text-stone-500">Cargando versión del sistema...</div>;
+  }
+
+  if (!snapshot) {
+    return <div className="text-sm text-rose-700">{loadError}</div>;
   }
 
   const cards = [
@@ -68,7 +76,7 @@ export function SystemVersionsPage() {
         {cards.map((card) => (
           <div key={card.label} className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{card.label}</p>
-            <p className="mt-3 font-display text-3xl text-ink">{card.value}</p>
+            <p className="mt-3 break-words font-display text-2xl leading-tight text-ink md:text-[2rem]">{card.value}</p>
             <p className="mt-2 text-sm text-stone-600">{card.detail}</p>
           </div>
         ))}
@@ -79,7 +87,7 @@ export function SystemVersionsPage() {
           {components.map((component) => (
             <div key={component.label} className="rounded-2xl bg-sand px-5 py-4 text-stone-800">
               <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{component.label}</p>
-              <p className="mt-2 text-2xl font-semibold">{component.value}</p>
+              <p className="mt-2 text-xl font-semibold md:text-2xl">{component.value}</p>
               <p className="mt-1 text-sm">{component.detail}</p>
             </div>
           ))}
@@ -90,7 +98,7 @@ export function SystemVersionsPage() {
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Última migración Prisma aplicada</p>
-            <p className="mt-2 text-lg font-semibold text-stone-900">{snapshot.latestPrismaMigration ?? 'Sin datos'}</p>
+            <p className="mt-2 break-all text-base font-semibold text-stone-900 md:text-lg">{snapshot.latestPrismaMigration ?? 'Sin datos'}</p>
           </div>
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Aplicada en</p>

@@ -123,7 +123,7 @@ const historySearchPlaceholderByTarget: Record<HistorySearchTarget, string> = {
 
 export function VentasPage() {
   const defaultHistoryRange = useMemo(resolveDefaultHistoryRange, []);
-  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
+  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [clientes, setClientes] = useState<any[]>([]);
@@ -154,11 +154,11 @@ export function VentasPage() {
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
   const canUseInventoryProducts = accountHasFeature(account?.plan, 'ADVANCED_INVENTORY');
-  const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
   const activeBranch = useMemo(
-    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
-    [activeSucursalId, sucursales],
+    () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, allSucursales, sucursales],
   );
 
   const currentSale = ventas.find((venta) => venta.id === ventaForm.id) || null;

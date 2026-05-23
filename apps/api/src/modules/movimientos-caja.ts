@@ -8,6 +8,15 @@ import { requireTenant } from '../middlewares/tenant';
 export async function registerMovimientoRoutes(app: FastifyInstance) {
   const cashAccess = [requireAuth, requireTenant, requirePermission('cash')];
 
+  function requireConcreteSucursal(reply: any, sucursalId: string | null) {
+    if (sucursalId) {
+      return sucursalId;
+    }
+
+    reply.badRequest('Debes seleccionar una sucursal concreta para registrar movimientos de caja.');
+    return null;
+  }
+
   app.get('/movimientos-caja', { preHandler: cashAccess }, async (request) => {
     const query = request.query as { fecha?: string };
     return prisma.movimientoCaja.findMany({
@@ -22,10 +31,15 @@ export async function registerMovimientoRoutes(app: FastifyInstance) {
 
   app.post('/movimientos-caja', { preHandler: cashAccess }, async (request, reply) => {
     const input = movimientoCajaSchema.parse(request.body);
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
     const movimiento = await prisma.movimientoCaja.create({
       data: {
         barberiaId: request.tenant!.barberiaId,
-        sucursalId: request.tenant!.sucursalId,
+        sucursalId: activeSucursalId,
         fecha: new Date(input.fecha),
         tipo: input.tipo,
         categoria: input.categoria,

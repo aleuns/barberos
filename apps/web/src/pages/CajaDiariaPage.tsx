@@ -40,7 +40,7 @@ const cashSearchPlaceholderByTarget: Record<CashSearchTarget, string> = {
 };
 
 export function CajaDiariaPage() {
-  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
+  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
   const [data, setData] = useState<any>(null);
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [scope, setScope] = useState<'active' | 'account'>('active');
@@ -49,11 +49,11 @@ export function CajaDiariaPage() {
   const [sort, setSort] = useState<DataGridSortState>({ columnId: 'importe', direction: 'desc' });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
   const activeBranch = useMemo(
-    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
-    [activeSucursalId, sucursales],
+    () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, allSucursales, sucursales],
   );
   const filteredMovimientos = useMemo(() => {
     if (!data?.movimientos) {

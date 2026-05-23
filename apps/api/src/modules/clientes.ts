@@ -12,6 +12,15 @@ export async function registerClienteRoutes(app: FastifyInstance) {
   const customerLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['customers', 'appointments', 'sales', 'cash'])];
   const customerCollectionAccess = [requireAuth, requireTenant, requireAnyPermission(['customers', 'cash'])];
 
+  function requireConcreteSucursal(reply: any, sucursalId: string | null) {
+    if (sucursalId) {
+      return sucursalId;
+    }
+
+    reply.badRequest('Debes seleccionar una sucursal concreta para registrar o editar clientes.');
+    return null;
+  }
+
   app.get('/clientes', { preHandler: customerLookupAccess }, async (request) => {
     const query = request.query as { search?: string };
     return prisma.cliente.findMany({
@@ -156,6 +165,11 @@ export async function registerClienteRoutes(app: FastifyInstance) {
   app.post('/clientes', { preHandler: customerManagementAccess }, async (request, reply) => {
     const input = clienteSchema.parse(request.body);
     const account = await resolveTenantAccount(request);
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     if (account?.plan) {
       const count = await prisma.cliente.count({
@@ -172,7 +186,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
       data: {
         cuentaId: account?.id ?? null,
         barberiaId: request.tenant!.barberiaId,
-        sucursalId: request.tenant!.sucursalId,
+        sucursalId: activeSucursalId,
         nombre: input.nombre,
         apellido: input.apellido,
         telefono: input.telefono,
@@ -229,6 +243,11 @@ export async function registerClienteRoutes(app: FastifyInstance) {
       : cobroClienteSchema.extend({ ventaId: clienteSchema.shape.nombre.optional() }).parse(body as never);
     const ventaId = typeof body.ventaId === 'string' ? body.ventaId : null;
     const { barberiaId, sucursalId } = request.tenant!;
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     try {
       const result = await prisma.$transaction(async (tx) => {
@@ -239,7 +258,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
 
         let venta = null;
         if (ventaId) {
-          venta = await tx.venta.findFirst({ where: { id: ventaId, barberiaId, sucursalId, clienteId: cliente.id } });
+          venta = await tx.venta.findFirst({ where: { id: ventaId, barberiaId, sucursalId: activeSucursalId, clienteId: cliente.id } });
           if (!venta) {
             throw new Error('La venta indicada no pertenece al cliente');
           }
@@ -247,7 +266,7 @@ export async function registerClienteRoutes(app: FastifyInstance) {
 
         const movimientoCaja = await createCashMovement(tx, {
           barberiaId,
-          sucursalId,
+          sucursalId: activeSucursalId,
           fecha: new Date(parsed.fecha),
           tipo: 'INGRESO',
           categoria: 'COBRO_CLIENTE',

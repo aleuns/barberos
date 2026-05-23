@@ -553,7 +553,7 @@ export function ConfiguracionPage() {
   const [landingBranches, setLandingBranches] = useState<LandingBranchRow[]>([]);
   const [publicBookingRequests, setPublicBookingRequests] = useState<PublicBookingRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const isPlatformSuperadmin = user?.platformRole === 'SUPERADMIN';
+  const { isPlatformSuperadmin } = useAuth();
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
   const canManagePlan = isPlatformSuperadmin || availableRoles.has('OWNER');
   const canViewPlan = canManagePlan || availableRoles.has('ADMIN');

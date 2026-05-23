@@ -6,14 +6,16 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
 
 export function AppLayout() {
-  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, selectBarberia, selectSucursal, logout } = useAuth();
+  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, isPlatformSuperadmin, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const { t } = useI18n();
   const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
-  const isAdministrator = user?.platformRole === 'SUPERADMIN';
+  const isAdministrator = isPlatformSuperadmin;
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
-  const activeBranch = sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
+  const activeBranch = allSucursales
+    ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }
+    : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] text-ink">
@@ -26,6 +28,17 @@ export function AppLayout() {
         />
 
         <div className="min-w-0 flex-1 xl:pl-0">
+          {impersonation?.active ? (
+            <div className="flex flex-col gap-3 border-b border-amber-300 bg-amber-50 px-6 py-4 text-sm text-amber-950 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="font-semibold uppercase tracking-[0.18em]">Ver como Owner</p>
+                <p className="mt-1">Estás operando como Owner de {impersonation.targetBusinessName ?? activeAccount?.nombre ?? 'la cuenta seleccionada'}.</p>
+              </div>
+              <button type="button" onClick={() => void stopOwnerImpersonation()} className="rounded-2xl border border-amber-700 px-4 py-2 font-semibold text-amber-900 transition hover:bg-amber-100">
+                Volver a Superadmin
+              </button>
+            </div>
+          ) : null}
           <header className="flex flex-col gap-4 border-b border-stone-200/70 bg-white/85 px-6 py-5 backdrop-blur md:flex-row md:items-center md:justify-between">
             <div>
               <button
@@ -64,14 +77,15 @@ export function AppLayout() {
                   <span className="mt-1 block text-xs text-stone-500">La cuenta queda determinada por tu sesión.</span>
                 </div>
               )}
-              {sucursales.length > 1 ? (
+              {sucursales.length > 1 || canUseAllSucursales ? (
                 <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
                   <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
                   <select
-                    value={activeSucursalId ?? ''}
-                    onChange={(event) => void selectSucursal(event.target.value)}
+                    value={allSucursales ? '__all__' : activeSucursalId ?? ''}
+                    onChange={(event) => void selectSucursal(event.target.value === '__all__' ? null : event.target.value)}
                     className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
                   >
+                    {canUseAllSucursales ? <option value="__all__">Todas las sucursales</option> : null}
                     {sucursales.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.nombre}

@@ -22,7 +22,7 @@ function shiftDate(date: string, deltaDays: number) {
 
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
-  const { sucursales, activeSucursalId } = useAuth();
+  const { sucursales, activeSucursalId, allSucursales } = useAuth();
   const navigate = useNavigate();
   const { t } = useI18n();
   const [dialogState, setDialogState] = useState<DialogState | null>(null);
@@ -31,7 +31,7 @@ export function TurnosPage() {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const slotCount = createTimeSlots().length;
   const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
-  const activeBranch = sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
+  const activeBranch = allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {

@@ -9,6 +9,8 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply) 
       email: payload.email,
       barberiaId: payload.barberiaId,
       sucursalId: payload.sucursalId,
+      allSucursales: payload.allSucursales ?? false,
+      impersonation: payload.impersonation ?? null,
       platformRole: payload.platformRole ?? 'USER',
     };
   } catch {

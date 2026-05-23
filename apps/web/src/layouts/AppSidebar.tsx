@@ -136,10 +136,10 @@ function SidebarGroupBlock({
 
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
-  const { account, barberias, activeBarberiaId, user } = useAuth();
+  const { account, barberias, activeBarberiaId, user, effectiveRole, isPlatformSuperadmin } = useAuth();
   const { t } = useI18n();
-  const activeRole = useMemo(() => getActiveBarberiaRole(barberias, activeBarberiaId), [activeBarberiaId, barberias]);
-  const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
+  const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
     {
       key: 'dashboard',
@@ -268,15 +268,15 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'settings',
     },
   ], [t]);
-  const systemItems = useMemo<SidebarLeaf[]>(() => user?.platformRole === 'SUPERADMIN'
+  const systemItems = useMemo<SidebarLeaf[]>(() => isPlatformSuperadmin
     ? [{
         key: 'sistema',
         label: 'Sistema',
         path: '/app/sistema/estado',
-        activePaths: ['/app/sistema/estado', '/app/sistema/versiones', '/app/sistema/mercadopago', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
+        activePaths: ['/app/sistema/estado', '/app/sistema/cuentas', '/app/sistema/versiones', '/app/sistema/mercadopago', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
         icon: <Settings size={18} />,
       }]
-    : [], [user?.platformRole]);
+    : [], [isPlatformSuperadmin]);
   const visibleTopLevelItems = useMemo(
     () => topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
     [activeRole, topLevelItems],

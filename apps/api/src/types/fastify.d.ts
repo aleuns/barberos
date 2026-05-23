@@ -7,7 +7,17 @@ declare module 'fastify' {
       id: string;
       email: string;
       barberiaId?: string;
-      sucursalId?: string;
+      sucursalId?: string | null;
+      allSucursales?: boolean;
+      impersonation?: {
+        active: boolean;
+        targetAccountId: string;
+        targetBarberiaId: string;
+        targetOwnerUserId: string;
+        targetBusinessName?: string | null;
+        sourceBarberiaId?: string | null;
+        sourceSucursalId?: string | null;
+      } | null;
       platformRole: PlatformRole;
     };
     tenant?: {
@@ -15,7 +25,8 @@ declare module 'fastify' {
       accountId: string | null;
       accountPlan: AccountPlan | null;
       barberiaId: string;
-      sucursalId: string;
+      sucursalId: string | null;
+      allSucursales: boolean;
       barberoId: string | null;
       role: UserRole;
     };

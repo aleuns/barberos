@@ -61,12 +61,21 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   const barberAccess = [requireAuth, requireTenant, requirePermission('barbers')];
   const barberLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['barbers', 'appointments', 'sales'])];
 
+  function requireConcreteSucursal(reply: any, sucursalId: string | null) {
+    if (sucursalId) {
+      return sucursalId;
+    }
+
+    reply.badRequest('Debes seleccionar una sucursal concreta para gestionar barberos.');
+    return null;
+  }
+
   app.get('/barberos', { preHandler: barberLookupAccess }, async (request) => {
     const [barberos, activeServices] = await Promise.all([
       prisma.barbero.findMany({
         where: {
           barberiaId: request.tenant!.barberiaId,
-          sucursalId: request.tenant!.sucursalId,
+          ...(request.tenant!.sucursalId ? { sucursalId: request.tenant!.sucursalId } : {}),
           activo: true,
           id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
         },
@@ -121,6 +130,11 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   app.post('/barberos', { preHandler: barberAccess }, async (request, reply) => {
     const input = barberoSchema.parse(request.body);
     const account = await resolveTenantAccount(request);
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     if (account?.plan) {
       const count = await prisma.barbero.count({
@@ -137,7 +151,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       data: {
         cuentaId: account?.id ?? null,
         barberiaId: request.tenant!.barberiaId,
-        sucursalId: request.tenant!.sucursalId,
+        sucursalId: activeSucursalId,
         nombre: input.nombre,
         apellido: input.apellido,
         telefono: input.telefono,
@@ -161,7 +175,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       where: {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
-        sucursalId: request.tenant!.sucursalId,
+        ...(request.tenant!.sucursalId ? { sucursalId: request.tenant!.sucursalId } : {}),
         ...(request.tenant!.role === 'BARBERO' ? { id: request.tenant!.barberoId ?? '__missing_barbero__' } : {}),
       },
       include: { turnos: true, ventas: true },
@@ -173,8 +187,13 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   app.put('/barberos/:id', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = barberoSchema.parse(request.body);
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
     const result = await prisma.barbero.updateMany({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: activeSucursalId },
       data: {
         nombre: input.nombre,
         apellido: input.apellido,
@@ -193,8 +212,13 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
 
   app.post('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
     const barbero = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId, activo: true },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: activeSucursalId, activo: true },
     });
 
     if (!barbero) {
@@ -237,8 +261,13 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
 
   app.delete('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
     const barbero = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: activeSucursalId },
     });
 
     if (!barbero) {
@@ -261,12 +290,17 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
 
   app.delete('/barberos/:id', { preHandler: barberAccess }, async (request, reply) => {
     const params = request.params as { id: string };
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
     const existing = await prisma.barbero.findFirst({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: activeSucursalId },
       select: { fotoUrl: true },
     });
     const result = await prisma.barbero.updateMany({
-      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: request.tenant!.sucursalId },
+      where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: activeSucursalId },
       data: { activo: false },
     });
     if (!result.count) return reply.notFound('Barbero no encontrado');

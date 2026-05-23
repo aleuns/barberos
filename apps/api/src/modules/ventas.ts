@@ -13,8 +13,10 @@ function getScopedBarberoId(request: { tenant?: { role: string; barberoId: strin
   return request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : null;
 }
 
-function buildVentaAccessWhere(barberiaId: string, sucursalIds: string[], scopedBarberoId?: string | null): Prisma.VentaWhereInput {
-  const baseWhere: Prisma.VentaWhereInput = { barberiaId, sucursalId: { in: sucursalIds } };
+function buildVentaAccessWhere(barberiaId: string, sucursalIds?: string[] | null, scopedBarberoId?: string | null): Prisma.VentaWhereInput {
+  const baseWhere: Prisma.VentaWhereInput = sucursalIds?.length
+    ? { barberiaId, sucursalId: { in: sucursalIds } }
+    : { barberiaId };
 
   if (!scopedBarberoId) {
     return baseWhere;
@@ -32,16 +34,20 @@ function buildVentaAccessWhere(barberiaId: string, sucursalIds: string[], scoped
 
 async function resolveVentaListScope(input: {
   barberiaId: string;
-  activeSucursalId: string;
+  activeSucursalId: string | null;
   role: string;
   platformRole?: string | null;
   requestedScope?: string;
 }) {
   const canUseAccountScope = input.role === 'OWNER' || input.platformRole === 'SUPERADMIN';
-  const scope = input.requestedScope === 'account' && canUseAccountScope ? 'account' : 'active';
+  const scope = input.requestedScope === 'account' && canUseAccountScope
+    ? 'account'
+    : input.activeSucursalId
+      ? 'active'
+      : 'account';
 
   if (scope === 'active') {
-    return { scope, sucursalIds: [input.activeSucursalId] };
+    return { scope, sucursalIds: input.activeSucursalId ? [input.activeSucursalId] : [] };
   }
 
   const sucursales = await prisma.sucursal.findMany({
@@ -281,6 +287,15 @@ async function buildTurnoDraft(tx: Tx, barberiaId: string, sucursalId: string, t
 export async function registerVentaRoutes(app: FastifyInstance) {
   const saleAccess = [requireAuth, requireTenant, requirePermission('sales')];
 
+  function requireConcreteSucursal(reply: any, sucursalId: string | null) {
+    if (sucursalId) {
+      return sucursalId;
+    }
+
+    reply.badRequest('Debes seleccionar una sucursal concreta para registrar o modificar ventas.');
+    return null;
+  }
+
   app.get('/ventas', { preHandler: saleAccess }, async (request) => {
     const query = request.query as { scope?: string };
     const scopedBarberoId = getScopedBarberoId(request);
@@ -307,6 +322,11 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const input = ventaSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     if (request.tenant!.role === 'BARBERO' && !scopedBarberoId) {
       return reply.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
@@ -326,7 +346,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
         const createdVenta = await tx.venta.create({
           data: {
             barberiaId,
-            sucursalId,
+            sucursalId: activeSucursalId,
             clienteId: scopedInput.clienteId || null,
             turnoId: scopedInput.turnoId || null,
             barberoId: scopedInput.barberoId || null,
@@ -373,17 +393,22 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const params = request.params as { turnoId: string };
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     if (request.tenant!.role === 'BARBERO' && !scopedBarberoId) {
       return reply.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
     }
 
     try {
-      const venta = await prisma.$transaction((tx) => buildTurnoDraft(tx, barberiaId, sucursalId, params.turnoId, scopedBarberoId));
+      const venta = await prisma.$transaction((tx) => buildTurnoDraft(tx, barberiaId, activeSucursalId, params.turnoId, scopedBarberoId));
       return reply.code(201).send(venta);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const duplicated = await findExistingTurnoDraft(prisma, barberiaId, sucursalId, params.turnoId, scopedBarberoId);
+        const duplicated = await findExistingTurnoDraft(prisma, barberiaId, activeSucursalId, params.turnoId, scopedBarberoId);
 
         if (duplicated) {
           return reply.code(200).send(duplicated);
@@ -398,7 +423,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const scopedBarberoId = getScopedBarberoId(request);
     const venta = await prisma.venta.findFirst({
-      where: { id: params.id, ...buildVentaAccessWhere(request.tenant!.barberiaId, [request.tenant!.sucursalId], scopedBarberoId) },
+      where: { id: params.id, ...buildVentaAccessWhere(request.tenant!.barberiaId, request.tenant!.sucursalId ? [request.tenant!.sucursalId] : null, scopedBarberoId) },
       include: { items: true, cliente: true, barbero: true, cobros: true, turno: { include: { cliente: true, barbero: true, servicio: true } } },
     });
 
@@ -415,7 +440,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
     const current = await prisma.venta.findFirst({
-      where: { id: params.id, ...buildVentaAccessWhere(barberiaId, [sucursalId], scopedBarberoId) },
+      where: { id: params.id, ...buildVentaAccessWhere(barberiaId, sucursalId ? [sucursalId] : null, scopedBarberoId) },
       include: { cobros: true },
     });
 
@@ -498,7 +523,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const scopedBarberoId = getScopedBarberoId(request);
     const venta = await prisma.venta.findFirst({
-      where: { id: params.id, ...buildVentaAccessWhere(request.tenant!.barberiaId, [request.tenant!.sucursalId], scopedBarberoId) },
+      where: { id: params.id, ...buildVentaAccessWhere(request.tenant!.barberiaId, request.tenant!.sucursalId ? [request.tenant!.sucursalId] : null, scopedBarberoId) },
     });
 
     if (!venta) {
@@ -518,11 +543,16 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const input = cobroClienteSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     try {
       const venta = await prisma.$transaction(async (tx) => {
         const current = await tx.venta.findFirst({
-          where: { id: params.id, ...buildVentaAccessWhere(barberiaId, [sucursalId], scopedBarberoId) },
+          where: { id: params.id, ...buildVentaAccessWhere(barberiaId, [activeSucursalId], scopedBarberoId) },
           include: { items: true, cobros: true, cliente: true, turno: true },
         });
 
@@ -551,7 +581,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
 
         const movimientoCaja = await createCashMovement(tx, {
           barberiaId,
-          sucursalId,
+          sucursalId: activeSucursalId,
           fecha: new Date(input.fecha),
           tipo: 'INGRESO',
           categoria: 'COBRO_CLIENTE',
@@ -629,11 +659,16 @@ export async function registerVentaRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     try {
       await prisma.$transaction(async (tx) => {
         const venta = await tx.venta.findFirst({
-          where: { id: params.id, ...buildVentaAccessWhere(barberiaId, [sucursalId], scopedBarberoId) },
+          where: { id: params.id, ...buildVentaAccessWhere(barberiaId, [activeSucursalId], scopedBarberoId) },
           include: { items: true, cobros: true, movimientosCuenta: true },
         });
 

@@ -119,6 +119,8 @@ export function SystemBackupsPage() {
 
   const warningMessages = summary?.health.warnings ?? [];
   const errorMessages = summary?.health.errors ?? [];
+  const visibleWarnings = Array.from(new Set(warningMessages));
+  const visibleErrors = Array.from(new Set(errorMessages));
 
   return (
     <div className="space-y-6">
@@ -156,26 +158,31 @@ export function SystemBackupsPage() {
             <p className="mt-3 text-3xl font-semibold text-stone-900">{formatDateTime(summary.health.lastRestoreTestedAt)}</p>
             <p className="mt-2 text-sm text-stone-600">{summary.health.restoreStatus === 'OK' ? 'Restore al día' : summary.health.restoreStatus === 'WARNING' ? 'Pendiente o vencido' : 'Sin información'}</p>
           </div>
+          <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm md:col-span-2 xl:col-span-3">
+            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Directorio monitoreado</p>
+            <p className="mt-3 break-all text-base font-semibold text-stone-900">{summary.backupDir}</p>
+            <p className="mt-2 text-sm text-stone-600">Existe: {summary.backupDirExists ? 'Sí' : 'No'} · Accesible: {summary.backupDirAccessible ? 'Sí' : 'No'} · Registros DB: {summary.totalBackups}</p>
+          </div>
         </div>
       ) : null}
       {summary ? (
         <div className={`rounded-3xl border px-5 py-4 text-sm ${healthTone(summary.health.status)}`}>
           <p className="font-semibold uppercase tracking-[0.18em]">{summary.health.label}</p>
           <p className="mt-2">{summary.health.message}</p>
-          {errorMessages.length > 0 ? errorMessages.map((message) => <p key={message} className="mt-2">{message}</p>) : null}
-          {errorMessages.length === 0 && warningMessages.length > 0 ? warningMessages.map((message) => <p key={message} className="mt-2">{message}</p>) : null}
+          {visibleErrors.length > 0 ? visibleErrors.map((message) => <p key={message} className="mt-2">{message}</p>) : null}
+          {visibleErrors.length === 0 && visibleWarnings.length > 0 ? visibleWarnings.map((message) => <p key={message} className="mt-2">{message}</p>) : null}
         </div>
       ) : null}
-      {warningMessages.length > 0 ? (
+      {visibleWarnings.length > 0 ? (
         <div className="rounded-3xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm text-amber-950">
-          {warningMessages.map((message) => (
+          {visibleWarnings.map((message) => (
             <p key={message}>{message}</p>
           ))}
         </div>
       ) : null}
       {items.length === 0 ? (
         <div className="rounded-3xl border border-stone-200 bg-white px-5 py-8 text-sm text-stone-600 shadow-sm">
-          {errorMessages[0] ?? warningMessages[0] ?? 'Todavía no se encontraron backups en la carpeta configurada.'}
+          {visibleErrors[0] ?? visibleWarnings[0] ?? 'Todavía no se encontraron backups en la carpeta configurada.'}
         </div>
       ) : null}
       {items.length > 0 ? (

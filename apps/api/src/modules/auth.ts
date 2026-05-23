@@ -13,7 +13,7 @@ import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE } from '../services/referral.service';
 
-let authSubscriptionWarningLogged = false;
+let authAccountWarningLogged = false;
 
 const authAccountInclude = {
   branding: true,
@@ -44,7 +44,22 @@ const authUserIncludeFallback = {
   ownedAccount: { include: authAccountIncludeFallback },
 } as const;
 
-function isAuthSubscriptionStorageUnavailable(error: unknown) {
+const authUserIncludeLegacy = {
+  barberias: {
+    include: {
+      barberia: {
+        select: {
+          id: true,
+          nombre: true,
+          activa: true,
+        },
+      },
+    },
+    orderBy: { createdAt: 'asc' as const },
+  },
+} as const;
+
+function isAuthAccountStorageUnavailable(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
     return false;
   }
@@ -54,34 +69,49 @@ function isAuthSubscriptionStorageUnavailable(error: unknown) {
   }
 
   const details = `${error.message} ${JSON.stringify(error.meta ?? {})}`;
-  return details.includes('AccountSubscription') || details.includes('changeStatus');
+  return details.includes('AccountSubscription')
+    || details.includes('changeStatus')
+    || details.includes('Cuenta')
+    || details.includes('deletedAt');
 }
 
-function logAuthSubscriptionWarning() {
-  if (authSubscriptionWarningLogged) {
+function logAuthAccountWarning() {
+  if (authAccountWarningLogged) {
     return;
   }
 
-  authSubscriptionWarningLogged = true;
-  console.warn('[auth] AccountSubscription storage is behind the current schema. Falling back to session/account payloads without subscription details.');
+  authAccountWarningLogged = true;
+  console.warn('[auth] Account-related storage is behind the current schema. Falling back to session payloads without account details.');
 }
 
-async function findUserForAuth(where: { id: string } | { email: string }) {
+export async function findUserForAuth(where: { id: string } | { email: string }) {
   try {
     return await prisma.usuario.findUnique({
       where,
       include: authUserInclude,
     });
   } catch (error) {
-    if (!isAuthSubscriptionStorageUnavailable(error)) {
+    if (!isAuthAccountStorageUnavailable(error)) {
       throw error;
     }
 
-    logAuthSubscriptionWarning();
-    return prisma.usuario.findUnique({
-      where,
-      include: authUserIncludeFallback,
-    });
+    logAuthAccountWarning();
+
+    try {
+      return await prisma.usuario.findUnique({
+        where,
+        include: authUserIncludeFallback,
+      });
+    } catch (fallbackError) {
+      if (!isAuthAccountStorageUnavailable(fallbackError)) {
+        throw fallbackError;
+      }
+
+      return prisma.usuario.findUnique({
+        where,
+        include: authUserIncludeLegacy,
+      });
+    }
   }
 }
 
@@ -98,21 +128,12 @@ async function findActiveBarberiaAccount(barberiaId: string) {
 
     return activeBarberia?.cuenta ?? null;
   } catch (error) {
-    if (!isAuthSubscriptionStorageUnavailable(error)) {
+    if (!isAuthAccountStorageUnavailable(error)) {
       throw error;
     }
 
-    logAuthSubscriptionWarning();
-    const activeBarberia = await prisma.barberia.findUnique({
-      where: { id: barberiaId },
-      include: {
-        cuenta: {
-          include: authAccountIncludeFallback,
-        },
-      },
-    });
-
-    return activeBarberia?.cuenta ?? null;
+    logAuthAccountWarning();
+    return null;
   }
 }
 
@@ -194,7 +215,28 @@ async function loadActiveSucursales(activeBarberiaId?: string | null) {
   });
 }
 
-function resolveActiveSucursalId(sucursales: Array<{ id: string }>, requestedSucursalId?: string | null) {
+function canUseAllSucursales(input: { platformRole?: string | null; role?: string | null }) {
+  return input.platformRole === 'SUPERADMIN' || input.role === 'OWNER';
+}
+
+function resolveSelectedBarberiaRole(
+  user: any,
+  activeBarberiaId?: string | null,
+  fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+) {
+  const accessible = serializeAccessibleBarberias(user, fallbackBarberias);
+  return accessible.find((item: { id: string; rol: string }) => item.id === activeBarberiaId)?.rol ?? null;
+}
+
+function resolveActiveSucursalId(
+  sucursales: Array<{ id: string }>,
+  requestedSucursalId?: string | null,
+  allowAllSucursales = false,
+) {
+  if (allowAllSucursales && requestedSucursalId === null) {
+    return null;
+  }
+
   return sucursales.find((item) => item.id === requestedSucursalId)?.id ?? sucursales[0]?.id ?? null;
 }
 
@@ -251,25 +293,41 @@ async function resolveUpToDateAccessibleAccount(user: any, activeBarberiaId?: st
   });
 }
 
-async function serializeSession(
+export async function serializeSession(
   app: FastifyInstance,
   user: any,
   activeBarberiaId?: string | null,
   activeSucursalId?: string | null,
   fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+  options?: {
+    impersonation?: {
+      active: boolean;
+      targetAccountId: string;
+      targetBarberiaId: string;
+      targetOwnerUserId: string;
+      targetBusinessName?: string | null;
+      sourceBarberiaId?: string | null;
+      sourceSucursalId?: string | null;
+    } | null;
+  },
 ) {
   const resolvedBarberiaId = activeBarberiaId ?? user.barberias[0]?.barberiaId ?? null;
   const accessibleAccount = await resolveUpToDateAccessibleAccount(user, resolvedBarberiaId);
   const sucursales = await loadActiveSucursales(resolvedBarberiaId);
-  const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId);
+  const selectedRole = resolveSelectedBarberiaRole(user, resolvedBarberiaId, fallbackBarberias);
+  const allowAllSucursales = canUseAllSucursales({ platformRole: user.platformRole, role: selectedRole });
+  const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId, allowAllSucursales);
   const accessDecision = buildAccessDecision(accessibleAccount);
+  const allSucursales = allowAllSucursales && resolvedSucursalId === null;
 
   return {
     token: app.jwt.sign({
       sub: user.id,
       email: user.email,
       barberiaId: resolvedBarberiaId ?? undefined,
-      sucursalId: resolvedSucursalId ?? undefined,
+      sucursalId: resolvedSucursalId,
+      allSucursales,
+      impersonation: options?.impersonation ?? null,
       platformRole: user.platformRole,
     }),
     user: {
@@ -285,6 +343,8 @@ async function serializeSession(
     activeBarberiaId: resolvedBarberiaId,
     sucursales,
     activeSucursalId: resolvedSucursalId,
+    allSucursales,
+    impersonation: options?.impersonation ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
   };
@@ -295,11 +355,25 @@ async function serializeCurrentUser(
   activeBarberiaId?: string | null,
   activeSucursalId?: string | null,
   fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+  options?: {
+    impersonation?: {
+      active: boolean;
+      targetAccountId: string;
+      targetBarberiaId: string;
+      targetOwnerUserId: string;
+      targetBusinessName?: string | null;
+      sourceBarberiaId?: string | null;
+      sourceSucursalId?: string | null;
+    } | null;
+  },
 ) {
   const accessibleAccount = await resolveUpToDateAccessibleAccount(user, activeBarberiaId ?? null);
   const sucursales = await loadActiveSucursales(activeBarberiaId ?? null);
-  const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId);
+  const selectedRole = resolveSelectedBarberiaRole(user, activeBarberiaId ?? null, fallbackBarberias);
+  const allowAllSucursales = canUseAllSucursales({ platformRole: user.platformRole, role: selectedRole });
+  const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId, allowAllSucursales);
   const accessDecision = buildAccessDecision(accessibleAccount);
+  const allSucursales = allowAllSucursales && resolvedSucursalId === null;
 
   return {
     user: {
@@ -315,6 +389,8 @@ async function serializeCurrentUser(
     activeBarberiaId: activeBarberiaId ?? null,
     sucursales,
     activeSucursalId: resolvedSucursalId,
+    allSucursales,
+    impersonation: options?.impersonation ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
   };
@@ -506,7 +582,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     }
 
     const visibleBarberias = await loadVisibleBarberiasForUser(user);
-    return serializeCurrentUser(user, request.authUser?.barberiaId ?? null, request.authUser?.sucursalId ?? null, visibleBarberias);
+    return serializeCurrentUser(
+      user,
+      request.authUser?.barberiaId ?? null,
+      request.authUser?.sucursalId ?? null,
+      visibleBarberias,
+      { impersonation: request.authUser?.impersonation ?? null },
+    );
   });
 
   app.post('/auth/email-verification/send', { preHandler: [requireAuth] }, async (request) => {

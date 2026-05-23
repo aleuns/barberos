@@ -6,17 +6,17 @@ import { useAuth } from '../lib/auth';
 import { resolveInsightsRole } from '../lib/insights';
 
 export function CajaMensualPage() {
-  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
+  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
   const today = new Date();
   const [year, setYear] = useState(String(today.getFullYear()));
   const [month, setMonth] = useState(String(today.getMonth() + 1));
   const [data, setData] = useState<any>(null);
   const [scope, setScope] = useState<'active' | 'account'>('active');
-  const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
   const activeBranch = useMemo(
-    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
-    [activeSucursalId, sucursales],
+    () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, allSucursales, sucursales],
   );
 
   useEffect(() => {

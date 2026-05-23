@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { createMercadoPagoRecurringSubscription, summarizeMercadoPagoPreapproval, summarizeMercadoPagoUser } from '../lib/payments';
 import { prisma } from '../lib/prisma';
+import { findUserForAuth, serializeSession } from './auth';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import { containsMercadoPagoPlaceholderValue, getMaskedMercadoPagoRuntimeConfig, importMercadoPagoConfigFromEnv, mercadoPagoSecretKeys, mercadoPagoSettingKeys, resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
@@ -228,6 +229,13 @@ async function createAuditEntryIfNeeded(input: {
       metadataJson: input.metadataJson === undefined ? undefined : (input.metadataJson ?? Prisma.JsonNull),
     },
   });
+}
+
+function extractRequestMetadata(request: FastifyInstance extends never ? never : any) {
+  return {
+    ip: request.ip ?? null,
+    userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
+  };
 }
 
 async function getPaymentsHealth() {
@@ -920,6 +928,131 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           : null,
       })),
     };
+  });
+
+  app.post('/system/accounts/:accountId/impersonation/start', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a impersonar.');
+    }
+
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      include: {
+        owner: { select: { id: true } },
+        barberias: {
+          where: { activa: true },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, nombre: true },
+          take: 1,
+        },
+      },
+    });
+
+    if (!account?.owner || account.barberias.length === 0) {
+      return reply.notFound('No encontramos una cuenta operativa para impersonar.');
+    }
+
+    const user = await findUserForAuth({ id: request.authUser!.id });
+    if (!user) {
+      return reply.notFound('No encontramos el usuario superadmin actual.');
+    }
+
+    const targetBarberiaId = account.barberias[0].id;
+    const visibleBarberias = await prisma.barberia.findMany({
+      where: { activa: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, nombre: true, activa: true },
+    });
+
+    const impersonation = {
+      active: true,
+      targetAccountId: account.id,
+      targetBarberiaId,
+      targetOwnerUserId: account.owner.id,
+      targetBusinessName: account.businessName,
+      sourceBarberiaId: request.authUser?.barberiaId ?? null,
+      sourceSucursalId: request.authUser?.sucursalId ?? null,
+    };
+
+    const session = await serializeSession(
+      app,
+      user,
+      targetBarberiaId,
+      null,
+      visibleBarberias.map((item) => ({ ...item, rol: 'ADMINISTRATOR' })),
+      { impersonation },
+    );
+
+    const meta = extractRequestMetadata(request);
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'SUPERADMIN_IMPERSONATION_STARTED',
+        entityType: 'Cuenta',
+        entityId: account.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          targetAccountId: account.id,
+          targetBarberiaId,
+          targetOwnerUserId: account.owner.id,
+          sourceBarberiaId: request.authUser?.barberiaId ?? null,
+          sourceSucursalId: request.authUser?.sucursalId ?? null,
+        },
+      },
+    });
+
+    return session;
+  });
+
+  app.post('/system/impersonation/stop', systemAccess, async (request, reply) => {
+    const activeImpersonation = request.authUser?.impersonation;
+    if (!activeImpersonation?.active) {
+      return reply.badRequest('No hay una impersonación activa.');
+    }
+
+    const user = await findUserForAuth({ id: request.authUser!.id });
+    if (!user) {
+      return reply.notFound('No encontramos el usuario superadmin actual.');
+    }
+
+    const visibleBarberias = await prisma.barberia.findMany({
+      where: { activa: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, nombre: true, activa: true },
+    });
+
+    const session = await serializeSession(
+      app,
+      user,
+      activeImpersonation.sourceBarberiaId ?? null,
+      activeImpersonation.sourceSucursalId ?? null,
+      visibleBarberias.map((item) => ({ ...item, rol: 'ADMINISTRATOR' })),
+      { impersonation: null },
+    );
+
+    const meta = extractRequestMetadata(request);
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'SUPERADMIN_IMPERSONATION_ENDED',
+        entityType: 'Cuenta',
+        entityId: activeImpersonation.targetAccountId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          targetAccountId: activeImpersonation.targetAccountId,
+          targetBarberiaId: activeImpersonation.targetBarberiaId,
+          targetOwnerUserId: activeImpersonation.targetOwnerUserId,
+          restoredBarberiaId: activeImpersonation.sourceBarberiaId ?? null,
+          restoredSucursalId: activeImpersonation.sourceSucursalId ?? null,
+        },
+      },
+    });
+
+    return session;
   });
 
   app.post('/system/accounts/:accountId/restore', systemAccess, async (request, reply) => {

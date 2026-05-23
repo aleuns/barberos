@@ -15,12 +15,12 @@ function currency(value: number) {
 }
 
 export function ReportesPage() {
-  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user } = useAuth();
-  const role = useMemo(() => resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId }), [activeBarberiaId, barberias, user?.platformRole]);
+  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
+  const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const modules = useMemo(() => getVisibleReportModules(role), [role]);
   const activeBranch = useMemo(
-    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
-    [activeSucursalId, sucursales],
+    () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, allSucursales, sucursales],
   );
   const [activeModule, setActiveModule] = useState<ReportModuleKey | null>(modules[0]?.key ?? null);
   const [filters, setFilters] = useState({ period: 'month', scope: 'active', entity: role === 'BARBERO' ? 'mine' : 'all' });

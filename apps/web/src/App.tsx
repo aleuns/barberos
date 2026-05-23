@@ -34,6 +34,7 @@ import { PublicLandingPage } from './pages/PublicLandingPage';
 import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
+import { SystemAccountsPage } from './pages/SystemAccountsPage';
 import { SystemVersionsPage } from './pages/SystemVersionsPage';
 import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
@@ -64,11 +65,11 @@ function Protected() {
 }
 
 function AppEntry() {
-  const { barberias, activeBarberiaId, user } = useAuth();
+  const { barberias, activeBarberiaId, isPlatformSuperadmin } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
 
-  if (user?.platformRole === 'SUPERADMIN') {
+  if (isPlatformSuperadmin) {
     return <Navigate to="/app/sistema/estado" replace />;
   }
 
@@ -100,9 +101,8 @@ function OperationalGate() {
 }
 
 function ConfigurationGate() {
-  const { barberias, activeBarberiaId } = useAuth();
+  const { effectiveRole, barberias, activeBarberiaId } = useAuth();
   const { completed, skipped } = useOnboarding();
-  const activeRole = getActiveBarberiaRole(barberias, activeBarberiaId);
   const hasOperationalSetup = barberias.length > 0;
 
   if (!completed && !skipped && !hasOperationalSetup) {
@@ -113,7 +113,7 @@ function ConfigurationGate() {
     return <ConfiguracionPage />;
   }
 
-  if (!canAccessPermission(activeRole, 'settings')) {
+  if (!canAccessPermission(effectiveRole, 'settings')) {
     return <Navigate to="/app/dashboard" replace />;
   }
 
@@ -121,9 +121,9 @@ function ConfigurationGate() {
 }
 
 function SuperadminGate({ children }: { children: JSX.Element }) {
-  const { user } = useAuth();
+  const { isPlatformSuperadmin } = useAuth();
 
-  if (user?.platformRole !== 'SUPERADMIN') {
+  if (!isPlatformSuperadmin) {
     return <Navigate to="/app/dashboard" replace />;
   }
 
@@ -141,10 +141,9 @@ function FeatureGate({ feature, children }: { feature: FrontendAccountFeature; c
 }
 
 function RoleGate({ permission, children }: { permission: AppPermission; children: JSX.Element }) {
-  const { barberias, activeBarberiaId } = useAuth();
-  const activeRole = getActiveBarberiaRole(barberias, activeBarberiaId);
+  const { effectiveRole } = useAuth();
 
-  if (!canAccessPermission(activeRole, permission)) {
+  if (!canAccessPermission(effectiveRole, permission)) {
     return <Navigate to="/app/dashboard" replace />;
   }
 
@@ -152,8 +151,8 @@ function RoleGate({ permission, children }: { permission: AppPermission; childre
 }
 
 function ReportsGate({ children }: { children: JSX.Element }) {
-  const { barberias, activeBarberiaId, user } = useAuth();
-  const insightsRole = resolveInsightsRole({ platformRole: user?.platformRole, barberias, activeBarberiaId });
+  const { barberias, activeBarberiaId, user, isPlatformSuperadmin } = useAuth();
+  const insightsRole = resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId });
 
   if (!canAccessReportsCenter(insightsRole)) {
     return <Navigate to="/app/dashboard" replace />;
@@ -204,6 +203,7 @@ export default function App() {
         <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
         <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
         <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
+        <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
         <Route path="sistema/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
         <Route path="sistema/mercadopago" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
         <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />

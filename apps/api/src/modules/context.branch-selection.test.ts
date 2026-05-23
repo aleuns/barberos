@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import bcrypt from 'bcryptjs';
+import { buildServer } from '../server';
+import { prisma } from '../lib/prisma';
+
+type Fixture = {
+  superadminId: string;
+  superadminEmail: string;
+  ownerId: string;
+  ownerEmail: string;
+  barberiaId: string;
+  sucursalAId: string;
+  sucursalBId: string;
+  accountId: string;
+  password: string;
+};
+
+async function createFixture(): Promise<Fixture> {
+  const suffix = `branch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const password = 'Segura1234!Aa';
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const [superadmin, owner] = await Promise.all([
+    prisma.usuario.create({
+      data: {
+        nombre: 'Administrador',
+        apellido: 'Sistema',
+        email: `superadmin-${suffix}@example.com`,
+        passwordHash,
+        platformRole: 'SUPERADMIN',
+      },
+    }),
+    prisma.usuario.create({
+      data: {
+        nombre: 'Owner',
+        apellido: suffix,
+        email: `owner-${suffix}@example.com`,
+        passwordHash,
+      },
+    }),
+  ]);
+
+  const account = await prisma.cuenta.create({
+    data: {
+      ownerId: owner.id,
+      plan: 'PROFESSIONAL',
+      businessName: `Cuenta ${suffix}`,
+      phone: '5491111111111',
+      countryCode: 'AR',
+      slug: `cuenta-${suffix}`,
+      subscription: {
+        create: {
+          plan: 'PROFESSIONAL',
+          countryCode: 'AR',
+          status: 'ACTIVE',
+          provider: 'MANUAL',
+          externalReference: `ext-${suffix}`,
+        },
+      },
+    },
+  });
+
+  const barberia = await prisma.barberia.create({
+    data: {
+      cuentaId: account.id,
+      nombre: `Barberia ${suffix}`,
+      pais: 'Argentina',
+    },
+  });
+
+  await prisma.usuarioBarberia.create({
+    data: {
+      usuarioId: owner.id,
+      barberiaId: barberia.id,
+      rol: 'OWNER',
+    },
+  });
+
+  const [sucursalA, sucursalB] = await Promise.all([
+    prisma.sucursal.create({
+      data: {
+        barberiaId: barberia.id,
+        nombre: `Sucursal A ${suffix}`,
+      },
+    }),
+    prisma.sucursal.create({
+      data: {
+        barberiaId: barberia.id,
+        nombre: `Sucursal B ${suffix}`,
+      },
+    }),
+  ]);
+
+  return {
+    superadminId: superadmin.id,
+    superadminEmail: superadmin.email,
+    ownerId: owner.id,
+    ownerEmail: owner.email,
+    barberiaId: barberia.id,
+    sucursalAId: sucursalA.id,
+    sucursalBId: sucursalB.id,
+    accountId: account.id,
+    password,
+  };
+}
+
+async function cleanupFixture(fixture: Fixture) {
+  await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.cliente.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.sucursal.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barberia.delete({ where: { id: fixture.barberiaId } });
+  await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.cuenta.delete({ where: { id: fixture.accountId } });
+  await prisma.usuario.deleteMany({ where: { id: { in: [fixture.superadminId, fixture.ownerId] } } });
+}
+
+function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: string; email: string; barberiaId: string; sucursalId?: string | null; platformRole?: 'USER' | 'SUPERADMIN' }) {
+  const token = app.jwt.sign({
+    sub: input.id,
+    email: input.email,
+    barberiaId: input.barberiaId,
+    sucursalId: input.sucursalId,
+    platformRole: input.platformRole ?? 'USER',
+  });
+
+  return { authorization: `Bearer ${token}` };
+}
+
+test('owner can select null activeSucursalId as all sucursales and reads still work', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const selectResponse = await app.inject({
+      method: 'POST',
+      url: '/api/sucursales/seleccionar',
+      payload: { sucursalId: null },
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalAId,
+      }),
+    });
+
+    assert.equal(selectResponse.statusCode, 200);
+    const selectBody = selectResponse.json();
+    assert.equal(selectBody.activeSucursalId, null);
+    assert.equal(selectBody.allSucursales, true);
+
+    const [clientesResponse, dashboardResponse] = await Promise.all([
+      app.inject({
+        method: 'GET',
+        url: '/api/clientes',
+        headers: { authorization: `Bearer ${selectBody.token}` },
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/dashboard',
+        headers: { authorization: `Bearer ${selectBody.token}` },
+      }),
+    ]);
+
+    assert.equal(clientesResponse.statusCode, 200);
+    assert.equal(dashboardResponse.statusCode, 200);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('superadmin can select null activeSucursalId as all sucursales', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sucursales/seleccionar',
+      payload: { sucursalId: null },
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalAId,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.activeSucursalId, null);
+    assert.equal(body.allSucursales, true);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('sensitive mutations reject null activeSucursalId when a concrete branch is required', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const selectResponse = await app.inject({
+      method: 'POST',
+      url: '/api/sucursales/seleccionar',
+      payload: { sucursalId: null },
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalAId,
+      }),
+    });
+
+    const body = selectResponse.json();
+    const createClienteResponse = await app.inject({
+      method: 'POST',
+      url: '/api/clientes',
+      headers: { authorization: `Bearer ${body.token}` },
+      payload: {
+        nombre: 'Juan',
+        apellido: 'Perez',
+        telefono: '5491112345678',
+        email: 'juan@example.com',
+      },
+    });
+
+    assert.equal(createClienteResponse.statusCode, 400);
+    assert.match(createClienteResponse.json().message, /sucursal concreta/i);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});

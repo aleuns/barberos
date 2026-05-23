@@ -11,6 +11,9 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
     return reply.badRequest('Debes seleccionar una barbería activa');
   }
 
+  const requestedSucursalId = request.authUser.sucursalId;
+  const requestedAllSucursales = request.authUser.allSucursales === true;
+
   const membership = await prisma.usuarioBarberia.findFirst({
     where: {
       usuarioId: request.authUser.id,
@@ -24,6 +27,8 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
             select: {
               id: true,
               plan: true,
+              ownerId: true,
+              businessName: true,
             },
           },
           sucursales: {
@@ -35,15 +40,51 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
     },
   });
 
-  if (!membership || membership.barberia.sucursales.length === 0) {
+  const impersonation = request.authUser.impersonation;
+  const isSuperadminImpersonatingOwner = request.authUser.platformRole === 'SUPERADMIN'
+    && impersonation?.active
+    && impersonation.targetBarberiaId === barberiaId;
+
+  const barberia = membership?.barberia ?? (isSuperadminImpersonatingOwner
+    ? await prisma.barberia.findFirst({
+        where: {
+          id: barberiaId,
+          activa: true,
+          cuentaId: impersonation.targetAccountId,
+          cuenta: { ownerId: impersonation.targetOwnerUserId },
+        },
+        include: {
+          cuenta: {
+            select: {
+              id: true,
+              plan: true,
+              ownerId: true,
+              businessName: true,
+            },
+          },
+          sucursales: {
+            where: { activa: true, deleted: false },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      })
+    : null);
+
+  if (!barberia || barberia.sucursales.length === 0) {
     return reply.forbidden('No tienes acceso a la barbería activa');
   }
 
-  const requestedSucursalId = request.authUser.sucursalId;
-  const activeSucursal = membership.barberia.sucursales.find((sucursal) => sucursal.id === requestedSucursalId)
-    ?? membership.barberia.sucursales[0];
+  const effectiveRole = isSuperadminImpersonatingOwner ? 'OWNER' : membership?.rol;
+  if (!effectiveRole) {
+    return reply.forbidden('No tienes acceso a la barbería activa');
+  }
 
-  const resolvedBarbero = membership.rol === 'BARBERO'
+  const allowAllSucursales = requestedAllSucursales && (request.authUser.platformRole === 'SUPERADMIN' || effectiveRole === 'OWNER');
+  const activeSucursal = allowAllSucursales
+    ? null
+    : barberia.sucursales.find((sucursal) => sucursal.id === requestedSucursalId) ?? barberia.sucursales[0];
+
+  const resolvedBarbero = effectiveRole === 'BARBERO' && activeSucursal
     ? await prisma.barbero.findFirst({
         where: {
           barberiaId,
@@ -60,11 +101,12 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
 
   request.tenant = {
     userId: request.authUser.id,
-    accountId: membership.barberia.cuenta?.id ?? null,
-    accountPlan: membership.barberia.cuenta?.plan ?? null,
+    accountId: barberia.cuenta?.id ?? null,
+    accountPlan: barberia.cuenta?.plan ?? null,
     barberiaId,
-    sucursalId: activeSucursal.id,
+    sucursalId: activeSucursal?.id ?? null,
+    allSucursales: allowAllSucursales,
     barberoId: resolvedBarbero?.id ?? null,
-    role: membership.rol,
+    role: effectiveRole,
   };
 }

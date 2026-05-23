@@ -95,6 +95,15 @@ async function confirmCompra(tx: Tx, compraId: string, userId?: string) {
 export async function registerCompraRoutes(app: FastifyInstance) {
   const purchaseAccess = [requireAuth, requireTenant, requirePermission('purchases'), requirePurchasing];
 
+  function requireConcreteSucursal(reply: any, sucursalId: string | null) {
+    if (sucursalId) {
+      return sucursalId;
+    }
+
+    reply.badRequest('Debes seleccionar una sucursal concreta para registrar pagos de compras.');
+    return null;
+  }
+
   app.get('/compras', { preHandler: purchaseAccess }, async (request) =>
     prisma.compra.findMany({
       where: { barberiaId: request.tenant!.barberiaId },
@@ -253,6 +262,11 @@ export async function registerCompraRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
     const input = pagoProveedorSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
+    const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
 
     try {
       const compra = await prisma.$transaction(async (tx) => {
@@ -279,7 +293,7 @@ export async function registerCompraRoutes(app: FastifyInstance) {
 
         const movimientoCaja = await createCashMovement(tx, {
           barberiaId,
-          sucursalId,
+          sucursalId: activeSucursalId,
           fecha: new Date(input.fecha),
           tipo: 'EGRESO',
           categoria: 'PAGO_PROVEEDOR',

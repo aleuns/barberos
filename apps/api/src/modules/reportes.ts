@@ -29,13 +29,14 @@ function sumImporte(items: Array<{ importe: number }>) {
 }
 
 async function resolveReportScope(app: FastifyInstance, request: FastifyRequest) {
-  const { barberiaId, role, barberoId } = request.tenant!;
+  const { barberiaId, sucursalId, role, barberoId } = request.tenant!;
   if (role === 'BARBERO' && !barberoId) {
     throw app.httpErrors.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
   }
 
   return {
     barberiaId,
+    sucursalId,
     role,
     barberoScope: role === 'BARBERO' ? (barberoId ?? undefined) : undefined,
   };
@@ -45,9 +46,9 @@ export async function registerReporteRoutes(app: FastifyInstance) {
   const reportAccess = [requireAuth, requireTenant, requirePermission('reports')];
 
   app.get('/reportes/ingresos-por-dia', { preHandler: reportAccess }, async (request) => {
-    const { barberiaId, barberoScope } = await resolveReportScope(app, request);
+    const { barberiaId, sucursalId, barberoScope } = await resolveReportScope(app, request);
     const movimientos = await prisma.movimientoCaja.findMany({
-      where: { barberiaId, estado: 'CONFIRMADO', tipo: 'INGRESO', ...(barberoScope ? { barberoId: barberoScope } : {}) },
+      where: { barberiaId, ...(sucursalId ? { sucursalId } : {}), estado: 'CONFIRMADO', tipo: 'INGRESO', ...(barberoScope ? { barberoId: barberoScope } : {}) },
       orderBy: { fecha: 'asc' },
     });
 
@@ -62,10 +63,10 @@ export async function registerReporteRoutes(app: FastifyInstance) {
   });
 
   app.get('/reportes/ingresos-por-barbero', { preHandler: reportAccess }, async (request) => {
-    const { barberiaId, barberoScope } = await resolveReportScope(app, request);
+    const { barberiaId, sucursalId, barberoScope } = await resolveReportScope(app, request);
     const items = await prisma.movimientoCaja.groupBy({
       by: ['barberoId'],
-      where: { barberiaId, estado: 'CONFIRMADO', tipo: 'INGRESO', barberoId: barberoScope ?? { not: null } },
+      where: { barberiaId, ...(sucursalId ? { sucursalId } : {}), estado: 'CONFIRMADO', tipo: 'INGRESO', barberoId: barberoScope ?? { not: null } },
       _sum: { importe: true },
     });
 
@@ -81,10 +82,10 @@ export async function registerReporteRoutes(app: FastifyInstance) {
   });
 
   app.get('/reportes/servicios-mas-vendidos', { preHandler: reportAccess }, async (request) => {
-    const { barberiaId, barberoScope } = await resolveReportScope(app, request);
+    const { barberiaId, sucursalId, barberoScope } = await resolveReportScope(app, request);
     const rows = await prisma.turno.groupBy({
       by: ['servicioId'],
-      where: { barberiaId, estadoAtencion: 'ATENDIDO', ...(barberoScope ? { barberoId: barberoScope } : {}) },
+      where: { barberiaId, ...(sucursalId ? { sucursalId } : {}), estadoAtencion: 'ATENDIDO', ...(barberoScope ? { barberoId: barberoScope } : {}) },
       _count: { servicioId: true },
       orderBy: { _count: { servicioId: 'desc' } },
       take: 10,
@@ -98,10 +99,10 @@ export async function registerReporteRoutes(app: FastifyInstance) {
   });
 
   app.get('/reportes/productos-mas-vendidos', { preHandler: reportAccess }, async (request) => {
-    const { barberiaId, barberoScope } = await resolveReportScope(app, request);
+    const { barberiaId, sucursalId, barberoScope } = await resolveReportScope(app, request);
     const rows = await prisma.ventaItem.groupBy({
       by: ['productoId'],
-      where: { venta: { barberiaId, estado: { in: [...confirmedSaleStates] }, ...(barberoScope ? { barberoId: barberoScope } : {}) }, tipoItem: 'PRODUCTO', productoId: { not: null } },
+      where: { venta: { barberiaId, ...(sucursalId ? { sucursalId } : {}), estado: { in: [...confirmedSaleStates] }, ...(barberoScope ? { barberoId: barberoScope } : {}) }, tipoItem: 'PRODUCTO', productoId: { not: null } },
       _sum: { cantidad: true, subtotal: true },
       orderBy: { _sum: { cantidad: 'desc' } },
       take: 10,
@@ -129,15 +130,15 @@ export async function registerReporteRoutes(app: FastifyInstance) {
   });
 
   app.get('/reportes/resumen', { preHandler: reportAccess }, async (request) => {
-    const { barberiaId, barberoScope } = await resolveReportScope(app, request);
+    const { barberiaId, sucursalId, barberoScope } = await resolveReportScope(app, request);
     const now = new Date();
     const dayStart = startOfDay(now);
     const nextDay = addDays(dayStart, 1);
     const monthStart = startOfMonth(now);
 
-    const movimientoWhere = { barberiaId, estado: 'CONFIRMADO' as const, ...(barberoScope ? { barberoId: barberoScope } : {}) };
-    const ventaWhere = { barberiaId, estado: { in: [...confirmedSaleStates] }, ...(barberoScope ? { barberoId: barberoScope } : {}) };
-    const turnoWhere = { barberiaId, ...(barberoScope ? { barberoId: barberoScope } : {}) };
+    const movimientoWhere = { barberiaId, ...(sucursalId ? { sucursalId } : {}), estado: 'CONFIRMADO' as const, ...(barberoScope ? { barberoId: barberoScope } : {}) };
+    const ventaWhere = { barberiaId, ...(sucursalId ? { sucursalId } : {}), estado: { in: [...confirmedSaleStates] }, ...(barberoScope ? { barberoId: barberoScope } : {}) };
+    const turnoWhere = { barberiaId, ...(sucursalId ? { sucursalId } : {}), ...(barberoScope ? { barberoId: barberoScope } : {}) };
 
     const [
       ingresosPorDiaRows,
@@ -195,12 +196,12 @@ export async function registerReporteRoutes(app: FastifyInstance) {
         select: { total: true, saldoPendiente: true },
       }),
       prisma.venta.aggregate({
-        where: { barberiaId, estado: { in: ['CONFIRMADA', 'COBRADA_PARCIAL'] }, saldoPendiente: { gt: 0 }, ...(barberoScope ? { barberoId: barberoScope } : {}) },
+        where: { barberiaId, ...(sucursalId ? { sucursalId } : {}), estado: { in: ['CONFIRMADA', 'COBRADA_PARCIAL'] }, saldoPendiente: { gt: 0 }, ...(barberoScope ? { barberoId: barberoScope } : {}) },
         _count: { id: true },
         _sum: { saldoPendiente: true },
       }),
       prisma.cliente.aggregate({
-        where: { barberiaId, saldoCuentaCorriente: { gt: 0 } },
+        where: { barberiaId, ...(sucursalId ? { sucursalId } : {}), saldoCuentaCorriente: { gt: 0 } },
         _count: { id: true },
         _sum: { saldoCuentaCorriente: true },
       }),

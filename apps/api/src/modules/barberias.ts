@@ -40,6 +40,10 @@ function canDeactivateBarberia(role: string | null | undefined) {
   return role === 'OWNER';
 }
 
+function canSelectAllSucursales(input: { platformRole?: string | null; role?: string | null }) {
+  return input.platformRole === 'SUPERADMIN' || input.role === 'OWNER';
+}
+
 async function getActiveBarberiaAccess(request: { authUser?: { id?: string; barberiaId?: string; platformRole?: string | null } }) {
   const activeBarberiaId = request.authUser?.barberiaId;
   const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
@@ -173,6 +177,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       email: request.authUser!.email,
       barberiaId: barberia.id,
       sucursalId: sucursal.id,
+      allSucursales: false,
       platformRole: request.authUser?.platformRole,
     });
 
@@ -321,6 +326,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       email: request.authUser!.email,
       barberiaId: barberia.id,
       sucursalId: defaultSucursalId,
+      allSucursales: false,
       platformRole: request.authUser?.platformRole,
     });
 
@@ -328,31 +334,52 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
   });
 
   app.post('/sucursales/seleccionar', { preHandler: [requireAuth] }, async (request, reply) => {
-    const body = request.body as { sucursalId?: string };
-    if (!body.sucursalId) {
-      return reply.badRequest('Debes indicar la sucursal a seleccionar');
-    }
-
+    const body = request.body as { sucursalId?: string | null };
     const activeBarberiaId = request.authUser?.barberiaId;
     if (!activeBarberiaId) {
       return reply.badRequest('Debes seleccionar una cuenta activa antes de cambiar de sucursal');
     }
 
     const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
+    const membership = isPlatformSuperadmin
+      ? null
+      : await prisma.usuarioBarberia.findFirst({
+          where: {
+            usuarioId: request.authUser!.id,
+            barberiaId: activeBarberiaId,
+            barberia: { activa: true },
+          },
+          select: { id: true, rol: true },
+        });
 
-    if (!isPlatformSuperadmin) {
-      const membership = await prisma.usuarioBarberia.findFirst({
-        where: {
-          usuarioId: request.authUser!.id,
-          barberiaId: activeBarberiaId,
-          barberia: { activa: true },
-        },
-        select: { id: true },
+    if (!isPlatformSuperadmin && !membership) {
+      return reply.forbidden('No puedes cambiar de sucursal en esta cuenta');
+    }
+
+    const allowAllSucursales = canSelectAllSucursales({
+      platformRole: request.authUser?.platformRole,
+      role: membership?.rol ?? null,
+    });
+
+    if (body.sucursalId == null) {
+      if (!allowAllSucursales) {
+        return reply.forbidden('Tu perfil actual no puede operar sobre todas las sucursales.');
+      }
+
+      const token = app.jwt.sign({
+        sub: request.authUser!.id,
+        email: request.authUser!.email,
+        barberiaId: activeBarberiaId,
+        sucursalId: null,
+        allSucursales: true,
+        platformRole: request.authUser?.platformRole,
       });
 
-      if (!membership) {
-        return reply.forbidden('No puedes cambiar de sucursal en esta cuenta');
-      }
+      return { token, activeBarberiaId, activeSucursalId: null, allSucursales: true };
+    }
+
+    if (!body.sucursalId) {
+      return reply.badRequest('Debes indicar la sucursal a seleccionar');
     }
 
     const sucursal = await prisma.sucursal.findFirst({
@@ -375,10 +402,11 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       email: request.authUser!.email,
       barberiaId: activeBarberiaId,
       sucursalId: sucursal.id,
+      allSucursales: false,
       platformRole: request.authUser?.platformRole,
     });
 
-    return { token, activeBarberiaId: activeBarberiaId, activeSucursalId: sucursal.id };
+    return { token, activeBarberiaId: activeBarberiaId, activeSucursalId: sucursal.id, allSucursales: false };
   });
 
   app.post('/sucursales', { preHandler: [requireAuth] }, async (request, reply) => {

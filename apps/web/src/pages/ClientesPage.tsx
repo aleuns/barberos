@@ -48,7 +48,7 @@ function formatShortDate(value: string) {
 }
 
 export function ClientesPage() {
-  const { sucursales, activeSucursalId } = useAuth();
+  const { sucursales, activeSucursalId, allSucursales } = useAuth();
   const [items, setItems] = useState<ClienteRecord[]>([]);
   const [commercialItems, setCommercialItems] = useState<ClienteComercialRecord[]>([]);
   const [search, setSearch] = useState('');
@@ -60,8 +60,8 @@ export function ClientesPage() {
   const [gridPageSize, setGridPageSize] = useState(10);
   const [abmFormVisible, setAbmFormVisible] = useState(false);
   const activeBranch = useMemo(
-    () => sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
-    [activeSucursalId, sucursales],
+    () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, allSucursales, sucursales],
   );
 
   async function load() {

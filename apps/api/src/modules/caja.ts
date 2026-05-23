@@ -6,16 +6,20 @@ import { requireTenant } from '../middlewares/tenant';
 
 async function resolveCashScope(input: {
   barberiaId: string;
-  activeSucursalId: string;
+  activeSucursalId: string | null;
   role: string;
   platformRole?: string | null;
   requestedScope?: string;
 }) {
   const canUseAccountScope = input.role === 'OWNER' || input.platformRole === 'SUPERADMIN';
-  const scope = input.requestedScope === 'account' && canUseAccountScope ? 'account' : 'active';
+  const scope = input.requestedScope === 'account' && canUseAccountScope
+    ? 'account'
+    : input.activeSucursalId
+      ? 'active'
+      : 'account';
 
   if (scope === 'active') {
-    return { scope, sucursalIds: [input.activeSucursalId] };
+    return { scope, sucursalIds: input.activeSucursalId ? [input.activeSucursalId] : [] };
   }
 
   const sucursales = await prisma.sucursal.findMany({
