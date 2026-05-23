@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { loginSchema, registerSchema } from '@barberos/shared';
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
@@ -11,6 +12,109 @@ import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE } from '../services/referral.service';
+
+let authSubscriptionWarningLogged = false;
+
+const authAccountInclude = {
+  branding: true,
+  subscription: true,
+} as const;
+
+const authAccountIncludeFallback = {
+  branding: true,
+} as const;
+
+const authUserInclude = {
+  barberias: {
+    include: {
+      barberia: { include: { cuenta: { include: authAccountInclude } } },
+    },
+    orderBy: { createdAt: 'asc' as const },
+  },
+  ownedAccount: { include: authAccountInclude },
+} as const;
+
+const authUserIncludeFallback = {
+  barberias: {
+    include: {
+      barberia: { include: { cuenta: { include: authAccountIncludeFallback } } },
+    },
+    orderBy: { createdAt: 'asc' as const },
+  },
+  ownedAccount: { include: authAccountIncludeFallback },
+} as const;
+
+function isAuthSubscriptionStorageUnavailable(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    return false;
+  }
+
+  if (!['P2021', 'P2022'].includes(error.code)) {
+    return false;
+  }
+
+  const details = `${error.message} ${JSON.stringify(error.meta ?? {})}`;
+  return details.includes('AccountSubscription') || details.includes('changeStatus');
+}
+
+function logAuthSubscriptionWarning() {
+  if (authSubscriptionWarningLogged) {
+    return;
+  }
+
+  authSubscriptionWarningLogged = true;
+  console.warn('[auth] AccountSubscription storage is behind the current schema. Falling back to session/account payloads without subscription details.');
+}
+
+async function findUserForAuth(where: { id: string } | { email: string }) {
+  try {
+    return await prisma.usuario.findUnique({
+      where,
+      include: authUserInclude,
+    });
+  } catch (error) {
+    if (!isAuthSubscriptionStorageUnavailable(error)) {
+      throw error;
+    }
+
+    logAuthSubscriptionWarning();
+    return prisma.usuario.findUnique({
+      where,
+      include: authUserIncludeFallback,
+    });
+  }
+}
+
+async function findActiveBarberiaAccount(barberiaId: string) {
+  try {
+    const activeBarberia = await prisma.barberia.findUnique({
+      where: { id: barberiaId },
+      include: {
+        cuenta: {
+          include: authAccountInclude,
+        },
+      },
+    });
+
+    return activeBarberia?.cuenta ?? null;
+  } catch (error) {
+    if (!isAuthSubscriptionStorageUnavailable(error)) {
+      throw error;
+    }
+
+    logAuthSubscriptionWarning();
+    const activeBarberia = await prisma.barberia.findUnique({
+      where: { id: barberiaId },
+      include: {
+        cuenta: {
+          include: authAccountIncludeFallback,
+        },
+      },
+    });
+
+    return activeBarberia?.cuenta ?? null;
+  }
+}
 
 function normalizeSlug(value: string) {
   return (
@@ -121,19 +225,7 @@ async function resolveAccessibleAccount(user: any, activeBarberiaId?: string | n
   }
 
   if (user.platformRole === 'SUPERADMIN' && activeBarberiaId) {
-    const activeBarberia = await prisma.barberia.findUnique({
-      where: { id: activeBarberiaId },
-      include: {
-        cuenta: {
-          include: {
-            branding: true,
-            subscription: true,
-          },
-        },
-      },
-    });
-
-    return activeBarberia?.cuenta ?? null;
+    return findActiveBarberiaAccount(activeBarberiaId);
   }
 
   return null;
@@ -392,18 +484,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
   app.post('/auth/login', async (request, reply) => {
     const input = loginSchema.parse(request.body);
-    const user = await prisma.usuario.findUnique({
-      where: { email: input.email },
-      include: {
-        barberias: {
-          include: {
-            barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } },
-          },
-          orderBy: { createdAt: 'asc' },
-        },
-        ownedAccount: { include: { branding: true, subscription: true } },
-      },
-    });
+    const user = await findUserForAuth({ email: input.email });
 
     if (!user || !user.activo) {
       return reply.unauthorized('Email o contraseña incorrectos.');
@@ -419,15 +500,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   });
 
   app.get('/auth/me', { preHandler: [requireAuth] }, async (request) => {
-    const user = await prisma.usuario.findUniqueOrThrow({
-      where: { id: request.authUser!.id },
-      include: {
-        barberias: {
-          include: { barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } } },
-        },
-        ownedAccount: { include: { branding: true, subscription: true } },
-      },
-    });
+    const user = await findUserForAuth({ id: request.authUser!.id });
+    if (!user) {
+      throw new Error('No encontramos el usuario autenticado.');
+    }
 
     const visibleBarberias = await loadVisibleBarberiasForUser(user);
     return serializeCurrentUser(user, request.authUser?.barberiaId ?? null, request.authUser?.sucursalId ?? null, visibleBarberias);

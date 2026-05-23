@@ -1,5 +1,5 @@
 import { readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider } from '@barberos/shared';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 
@@ -20,6 +20,8 @@ type SubscriptionEventType =
   | 'ACCOUNT_SOFT_DELETED'
   | 'ACCOUNT_RESTORED'
   | 'REACTIVATED_BY_SUPERADMIN';
+
+let planCatalogStorageWarningLogged = false;
 
 const defaultPlanCatalog: Record<AccountPlan, {
   name: string;
@@ -78,77 +80,135 @@ function getFallbackPlanPriceCatalog() {
   });
 }
 
+function isPlanCatalogStorageUnavailable(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError
+    && ['P2021', 'P2022'].includes(error.code)
+    && typeof error.meta?.modelName === 'string'
+    && ['PlanCatalog', 'PlanPrice'].includes(error.meta.modelName);
+}
+
+function logPlanCatalogStorageWarning() {
+  if (planCatalogStorageWarningLogged) {
+    return;
+  }
+
+  planCatalogStorageWarningLogged = true;
+  console.warn('[plan-catalog] Persisted plan catalog is unavailable. Falling back to env/default definitions until the database schema is updated.');
+}
+
+function buildFallbackPlanCatalog(at = new Date()) {
+  const fallbackCatalog = getFallbackPlanPriceCatalog();
+
+  return (Object.keys(defaultPlanCatalog) as AccountPlan[]).map((code) => ({
+    id: null,
+    code,
+    name: defaultPlanCatalog[code].name,
+    description: defaultPlanCatalog[code].description,
+    active: true,
+    publiclyAvailable: defaultPlanCatalog[code].publiclyAvailable,
+    sortOrder: defaultPlanCatalog[code].sortOrder,
+    currency: defaultPlanCatalog[code].currency,
+    amount: fallbackCatalog[code].monthly,
+    validFrom: at,
+    validTo: null,
+    maxBranches: defaultPlanCatalog[code].maxBranches,
+    maxBarbers: defaultPlanCatalog[code].maxBarbers,
+    maxUsers: defaultPlanCatalog[code].maxUsers,
+    featuresJson: defaultPlanCatalog[code].featuresJson,
+  }));
+}
+
 export async function ensurePlanCatalogSeeded(db: DbClient = prisma) {
   const fallbackCatalog = getFallbackPlanPriceCatalog();
   const now = new Date();
 
-  for (const code of Object.keys(defaultPlanCatalog) as AccountPlan[]) {
-    const definition = defaultPlanCatalog[code];
-    const plan = await db.planCatalog.upsert({
-      where: { code },
-      update: {
-        name: definition.name,
-        description: definition.description,
-        currency: definition.currency,
-        sortOrder: definition.sortOrder,
-        maxBranches: definition.maxBranches,
-        maxBarbers: definition.maxBarbers,
-        maxUsers: definition.maxUsers,
-        featuresJson: definition.featuresJson,
-      },
-      create: {
-        code,
-        name: definition.name,
-        description: definition.description,
-        currency: definition.currency,
-        active: true,
-        publiclyAvailable: definition.publiclyAvailable,
-        sortOrder: definition.sortOrder,
-        maxBranches: definition.maxBranches,
-        maxBarbers: definition.maxBarbers,
-        maxUsers: definition.maxUsers,
-        featuresJson: definition.featuresJson,
-      },
-    });
-
-    const openPrice = await db.planPrice.findFirst({
-      where: {
-        planId: plan.id,
-        validTo: null,
-      },
-      select: { id: true },
-    });
-
-    if (!openPrice) {
-      await db.planPrice.create({
-        data: {
-          planId: plan.id,
-          amount: fallbackCatalog[code].monthly,
-          currency: plan.currency,
-          validFrom: now,
+  try {
+    for (const code of Object.keys(defaultPlanCatalog) as AccountPlan[]) {
+      const definition = defaultPlanCatalog[code];
+      const plan = await db.planCatalog.upsert({
+        where: { code },
+        update: {
+          name: definition.name,
+          description: definition.description,
+          currency: definition.currency,
+          sortOrder: definition.sortOrder,
+          maxBranches: definition.maxBranches,
+          maxBarbers: definition.maxBarbers,
+          maxUsers: definition.maxUsers,
+          featuresJson: definition.featuresJson,
+        },
+        create: {
+          code,
+          name: definition.name,
+          description: definition.description,
+          currency: definition.currency,
+          active: true,
+          publiclyAvailable: definition.publiclyAvailable,
+          sortOrder: definition.sortOrder,
+          maxBranches: definition.maxBranches,
+          maxBarbers: definition.maxBarbers,
+          maxUsers: definition.maxUsers,
+          featuresJson: definition.featuresJson,
         },
       });
+
+      const openPrice = await db.planPrice.findFirst({
+        where: {
+          planId: plan.id,
+          validTo: null,
+        },
+        select: { id: true },
+      });
+
+      if (!openPrice) {
+        await db.planPrice.create({
+          data: {
+            planId: plan.id,
+            amount: fallbackCatalog[code].monthly,
+            currency: plan.currency,
+            validFrom: now,
+          },
+        });
+      }
     }
+  } catch (error) {
+    if (isPlanCatalogStorageUnavailable(error)) {
+      logPlanCatalogStorageWarning();
+      return;
+    }
+
+    throw error;
   }
 }
 
 export async function getPlanCatalogEntry(db: DbClient, code: AccountPlan, at = new Date()) {
-  const plan = await db.planCatalog.findUnique({
-    where: { code },
-    include: {
-      prices: {
-        where: {
-          validFrom: { lte: at },
-          OR: [
-            { validTo: null },
-            { validTo: { gt: at } },
-          ],
+  let plan = null;
+
+  try {
+    plan = await db.planCatalog.findUnique({
+      where: { code },
+      include: {
+        prices: {
+          where: {
+            validFrom: { lte: at },
+            OR: [
+              { validTo: null },
+              { validTo: { gt: at } },
+            ],
+          },
+          orderBy: { validFrom: 'desc' },
+          take: 1,
         },
-        orderBy: { validFrom: 'desc' },
-        take: 1,
       },
-    },
-  });
+    });
+  } catch (error) {
+    if (isPlanCatalogStorageUnavailable(error)) {
+      logPlanCatalogStorageWarning();
+      return null;
+    }
+
+    throw error;
+  }
 
   if (plan) {
     return plan;
@@ -156,22 +216,31 @@ export async function getPlanCatalogEntry(db: DbClient, code: AccountPlan, at = 
 
   await ensurePlanCatalogSeeded(db);
 
-  return db.planCatalog.findUnique({
-    where: { code },
-    include: {
-      prices: {
-        where: {
-          validFrom: { lte: at },
-          OR: [
-            { validTo: null },
-            { validTo: { gt: at } },
-          ],
+  try {
+    return await db.planCatalog.findUnique({
+      where: { code },
+      include: {
+        prices: {
+          where: {
+            validFrom: { lte: at },
+            OR: [
+              { validTo: null },
+              { validTo: { gt: at } },
+            ],
+          },
+          orderBy: { validFrom: 'desc' },
+          take: 1,
         },
-        orderBy: { validFrom: 'desc' },
-        take: 1,
       },
-    },
-  });
+    });
+  } catch (error) {
+    if (isPlanCatalogStorageUnavailable(error)) {
+      logPlanCatalogStorageWarning();
+      return null;
+    }
+
+    throw error;
+  }
 }
 
 export async function resolvePlanCommercialSnapshot(db: DbClient, code: AccountPlan, at = new Date()) {
@@ -196,47 +265,58 @@ export async function listPlanCatalog(db: DbClient = prisma, options?: { publicl
   const at = options?.at ?? new Date();
   await ensurePlanCatalogSeeded(db);
 
-  const plans = await db.planCatalog.findMany({
-    where: {
-      ...(options?.publiclyAvailableOnly ? { publiclyAvailable: true } : {}),
-      ...(options?.activeOnly ? { active: true } : {}),
-    },
-    include: {
-      prices: {
-        where: {
-          validFrom: { lte: at },
-          OR: [
-            { validTo: null },
-            { validTo: { gt: at } },
-          ],
-        },
-        orderBy: { validFrom: 'desc' },
-        take: 1,
+  try {
+    const plans = await db.planCatalog.findMany({
+      where: {
+        ...(options?.publiclyAvailableOnly ? { publiclyAvailable: true } : {}),
+        ...(options?.activeOnly ? { active: true } : {}),
       },
-    },
-    orderBy: [
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
-    ],
-  });
+      include: {
+        prices: {
+          where: {
+            validFrom: { lte: at },
+            OR: [
+              { validTo: null },
+              { validTo: { gt: at } },
+            ],
+          },
+          orderBy: { validFrom: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: [
+        { sortOrder: 'asc' },
+        { createdAt: 'asc' },
+      ],
+    });
 
-  return plans.map((plan) => ({
-    id: plan.id,
-    code: plan.code,
-    name: plan.name,
-    description: plan.description,
-    active: plan.active,
-    publiclyAvailable: plan.publiclyAvailable,
-    sortOrder: plan.sortOrder,
-    currency: plan.prices[0]?.currency ?? plan.currency,
-    amount: plan.prices[0]?.amount ?? 0,
-    validFrom: plan.prices[0]?.validFrom ?? null,
-    validTo: plan.prices[0]?.validTo ?? null,
-    maxBranches: plan.maxBranches,
-    maxBarbers: plan.maxBarbers,
-    maxUsers: plan.maxUsers,
-    featuresJson: plan.featuresJson,
-  }));
+    return plans.map((plan) => ({
+      id: plan.id,
+      code: plan.code,
+      name: plan.name,
+      description: plan.description,
+      active: plan.active,
+      publiclyAvailable: plan.publiclyAvailable,
+      sortOrder: plan.sortOrder,
+      currency: plan.prices[0]?.currency ?? plan.currency,
+      amount: plan.prices[0]?.amount ?? 0,
+      validFrom: plan.prices[0]?.validFrom ?? null,
+      validTo: plan.prices[0]?.validTo ?? null,
+      maxBranches: plan.maxBranches,
+      maxBarbers: plan.maxBarbers,
+      maxUsers: plan.maxUsers,
+      featuresJson: plan.featuresJson,
+    }));
+  } catch (error) {
+    if (isPlanCatalogStorageUnavailable(error)) {
+      logPlanCatalogStorageWarning();
+      return buildFallbackPlanCatalog(at)
+        .filter((plan) => (options?.publiclyAvailableOnly ? plan.publiclyAvailable : true))
+        .filter((plan) => (options?.activeOnly ? plan.active : true));
+    }
+
+    throw error;
+  }
 }
 
 export function calculateProration(input: {
