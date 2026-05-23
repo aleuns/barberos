@@ -57,9 +57,9 @@ npm run build
 Builds puntuales:
 
 ```bash
-npm run build -w @barberia/shared
-npm run build -w @barberia/api
-npm run build -w @barberia/web
+npm run build -w @barberos/shared
+npm run build -w @barberos/api
+npm run build -w @barberos/web
 npm run build -w @barberos/landing
 ```
 

@@ -141,6 +141,41 @@ test('superadmin login returns platformRole and can access /api/system/health', 
   }
 });
 
+test('superadmin can access /api/system/version with safe fallback metadata', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/version',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const body = response.json();
+    assert.equal(body.product, 'Barber Manager');
+    assert.equal(body.environment, 'development');
+    assert.equal(body.version, '0.7.0');
+    assert.ok(typeof body.commitSha === 'string');
+    assert.ok(body.commitSha.length > 0);
+    assert.ok(typeof body.buildDate === 'string');
+    assert.ok(typeof body.nodeVersion === 'string');
+    assert.ok(typeof body.prismaClientVersion === 'string');
+    assert.equal(body.components.api.version, '0.7.0');
+    assert.equal(body.components.web.version, '0.7.0');
+    assert.equal(body.components.landing.version, '0.7.0');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 for (const role of ['OWNER', 'ADMIN', 'BARBERO'] as const) {
   test(`${role} cannot access /api/system/health`, async () => {
     const app = await buildServer();
@@ -164,6 +199,18 @@ for (const role of ['OWNER', 'ADMIN', 'BARBERO'] as const) {
       });
 
       assert.equal(response.statusCode, 403);
+
+      const versionResponse = await app.inject({
+        method: 'GET',
+        url: '/api/system/version',
+        headers: authHeader(app, {
+          ...mapping,
+          barberiaId: fixture.barberiaId,
+          platformRole: 'USER',
+        }),
+      });
+
+      assert.equal(versionResponse.statusCode, 403);
     } finally {
       await cleanupFixture(fixture);
       await app.close();

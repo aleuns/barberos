@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@barberia/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
+      '@barberos/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
     },
   },
   server: {

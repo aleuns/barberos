@@ -1,4 +1,4 @@
-import { getPlanCyclePrice, normalizeCountryCode, readPlanPriceCatalogFromEnv, supportsMercadoPagoCountry, type AccountPlan } from '@barberia/shared';
+import { getPlanCyclePrice, normalizeCountryCode, readPlanPriceCatalogFromEnv, supportsMercadoPagoCountry, type AccountPlan } from '@barberos/shared';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticPanel';

@@ -1,14 +1,19 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema } from '@barberia/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId } from '@barberos/shared';
 import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
+import { createMercadoPagoRecurringSubscription, summarizeMercadoPagoPreapproval, summarizeMercadoPagoUser } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
+import { containsMercadoPagoPlaceholderValue, getMaskedMercadoPagoRuntimeConfig, importMercadoPagoConfigFromEnv, mercadoPagoSecretKeys, mercadoPagoSettingKeys, resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
 import { listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { secretService } from '../services/secret.service';
+import { systemSettingsService } from '../services/system-settings.service';
+import { getSystemVersionSnapshot } from '../services/system-version.service';
 
 const updatePlanCatalogSchema = z.object({
   name: z.string().trim().min(2).optional(),
@@ -27,6 +32,32 @@ const updatePlanCatalogSchema = z.object({
 const restoreAccountSchema = z.object({
   targetPlan: accountPlanSchema.optional(),
   restoreSubscription: z.boolean().default(false),
+});
+
+const updateMercadoPagoConfigSchema = z.object({
+  environment: z.enum(['sandbox', 'production']).optional(),
+  sellerUserId: z.string().trim().min(1).nullable().optional(),
+  backUrl: z.string().trim().url().nullable().optional(),
+  notificationUrl: z.string().trim().url().nullable().optional(),
+  successUrl: z.string().trim().url().nullable().optional(),
+  failureUrl: z.string().trim().url().nullable().optional(),
+  pendingUrl: z.string().trim().url().nullable().optional(),
+  enabledCountries: z.array(z.string().trim().min(2)).optional(),
+  accessToken: z.string().trim().min(1).nullable().optional(),
+  publicKey: z.string().trim().min(1).nullable().optional(),
+  clientSecret: z.string().trim().min(1).nullable().optional(),
+  webhookSecret: z.string().trim().min(1).nullable().optional(),
+});
+
+const systemMercadoPagoTestSubscriptionSchema = z.object({
+  payerEmail: z.string().trim().email(),
+  plan: accountPlanSchema,
+  businessName: z.string().trim().min(2).max(120),
+  countryCode: z.string().trim().min(2).max(2).default('AR'),
+});
+
+const importMercadoPagoEnvSchema = z.object({
+  replaceExisting: z.boolean().default(false),
 });
 
 type HealthStatus = 'ok' | 'warning' | 'critical';
@@ -326,6 +357,28 @@ function serializeAuditLog(entry: {
   };
 }
 
+function validateMercadoPagoManualInput(input: {
+  sellerUserId?: string | null;
+  backUrl?: string | null;
+  notificationUrl?: string | null;
+  successUrl?: string | null;
+  failureUrl?: string | null;
+  pendingUrl?: string | null;
+  accessToken?: string | null;
+  publicKey?: string | null;
+  clientSecret?: string | null;
+  webhookSecret?: string | null;
+}) {
+  const placeholderFields = Object.entries(input)
+    .filter(([key, value]) => containsMercadoPagoPlaceholderValue(key, value))
+    .map(([key]) => key);
+
+  return {
+    ok: placeholderFields.length === 0,
+    placeholderFields,
+  };
+}
+
 export async function registerSystemRoutes(app: FastifyInstance) {
   const systemAccess = { preHandler: [requireAuth, requireSuperadmin] };
 
@@ -584,6 +637,185 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/metrics-summary', systemAccess, async () => {
     return getMetricsSummary();
+  });
+
+  app.get('/system/version', systemAccess, async () => {
+    return getSystemVersionSnapshot();
+  });
+
+  app.get('/system/mercadopago', systemAccess, async () => {
+    return getMaskedMercadoPagoRuntimeConfig();
+  });
+
+  app.put('/system/mercadopago', systemAccess, async (request, reply) => {
+    const input = updateMercadoPagoConfigSchema.parse(request.body ?? {});
+    const actorUserId = request.authUser!.id;
+    const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+    const environment = input.environment ?? runtimeConfig.environment;
+
+    const inputValidation = validateMercadoPagoManualInput({
+      sellerUserId: input.sellerUserId,
+      backUrl: input.backUrl,
+      notificationUrl: input.notificationUrl,
+      successUrl: input.successUrl,
+      failureUrl: input.failureUrl,
+      pendingUrl: input.pendingUrl,
+      accessToken: input.accessToken,
+      publicKey: input.publicKey,
+      clientSecret: input.clientSecret,
+      webhookSecret: input.webhookSecret,
+    });
+    if (!inputValidation.ok) {
+      return reply.badRequest(`No se guardaron placeholders de Mercado Pago. Revisá: ${inputValidation.placeholderFields.join(', ')}.`);
+    }
+
+    const settingUpdates = [
+      [mercadoPagoSettingKeys.env, input.environment, 'global'],
+      [mercadoPagoSettingKeys.sellerUserId, input.sellerUserId, environment],
+      [mercadoPagoSettingKeys.backUrl, input.backUrl, environment],
+      [mercadoPagoSettingKeys.notificationUrl, input.notificationUrl, environment],
+      [mercadoPagoSettingKeys.successUrl, input.successUrl, environment],
+      [mercadoPagoSettingKeys.failureUrl, input.failureUrl, environment],
+      [mercadoPagoSettingKeys.pendingUrl, input.pendingUrl, environment],
+      [mercadoPagoSettingKeys.enabledCountries, input.enabledCountries ? input.enabledCountries.map((item) => item.toUpperCase()).join(',') : undefined, environment],
+    ] as const;
+
+    for (const [key, value, scopedEnvironment] of settingUpdates) {
+      if (value === undefined) {
+        continue;
+      }
+
+      if (value === null) {
+        await systemSettingsService.deleteSetting(key, scopedEnvironment ?? 'global', actorUserId);
+        continue;
+      }
+
+      await systemSettingsService.setSetting({
+        key,
+        value,
+        category: 'payments',
+        environment: scopedEnvironment ?? 'global',
+        updatedByUserId: actorUserId,
+      });
+    }
+
+    const secretUpdates = [
+      [mercadoPagoSecretKeys.accessToken, input.accessToken],
+      [mercadoPagoSecretKeys.publicKey, input.publicKey],
+      [mercadoPagoSecretKeys.clientSecret, input.clientSecret],
+      [mercadoPagoSecretKeys.webhookSecret, input.webhookSecret],
+    ] as const;
+
+    for (const [key, value] of secretUpdates) {
+      if (value === undefined) {
+        continue;
+      }
+
+      if (value === null) {
+        await secretService.deleteSecret(key, environment, actorUserId);
+        continue;
+      }
+
+      await secretService.setSecret({
+        key,
+        value,
+        category: 'payments',
+        environment,
+        updatedByUserId: actorUserId,
+      });
+    }
+
+    return getMaskedMercadoPagoRuntimeConfig();
+  });
+
+  app.post('/system/mercadopago/import-env', systemAccess, async (request, reply) => {
+    const input = importMercadoPagoEnvSchema.parse(request.body ?? {});
+
+    try {
+      const config = await importMercadoPagoConfigFromEnv({
+        replaceExisting: input.replaceExisting,
+        updatedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        config,
+      };
+    } catch (error) {
+      return reply.code(400).send({
+        ok: false,
+        message: error instanceof Error ? error.message : 'No pudimos importar la configuración desde .env.',
+      });
+    }
+  });
+
+  app.post('/system/mercadopago/test-connection', systemAccess, async (request, reply) => {
+    try {
+      const result = await validateMercadoPagoConnection();
+      return {
+        ok: true,
+        source: result.source,
+        warningMessage: result.warningMessage,
+        tokenOwner: summarizeMercadoPagoUser(result.user),
+        matchesConfiguredSeller: result.matchesConfiguredSeller,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos validar la conexión con Mercado Pago.';
+      await storeMercadoPagoLastError(message, request.authUser!.id);
+      return reply.code(400).send({
+        ok: false,
+        message,
+      });
+    }
+  });
+
+  app.post('/system/mercadopago/test-subscription', systemAccess, async (request, reply) => {
+    const input = systemMercadoPagoTestSubscriptionSchema.parse(request.body ?? {});
+    const planId = accountPlanToPaidPlanId(input.plan);
+    if (!planId) {
+      return reply.badRequest('La prueba de suscripción solo está disponible para planes pagos.');
+    }
+
+    try {
+      const preapproval = await createMercadoPagoRecurringSubscription({
+        plan: input.plan,
+        planId,
+        billingCycle: 'monthly',
+        countryCode: input.countryCode,
+        account: {
+          id: 'system_test',
+          businessName: input.businessName,
+          owner: {
+            nombre: 'Superadmin',
+            apellido: 'Test',
+            email: input.payerEmail,
+          },
+        },
+        subscription: {
+          id: 'system_test_subscription',
+          externalReference: `system_test_${Date.now()}`,
+        },
+      });
+
+      if (!preapproval) {
+        return reply.code(400).send({
+          ok: false,
+          message: 'Mercado Pago no está configurado para crear una suscripción de prueba.',
+        });
+      }
+
+      return {
+        ok: true,
+        preapproval: summarizeMercadoPagoPreapproval(preapproval, preapproval.init_point ?? preapproval.sandbox_init_point ?? null),
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos crear la suscripción de prueba.';
+      await storeMercadoPagoLastError(message, request.authUser!.id);
+      return reply.code(400).send({
+        ok: false,
+        message,
+      });
+    }
   });
 
   app.get('/system/plans', systemAccess, async () => {

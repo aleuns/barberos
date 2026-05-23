@@ -1,5 +1,5 @@
-export { canAccessPermission, type AppPermission } from '@barberia/shared';
-import { type UserRole } from '@barberia/shared';
+export { canAccessPermission, type AppPermission } from '@barberos/shared';
+import { type UserRole } from '@barberos/shared';
 
 export type BarberiaMembership = {
   id: string;

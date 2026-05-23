@@ -103,7 +103,35 @@ Variables importantes:
 - `BACKUP_*`
 - `PLAN_*`
 - `MERCADOPAGO_*`
+- `SYSTEM_SECRET_ENCRYPTION_KEY`, `MP_STRICT_CREDENTIAL_VALIDATION`
 - `SMTP_*`, `EMAIL_VERIFICATION_URL`
+
+### Mercado Pago: DB cifrada y fallback
+
+La configuracion operativa de Mercado Pago sigue esta prioridad:
+
+- fuente principal: configuracion cifrada en DB administrada desde `Sistema > Mercado Pago`
+- fallback operativo: variables `MERCADOPAGO_*` del entorno solo si todavia no existe una configuracion activa en DB
+
+Comportamiento esperado:
+
+- si existe configuracion activa en DB, la app usa siempre DB
+- si no existe configuracion en DB y `.env` esta completo, la app sigue operando con fallback y la UI superadmin muestra una advertencia visible
+- si no existe DB y `.env` esta incompleto o tiene placeholders, Mercado Pago queda no operativo hasta corregirlo
+
+Para guardar secretos en DB se requiere `SYSTEM_SECRET_ENCRYPTION_KEY`.
+
+Importacion desde `.env` a DB cifrada:
+
+```bash
+npm run mercadopago:import-env
+```
+
+Para reemplazar una configuracion DB existente explicitamente:
+
+```bash
+npm run mercadopago:import-env -- --replace-existing
+```
 
 ## Levantar PostgreSQL
 
@@ -129,7 +157,7 @@ npm run prisma:generate
 El seed genérico está deshabilitado para evitar cargas accidentales de datos demo o de desarrollo:
 
 ```bash
-npm run seed -w @barberia/api
+npm run seed -w @barberos/api
 ```
 
 Usar siempre scripts explícitos:
@@ -147,7 +175,7 @@ Local:
 ```bash
 ADMIN_EMAIL=admin@barberos.fashion \
 ADMIN_PASSWORD='Cambiar1234!Segura' \
-npm run seed:superadmin -w @barberia/api
+npm run seed:superadmin -w @barberos/api
 ```
 
 Producción:
@@ -157,7 +185,7 @@ NODE_ENV=production \
 ADMIN_EMAIL=admin@barberos.fashion \
 ADMIN_PASSWORD='Cambiar1234!Segura' \
 ALLOW_PRODUCTION_SUPERADMIN_SEED=true \
-npm run seed:superadmin -w @barberia/api
+npm run seed:superadmin -w @barberos/api
 ```
 
 Alias admitidos:
@@ -173,13 +201,13 @@ Local:
 
 ```bash
 DEMO_PASSWORD='DemoSegura123!Aa' \
-npm run seed:demo -w @barberia/api
+npm run seed:demo -w @barberos/api
 ```
 
 Recuperación local del dataset demo:
 
 ```bash
-DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberos/api
 ```
 
 Usar este comando cuando en desarrollo necesites reconstruir los usuarios, barberías y datos operativos demo después de una limpieza o una prueba destructiva.
@@ -191,7 +219,7 @@ NODE_ENV=production \
 ALLOW_PRODUCTION_DEMO_SEED=true \
 BACKUP_CONFIRMED=true \
 DEMO_PASSWORD='DemoSegura123!Aa' \
-npm run seed:demo -w @barberia/api
+npm run seed:demo -w @barberos/api
 ```
 
 ### Desarrollo
@@ -200,7 +228,7 @@ Script flexible para desarrollo local o staging controlado, bloqueado en producc
 
 ```bash
 DEV_PASSWORD='DevSegura123!Aa' \
-npm run seed:dev -w @barberia/api
+npm run seed:dev -w @barberos/api
 ```
 
 ## Prohibiciones explícitas en producción

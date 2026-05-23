@@ -5,7 +5,7 @@ import {
   readPlanPriceCatalogFromEnv,
   type AccountPlan,
   type PlanPriceBillingCycle,
-} from '@barberia/shared';
+} from '@barberos/shared';
 import { appRegisterUrl } from './config';
 
 export type LandingBillingCycle = PlanPriceBillingCycle;

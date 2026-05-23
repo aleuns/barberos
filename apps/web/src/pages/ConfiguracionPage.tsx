@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { normalizeWhatsappPhone } from '@barberia/shared';
+import { normalizeWhatsappPhone } from '@barberos/shared';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { ImageUploadCard } from '../components/ImageUploadCard';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';

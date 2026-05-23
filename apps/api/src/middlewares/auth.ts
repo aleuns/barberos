@@ -1,5 +1,5 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { JwtPayload } from '@barberia/shared';
+import { JwtPayload } from '@barberos/shared';
 
 export async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   try {

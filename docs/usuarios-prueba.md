@@ -7,7 +7,7 @@ Este documento describe los usuarios creados por los seeds explícitos de demo y
 Ejecutar:
 
 ```bash
-DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberos/api
 ```
 
 El seed es idempotente para este set de datos y usa tracking por `SeedBatch` y `SeedBatchEntity`. No elimina por prefijos como `seed.` o `seed-`.

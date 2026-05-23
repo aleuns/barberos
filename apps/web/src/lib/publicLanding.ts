@@ -4,7 +4,7 @@ export {
   isReservedPublicSubdomain,
   resolveLandingSlugFromHost,
   validateLandingSlug,
-} from '@barberia/shared';
+} from '@barberos/shared';
 
 export function shouldUseSubdomainLandingPreview(hostname?: string | null) {
   if (!hostname) {

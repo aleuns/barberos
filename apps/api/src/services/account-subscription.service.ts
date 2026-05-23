@@ -47,7 +47,7 @@ export async function recordAccountSubscriptionChange(
     accountId: string;
     subscriptionId?: string | null;
     type: 'UPGRADE' | 'DOWNGRADE' | 'CANCELLATION' | 'REACTIVATION' | 'WEBHOOK_SYNC' | 'PAYMENT_APPROVED' | 'PAYMENT_FAILED' | 'REPLACED';
-    status?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
+    status?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'PAUSE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
     fromPlan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' | null;
     toPlan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' | null;
     fromProviderReferenceId?: string | null;
@@ -83,7 +83,7 @@ export async function applyDueSubscriptionTransition(db: DbClient, accountId: st
   }) as AccountWithSubscription | null;
 
   if (!account?.subscription || !isChangeDue(account.subscription, now)) {
-    return updated;
+    return null;
   }
 
   const subscription = account.subscription;

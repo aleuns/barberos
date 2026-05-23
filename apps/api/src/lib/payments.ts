@@ -9,11 +9,12 @@ import {
   supportsMercadoPagoCountry,
   type AccountPlan,
   type BillingCycle,
-} from '@barberia/shared';
+} from '@barberos/shared';
 import { env } from './env';
 import { resolveEffectiveSubscriptionStatus } from './account-access';
 import { prisma } from './prisma';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { getMaskedMercadoPagoRuntimeConfig, resolveMercadoPagoRuntimeConfig } from '../services/mercadopago-config.service';
 
 const planLabels: Record<AccountPlan, string> = {
   INITIAL: 'Plan Inicial',
@@ -125,12 +126,11 @@ export function getMercadoPagoConfig(plan: AccountPlan, countryCode: string) {
   });
   const price = getPlanCyclePrice(pricingCatalog, plan, 'monthly');
 
-  if (!env.MERCADOPAGO_ACCESS_TOKEN || !price) {
+  if (!price) {
     return null;
   }
 
   return {
-    accessToken: env.MERCADOPAGO_ACCESS_TOKEN,
     price,
     currencyId: countryCurrencies[countryCode] ?? 'ARS',
   };
@@ -141,13 +141,14 @@ async function getMercadoPagoConfigAsync(plan: AccountPlan, countryCode: string)
     return null;
   }
 
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
   const snapshot = await resolvePlanCommercialSnapshot(prisma, plan);
-  if (!env.MERCADOPAGO_ACCESS_TOKEN || !snapshot.amount) {
+  if (!runtimeConfig.accessToken || !snapshot.amount) {
     return null;
   }
 
   return {
-    accessToken: env.MERCADOPAGO_ACCESS_TOKEN,
+    accessToken: runtimeConfig.accessToken,
     price: snapshot.amount,
     currencyId: countryCurrencies[countryCode] ?? snapshot.currency ?? 'ARS',
   };
@@ -232,11 +233,15 @@ export async function createInitialSubscription(tx: any, account: { id: string; 
   });
 }
 
-export function getPaymentReturnUrls() {
+export function getPaymentReturnUrls(input?: { successUrl?: string | null; pendingUrl?: string | null; failureUrl?: string | null }) {
+  const successUrl = input?.successUrl ?? env.MERCADOPAGO_SUCCESS_URL;
+  const pendingUrl = input?.pendingUrl ?? env.MERCADOPAGO_PENDING_URL;
+  const failureUrl = input?.failureUrl ?? env.MERCADOPAGO_FAILURE_URL;
+
   return {
-    success: `${env.MERCADOPAGO_SUCCESS_URL}?provider=mercado_pago`,
-    pending: `${env.MERCADOPAGO_PENDING_URL}?provider=mercado_pago`,
-    failure: `${env.MERCADOPAGO_FAILURE_URL}?provider=mercado_pago`,
+    success: `${successUrl}?provider=mercado_pago`,
+    pending: `${pendingUrl}?provider=mercado_pago`,
+    failure: `${failureUrl}?provider=mercado_pago`,
   };
 }
 
@@ -287,8 +292,8 @@ export function validateMercadoPagoBackUrl(value?: string | null, options?: { re
   return { valid: true, value: candidate };
 }
 
-export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL) {
-  const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: env.MERCADOPAGO_ENV === 'production' });
+export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL, mercadopagoEnv = env.MERCADOPAGO_ENV) {
+  const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: mercadopagoEnv === 'production' });
   if (!validation.valid) {
     throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
   }
@@ -296,21 +301,25 @@ export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL)
   return validation.value;
 }
 
-export function getMercadoPagoDebugConfig() {
+export async function getMercadoPagoDebugConfig() {
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  const maskedConfig = await getMaskedMercadoPagoRuntimeConfig();
+
   return {
-    env: env.MERCADOPAGO_ENV,
-    accessTokenKind: credentialKind(env.MERCADOPAGO_ACCESS_TOKEN),
-    accessTokenMasked: maskCredential(env.MERCADOPAGO_ACCESS_TOKEN),
-    accessTokenLength: env.MERCADOPAGO_ACCESS_TOKEN?.length ?? 0,
-    publicKeyKind: credentialKind(env.MERCADOPAGO_PUBLIC_KEY),
-    publicKeyMasked: maskCredential(env.MERCADOPAGO_PUBLIC_KEY),
-    configuredSellerUserId: env.MERCADOPAGO_SELLER_USER_ID ?? null,
-    payerPrefillEnabled: env.MERCADOPAGO_ENV !== 'sandbox',
-    backUrl: env.MERCADOPAGO_BACK_URL ?? null,
-    successUrl: env.MERCADOPAGO_SUCCESS_URL,
-    pendingUrl: env.MERCADOPAGO_PENDING_URL,
-    failureUrl: env.MERCADOPAGO_FAILURE_URL,
-    notificationUrl: env.MERCADOPAGO_NOTIFICATION_URL ?? null,
+    env: runtimeConfig.environment,
+    accessTokenKind: credentialKind(runtimeConfig.accessToken),
+    accessTokenMasked: maskedConfig.secrets.accessToken.maskedValue,
+    accessTokenLength: runtimeConfig.accessToken?.length ?? 0,
+    publicKeyKind: credentialKind(runtimeConfig.publicKey),
+    publicKeyMasked: maskedConfig.secrets.publicKey.maskedValue,
+    configuredSellerUserId: runtimeConfig.sellerUserId ?? null,
+    payerPrefillEnabled: runtimeConfig.environment !== 'sandbox',
+    backUrl: runtimeConfig.backUrl ?? null,
+    successUrl: runtimeConfig.successUrl,
+    pendingUrl: runtimeConfig.pendingUrl,
+    failureUrl: runtimeConfig.failureUrl,
+    notificationUrl: runtimeConfig.notificationUrl ?? null,
+    sources: runtimeConfig.sources,
   };
 }
 
@@ -571,11 +580,19 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
   subscription: { id: string; externalReference: string };
 }) {
   billingCycleSchema.parse(input.billingCycle);
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
   const config = await getMercadoPagoConfigAsync(input.plan, normalizeCountryCode(input.countryCode));
   const payload = buildMercadoPagoSubscriptionPreferencePayload(input, { config });
   if (!config || !payload) {
     return null;
   }
+
+  payload.back_urls = getPaymentReturnUrls({
+    successUrl: runtimeConfig.successUrl,
+    pendingUrl: runtimeConfig.pendingUrl,
+    failureUrl: runtimeConfig.failureUrl,
+  });
+  payload.notification_url = runtimeConfig.notificationUrl;
 
   const response = await fetch('https://api.mercadopago.com/checkout/preferences', {
     method: 'POST',
@@ -610,8 +627,13 @@ export async function createMercadoPagoRecurringSubscription(input: {
   logger?: { info: (payload: unknown, message?: string) => void };
 }) {
   billingCycleSchema.parse(input.billingCycle);
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
   const config = await getMercadoPagoConfigAsync(input.plan, normalizeCountryCode(input.countryCode));
-  const payload = buildMercadoPagoRecurringSubscriptionPayload(input, { config });
+  const payload = buildMercadoPagoRecurringSubscriptionPayload(input, {
+    config,
+    backUrl: runtimeConfig.backUrl ?? undefined,
+    notificationUrl: runtimeConfig.notificationUrl ?? undefined,
+  });
   if (!config || !payload) {
     return null;
   }
@@ -758,13 +780,14 @@ export async function reactivateMercadoPagoRecurringSubscription(input: {
 }
 
 export async function fetchMercadoPagoPayment(paymentId: string) {
-  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  if (!runtimeConfig.accessToken) {
     return null;
   }
 
   const response = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
     headers: {
-      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${runtimeConfig.accessToken}`,
     },
   });
 
@@ -807,13 +830,14 @@ export async function fetchMercadoPagoPayment(paymentId: string) {
 }
 
 export async function fetchMercadoPagoPreference(preferenceId: string) {
-  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  if (!runtimeConfig.accessToken) {
     return null;
   }
 
   const response = await fetch(`https://api.mercadopago.com/checkout/preferences/${preferenceId}`, {
     headers: {
-      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${runtimeConfig.accessToken}`,
     },
   });
 
@@ -902,13 +926,14 @@ export function sanitizeMercadoPagoPayment(payment: Awaited<ReturnType<typeof fe
 }
 
 export async function fetchMercadoPagoPreapproval(preapprovalId: string) {
-  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  if (!runtimeConfig.accessToken) {
     return null;
   }
 
   const response = await fetch(`https://api.mercadopago.com/preapproval/${preapprovalId}`, {
     headers: {
-      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${runtimeConfig.accessToken}`,
     },
   });
 
@@ -941,13 +966,14 @@ export async function fetchMercadoPagoPreapproval(preapprovalId: string) {
 }
 
 export async function fetchMercadoPagoAuthorizedPayment(authorizedPaymentId: string) {
-  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  if (!runtimeConfig.accessToken) {
     return null;
   }
 
   const response = await fetch(`https://api.mercadopago.com/authorized_payments/${authorizedPaymentId}`, {
     headers: {
-      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${runtimeConfig.accessToken}`,
     },
   });
 
@@ -1137,13 +1163,14 @@ export function summarizeMercadoPagoPreapproval(preapproval: {
 }
 
 export async function fetchMercadoPagoCurrentUser() {
-  if (!env.MERCADOPAGO_ACCESS_TOKEN) {
+  const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  if (!runtimeConfig.accessToken) {
     return null;
   }
 
   const response = await fetch('https://api.mercadopago.com/users/me', {
     headers: {
-      Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${runtimeConfig.accessToken}`,
     },
   });
 

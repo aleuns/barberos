@@ -12,5 +12,11 @@ services:
     volumes:
       - barberia_postgres_data:/var/lib/postgresql/data
 
+  # Placeholder de inyeccion para futuros servicios de app.
+  # Cuando se agreguen api/web/landing al compose, propagar estas variables:
+  # APP_VERSION=${APP_VERSION}
+  # GIT_SHA=${GIT_SHA}
+  # BUILD_DATE=${BUILD_DATE}
+
 volumes:
   barberia_postgres_data:

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { barberoSchema, getAccountPlanLimit, type AccountPlan } from '@barberia/shared';
+import { barberoSchema, getAccountPlanLimit, type AccountPlan } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { resolveTenantAccount } from '../lib/account';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, resolveProfessionalServiceIds } from '../lib/public-booking';

@@ -4,7 +4,7 @@ import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticP
 import { api } from '../lib/api';
 import { toPaidPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
-import { normalizeCountryCode } from '@barberia/shared';
+import { normalizeCountryCode } from '@barberos/shared';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { extractMercadoPagoReturnParams, humanizeMercadoPagoReturn, humanizeMercadoPagoStatusDetail, resolveMercadoPagoPaymentId, type MercadoPagoPaymentDiagnostic } from '../lib/mercadoPagoMessages';
 

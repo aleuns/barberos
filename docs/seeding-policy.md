@@ -63,7 +63,7 @@ ALLOW_STAGING_DEMO_SEED=true DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo
 Recuperación local rápida del dataset demo:
 
 ```bash
-DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberos/api
 ```
 
 Este es el comando recomendado para reconstruir el entorno demo local después de limpiar datos seed o romper el dataset en desarrollo.
@@ -151,13 +151,13 @@ Tampoco se imprimen passwords o credenciales demo/dev en logs de consola.
 Producción:
 
 ```bash
-NODE_ENV=production ADMIN_EMAIL=admin@barberos.fashion ADMIN_PASSWORD='CAMBIAR_PASSWORD_SEGURA' ALLOW_PRODUCTION_SUPERADMIN_SEED=true npm run seed:superadmin -w @barberia/api
+NODE_ENV=production ADMIN_EMAIL=admin@barberos.fashion ADMIN_PASSWORD='CAMBIAR_PASSWORD_SEGURA' ALLOW_PRODUCTION_SUPERADMIN_SEED=true npm run seed:superadmin -w @barberos/api
 ```
 
 Demo en producción, solo excepcional:
 
 ```bash
-NODE_ENV=production ALLOW_PRODUCTION_DEMO_SEED=true BACKUP_CONFIRMED=true DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+NODE_ENV=production ALLOW_PRODUCTION_DEMO_SEED=true BACKUP_CONFIRMED=true DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberos/api
 ```
 
 ## Limpieza única del dominio seed legacy
@@ -165,7 +165,7 @@ NODE_ENV=production ALLOW_PRODUCTION_DEMO_SEED=true BACKUP_CONFIRMED=true DEMO_P
 Si ya corriste seeds viejos con `@barbermanager.test` y luego migraste a `@barberos.fashion`, podés eliminar por única vez esos usuarios legacy y toda la historia trackeada de sus batches `DEMO/DEV` con:
 
 ```bash
-CONFIRM_LEGACY_SEED_CLEANUP=DELETE_LEGACY_SEED_DOMAIN npm run seed:cleanup-legacy-domain -w @barberia/api
+CONFIRM_LEGACY_SEED_CLEANUP=DELETE_LEGACY_SEED_DOMAIN npm run seed:cleanup-legacy-domain -w @barberos/api
 ```
 
 El comando:

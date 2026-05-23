@@ -7,7 +7,7 @@ import {
   publicBookingHoldCreateSchema,
   publicBookingRequestCreateSchema,
   publicWhatsappLeadCreateSchema,
-} from '@barberia/shared';
+} from '@barberos/shared';
 import { getPublicAccountBySlug } from '../lib/account';
 import { consumePublicRateLimit } from '../lib/public-rate-limit';
 import { sendMail } from '../lib/mail';

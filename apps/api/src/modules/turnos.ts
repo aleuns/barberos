@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { atencionEstadoSchema, cobroEstadoSchema, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberia/shared';
+import { atencionEstadoSchema, cobroEstadoSchema, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';

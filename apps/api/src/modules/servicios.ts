@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { servicioSchema } from '@barberia/shared';
+import { servicioSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireAnyPermission, requirePermission } from '../middlewares/permissions';

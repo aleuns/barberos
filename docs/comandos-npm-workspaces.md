@@ -1,8 +1,8 @@
 
 
-Lifecycle scripts included in @barberia/api@0.1.0:
+Lifecycle scripts included in @barberos/api@0.1.0:
   pretest
-    npm run build -w @barberia/shared && npm run prisma:generate
+    npm run build -w @barberos/shared && npm run prisma:generate
   prestart
     npm run prisma:generate
   test
@@ -13,9 +13,9 @@ Lifecycle scripts included in @barberia/api@0.1.0:
 
 available via `npm run-script`:
   predev
-    npm run build -w @barberia/shared && npm run prisma:generate
+    npm run build -w @barberos/shared && npm run prisma:generate
   prebuild
-    npm run build -w @barberia/shared && npm run prisma:generate
+    npm run build -w @barberos/shared && npm run prisma:generate
   dev
     tsx watch src/server.ts
   build
@@ -42,7 +42,7 @@ available via `npm run-script`:
     tsx prisma/cleanup-legacy-seed-domain.ts
 
 
-Scripts available in @barberia/web@0.1.0 via `npm run-script`:
+Scripts available in @barberos/web@0.1.0 via `npm run-script`:
   dev
     vite
   build
@@ -60,7 +60,7 @@ Scripts available in @barberos/landing@0.1.0 via `npm run-script`:
     vite preview
 
 
-Scripts available in @barberia/shared@0.1.0 via `npm run-script`:
+Scripts available in @barberos/shared@0.1.0 via `npm run-script`:
   build
     tsc -p tsconfig.json
 
@@ -77,7 +77,7 @@ npm run prisma:generate
 npm run prisma:push
 
 Tests API
-npm run test -w @barberia/api
+npm run test -w @barberos/api
 
 Dev local
 npm run dev:api

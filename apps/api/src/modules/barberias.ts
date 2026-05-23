@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { getAccountPlanLimit, hasAccountFeature, type AccountPlan, createBarberiaSchema, updateBarberiaSchema, createSucursalSchema, updateSucursalSchema } from '@barberia/shared';
+import { getAccountPlanLimit, hasAccountFeature, type AccountPlan, createBarberiaSchema, updateBarberiaSchema, createSucursalSchema, updateSucursalSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 

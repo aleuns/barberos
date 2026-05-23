@@ -1,5 +1,5 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { type AccountFeature, getAccountPlanLimit, hasAccountFeature } from '@barberia/shared';
+import { type AccountFeature, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
 import { prisma } from './prisma';
 
 export async function resolveTenantAccount(request: FastifyRequest) {

@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { clienteSchema, cobroClienteSchema, getAccountPlanLimit, type AccountPlan } from '@barberia/shared';
+import { clienteSchema, cobroClienteSchema, getAccountPlanLimit, type AccountPlan } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { resolveTenantAccount } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';

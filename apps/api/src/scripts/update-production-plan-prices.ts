@@ -44,7 +44,7 @@ function parseArgs(argv: string[]) {
 function printUsage() {
   console.log([
     'Uso:',
-    'npm run plan-prices:update -w @barberia/api -- \\',
+    'npm run plan-prices:update -w @barberos/api -- \\',
     '  --professional-monthly 52000 \\',
     '  --professional-annual 520000 \\',
     '  --multi-branch-monthly 78000 \\',

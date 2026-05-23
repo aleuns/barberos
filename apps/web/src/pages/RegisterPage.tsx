@@ -1,4 +1,4 @@
-import { normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberia/shared';
+import { normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';

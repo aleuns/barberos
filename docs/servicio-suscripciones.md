@@ -96,6 +96,23 @@ Esto permite unificar el lifecycle desde el primer momento, incluso antes de que
 
 El flujo nuevo principal usa `preapproval` de Mercado Pago para suscripciones recurrentes.
 
+### Resolucion de credenciales
+
+La plataforma resuelve las credenciales de Mercado Pago con prioridad estricta:
+
+- primero configuracion activa cifrada en DB
+- si no existe DB activa, fallback operativo desde `.env`
+- si existe DB activa pero invalida o incompleta, no cae silenciosamente a `.env`
+
+El panel `Sistema > Mercado Pago` expone:
+
+- fuente activa: `database`, `environment_fallback` o `missing`
+- estado operativo
+- warning visible cuando se usa `.env`
+- accion para importar desde `.env` hacia DB cifrada
+
+Esto permite continuidad operativa inicial sin perder el objetivo de centralizar secretos y validacion del vendedor en backend.
+
 Endpoint principal:
 
 - `POST /api/payments/mercado-pago/recurring-subscriptions`

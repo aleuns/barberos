@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { ajusteInventarioSchema } from '@barberia/shared';
+import { ajusteInventarioSchema } from '@barberos/shared';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';

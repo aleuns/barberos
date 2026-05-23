@@ -354,6 +354,8 @@ model Usuario {
   conteosInventario     ConteoInventario[]
   createdPlanPrices     PlanPrice[]             @relation("PlanPriceCreatedBy")
   performedSubscriptionEvents SubscriptionEvent[] @relation("SubscriptionEventPerformedBy")
+  updatedSystemSecrets  SystemSecret[]          @relation("SystemSecretUpdatedBy")
+  updatedSystemSettings SystemSetting[]         @relation("SystemSettingUpdatedBy")
   technicalAuditLogs    TechnicalAuditLog[]
   approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
 }
@@ -1476,6 +1478,42 @@ model TechnicalAuditLog {
   @@index([action, createdAt])
   @@index([entityType, entityId])
   @@index([actorUserId, createdAt])
+}
+
+model SystemSecret {
+  id              String    @id @default(cuid())
+  key             String
+  encryptedValue  String
+  iv              String
+  authTag         String
+  algorithm       String
+  category        String
+  environment     String
+  lastFour        String?
+  metadataJson    Json?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  updatedByUser   Usuario?  @relation("SystemSecretUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([key, environment])
+  @@index([category, environment])
+}
+
+model SystemSetting {
+  id              String    @id @default(cuid())
+  key             String
+  value           String
+  category        String?
+  environment     String    @default("global")
+  metadataJson    Json?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  updatedByUser   Usuario?  @relation("SystemSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([key, environment])
+  @@index([category, environment])
 }
 
 model SeedBatch {

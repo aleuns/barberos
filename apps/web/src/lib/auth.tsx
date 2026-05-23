@@ -1,5 +1,5 @@
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
-import type { AccountPlan } from '@barberia/shared';
+import type { AccountPlan } from '@barberos/shared';
 import { api, setApiToken } from './api';
 
 type AccountState = {

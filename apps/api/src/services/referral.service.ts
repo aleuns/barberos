@@ -1,5 +1,5 @@
 import { AccountPlan, Prisma, ReferralPointLedgerType, ReferralStatus } from '@prisma/client';
-import { buildReferralInvitationPath, normalizeReferralCode } from '@barberia/shared';
+import { buildReferralInvitationPath, normalizeReferralCode } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;

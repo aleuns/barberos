@@ -1,28 +1,29 @@
 {
   "name": "barberia-manager-saas",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.7.0",
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web && npm run build -w @barberos/landing",
-    "dev": "concurrently \"npm run dev -w @barberia/api\" \"npm run dev -w @barberia/web\"",
+    "build": "npm run build -w @barberos/shared && npm run build -w @barberos/api && npm run build -w @barberos/web && npm run build -w @barberos/landing",
+    "dev": "concurrently \"npm run dev -w @barberos/api\" \"npm run dev -w @barberos/web\"",
     "dev:all": "concurrently -n API,WEB,LANDING \"env -u NODE_OPTIONS npm run dev:api\" \"env -u NODE_OPTIONS npm run dev:web\" \"env -u NODE_OPTIONS npm run dev:landing\"",
-    "dev:api": "npm run dev -w @barberia/api",
-    "dev:web": "npm run dev -w @barberia/web",
+    "dev:api": "npm run dev -w @barberos/api",
+    "dev:web": "npm run dev -w @barberos/web",
     "dev:landing": "npm run dev -w @barberos/landing",
     "build:landing": "npm run build -w @barberos/landing",
     "preview:landing": "npm run preview -w @barberos/landing",
-    "mercadopago:whoami": "npm run mercadopago:whoami -w @barberia/api",
-    "superadmin:promote": "npm run superadmin:promote -w @barberia/api",
-    "prisma:generate": "npm run prisma:generate -w @barberia/api",
-    "prisma:push": "npm run prisma:push -w @barberia/api",
+    "mercadopago:whoami": "npm run mercadopago:whoami -w @barberos/api",
+    "mercadopago:import-env": "npm run mercadopago:import-env -w @barberos/api",
+    "superadmin:promote": "npm run superadmin:promote -w @barberos/api",
+    "prisma:generate": "npm run prisma:generate -w @barberos/api",
+    "prisma:push": "npm run prisma:push -w @barberos/api",
     "seed": "node -e \"console.error('Generic seed disabled. Use npm run seed:superadmin, npm run seed:demo or npm run seed:dev.'); process.exit(1)\"",
-    "seed:superadmin": "npm run seed:superadmin -w @barberia/api",
-    "seed:demo": "npm run seed:demo -w @barberia/api",
-    "seed:dev": "npm run seed:dev -w @barberia/api"
+    "seed:superadmin": "npm run seed:superadmin -w @barberos/api",
+    "seed:demo": "npm run seed:demo -w @barberos/api",
+    "seed:dev": "npm run seed:dev -w @barberos/api"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

@@ -1,4 +1,4 @@
-import type { UserRole } from '@barberia/shared';
+import type { UserRole } from '@barberos/shared';
 import { getActiveBarberiaRole, type BarberiaMembership } from './permissions';
 
 export type InsightsViewerRole = UserRole | 'SUPERADMIN';

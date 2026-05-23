@@ -201,9 +201,9 @@ When touching schema or business logic, prefer this order:
 
 1. `npm run prisma:generate`
 2. `npm run prisma:push`
-3. `npm run build -w @barberia/shared`
-4. `npm run build -w @barberia/api`
-5. `npm run build -w @barberia/web`
+3. `npm run build -w @barberos/shared`
+4. `npm run build -w @barberos/api`
+5. `npm run build -w @barberos/web`
 6. `npm run build`
 
 ## Non-Negotiable Rules

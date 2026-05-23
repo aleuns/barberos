@@ -1,5 +1,5 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { canAccessPermission, type AppPermission } from '@barberia/shared';
+import { canAccessPermission, type AppPermission } from '@barberos/shared';
 
 export function requirePermission(permission: AppPermission) {
   return async function permissionPreHandler(request: FastifyRequest, reply: FastifyReply) {

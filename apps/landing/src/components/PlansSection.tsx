@@ -1,4 +1,4 @@
-import { normalizeReferralCode, type AccountPlan } from '@barberia/shared';
+import { normalizeReferralCode, type AccountPlan } from '@barberos/shared';
 import { useMemo, useState } from 'react';
 import {
   formatPlanCurrency,

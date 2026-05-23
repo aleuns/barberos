@@ -14,8 +14,31 @@ Los usuarios creados en Mercado Pago con `POST /users/test` son solo compradores
 - No commitear `.env`.
 - No guardar tarjetas.
 - No guardar `ACCESS_TOKEN` en frontend.
+- No exponer el `ACCESS_TOKEN` completo en logs, respuestas o UI.
 - No activar la cuenta solo por `success_url`.
 - La activacion debe depender de backend, webhook o una consulta segura a Mercado Pago.
+
+## Fuente operativa de configuracion
+
+Barber Manager resuelve Mercado Pago con prioridad estricta:
+
+1. configuracion cifrada en DB administrada desde `Sistema > Mercado Pago`
+2. fallback operativo desde `.env` solo si no existe una configuracion activa en DB
+
+Si la plataforma esta operando con fallback desde `.env`, la UI superadmin muestra un warning visible y permite importar las credenciales actuales hacia DB cifrada.
+
+Comandos utiles:
+
+```bash
+npm run mercadopago:whoami
+npm run mercadopago:import-env
+```
+
+Si ya existe configuracion en DB y queres reemplazarla explicitamente con `.env`:
+
+```bash
+npm run mercadopago:import-env -- --replace-existing
+```
 
 ## 1. Configurar variables TEST en backend
 
@@ -36,10 +59,12 @@ Notas:
 
 - Para Argentina usar `site_id = MLA`.
 - Estas credenciales deben existir solo en backend o en tu entorno local seguro.
+- `SYSTEM_SECRET_ENCRYPTION_KEY` es obligatoria para importar o persistir secretos en DB cifrada.
 - El frontend no necesita `ACCESS_TOKEN`.
 - El Access Token debe pertenecer al vendedor TEST. No uses la cuenta compradora para crear la preferencia.
 - Podés validar la credencial actual con `npm run mercadopago:whoami`.
 - En cuentas TEST creadas desde Developers es normal que Mercado Pago muestre credenciales de producción con prefijo `APP_USR`. Igual sirven para sandbox si pertenecen al vendedor TEST correcto.
+- No se importan placeholders como `TEST-TU_ACCESS_TOKEN_COMPLETO` o `TU_USER_ID_VENDEDOR_TEST`.
 
 ## 2. Verificar que el backend usa el vendedor correcto
 

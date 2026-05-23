@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { appointmentSettingsSchema, landingConfigSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberia/shared';
+import { appointmentSettingsSchema, landingConfigSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';

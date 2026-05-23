@@ -55,9 +55,9 @@ Nota operativa para dominios públicos:
 | Comando | Archivo | Línea aproximada | Riesgo | Acción recomendada |
 | --- | --- | --- | --- | --- |
 | `prisma db push` | `apps/api/package.json` | 17 | cambia esquema sin migraciones versionadas | dejarlo solo para desarrollo |
-| `npm run prisma:push -w @barberia/api` | `package.json` | 21 | expone `db push` desde raíz y facilita uso accidental | renombrar a `db:push:dev` |
+| `npm run prisma:push -w @barberos/api` | `package.json` | 21 | expone `db push` desde raíz y facilita uso accidental | renombrar a `db:push:dev` |
 | `tsx prisma/seed.ts` | `apps/api/package.json` | 18 | puede cargar demo en base equivocada | bloquear por `APP_ENV` y `ALLOW_SEED=true` |
-| `npm run seed -w @barberia/api` | `package.json` | 22 | ejecuta seed demo desde raíz | renombrar a `db:seed:dev` |
+| `npm run seed -w @barberos/api` | `package.json` | 22 | ejecuta seed demo desde raíz | renombrar a `db:seed:dev` |
 | `npm run seed` | `docs/commands.md` | 24 | normaliza la seed como comando rutinario | documentar que es solo desarrollo |
 | `docker compose down -v` | `docs/commands.md` | 114 | borra volúmenes y datos persistentes | prohibir en producción |
 | `DELETE FROM "Usuario"` | `cleanup-test-users.sh` | 15-21 | borra usuarios en cualquier base apuntada por `DATABASE_URL` | restringir a entorno local/test |

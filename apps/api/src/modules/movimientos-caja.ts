@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { movimientoCajaSchema } from '@barberia/shared';
+import { movimientoCajaSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';

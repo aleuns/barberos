@@ -1,4 +1,4 @@
-import { normalizeReferralCode } from '@barberia/shared';
+import { normalizeReferralCode } from '@barberos/shared';
 import { useMemo } from 'react';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';

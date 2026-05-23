@@ -34,6 +34,8 @@ import { PublicLandingPage } from './pages/PublicLandingPage';
 import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
+import { SystemVersionsPage } from './pages/SystemVersionsPage';
+import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
@@ -202,6 +204,8 @@ export default function App() {
         <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
         <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
         <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
+        <Route path="sistema/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
+        <Route path="sistema/mercadopago" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
         <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
         <Route path="sistema/alertas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
         <Route path="sistema/auditoria" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />

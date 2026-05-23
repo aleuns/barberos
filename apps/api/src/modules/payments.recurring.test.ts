@@ -17,12 +17,15 @@ async function createFixture(input?: { plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULT
   const passwordHash = await bcrypt.hash('Segura1234!Aa', 10);
   const plan = input?.plan ?? 'PROFESSIONAL';
   const providerReferenceId = input?.providerReferenceId ?? 'pre_active';
+  const email = process.env.MERCADOPAGO_ENV === 'sandbox'
+    ? `test_user_${suffix.replace(/[^a-z0-9]/gi, '').toLowerCase()}@testuser.com`
+    : `owner-${suffix}@example.com`;
 
   const user = await prisma.usuario.create({
     data: {
       nombre: 'Owner',
       apellido: 'Recurring',
-      email: `owner-${suffix}@example.com`,
+      email,
       passwordHash,
     },
   });

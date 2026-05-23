@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { loginSchema, registerSchema } from '@barberia/shared';
+import { loginSchema, registerSchema } from '@barberos/shared';
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
 import { sendMail } from '../lib/mail';

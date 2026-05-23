@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { buildWhatsappBookingMessage, buildWhatsappBookingUrl, normalizeWhatsappPhone } from '@barberia/shared';
+import { buildWhatsappBookingMessage, buildWhatsappBookingUrl, normalizeWhatsappPhone } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 

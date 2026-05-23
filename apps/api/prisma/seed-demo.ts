@@ -30,7 +30,7 @@ async function main() {
   });
 
   if (!password) {
-    throw new Error("DEMO_PASSWORD es obligatoria para seed:demo. Definila en tu .env real o ejecuta: DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api");
+    throw new Error("DEMO_PASSWORD es obligatoria para seed:demo. Definila en tu .env real o ejecuta: DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberos/api");
   }
 
   assertStrongSeedPassword(password, 'La contraseña demo');

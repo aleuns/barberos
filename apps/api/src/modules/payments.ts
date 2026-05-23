@@ -8,7 +8,7 @@ import {
   planIdToAccountPlan,
   reactivateAccountSubscriptionSchema,
   supportsMercadoPagoCountry,
-} from '@barberia/shared';
+} from '@barberos/shared';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -50,6 +50,7 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import { applyDueSubscriptionTransition, recordAccountSubscriptionChange } from '../services/account-subscription.service';
+import { resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
 import { calculateProration, listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { awardReferralPointsIfEligible } from '../services/referral.service';
 
@@ -167,6 +168,10 @@ function parseProviderDate(value?: string | null) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function isMercadoPagoTestEmail(email?: string | null) {
+  return typeof email === 'string' && /^test_user_.*@testuser\.com$/i.test(email);
+}
+
 async function applyAccountPlanFromSubscription(tx: Prisma.TransactionClient, subscription: { accountId: string; plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH'; status: string }) {
   if (subscription.status !== 'ACTIVE') {
     return;
@@ -184,10 +189,6 @@ async function syncMercadoPagoSubscription(paymentId: string) {
     return null;
   }
 
-
-  function isMercadoPagoTestEmail(email?: string | null) {
-    return typeof email === 'string' && /^test_user_.*@testuser\.com$/i.test(email);
-  }
   const externalReference = String(payment.external_reference);
   const providerPaymentId = String(payment.id);
   const providerStatusDetail = payment.status_detail ?? payment.status;
@@ -480,13 +481,14 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
   });
 
   app.get('/payments/mercadopago/debug/me', { preHandler: [requireAuth] }, async () => {
+    const debugConfig = await getMercadoPagoDebugConfig();
     const currentUser = await fetchMercadoPagoCurrentUser();
     const currentUserSummary = currentUser ? summarizeMercadoPagoUser(currentUser) : null;
 
     return {
-      ...getMercadoPagoDebugConfig(),
+      ...debugConfig,
       currentUser: currentUserSummary,
-      matchesConfiguredSeller: currentUser ? String(currentUser.id) === (env.MERCADOPAGO_SELLER_USER_ID ?? '') : null,
+      matchesConfiguredSeller: currentUser ? String(currentUser.id) === String(debugConfig.configuredSellerUserId ?? '') : null,
     };
   });
 
@@ -512,16 +514,6 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
       return reply.badRequest(error instanceof Error ? error.message : 'No se pudo activar manualmente la suscripción.');
     }
-  });
-
-  app.get('/payments/mercadopago/debug/me', { preHandler: [requireAuth] }, async () => {
-    const user = await fetchMercadoPagoCurrentUser();
-
-    return {
-      mercadopago: getMercadoPagoDebugConfig(),
-      tokenOwner: user ? summarizeMercadoPagoUser(user) : null,
-      matchesConfiguredSeller: user ? String(user.id) === String(getMercadoPagoDebugConfig().configuredSellerUserId ?? '') : null,
-    };
   });
 
   app.get('/payments/mercadopago/status/:paymentId', { preHandler: [requireAuth] }, async (request, reply) => {
@@ -1261,11 +1253,13 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     let matchesConfiguredSeller: boolean | null = null;
 
     try {
-      if (env.MERCADOPAGO_ENV === 'production' && isMercadoPagoTestEmail(account.owner.email)) {
+      const runtimeMercadoPagoConfig = await resolveMercadoPagoRuntimeConfig();
+
+      if (runtimeMercadoPagoConfig.environment === 'production' && isMercadoPagoTestEmail(account.owner.email)) {
         throw new Error('En producción no se pueden usar compradores TEST de Mercado Pago.');
       }
 
-      if (env.MERCADOPAGO_ENV === 'sandbox' && !isMercadoPagoTestEmail(account.owner.email)) {
+      if (runtimeMercadoPagoConfig.environment === 'sandbox' && !isMercadoPagoTestEmail(account.owner.email)) {
         throw new Error('En sandbox, el comprador de Mercado Pago debe ser una cuenta TEST.');
       }
 
@@ -1290,11 +1284,11 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       });
       recurringPayloadSummary = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
 
-      if (env.MERCADOPAGO_ENV === 'sandbox' && env.MERCADOPAGO_SELLER_USER_ID) {
+      if (runtimeMercadoPagoConfig.environment === 'sandbox' && runtimeMercadoPagoConfig.sellerUserId) {
         try {
-          const currentMercadoPagoUser = await fetchMercadoPagoCurrentUser();
-          currentMercadoPagoUserSummary = currentMercadoPagoUser ? summarizeMercadoPagoUser(currentMercadoPagoUser) : null;
-          matchesConfiguredSeller = currentMercadoPagoUser ? String(currentMercadoPagoUser.id) === env.MERCADOPAGO_SELLER_USER_ID : null;
+          const validation = await validateMercadoPagoConnection({ sellerUserId: runtimeMercadoPagoConfig.sellerUserId });
+          currentMercadoPagoUserSummary = summarizeMercadoPagoUser(validation.user);
+          matchesConfiguredSeller = validation.matchesConfiguredSeller;
 
           if (matchesConfiguredSeller === false) {
             throw new Error('El access token de Mercado Pago no pertenece al vendedor configurado.');
@@ -1304,18 +1298,20 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
             throw error;
           }
 
+          const debugConfig = await getMercadoPagoDebugConfig();
           request.log.warn({
             mercadopago: {
-              ...getMercadoPagoDebugConfig(),
+              ...debugConfig,
               currentUserError: error instanceof Error ? error.message : 'fetch_current_user_failed',
             },
           }, 'Mercado Pago sandbox seller diagnostics failed');
         }
       }
 
+      const debugConfig = await getMercadoPagoDebugConfig();
       request.log.info({
         mercadopago: {
-          ...getMercadoPagoDebugConfig(),
+          ...debugConfig,
           payload: recurringPayloadSummary,
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
@@ -1374,9 +1370,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       }
 
       const checkoutUrl = resolveMercadoPagoCheckoutUrl(preapproval);
+      const createdDebugConfig = await getMercadoPagoDebugConfig();
       request.log.info({
         mercadopago: {
-          ...getMercadoPagoDebugConfig(),
+          ...createdDebugConfig,
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
           ...summarizeMercadoPagoPreapproval(preapproval, checkoutUrl),
@@ -1418,9 +1415,11 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       };
     } catch (error) {
       const providerError = error instanceof MercadoPagoApiError ? sanitizeMercadoPagoApiError(error.raw) : null;
+      await storeMercadoPagoLastError(providerError?.humanizedMessage ?? (error instanceof Error ? error.message : 'create_preapproval_failed'), request.authUser?.id ?? null);
+      const debugConfig = await getMercadoPagoDebugConfig();
       request.log.error({
         mercadopago: {
-          ...getMercadoPagoDebugConfig(),
+          ...debugConfig,
           payload: recurringPayloadSummary,
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
@@ -1505,6 +1504,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     try {
       const attemptAt = new Date().toISOString();
+      const debugConfig = await getMercadoPagoDebugConfig();
       const payload = summarizeMercadoPagoPreferencePayload(buildMercadoPagoSubscriptionPreferencePayload({
         plan: account.plan,
         planId: input.planId,
@@ -1527,7 +1527,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
       request.log.info({
         mercadopago: {
-          ...getMercadoPagoDebugConfig(),
+          ...debugConfig,
           payload,
           attemptedAt: attemptAt,
           internalUserId: request.authUser!.id,
@@ -1581,7 +1581,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       }
 
       const checkoutUrl = resolveMercadoPagoCheckoutUrl(preference);
-      request.log.info({ mercadopago: { ...getMercadoPagoDebugConfig(), ...summarizeMercadoPagoPreference(preference, checkoutUrl) }, accountId: account.id }, 'Mercado Pago preference created');
+  const createdDebugConfig = await getMercadoPagoDebugConfig();
+  request.log.info({ mercadopago: { ...createdDebugConfig, ...summarizeMercadoPagoPreference(preference, checkoutUrl) }, accountId: account.id }, 'Mercado Pago preference created');
 
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
@@ -1600,7 +1601,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
-      request.log.error({ mercadopago: getMercadoPagoDebugConfig(), accountId: account.id, error: error instanceof Error ? error.message : 'create_preference_failed' }, 'Mercado Pago preference creation failed');
+      await storeMercadoPagoLastError(error instanceof Error ? error.message : 'create_preference_failed', request.authUser?.id ?? null);
+      const debugConfig = await getMercadoPagoDebugConfig();
+      request.log.error({ mercadopago: debugConfig, accountId: account.id, error: error instanceof Error ? error.message : 'create_preference_failed' }, 'Mercado Pago preference creation failed');
 
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },

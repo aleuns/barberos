@@ -1,9 +1,25 @@
-import { readPlanPriceCatalogFromEnv, type AccountPlan } from '@barberia/shared';
+import { readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider } from '@barberos/shared';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 
 type DbClient = Prisma.TransactionClient | PrismaClient;
+
+type SubscriptionEventType =
+  | 'PLAN_CREATED'
+  | 'PAYMENT_PENDING'
+  | 'PAYMENT_APPROVED'
+  | 'PAYMENT_FAILED'
+  | 'PLAN_UPGRADED'
+  | 'PLAN_DOWNGRADED_SCHEDULED'
+  | 'PLAN_DOWNGRADED_APPLIED'
+  | 'PLAN_PAUSED'
+  | 'PLAN_REACTIVATED'
+  | 'CANCELLATION_REQUESTED'
+  | 'CANCELLATION_APPLIED'
+  | 'ACCOUNT_SOFT_DELETED'
+  | 'ACCOUNT_RESTORED'
+  | 'REACTIVATED_BY_SUPERADMIN';
 
 const defaultPlanCatalog: Record<AccountPlan, {
   name: string;
@@ -257,14 +273,14 @@ export async function recordSubscriptionEvent(
   input: {
     accountId: string;
     subscriptionId?: string | null;
-    eventType: Prisma.SubscriptionEventType;
-    fromPlanCode?: Prisma.AccountPlan | null;
-    toPlanCode?: Prisma.AccountPlan | null;
+    eventType: SubscriptionEventType;
+    fromPlanCode?: AccountPlan | null;
+    toPlanCode?: AccountPlan | null;
     amount?: number | null;
     currency?: string | null;
     proratedAmount?: number | null;
     creditAmount?: number | null;
-    provider?: Prisma.PaymentProvider | null;
+    provider?: PaymentProvider | null;
     providerReferenceId?: string | null;
     metadataJson?: Prisma.InputJsonValue;
     performedByUserId?: string | null;

@@ -1,4 +1,4 @@
-import { accountPlanToPaidPlanId, canUseFeature as sharedCanUseFeature, hasAccountFeature, type AccountPlan } from '@barberia/shared';
+import { accountPlanToPaidPlanId, canUseFeature as sharedCanUseFeature, hasAccountFeature, type AccountPlan } from '@barberos/shared';
 
 export type FrontendAccountFeature = 'ADVANCED_INVENTORY' | 'PURCHASING' | 'CUSTOM_BRANDING' | 'PUBLIC_BOOKING' | 'MULTI_BRANCH' | 'ACCOUNT_LANDING' | 'PROFESSIONAL_SERVICE_ASSIGNMENT' | 'MULTI_BRANCH_LANDING';
 export type FrontendSubscriptionStatus = 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';

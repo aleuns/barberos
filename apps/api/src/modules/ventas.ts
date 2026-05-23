@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { cobroClienteSchema, ventaPatchSchema, ventaSchema } from '@barberia/shared';
+import { cobroClienteSchema, ventaPatchSchema, ventaSchema } from '@barberos/shared';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
