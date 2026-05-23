@@ -618,6 +618,8 @@ export async function createMercadoPagoRecurringSubscription(input: {
     status?: string | null;
     external_reference?: string | null;
     reason?: string | null;
+    collector_id?: string | number | null;
+    application_id?: string | number | null;
     init_point?: string | null;
     sandbox_init_point?: string | null;
     back_url?: string | null;
@@ -1083,9 +1085,18 @@ export function summarizeMercadoPagoPreference(preference: { id: string; init_po
   };
 }
 
-export function summarizeMercadoPagoPreapproval(preapproval: { id: string; init_point?: string | null; sandbox_init_point?: string | null; status?: string | null }, checkoutUrl: string | null) {
+export function summarizeMercadoPagoPreapproval(preapproval: {
+  id: string;
+  init_point?: string | null;
+  sandbox_init_point?: string | null;
+  status?: string | null;
+  collector_id?: string | number | null;
+  application_id?: string | number | null;
+}, checkoutUrl: string | null) {
   return {
     preapprovalId: preapproval.id,
+    collectorId: preapproval.collector_id ?? null,
+    applicationId: preapproval.application_id ?? null,
     status: preapproval.status ?? null,
     hasSandboxInitPoint: Boolean(preapproval.sandbox_init_point),
     hasInitPoint: Boolean(preapproval.init_point),

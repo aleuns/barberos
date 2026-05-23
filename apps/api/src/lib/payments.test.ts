@@ -13,6 +13,7 @@ import {
   summarizeMercadoPagoRecurringSubscriptionPayload,
   sanitizeMercadoPagoPayment,
   summarizeMercadoPagoPreference,
+  summarizeMercadoPagoPreapproval,
   summarizeMercadoPagoPreferencePayload,
   summarizeMercadoPagoUser,
   validateMercadoPagoBackUrl,
@@ -166,6 +167,30 @@ test('summarizeMercadoPagoPreference reports url availability', () => {
       hasSandboxInitPoint: true,
       hasInitPoint: true,
       finalCheckoutUrl: 'https://sandbox.example',
+    },
+  );
+});
+
+test('summarizeMercadoPagoPreapproval keeps provider identifiers and init point flags', () => {
+  assert.deepEqual(
+    summarizeMercadoPagoPreapproval(
+      {
+        id: 'pre_123',
+        collector_id: 3419048697,
+        application_id: 'app_123',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_id=pre_123',
+      },
+      'https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_id=pre_123',
+    ),
+    {
+      preapprovalId: 'pre_123',
+      collectorId: 3419048697,
+      applicationId: 'app_123',
+      status: 'pending',
+      hasSandboxInitPoint: false,
+      hasInitPoint: true,
+      finalCheckoutUrl: 'https://www.mercadopago.com.ar/subscriptions/checkout?preapproval_id=pre_123',
     },
   );
 });

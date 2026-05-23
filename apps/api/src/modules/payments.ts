@@ -154,6 +154,10 @@ async function syncMercadoPagoSubscription(paymentId: string) {
     return null;
   }
 
+
+  function isMercadoPagoTestEmail(email?: string | null) {
+    return typeof email === 'string' && /^test_user_.*@testuser\.com$/i.test(email);
+  }
   const externalReference = String(payment.external_reference);
   const providerPaymentId = String(payment.id);
   const providerStatusDetail = payment.status_detail ?? payment.status;
@@ -438,6 +442,17 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     return reply.redirect(redirectUrl.toString(), 302);
+  });
+
+  app.get('/payments/mercadopago/debug/me', { preHandler: [requireAuth] }, async () => {
+    const currentUser = await fetchMercadoPagoCurrentUser();
+    const currentUserSummary = currentUser ? summarizeMercadoPagoUser(currentUser) : null;
+
+    return {
+      ...getMercadoPagoDebugConfig(),
+      currentUser: currentUserSummary,
+      matchesConfiguredSeller: currentUser ? String(currentUser.id) === (env.MERCADOPAGO_SELLER_USER_ID ?? '') : null,
+    };
   });
 
   app.post('/admin/payments/accounts/:accountId/activate-manual', { preHandler: [requireAuth, requireSuperadmin] }, async (request, reply) => {
@@ -1005,8 +1020,18 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     let recurringPayloadSummary: ReturnType<typeof summarizeMercadoPagoRecurringSubscriptionPayload> | null = null;
+    let currentMercadoPagoUserSummary: ReturnType<typeof summarizeMercadoPagoUser> | null = null;
+    let matchesConfiguredSeller: boolean | null = null;
 
     try {
+      if (env.MERCADOPAGO_ENV === 'production' && isMercadoPagoTestEmail(account.owner.email)) {
+        throw new Error('En producción no se pueden usar compradores TEST de Mercado Pago.');
+      }
+
+      if (env.MERCADOPAGO_ENV === 'sandbox' && !isMercadoPagoTestEmail(account.owner.email)) {
+        throw new Error('En sandbox, el comprador de Mercado Pago debe ser una cuenta TEST.');
+      }
+
       const recurringPayload = buildMercadoPagoRecurringSubscriptionPayload({
         plan: targetPlan,
         planId: input.planId,
@@ -1028,10 +1053,35 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       });
       recurringPayloadSummary = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
 
+      if (env.MERCADOPAGO_ENV === 'sandbox' && env.MERCADOPAGO_SELLER_USER_ID) {
+        try {
+          const currentMercadoPagoUser = await fetchMercadoPagoCurrentUser();
+          currentMercadoPagoUserSummary = currentMercadoPagoUser ? summarizeMercadoPagoUser(currentMercadoPagoUser) : null;
+          matchesConfiguredSeller = currentMercadoPagoUser ? String(currentMercadoPagoUser.id) === env.MERCADOPAGO_SELLER_USER_ID : null;
+
+          if (matchesConfiguredSeller === false) {
+            throw new Error('El access token de Mercado Pago no pertenece al vendedor configurado.');
+          }
+        } catch (error) {
+          if (error instanceof Error && error.message === 'El access token de Mercado Pago no pertenece al vendedor configurado.') {
+            throw error;
+          }
+
+          request.log.warn({
+            mercadopago: {
+              ...getMercadoPagoDebugConfig(),
+              currentUserError: error instanceof Error ? error.message : 'fetch_current_user_failed',
+            },
+          }, 'Mercado Pago sandbox seller diagnostics failed');
+        }
+      }
+
       request.log.info({
         mercadopago: {
           ...getMercadoPagoDebugConfig(),
           payload: recurringPayloadSummary,
+          currentUser: currentMercadoPagoUserSummary,
+          matchesConfiguredSeller,
           internalUserId: request.authUser!.id,
           accountId: account.id,
           currentPlan: account.plan,
@@ -1087,7 +1137,15 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       }
 
       const checkoutUrl = resolveMercadoPagoCheckoutUrl(preapproval);
-      request.log.info({ mercadopago: { ...getMercadoPagoDebugConfig(), ...summarizeMercadoPagoPreapproval(preapproval, checkoutUrl) }, accountId: account.id }, 'Mercado Pago recurring subscription created');
+      request.log.info({
+        mercadopago: {
+          ...getMercadoPagoDebugConfig(),
+          currentUser: currentMercadoPagoUserSummary,
+          matchesConfiguredSeller,
+          ...summarizeMercadoPagoPreapproval(preapproval, checkoutUrl),
+        },
+        accountId: account.id,
+      }, 'Mercado Pago recurring subscription created');
 
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
@@ -1127,6 +1185,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         mercadopago: {
           ...getMercadoPagoDebugConfig(),
           payload: recurringPayloadSummary,
+          currentUser: currentMercadoPagoUserSummary,
+          matchesConfiguredSeller,
           errorStatusCode: error instanceof MercadoPagoApiError ? error.statusCode : null,
           errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
           errorRaw: error instanceof MercadoPagoApiError ? error.raw : null,
@@ -1156,6 +1216,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         message: 'No pudimos iniciar la suscripción recurrente de Mercado Pago en este entorno. Verificá la configuración del backend para continuar con el pago.',
         debug: {
           payload: recurringPayloadSummary,
+          currentUser: currentMercadoPagoUserSummary,
+          matchesConfiguredSeller,
           providerError,
         },
       });
