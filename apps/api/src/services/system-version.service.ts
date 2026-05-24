@@ -41,6 +41,13 @@ async function readPackageInfoWithFallback(filePath: string, fallback: PackageIn
   }
 }
 
+function fallbackPackageInfo(name: string, version: string) {
+  return {
+    name,
+    version,
+  } satisfies PackageInfo;
+}
+
 async function readVersionFile() {
   const versionPath = path.resolve(workspaceRoot(), 'VERSION');
   const raw = await readFile(versionPath, 'utf8');
@@ -92,31 +99,34 @@ async function resolveLatestPrismaMigration() {
 
 export async function getSystemVersionSnapshot() {
   const rootDir = workspaceRoot();
-  const [rootPackage, apiPackage, webPackage, landingPackage, prismaMigration] = await Promise.all([
+  const [rootPackage, prismaMigration] = await Promise.all([
     readPackageInfoWithFallback(
       path.resolve(rootDir, 'package.json'),
       { name: '@barberos/root', version: '0.0.0' },
       'root package.json',
     ),
-    readPackageInfoWithFallback(
-      path.resolve(rootDir, 'apps/api/package.json'),
-      { name: '@barberos/api', version: '0.0.0' },
-      'apps/api/package.json',
-    ),
-    readPackageInfoWithFallback(
-      path.resolve(rootDir, 'apps/web/package.json'),
-      { name: '@barberos/web', version: '0.0.0' },
-      'apps/web/package.json',
-    ),
-    readPackageInfoWithFallback(
-      path.resolve(rootDir, 'apps/landing/package.json'),
-      { name: '@barberos/landing', version: '0.0.0' },
-      'apps/landing/package.json',
-    ),
     resolveLatestPrismaMigration(),
   ]);
 
   const productVersion = await resolveProductVersion(rootPackage.info.version);
+  const [apiPackage, webPackage, landingPackage] = await Promise.all([
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'apps/api/package.json'),
+      fallbackPackageInfo('@barberos/api', productVersion),
+      'apps/api/package.json',
+    ),
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'apps/web/package.json'),
+      fallbackPackageInfo('@barberos/web', productVersion),
+      'apps/web/package.json',
+    ),
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'apps/landing/package.json'),
+      fallbackPackageInfo('@barberos/landing', productVersion),
+      'apps/landing/package.json',
+    ),
+  ]);
+
   const gitSha = env.GIT_SHA?.trim() ? env.GIT_SHA.trim().slice(0, 7) : 'local/dev';
   const buildDate = env.BUILD_DATE?.trim() ? env.BUILD_DATE.trim() : new Date().toISOString();
   const warnings = [
