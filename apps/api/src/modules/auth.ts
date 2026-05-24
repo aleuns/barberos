@@ -321,6 +321,7 @@ export async function serializeSession(
   const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId, allowAllSucursales);
   const accessDecision = buildAccessDecision(accessibleAccount);
   const allSucursales = allowAllSucursales && resolvedSucursalId === null;
+  const securitySetupRequired = requiresSuperadminTwoFactorSetup(user, options);
 
   return {
     token: app.jwt.sign({
@@ -329,6 +330,7 @@ export async function serializeSession(
       barberiaId: resolvedBarberiaId ?? undefined,
       sucursalId: resolvedSucursalId,
       allSucursales,
+      securitySetupRequired,
       impersonation: options?.impersonation ?? null,
       platformRole: user.platformRole,
     }),
@@ -347,6 +349,7 @@ export async function serializeSession(
     sucursales,
     activeSucursalId: resolvedSucursalId,
     allSucursales,
+    securitySetupRequired,
     impersonation: options?.impersonation ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
@@ -377,6 +380,7 @@ async function serializeCurrentUser(
   const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId, allowAllSucursales);
   const accessDecision = buildAccessDecision(accessibleAccount);
   const allSucursales = allowAllSucursales && resolvedSucursalId === null;
+  const securitySetupRequired = requiresSuperadminTwoFactorSetup(user, options);
 
   return {
     user: {
@@ -394,6 +398,7 @@ async function serializeCurrentUser(
     sucursales,
     activeSucursalId: resolvedSucursalId,
     allSucursales,
+    securitySetupRequired,
     impersonation: options?.impersonation ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
@@ -439,6 +444,13 @@ function serializeTwoFactorSummary(user: any) {
     twoFactorMethod: (user.twoFactorMethod ?? null) as TwoFactorMethod | null,
     recoveryCodesRemaining,
   };
+}
+
+function requiresSuperadminTwoFactorSetup(
+  user: { platformRole?: string | null; twoFactorEnabled?: boolean | null },
+  options?: { impersonation?: { active: boolean } | null },
+) {
+  return user.platformRole === 'SUPERADMIN' && !options?.impersonation?.active && !Boolean(user.twoFactorEnabled);
 }
 
 function extractRequestMetadata(request: { ip?: string; headers?: Record<string, unknown> }) {
@@ -792,6 +804,17 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           throw error;
         }
       }
+    }
+
+    if (requiresSuperadminTwoFactorSetup(user)) {
+      await recordSecurityAudit({
+        actorUserId: user.id,
+        action: 'SUPERADMIN_2FA_SETUP_REQUIRED_LOGIN_ALLOWED_RESTRICTED',
+        entityId: user.id,
+        metadata: { platformRole: user.platformRole },
+        ip: metadata.ip,
+        userAgent: metadata.userAgent,
+      });
     }
 
     const visibleBarberias = await loadVisibleBarberiasForUser(user);

@@ -9,6 +9,7 @@ declare module 'fastify' {
       barberiaId?: string;
       sucursalId?: string | null;
       allSucursales?: boolean;
+      securitySetupRequired?: boolean;
       impersonation?: {
         active: boolean;
         targetAccountId: string;

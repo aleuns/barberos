@@ -1000,6 +1000,7 @@ export type JwtPayload = {
   barberiaId?: string;
   sucursalId?: string | null;
   allSucursales?: boolean;
+  securitySetupRequired?: boolean;
   impersonation?: {
     active: boolean;
     targetAccountId: string;

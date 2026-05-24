@@ -132,7 +132,7 @@ export function LoginPage() {
         return;
       } else {
         const authenticatedSession = session as Exclude<typeof session, { requiresTwoFactor: true }>;
-        navigate(authenticatedSession.accessDecision?.canAccessDashboard === false ? authenticatedSession.accessDecision.redirectTo : '/app');
+        navigate(authenticatedSession.securitySetupRequired ? '/app/configuracion/seguridad' : authenticatedSession.accessDecision?.canAccessDashboard === false ? authenticatedSession.accessDecision.redirectTo : '/app');
       }
     } catch (error) {
       setError(humanizeApiError(error, { authAction: 'login' }));

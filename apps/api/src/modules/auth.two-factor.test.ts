@@ -103,6 +103,36 @@ async function cleanupFixture(fixture: Fixture) {
   await prisma.usuario.delete({ where: { id: fixture.userId } });
 }
 
+async function createSuperadminFixture() {
+  const suffix = `superadmin-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const password = 'Segura1234!Aa';
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const user = await prisma.usuario.create({
+    data: {
+      nombre: 'Super',
+      apellido: 'Admin',
+      email: `${suffix}@example.com`,
+      passwordHash,
+      emailVerifiedAt: new Date(),
+      platformRole: 'SUPERADMIN',
+    },
+  });
+
+  return {
+    userId: user.id,
+    email: user.email,
+    password,
+  };
+}
+
+async function cleanupSuperadminFixture(fixture: { userId: string }) {
+  await prisma.technicalAuditLog.deleteMany({ where: { actorUserId: fixture.userId } });
+  await prisma.trustedDevice.deleteMany({ where: { userId: fixture.userId } });
+  await prisma.authChallenge.deleteMany({ where: { userId: fixture.userId } });
+  await prisma.usuario.delete({ where: { id: fixture.userId } });
+}
+
 async function cleanupSmtpConfig() {
   await prisma.systemSecret.deleteMany({ where: { key: { in: ['smtp.user', 'smtp.pass'] } } });
   await prisma.systemSetting.deleteMany({ where: { key: { in: ['smtp.host', 'smtp.port', 'smtp.secure', 'smtp.from', 'smtp.reply_to', 'smtp.last_error'] } } });
@@ -348,6 +378,63 @@ test('totp setup from security can be confirmed and then requires authenticator 
   } finally {
     env.SYSTEM_SECRET_ENCRYPTION_KEY = previousEncryptionKey;
     await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('superadmin without 2FA receives restricted bootstrap session until activating second factor', async () => {
+  const app = await buildServer();
+  const fixture = await createSuperadminFixture();
+
+  try {
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.email,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(loginResponse.statusCode, 200);
+    const loginBody = loginResponse.json();
+    assert.ok(loginBody.token);
+    assert.equal(loginBody.securitySetupRequired, true);
+    assert.equal(loginBody.user.platformRole, 'SUPERADMIN');
+
+    const blockedSystemResponse = await app.inject({
+      method: 'GET',
+      url: '/api/system/health',
+      headers: {
+        authorization: `Bearer ${loginBody.token}`,
+      },
+    });
+
+    assert.equal(blockedSystemResponse.statusCode, 403);
+    assert.equal(blockedSystemResponse.json().code, 'SUPERADMIN_2FA_SETUP_REQUIRED');
+
+    const securityStatusResponse = await app.inject({
+      method: 'GET',
+      url: '/api/auth/security',
+      headers: {
+        authorization: `Bearer ${loginBody.token}`,
+      },
+    });
+
+    assert.equal(securityStatusResponse.statusCode, 200);
+
+    const startTotpResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/2fa/setup/totp/start',
+      headers: {
+        authorization: `Bearer ${loginBody.token}`,
+      },
+    });
+
+    assert.equal(startTotpResponse.statusCode, 200);
+    assert.ok(startTotpResponse.json().challengeId);
+  } finally {
+    await cleanupSuperadminFixture(fixture);
     await app.close();
   }
 });

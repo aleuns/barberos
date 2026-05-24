@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { useAuth } from './lib/auth';
 import { accountHasFeature, getSubscriptionRedirectPath, type FrontendAccountFeature } from './lib/accountPlan';
@@ -124,6 +124,21 @@ function ConfigurationGate() {
   return <ConfiguracionPage />;
 }
 
+function SecuritySetupGate() {
+  const location = useLocation();
+  const { securitySetupRequired } = useAuth();
+
+  if (!securitySetupRequired) {
+    return <Outlet />;
+  }
+
+  if (location.pathname === '/app/configuracion' || location.pathname === '/app/configuracion/seguridad') {
+    return <Outlet />;
+  }
+
+  return <Navigate to="/app/configuracion/seguridad" replace />;
+}
+
 function SuperadminGate({ children }: { children: JSX.Element }) {
   const { isPlatformSuperadmin } = useAuth();
 
@@ -193,42 +208,44 @@ export default function App() {
       <Route path="/landing/:publicSlug" element={<PublicLandingPage />} />
       <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
       <Route path="/app" element={<Protected />}>
-        <Route index element={<AppEntry />} />
-        <Route path="onboarding" element={<OnboardingPage />} />
-        <Route path="configuracion" element={<ConfigurationGate />} />
-        <Route path="referidos" element={<RoleGate permission="settings"><ReferralsPage /></RoleGate>} />
-        <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
-        <Route path="configuracion/barberias" element={<ConfigurationGate />} />
-        <Route path="configuracion/sucursales" element={<ConfigurationGate />} />
-        <Route path="configuracion/landing" element={<ConfigurationGate />} />
-        <Route path="configuracion/turnos" element={<ConfigurationGate />} />
-        <Route path="configuracion/reservas-publicas" element={<ConfigurationGate />} />
-        <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
-        <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
-        <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
-        <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
-        <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
-        <Route path="sistema/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
-        <Route path="sistema/mercadopago" element={<Navigate to="/app/sistema/variables-entorno" replace />} />
-        <Route path="sistema/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
-        <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
-        <Route path="sistema/alertas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
-        <Route path="sistema/auditoria" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />
-        <Route path="sistema/referidos" element={<SuperadminGate><SystemReferralsPage /></SuperadminGate>} />
-        <Route element={<OperationalGate />}>
-          <Route path="dashboard" element={<RoleGate permission="dashboard"><DashboardPage /></RoleGate>} />
-          <Route path="clientes" element={<RoleGate permission="customers"><ClientesPage /></RoleGate>} />
-          <Route path="barberos" element={<RoleGate permission="barbers"><BarberosPage /></RoleGate>} />
-          <Route path="servicios" element={<RoleGate permission="services"><ServiciosPage /></RoleGate>} />
-          <Route path="inventario" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><InventarioPage /></FeatureGate></RoleGate>} />
-          <Route path="productos" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><ProductosPage /></FeatureGate></RoleGate>} />
-          <Route path="proveedores" element={<RoleGate permission="suppliers"><FeatureGate feature="PURCHASING"><ProveedoresPage /></FeatureGate></RoleGate>} />
-          <Route path="compras" element={<RoleGate permission="purchases"><FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate></RoleGate>} />
-          <Route path="turnos" element={<RoleGate permission="appointments"><TurnosPage /></RoleGate>} />
-          <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
-          <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />
-          <Route path="caja-mensual" element={<RoleGate permission="cash"><CajaMensualPage /></RoleGate>} />
-          <Route path="reportes" element={<ReportsGate><ReportesPage /></ReportsGate>} />
+        <Route element={<SecuritySetupGate />}>
+          <Route index element={<AppEntry />} />
+          <Route path="onboarding" element={<OnboardingPage />} />
+          <Route path="configuracion" element={<ConfigurationGate />} />
+          <Route path="referidos" element={<RoleGate permission="settings"><ReferralsPage /></RoleGate>} />
+          <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
+          <Route path="configuracion/barberias" element={<ConfigurationGate />} />
+          <Route path="configuracion/sucursales" element={<ConfigurationGate />} />
+          <Route path="configuracion/landing" element={<ConfigurationGate />} />
+          <Route path="configuracion/turnos" element={<ConfigurationGate />} />
+          <Route path="configuracion/reservas-publicas" element={<ConfigurationGate />} />
+          <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
+          <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
+          <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
+          <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
+          <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
+          <Route path="sistema/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
+          <Route path="sistema/mercadopago" element={<Navigate to="/app/sistema/variables-entorno" replace />} />
+          <Route path="sistema/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
+          <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
+          <Route path="sistema/alertas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
+          <Route path="sistema/auditoria" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />
+          <Route path="sistema/referidos" element={<SuperadminGate><SystemReferralsPage /></SuperadminGate>} />
+          <Route element={<OperationalGate />}>
+            <Route path="dashboard" element={<RoleGate permission="dashboard"><DashboardPage /></RoleGate>} />
+            <Route path="clientes" element={<RoleGate permission="customers"><ClientesPage /></RoleGate>} />
+            <Route path="barberos" element={<RoleGate permission="barbers"><BarberosPage /></RoleGate>} />
+            <Route path="servicios" element={<RoleGate permission="services"><ServiciosPage /></RoleGate>} />
+            <Route path="inventario" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><InventarioPage /></FeatureGate></RoleGate>} />
+            <Route path="productos" element={<RoleGate permission="inventory"><FeatureGate feature="ADVANCED_INVENTORY"><ProductosPage /></FeatureGate></RoleGate>} />
+            <Route path="proveedores" element={<RoleGate permission="suppliers"><FeatureGate feature="PURCHASING"><ProveedoresPage /></FeatureGate></RoleGate>} />
+            <Route path="compras" element={<RoleGate permission="purchases"><FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate></RoleGate>} />
+            <Route path="turnos" element={<RoleGate permission="appointments"><TurnosPage /></RoleGate>} />
+            <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
+            <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />
+            <Route path="caja-mensual" element={<RoleGate permission="cash"><CajaMensualPage /></RoleGate>} />
+            <Route path="reportes" element={<ReportsGate><ReportesPage /></ReportsGate>} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/app" replace />} />

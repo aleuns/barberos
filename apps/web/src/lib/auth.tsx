@@ -86,6 +86,7 @@ type AuthState = {
   sucursales: BranchState[];
   activeSucursalId: string | null;
   allSucursales: boolean;
+  securitySetupRequired: boolean;
   impersonation: {
     active: boolean;
     targetAccountId: string;
@@ -112,6 +113,7 @@ type SessionPayload = {
   sucursales: BranchState[];
   activeSucursalId: string | null;
   allSucursales?: boolean;
+  securitySetupRequired?: boolean;
   impersonation?: AuthState['impersonation'];
   account: AccountState | null;
   accessDecision: AuthState['accessDecision'];
@@ -164,6 +166,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     sucursales: [],
     activeSucursalId: null,
     allSucursales: false,
+    securitySetupRequired: false,
     impersonation: null,
     account: null,
     accessDecision: null,
@@ -198,6 +201,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       sucursales: data.sucursales,
       activeSucursalId: data.activeSucursalId,
       allSucursales: data.allSucursales ?? false,
+      securitySetupRequired: data.securitySetupRequired ?? false,
       impersonation: data.impersonation ?? null,
       account: data.account,
       accessDecision: data.accessDecision,
@@ -214,7 +218,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     try {
       setApiToken(token);
       const { data } = await api.get('/auth/me');
-      setState((current) => ({ ...current, token, ...data, allSucursales: data.allSucursales ?? false, impersonation: data.impersonation ?? null }));
+      setState((current) => ({ ...current, token, ...data, allSucursales: data.allSucursales ?? false, securitySetupRequired: data.securitySetupRequired ?? false, impersonation: data.impersonation ?? null }));
     } catch {
       setState(emptyState);
       setApiToken(null);

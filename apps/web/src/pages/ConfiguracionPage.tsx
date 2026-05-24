@@ -587,6 +587,7 @@ export function ConfiguracionPage() {
   const canViewPlan = canManagePlan || availableRoles.has('ADMIN');
   const canManageSucursales = isPlatformSuperadmin || availableRoles.has('OWNER') || availableRoles.has('ADMIN');
   const activeSection = resolveActiveSection(location.pathname, canViewPlan);
+  const visibleSection: SettingsSection = isPlatformSuperadmin ? 'security' : activeSection;
   const isSuperadminWithoutTwoFactor = isPlatformSuperadmin && !loadingSecurity && !securityStatus?.twoFactorEnabled;
 
   const planLabelKey = getPlanLabelKey(account?.plan);
@@ -950,15 +951,17 @@ export function ConfiguracionPage() {
     navigate(sectionPathMap[section], { replace: location.pathname === '/app/configuracion' });
   }
 
-  const sectionTabs = [
-    canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
-    { id: 'barberias' as const, label: 'Sucursales' },
-    { id: 'landing' as const, label: 'Landing' },
-    { id: 'appointments' as const, label: 'Turnos y agenda' },
-    { id: 'public-booking' as const, label: 'Reservas públicas' },
-    { id: 'preferences' as const, label: t('settingsPage.tabs.preferences') },
-    { id: 'security' as const, label: t('settingsPage.tabs.security') },
-  ].filter(Boolean) as Array<{ id: SettingsSection; label: string }>;
+  const sectionTabs = (isPlatformSuperadmin
+    ? [{ id: 'security' as const, label: t('settingsPage.tabs.security') }]
+    : [
+        canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
+        { id: 'barberias' as const, label: 'Sucursales' },
+        { id: 'landing' as const, label: 'Landing' },
+        { id: 'appointments' as const, label: 'Turnos y agenda' },
+        { id: 'public-booking' as const, label: 'Reservas públicas' },
+        { id: 'preferences' as const, label: t('settingsPage.tabs.preferences') },
+        { id: 'security' as const, label: t('settingsPage.tabs.security') },
+      ].filter(Boolean)) as Array<{ id: SettingsSection; label: string }>;
 
   async function refreshSecurityStatus() {
     const response = await api.get<SecurityStatus>('/auth/security');
@@ -1356,9 +1359,12 @@ export function ConfiguracionPage() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm uppercase tracking-[0.2em] text-copper">Tenant</p>
-        <h1 className="font-display text-4xl">{t('settingsPage.title')}</h1>
-        {!activeBarberiaId && (skipped || completed) ? (
+        <p className="text-sm uppercase tracking-[0.2em] text-copper">{isPlatformSuperadmin ? 'Superadmin' : 'Tenant'}</p>
+        <h1 className="font-display text-4xl">{isPlatformSuperadmin ? t('settingsPage.tabs.security') : t('settingsPage.title')}</h1>
+        {isPlatformSuperadmin ? (
+          <p className="mt-2 text-sm text-stone-600">Configuración de acceso del usuario técnico actual. En modo Superadmin no se muestran secciones operativas de tenant.</p>
+        ) : null}
+        {!isPlatformSuperadmin && !activeBarberiaId && (skipped || completed) ? (
           <p className="mt-2 text-sm text-stone-600">{t('settingsPage.missingActiveBranch')}</p>
         ) : null}
       </div>
@@ -1370,7 +1376,7 @@ export function ConfiguracionPage() {
             <button
               key={tab.id}
               type="button"
-              className={`rounded-2xl px-4 py-3 text-sm font-semibold ${activeSection === tab.id ? 'bg-ink text-white' : 'border border-stone-300 text-stone-700'}`}
+              className={`rounded-2xl px-4 py-3 text-sm font-semibold ${visibleSection === tab.id ? 'bg-ink text-white' : 'border border-stone-300 text-stone-700'}`}
               onClick={() => navigateToSection(tab.id)}
             >
               {tab.label}
@@ -1379,7 +1385,7 @@ export function ConfiguracionPage() {
         </div>
       </div>
 
-      {activeSection === 'plan' && canViewPlan ? (
+      {visibleSection === 'plan' && canViewPlan ? (
         <div id="plan-estado" className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -1537,7 +1543,7 @@ export function ConfiguracionPage() {
         </div>
       ) : null}
 
-      {activeSection === 'barberias' ? (
+      {visibleSection === 'barberias' ? (
         <div className="space-y-6">
           <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -1628,7 +1634,7 @@ export function ConfiguracionPage() {
         </div>
       ) : null}
 
-      {activeSection === 'landing' ? (
+      {visibleSection === 'landing' ? (
         canUseAccountLanding ? (
           <div className="space-y-6">
             <form onSubmit={handleSaveLanding} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -2050,7 +2056,7 @@ export function ConfiguracionPage() {
         )
       ) : null}
 
-      {activeSection === 'appointments' ? (
+      {visibleSection === 'appointments' ? (
         <form onSubmit={handleSaveAppointmentSettings} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -2113,7 +2119,7 @@ export function ConfiguracionPage() {
         </form>
       ) : null}
 
-      {activeSection === 'public-booking' ? (
+      {visibleSection === 'public-booking' ? (
         canUsePublicBooking ? (
           <div className="space-y-6">
             <form onSubmit={handleSavePublicBookingSettings} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -2214,7 +2220,7 @@ export function ConfiguracionPage() {
         )
       ) : null}
 
-      {activeSection === 'preferences' ? (
+      {visibleSection === 'preferences' ? (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),320px]">
           <div id="accesibilidad-idioma" className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.preferencesEyebrow')}</p>
@@ -2242,7 +2248,7 @@ export function ConfiguracionPage() {
         </div>
       ) : null}
 
-      {activeSection === 'security' ? (
+      {visibleSection === 'security' ? (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),320px]">
           <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.security.eyebrow')}</p>
