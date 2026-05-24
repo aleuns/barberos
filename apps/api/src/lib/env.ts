@@ -14,13 +14,28 @@ function parseWebOrigins(value?: string) {
 }
 
 const cwd = process.cwd();
-const envCandidates = [
+const requestedAppEnv = process.env.APP_ENV?.trim() || process.env.NODE_ENV?.trim() || '';
+const envSuffix = requestedAppEnv && requestedAppEnv !== 'development' ? `.${requestedAppEnv}` : '';
+
+const specificEnvCandidates = envSuffix
+  ? [
+      path.resolve(cwd, `.env${envSuffix}`),
+      path.resolve(cwd, `apps/api/.env${envSuffix}`),
+      path.resolve(cwd, `../../.env${envSuffix}`),
+      path.resolve(__dirname, `../../.env${envSuffix}`),
+      path.resolve(__dirname, `../../../../.env${envSuffix}`),
+    ]
+  : [];
+
+const defaultEnvCandidates = [
   path.resolve(cwd, '.env'),
   path.resolve(cwd, 'apps/api/.env'),
   path.resolve(cwd, '../../.env'),
   path.resolve(__dirname, '../../.env'),
   path.resolve(__dirname, '../../../../.env'),
 ];
+
+const envCandidates = [...specificEnvCandidates, ...defaultEnvCandidates];
 
 for (const envPath of envCandidates) {
   dotenv.config({ path: envPath, override: false });
