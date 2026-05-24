@@ -1038,6 +1038,11 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           select: { id: true, nombre: true, apellido: true, email: true },
         },
         subscription: true,
+        _count: {
+          select: {
+            barberos: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -1053,6 +1058,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         deletedAt: account.deletedAt,
         deletionRequestedAt: account.deletionRequestedAt,
         deletionReason: account.deletionReason,
+        barberCount: account._count.barberos,
         subscription: account.subscription
           ? {
               id: account.subscription.id,

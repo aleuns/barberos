@@ -79,6 +79,18 @@ async function createFixture(): Promise<Fixture> {
     },
   });
 
+  await prisma.barbero.create({
+    data: {
+      cuentaId: account.id,
+      barberiaId: barberia.id,
+      sucursalId: sucursal.id,
+      nombre: 'Barbero',
+      apellido: suffix,
+      telefono: '5491111111199',
+      email: `barbero-prof-${suffix}@example.com`,
+    },
+  });
+
   const sourceAccount = await prisma.cuenta.create({
     data: {
       ownerId: sourceOwner.id,
@@ -143,6 +155,7 @@ async function cleanupFixture(fixture: Fixture) {
     },
   });
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barbero.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.sucursal.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.sourceBarberiaId] } } });
   await prisma.barberia.deleteMany({ where: { id: { in: [fixture.barberiaId, fixture.sourceBarberiaId] } } });
   await prisma.accountSubscription.deleteMany({ where: { accountId: { in: [fixture.accountId, fixture.sourceAccountId] } } });
@@ -243,6 +256,35 @@ test('superadmin can access /api/system/version with safe fallback metadata', as
     assert.equal(body.components.api.version, '0.7.0');
     assert.equal(body.components.web.version, '0.7.0');
     assert.equal(body.components.landing.version, '0.7.0');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('superadmin subscriptions list includes barber counts per account', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/subscriptions',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.sourceBarberiaId,
+        sucursalId: fixture.sourceSucursalId,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    const targetAccount = body.items.find((item: { accountId: string }) => item.accountId === fixture.accountId);
+
+    assert.ok(targetAccount);
+    assert.equal(targetAccount.barberCount, 1);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

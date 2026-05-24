@@ -6,13 +6,12 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
 
 export function AppLayout() {
-  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, isPlatformSuperadmin, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout } = useAuth();
+  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, canAccessSystem, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout, showOperationalContextSelectors } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const { t } = useI18n();
   const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
-  const isAdministrator = isPlatformSuperadmin;
-  const showOperationalContextSelectors = !isPlatformSuperadmin;
+  const isAdministrator = canAccessSystem;
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
   const activeBranch = allSucursales
     ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }

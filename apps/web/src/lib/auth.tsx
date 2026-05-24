@@ -135,12 +135,19 @@ function isTwoFactorChallengePayload(value: LoginResult): value is TwoFactorChal
   return 'requiresTwoFactor' in value && value.requiresTwoFactor === true;
 }
 
+export type SessionMode = 'OPERATIONAL' | 'PLATFORM_SUPERADMIN' | 'SUPERADMIN_IMPERSONATION';
+
 type AuthContextValue = AuthState & {
   loading: boolean;
+  sessionMode: SessionMode;
   effectiveRole: UserRole | null;
   isImpersonating: boolean;
   isPlatformSuperadmin: boolean;
+  canAccessSystem: boolean;
   canUseAllSucursales: boolean;
+  bypassAccountStatusRedirect: boolean;
+  showOperationalContextSelectors: boolean;
+  configurationView: 'FULL' | 'SECURITY_ONLY';
   login: (email: string, password: string) => Promise<LoginResult>;
   verifyTwoFactor: (payload: { challengeId: string; code: string; trustDevice?: boolean; deviceLabel?: string | null }) => Promise<SessionPayload>;
   resendTwoFactorEmail: (challengeId: string) => Promise<{ resent: boolean; expiresAt: string; maskedEmail?: string | null }>;
@@ -292,18 +299,32 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   const isImpersonating = Boolean(state.impersonation?.active);
-  const isPlatformSuperadmin = state.user?.platformRole === 'SUPERADMIN' && !isImpersonating;
-  const effectiveRole = isImpersonating ? 'OWNER' : getActiveBarberiaRole(state.barberias, state.activeBarberiaId);
-  const canUseAllSucursales = isPlatformSuperadmin || effectiveRole === 'OWNER';
+  const sessionMode: SessionMode = isImpersonating
+    ? 'SUPERADMIN_IMPERSONATION'
+    : state.user?.platformRole === 'SUPERADMIN'
+      ? 'PLATFORM_SUPERADMIN'
+      : 'OPERATIONAL';
+  const isPlatformSuperadmin = sessionMode === 'PLATFORM_SUPERADMIN';
+  const effectiveRole = sessionMode === 'SUPERADMIN_IMPERSONATION' ? 'OWNER' : getActiveBarberiaRole(state.barberias, state.activeBarberiaId);
+  const canAccessSystem = sessionMode === 'PLATFORM_SUPERADMIN';
+  const canUseAllSucursales = canAccessSystem || effectiveRole === 'OWNER';
+  const bypassAccountStatusRedirect = sessionMode !== 'OPERATIONAL';
+  const showOperationalContextSelectors = sessionMode !== 'PLATFORM_SUPERADMIN';
+  const configurationView = sessionMode === 'PLATFORM_SUPERADMIN' ? 'SECURITY_ONLY' as const : 'FULL' as const;
 
   const value = useMemo(
     () => ({
       ...state,
       loading,
+      sessionMode,
       effectiveRole,
       isImpersonating,
       isPlatformSuperadmin,
+      canAccessSystem,
       canUseAllSucursales,
+      bypassAccountStatusRedirect,
+      showOperationalContextSelectors,
+      configurationView,
       login,
       verifyTwoFactor,
       resendTwoFactorEmail,
@@ -316,7 +337,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       startOwnerImpersonation,
       stopOwnerImpersonation,
     }),
-    [state, loading, effectiveRole, isImpersonating, isPlatformSuperadmin, canUseAllSucursales],
+    [state, loading, sessionMode, effectiveRole, isImpersonating, isPlatformSuperadmin, canAccessSystem, canUseAllSucursales, bypassAccountStatusRedirect, showOperationalContextSelectors, configurationView],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

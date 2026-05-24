@@ -581,14 +581,15 @@ export function ConfiguracionPage() {
   const [landingBranches, setLandingBranches] = useState<LandingBranchRow[]>([]);
   const [publicBookingRequests, setPublicBookingRequests] = useState<PublicBookingRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const { isPlatformSuperadmin } = useAuth();
+  const { configurationView } = useAuth();
+  const isSecurityOnlyConfigurationMode = configurationView === 'SECURITY_ONLY';
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
-  const canManagePlan = isPlatformSuperadmin || availableRoles.has('OWNER');
+  const canManagePlan = isSecurityOnlyConfigurationMode || availableRoles.has('OWNER');
   const canViewPlan = canManagePlan || availableRoles.has('ADMIN');
-  const canManageSucursales = isPlatformSuperadmin || availableRoles.has('OWNER') || availableRoles.has('ADMIN');
+  const canManageSucursales = isSecurityOnlyConfigurationMode || availableRoles.has('OWNER') || availableRoles.has('ADMIN');
   const activeSection = resolveActiveSection(location.pathname, canViewPlan);
-  const visibleSection: SettingsSection = isPlatformSuperadmin ? 'security' : activeSection;
-  const isSuperadminWithoutTwoFactor = isPlatformSuperadmin && !loadingSecurity && !securityStatus?.twoFactorEnabled;
+  const visibleSection: SettingsSection = isSecurityOnlyConfigurationMode ? 'security' : activeSection;
+  const isSuperadminWithoutTwoFactor = isSecurityOnlyConfigurationMode && !loadingSecurity && !securityStatus?.twoFactorEnabled;
 
   const planLabelKey = getPlanLabelKey(account?.plan);
   const pendingPlanLabelKey = getPlanLabelKey(account?.subscription?.pendingPlan ?? null);
@@ -951,7 +952,7 @@ export function ConfiguracionPage() {
     navigate(sectionPathMap[section], { replace: location.pathname === '/app/configuracion' });
   }
 
-  const sectionTabs = (isPlatformSuperadmin
+  const sectionTabs = (isSecurityOnlyConfigurationMode
     ? [{ id: 'security' as const, label: t('settingsPage.tabs.security') }]
     : [
         canViewPlan ? { id: 'plan' as const, label: t('settingsPage.tabs.plan') } : null,
@@ -1359,12 +1360,12 @@ export function ConfiguracionPage() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm uppercase tracking-[0.2em] text-copper">{isPlatformSuperadmin ? 'Superadmin' : 'Tenant'}</p>
-        <h1 className="font-display text-4xl">{isPlatformSuperadmin ? t('settingsPage.tabs.security') : t('settingsPage.title')}</h1>
-        {isPlatformSuperadmin ? (
+        <p className="text-sm uppercase tracking-[0.2em] text-copper">{isSecurityOnlyConfigurationMode ? 'Superadmin' : 'Tenant'}</p>
+        <h1 className="font-display text-4xl">{isSecurityOnlyConfigurationMode ? t('settingsPage.tabs.security') : t('settingsPage.title')}</h1>
+        {isSecurityOnlyConfigurationMode ? (
           <p className="mt-2 text-sm text-stone-600">Configuración de acceso del usuario técnico actual. En modo Superadmin no se muestran secciones operativas de tenant.</p>
         ) : null}
-        {!isPlatformSuperadmin && !activeBarberiaId && (skipped || completed) ? (
+        {!isSecurityOnlyConfigurationMode && !activeBarberiaId && (skipped || completed) ? (
           <p className="mt-2 text-sm text-stone-600">{t('settingsPage.missingActiveBranch')}</p>
         ) : null}
       </div>
@@ -1551,7 +1552,7 @@ export function ConfiguracionPage() {
                 <p className="text-sm uppercase tracking-[0.18em] text-copper">Operación</p>
                 <h2 className="font-display text-3xl text-ink">Sucursales</h2>
                 <p className="mt-2 max-w-3xl text-sm text-stone-600">
-                  {isPlatformSuperadmin
+                  {isSecurityOnlyConfigurationMode
                     ? 'Como Administrator podés cambiar la cuenta activa y entrar a la vista operativa de cada cuenta.'
                     : 'La barbería activa define los datos de cuenta. Desde esta sección el Owner administra el alta, edición y borrado lógico de sucursales.'}
                 </p>
@@ -1607,7 +1608,7 @@ export function ConfiguracionPage() {
                                 Editar
                               </button>
                             ) : null}
-                            {availableRoles.has('OWNER') || isPlatformSuperadmin ? (
+                            {availableRoles.has('OWNER') || isSecurityOnlyConfigurationMode ? (
                               <button
                                 type="button"
                                 disabled={processingSucursalId === item.id}

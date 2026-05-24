@@ -46,7 +46,7 @@ import { resolveHostLandingSlug } from './lib/publicLandingRouting';
 const SmokeLoginPage = smokeLoginEnabled ? lazy(() => import('./pages/SmokeLoginPage').then((module) => ({ default: module.SmokeLoginPage }))) : null;
 
 function Protected() {
-  const { token, loading, account, accessDecision } = useAuth();
+  const { token, loading, account, accessDecision, bypassAccountStatusRedirect } = useAuth();
   const { loading: onboardingLoading } = useOnboarding();
   if (loading) {
     return <div className="grid min-h-screen place-items-center text-stone-500">Cargando...</div>;
@@ -57,7 +57,11 @@ function Protected() {
   if (!token) {
     return <Navigate to="/login" replace />;
   }
-  const paymentRedirect = accessDecision?.canAccessDashboard === false ? accessDecision.redirectTo : getSubscriptionRedirectPath(account?.subscription?.status);
+  const paymentRedirect = bypassAccountStatusRedirect
+    ? null
+    : accessDecision?.canAccessDashboard === false
+      ? accessDecision.redirectTo
+      : getSubscriptionRedirectPath(account?.subscription?.status);
   if (paymentRedirect && paymentRedirect !== '/app') {
     return <Navigate to={paymentRedirect} replace />;
   }
@@ -65,11 +69,11 @@ function Protected() {
 }
 
 function AppEntry() {
-  const { barberias, activeBarberiaId, isPlatformSuperadmin } = useAuth();
+  const { barberias, activeBarberiaId, sessionMode } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
 
-  if (isPlatformSuperadmin) {
+  if (sessionMode === 'PLATFORM_SUPERADMIN') {
     return <Navigate to="/app/sistema/estado" replace />;
   }
 
@@ -101,7 +105,7 @@ function OperationalGate() {
 }
 
 function ConfigurationGate() {
-  const { effectiveRole, barberias, activeBarberiaId, isPlatformSuperadmin } = useAuth();
+  const { effectiveRole, barberias, activeBarberiaId, configurationView } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
 
@@ -113,7 +117,7 @@ function ConfigurationGate() {
     return <ConfiguracionPage />;
   }
 
-  if (isPlatformSuperadmin) {
+  if (configurationView === 'SECURITY_ONLY') {
     return <ConfiguracionPage />;
   }
 
@@ -140,9 +144,9 @@ function SecuritySetupGate() {
 }
 
 function SuperadminGate({ children }: { children: JSX.Element }) {
-  const { isPlatformSuperadmin } = useAuth();
+  const { canAccessSystem } = useAuth();
 
-  if (!isPlatformSuperadmin) {
+  if (!canAccessSystem) {
     return <Navigate to="/app/dashboard" replace />;
   }
 

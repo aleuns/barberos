@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
 import { SystemPageHeader, SystemSectionNav, formatDateTime, toneClass } from './SystemShared';
 
 type AccountRow = {
@@ -18,6 +19,7 @@ type AccountRow = {
   deletedAt: string | null;
   deletionRequestedAt: string | null;
   deletionReason: string | null;
+  barberCount: number;
   subscription: {
     id: string;
     status: string;
@@ -67,6 +69,7 @@ export function SystemAccountsPage() {
   const [items, setItems] = useState<AccountRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState<'ALL' | AccountRow['plan']>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'DELETED' | 'PAYMENT_ISSUE'>('ALL');
@@ -115,8 +118,11 @@ export function SystemAccountsPage() {
   async function handleImpersonation(accountId: string) {
     setBusyAccountId(accountId);
     try {
+      setActionError(null);
       await startOwnerImpersonation(accountId);
       navigate('/app/dashboard', { replace: true });
+    } catch (error) {
+      setActionError(humanizeApiError(error, { fallback: 'No pudimos entrar en modo Owner para esta cuenta.' }));
     } finally {
       setBusyAccountId(null);
     }
@@ -125,8 +131,11 @@ export function SystemAccountsPage() {
   async function handleRestore(accountId: string) {
     setBusyAccountId(accountId);
     try {
+      setActionError(null);
       await api.post(`/system/accounts/${accountId}/restore`, { restoreSubscription: false });
       await load();
+    } catch (error) {
+      setActionError(humanizeApiError(error, { fallback: 'No pudimos restaurar la cuenta seleccionada.' }));
     } finally {
       setBusyAccountId(null);
     }
@@ -137,6 +146,7 @@ export function SystemAccountsPage() {
       <SystemPageHeader title="Cuentas" description="Vista operativa para Superadmin con filtros rápidos, estado comercial y acciones para recuperar cuentas o entrar en modo Owner con auditoría técnica." />
       <SystemSectionNav />
       {loadError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{loadError}</div> : null}
+      {actionError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{actionError}</div> : null}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Total</p>
@@ -186,6 +196,7 @@ export function SystemAccountsPage() {
               <tr>
                 <th className="px-4 py-3 font-semibold">Cuenta</th>
                 <th className="px-4 py-3 font-semibold">Owner</th>
+                <th className="px-4 py-3 font-semibold">Barberos</th>
                 <th className="px-4 py-3 font-semibold">Plan</th>
                 <th className="px-4 py-3 font-semibold">Suscripción</th>
                 <th className="px-4 py-3 font-semibold">Facturación</th>
@@ -195,11 +206,11 @@ export function SystemAccountsPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-stone-500">Cargando cuentas...</td>
+                  <td colSpan={7} className="px-4 py-6 text-center text-stone-500">Cargando cuentas...</td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-stone-500">No encontramos cuentas con esos filtros.</td>
+                  <td colSpan={7} className="px-4 py-6 text-center text-stone-500">No encontramos cuentas con esos filtros.</td>
                 </tr>
               ) : filteredItems.map((item) => (
                 <tr key={item.accountId} className="border-t border-stone-100 align-top">
@@ -211,6 +222,10 @@ export function SystemAccountsPage() {
                   <td className="px-4 py-4">
                     <p className="font-medium text-stone-900">{item.owner ? `${item.owner.nombre} ${item.owner.apellido}` : 'Sin owner'}</p>
                     <p className="mt-1 text-xs text-stone-500">{item.owner?.email ?? 'Sin email'}</p>
+                  </td>
+                  <td className="px-4 py-4">
+                    <p className="font-medium text-stone-900">{item.barberCount}</p>
+                    <p className="mt-1 text-xs text-stone-500">{item.barberCount === 1 ? '1 barbero creado' : `${item.barberCount} barberos creados`}</p>
                   </td>
                   <td className="px-4 py-4">
                     <p className="font-medium text-stone-900">{planLabel(item.plan)}</p>

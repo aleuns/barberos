@@ -136,10 +136,10 @@ function SidebarGroupBlock({
 
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
-  const { account, barberias, activeBarberiaId, user, effectiveRole, isPlatformSuperadmin } = useAuth();
+  const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem } = useAuth();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
-  const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
+  const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: canAccessSystem ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, canAccessSystem, user?.platformRole]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
     {
       key: 'dashboard',
@@ -268,7 +268,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'settings',
     },
   ], [t]);
-  const systemItems = useMemo<SidebarLeaf[]>(() => isPlatformSuperadmin
+  const systemItems = useMemo<SidebarLeaf[]>(() => canAccessSystem
     ? [{
         key: 'sistema',
         label: 'Sistema',
@@ -276,7 +276,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
           activePaths: ['/app/sistema/estado', '/app/sistema/cuentas', '/app/sistema/versiones', '/app/sistema/mercadopago', '/app/sistema/variables-entorno', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
         icon: <Settings size={18} />,
       }]
-    : [], [isPlatformSuperadmin]);
+    : [], [canAccessSystem]);
   const visibleTopLevelItems = useMemo(
     () => topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
     [activeRole, topLevelItems],
