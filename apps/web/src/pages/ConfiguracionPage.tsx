@@ -587,6 +587,7 @@ export function ConfiguracionPage() {
   const canViewPlan = canManagePlan || availableRoles.has('ADMIN');
   const canManageSucursales = isPlatformSuperadmin || availableRoles.has('OWNER') || availableRoles.has('ADMIN');
   const activeSection = resolveActiveSection(location.pathname, canViewPlan);
+  const isSuperadminWithoutTwoFactor = isPlatformSuperadmin && !loadingSecurity && !securityStatus?.twoFactorEnabled;
 
   const planLabelKey = getPlanLabelKey(account?.plan);
   const pendingPlanLabelKey = getPlanLabelKey(account?.subscription?.pendingPlan ?? null);
@@ -2292,6 +2293,20 @@ export function ConfiguracionPage() {
                 ) : null}
               </div>
 
+              <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-semibold">Aviso operativo</p>
+                <p className="mt-2">La obligatoriedad de 2FA para usuarios Superadmin todavía no está forzada automáticamente por política en el login.</p>
+                <p className="mt-1">Hasta aplicar esa validación, la recomendación operativa es usar Authenticator en toda cuenta Superadmin y tratar email sólo como fallback.</p>
+              </div>
+
+              {isSuperadminWithoutTwoFactor ? (
+                <div className="mt-4 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+                  <p className="font-semibold">Pendiente crítico para este usuario</p>
+                  <p className="mt-2">Tu cuenta es Superadmin y todavía no tiene 2FA activo. La base soporta 2FA, pero la exigencia obligatoria por rol aún no quedó validada en el acceso.</p>
+                  <p className="mt-1">Activá Authenticator antes de seguir operando con privilegios de sistema.</p>
+                </div>
+              ) : null}
+
               {!securityStatus?.twoFactorEnabled ? (
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" disabled={securityActionLoading === 'totp:start'} onClick={() => void handleStartTotpSetup()}>
@@ -2362,7 +2377,7 @@ export function ConfiguracionPage() {
           <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.security.nextStepEyebrow')}</p>
             <h2 className="font-display text-2xl text-ink">{t('settingsPage.security.nextStepTitle')}</h2>
-            <p className="mt-3 text-sm text-stone-600">La base ya queda lista para exigir 2FA obligatorio por rol, revocar sesiones sensibles y sumar políticas por cuenta. Email sirve como fallback; Authenticator es la opción recomendada para Superadmin.</p>
+            <p className="mt-3 text-sm text-stone-600">La base ya queda lista para exigir 2FA obligatorio por rol, revocar sesiones sensibles y sumar políticas por cuenta. Esa validación obligatoria para Superadmin sigue pendiente de enforcement en login. Email sirve como fallback; Authenticator es la opción recomendada para Superadmin.</p>
           </div>
         </div>
       ) : null}

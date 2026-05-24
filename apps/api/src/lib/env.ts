@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+
+const trackedSecretKeys = ['JWT_SECRET', 'SYSTEM_SECRET_ENCRYPTION_KEY'] as const;
+
+type TrackedSecretKey = (typeof trackedSecretKeys)[number];
+
+type RuntimeSecretSource = {
+  type: 'process' | 'env_file' | 'missing';
+  label: string;
+  fingerprint: string | null;
+};
 
 function parseWebOrigins(value?: string) {
   if (!value) {
@@ -37,8 +48,55 @@ const defaultEnvCandidates = [
 
 const envCandidates = [...specificEnvCandidates, ...defaultEnvCandidates];
 
+const loadedEnvFiles: string[] = [];
+const trackedSecretSources: Record<TrackedSecretKey, RuntimeSecretSource> = {
+  JWT_SECRET: { type: 'missing', label: 'No configurado', fingerprint: null },
+  SYSTEM_SECRET_ENCRYPTION_KEY: { type: 'missing', label: 'No configurado', fingerprint: null },
+};
+
+function secretFingerprint(value: string) {
+  return createHash('sha256').update(value).digest('hex').slice(0, 8).toUpperCase();
+}
+
+function formatEnvPathLabel(envPath: string) {
+  const relativeToCwd = path.relative(cwd, envPath);
+  return relativeToCwd && !relativeToCwd.startsWith('..') ? relativeToCwd : envPath;
+}
+
+for (const key of trackedSecretKeys) {
+  const currentValue = process.env[key];
+  if (typeof currentValue === 'string' && currentValue.trim().length > 0) {
+    trackedSecretSources[key] = {
+      type: 'process',
+      label: 'Entorno del proceso',
+      fingerprint: secretFingerprint(currentValue),
+    };
+  }
+}
+
 for (const envPath of envCandidates) {
-  dotenv.config({ path: envPath, override: false });
+  const result = dotenv.config({ path: envPath, override: false });
+  if (result.error || !result.parsed) {
+    continue;
+  }
+
+  loadedEnvFiles.push(formatEnvPathLabel(envPath));
+
+  for (const key of trackedSecretKeys) {
+    if (trackedSecretSources[key].type !== 'missing') {
+      continue;
+    }
+
+    const fileValue = result.parsed[key];
+    const runtimeValue = process.env[key];
+    if (typeof fileValue === 'string' && fileValue.trim().length > 0 && runtimeValue === fileValue) {
+      trackedSecretSources[key] = {
+        type: 'env_file',
+        label: formatEnvPathLabel(envPath),
+        fingerprint: secretFingerprint(fileValue),
+      };
+    }
+  }
 }
 
 const normalizedProcessEnv = Object.fromEntries(
@@ -166,4 +224,9 @@ export const env = {
   SMTP_SECURE: parsedEnv.SMTP_SECURE === 'true',
   SMTP_REPLY_TO: parsedEnv.SMTP_REPLY_TO,
   EMAIL_VERIFICATION_URL: parsedEnv.EMAIL_VERIFICATION_URL ?? `${parsedEnv.WEB_ORIGIN}/verify-email`,
+};
+
+export const envDiagnostics = {
+  loadedEnvFiles,
+  secretSources: trackedSecretSources,
 };

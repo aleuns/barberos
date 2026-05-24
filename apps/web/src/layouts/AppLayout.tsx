@@ -12,6 +12,7 @@ export function AppLayout() {
   const { t } = useI18n();
   const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
   const isAdministrator = isPlatformSuperadmin;
+  const showOperationalContextSelectors = !isPlatformSuperadmin;
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
   const activeBranch = allSucursales
     ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }
@@ -49,57 +50,66 @@ export function AppLayout() {
               >
                 <Menu size={18} />
               </button>
+              {!showOperationalContextSelectors ? (
+                <span className="mb-3 inline-flex rounded-full border border-stone-300 bg-stone-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-700">
+                  Modo Superadmin global
+                </span>
+              ) : null}
               <p className="text-sm uppercase tracking-[0.25em] text-copper">{t('layout.adminPanel')}</p>
               <h2 className="font-display text-3xl font-semibold">{userName}</h2>
-              <p className="mt-1 text-sm text-stone-500">{t('layout.operationsSummary')}</p>
+              <p className="mt-1 text-sm text-stone-500">{showOperationalContextSelectors ? t('layout.operationsSummary') : 'Vista global de Superadmin sin contexto operativo activo.'}</p>
             </div>
             <div className="flex flex-col gap-3 md:flex-row md:items-center">
-              {isAdministrator ? (
-                <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
-                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
-                  <select
-                    value={activeBarberiaId ?? ''}
-                    onChange={(event) => void selectBarberia(event.target.value)}
-                    className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
-                  >
-                    <option value="">Seleccionar cuenta</option>
-                    {barberias.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
-                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
-                  <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Cuenta no disponible'}</span>
-                  <span className="mt-1 block text-xs text-stone-500">La cuenta queda determinada por tu sesión.</span>
-                </div>
-              )}
-              {sucursales.length > 1 || canUseAllSucursales ? (
-                <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
-                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
-                  <select
-                    value={allSucursales ? '__all__' : activeSucursalId ?? ''}
-                    onChange={(event) => void selectSucursal(event.target.value === '__all__' ? null : event.target.value)}
-                    className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
-                  >
-                    {canUseAllSucursales ? <option value="__all__">Todas las sucursales</option> : null}
-                    {sucursales.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
-                  <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
-                  <span className="mt-2 block text-sm font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</span>
-                  <span className="mt-1 block text-xs text-stone-500">Toda la operación diaria usa esta sucursal como contexto.</span>
-                </div>
-              )}
+              {showOperationalContextSelectors ? (
+                <>
+                  {isAdministrator ? (
+                    <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
+                      <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
+                      <select
+                        value={activeBarberiaId ?? ''}
+                        onChange={(event) => void selectBarberia(event.target.value)}
+                        className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
+                      >
+                        <option value="">Seleccionar cuenta</option>
+                        {barberias.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
+                      <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
+                      <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Cuenta no disponible'}</span>
+                      <span className="mt-1 block text-xs text-stone-500">La cuenta queda determinada por tu sesión.</span>
+                    </div>
+                  )}
+                  {sucursales.length > 1 || canUseAllSucursales ? (
+                    <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
+                      <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
+                      <select
+                        value={allSucursales ? '__all__' : activeSucursalId ?? ''}
+                        onChange={(event) => void selectSucursal(event.target.value === '__all__' ? null : event.target.value)}
+                        className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
+                      >
+                        {canUseAllSucursales ? <option value="__all__">Todas las sucursales</option> : null}
+                        {sucursales.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
+                      <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
+                      <span className="mt-2 block text-sm font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</span>
+                      <span className="mt-1 block text-xs text-stone-500">Toda la operación diaria usa esta sucursal como contexto.</span>
+                    </div>
+                  )}
+                </>
+              ) : null}
               <button onClick={logout} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-black">
                 {t('common.actions.logout')}
               </button>

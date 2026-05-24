@@ -61,8 +61,19 @@ type SmtpConfigResponse = {
 
 type RuntimeSecretsResponse = {
   jwtSecretConfigured: boolean;
+  jwtSecretSource: {
+    type: 'process' | 'env_file' | 'missing';
+    label: string;
+    fingerprint: string | null;
+  };
   systemSecretEncryptionKeyConfigured: boolean;
+  systemSecretEncryptionKeySource: {
+    type: 'process' | 'env_file' | 'missing';
+    label: string;
+    fingerprint: string | null;
+  };
   totpAvailable: boolean;
+  loadedEnvFiles: string[];
 };
 
 type ConnectionTestResponse = {
@@ -145,6 +156,8 @@ type VariableRow = {
   fullValue?: string | null;
   lastFour?: string | null;
   secret?: boolean;
+  canEdit?: boolean;
+  canReveal?: boolean;
 };
 
 const initialMercadoPagoDraft: MercadoPagoDraftState = {
@@ -245,12 +258,19 @@ function VariableTable({ rows, revealedRows, onToggleReveal, onEdit }: {
               <span className={`inline-flex rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${sourceBadge(row.source)}`}>{sourceLabel(row.source)}</span>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={onEdit}>
-                Editar
-              </button>
-              <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => onToggleReveal(row.id)}>
-                {revealedRows[row.id] ? 'Ocultar' : 'Ver'}
-              </button>
+              {row.canEdit === false && row.canReveal === false ? (
+                <span className="self-center text-xs font-medium text-stone-500">Solo estado</span>
+              ) : null}
+              {row.canEdit === false ? null : (
+                <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={onEdit}>
+                  Editar
+                </button>
+              )}
+              {row.canReveal === false ? null : (
+                <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => onToggleReveal(row.id)}>
+                  {revealedRows[row.id] ? 'Ocultar' : row.secret ? 'Detalle' : 'Ver'}
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -339,10 +359,10 @@ export function SystemMercadoPagoPage() {
     }));
   }
 
-  function toggleSecretInput(key: string) {
+  function setSecretInputVisibility(key: string, visible: boolean) {
     setShowSecretInputs((current) => ({
       ...current,
-      [key]: !current[key],
+      [key]: visible,
     }));
   }
 
@@ -576,15 +596,23 @@ export function SystemMercadoPagoPage() {
       id: 'server-jwt',
       category: 'Seguridad',
       label: 'JWT_SECRET',
-      value: runtimeSecrets.jwtSecretConfigured ? 'Configurada en el servidor' : 'Falta en el entorno',
+      value: runtimeSecrets.jwtSecretConfigured
+        ? `Configurada (${runtimeSecrets.jwtSecretSource.label}${runtimeSecrets.jwtSecretSource.fingerprint ? `, huella ${runtimeSecrets.jwtSecretSource.fingerprint}` : ''})`
+        : 'Falta en el entorno',
       source: 'environment_only',
+      canEdit: false,
+      canReveal: false,
     },
     {
       id: 'server-master-key',
       category: 'Seguridad',
       label: 'SYSTEM_SECRET_ENCRYPTION_KEY',
-      value: runtimeSecrets.systemSecretEncryptionKeyConfigured ? 'Configurada en el servidor' : 'Falta en el entorno',
+      value: runtimeSecrets.systemSecretEncryptionKeyConfigured
+        ? `Configurada (${runtimeSecrets.systemSecretEncryptionKeySource.label}${runtimeSecrets.systemSecretEncryptionKeySource.fingerprint ? `, huella ${runtimeSecrets.systemSecretEncryptionKeySource.fingerprint}` : ''})`
+        : 'Falta en el entorno',
       source: 'environment_only',
+      canEdit: false,
+      canReveal: false,
     },
   ];
 
@@ -675,14 +703,32 @@ export function SystemMercadoPagoPage() {
                       <span>Reemplazar SMTP_USER</span>
                       <div className="flex gap-2">
                         <input type={showSecretInputs.smtpUser ? 'text' : 'password'} autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={smtpDraft.user} onChange={(event) => setSmtpDraft((current) => ({ ...current, user: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
-                        <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => toggleSecretInput('smtpUser')}>Ver</button>
+                        <button
+                          type="button"
+                          className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700"
+                          onMouseDown={() => setSecretInputVisibility('smtpUser', true)}
+                          onMouseUp={() => setSecretInputVisibility('smtpUser', false)}
+                          onMouseLeave={() => setSecretInputVisibility('smtpUser', false)}
+                          onTouchStart={() => setSecretInputVisibility('smtpUser', true)}
+                          onTouchEnd={() => setSecretInputVisibility('smtpUser', false)}
+                          onTouchCancel={() => setSecretInputVisibility('smtpUser', false)}
+                        >Mantener para ver</button>
                       </div>
                     </label>
                     <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
                       <span>Reemplazar SMTP_PASS</span>
                       <div className="flex gap-2">
                         <input type={showSecretInputs.smtpPass ? 'text' : 'password'} autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={smtpDraft.pass} onChange={(event) => setSmtpDraft((current) => ({ ...current, pass: event.target.value }))} placeholder="Se guarda cifrada en DB" />
-                        <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => toggleSecretInput('smtpPass')}>Ver</button>
+                        <button
+                          type="button"
+                          className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700"
+                          onMouseDown={() => setSecretInputVisibility('smtpPass', true)}
+                          onMouseUp={() => setSecretInputVisibility('smtpPass', false)}
+                          onMouseLeave={() => setSecretInputVisibility('smtpPass', false)}
+                          onTouchStart={() => setSecretInputVisibility('smtpPass', true)}
+                          onTouchEnd={() => setSecretInputVisibility('smtpPass', false)}
+                          onTouchCancel={() => setSecretInputVisibility('smtpPass', false)}
+                        >Mantener para ver</button>
                       </div>
                     </label>
                   </div>
@@ -808,7 +854,16 @@ export function SystemMercadoPagoPage() {
                             onChange={(event) => setMercadoPagoDraft((current) => ({ ...current, [field]: event.target.value }))}
                             placeholder="Se guarda cifrado en DB"
                           />
-                          <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => toggleSecretInput(field)}>Ver</button>
+                          <button
+                            type="button"
+                            className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700"
+                            onMouseDown={() => setSecretInputVisibility(field, true)}
+                            onMouseUp={() => setSecretInputVisibility(field, false)}
+                            onMouseLeave={() => setSecretInputVisibility(field, false)}
+                            onTouchStart={() => setSecretInputVisibility(field, true)}
+                            onTouchEnd={() => setSecretInputVisibility(field, false)}
+                            onTouchCancel={() => setSecretInputVisibility(field, false)}
+                          >Mantener para ver</button>
                         </div>
                       </label>
                     ))}
@@ -874,8 +929,13 @@ export function SystemMercadoPagoPage() {
           <div className={`rounded-3xl border p-4 text-sm ${toneClass(runtimeSecrets.systemSecretEncryptionKeyConfigured ? 'ok' : 'warning')}`}>
             <p className="font-semibold">Variables solo de entorno</p>
             <p className="mt-1">JWT_SECRET nunca se expone ni se guarda en DB.</p>
+            <p className="mt-1">Origen JWT_SECRET: {runtimeSecrets.jwtSecretSource.label}</p>
+            <p className="mt-1">Huella JWT_SECRET: {runtimeSecrets.jwtSecretSource.fingerprint ?? 'No disponible'}</p>
             <p className="mt-1">SYSTEM_SECRET_ENCRYPTION_KEY nunca se expone ni se guarda en DB y bloquea TOTP e importacion cifrada si falta.</p>
+            <p className="mt-1">Origen SYSTEM_SECRET_ENCRYPTION_KEY: {runtimeSecrets.systemSecretEncryptionKeySource.label}</p>
+            <p className="mt-1">Huella SYSTEM_SECRET_ENCRYPTION_KEY: {runtimeSecrets.systemSecretEncryptionKeySource.fingerprint ?? 'No disponible'}</p>
             <p className="mt-1">TOTP disponible: {runtimeSecrets.totpAvailable ? 'Si' : 'No'}</p>
+            <p className="mt-1">Archivos .env detectados: {runtimeSecrets.loadedEnvFiles.length > 0 ? runtimeSecrets.loadedEnvFiles.join(' | ') : 'Ninguno'}</p>
           </div>
           <VariableTable rows={serverRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={() => setActiveSection('server')} />
           <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm text-sm text-stone-700">

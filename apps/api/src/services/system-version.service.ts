@@ -9,6 +9,11 @@ type PackageInfo = {
   version: string;
 };
 
+type PackageInfoFallback = {
+  info: PackageInfo;
+  warning: string | null;
+};
+
 function workspaceRoot() {
   return path.resolve(__dirname, '../../../..');
 }
@@ -20,6 +25,20 @@ async function readJsonFile<T>(filePath: string) {
 
 async function readPackageInfo(filePath: string) {
   return readJsonFile<PackageInfo>(filePath);
+}
+
+async function readPackageInfoWithFallback(filePath: string, fallback: PackageInfo, warningLabel: string): Promise<PackageInfoFallback> {
+  try {
+    return {
+      info: await readPackageInfo(filePath),
+      warning: null,
+    };
+  } catch {
+    return {
+      info: fallback,
+      warning: `No se pudo leer metadata de ${warningLabel}.`,
+    };
+  }
 }
 
 async function readVersionFile() {
@@ -74,16 +93,39 @@ async function resolveLatestPrismaMigration() {
 export async function getSystemVersionSnapshot() {
   const rootDir = workspaceRoot();
   const [rootPackage, apiPackage, webPackage, landingPackage, prismaMigration] = await Promise.all([
-    readPackageInfo(path.resolve(rootDir, 'package.json')),
-    readPackageInfo(path.resolve(rootDir, 'apps/api/package.json')),
-    readPackageInfo(path.resolve(rootDir, 'apps/web/package.json')),
-    readPackageInfo(path.resolve(rootDir, 'apps/landing/package.json')),
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'package.json'),
+      { name: '@barberos/root', version: '0.0.0' },
+      'root package.json',
+    ),
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'apps/api/package.json'),
+      { name: '@barberos/api', version: '0.0.0' },
+      'apps/api/package.json',
+    ),
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'apps/web/package.json'),
+      { name: '@barberos/web', version: '0.0.0' },
+      'apps/web/package.json',
+    ),
+    readPackageInfoWithFallback(
+      path.resolve(rootDir, 'apps/landing/package.json'),
+      { name: '@barberos/landing', version: '0.0.0' },
+      'apps/landing/package.json',
+    ),
     resolveLatestPrismaMigration(),
   ]);
 
-  const productVersion = await resolveProductVersion(rootPackage.version);
+  const productVersion = await resolveProductVersion(rootPackage.info.version);
   const gitSha = env.GIT_SHA?.trim() ? env.GIT_SHA.trim().slice(0, 7) : 'local/dev';
   const buildDate = env.BUILD_DATE?.trim() ? env.BUILD_DATE.trim() : new Date().toISOString();
+  const warnings = [
+    rootPackage.warning,
+    apiPackage.warning,
+    webPackage.warning,
+    landingPackage.warning,
+    prismaMigration.warning,
+  ].filter((warning): warning is string => Boolean(warning));
 
   return {
     product: 'Barber Manager',
@@ -95,23 +137,23 @@ export async function getSystemVersionSnapshot() {
     prismaClientVersion: Prisma.prismaVersion.client,
     latestPrismaMigration: prismaMigration.latestMigration,
     latestPrismaMigrationFinishedAt: prismaMigration.latestMigrationFinishedAt,
-    warnings: prismaMigration.warning ? [prismaMigration.warning] : [],
+    warnings,
     components: {
       root: {
-        name: rootPackage.name,
-        version: rootPackage.version,
+        name: rootPackage.info.name,
+        version: rootPackage.info.version,
       },
       api: {
-        name: apiPackage.name,
-        version: apiPackage.version,
+        name: apiPackage.info.name,
+        version: apiPackage.info.version,
       },
       web: {
-        name: webPackage.name,
-        version: webPackage.version,
+        name: webPackage.info.name,
+        version: webPackage.info.version,
       },
       landing: {
-        name: landingPackage.name,
-        version: landingPackage.version,
+        name: landingPackage.info.name,
+        version: landingPackage.info.version,
       },
     },
   };

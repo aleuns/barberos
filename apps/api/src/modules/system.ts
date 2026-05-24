@@ -5,7 +5,7 @@ import { accountPlanSchema, accountPlanToPaidPlanId } from '@barberos/shared';
 import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
-import { env } from '../lib/env';
+import { env, envDiagnostics } from '../lib/env';
 import { createMercadoPagoRecurringSubscription, summarizeMercadoPagoPreapproval, summarizeMercadoPagoUser } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { findUserForAuth, serializeSession } from './auth';
@@ -674,8 +674,11 @@ export async function registerSystemRoutes(app: FastifyInstance) {
   app.get('/system/runtime-secrets', systemAccess, async () => {
     return {
       jwtSecretConfigured: Boolean(env.JWT_SECRET),
+      jwtSecretSource: envDiagnostics.secretSources.JWT_SECRET,
       systemSecretEncryptionKeyConfigured: Boolean(env.SYSTEM_SECRET_ENCRYPTION_KEY),
+      systemSecretEncryptionKeySource: envDiagnostics.secretSources.SYSTEM_SECRET_ENCRYPTION_KEY,
       totpAvailable: Boolean(env.SYSTEM_SECRET_ENCRYPTION_KEY),
+      loadedEnvFiles: envDiagnostics.loadedEnvFiles,
     };
   });
 
