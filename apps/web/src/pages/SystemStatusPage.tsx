@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { SystemPageHeader, SystemSectionNav, formatDateTime, toneClass } from './SystemShared';
 
 function backupTone(status: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN') {
@@ -49,6 +51,7 @@ type MetricsSummary = {
 };
 
 export function SystemStatusPage() {
+  const { user, isPlatformSuperadmin } = useAuth();
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
 
@@ -86,10 +89,26 @@ export function SystemStatusPage() {
     { label: 'Errores últimas 24 hs', value: metrics.errorsLast24Hours },
   ];
 
+  const showTwoFactorReminder = isPlatformSuperadmin && !user?.twoFactorEnabled;
+
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Sistema" description="Estado técnico consolidado, salud de PostgreSQL, backups, pagos y métricas resumidas de la plataforma." />
       <SystemSectionNav />
+      {showTwoFactorReminder ? (
+        <div className={`rounded-3xl border p-5 shadow-sm ${toneClass('warning')}`}>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em]">Seguridad</p>
+              <p className="mt-2 text-lg font-semibold">Falta activar 2FA en esta cuenta Superadmin</p>
+              <p className="mt-2 text-sm">La plataforma ya soporta doble factor, pero la obligatoriedad para Superadmin todavía no está forzada automáticamente en el login. Activá Authenticator para completar la protección de la cuenta.</p>
+            </div>
+            <Link to="/app/configuracion/seguridad" className="inline-flex rounded-2xl border border-amber-400 bg-white px-4 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100">
+              Ir a Seguridad y activar 2FA
+            </Link>
+          </div>
+        </div>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => (
           <div key={card.label} className={`rounded-3xl border p-5 shadow-sm ${toneClass(card.status)}`}>

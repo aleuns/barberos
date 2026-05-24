@@ -101,7 +101,7 @@ function OperationalGate() {
 }
 
 function ConfigurationGate() {
-  const { effectiveRole, barberias, activeBarberiaId } = useAuth();
+  const { effectiveRole, barberias, activeBarberiaId, isPlatformSuperadmin } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
 
@@ -110,6 +110,10 @@ function ConfigurationGate() {
   }
 
   if (!activeBarberiaId && hasOperationalSetup) {
+    return <ConfiguracionPage />;
+  }
+
+  if (isPlatformSuperadmin) {
     return <ConfiguracionPage />;
   }
 
