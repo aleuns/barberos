@@ -1,17 +1,19 @@
 import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { Prisma } from '@prisma/client';
-import { loginSchema, registerSchema } from '@barberos/shared';
+import { Prisma, TwoFactorMethod } from '@prisma/client';
+import { loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
 import { sendMail } from '../lib/mail';
 import { createInitialSubscription, serializeSubscription } from '../lib/payments';
 import { prisma } from '../lib/prisma';
+import { buildOtpAuthUri, buildTrustedDeviceRecord, consumeRecoveryCode, decryptText, encryptText, generateEmailOtpCode, generateRecoveryCodes, generateTotpSecret, hashOpaqueToken, maskEmail, resolveEmailOtpExpiry, resolveLoginChallengeExpiry, resolveTotpSetupExpiry, verifyTotpCode } from '../lib/two-factor';
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE } from '../services/referral.service';
+import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 
 let authAccountWarningLogged = false;
 
@@ -338,6 +340,7 @@ export async function serializeSession(
       platformRole: user.platformRole,
       emailVerifiedAt: user.emailVerifiedAt,
       emailVerified: Boolean(user.emailVerifiedAt),
+      ...serializeTwoFactorSummary(user),
     },
     barberias: serializeAccessibleBarberias(user, fallbackBarberias),
     activeBarberiaId: resolvedBarberiaId,
@@ -384,6 +387,7 @@ async function serializeCurrentUser(
       platformRole: user.platformRole,
       emailVerifiedAt: user.emailVerifiedAt,
       emailVerified: Boolean(user.emailVerifiedAt),
+      ...serializeTwoFactorSummary(user),
     },
     barberias: serializeAccessibleBarberias(user, fallbackBarberias),
     activeBarberiaId: activeBarberiaId ?? null,
@@ -417,6 +421,192 @@ async function loadVisibleBarberiasForUser(user: { platformRole?: string | null 
     rol: 'ADMINISTRATOR',
     activa: item.activa,
   }));
+}
+
+function parseRecoveryCodeHashes(value: Prisma.JsonValue | null | undefined) {
+  if (!Array.isArray(value)) {
+    return [] as string[];
+  }
+
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function serializeTwoFactorSummary(user: any) {
+  const recoveryCodesRemaining = parseRecoveryCodeHashes(user.twoFactorRecoveryCodesJson).length;
+
+  return {
+    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    twoFactorMethod: (user.twoFactorMethod ?? null) as TwoFactorMethod | null,
+    recoveryCodesRemaining,
+  };
+}
+
+function extractRequestMetadata(request: { ip?: string; headers?: Record<string, unknown> }) {
+  return {
+    ip: typeof request.ip === 'string' ? request.ip : null,
+    userAgent: typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : null,
+  };
+}
+
+async function recordSecurityAudit(input: {
+  actorUserId?: string | null;
+  action: string;
+  entityId?: string | null;
+  metadata?: Record<string, unknown>;
+  ip?: string | null;
+  userAgent?: string | null;
+}) {
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: input.actorUserId ?? null,
+      action: input.action,
+      entityType: 'Usuario',
+      entityId: input.entityId ?? input.actorUserId ?? null,
+      ip: input.ip ?? null,
+      userAgent: input.userAgent ?? null,
+      ...(input.metadata ? { metadataJson: input.metadata as Prisma.InputJsonValue } : {}),
+    },
+  });
+}
+
+async function findTrustedDeviceForUser(userId: string, rawToken?: string | null) {
+  const token = rawToken?.trim();
+  if (!token) {
+    return null;
+  }
+
+  return prisma.trustedDevice.findFirst({
+    where: {
+      userId,
+      tokenHash: hashOpaqueToken(token),
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+  });
+}
+
+async function issueLoginChallenge(user: { id: string; email: string; nombre: string; twoFactorMethod: TwoFactorMethod }, metadata: { ip?: string | null; userAgent?: string | null }) {
+  await prisma.authChallenge.updateMany({
+    where: {
+      userId: user.id,
+      type: { in: ['LOGIN_TOTP', 'LOGIN_EMAIL'] },
+      consumedAt: null,
+    },
+    data: {
+      consumedAt: new Date(),
+    },
+  });
+
+  const expiresAt = resolveLoginChallengeExpiry();
+  const challengeType = user.twoFactorMethod === 'EMAIL' ? 'LOGIN_EMAIL' : 'LOGIN_TOTP';
+  const code = user.twoFactorMethod === 'EMAIL' ? generateEmailOtpCode() : null;
+  const challenge = await prisma.authChallenge.create({
+    data: {
+      userId: user.id,
+      type: challengeType,
+      codeHash: code ? hashOpaqueToken(code) : null,
+      expiresAt,
+      metadataJson: {
+        maskedEmail: maskEmail(user.email),
+      },
+    },
+    select: {
+      id: true,
+      type: true,
+      expiresAt: true,
+      metadataJson: true,
+    },
+  });
+
+  if (code) {
+    const smtpStatus = await getSmtpOperationalStatus();
+    if (!smtpStatus.available) {
+      const error = new Error(smtpStatus.errorMessage ?? 'SMTP no está disponible para emitir códigos por email.');
+      error.name = 'SMTP_UNAVAILABLE';
+      throw error;
+    }
+
+    await sendMail({
+      to: user.email,
+      subject: 'Código de acceso de dos pasos',
+      text: [
+        `Hola ${user.nombre},`,
+        '',
+        `Tu código de acceso es: ${code}`,
+        'Vence en 10 minutos.',
+      ].join('\n'),
+      html: `<p>Hola ${user.nombre},</p><p>Tu código de acceso es <strong>${code}</strong>.</p><p>Vence en 10 minutos.</p>`,
+    });
+  }
+
+  await recordSecurityAudit({
+    actorUserId: user.id,
+    action: 'USER_2FA_LOGIN_CHALLENGE_CREATED',
+    entityId: user.id,
+    metadata: { method: user.twoFactorMethod, challengeId: challenge.id },
+    ip: metadata.ip,
+    userAgent: metadata.userAgent,
+  });
+
+  return {
+    requiresTwoFactor: true as const,
+    challengeId: challenge.id,
+    method: user.twoFactorMethod,
+    expiresAt: challenge.expiresAt.toISOString(),
+    maskedEmail: user.twoFactorMethod === 'EMAIL' ? maskEmail(user.email) : null,
+    canTrustDevice: true,
+  };
+}
+
+function serializeTrustedDevice(device: { id: string; deviceLabel: string | null; userAgent: string | null; ip: string | null; expiresAt: Date; createdAt: Date; lastUsedAt: Date | null; revokedAt: Date | null }) {
+  return {
+    id: device.id,
+    deviceLabel: device.deviceLabel,
+    userAgent: device.userAgent,
+    ip: device.ip,
+    expiresAt: device.expiresAt.toISOString(),
+    createdAt: device.createdAt.toISOString(),
+    lastUsedAt: device.lastUsedAt ? device.lastUsedAt.toISOString() : null,
+    revokedAt: device.revokedAt ? device.revokedAt.toISOString() : null,
+  };
+}
+
+async function buildSecurityStatus(userId: string) {
+  const user = await prisma.usuario.findUniqueOrThrow({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      emailVerifiedAt: true,
+      twoFactorEnabled: true,
+      twoFactorMethod: true,
+      twoFactorRecoveryCodesJson: true,
+      trustedDevices: {
+        where: { revokedAt: null },
+        orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+        select: {
+          id: true,
+          deviceLabel: true,
+          userAgent: true,
+          ip: true,
+          expiresAt: true,
+          createdAt: true,
+          lastUsedAt: true,
+          revokedAt: true,
+        },
+      },
+    },
+  });
+
+  return {
+    email: user.email,
+    emailVerified: Boolean(user.emailVerifiedAt),
+    emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+    twoFactorEnabled: user.twoFactorEnabled,
+    twoFactorMethod: user.twoFactorMethod,
+    recoveryCodesRemaining: parseRecoveryCodeHashes(user.twoFactorRecoveryCodesJson).length,
+    trustedDevices: user.trustedDevices.map(serializeTrustedDevice),
+  };
 }
 
 function createEmailVerificationToken() {
@@ -571,6 +761,39 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       return reply.unauthorized('Email o contraseña incorrectos.');
     }
 
+    const trustedDeviceToken = typeof request.headers[trustedDeviceHeaderName] === 'string'
+      ? request.headers[trustedDeviceHeaderName]
+      : null;
+    const metadata = extractRequestMetadata(request);
+
+    if (user.twoFactorEnabled && user.twoFactorMethod) {
+      const trustedDevice = await findTrustedDeviceForUser(user.id, trustedDeviceToken);
+      if (trustedDevice) {
+        await prisma.trustedDevice.update({
+          where: { id: trustedDevice.id },
+          data: { lastUsedAt: new Date() },
+        });
+      } else {
+        try {
+          return await issueLoginChallenge({
+            id: user.id,
+            email: user.email,
+            nombre: user.nombre,
+            twoFactorMethod: user.twoFactorMethod,
+          }, metadata);
+        } catch (error) {
+          if (error instanceof Error && error.name === 'SMTP_UNAVAILABLE') {
+            return reply.code(503).send({
+              code: 'SMTP_UNAVAILABLE',
+              message: error.message,
+            });
+          }
+
+          throw error;
+        }
+      }
+    }
+
     const visibleBarberias = await loadVisibleBarberiasForUser(user);
     return serializeSession(app, user, undefined, undefined, visibleBarberias);
   });
@@ -589,6 +812,402 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       visibleBarberias,
       { impersonation: request.authUser?.impersonation ?? null },
     );
+  });
+
+  app.get('/auth/security', { preHandler: [requireAuth] }, async (request) => {
+    return buildSecurityStatus(request.authUser!.id);
+  });
+
+  app.post('/auth/2fa/setup/totp/start', { preHandler: [requireAuth] }, async (request) => {
+    await prisma.authChallenge.updateMany({
+      where: {
+        userId: request.authUser!.id,
+        type: 'TOTP_SETUP',
+        consumedAt: null,
+      },
+      data: {
+        consumedAt: new Date(),
+      },
+    });
+
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: { id: true, email: true },
+    });
+    const secret = generateTotpSecret();
+    const challenge = await prisma.authChallenge.create({
+      data: {
+        userId: user.id,
+        type: 'TOTP_SETUP',
+        secretCiphertext: encryptText(secret),
+        expiresAt: resolveTotpSetupExpiry(),
+      },
+      select: { id: true, expiresAt: true },
+    });
+
+    return {
+      challengeId: challenge.id,
+      manualEntryKey: secret,
+      otpauthUrl: buildOtpAuthUri({ secret, email: user.email, issuer: 'Barberos' }),
+      expiresAt: challenge.expiresAt.toISOString(),
+    };
+  });
+
+  app.post('/auth/2fa/setup/totp/confirm', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = twoFactorTotpSetupConfirmSchema.parse(request.body);
+    const challenge = await prisma.authChallenge.findFirst({
+      where: {
+        id: input.challengeId,
+        userId: request.authUser!.id,
+        type: 'TOTP_SETUP',
+        consumedAt: null,
+      },
+      select: {
+        id: true,
+        secretCiphertext: true,
+        expiresAt: true,
+      },
+    });
+
+    if (!challenge || !challenge.secretCiphertext || challenge.expiresAt.getTime() < Date.now()) {
+      return reply.badRequest('La configuración de Authenticator venció. Generá un nuevo secreto.');
+    }
+
+    const secret = decryptText(challenge.secretCiphertext);
+    if (!verifyTotpCode(secret, input.code)) {
+      return reply.badRequest('El código de Authenticator no es válido.');
+    }
+
+    const recoveryCodes = generateRecoveryCodes();
+    await prisma.$transaction([
+      prisma.usuario.update({
+        where: { id: request.authUser!.id },
+        data: {
+          twoFactorEnabled: true,
+          twoFactorMethod: 'TOTP',
+          twoFactorSecretCiphertext: encryptText(secret),
+          twoFactorRecoveryCodesJson: recoveryCodes.hashes,
+          twoFactorEnabledAt: new Date(),
+        },
+      }),
+      prisma.authChallenge.update({
+        where: { id: challenge.id },
+        data: { consumedAt: new Date() },
+      }),
+    ]);
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: request.authUser!.id,
+      action: 'USER_2FA_TOTP_ENABLED',
+      metadata: { method: 'TOTP' },
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      enabled: true,
+      method: 'TOTP' as const,
+      recoveryCodes: recoveryCodes.codes,
+      security: await buildSecurityStatus(request.authUser!.id),
+    };
+  });
+
+  app.post('/auth/2fa/email/enable', { preHandler: [requireAuth] }, async (request, reply) => {
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: { id: true, emailVerifiedAt: true },
+    });
+
+    if (!user.emailVerifiedAt) {
+      return reply.badRequest('Validá tu correo antes de activar 2FA por email.');
+    }
+
+    const smtpStatus = await getSmtpOperationalStatus();
+    if (!smtpStatus.available) {
+      return reply.badRequest(smtpStatus.errorMessage ?? 'Configurá SMTP antes de activar 2FA por email.');
+    }
+
+    const recoveryCodes = generateRecoveryCodes();
+    await prisma.usuario.update({
+      where: { id: user.id },
+      data: {
+        twoFactorEnabled: true,
+        twoFactorMethod: 'EMAIL',
+        twoFactorSecretCiphertext: null,
+        twoFactorRecoveryCodesJson: recoveryCodes.hashes,
+        twoFactorEnabledAt: new Date(),
+      },
+    });
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: request.authUser!.id,
+      action: 'USER_2FA_EMAIL_ENABLED',
+      metadata: { method: 'EMAIL' },
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      enabled: true,
+      method: 'EMAIL' as const,
+      recoveryCodes: recoveryCodes.codes,
+      security: await buildSecurityStatus(request.authUser!.id),
+    };
+  });
+
+  app.post('/auth/2fa/recovery-codes/regenerate', { preHandler: [requireAuth] }, async (request, reply) => {
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: { twoFactorEnabled: true, twoFactorMethod: true },
+    });
+
+    if (!user.twoFactorEnabled || !user.twoFactorMethod) {
+      return reply.badRequest('Activá 2FA antes de regenerar códigos de recuperación.');
+    }
+
+    const recoveryCodes = generateRecoveryCodes();
+    await prisma.usuario.update({
+      where: { id: request.authUser!.id },
+      data: { twoFactorRecoveryCodesJson: recoveryCodes.hashes },
+    });
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: request.authUser!.id,
+      action: 'USER_2FA_RECOVERY_CODES_REGENERATED',
+      metadata: { method: user.twoFactorMethod },
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      recoveryCodes: recoveryCodes.codes,
+      security: await buildSecurityStatus(request.authUser!.id),
+    };
+  });
+
+  app.post('/auth/2fa/disable', { preHandler: [requireAuth] }, async (request) => {
+    await prisma.$transaction([
+      prisma.usuario.update({
+        where: { id: request.authUser!.id },
+        data: {
+          twoFactorEnabled: false,
+          twoFactorMethod: null,
+          twoFactorSecretCiphertext: null,
+          twoFactorRecoveryCodesJson: Prisma.JsonNull,
+          twoFactorEnabledAt: null,
+        },
+      }),
+      prisma.trustedDevice.updateMany({
+        where: { userId: request.authUser!.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: request.authUser!.id,
+      action: 'USER_2FA_DISABLED',
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      disabled: true,
+      security: await buildSecurityStatus(request.authUser!.id),
+    };
+  });
+
+  app.post('/auth/2fa/verify', async (request, reply) => {
+    const input = twoFactorVerifySchema.parse(request.body);
+    const challenge = await prisma.authChallenge.findFirst({
+      where: {
+        id: input.challengeId,
+        type: { in: ['LOGIN_TOTP', 'LOGIN_EMAIL'] },
+        consumedAt: null,
+      },
+      select: {
+        id: true,
+        type: true,
+        codeHash: true,
+        expiresAt: true,
+        userId: true,
+      },
+    });
+
+    if (!challenge || challenge.expiresAt.getTime() < Date.now()) {
+      return reply.badRequest('El desafío de seguridad venció. Volvé a iniciar sesión.');
+    }
+
+    const user = await findUserForAuth({ id: challenge.userId });
+    if (!user || !user.activo || !user.twoFactorEnabled || !user.twoFactorMethod) {
+      return reply.unauthorized('No pudimos validar el segundo factor para este usuario.');
+    }
+
+    let recoveryCodeUsed = false;
+
+    if (challenge.type === 'LOGIN_EMAIL') {
+      if (!challenge.codeHash || hashOpaqueToken(input.code.trim()) !== challenge.codeHash) {
+        return reply.badRequest('El código de email no es válido.');
+      }
+    } else {
+      const secret = user.twoFactorSecretCiphertext ? decryptText(user.twoFactorSecretCiphertext) : null;
+      const validTotp = secret ? verifyTotpCode(secret, input.code) : false;
+
+      if (!validTotp) {
+        const recoveryResult = consumeRecoveryCode({
+          hashes: parseRecoveryCodeHashes(user.twoFactorRecoveryCodesJson),
+          code: input.code,
+        });
+
+        if (!recoveryResult.ok) {
+          return reply.badRequest('El código de Authenticator o de recuperación no es válido.');
+        }
+
+        recoveryCodeUsed = true;
+        await prisma.usuario.update({
+          where: { id: user.id },
+          data: { twoFactorRecoveryCodesJson: recoveryResult.remainingHashes },
+        });
+      }
+    }
+
+    await prisma.authChallenge.update({
+      where: { id: challenge.id },
+      data: { consumedAt: new Date() },
+    });
+
+    let trustedDeviceToken: string | null = null;
+    if (input.trustDevice) {
+      const metadata = extractRequestMetadata(request);
+      const trustedDevice = buildTrustedDeviceRecord({
+        deviceLabel: input.deviceLabel,
+        userAgent: metadata.userAgent,
+        ip: metadata.ip,
+      });
+      await prisma.trustedDevice.create({
+        data: {
+          userId: user.id,
+          tokenHash: trustedDevice.tokenHash,
+          deviceLabel: trustedDevice.deviceLabel,
+          userAgent: trustedDevice.userAgent,
+          ip: trustedDevice.ip,
+          expiresAt: trustedDevice.expiresAt,
+          lastUsedAt: new Date(),
+        },
+      });
+      trustedDeviceToken = trustedDevice.rawToken;
+    }
+
+    const visibleBarberias = await loadVisibleBarberiasForUser(user);
+    const session = await serializeSession(app, user, undefined, undefined, visibleBarberias);
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: user.id,
+      action: 'USER_2FA_LOGIN_VERIFIED',
+      metadata: {
+        method: user.twoFactorMethod,
+        recoveryCodeUsed,
+        trustedDeviceIssued: Boolean(trustedDeviceToken),
+      },
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      ...session,
+      trustedDeviceToken,
+    };
+  });
+
+  app.post('/auth/2fa/email/resend', async (request, reply) => {
+    const body = request.body as { challengeId?: string };
+    const challengeId = typeof body.challengeId === 'string' ? body.challengeId : null;
+
+    if (!challengeId) {
+      return reply.badRequest('Falta el identificador del desafío 2FA.');
+    }
+
+    const challenge = await prisma.authChallenge.findFirst({
+      where: {
+        id: challengeId,
+        type: 'LOGIN_EMAIL',
+        consumedAt: null,
+      },
+      select: {
+        id: true,
+        userId: true,
+      },
+    });
+
+    if (!challenge) {
+      return reply.badRequest('El desafío 2FA ya no está disponible.');
+    }
+
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: challenge.userId },
+      select: { id: true, email: true, nombre: true },
+    });
+    const code = generateEmailOtpCode();
+    const expiresAt = resolveEmailOtpExpiry();
+
+    const smtpStatus = await getSmtpOperationalStatus();
+    if (!smtpStatus.available) {
+      return reply.code(503).send({ message: smtpStatus.errorMessage ?? 'SMTP no está disponible para reenviar códigos 2FA.' });
+    }
+
+    await prisma.authChallenge.update({
+      where: { id: challenge.id },
+      data: {
+        codeHash: hashOpaqueToken(code),
+        expiresAt,
+      },
+    });
+
+    await sendMail({
+      to: user.email,
+      subject: 'Nuevo código de acceso de dos pasos',
+      text: [`Hola ${user.nombre},`, '', `Tu nuevo código es: ${code}`, 'Vence en 10 minutos.'].join('\n'),
+      html: `<p>Hola ${user.nombre},</p><p>Tu nuevo código es <strong>${code}</strong>.</p><p>Vence en 10 minutos.</p>`,
+    });
+
+    return {
+      resent: true,
+      expiresAt: expiresAt.toISOString(),
+      maskedEmail: maskEmail(user.email),
+    };
+  });
+
+  app.delete('/auth/trusted-devices/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const params = revokeTrustedDeviceSchema.parse({ deviceId: (request.params as { id?: string }).id });
+    const result = await prisma.trustedDevice.updateMany({
+      where: {
+        id: params.deviceId,
+        userId: request.authUser!.id,
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+
+    if (!result.count) {
+      return reply.notFound('No encontramos el dispositivo confiable indicado.');
+    }
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: request.authUser!.id,
+      action: 'USER_TRUSTED_DEVICE_REVOKED',
+      entityId: params.deviceId,
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      revoked: true,
+      security: await buildSecurityStatus(request.authUser!.id),
+    };
   });
 
   app.post('/auth/email-verification/send', { preHandler: [requireAuth] }, async (request) => {

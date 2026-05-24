@@ -125,6 +125,7 @@ export function normalizeCountryCode(input?: string | null): 'AR' | 'UY' | 'CL' 
 
 export const userRoleSchema = z.enum(['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'STOCK']);
 export const platformRoleSchema = z.enum(['USER', 'SUPERADMIN']);
+export const twoFactorMethodSchema = z.enum(['TOTP', 'EMAIL']);
 export const appPermissionSchema = z.enum([
   'dashboard',
   'appointments',
@@ -199,6 +200,22 @@ export const conteoInventarioEstadoSchema = z.enum(['BORRADOR', 'CONFIRMADO', 'A
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
+});
+
+export const twoFactorVerifySchema = z.object({
+  challengeId: z.string().cuid(),
+  code: z.string().trim().min(4).max(32),
+  trustDevice: z.boolean().optional().default(false),
+  deviceLabel: z.string().trim().max(80).optional().nullable(),
+});
+
+export const twoFactorTotpSetupConfirmSchema = z.object({
+  challengeId: z.string().cuid(),
+  code: z.string().trim().min(6).max(12),
+});
+
+export const revokeTrustedDeviceSchema = z.object({
+  deviceId: z.string().cuid(),
 });
 
 const registerPlanAliases: Record<string, z.infer<typeof accountPlanSchema>> = {
@@ -974,6 +991,8 @@ export type CobroClienteInput = z.infer<typeof cobroClienteSchema>;
 export type CompraInput = z.infer<typeof compraSchema>;
 export type PagoProveedorInput = z.infer<typeof pagoProveedorSchema>;
 export type ConteoInventarioInput = z.infer<typeof conteoInventarioSchema>;
+export type TwoFactorMethod = z.infer<typeof twoFactorMethodSchema>;
+export const trustedDeviceHeaderName = 'x-trusted-device-token';
 
 export type JwtPayload = {
   sub: string;

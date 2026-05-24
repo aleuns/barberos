@@ -68,7 +68,13 @@ export function SmokeLoginPage() {
       setBusyEmail(email);
       setError('');
       const session = await login(email, sharedPassword);
-      navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
+      if ('requiresTwoFactor' in session && session.requiresTwoFactor) {
+        setError('El usuario técnico seleccionado exige 2FA. Usá el login normal para completar el segundo factor.');
+        return;
+      } else {
+        const authenticatedSession = session as Exclude<typeof session, { requiresTwoFactor: true }>;
+        navigate(authenticatedSession.accessDecision?.canAccessDashboard === false ? authenticatedSession.accessDecision.redirectTo : '/app');
+      }
     } catch (loginError) {
       setError(humanizeApiError(loginError, { authAction: 'login' }));
     } finally {

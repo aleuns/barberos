@@ -254,6 +254,27 @@ type SubscriptionHistoryRow = {
   createdAt: string;
 };
 
+type SecurityTrustedDeviceRow = {
+  id: string;
+  deviceLabel?: string | null;
+  userAgent?: string | null;
+  ip?: string | null;
+  expiresAt: string;
+  createdAt: string;
+  lastUsedAt?: string | null;
+  revokedAt?: string | null;
+};
+
+type SecurityStatus = {
+  email: string;
+  emailVerified: boolean;
+  emailVerifiedAt?: string | null;
+  twoFactorEnabled: boolean;
+  twoFactorMethod: 'TOTP' | 'EMAIL' | null;
+  recoveryCodesRemaining: number;
+  trustedDevices: SecurityTrustedDeviceRow[];
+};
+
 function createEmptyLandingGalleryItems(): LandingGalleryItemFormState[] {
   return Array.from({ length: 3 }, () => ({ imageUrl: '', title: '', subtitle: '' }));
 }
@@ -533,6 +554,13 @@ export function ConfiguracionPage() {
   const [barberiasReloadKey, setBarberiasReloadKey] = useState(0);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
+  const [securityStatus, setSecurityStatus] = useState<SecurityStatus | null>(null);
+  const [loadingSecurity, setLoadingSecurity] = useState(false);
+  const [securityActionLoading, setSecurityActionLoading] = useState<string | null>(null);
+  const [totpSetup, setTotpSetup] = useState<{ challengeId: string; manualEntryKey: string; otpauthUrl: string; expiresAt: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [securityMessage, setSecurityMessage] = useState<string | null>(null);
+  const [recoveryCodesPreview, setRecoveryCodesPreview] = useState<string[]>([]);
   const [loadingLanding, setLoadingLanding] = useState(false);
   const [savingLanding, setSavingLanding] = useState(false);
   const [savingAppointmentSettings, setSavingAppointmentSettings] = useState(false);
@@ -675,6 +703,39 @@ export function ConfiguracionPage() {
       cancelled = true;
     };
   }, [account?.id, account?.subscription?.changeStatus, account?.subscription?.status, activeSection, t]);
+
+  useEffect(() => {
+    if (activeSection !== 'security') {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadSecurityStatus() {
+      try {
+        setLoadingSecurity(true);
+        setError(null);
+        const response = await api.get<SecurityStatus>('/auth/security');
+        if (!cancelled) {
+          setSecurityStatus(response.data);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la configuración de seguridad.' }));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingSecurity(false);
+        }
+      }
+    }
+
+    void loadSecurityStatus();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSection]);
 
   useEffect(() => {
     if (!activeBarberiaId || !['landing', 'appointments', 'public-booking'].includes(activeSection)) {
@@ -898,6 +959,11 @@ export function ConfiguracionPage() {
     { id: 'security' as const, label: t('settingsPage.tabs.security') },
   ].filter(Boolean) as Array<{ id: SettingsSection; label: string }>;
 
+  async function refreshSecurityStatus() {
+    const response = await api.get<SecurityStatus>('/auth/security');
+    setSecurityStatus(response.data);
+  }
+
   async function handleSendVerificationEmail() {
     try {
       setError(null);
@@ -906,10 +972,120 @@ export function ConfiguracionPage() {
       await api.post('/auth/email-verification/send');
       setVerificationMessage(t('settingsPage.security.emailVerificationSent'));
       await refresh();
+      await refreshSecurityStatus();
     } catch (sendError) {
       setError(humanizeApiError(sendError, { fallback: t('settingsPage.security.sendVerificationFallback') }));
     } finally {
       setSendingVerification(false);
+    }
+  }
+
+  async function handleStartTotpSetup() {
+    try {
+      setError(null);
+      setSecurityMessage(null);
+      setRecoveryCodesPreview([]);
+      setSecurityActionLoading('totp:start');
+      const response = await api.post('/auth/2fa/setup/totp/start');
+      setTotpSetup(response.data);
+      setTotpCode('');
+    } catch (setupError) {
+      setError(humanizeApiError(setupError, { fallback: 'No pudimos iniciar la configuración de Authenticator.' }));
+    } finally {
+      setSecurityActionLoading(null);
+    }
+  }
+
+  async function handleConfirmTotpSetup() {
+    if (!totpSetup) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setSecurityMessage(null);
+      setSecurityActionLoading('totp:confirm');
+      const response = await api.post('/auth/2fa/setup/totp/confirm', {
+        challengeId: totpSetup.challengeId,
+        code: totpCode,
+      });
+      setSecurityStatus(response.data.security);
+      setRecoveryCodesPreview(response.data.recoveryCodes ?? []);
+      setSecurityMessage('Authenticator activado. Guardá tus códigos de recuperación antes de salir.');
+      setTotpSetup(null);
+      setTotpCode('');
+      await refresh();
+    } catch (confirmError) {
+      setError(humanizeApiError(confirmError, { fallback: 'No pudimos confirmar la app Authenticator.' }));
+    } finally {
+      setSecurityActionLoading(null);
+    }
+  }
+
+  async function handleEnableEmailTwoFactor() {
+    try {
+      setError(null);
+      setSecurityMessage(null);
+      setRecoveryCodesPreview([]);
+      setSecurityActionLoading('email:enable');
+      const response = await api.post('/auth/2fa/email/enable');
+      setSecurityStatus(response.data.security);
+      setRecoveryCodesPreview(response.data.recoveryCodes ?? []);
+      setSecurityMessage('Activamos el segundo factor por email. Guardá tus códigos de recuperación.');
+      await refresh();
+    } catch (enableError) {
+      setError(humanizeApiError(enableError, { fallback: 'No pudimos activar 2FA por email.' }));
+    } finally {
+      setSecurityActionLoading(null);
+    }
+  }
+
+  async function handleDisableTwoFactor() {
+    try {
+      setError(null);
+      setSecurityMessage(null);
+      setSecurityActionLoading('disable');
+      const response = await api.post('/auth/2fa/disable');
+      setSecurityStatus(response.data.security);
+      setRecoveryCodesPreview([]);
+      setTotpSetup(null);
+      setSecurityMessage('Desactivamos el segundo factor y revocamos los equipos confiables.');
+      await refresh();
+    } catch (disableError) {
+      setError(humanizeApiError(disableError, { fallback: 'No pudimos desactivar 2FA.' }));
+    } finally {
+      setSecurityActionLoading(null);
+    }
+  }
+
+  async function handleRegenerateRecoveryCodes() {
+    try {
+      setError(null);
+      setSecurityMessage(null);
+      setSecurityActionLoading('recovery:regenerate');
+      const response = await api.post('/auth/2fa/recovery-codes/regenerate');
+      setSecurityStatus(response.data.security);
+      setRecoveryCodesPreview(response.data.recoveryCodes ?? []);
+      setSecurityMessage('Generamos nuevos códigos de recuperación. Los anteriores dejaron de servir.');
+    } catch (recoveryError) {
+      setError(humanizeApiError(recoveryError, { fallback: 'No pudimos regenerar los códigos de recuperación.' }));
+    } finally {
+      setSecurityActionLoading(null);
+    }
+  }
+
+  async function handleRevokeTrustedDevice(deviceId: string) {
+    try {
+      setError(null);
+      setSecurityMessage(null);
+      setSecurityActionLoading(`device:${deviceId}`);
+      const response = await api.delete(`/auth/trusted-devices/${deviceId}`);
+      setSecurityStatus(response.data.security);
+      setSecurityMessage('El equipo confiable fue revocado.');
+    } catch (deviceError) {
+      setError(humanizeApiError(deviceError, { fallback: 'No pudimos revocar el equipo confiable.' }));
+    } finally {
+      setSecurityActionLoading(null);
     }
   }
 
@@ -2075,33 +2251,118 @@ export function ConfiguracionPage() {
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">{t('settingsPage.security.emailLabel')}</p>
-                <p className="mt-2 text-lg font-semibold text-ink">{user?.email ?? t('settingsPage.notAvailable')}</p>
+                <p className="mt-2 text-lg font-semibold text-ink">{securityStatus?.email ?? user?.email ?? t('settingsPage.notAvailable')}</p>
               </div>
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-stone-500">{t('settingsPage.security.statusLabel')}</p>
-                <p className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ${user?.emailVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                  {user?.emailVerified ? t('settingsPage.security.verifiedBadge') : t('settingsPage.security.unverifiedBadge')}
+                <p className={`mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ${securityStatus?.emailVerified ?? user?.emailVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {securityStatus?.emailVerified ?? user?.emailVerified ? t('settingsPage.security.verifiedBadge') : t('settingsPage.security.unverifiedBadge')}
                 </p>
-                {user?.emailVerifiedAt ? <p className="mt-2 text-sm text-stone-600">{t('settingsPage.security.verifiedAtLabel')}: {formatDate(user.emailVerifiedAt, locale) ?? user.emailVerifiedAt}</p> : null}
+                {(securityStatus?.emailVerifiedAt ?? user?.emailVerifiedAt) ? <p className="mt-2 text-sm text-stone-600">{t('settingsPage.security.verifiedAtLabel')}: {formatDate(securityStatus?.emailVerifiedAt ?? user?.emailVerifiedAt, locale) ?? securityStatus?.emailVerifiedAt ?? user?.emailVerifiedAt}</p> : null}
               </div>
             </div>
 
             <div className="mt-6 rounded-[1.75rem] border border-dashed border-stone-200 bg-stone-50 p-5 text-sm text-stone-700">
               <p className="font-semibold text-ink">{t('settingsPage.security.validationTitle')}</p>
-              <p className="mt-2">{user?.emailVerified ? t('settingsPage.security.validationVerifiedDescription') : t('settingsPage.security.validationPendingDescription')}</p>
-              {!user?.emailVerified ? (
+              <p className="mt-2">{securityStatus?.emailVerified ?? user?.emailVerified ? t('settingsPage.security.validationVerifiedDescription') : t('settingsPage.security.validationPendingDescription')}</p>
+              {!(securityStatus?.emailVerified ?? user?.emailVerified) ? (
                 <button type="button" disabled={sendingVerification} className="mt-4 rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleSendVerificationEmail()}>
                   {sendingVerification ? t('common.status.saving') : t('settingsPage.security.sendVerificationAction')}
                 </button>
               ) : null}
               {verificationMessage ? <p className="mt-3 text-sm text-emerald-700">{verificationMessage}</p> : null}
             </div>
+
+            <div className="mt-6 rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5 text-sm text-stone-700">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="font-semibold text-ink">Segundo factor</p>
+                  <p className="mt-2">
+                    {loadingSecurity
+                      ? 'Cargando configuración de seguridad...'
+                      : securityStatus?.twoFactorEnabled
+                        ? `Activo por ${securityStatus.twoFactorMethod === 'TOTP' ? 'app Authenticator' : 'email'}. Códigos de recuperación disponibles: ${securityStatus.recoveryCodesRemaining}.`
+                        : 'Todavía no activaste un segundo factor para este usuario.'}
+                  </p>
+                </div>
+                {securityStatus?.twoFactorEnabled ? (
+                  <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-700 disabled:opacity-60" disabled={securityActionLoading === 'disable'} onClick={() => void handleDisableTwoFactor()}>
+                    {securityActionLoading === 'disable' ? t('common.status.saving') : 'Desactivar 2FA'}
+                  </button>
+                ) : null}
+              </div>
+
+              {!securityStatus?.twoFactorEnabled ? (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" disabled={securityActionLoading === 'totp:start'} onClick={() => void handleStartTotpSetup()}>
+                    {securityActionLoading === 'totp:start' ? t('common.status.saving') : 'Activar con Authenticator'}
+                  </button>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" disabled={securityActionLoading === 'email:enable' || !(securityStatus?.emailVerified ?? user?.emailVerified)} onClick={() => void handleEnableEmailTwoFactor()}>
+                    {securityActionLoading === 'email:enable' ? t('common.status.saving') : 'Activar con email'}
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" disabled={securityActionLoading === 'recovery:regenerate'} onClick={() => void handleRegenerateRecoveryCodes()}>
+                    {securityActionLoading === 'recovery:regenerate' ? t('common.status.saving') : 'Regenerar recovery codes'}
+                  </button>
+                </div>
+              )}
+
+              {totpSetup ? (
+                <div className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
+                  <p className="font-semibold text-ink">Configurar app Authenticator</p>
+                  <p className="mt-2 text-sm text-stone-600">Usá la clave manual o el link `otpauth` en tu app. Luego ingresá el código actual para confirmar.</p>
+                  <p className="mt-3 rounded-xl bg-stone-100 px-3 py-2 font-mono text-sm text-stone-800 break-all">{totpSetup.manualEntryKey}</p>
+                  <p className="mt-2 text-xs text-stone-500 break-all">{totpSetup.otpauthUrl}</p>
+                  <div className="mt-4 flex flex-col gap-3 md:flex-row">
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={totpCode} onChange={(event) => setTotpCode(event.target.value)} placeholder="Código de 6 dígitos" />
+                    <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" disabled={securityActionLoading === 'totp:confirm'} onClick={() => void handleConfirmTotpSetup()}>
+                      {securityActionLoading === 'totp:confirm' ? t('common.status.saving') : 'Confirmar Authenticator'}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {securityMessage ? <p className="mt-4 text-sm text-emerald-700">{securityMessage}</p> : null}
+              {recoveryCodesPreview.length > 0 ? (
+                <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="font-semibold text-amber-900">Guardá estos códigos de recuperación</p>
+                  <p className="mt-2 text-sm text-amber-900/80">Cada código sirve una sola vez. Copialos ahora; esta vista puede desaparecer al refrescar.</p>
+                  <div className="mt-3 grid gap-2 md:grid-cols-2">
+                    {recoveryCodesPreview.map((code) => <p key={code} className="rounded-xl bg-white px-3 py-2 font-mono text-sm text-stone-800">{code}</p>)}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="mt-6 rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5 text-sm text-stone-700">
+              <p className="font-semibold text-ink">Equipos confiables</p>
+              <p className="mt-2">Si marcás “recordar este equipo” en el login, el sistema puede omitir el segundo factor por 30 días en ese navegador.</p>
+              <div className="mt-4 space-y-3">
+                {securityStatus?.trustedDevices?.length ? securityStatus.trustedDevices.map((device) => (
+                  <div key={device.id} className="rounded-2xl border border-stone-200 bg-white px-4 py-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-ink">{device.deviceLabel || 'Equipo sin nombre'}</p>
+                        <p className="mt-1 text-xs text-stone-500">{device.userAgent || 'User-Agent no disponible'}</p>
+                        <p className="mt-1 text-xs text-stone-500">Último uso: {formatDate(device.lastUsedAt ?? device.createdAt, locale) ?? device.lastUsedAt ?? device.createdAt}</p>
+                        <p className="mt-1 text-xs text-stone-500">Vence: {formatDate(device.expiresAt, locale) ?? device.expiresAt}</p>
+                      </div>
+                      <button type="button" className="rounded-2xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-60" disabled={securityActionLoading === `device:${device.id}`} onClick={() => void handleRevokeTrustedDevice(device.id)}>
+                        {securityActionLoading === `device:${device.id}` ? t('common.status.saving') : 'Revocar'}
+                      </button>
+                    </div>
+                  </div>
+                )) : <p className="text-sm text-stone-500">Todavía no hay equipos confiables registrados.</p>}
+              </div>
+            </div>
           </div>
 
           <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.security.nextStepEyebrow')}</p>
             <h2 className="font-display text-2xl text-ink">{t('settingsPage.security.nextStepTitle')}</h2>
-            <p className="mt-3 text-sm text-stone-600">{t('settingsPage.security.nextStepDescription')}</p>
+            <p className="mt-3 text-sm text-stone-600">La base ya queda lista para exigir 2FA obligatorio por rol, revocar sesiones sensibles y sumar políticas por cuenta. Email sirve como fallback; Authenticator es la opción recomendada para Superadmin.</p>
           </div>
         </div>
       ) : null}

@@ -205,7 +205,8 @@ export default function App() {
         <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
         <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
         <Route path="sistema/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
-        <Route path="sistema/mercadopago" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
+        <Route path="sistema/mercadopago" element={<Navigate to="/app/sistema/variables-entorno" replace />} />
+        <Route path="sistema/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
         <Route path="sistema/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
         <Route path="sistema/alertas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
         <Route path="sistema/auditoria" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />

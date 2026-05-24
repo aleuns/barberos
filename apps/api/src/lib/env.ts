@@ -69,6 +69,7 @@ const envSchema = z.object({
   SMTP_USER: z.string().min(1).optional(),
   SMTP_PASS: z.string().min(1).optional(),
   SMTP_FROM: z.string().min(1).optional(),
+  SMTP_REPLY_TO: z.string().min(1).optional(),
   SYSTEM_SECRET_ENCRYPTION_KEY: z.string().min(16).optional(),
   EMAIL_VERIFICATION_URL: z.string().url().optional(),
   PLAN_INITIAL_MONTHLY: z.string().optional(),
@@ -148,5 +149,6 @@ export const env = {
   BACKUP_POSTGRES_SERVICE: parsedEnv.BACKUP_POSTGRES_SERVICE ?? 'postgres',
   SMTP_PORT: parsedEnv.SMTP_PORT ?? 587,
   SMTP_SECURE: parsedEnv.SMTP_SECURE === 'true',
+  SMTP_REPLY_TO: parsedEnv.SMTP_REPLY_TO,
   EMAIL_VERIFICATION_URL: parsedEnv.EMAIL_VERIFICATION_URL ?? `${parsedEnv.WEB_ORIGIN}/verify-email`,
 };

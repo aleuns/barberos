@@ -5,6 +5,7 @@ import { accountPlanSchema, accountPlanToPaidPlanId } from '@barberos/shared';
 import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
+import { env } from '../lib/env';
 import { createMercadoPagoRecurringSubscription, summarizeMercadoPagoPreapproval, summarizeMercadoPagoUser } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { findUserForAuth, serializeSession } from './auth';
@@ -13,6 +14,7 @@ import { requireSuperadmin } from '../middlewares/platform';
 import { containsMercadoPagoPlaceholderValue, getMaskedMercadoPagoRuntimeConfig, importMercadoPagoConfigFromEnv, mercadoPagoSecretKeys, mercadoPagoSettingKeys, resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
 import { listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { secretService } from '../services/secret.service';
+import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 
@@ -59,6 +61,24 @@ const systemMercadoPagoTestSubscriptionSchema = z.object({
 
 const importMercadoPagoEnvSchema = z.object({
   replaceExisting: z.boolean().default(false),
+});
+
+const updateSmtpConfigSchema = z.object({
+  host: z.string().trim().min(1).nullable().optional(),
+  port: z.coerce.number().int().positive().max(65535).nullable().optional(),
+  secure: z.boolean().nullable().optional(),
+  from: z.string().trim().min(3).nullable().optional(),
+  replyTo: z.string().trim().email().nullable().optional(),
+  user: z.string().trim().min(1).nullable().optional(),
+  pass: z.string().trim().min(1).nullable().optional(),
+});
+
+const importSmtpEnvSchema = z.object({
+  replaceExisting: z.boolean().default(false),
+});
+
+const smtpTestSendSchema = z.object({
+  to: z.string().trim().email(),
 });
 
 type HealthStatus = 'ok' | 'warning' | 'critical';
@@ -651,8 +671,20 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return getSystemVersionSnapshot();
   });
 
+  app.get('/system/runtime-secrets', systemAccess, async () => {
+    return {
+      jwtSecretConfigured: Boolean(env.JWT_SECRET),
+      systemSecretEncryptionKeyConfigured: Boolean(env.SYSTEM_SECRET_ENCRYPTION_KEY),
+      totpAvailable: Boolean(env.SYSTEM_SECRET_ENCRYPTION_KEY),
+    };
+  });
+
   app.get('/system/mercadopago', systemAccess, async () => {
     return getMaskedMercadoPagoRuntimeConfig();
+  });
+
+  app.get('/system/smtp', systemAccess, async () => {
+    return getMaskedSmtpRuntimeConfig();
   });
 
   app.put('/system/mercadopago', systemAccess, async (request, reply) => {
@@ -753,6 +785,112 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       return reply.code(400).send({
         ok: false,
         message: error instanceof Error ? error.message : 'No pudimos importar la configuración desde .env.',
+      });
+    }
+  });
+
+  app.put('/system/smtp', systemAccess, async (request, reply) => {
+    const input = updateSmtpConfigSchema.parse(request.body ?? {});
+    const actorUserId = request.authUser!.id;
+
+    const settingUpdates = [
+      [smtpSettingKeys.host, input.host],
+      [smtpSettingKeys.port, input.port === undefined ? undefined : input.port === null ? null : String(input.port)],
+      [smtpSettingKeys.secure, input.secure === undefined ? undefined : input.secure === null ? null : String(input.secure)],
+      [smtpSettingKeys.from, input.from],
+      [smtpSettingKeys.replyTo, input.replyTo],
+    ] as const;
+
+    for (const [key, value] of settingUpdates) {
+      if (value === undefined) {
+        continue;
+      }
+
+      if (value === null) {
+        await systemSettingsService.deleteSetting(key, 'global', actorUserId);
+        continue;
+      }
+
+      await systemSettingsService.setSetting({
+        key,
+        value,
+        category: 'communications',
+        environment: 'global',
+        updatedByUserId: actorUserId,
+      });
+    }
+
+    const secretUpdates = [
+      [smtpSecretKeys.user, input.user],
+      [smtpSecretKeys.pass, input.pass],
+    ] as const;
+
+    for (const [key, value] of secretUpdates) {
+      if (value === undefined) {
+        continue;
+      }
+
+      if (value === null) {
+        await secretService.deleteSecret(key, 'global', actorUserId);
+        continue;
+      }
+
+      try {
+        await secretService.setSecret({
+          key,
+          value,
+          category: 'communications',
+          environment: 'global',
+          updatedByUserId: actorUserId,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('SYSTEM_SECRET_ENCRYPTION_KEY')) {
+          return reply.badRequest('SYSTEM_SECRET_ENCRYPTION_KEY no está configurada. No se pueden guardar secretos SMTP en DB.');
+        }
+
+        throw error;
+      }
+    }
+
+    return getMaskedSmtpRuntimeConfig();
+  });
+
+  app.post('/system/smtp/import-env', systemAccess, async (request, reply) => {
+    const input = importSmtpEnvSchema.parse(request.body ?? {});
+
+    try {
+      const config = await importSmtpConfigFromEnv({
+        replaceExisting: input.replaceExisting,
+        updatedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        config,
+      };
+    } catch (error) {
+      return reply.code(400).send({
+        ok: false,
+        message: error instanceof Error ? error.message : 'No pudimos importar la configuración SMTP desde .env.',
+      });
+    }
+  });
+
+  app.post('/system/smtp/test-send', systemAccess, async (request, reply) => {
+    const input = smtpTestSendSchema.parse(request.body ?? {});
+
+    try {
+      const result = await testSmtpDelivery({ to: input.to });
+      return {
+        ok: true,
+        result,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos enviar el email de prueba.';
+      await storeSmtpLastError(message, request.authUser!.id);
+      return reply.code(400).send({
+        ok: false,
+        message,
       });
     }
   });

@@ -20,6 +20,17 @@ enum PlatformRole {
   SUPERADMIN
 }
 
+enum TwoFactorMethod {
+  TOTP
+  EMAIL
+}
+
+enum AuthChallengeType {
+  TOTP_SETUP
+  LOGIN_TOTP
+  LOGIN_EMAIL
+}
+
 enum SystemStatus {
   OK
   WARNING
@@ -342,6 +353,11 @@ model Usuario {
   passwordHash          String
   activo                Boolean                @default(true)
   platformRole          PlatformRole           @default(USER)
+  twoFactorEnabled      Boolean                @default(false)
+  twoFactorMethod       TwoFactorMethod?
+  twoFactorSecretCiphertext String?
+  twoFactorRecoveryCodesJson Json?
+  twoFactorEnabledAt    DateTime?
   emailVerifiedAt       DateTime?
   emailVerificationHash String?
   emailVerificationSentAt DateTime?
@@ -358,6 +374,8 @@ model Usuario {
   updatedSystemSettings SystemSetting[]         @relation("SystemSettingUpdatedBy")
   technicalAuditLogs    TechnicalAuditLog[]
   approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
+  authChallenges        AuthChallenge[]
+  trustedDevices        TrustedDevice[]
 }
 
 model Cuenta {
@@ -1478,6 +1496,39 @@ model TechnicalAuditLog {
   @@index([action, createdAt])
   @@index([entityType, entityId])
   @@index([actorUserId, createdAt])
+}
+
+model AuthChallenge {
+  id               String            @id @default(cuid())
+  userId           String
+  type             AuthChallengeType
+  codeHash         String?
+  secretCiphertext String?
+  metadataJson     Json?
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  user             Usuario           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, createdAt])
+  @@index([expiresAt])
+}
+
+model TrustedDevice {
+  id          String   @id @default(cuid())
+  userId      String
+  tokenHash   String   @unique
+  deviceLabel String?
+  userAgent   String?
+  ip          String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime @default(now())
+  user        Usuario  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([userId, revokedAt])
 }
 
 model SystemSecret {

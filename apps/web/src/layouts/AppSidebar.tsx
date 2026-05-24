@@ -273,7 +273,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
         key: 'sistema',
         label: 'Sistema',
         path: '/app/sistema/estado',
-        activePaths: ['/app/sistema/estado', '/app/sistema/cuentas', '/app/sistema/versiones', '/app/sistema/mercadopago', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
+          activePaths: ['/app/sistema/estado', '/app/sistema/cuentas', '/app/sistema/versiones', '/app/sistema/mercadopago', '/app/sistema/variables-entorno', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
         icon: <Settings size={18} />,
       }]
     : [], [isPlatformSuperadmin]);

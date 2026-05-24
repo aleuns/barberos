@@ -1,6 +1,6 @@
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
-import type { AccountPlan, UserRole } from '@barberos/shared';
-import { api, setApiToken } from './api';
+import type { AccountPlan, TwoFactorMethod, UserRole } from '@barberos/shared';
+import { api, setApiToken, setTrustedDeviceToken } from './api';
 import { getActiveBarberiaRole } from './permissions';
 
 type AccountState = {
@@ -68,7 +68,18 @@ type BranchState = {
 
 type AuthState = {
   token: string | null;
-  user: { id: string; nombre: string; apellido: string; email: string; platformRole?: 'USER' | 'SUPERADMIN'; emailVerified?: boolean; emailVerifiedAt?: string | null } | null;
+  user: {
+    id: string;
+    nombre: string;
+    apellido: string;
+    email: string;
+    platformRole?: 'USER' | 'SUPERADMIN';
+    emailVerified?: boolean;
+    emailVerifiedAt?: string | null;
+    twoFactorEnabled?: boolean;
+    twoFactorMethod?: TwoFactorMethod | null;
+    recoveryCodesRemaining?: number;
+  } | null;
   // TODO: Renombrar conceptualmente activeBarberiaId/barberias a account semantics in a future migration without breaking current API contracts.
   barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>;
   activeBarberiaId: string | null;
@@ -104,7 +115,23 @@ type SessionPayload = {
   impersonation?: AuthState['impersonation'];
   account: AccountState | null;
   accessDecision: AuthState['accessDecision'];
+  trustedDeviceToken?: string | null;
 };
+
+type TwoFactorChallengePayload = {
+  requiresTwoFactor: true;
+  challengeId: string;
+  method: TwoFactorMethod;
+  expiresAt: string;
+  maskedEmail?: string | null;
+  canTrustDevice: boolean;
+};
+
+type LoginResult = SessionPayload | TwoFactorChallengePayload;
+
+function isTwoFactorChallengePayload(value: LoginResult): value is TwoFactorChallengePayload {
+  return 'requiresTwoFactor' in value && value.requiresTwoFactor === true;
+}
 
 type AuthContextValue = AuthState & {
   loading: boolean;
@@ -112,7 +139,9 @@ type AuthContextValue = AuthState & {
   isImpersonating: boolean;
   isPlatformSuperadmin: boolean;
   canUseAllSucursales: boolean;
-  login: (email: string, password: string) => Promise<SessionPayload>;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  verifyTwoFactor: (payload: { challengeId: string; code: string; trustDevice?: boolean; deviceLabel?: string | null }) => Promise<SessionPayload>;
+  resendTwoFactorEmail: (challengeId: string) => Promise<{ resent: boolean; expiresAt: string; maskedEmail?: string | null }>;
   register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string }) => Promise<SessionPayload>;
   createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
@@ -157,6 +186,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   function applySession(data: SessionPayload) {
+    if (data.trustedDeviceToken !== undefined) {
+      setTrustedDeviceToken(data.trustedDeviceToken ?? null);
+    }
+
     setState({
       token: data.token,
       user: data.user,
@@ -191,8 +224,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   async function login(email: string, password: string) {
-    const { data } = await api.post<SessionPayload>('/auth/login', { email, password });
+    const { data } = await api.post<LoginResult>('/auth/login', { email, password });
+    if (isTwoFactorChallengePayload(data)) {
+      return data;
+    }
+
     applySession(data);
+    return data;
+  }
+
+  async function verifyTwoFactor(payload: { challengeId: string; code: string; trustDevice?: boolean; deviceLabel?: string | null }) {
+    const { data } = await api.post<SessionPayload>('/auth/2fa/verify', payload);
+    applySession(data);
+    return data;
+  }
+
+  async function resendTwoFactorEmail(challengeId: string) {
+    const { data } = await api.post<{ resent: boolean; expiresAt: string; maskedEmail?: string | null }>('/auth/2fa/email/resend', { challengeId });
     return data;
   }
 
@@ -253,6 +301,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       isPlatformSuperadmin,
       canUseAllSucursales,
       login,
+      verifyTwoFactor,
+      resendTwoFactorEmail,
       register,
       createBarberia,
       logout,

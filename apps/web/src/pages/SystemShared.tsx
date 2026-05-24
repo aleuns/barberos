@@ -14,7 +14,7 @@ export function SystemSectionNav() {
   const links = [
     { to: '/app/sistema/estado', label: 'Estado' },
     { to: '/app/sistema/cuentas', label: 'Cuentas' },
-    { to: '/app/sistema/mercadopago', label: 'Mercado Pago' },
+    { to: '/app/sistema/variables-entorno', label: 'Variables de Entorno' },
     { to: '/app/sistema/backups', label: 'Backups' },
     { to: '/app/sistema/alertas', label: 'Alertas' },
     { to: '/app/sistema/referidos', label: 'Referidos' },

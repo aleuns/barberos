@@ -24,12 +24,17 @@ type PublicAccount = {
 };
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, verifyTwoFactor, resendTwoFactorEmail } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [trustDevice, setTrustDevice] = useState(true);
+  const [deviceLabel, setDeviceLabel] = useState('Equipo habitual');
+  const [challenge, setChallenge] = useState<{ challengeId: string; method: 'TOTP' | 'EMAIL'; expiresAt: string; maskedEmail?: string | null } | null>(null);
+  const [resendMessage, setResendMessage] = useState('');
   const [error, setError] = useState('');
   const [publicAccount, setPublicAccount] = useState<PublicAccount | null>(null);
 
@@ -77,6 +82,29 @@ export function LoginPage() {
   const welcomeText = brandingEnabled ? publicAccount?.branding?.welcomeText : null;
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+
+    if (challenge) {
+      if (!twoFactorCode.trim()) {
+        setError('Ingresá el código de verificación.');
+        return;
+      }
+
+      try {
+        setError('');
+        setResendMessage('');
+        const session = await verifyTwoFactor({
+          challengeId: challenge.challengeId,
+          code: twoFactorCode,
+          trustDevice,
+          deviceLabel,
+        });
+        navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
+      } catch (verifyError) {
+        setError(humanizeApiError(verifyError, { fallback: 'No pudimos validar el segundo factor.' }));
+      }
+      return;
+    }
+
     const trimmedEmail = email.trim();
 
     if (!isValidEmail(trimmedEmail)) {
@@ -91,10 +119,38 @@ export function LoginPage() {
 
     try {
       setError('');
+      setResendMessage('');
       const session = await login(trimmedEmail, password);
-      navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
+      if ('requiresTwoFactor' in session && session.requiresTwoFactor) {
+        setChallenge({
+          challengeId: session.challengeId,
+          method: session.method,
+          expiresAt: session.expiresAt,
+          maskedEmail: session.maskedEmail ?? null,
+        });
+        setTwoFactorCode('');
+        return;
+      } else {
+        const authenticatedSession = session as Exclude<typeof session, { requiresTwoFactor: true }>;
+        navigate(authenticatedSession.accessDecision?.canAccessDashboard === false ? authenticatedSession.accessDecision.redirectTo : '/app');
+      }
     } catch (error) {
       setError(humanizeApiError(error, { authAction: 'login' }));
+    }
+  }
+
+  async function handleResendEmailCode() {
+    if (!challenge || challenge.method !== 'EMAIL') {
+      return;
+    }
+
+    try {
+      setError('');
+      const response = await resendTwoFactorEmail(challenge.challengeId);
+      setResendMessage(`Enviamos un nuevo código a ${response.maskedEmail ?? challenge.maskedEmail ?? 'tu correo'}.`);
+      setChallenge((current) => current ? { ...current, expiresAt: response.expiresAt } : current);
+    } catch (resendError) {
+      setError(humanizeApiError(resendError, { fallback: 'No pudimos reenviar el código por email.' }));
     }
   }
 
@@ -105,11 +161,40 @@ export function LoginPage() {
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.login.title')}</h1>
         {welcomeText ? <p className="mt-3 text-sm leading-6 text-stone-600">{welcomeText}</p> : null}
         <div className="mt-6 space-y-4">
-          <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="email" placeholder={t('auth.login.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
-          <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" placeholder={t('auth.login.passwordPlaceholder')} value={password} onChange={(e) => setPassword(e.target.value)} />
+          {!challenge ? (
+            <>
+              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="email" placeholder={t('auth.login.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" placeholder={t('auth.login.passwordPlaceholder')} value={password} onChange={(e) => setPassword(e.target.value)} />
+            </>
+          ) : (
+            <>
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                {challenge.method === 'TOTP'
+                  ? 'Ingresá el código de tu app Authenticator o uno de tus códigos de recuperación.'
+                  : `Te enviamos un código a ${challenge.maskedEmail ?? email}.`}
+              </div>
+              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="text" inputMode="numeric" placeholder={challenge.method === 'TOTP' ? 'Código de Authenticator o recovery code' : 'Código recibido por email'} value={twoFactorCode} onChange={(e) => setTwoFactorCode(e.target.value)} />
+              <label className="flex items-center gap-3 rounded-2xl border border-stone-200 px-4 py-3 text-sm text-stone-700">
+                <input type="checkbox" checked={trustDevice} onChange={(e) => setTrustDevice(e.target.checked)} />
+                Recordar este equipo por 30 días
+              </label>
+              {trustDevice ? <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="text" placeholder="Nombre del equipo (opcional)" value={deviceLabel} onChange={(e) => setDeviceLabel(e.target.value)} /> : null}
+            </>
+          )}
         </div>
         {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
-        <button className="mt-6 w-full rounded-2xl px-4 py-3 font-semibold text-white" style={{ backgroundColor: primaryColor }}>{t('auth.login.submit')}</button>
+        {resendMessage ? <p className="mt-4 text-sm text-emerald-700">{resendMessage}</p> : null}
+        <button className="mt-6 w-full rounded-2xl px-4 py-3 font-semibold text-white" style={{ backgroundColor: primaryColor }}>{challenge ? 'Verificar acceso' : t('auth.login.submit')}</button>
+        {challenge?.method === 'EMAIL' ? (
+          <button type="button" className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => void handleResendEmailCode()}>
+            Reenviar código por email
+          </button>
+        ) : null}
+        {challenge ? (
+          <button type="button" className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { setChallenge(null); setTwoFactorCode(''); setError(''); }}>
+            Volver al login con contraseña
+          </button>
+        ) : null}
         {smokeLoginEnabled ? (
           <Link
             className="mt-3 block w-full rounded-2xl border border-stone-300 px-4 py-3 text-center text-sm font-semibold text-stone-700"

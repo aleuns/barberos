@@ -80,6 +80,13 @@ export function applyTestEnvOverrides() {
   process.env.MERCADOPAGO_SUCCESS_URL = `${testWebOrigin}/payment/success`;
   process.env.MERCADOPAGO_PENDING_URL = `${testWebOrigin}/payment/pending`;
   process.env.MERCADOPAGO_FAILURE_URL = `${testWebOrigin}/payment/failure`;
+  process.env.SMTP_HOST = process.env.SMTP_HOST ?? 'smtp.test.local';
+  process.env.SMTP_PORT = process.env.SMTP_PORT ?? '587';
+  process.env.SMTP_SECURE = process.env.SMTP_SECURE ?? 'false';
+  process.env.SMTP_USER = process.env.SMTP_USER ?? 'tester@example.com';
+  process.env.SMTP_PASS = process.env.SMTP_PASS ?? 'smtp-test-password';
+  process.env.SMTP_FROM = process.env.SMTP_FROM ?? 'Barberos Test <no-reply@example.com>';
+  process.env.SMTP_REPLY_TO = process.env.SMTP_REPLY_TO ?? 'support@example.com';
 
   return {
     databaseUrl,
