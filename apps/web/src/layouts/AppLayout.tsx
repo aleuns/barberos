@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
 
 export function AppLayout() {
-  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, canAccessSystem, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout, showOperationalContextSelectors } = useAuth();
+  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, canAccessSystem, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout, showOperationalContextSelectors, localSuperadminTwoFactorBypassEnabled } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const { t } = useI18n();
@@ -28,6 +28,12 @@ export function AppLayout() {
         />
 
         <div className="min-w-0 flex-1 xl:pl-0">
+          {localSuperadminTwoFactorBypassEnabled ? (
+            <div className="border-b border-red-300 bg-red-50 px-6 py-4 text-sm text-red-950">
+              <p className="font-semibold uppercase tracking-[0.18em]">Bypass local de 2FA activo</p>
+              <p className="mt-1">La restricción obligatoria de 2FA para Superadmin está deshabilitada por configuración local de desarrollo.</p>
+            </div>
+          ) : null}
           {impersonation?.active ? (
             <div className="flex flex-col gap-3 border-b border-amber-300 bg-amber-50 px-6 py-4 text-sm text-amber-950 md:flex-row md:items-center md:justify-between">
               <div>

@@ -385,6 +385,11 @@ test('totp setup from security can be confirmed and then requires authenticator 
 test('superadmin without 2FA receives restricted bootstrap session until activating second factor', async () => {
   const app = await buildServer();
   const fixture = await createSuperadminFixture();
+  const previousValue = env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION;
+  const previousEncryptionKey = env.SYSTEM_SECRET_ENCRYPTION_KEY;
+
+  env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION = false;
+  env.SYSTEM_SECRET_ENCRYPTION_KEY = 'test-two-factor-encryption-key-123456';
 
   try {
     const loginResponse = await app.inject({
@@ -434,6 +439,47 @@ test('superadmin without 2FA receives restricted bootstrap session until activat
     assert.equal(startTotpResponse.statusCode, 200);
     assert.ok(startTotpResponse.json().challengeId);
   } finally {
+    env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION = previousValue;
+    env.SYSTEM_SECRET_ENCRYPTION_KEY = previousEncryptionKey;
+    await cleanupSuperadminFixture(fixture);
+    await app.close();
+  }
+});
+
+test('development flag can disable superadmin 2FA bootstrap restriction locally', async () => {
+  const app = await buildServer();
+  const fixture = await createSuperadminFixture();
+  const previousValue = env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION;
+
+  env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION = true;
+
+  try {
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.email,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(loginResponse.statusCode, 200);
+    const loginBody = loginResponse.json();
+    assert.ok(loginBody.token);
+    assert.equal(loginBody.securitySetupRequired, false);
+    assert.equal(loginBody.localSuperadminTwoFactorBypassEnabled, true);
+
+    const systemResponse = await app.inject({
+      method: 'GET',
+      url: '/api/system/health',
+      headers: {
+        authorization: `Bearer ${loginBody.token}`,
+      },
+    });
+
+    assert.equal(systemResponse.statusCode, 200);
+  } finally {
+    env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION = previousValue;
     await cleanupSuperadminFixture(fixture);
     await app.close();
   }

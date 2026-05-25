@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChevronDown,
   Gift,
+  Inbox,
   LayoutDashboard,
   Lock,
   Package2,
@@ -22,6 +23,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../lib/auth';
+import { useNotifications } from '../lib/notifications';
 import { accountHasFeature, type FrontendAccountFeature } from '../lib/accountPlan';
 import { canAccessReportsCenter, resolveInsightsRole } from '../lib/insights';
 import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from '../lib/permissions';
@@ -32,6 +34,7 @@ type SidebarLeaf = {
   label: string;
   path: string;
   icon: ReactNode;
+  badgeCount?: number;
   activePaths?: string[];
   requiredFeature?: FrontendAccountFeature;
   requiredPermission?: AppPermission;
@@ -86,6 +89,7 @@ function SidebarLeafLink({ item, collapsed, onNavigate }: { item: SidebarLeaf; c
     >
       <span className="sidebar-icon">{disabled ? <Lock size={16} /> : item.icon}</span>
       {!collapsed ? <span className="sidebar-label">{item.label}</span> : null}
+      {item.badgeCount && item.badgeCount > 0 ? <span className="ml-auto inline-flex min-w-6 items-center justify-center rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">{item.badgeCount > 99 ? '99+' : item.badgeCount}</span> : null}
     </Link>
   );
 }
@@ -137,6 +141,7 @@ function SidebarGroupBlock({
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
   const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem } = useAuth();
+  const { unreadByArea } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
   const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: canAccessSystem ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, canAccessSystem, user?.platformRole]);
@@ -156,13 +161,22 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'appointments',
     },
     {
+      key: 'solicitudes-publicas',
+      label: 'Solicitudes',
+      path: '/app/solicitudes-publicas',
+      icon: <Inbox size={18} />,
+      badgeCount: unreadByArea.appointmentRequests,
+      requiredFeature: 'PUBLIC_BOOKING',
+      requiredPermission: 'appointments',
+    },
+    {
       key: 'barberos',
       label: t('sidebar.barbers'),
       path: '/app/barberos',
       icon: <Scissors size={18} />,
       requiredPermission: 'barbers',
     },
-  ], [t]);
+  ], [t, unreadByArea.appointmentRequests]);
   const groupedItems = useMemo<SidebarGroup[]>(() => [
     {
       key: 'ventas',

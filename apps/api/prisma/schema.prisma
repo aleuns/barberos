@@ -316,6 +316,45 @@ enum PublicBookingHoldStatus {
   CANCELLED
 }
 
+enum AppNotificationType {
+  APPOINTMENT_REQUEST_CREATED
+  APPOINTMENT_REQUEST_UPDATED
+  PAYMENT_PENDING
+  PAYMENT_FAILED
+  SUBSCRIPTION_PAST_DUE
+  PUBLIC_CONTACT_RECEIVED
+  SYSTEM_ALERT_CREATED
+}
+
+enum AppNotificationSeverity {
+  INFO
+  SUCCESS
+  WARNING
+  CRITICAL
+}
+
+enum AppNotificationStatus {
+  UNREAD
+  READ
+  ARCHIVED
+  RESOLVED
+}
+
+enum AppNotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+  WEB_PUSH
+}
+
+enum AppNotificationArea {
+  APPOINTMENT_REQUESTS
+  PAYMENTS
+  SYSTEM
+  GENERAL
+}
+
 enum PublicBookingLeadStatus {
   NEW
   CONTACTED
@@ -374,6 +413,7 @@ model Usuario {
   updatedSystemSettings SystemSetting[]         @relation("SystemSettingUpdatedBy")
   technicalAuditLogs    TechnicalAuditLog[]
   approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
+  appNotifications      AppNotification[]
   authChallenges        AuthChallenge[]
   trustedDevices        TrustedDevice[]
 }
@@ -409,6 +449,7 @@ model Cuenta {
   paymentWebhookEvents PaymentWebhookEvent[]
   subscriptionChanges AccountSubscriptionChange[]
   subscriptionEvents SubscriptionEvent[]
+  appNotifications   AppNotification[]
 
   @@index([isActive, deletedAt])
 }
@@ -693,6 +734,7 @@ model Barberia {
   publicBookingRequests      PublicBookingRequest[]
   publicBookingHolds         PublicBookingHold[]
   publicBookingLeads         PublicBookingLead[]
+  appNotifications           AppNotification[]
 
   @@index([cuentaId])
 }
@@ -1479,6 +1521,38 @@ model PublicBookingLead {
 
   @@index([barberiaId, status, createdAt])
   @@index([customerId])
+}
+
+model AppNotification {
+  id             String                @id @default(cuid())
+  barberiaId     String?
+  cuentaId       String?
+  userId         String
+  type           AppNotificationType
+  severity       AppNotificationSeverity @default(INFO)
+  status         AppNotificationStatus @default(UNREAD)
+  primaryChannel AppNotificationChannel @default(IN_APP)
+  area           AppNotificationArea   @default(GENERAL)
+  title          String
+  message        String
+  targetUrl      String?
+  entityType     String?
+  entityId       String?
+  metadata       Json?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  readAt         DateTime?
+  archivedAt     DateTime?
+  resolvedAt     DateTime?
+  barberia       Barberia?             @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  cuenta         Cuenta?               @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+  user           Usuario               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([barberiaId, status, createdAt])
+  @@index([cuentaId, status, createdAt])
+  @@index([area, status, createdAt])
+  @@index([entityType, entityId])
 }
 
 model TechnicalAuditLog {

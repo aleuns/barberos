@@ -276,6 +276,102 @@ test('GET /api/public/landing/by-slug/:slug/availability respeta la agenda públ
   }
 });
 
+test('GET /api/public/landing/by-slug/:slug/availability combina varios servicios y ajusta la duración del slot', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [
+            { barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId },
+            { barberiaId: fixture.barberiaId, serviceId: fixture.serviceBId },
+          ],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '11:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=2026-05-21&serviceIds=${fixture.serviceAId}&serviceIds=${fixture.serviceBId}`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.deepEqual(body.services.map((service: { serviceId: string }) => service.serviceId).sort(), [fixture.serviceAId, fixture.serviceBId].sort());
+    assert.equal(body.totalDurationMinutes, 50);
+    assert.equal(body.totalEstimatedPrice, 20000);
+    assert.equal(body.slots.length, 1);
+    assert.equal(body.slots[0].horaInicio, '10:00');
+    assert.equal(body.slots[0].horaFin, '10:50');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/booking-holds usa la duración combinada de varios servicios', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [
+            { barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId },
+            { barberiaId: fixture.barberiaId, serviceId: fixture.serviceBId },
+          ],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        serviceIds: [fixture.serviceAId, fixture.serviceBId],
+        startsAt: '2026-05-21T10:00:00.000Z',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json();
+    assert.equal(body.hold.startsAt, '2026-05-21T10:00:00.000Z');
+    assert.equal(body.hold.endsAt, '2026-05-21T10:50:00.000Z');
+    assert.equal(body.totalDurationMinutes, 50);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/bookings confirma un hold y crea turno asociado', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();

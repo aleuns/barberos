@@ -30,6 +30,11 @@ const envSuffix = requestedAppEnv && requestedAppEnv !== 'development' ? `.${req
 
 const specificEnvCandidates = envSuffix
   ? [
+  path.resolve(cwd, `.env${envSuffix}.local`),
+  path.resolve(cwd, `apps/api/.env${envSuffix}.local`),
+  path.resolve(cwd, `../../.env${envSuffix}.local`),
+  path.resolve(__dirname, `../../.env${envSuffix}.local`),
+  path.resolve(__dirname, `../../../../.env${envSuffix}.local`),
       path.resolve(cwd, `.env${envSuffix}`),
       path.resolve(cwd, `apps/api/.env${envSuffix}`),
       path.resolve(cwd, `../../.env${envSuffix}`),
@@ -39,6 +44,11 @@ const specificEnvCandidates = envSuffix
   : [];
 
 const defaultEnvCandidates = [
+  path.resolve(cwd, '.env.local'),
+  path.resolve(cwd, 'apps/api/.env.local'),
+  path.resolve(cwd, '../../.env.local'),
+  path.resolve(__dirname, '../../.env.local'),
+  path.resolve(__dirname, '../../../../.env.local'),
   path.resolve(cwd, '.env'),
   path.resolve(cwd, 'apps/api/.env'),
   path.resolve(cwd, '../../.env'),
@@ -117,6 +127,7 @@ const envSchema = z.object({
   WEB_ORIGIN: z.string().url(),
   WEB_ORIGINS: z.string().optional(),
   API_PUBLIC_URL: z.string().url().optional(),
+  LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION: z.union([z.literal('true'), z.literal('false')]).optional(),
   BACKUP_DIR: z.string().optional(),
   BACKUP_SCHEDULE_ENABLED: z.union([z.literal('true'), z.literal('false')]).optional(),
   BACKUP_SCHEDULE_CRON: z.string().optional(),
@@ -184,6 +195,7 @@ export const env = {
   APP_VERSION: parsedEnv.APP_VERSION,
   GIT_SHA: parsedEnv.GIT_SHA,
   BUILD_DATE: parsedEnv.BUILD_DATE,
+  LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION: parsedEnv.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION === 'true' && (parsedEnv.APP_ENV ?? 'development') === 'development',
   SYSTEM_SECRET_ENCRYPTION_KEY: parsedEnv.SYSTEM_SECRET_ENCRYPTION_KEY,
   MERCADOPAGO_ENV: parsedEnv.MERCADOPAGO_ENV ?? 'sandbox',
   MERCADOPAGO_ACCESS_TOKEN: parsedEnv.MERCADOPAGO_ACCESS_TOKEN ?? parsedEnv.MERCADO_PAGO_ACCESS_TOKEN,

@@ -1,8 +1,9 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
 import { hasAccountFeature, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
-import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
+import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
+import { createAppointmentRequestNotifications } from './notifications';
 
 type LoadedPublicLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -68,6 +69,13 @@ type AvailabilitySlot = {
 type BusyRange = {
   start: number;
   end: number;
+};
+
+type SelectedServiceSummary = {
+  primaryService: SerializedService;
+  services: SerializedService[];
+  totalDurationMinutes: number;
+  totalEstimatedPrice: number;
 };
 
 const DEFAULT_SETTINGS: PublicBookingSettingsSnapshot = {
@@ -255,14 +263,59 @@ function resolveServicesForLanding(landing: LoadedPublicLanding, branch: Sucursa
     .filter((service): service is SerializedService => Boolean(service && service.active && service.isPublicVisible));
 }
 
-function resolveProfessionalCandidates(landing: LoadedPublicLanding, params: { branch: Sucursal; serviceId: string; barberId?: string | null; anyBarber?: boolean }) {
+function normalizeSelectedServiceIds(params: { serviceId?: string | null; serviceIds?: string[] | null }) {
+  const selectedIds = params.serviceIds && params.serviceIds.length > 0
+    ? params.serviceIds
+    : params.serviceId
+      ? [params.serviceId]
+      : [];
+
+  return Array.from(new Set(selectedIds.filter(Boolean)));
+}
+
+function resolveSelectedServices(landing: LoadedPublicLanding, params: { branch: Sucursal; serviceId?: string | null; serviceIds?: string[] | null }) {
   const services = resolveServicesForLanding(landing, params.branch);
-  const service = services.find((item) => item.serviceId === params.serviceId && item.isPublicBookable);
-  if (!service) {
+  const selectedServiceIds = normalizeSelectedServiceIds({ serviceId: params.serviceId, serviceIds: params.serviceIds });
+  if (selectedServiceIds.length === 0) {
+    throw new Error('Debes elegir al menos un servicio para continuar.');
+  }
+
+  const selectedServices = selectedServiceIds
+    .map((serviceId) => services.find((item) => item.serviceId === serviceId && item.isPublicBookable) ?? null)
+    .filter((service): service is SerializedService => Boolean(service));
+
+  if (selectedServices.length !== selectedServiceIds.length) {
     throw new Error('El servicio elegido no está disponible para reservas públicas.');
   }
 
-  const allActiveServiceIds = services.map((item) => item.serviceId);
+  const summary = calculateBookingSummary(selectedServices);
+
+  return {
+    primaryService: selectedServices[0],
+    services: selectedServices,
+    totalDurationMinutes: summary.totalDurationMinutes,
+    totalEstimatedPrice: summary.totalEstimatedPrice,
+  } satisfies SelectedServiceSummary;
+}
+
+function buildSelectedServicesNote(services: SerializedService[]) {
+  if (services.length <= 1) {
+    return null;
+  }
+
+  return `Servicios seleccionados: ${services.map((service) => service.name).join(', ')}.`;
+}
+
+function joinNotes(...parts: Array<string | null | undefined>) {
+  const normalizedParts = parts.map((part) => part?.trim()).filter(Boolean);
+  return normalizedParts.length > 0 ? normalizedParts.join('\n\n') : null;
+}
+
+function resolveProfessionalCandidates(landing: LoadedPublicLanding, params: { branch: Sucursal; serviceId?: string | null; serviceIds?: string[] | null; barberId?: string | null; anyBarber?: boolean }) {
+  const selection = resolveSelectedServices(landing, params);
+  const selectedServiceIds = new Set(selection.services.map((service) => service.serviceId));
+
+  const allActiveServiceIds = resolveServicesForLanding(landing, params.branch).map((item) => item.serviceId);
   const professionals = landing.barberia.barberos
     .filter((professional) => professional.activo && professional.sucursalId === params.branch.id && professional.activeForPublicBooking && professional.acceptsPublicBookings)
     .map((professional) => ({
@@ -282,21 +335,21 @@ function resolveProfessionalCandidates(landing: LoadedPublicLanding, params: { b
         serviceIds: resolveProfessionalServiceIds(professional.professionalServices.map((assignment) => assignment.serviceId), allActiveServiceIds),
       } satisfies SerializedProfessional,
     }))
-    .filter((entry) => entry.serialized.serviceIds.includes(service.serviceId));
+    .filter((entry) => Array.from(selectedServiceIds).every((serviceId) => entry.serialized.serviceIds.includes(serviceId)));
 
   if (params.barberId) {
     const selected = professionals.find((entry) => entry.serialized.professionalId === params.barberId) ?? null;
     if (!selected) {
       throw new Error('El profesional elegido no está disponible para el servicio y sucursal seleccionados.');
     }
-    return { service, professionals: [selected] };
+    return { ...selection, professionals: [selected] };
   }
 
   if (params.anyBarber) {
-    return { service, professionals };
+    return { ...selection, professionals };
   }
 
-  return { service, professionals };
+  return { ...selection, professionals };
 }
 
 function rangesOverlap(startA: number, endA: number, startB: number, endB: number) {
@@ -547,7 +600,8 @@ export async function cleanupExpiredPublicBookingHolds() {
 export async function getPublicAvailability(params: {
   landing: LoadedPublicLanding;
   date: string;
-  serviceId: string;
+  serviceId?: string | null;
+  serviceIds?: string[] | null;
   sucursalId?: string | null;
   barberId?: string | null;
   anyBarber?: boolean;
@@ -559,9 +613,10 @@ export async function getPublicAvailability(params: {
     throw new Error('Debes elegir una sucursal para consultar disponibilidad.');
   }
 
-  const { service, professionals } = resolveProfessionalCandidates(params.landing, {
+  const { primaryService, services, totalDurationMinutes, totalEstimatedPrice, professionals } = resolveProfessionalCandidates(params.landing, {
     branch,
     serviceId: params.serviceId,
+    serviceIds: params.serviceIds,
     barberId: params.barberId,
     anyBarber: params.anyBarber,
   });
@@ -625,7 +680,7 @@ export async function getPublicAvailability(params: {
 
     const suggested = suggestSlotsForProfessional({
       date: params.date,
-      durationMinutes: service.durationMinutes + serviceRequiresBuffer(service),
+      durationMinutes: totalDurationMinutes + services.reduce((sum, service) => sum + serviceRequiresBuffer(service), 0),
       incrementMinutes: settings.appointmentGridIntervalMinutes,
       busyRanges,
       availability: buildProfessionalAvailability(professional.source, professional.source.sucursal),
@@ -648,7 +703,10 @@ export async function getPublicAvailability(params: {
   return {
     mode: effectiveMode,
     branch,
-    service,
+    service: primaryService,
+    services,
+    totalDurationMinutes,
+    totalEstimatedPrice,
     professionals: professionals.map((entry) => entry.serialized),
     slots: dedupedSlots,
     settings,
@@ -735,7 +793,8 @@ function findMatchingAvailabilitySlot(slots: AvailabilitySlot[], startsAt: Date,
 
 export async function createPublicBookingHold(params: {
   landing: LoadedPublicLanding;
-  serviceId: string;
+  serviceId?: string | null;
+  serviceIds?: string[] | null;
   sucursalId: string;
   barberId?: string | null;
   startsAt: Date;
@@ -745,6 +804,7 @@ export async function createPublicBookingHold(params: {
     landing: params.landing,
     date: toDateOnly(params.startsAt),
     serviceId: params.serviceId,
+    serviceIds: params.serviceIds,
     sucursalId: params.sucursalId,
     barberId: params.barberId,
     anyBarber: params.anyBarber,
@@ -754,7 +814,7 @@ export async function createPublicBookingHold(params: {
     throw new Error('La landing no está configurada para confirmación automática de turnos.');
   }
 
-  if (availability.service.requiresApproval) {
+  if (availability.services.some((service) => service.requiresApproval)) {
     throw new Error('El servicio seleccionado requiere aprobación manual.');
   }
 
@@ -771,7 +831,7 @@ export async function createPublicBookingHold(params: {
       barberId: slot.professionalId,
       serviceId: availability.service.serviceId,
       startsAt: params.startsAt,
-      endsAt: addMinutes(params.startsAt, availability.service.durationMinutes),
+      endsAt: addMinutes(params.startsAt, availability.totalDurationMinutes),
       expiresAt: addMinutes(new Date(), settings.publicBookingHoldMinutes),
       status: 'ACTIVE',
       source: 'PUBLIC_LANDING',
@@ -782,6 +842,9 @@ export async function createPublicBookingHold(params: {
     hold,
     branch: availability.branch,
     service: availability.service,
+    services: availability.services,
+    totalDurationMinutes: availability.totalDurationMinutes,
+    totalEstimatedPrice: availability.totalEstimatedPrice,
     professional: availability.professionals.find((professional) => professional.professionalId === slot.professionalId) ?? null,
     settings,
   };
@@ -790,6 +853,8 @@ export async function createPublicBookingHold(params: {
 export async function confirmPublicAutoBooking(params: {
   landing: LoadedPublicLanding;
   holdId: string;
+  serviceId?: string | null;
+  serviceIds?: string[] | null;
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
@@ -828,6 +893,26 @@ export async function confirmPublicAutoBooking(params: {
     throw new Error('No pudimos reconstruir la reserva pública.');
   }
 
+  const selectedServiceIds = normalizeSelectedServiceIds({
+    serviceId: params.serviceId ?? hold.serviceId,
+    serviceIds: params.serviceIds,
+  });
+  const selection = resolveSelectedServices(params.landing, {
+    branch,
+    serviceId: selectedServiceIds[0] ?? hold.serviceId,
+    serviceIds: selectedServiceIds,
+  });
+
+  if (selection.primaryService.serviceId !== hold.serviceId) {
+    throw new Error('La reserva temporal no coincide con los servicios seleccionados.');
+  }
+
+  if (addMinutes(hold.startsAt, selection.totalDurationMinutes).getTime() !== hold.endsAt.getTime()) {
+    throw new Error('La reserva temporal no coincide con la duración solicitada.');
+  }
+
+  const selectedServicesNote = buildSelectedServicesNote(selection.services);
+
   const result = await prisma.$transaction(async (tx) => {
     const cliente = await upsertPublicClient(tx, {
       barberiaId: params.landing.barberiaId,
@@ -836,7 +921,7 @@ export async function confirmPublicAutoBooking(params: {
       fullName: params.customerName,
       phone: params.customerPhone,
       email: params.customerEmail || null,
-      note: `Reserva pública desde landing ${params.landing.slug}`,
+      note: joinNotes(`Reserva pública desde landing ${params.landing.slug}`, selectedServicesNote),
       acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
       acceptsMarketingNotifications: params.acceptsMarketingNotifications,
       preferredChannel: params.preferredChannel ?? null,
@@ -856,8 +941,8 @@ export async function confirmPublicAutoBooking(params: {
         estado: settings.publicBookingDefaultAppointmentStatus,
         estadoAtencion: 'PENDIENTE',
         estadoCobro: 'PENDIENTE',
-        precioEstimado: service.publicPrice,
-        observaciones: `Reserva pública automática desde landing ${params.landing.slug}`,
+        precioEstimado: selection.totalEstimatedPrice,
+        observaciones: joinNotes(`Reserva pública automática desde landing ${params.landing.slug}`, selectedServicesNote),
         source: 'PUBLIC_LANDING',
       },
     });
@@ -872,22 +957,22 @@ export async function confirmPublicAutoBooking(params: {
             barberoId: hold.barberId,
             fecha: new Date(`${toDateOnly(hold.startsAt)}T00:00:00`),
             estado: 'BORRADOR',
-            subtotal: service.publicPrice,
+            subtotal: selection.totalEstimatedPrice,
             descuentoTotal: 0,
-            total: service.publicPrice,
-            saldoPendiente: service.publicPrice,
-            observacion: `Reserva pública automática desde landing ${params.landing.slug}`,
+            total: selection.totalEstimatedPrice,
+            saldoPendiente: selection.totalEstimatedPrice,
+            observacion: joinNotes(`Reserva pública automática desde landing ${params.landing.slug}`, selectedServicesNote),
             items: {
-              create: [{
+              create: selection.services.map((selectedService) => ({
                 tipoItem: 'SERVICIO',
-                servicioId: hold.serviceId,
+                servicioId: selectedService.serviceId,
                 barberoId: hold.barberId,
-                descripcion: service.name,
+                descripcion: selectedService.name,
                 cantidad: 1,
-                precioUnitario: service.publicPrice,
+                precioUnitario: selectedService.publicPrice,
                 descuento: 0,
-                subtotal: service.publicPrice,
-              }],
+                subtotal: selectedService.publicPrice,
+              })),
             },
           },
           include: { items: true },
@@ -916,7 +1001,8 @@ export async function confirmPublicAutoBooking(params: {
 
 export async function createPublicBookingRequest(params: {
   landing: LoadedPublicLanding;
-  serviceId: string;
+  serviceId?: string | null;
+  serviceIds?: string[] | null;
   sucursalId: string;
   barberId?: string | null;
   requestedStartsAt: Date;
@@ -933,6 +1019,7 @@ export async function createPublicBookingRequest(params: {
     landing: params.landing,
     date: toDateOnly(params.requestedStartsAt),
     serviceId: params.serviceId,
+    serviceIds: params.serviceIds,
     sucursalId: params.sucursalId,
     barberId: params.barberId,
     anyBarber: params.anyBarber,
@@ -955,14 +1042,14 @@ export async function createPublicBookingRequest(params: {
       fullName: params.customerName,
       phone: params.customerPhone,
       email: params.customerEmail || null,
-      note: params.message || null,
+      note: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
       acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
       acceptsMarketingNotifications: params.acceptsMarketingNotifications,
       preferredChannel: params.preferredChannel ?? null,
       source: 'PUBLIC_LANDING',
     });
 
-    return tx.publicBookingRequest.create({
+    const request = await tx.publicBookingRequest.create({
       data: {
         barberiaId: params.landing.barberiaId,
         sucursalId: availability.branch.id,
@@ -973,8 +1060,8 @@ export async function createPublicBookingRequest(params: {
         customerPhone: params.customerPhone,
         customerEmail: params.customerEmail || null,
         requestedStartsAt: params.requestedStartsAt,
-        requestedEndsAt: addMinutes(params.requestedStartsAt, availability.service.durationMinutes),
-        message: params.message || null,
+        requestedEndsAt: addMinutes(params.requestedStartsAt, availability.totalDurationMinutes),
+        message: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
         status: 'PENDING',
         source: 'PUBLIC_LANDING',
       },
@@ -984,6 +1071,18 @@ export async function createPublicBookingRequest(params: {
         service: true,
       },
     });
+
+    await createAppointmentRequestNotifications(tx, {
+      barberiaId: params.landing.barberiaId,
+      cuentaId: params.landing.barberia.cuenta?.id ?? null,
+      requestId: request.id,
+      customerName: request.customerName,
+      serviceName: request.service.nombre,
+      barberName: request.barber ? `${request.barber.nombre} ${request.barber.apellido}`.trim() : null,
+      requestedStartsAt: request.requestedStartsAt,
+    });
+
+    return request;
   });
 
   return { request: requestRecord, availability };
@@ -992,6 +1091,7 @@ export async function createPublicBookingRequest(params: {
 export async function createPublicWhatsappLead(params: {
   landing: LoadedPublicLanding;
   serviceId?: string | null;
+  serviceIds?: string[] | null;
   sucursalId?: string | null;
   barberId?: string | null;
   requestedStartsAt?: Date | null;
@@ -1002,6 +1102,13 @@ export async function createPublicWhatsappLead(params: {
 }) {
   const branch = params.sucursalId ? params.landing.barberia.sucursales.find((item) => item.id === params.sucursalId) ?? null : null;
   const fallbackSucursalId = branch?.id ?? params.landing.barberia.sucursales[0]?.id ?? null;
+  const selection = branch
+    ? resolveSelectedServices(params.landing, {
+        branch,
+        serviceId: params.serviceId,
+        serviceIds: params.serviceIds,
+      })
+    : null;
   const customerName = params.customerName ?? null;
   const customerPhone = params.customerPhone ?? null;
   const customer = (customerName && customerPhone && fallbackSucursalId)
@@ -1012,7 +1119,7 @@ export async function createPublicWhatsappLead(params: {
         fullName: customerName,
         phone: customerPhone,
         email: params.customerEmail || null,
-        note: params.message,
+        note: joinNotes(params.message, buildSelectedServicesNote(selection?.services ?? [])),
         acceptsTransactionalNotifications: true,
         acceptsMarketingNotifications: false,
         preferredChannel: 'WHATSAPP',
@@ -1025,14 +1132,14 @@ export async function createPublicWhatsappLead(params: {
       barberiaId: params.landing.barberiaId,
       sucursalId: branch?.id ?? null,
       barberId: params.barberId ?? null,
-      serviceId: params.serviceId ?? null,
+      serviceId: selection?.primaryService.serviceId ?? params.serviceId ?? null,
       customerId: customer?.id ?? null,
       customerName: params.customerName || null,
       customerPhone: params.customerPhone || null,
       customerEmail: params.customerEmail || null,
       requestedStartsAt: params.requestedStartsAt ?? null,
-      requestedEndsAt: params.requestedStartsAt ? addMinutes(params.requestedStartsAt, 30) : null,
-      message: params.message,
+      requestedEndsAt: params.requestedStartsAt ? addMinutes(params.requestedStartsAt, selection?.totalDurationMinutes ?? 30) : null,
+      message: joinNotes(params.message, buildSelectedServicesNote(selection?.services ?? [])) ?? params.message,
       whatsappPhoneUsed: normalizeWhatsappPhone(branch?.publicWhatsappPhone ?? params.landing.bookingWhatsapp ?? params.landing.whatsapp ?? null),
       status: 'NEW',
       source: 'PUBLIC_LANDING',

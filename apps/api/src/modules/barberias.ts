@@ -372,6 +372,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
         barberiaId: activeBarberiaId,
         sucursalId: null,
         allSucursales: true,
+        impersonation: request.authUser?.impersonation ?? null,
         platformRole: request.authUser?.platformRole,
       });
 
@@ -403,6 +404,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       barberiaId: activeBarberiaId,
       sucursalId: sucursal.id,
       allSucursales: false,
+      impersonation: request.authUser?.impersonation ?? null,
       platformRole: request.authUser?.platformRole,
     });
 

@@ -413,6 +413,56 @@ test('POST /api/turnos rechaza un servicio no habilitado para el barbero', async
   }
 });
 
+test('POST /api/turnos falla si no se informa barberoId', async () => {
+  const app = await buildServer();
+  const fixture = await createOverlapFixture();
+
+  try {
+    const payload = createTurnoPayload(fixture) as Record<string, unknown>;
+    delete payload.barberoId;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/turnos',
+      headers: authHeader(app, fixture),
+      payload,
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body, /debes seleccionar un barbero/i);
+  } finally {
+    await cleanupOverlapFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/turnos falla si el barbero pertenece a otra barbería', async () => {
+  const app = await buildServer();
+  const fixture = await createOverlapFixture();
+  const foreignFixture = await createOverlapFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/turnos',
+      headers: authHeader(app, fixture),
+      payload: {
+        ...createTurnoPayload(fixture),
+        barberoId: foreignFixture.barberoId,
+        horaInicio: '11:00',
+        horaFin: '11:30',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body, /barbero válido de esta barbería/i);
+  } finally {
+    await cleanupOverlapFixture(foreignFixture);
+    await cleanupOverlapFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/turnos rechaza horarios fuera de la agenda habilitada del barbero', async () => {
   const app = await buildServer();
   const fixture = await createOverlapFixture();

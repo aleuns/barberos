@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './notifications';
+
 const optionalNullableString = z.string().optional().nullable();
 
 function normalizeToken(value: string) {
@@ -693,16 +695,57 @@ export const publicBookingSettingsSchema = z.object({
   publicBookingAskMarketingConsent: z.boolean().default(true),
 });
 
-export const publicBookingAvailabilityQuerySchema = z.object({
-  serviceId: z.string().cuid(),
+const publicBookingSelectedServiceIdsSchema = z.preprocess((value) => {
+  if (Array.isArray(value)) {
+    return value
+      .flatMap((entry) => (typeof entry === 'string' ? entry.split(',') : []))
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  }
+
+  if (typeof value === 'string') {
+    return value.split(',').map((entry) => entry.trim()).filter(Boolean);
+  }
+
+  return value;
+}, z.array(z.string().cuid()).min(1).optional());
+
+function withPublicBookingServiceSelection<T extends z.ZodRawShape>(shape: T, options?: { required?: boolean }) {
+  return z.object({
+    ...shape,
+    serviceId: z.string().cuid().optional(),
+    serviceIds: publicBookingSelectedServiceIdsSchema,
+  }).transform((value) => {
+    const serviceIds = value.serviceIds && value.serviceIds.length > 0
+      ? Array.from(new Set(value.serviceIds))
+      : value.serviceId
+        ? [value.serviceId]
+        : [];
+
+    return {
+      ...value,
+      serviceId: value.serviceId ?? serviceIds[0],
+      serviceIds,
+    };
+  }).superRefine((value, context) => {
+    if (options?.required !== false && (!value.serviceId || value.serviceIds.length === 0)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Debes elegir al menos un servicio.',
+        path: ['serviceId'],
+      });
+    }
+  });
+}
+
+export const publicBookingAvailabilityQuerySchema = withPublicBookingServiceSelection({
   sucursalId: z.string().cuid().optional(),
   barberId: z.string().cuid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   anyBarber: z.union([z.literal('true'), z.literal('false'), z.boolean()]).optional().transform((value) => value === true || value === 'true'),
 });
 
-export const publicBookingHoldCreateSchema = z.object({
-  serviceId: z.string().cuid(),
+export const publicBookingHoldCreateSchema = withPublicBookingServiceSelection({
   sucursalId: z.string().cuid(),
   barberId: z.string().cuid().optional().nullable(),
   startsAt: z.string().datetime(),
@@ -711,7 +754,7 @@ export const publicBookingHoldCreateSchema = z.object({
   anyBarber: z.boolean().optional().default(false),
 });
 
-export const publicBookingConfirmationSchema = z.object({
+export const publicBookingConfirmationSchema = withPublicBookingServiceSelection({
   holdId: z.string().cuid(),
   customerName: z.string().trim().min(2),
   customerPhone: z.string().trim().min(6),
@@ -719,10 +762,9 @@ export const publicBookingConfirmationSchema = z.object({
   acceptsTransactionalNotifications: z.boolean(),
   acceptsMarketingNotifications: z.boolean().optional().default(false),
   preferredChannel: preferredContactChannelSchema.optional().nullable(),
-});
+}, { required: false });
 
-export const publicBookingRequestCreateSchema = z.object({
-  serviceId: z.string().cuid(),
+export const publicBookingRequestCreateSchema = withPublicBookingServiceSelection({
   sucursalId: z.string().cuid(),
   barberId: z.string().cuid().optional().nullable(),
   requestedStartsAt: z.string().datetime(),
@@ -738,6 +780,7 @@ export const publicBookingRequestCreateSchema = z.object({
 
 export const publicWhatsappLeadCreateSchema = z.object({
   serviceId: z.string().cuid().optional().nullable(),
+  serviceIds: publicBookingSelectedServiceIdsSchema.nullable().optional(),
   sucursalId: z.string().cuid().optional().nullable(),
   barberId: z.string().cuid().optional().nullable(),
   requestedStartsAt: z.string().datetime().optional().nullable(),
@@ -745,7 +788,14 @@ export const publicWhatsappLeadCreateSchema = z.object({
   customerPhone: z.string().trim().min(6).optional().or(z.literal('')).nullable(),
   customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
   message: z.string().trim().min(2).max(1000),
-});
+}).transform((value) => ({
+  ...value,
+  serviceIds: value.serviceIds && value.serviceIds.length > 0
+    ? Array.from(new Set(value.serviceIds))
+    : value.serviceId
+      ? [value.serviceId]
+      : [],
+}));
 
 export const professionalServiceAssignmentSchema = z.object({
   professionalId: z.string().min(1),

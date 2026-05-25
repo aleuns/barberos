@@ -31,6 +31,7 @@ import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
+import { PublicBookingRequestsPage } from './pages/PublicBookingRequestsPage';
 import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
@@ -245,6 +246,7 @@ export default function App() {
             <Route path="proveedores" element={<RoleGate permission="suppliers"><FeatureGate feature="PURCHASING"><ProveedoresPage /></FeatureGate></RoleGate>} />
             <Route path="compras" element={<RoleGate permission="purchases"><FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate></RoleGate>} />
             <Route path="turnos" element={<RoleGate permission="appointments"><TurnosPage /></RoleGate>} />
+            <Route path="solicitudes-publicas" element={<RoleGate permission="appointments"><FeatureGate feature="PUBLIC_BOOKING"><PublicBookingRequestsPage /></FeatureGate></RoleGate>} />
             <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
             <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />
             <Route path="caja-mensual" element={<RoleGate permission="cash"><CajaMensualPage /></RoleGate>} />

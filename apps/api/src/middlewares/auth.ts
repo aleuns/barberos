@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { JwtPayload } from '@barberos/shared';
+import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 
 const superadminSecurityBootstrapAllowedPaths = new Set([
@@ -20,7 +21,7 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply) 
     const payload = await request.jwtVerify<JwtPayload>();
     let securitySetupRequired = payload.securitySetupRequired ?? false;
 
-    if (payload.platformRole === 'SUPERADMIN' && !payload.impersonation?.active) {
+    if (!env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION && payload.platformRole === 'SUPERADMIN' && !payload.impersonation?.active) {
       const user = await prisma.usuario.findUnique({
         where: { id: payload.sub },
         select: { twoFactorEnabled: true },

@@ -1,0 +1,771 @@
+import axios from 'axios';
+import { normalizeWhatsappPhone } from '@barberos/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
+import { useAppointmentsBoard, type AppointmentRecord } from '../features/appointments/hooks/useAppointmentsBoard';
+import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { humanizeApiError } from '../lib/humanizeApiError';
+import { useNotifications } from '../lib/notifications';
+import { canAccessPermission } from '../lib/permissions';
+
+type PublicBookingRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+
+type PublicBookingRequestRow = {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  requestedStartsAt: string;
+  requestedEndsAt: string;
+  message?: string | null;
+  status: PublicBookingRequestStatus;
+  barber?: { id: string; nombre: string; apellido: string } | null;
+  service: { id: string; nombre: string; duracionMinutos: number; precio: number };
+  sucursal: { id: string; nombre: string };
+};
+
+type PublicBookingRequestDetail = PublicBookingRequestRow & {
+  customer?: { id: string; nombre: string; apellido: string; telefono: string; email?: string | null } | null;
+  notification?: {
+    whatsappUrl: string | null;
+    emailUrl: string | null;
+    messageText: string;
+  } | null;
+};
+
+type RequestFormState = {
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  requestedDate: string;
+  horaInicio: string;
+  horaFin: string;
+  barberId: string;
+  serviceId: string;
+  message: string;
+};
+
+type OverlapResponse = {
+  message: string;
+  canForce: boolean;
+  overlapPolicy: 'BLOCK' | 'WARN' | 'ALLOW';
+  conflicts?: Array<{
+    id: string;
+    horaInicio: string;
+    horaFin: string;
+    cliente?: string;
+    servicio: string;
+    estado: string;
+  }>;
+};
+
+const statusOptions: Array<{ value: PublicBookingRequestStatus | 'ALL'; label: string }> = [
+  { value: 'PENDING', label: 'Pendientes' },
+  { value: 'APPROVED', label: 'Aprobadas' },
+  { value: 'REJECTED', label: 'Rechazadas' },
+  { value: 'CANCELLED', label: 'Canceladas' },
+  { value: 'EXPIRED', label: 'Expiradas' },
+  { value: 'ALL', label: 'Todas' },
+];
+
+function formatRequestStatus(status: PublicBookingRequestStatus) {
+  switch (status) {
+    case 'PENDING':
+      return 'Pendiente';
+    case 'APPROVED':
+      return 'Aprobada';
+    case 'REJECTED':
+      return 'Rechazada';
+    case 'CANCELLED':
+      return 'Cancelada';
+    case 'EXPIRED':
+      return 'Expirada';
+    default:
+      return status;
+  }
+}
+
+function statusClasses(status: PublicBookingRequestStatus) {
+  switch (status) {
+    case 'PENDING':
+      return 'border-amber-200 bg-amber-50 text-amber-900';
+    case 'APPROVED':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-900';
+    case 'REJECTED':
+      return 'border-red-200 bg-red-50 text-red-900';
+    case 'CANCELLED':
+      return 'border-stone-200 bg-stone-100 text-stone-700';
+    case 'EXPIRED':
+      return 'border-slate-200 bg-slate-100 text-slate-700';
+    default:
+      return 'border-stone-200 bg-stone-50 text-stone-700';
+  }
+}
+
+function toDateInput(value: string) {
+  return value.slice(0, 10);
+}
+
+function toTimeInput(value: string) {
+  return new Date(value).toISOString().slice(11, 16);
+}
+
+function buildFormState(request: PublicBookingRequestDetail | null): RequestFormState {
+  if (!request) {
+    return {
+      customerName: '',
+      customerPhone: '',
+      customerEmail: '',
+      requestedDate: '',
+      horaInicio: '09:00',
+      horaFin: '09:30',
+      barberId: '',
+      serviceId: '',
+      message: '',
+    };
+  }
+
+  return {
+    customerName: request.customerName,
+    customerPhone: request.customerPhone,
+    customerEmail: request.customerEmail ?? '',
+    requestedDate: toDateInput(request.requestedStartsAt),
+    horaInicio: toTimeInput(request.requestedStartsAt),
+    horaFin: toTimeInput(request.requestedEndsAt),
+    barberId: request.barber?.id ?? '',
+    serviceId: request.service.id,
+    message: request.message ?? '',
+  };
+}
+
+function toMinutes(time: string) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function extractRequestedServicesSummary(message: string, primaryServiceName: string) {
+  const marker = 'Servicios seleccionados:';
+  const markerIndex = message.indexOf(marker);
+
+  if (markerIndex === -1) {
+    return [primaryServiceName];
+  }
+
+  const summary = message.slice(markerIndex + marker.length).trim();
+  const normalized = summary.endsWith('.') ? summary.slice(0, -1) : summary;
+  const values = normalized.split(',').map((item) => item.trim()).filter(Boolean);
+
+  return values.length ? values : [primaryServiceName];
+}
+
+function stripRequestedServicesSummary(message: string) {
+  const marker = 'Servicios seleccionados:';
+  const markerIndex = message.indexOf(marker);
+  if (markerIndex === -1) {
+    return message.trim();
+  }
+
+  return message.slice(0, markerIndex).trim();
+}
+
+function mergeMessageWithRequestedServices(messageBody: string, services: string[]) {
+  const trimmedBody = messageBody.trim();
+  const servicesSummary = services.length ? `Servicios seleccionados: ${services.join(', ')}.` : '';
+
+  if (trimmedBody && servicesSummary) {
+    return `${trimmedBody}\n\n${servicesSummary}`;
+  }
+
+  return trimmedBody || servicesSummary;
+}
+
+export function PublicBookingRequestsPage() {
+  const { account, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole } = useAuth();
+  const { markEntityAsRead } = useNotifications();
+  const agenda = useAppointmentsBoard();
+  const boardContainerRef = useRef<HTMLDivElement | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [requests, setRequests] = useState<PublicBookingRequestRow[]>([]);
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<PublicBookingRequestDetail | null>(null);
+  const [requestForm, setRequestForm] = useState<RequestFormState>(buildFormState(null));
+  const [statusFilter, setStatusFilter] = useState<PublicBookingRequestStatus | 'ALL'>('PENDING');
+  const [search, setSearch] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [loadingList, setLoadingList] = useState(true);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [savingRequest, setSavingRequest] = useState(false);
+  const [processingAction, setProcessingAction] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [overlapWarning, setOverlapWarning] = useState<OverlapResponse | null>(null);
+
+  const activeBranch = useMemo(
+    () => allSucursales
+      ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }
+      : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
+    [activeSucursalId, allSucursales, sucursales],
+  );
+  const canManagePublicBookingSettings = canAccessPermission(effectiveRole, 'settings');
+  const requestedRequestId = searchParams.get('requestId');
+
+  const openRequest = useCallback((requestId: string) => {
+    setSelectedRequestId(requestId);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('requestId', requestId);
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const closeRequest = useCallback(() => {
+    setSelectedRequestId(null);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('requestId');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const loadRequests = useCallback(async () => {
+    try {
+      setLoadingList(true);
+      setError(null);
+      const response = await api.get<PublicBookingRequestRow[]>('/public-booking-requests', {
+        params: {
+          status: statusFilter === 'ALL' ? undefined : statusFilter,
+          date: dateFilter || undefined,
+        },
+      });
+      const nextRequests = response.data ?? [];
+      setRequests(nextRequests);
+      setSelectedRequestId((current) => current && nextRequests.some((item) => item.id === current) ? current : null);
+    } catch (loadError) {
+      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar las solicitudes públicas.' }));
+      setRequests([]);
+      setSelectedRequestId(null);
+    } finally {
+      setLoadingList(false);
+    }
+  }, [dateFilter, statusFilter]);
+
+  useEffect(() => {
+    void loadRequests();
+  }, [loadRequests]);
+
+  useEffect(() => {
+    if (!selectedRequestId) {
+      setSelectedRequest(null);
+      setRequestForm(buildFormState(null));
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadRequestDetail() {
+      try {
+        setLoadingDetail(true);
+        setError(null);
+        const response = await api.get<PublicBookingRequestDetail>(`/public-booking-requests/${selectedRequestId}`);
+        if (!cancelled) {
+          setSelectedRequest(response.data);
+          setRequestForm(buildFormState(response.data));
+          setOverlapWarning(null);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar el detalle de la solicitud.' }));
+          setSelectedRequest(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingDetail(false);
+        }
+      }
+    }
+
+    void loadRequestDetail();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRequestId]);
+
+  useEffect(() => {
+    if (!selectedRequest) {
+      return;
+    }
+
+    const nextDate = toDateInput(selectedRequest.requestedStartsAt);
+    if (agenda.selectedDate !== nextDate) {
+      agenda.setSelectedDate(nextDate);
+    }
+  }, [agenda, selectedRequest]);
+
+  const filteredRequests = useMemo(() => {
+    const normalized = search.trim().toLowerCase();
+    if (!normalized) {
+      return requests;
+    }
+
+    return requests.filter((item) => {
+      const haystack = [
+        item.customerName,
+        item.customerPhone,
+        item.customerEmail ?? '',
+        item.service.nombre,
+        item.sucursal.nombre,
+        item.barber ? `${item.barber.nombre} ${item.barber.apellido}` : '',
+      ].join(' ').toLowerCase();
+      return haystack.includes(normalized);
+    });
+  }, [requests, search]);
+
+  useEffect(() => {
+    if (selectedRequestId && !filteredRequests.some((item) => item.id === selectedRequestId)) {
+      setSelectedRequestId(null);
+    }
+  }, [filteredRequests, selectedRequestId]);
+
+  useEffect(() => {
+    if (!requestedRequestId) {
+      return;
+    }
+
+    if (requests.some((item) => item.id === requestedRequestId) && selectedRequestId !== requestedRequestId) {
+      setSelectedRequestId(requestedRequestId);
+    }
+  }, [requestedRequestId, requests, selectedRequestId]);
+
+  useEffect(() => {
+    if (!selectedRequestId) {
+      return;
+    }
+
+    void markEntityAsRead('PUBLIC_BOOKING_REQUEST', selectedRequestId);
+  }, [markEntityAsRead, selectedRequestId]);
+
+  const visibleBarberos = useMemo(() => {
+    if (!requestForm.barberId) {
+      return [];
+    }
+
+    return agenda.barberos.filter((item) => item.id === requestForm.barberId);
+  }, [agenda.barberos, requestForm.barberId]);
+  const selectedBarber = useMemo(
+    () => agenda.barberos.find((item) => item.id === requestForm.barberId) ?? null,
+    [agenda.barberos, requestForm.barberId],
+  );
+  const availableServices = useMemo(() => {
+    if (!selectedBarber) {
+      return agenda.servicios;
+    }
+
+    return agenda.servicios.filter((item) => selectedBarber.serviceIds.includes(item.id));
+  }, [agenda.servicios, selectedBarber]);
+  const boardTurnos = useMemo<AppointmentRecord[]>(() => {
+    if (!requestForm.barberId) {
+      return [];
+    }
+
+    return agenda.turnos.filter((item) => item.barbero.id === requestForm.barberId);
+  }, [agenda.turnos, requestForm.barberId]);
+
+  async function handleSaveRequest() {
+    if (!selectedRequestId) {
+      return;
+    }
+
+    try {
+      setSavingRequest(true);
+      setError(null);
+      const response = await api.patch<PublicBookingRequestDetail>(`/public-booking-requests/${selectedRequestId}`, {
+        customerName: requestForm.customerName,
+        customerPhone: requestForm.customerPhone,
+        customerEmail: requestForm.customerEmail || null,
+        requestedDate: requestForm.requestedDate,
+        horaInicio: requestForm.horaInicio,
+        horaFin: requestForm.horaFin,
+        barberId: requestForm.barberId || null,
+        serviceId: requestForm.serviceId,
+        message: requestForm.message || null,
+      });
+      setSelectedRequest(response.data);
+      setRequestForm(buildFormState(response.data));
+      setRequests((current) => current.map((item) => item.id === response.data.id ? response.data : item));
+      await loadRequests();
+      setOverlapWarning(null);
+    } catch (saveError) {
+      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar los cambios de la solicitud.' }));
+    } finally {
+      setSavingRequest(false);
+    }
+  }
+
+  async function handleApprove(forceOverlap = false) {
+    if (!selectedRequestId) {
+      return;
+    }
+
+    try {
+      setProcessingAction('approve');
+      setError(null);
+      await api.post(`/public-booking-requests/${selectedRequestId}/approve`, { forceOverlap });
+      setOverlapWarning(null);
+      await loadRequests();
+    } catch (approveError) {
+      if (axios.isAxiosError(approveError) && approveError.response?.status === 409) {
+        const payload = approveError.response.data as OverlapResponse;
+        if (payload?.canForce) {
+          setOverlapWarning(payload);
+          return;
+        }
+      }
+
+      setError(humanizeApiError(approveError, { fallback: 'No pudimos aprobar la solicitud pública.' }));
+    } finally {
+      setProcessingAction(null);
+    }
+  }
+
+  async function handleReject() {
+    if (!selectedRequestId) {
+      return;
+    }
+
+    try {
+      setProcessingAction('reject');
+      setError(null);
+      await api.post(`/public-booking-requests/${selectedRequestId}/reject`, { rejectionReason: null });
+      setOverlapWarning(null);
+      await loadRequests();
+    } catch (rejectError) {
+      setError(humanizeApiError(rejectError, { fallback: 'No pudimos rechazar la solicitud pública.' }));
+    } finally {
+      setProcessingAction(null);
+    }
+  }
+
+  async function handleNotify(channel: 'whatsapp' | 'email') {
+    if (!selectedRequestId) {
+      return;
+    }
+
+    try {
+      setProcessingAction(`notify:${channel}`);
+      setError(null);
+      const response = await api.post<{ whatsappUrl: string | null; emailUrl: string | null; messageText: string }>(`/public-booking-requests/${selectedRequestId}/notify`);
+      const targetUrl = channel === 'whatsapp' ? response.data.whatsappUrl : response.data.emailUrl;
+
+      if (targetUrl) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      await navigator.clipboard.writeText(response.data.messageText);
+    } catch (notifyError) {
+      setError(humanizeApiError(notifyError, { fallback: 'No pudimos preparar la re-notificación para el cliente.' }));
+    } finally {
+      setProcessingAction(null);
+    }
+  }
+
+  const selectedNotification = selectedRequest?.notification ?? null;
+  const hasWhatsappTarget = Boolean(selectedNotification?.whatsappUrl || normalizeWhatsappPhone(requestForm.customerPhone));
+  const hasEmailTarget = Boolean(selectedNotification?.emailUrl || requestForm.customerEmail);
+  const selectedRequestServices = useMemo(
+    () => selectedRequest ? extractRequestedServicesSummary(selectedRequest.message ?? '', selectedRequest.service.nombre) : [],
+    [selectedRequest],
+  );
+  const compactMessage = useMemo(
+    () => stripRequestedServicesSummary(requestForm.message),
+    [requestForm.message],
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="text-sm uppercase tracking-[0.2em] text-copper">Reservas públicas</p>
+          <h1 className="font-display text-4xl text-ink">Solicitudes pendientes</h1>
+          <p className="mt-2 text-sm text-stone-600">
+            {impersonation?.active
+              ? `Estás viendo la misma bandeja operativa que usa el Owner de ${impersonation.targetBusinessName ?? account?.businessName ?? 'esta cuenta'}.`
+              : 'Gestioná las solicitudes como un tablero operativo: listado compacto, detalle editable y agenda visible del profesional involucrado.'}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Contexto activo</p>
+          <p className="mt-2 font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
+          <p className="mt-1 text-xs text-stone-500">La agenda y las acciones usan el mismo contexto operativo de sucursal.</p>
+        </div>
+      </div>
+
+      {error ? <div className="rounded-3xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">{error}</div> : null}
+
+      {!selectedRequestId ? (
+        <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-4 border-b border-stone-200 pb-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm uppercase tracking-[0.18em] text-copper">Bandeja</p>
+                <h2 className="font-display text-2xl text-ink">Solicitudes</h2>
+              </div>
+              <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">
+                {filteredRequests.length} registro{filteredRequests.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <input
+              type="search"
+              className="w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm"
+              placeholder="Buscar por cliente, teléfono, servicio, barbero o sucursal"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+
+            <div className="flex flex-wrap gap-2">
+              {statusOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`rounded-full px-3 py-2 text-xs font-semibold ${statusFilter === option.value ? 'bg-ink text-white' : 'border border-stone-200 bg-stone-50 text-stone-700'}`}
+                  onClick={() => setStatusFilter(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
+            <label className="text-sm text-stone-700">
+              <span className="mb-2 block font-medium">Filtrar por fecha</span>
+              <input type="date" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
+            </label>
+          </div>
+
+          <div className="mt-4 overflow-hidden rounded-2xl border border-stone-200">
+            <div className="grid grid-cols-[110px_1.3fr_1fr_1fr_90px] gap-3 border-b border-stone-200 bg-stone-50 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">
+              <span>Estado</span>
+              <span>Cliente</span>
+              <span>Horario</span>
+              <span>Profesional</span>
+              <span>Acción</span>
+            </div>
+            <div className="max-h-[68vh] overflow-y-auto">
+              {loadingList ? <div className="px-4 py-6 text-sm text-stone-500">Cargando solicitudes...</div> : null}
+              {!loadingList && filteredRequests.length === 0 ? <div className="px-4 py-6 text-sm text-stone-500">No hay solicitudes para los filtros actuales.</div> : null}
+              {!loadingList && filteredRequests.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`grid w-full grid-cols-[110px_1.3fr_1fr_1fr_90px] gap-3 border-b border-stone-100 px-4 py-4 text-left transition hover:bg-stone-50 ${selectedRequestId === item.id ? 'bg-copper/10' : 'bg-white'}`}
+                  onClick={() => openRequest(item.id)}
+                >
+                  <div>
+                    <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusClasses(item.status)}`}>{formatRequestStatus(item.status)}</span>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-ink">{item.customerName}</p>
+                    <p className="mt-1 text-xs text-stone-500">{item.customerPhone}</p>
+                    {item.customerEmail ? <p className="text-xs text-stone-500">{item.customerEmail}</p> : null}
+                  </div>
+                  <div className="text-sm text-stone-600">
+                    <p>{new Date(item.requestedStartsAt).toLocaleDateString('es-AR')}</p>
+                    <p className="mt-1 font-semibold text-ink">{new Date(item.requestedStartsAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</p>
+                  </div>
+                  <div className="text-sm text-stone-600">
+                    <p className="font-semibold text-ink">{item.barber ? `${item.barber.nombre} ${item.barber.apellido}` : 'Sin profesional'}</p>
+                    <p className="mt-1 text-xs text-stone-500">{item.service.nombre}</p>
+                    <p className="text-xs text-stone-500">{item.sucursal.nombre}</p>
+                  </div>
+                  <div className="text-xs font-semibold text-copper">Abrir</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+            <div className="border-b border-stone-200 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm uppercase tracking-[0.18em] text-copper">Detalle editable</p>
+                  <h2 className="font-display text-2xl text-ink">Solicitud seleccionada</h2>
+                  <p className="mt-2 text-sm text-stone-600">Todo el detalle del turno queda visible junto a la agenda del barbero, sin mover la pantalla.</p>
+                </div>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={closeRequest}>
+                  Volver a solicitudes
+                </button>
+              </div>
+            </div>
+
+            {loadingDetail ? <div className="mt-6 text-sm text-stone-500">Cargando detalle...</div> : null}
+
+            {selectedRequest ? (
+              <div className="mt-5 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusClasses(selectedRequest.status)}`}>{formatRequestStatus(selectedRequest.status)}</span>
+                <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{selectedRequest.sucursal.nombre}</span>
+              </div>
+
+              {overlapWarning ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-900">
+                  <p className="font-semibold">{overlapWarning.message}</p>
+                  {overlapWarning.conflicts?.length ? (
+                    <div className="mt-3 space-y-2">
+                      {overlapWarning.conflicts.map((conflict) => (
+                        <div key={conflict.id} className="rounded-xl border border-amber-200 bg-white/80 px-3 py-2 text-xs">
+                          <span className="font-semibold">{conflict.horaInicio} - {conflict.horaFin}</span>
+                          <span> · {conflict.servicio}</span>
+                          <span> · {conflict.estado}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button type="button" className="rounded-2xl border border-amber-300 px-4 py-2 font-semibold text-amber-900" onClick={() => setOverlapWarning(null)}>
+                      Revisar horario
+                    </button>
+                    <button type="button" className="rounded-2xl bg-amber-500 px-4 py-2 font-semibold text-white" onClick={() => void handleApprove(true)}>
+                      Aprobar igual
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Cliente</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.customerName} onChange={(event) => setRequestForm((current) => ({ ...current, customerName: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Teléfono</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.customerPhone} onChange={(event) => setRequestForm((current) => ({ ...current, customerPhone: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700 sm:col-span-2">
+                  <span className="mb-1 block font-medium">Email</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.customerEmail} onChange={(event) => setRequestForm((current) => ({ ...current, customerEmail: event.target.value }))} />
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Fecha</span>
+                  <input type="date" className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.requestedDate} onChange={(event) => setRequestForm((current) => ({ ...current, requestedDate: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Desde</span>
+                  <input type="time" step={900} className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.horaInicio} onChange={(event) => setRequestForm((current) => ({ ...current, horaInicio: event.target.value }))} />
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Hasta</span>
+                  <input type="time" step={900} className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.horaFin} onChange={(event) => setRequestForm((current) => ({ ...current, horaFin: event.target.value }))} />
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Profesional</span>
+                  <select className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.barberId} onChange={(event) => setRequestForm((current) => ({ ...current, barberId: event.target.value }))}>
+                    <option value="">Sin profesional fijo</option>
+                    {agenda.barberos.map((barbero) => (
+                      <option key={barbero.id} value={barbero.id}>{barbero.nombre} {barbero.apellido}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-1 block font-medium">Servicio principal</span>
+                  <select className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.serviceId} onChange={(event) => setRequestForm((current) => ({ ...current, serviceId: event.target.value }))}>
+                    <option value="">Seleccioná un servicio</option>
+                    {availableServices.map((service) => (
+                      <option key={service.id} value={service.id}>{service.nombre}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Servicios solicitados</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {selectedRequestServices.map((service) => (
+                    <span key={service} className="rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-700">
+                      {service}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <label className="block text-sm text-stone-700">
+                <span className="mb-1 block font-medium">Mensaje / observación</span>
+                <textarea className="min-h-24 w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={compactMessage} onChange={(event) => setRequestForm((current) => ({ ...current, message: mergeMessageWithRequestedServices(event.target.value, selectedRequestServices) }))} />
+              </label>
+
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
+                <p>Duración solicitada: <span className="font-semibold text-ink">{Math.max(toMinutes(requestForm.horaFin) - toMinutes(requestForm.horaInicio), 0)} min</span></p>
+                <p className="mt-1">Cliente vinculado: <span className="font-semibold text-ink">{selectedRequest.customer ? `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}` : 'Sin cliente interno asociado'}</span></p>
+                {selectedRequest.notification?.messageText ? <p className="mt-2 text-xs text-stone-500">La re-notificación usa un mensaje prearmado con la última versión del turno.</p> : null}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveRequest()} disabled={savingRequest || !requestForm.serviceId || !requestForm.requestedDate || !requestForm.horaInicio || !requestForm.horaFin}>
+                  {savingRequest ? 'Guardando...' : 'Guardar cambios'}
+                </button>
+                <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleApprove()} disabled={processingAction !== null || selectedRequest.status !== 'PENDING'}>
+                  Aprobar y crear turno
+                </button>
+                <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleReject()} disabled={processingAction !== null || selectedRequest.status !== 'PENDING'}>
+                  Rechazar
+                </button>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleNotify('whatsapp')} disabled={processingAction !== null || !hasWhatsappTarget}>
+                  Reenviar WhatsApp
+                </button>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleNotify('email')} disabled={processingAction !== null || !hasEmailTarget}>
+                  Reenviar email
+                </button>
+              </div>
+            </div>
+            ) : null}
+          </section>
+
+          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-stone-200 pb-4">
+            <div>
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">Agenda del profesional</p>
+              <h2 className="font-display text-2xl text-ink">Horarios confirmados</h2>
+              <p className="mt-2 text-sm text-stone-600">La agenda se sincroniza con la fecha de la solicitud seleccionada y muestra el contexto real del barbero involucrado.</p>
+            </div>
+            {canManagePublicBookingSettings ? (
+              <Link to="/app/configuracion/reservas-publicas" className="text-sm font-semibold text-copper underline underline-offset-4">
+                Ver reglas públicas
+              </Link>
+            ) : null}
+          </div>
+
+            {!requestForm.barberId ? <div className="mt-6 rounded-2xl border border-dashed border-stone-300 px-4 py-6 text-sm text-stone-500">Seleccioná un profesional en el detalle para ver su agenda confirmada.</div> : null}
+
+            {requestForm.barberId ? (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
+                  <p>Fecha sincronizada: <span className="font-semibold text-ink">{requestForm.requestedDate || agenda.selectedDate}</span></p>
+                  <p className="mt-1">Barbero seleccionado: <span className="font-semibold text-ink">{selectedBarber ? `${selectedBarber.nombre} ${selectedBarber.apellido}` : 'No disponible'}</span></p>
+                </div>
+
+                <AppointmentsBoard
+                  barberos={visibleBarberos}
+                  turnos={boardTurnos}
+                  date={agenda.selectedDate}
+                  loading={agenda.loading}
+                  containerRef={boardContainerRef}
+                  onOpenCreate={() => undefined}
+                  onOpenEdit={() => undefined}
+                />
+              </div>
+            ) : null}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

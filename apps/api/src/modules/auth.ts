@@ -350,6 +350,7 @@ export async function serializeSession(
     activeSucursalId: resolvedSucursalId,
     allSucursales,
     securitySetupRequired,
+    localSuperadminTwoFactorBypassEnabled: env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION,
     impersonation: options?.impersonation ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
@@ -399,6 +400,7 @@ async function serializeCurrentUser(
     activeSucursalId: resolvedSucursalId,
     allSucursales,
     securitySetupRequired,
+    localSuperadminTwoFactorBypassEnabled: env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION,
     impersonation: options?.impersonation ?? null,
     account: serializeAccount(accessibleAccount),
     accessDecision,
@@ -450,6 +452,10 @@ function requiresSuperadminTwoFactorSetup(
   user: { platformRole?: string | null; twoFactorEnabled?: boolean | null },
   options?: { impersonation?: { active: boolean } | null },
 ) {
+  if (env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION) {
+    return false;
+  }
+
   return user.platformRole === 'SUPERADMIN' && !options?.impersonation?.active && !Boolean(user.twoFactorEnabled);
 }
 

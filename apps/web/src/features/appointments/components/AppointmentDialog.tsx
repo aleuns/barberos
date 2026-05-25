@@ -83,7 +83,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
   const selectedBarber = useMemo(() => barberos.find((item) => item.id === form.barberoId) ?? null, [barberos, form.barberoId]);
   const availableServices = useMemo(() => {
     if (!selectedBarber) {
-      return servicios;
+      return [] as ServicioRecord[];
     }
 
     return servicios.filter((item) => selectedBarber.serviceIds.includes(item.id));
@@ -225,6 +225,11 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
               <label className="text-sm text-stone-700"><span className="mb-2 block">Cliente</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.clienteId} onChange={(event) => setForm((current) => ({ ...current, clienteId: event.target.value }))}><option value="">Seleccioná un cliente</option>{clientes.map((cliente) => <option key={cliente.id} value={cliente.id}>{cliente.nombre} {cliente.apellido}</option>)}</select></label>
               <label className="text-sm text-stone-700"><span className="mb-2 block">Servicio</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3 disabled:cursor-not-allowed disabled:bg-stone-100" value={form.servicioId} onChange={(event) => setForm((current) => ({ ...current, servicioId: event.target.value }))} disabled={!selectedBarber}><option value="">{selectedBarber ? 'Seleccioná un servicio' : 'Elegí primero un barbero'}</option>{availableServices.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}</select></label>
             </div>
+              {!selectedBarber ? (
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                  Primero seleccioná un barbero para ver los servicios disponibles.
+                </div>
+              ) : null}
 
             {selectedBarber && availableServices.length === 0 ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

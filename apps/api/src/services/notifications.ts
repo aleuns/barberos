@@ -1,0 +1,225 @@
+import type { AppNotification, AppNotificationArea, AppNotificationSeverity, AppNotificationStatus, Prisma, UserRole } from '@prisma/client';
+import type { AppNotificationDto, NotificationStatus, NotificationUnreadCountDto, NotificationType } from '@barberos/shared';
+import { canAccessPermission } from '@barberos/shared';
+import { prisma } from '../lib/prisma';
+
+const userRoles: UserRole[] = ['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'STOCK'];
+
+const notificationStatusToDb: Record<NotificationStatus, AppNotificationStatus> = {
+  unread: 'UNREAD',
+  read: 'READ',
+  archived: 'ARCHIVED',
+  resolved: 'RESOLVED',
+};
+
+const notificationStatusFromDb: Record<AppNotificationStatus, NotificationStatus> = {
+  UNREAD: 'unread',
+  READ: 'read',
+  ARCHIVED: 'archived',
+  RESOLVED: 'resolved',
+};
+
+const notificationSeverityFromDb: Record<AppNotificationSeverity, AppNotificationDto['severity']> = {
+  INFO: 'info',
+  SUCCESS: 'success',
+  WARNING: 'warning',
+  CRITICAL: 'critical',
+};
+
+const notificationTypeFromDb: Record<AppNotification['type'], NotificationType> = {
+  APPOINTMENT_REQUEST_CREATED: 'APPOINTMENT_REQUEST_CREATED',
+  APPOINTMENT_REQUEST_UPDATED: 'APPOINTMENT_REQUEST_UPDATED',
+  PAYMENT_PENDING: 'PAYMENT_PENDING',
+  PAYMENT_FAILED: 'PAYMENT_FAILED',
+  SUBSCRIPTION_PAST_DUE: 'SUBSCRIPTION_PAST_DUE',
+  PUBLIC_CONTACT_RECEIVED: 'PUBLIC_CONTACT_RECEIVED',
+  SYSTEM_ALERT_CREATED: 'SYSTEM_ALERT_CREATED',
+};
+
+const areaKeyFromDb: Record<AppNotificationArea, keyof NotificationUnreadCountDto['byArea']> = {
+  APPOINTMENT_REQUESTS: 'appointmentRequests',
+  PAYMENTS: 'payments',
+  SYSTEM: 'system',
+  GENERAL: 'general',
+};
+
+function formatRequestedAt(value: Date) {
+  return new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(value);
+}
+
+function toNotificationDto(notification: AppNotification): AppNotificationDto {
+  return {
+    id: notification.id,
+    barberiaId: notification.barberiaId ?? null,
+    cuentaId: notification.cuentaId ?? null,
+    userId: notification.userId,
+    type: notificationTypeFromDb[notification.type],
+    severity: notificationSeverityFromDb[notification.severity],
+    title: notification.title,
+    message: notification.message,
+    status: notificationStatusFromDb[notification.status],
+    targetUrl: notification.targetUrl ?? null,
+    entityType: notification.entityType ?? null,
+    entityId: notification.entityId ?? null,
+    createdAt: notification.createdAt.toISOString(),
+    readAt: notification.readAt?.toISOString() ?? null,
+  };
+}
+
+export async function createAppointmentRequestNotifications(
+  tx: Prisma.TransactionClient,
+  input: {
+    barberiaId: string;
+    cuentaId: string | null;
+    requestId: string;
+    customerName: string;
+    serviceName: string;
+    barberName?: string | null;
+    requestedStartsAt: Date;
+  },
+) {
+  const recipients = await tx.usuarioBarberia.findMany({
+    where: {
+      barberiaId: input.barberiaId,
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'appointments')),
+      },
+      usuario: { activo: true },
+    },
+    select: { usuarioId: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const formattedDate = formatRequestedAt(input.requestedStartsAt);
+  const barberSegment = input.barberName ? ` con ${input.barberName}` : '';
+  const targetUrl = `/app/solicitudes-publicas?requestId=${encodeURIComponent(input.requestId)}`;
+
+  const result = await tx.appNotification.createMany({
+    data: recipients.map((recipient) => ({
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      userId: recipient.usuarioId,
+      type: 'APPOINTMENT_REQUEST_CREATED',
+      severity: 'INFO',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'APPOINTMENT_REQUESTS',
+      title: 'Nueva solicitud de turno',
+      message: `${input.customerName} pidió ${input.serviceName}${barberSegment} para ${formattedDate}.`,
+      targetUrl,
+      entityType: 'PUBLIC_BOOKING_REQUEST',
+      entityId: input.requestId,
+      metadata: {
+        source: 'PUBLIC_LANDING',
+        requestId: input.requestId,
+      },
+    })),
+  });
+
+  return result.count;
+}
+
+export async function listUserNotifications(input: {
+  userId: string;
+  barberiaId: string;
+  limit: number;
+  status?: NotificationStatus;
+}) {
+  const items = await prisma.appNotification.findMany({
+    where: {
+      userId: input.userId,
+      barberiaId: input.barberiaId,
+      ...(input.status ? { status: notificationStatusToDb[input.status] } : {}),
+    },
+    orderBy: [{ createdAt: 'desc' }],
+    take: input.limit,
+  });
+
+  return items.map(toNotificationDto);
+}
+
+export async function getNotificationUnreadCount(input: {
+  userId: string;
+  barberiaId: string;
+}): Promise<NotificationUnreadCountDto> {
+  const groups = await prisma.appNotification.groupBy({
+    by: ['area'],
+    where: {
+      userId: input.userId,
+      barberiaId: input.barberiaId,
+      status: 'UNREAD',
+    },
+    _count: {
+      _all: true,
+    },
+  });
+
+  const byArea: NotificationUnreadCountDto['byArea'] = {
+    appointmentRequests: 0,
+    payments: 0,
+    system: 0,
+    general: 0,
+  };
+
+  for (const group of groups) {
+    byArea[areaKeyFromDb[group.area]] = group._count._all;
+  }
+
+  return {
+    total: Object.values(byArea).reduce((sum, value) => sum + value, 0),
+    byArea,
+  };
+}
+
+export async function markNotificationAsRead(input: {
+  userId: string;
+  barberiaId: string;
+  notificationId: string;
+}) {
+  const result = await prisma.appNotification.updateMany({
+    where: {
+      id: input.notificationId,
+      userId: input.userId,
+      barberiaId: input.barberiaId,
+      status: 'UNREAD',
+    },
+    data: {
+      status: 'READ',
+      readAt: new Date(),
+    },
+  });
+
+  return result.count;
+}
+
+export async function markNotificationsByEntityAsRead(input: {
+  userId: string;
+  barberiaId: string;
+  entityType: string;
+  entityId: string;
+}) {
+  const result = await prisma.appNotification.updateMany({
+    where: {
+      userId: input.userId,
+      barberiaId: input.barberiaId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      status: 'UNREAD',
+    },
+    data: {
+      status: 'READ',
+      readAt: new Date(),
+    },
+  });
+
+  return result.count;
+}

@@ -68,6 +68,15 @@ La contraseña debe cumplir la política mínima de seguridad.
 - `CAJERO`: `seed.multi.active.cajero@barberos.fashion`
 - `STOCK`: `seed.multi.active.stock@barberos.fashion`
 
+Caso recomendado para probar la bandeja de solicitudes públicas y las notificaciones in-app:
+
+- cuenta: `Atlas Barber Club`
+- owner: `seed.multi.active.owner@barberos.fashion`
+- si el dataset fue generado con `seed:demo`, usa la `DEMO_PASSWORD` vigente al momento de sembrar
+- si el dataset fue generado con `seed:dev`, usa `DEV_PASSWORD` o el fallback `DEMO_PASSWORD` de esa ejecución
+
+En desarrollo local, si necesitás reestablecer manualmente la clave del owner para pruebas rápidas, podés actualizar el hash en PostgreSQL con una contraseña temporal fuerte y volver a entrar por la web.
+
 ### `seed-multi-pending-payment`
 
 - `OWNER`: `seed.multi.pending.owner@barberos.fashion`

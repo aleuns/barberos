@@ -115,17 +115,82 @@ async function cleanupFixture(fixture: Fixture) {
   await prisma.usuario.deleteMany({ where: { id: { in: [fixture.superadminId, fixture.ownerId] } } });
 }
 
-function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: string; email: string; barberiaId: string; sucursalId?: string | null; platformRole?: 'USER' | 'SUPERADMIN' }) {
+function authHeader(
+  app: Awaited<ReturnType<typeof buildServer>>,
+  input: {
+    id: string;
+    email: string;
+    barberiaId: string;
+    sucursalId?: string | null;
+    platformRole?: 'USER' | 'SUPERADMIN';
+    impersonation?: {
+      active: boolean;
+      targetAccountId: string;
+      targetBarberiaId: string;
+      targetOwnerUserId: string;
+      targetBusinessName?: string | null;
+      sourceBarberiaId?: string | null;
+      sourceSucursalId?: string | null;
+    } | null;
+  },
+) {
   const token = app.jwt.sign({
     sub: input.id,
     email: input.email,
     barberiaId: input.barberiaId,
     sucursalId: input.sucursalId,
     platformRole: input.platformRole ?? 'USER',
+    impersonation: input.impersonation ?? null,
   });
 
   return { authorization: `Bearer ${token}` };
 }
+
+test('superadmin impersonation keeps owner context when selecting another branch', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sucursales/seleccionar',
+      payload: { sucursalId: fixture.sucursalBId },
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalAId,
+        platformRole: 'SUPERADMIN',
+        impersonation: {
+          active: true,
+          targetAccountId: fixture.accountId,
+          targetBarberiaId: fixture.barberiaId,
+          targetOwnerUserId: fixture.ownerId,
+          targetBusinessName: 'Cuenta impersonada',
+          sourceBarberiaId: null,
+          sourceSucursalId: null,
+        },
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    const payload = app.jwt.verify(body.token) as {
+      sucursalId?: string | null;
+      impersonation?: {
+        active?: boolean;
+        targetBarberiaId?: string;
+      } | null;
+    };
+
+    assert.equal(payload.sucursalId, fixture.sucursalBId);
+    assert.equal(payload.impersonation?.active, true);
+    assert.equal(payload.impersonation?.targetBarberiaId, fixture.barberiaId);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
 
 test('owner can select null activeSucursalId as all sucursales and reads still work', async () => {
   const app = await buildServer();

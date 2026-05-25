@@ -118,6 +118,9 @@ type PublicAvailabilityResponse = {
     name: string;
   };
   service: PublicLandingResponse['services'][number];
+  services: PublicLandingResponse['services'];
+  totalDurationMinutes: number;
+  totalEstimatedPrice: number;
   professionals: PublicLandingResponse['professionals'];
   slots: Array<{
     horaInicio: string;
@@ -142,6 +145,9 @@ type PublicBookingHoldResponse = {
     name: string;
   };
   service: PublicLandingResponse['services'][number];
+  services: PublicLandingResponse['services'];
+  totalDurationMinutes: number;
+  totalEstimatedPrice: number;
   professional: PublicLandingResponse['professionals'][number];
   settings: PublicAvailabilityResponse['settings'];
 };
@@ -212,6 +218,22 @@ function getTodayString() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function getUpcomingDateOptions(days = 7) {
+  const today = new Date();
+  return Array.from({ length: days }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() + index);
+
+    return {
+      value: date.toISOString().slice(0, 10),
+      shortLabel: new Intl.DateTimeFormat('es-AR', {
+        weekday: 'short',
+        day: 'numeric',
+      }).format(date),
+    };
+  });
+}
+
 function formatDateLabel(value: string) {
   if (!value) {
     return 'Elegi una fecha';
@@ -231,6 +253,30 @@ function formatCurrency(value: number) {
     currency: 'ARS',
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+function getBookingModeLabel(mode: BookingMode) {
+  switch (mode) {
+    case 'WHATSAPP':
+      return 'WhatsApp';
+    case 'CALENDAR_AUTO':
+      return 'Reserva automática';
+    case 'CALENDAR_REQUEST':
+      return 'Solicitud con aprobación';
+    default:
+      return 'Reserva pública';
+  }
+}
+
+function createEmptyCustomerForm(settings: PublicLandingResponse['landing']['booking']['settings']): CustomerForm {
+  return {
+    customerName: '',
+    customerPhone: '',
+    customerEmail: '',
+    message: '',
+    acceptsTransactionalNotifications: !settings.publicBookingRequireTransactionalConsent,
+    acceptsMarketingNotifications: false,
+  };
 }
 
 function combineDateAndTime(date: string, time: string) {
@@ -338,11 +384,17 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const bookingConfig = data.landing.booking;
   const settings = bookingConfig.settings;
   const activeMode = bookingConfig.mode;
-  const bookableBranches = data.branches.filter((branch) => branch.active);
-  const visibleServices = data.services.filter((service) => service.isPublicVisible && service.isPublicBookable);
+  const bookableBranches = useMemo(
+    () => data.branches.filter((branch) => branch.active),
+    [data.branches],
+  );
+  const visibleServices = useMemo(
+    () => data.services.filter((service) => service.isPublicVisible && service.isPublicBookable),
+    [data.services],
+  );
 
   const [selectedBranchId, setSelectedBranchId] = useState(bookableBranches[0]?.sucursalId ?? '');
-  const [selectedServiceId, setSelectedServiceId] = useState('');
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [selectedProfessionalId, setSelectedProfessionalId] = useState('');
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
@@ -354,19 +406,14 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [customer, setCustomer] = useState<CustomerForm>({
-    customerName: '',
-    customerPhone: '',
-    customerEmail: '',
-    message: '',
-    acceptsTransactionalNotifications: !settings.publicBookingRequireTransactionalConsent,
-    acceptsMarketingNotifications: false,
-  });
+  const [customer, setCustomer] = useState<CustomerForm>(() => createEmptyCustomerForm(settings));
 
   const selectedBranch = useMemo(
     () => bookableBranches.find((branch) => branch.sucursalId === selectedBranchId) ?? bookableBranches[0] ?? null,
     [bookableBranches, selectedBranchId],
   );
+
+  const upcomingDateOptions = useMemo(() => getUpcomingDateOptions(8), []);
 
   const professionalsByBranch = useMemo(
     () => bookableBranches.map((branch) => ({
@@ -380,11 +427,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     [bookableBranches, data.professionals],
   );
 
-  const selectedService = useMemo(
-    () => visibleServices.find((service) => service.serviceId === selectedServiceId) ?? null,
-    [selectedServiceId, visibleServices],
-  );
-
   const selectedProfessional = useMemo(
     () => data.professionals.find((professional) => professional.professionalId === selectedProfessionalId) ?? null,
     [data.professionals, selectedProfessionalId],
@@ -395,16 +437,23 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       return visibleServices.filter((service) => selectedProfessional.serviceIds.includes(service.serviceId));
     }
 
-    if (selectedBranch) {
-      const branchProfessionalIds = data.professionals
-        .filter((professional) => professional.sucursalId === selectedBranch.sucursalId && professional.activeForPublicBooking && professional.acceptsPublicBookings)
-        .flatMap((professional) => professional.serviceIds);
-      const allowedIds = new Set(branchProfessionalIds);
-      return visibleServices.filter((service) => allowedIds.has(service.serviceId));
-    }
-
-    return visibleServices;
+    return [] as PublicLandingResponse['services'];
   }, [data.professionals, selectedBranch, selectedProfessional, visibleServices]);
+
+  const selectedServices = useMemo(
+    () => professionalServices.filter((service) => selectedServiceIds.includes(service.serviceId)),
+    [professionalServices, selectedServiceIds],
+  );
+
+  const selectedService = selectedServices[0] ?? null;
+
+  const selectedServiceSummary = useMemo(() => selectedServices.reduce((summary, service) => ({
+    totalDurationMinutes: summary.totalDurationMinutes + service.durationMinutes,
+    totalEstimatedPrice: summary.totalEstimatedPrice + service.publicPrice,
+  }), {
+    totalDurationMinutes: 0,
+    totalEstimatedPrice: 0,
+  }), [selectedServices]);
 
   const selectedSlot = useMemo(
     () => availability?.slots.find((slot) => `${slot.professionalId}:${slot.horaInicio}` === selectedSlotKey) ?? null,
@@ -415,7 +464,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const canAdvanceToConfirm = Boolean(
     selectedBranch
       && selectedProfessional
-      && selectedService
+      && selectedServices.length > 0
       && isCustomerValid()
       && (activeMode === 'WHATSAPP' || selectedSlot),
   );
@@ -425,7 +474,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setSuccessMessage(null);
     setSubmitError(null);
     setBookingStep('selection');
-  }, [selectedBranchId, selectedServiceId, selectedProfessionalId, selectedDate, anyBarber]);
+  }, [selectedBranchId, selectedProfessionalId, selectedDate, anyBarber, selectedServiceIds]);
 
   useEffect(() => {
     if (!selectedBranchId && bookableBranches[0]) {
@@ -436,9 +485,18 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   useEffect(() => {
     if (selectedProfessional && selectedBranch && selectedProfessional.sucursalId !== selectedBranch.sucursalId) {
       setSelectedProfessionalId('');
-      setSelectedServiceId('');
+      setSelectedServiceIds([]);
     }
   }, [selectedBranch, selectedProfessional]);
+
+  useEffect(() => {
+    setSelectedServiceIds((current) => {
+      const next = current.filter((serviceId) => professionalServices.some((service) => service.serviceId === serviceId));
+      return next.length === current.length && next.every((serviceId, index) => serviceId === current[index])
+        ? current
+        : next;
+    });
+  }, [professionalServices]);
 
   useEffect(() => {
     if (bookingStep !== 'confirm' || typeof window === 'undefined') {
@@ -453,7 +511,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   }, [bookingStep]);
 
   useEffect(() => {
-    if (!selectedService || !selectedProfessional) {
+    if (selectedServices.length === 0 || !selectedProfessional) {
       setAvailability(null);
       setAvailabilityError(null);
       return;
@@ -472,10 +530,11 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     const controller = new AbortController();
     const params = new URLSearchParams({
       date: selectedDate,
-      serviceId: selectedService.serviceId,
+      serviceId: selectedService?.serviceId ?? '',
       sucursalId: selectedBranch.sucursalId,
       barberId: selectedProfessional.professionalId,
     });
+    selectedServiceIds.forEach((serviceId) => params.append('serviceIds', serviceId));
     if (settings.publicBookingAllowAnyBarber && anyBarber) {
       params.set('anyBarber', 'true');
     }
@@ -509,21 +568,23 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     selectedDate,
     selectedProfessional,
     selectedService,
+    selectedServiceIds,
+    selectedServices.length,
     settings.publicBookingAllowAnyBarber,
     anyBarber,
   ]);
 
   const whatsappUrl = useMemo(() => {
-    if (activeMode !== 'WHATSAPP' || !bookingConfig.whatsapp || !selectedService) {
+    if (activeMode !== 'WHATSAPP' || !bookingConfig.whatsapp || selectedServices.length === 0) {
       return null;
     }
 
     const message = buildWhatsappBookingMessage({
       customerName: customer.customerName || null,
       professionalName: selectedProfessional?.displayName ?? (anyBarber ? 'Cualquier profesional disponible' : 'Profesional a definir'),
-      serviceNames: [selectedService.name],
-      totalDurationMinutes: selectedService.durationMinutes,
-      totalEstimatedPrice: selectedService.publicPrice,
+      serviceNames: selectedServices.map((service) => service.name),
+      totalDurationMinutes: selectedServiceSummary.totalDurationMinutes,
+      totalEstimatedPrice: selectedServiceSummary.totalEstimatedPrice,
       branchName: selectedBranch?.name ?? null,
       branchAddress: selectedBranch?.address ?? null,
       branchPhone: selectedBranch?.phone ?? null,
@@ -533,7 +594,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       bookingConfig.whatsapp,
       [bookingConfig.whatsappText?.trim(), customer.message.trim(), message].filter(Boolean).join('\n\n'),
     );
-  }, [activeMode, anyBarber, bookingConfig.whatsapp, bookingConfig.whatsappText, customer.customerName, customer.message, selectedBranch, selectedProfessional, selectedService]);
+  }, [activeMode, anyBarber, bookingConfig.whatsapp, bookingConfig.whatsappText, customer.customerName, customer.message, selectedBranch, selectedProfessional, selectedServices, selectedServiceSummary.totalDurationMinutes, selectedServiceSummary.totalEstimatedPrice]);
 
   function isCustomerValid() {
     if (!customer.customerName.trim()) {
@@ -555,7 +616,25 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setAnyBarber(false);
     setSelectedBranchId(professional.sucursalId);
     setSelectedProfessionalId(professional.professionalId);
-    setSelectedServiceId((current) => professional.serviceIds.includes(current) ? current : '');
+    setSelectedServiceIds((current) => current.filter((serviceId) => professional.serviceIds.includes(serviceId)));
+  }
+
+  function toggleSelectedService(serviceId: string) {
+    setSelectedServiceIds((current) => current.includes(serviceId)
+      ? current.filter((item) => item !== serviceId)
+      : [...current, serviceId]);
+  }
+
+  function resetBookingSelection() {
+    setSelectedProfessionalId('');
+    setSelectedServiceIds([]);
+    setSelectedDate(getTodayString());
+    setSelectedSlotKey('');
+    setAnyBarber(false);
+    setBookingStep('selection');
+    setAvailability(null);
+    setAvailabilityError(null);
+    setCustomer(createEmptyCustomerForm(settings));
   }
 
   function renderSelectionStep() {
@@ -570,7 +649,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                   setSelectedBranchId(branch.sucursalId);
                   if (selectedProfessionalId && selectedProfessional?.sucursalId !== branch.sucursalId) {
                     setSelectedProfessionalId('');
-                    setSelectedServiceId('');
+                    setSelectedServiceIds([]);
                   }
                 }}
                 className={`w-full rounded-[1.25rem] border px-4 py-4 text-left ${selectedBranchId === branch.sucursalId ? 'border-transparent text-white' : 'border-white/10 text-stone-200'}`}
@@ -614,19 +693,25 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         <div className="space-y-4 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
           <div>
             <p className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">Servicios</p>
+            {!selectedProfessional ? (
+              <div className="mb-3 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-stone-300">
+                Primero seleccioná un barbero para ver los servicios disponibles.
+              </div>
+            ) : null}
             <div className="grid gap-2">
               {professionalServices.map((service) => {
-                const checked = selectedServiceId === service.serviceId;
+                const checked = selectedServiceIds.includes(service.serviceId);
                 return (
                   <label
                     key={service.serviceId}
-                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 ${checked ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'}`}
+                    className={`flex items-start gap-3 rounded-2xl border px-4 py-3 ${checked ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'} ${selectedProfessional ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
                     style={checked ? { backgroundColor: primaryColor } : undefined}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => setSelectedServiceId(checked ? '' : service.serviceId)}
+                      disabled={!selectedProfessional}
+                      onChange={() => toggleSelectedService(service.serviceId)}
                       className="mt-1"
                     />
                     <span className="min-w-0">
@@ -639,9 +724,18 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                 );
               })}
             </div>
+            {selectedProfessional && professionalServices.length === 0 ? (
+              <p className="mt-3 text-xs text-stone-300">Este barbero no tiene servicios compatibles para reservar.</p>
+            ) : null}
+            {selectedServices.length > 1 ? (
+              <p className="mt-3 text-xs text-stone-300">
+                {selectedServices.length} servicios seleccionados · {selectedServiceSummary.totalDurationMinutes} min
+                {bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
+              </p>
+            ) : null}
           </div>
 
-          {activeMode !== 'WHATSAPP' && selectedService ? (
+          {activeMode !== 'WHATSAPP' && selectedServices.length > 0 ? (
             <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
               <div>
                 <label className="text-xs uppercase tracking-[0.18em] text-white/45" htmlFor="public-booking-date">
@@ -655,6 +749,19 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                   onChange={(event) => setSelectedDate(event.target.value)}
                   className="mt-2 w-full rounded-2xl border border-white/10 bg-[#100d0c] px-4 py-3 text-sm text-white outline-none"
                 />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {upcomingDateOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setSelectedDate(option.value)}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${selectedDate === option.value ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-300'}`}
+                      style={selectedDate === option.value ? { backgroundColor: primaryColor } : undefined}
+                    >
+                      {option.shortLabel}
+                    </button>
+                  ))}
+                </div>
                 <p className="mt-2 text-xs text-stone-300">{formatDateLabel(selectedDate)}</p>
               </div>
               <div>
@@ -677,7 +784,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                         className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-200'}`}
                         style={selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
                       >
-                        <span className="block font-semibold">{slot.horaInicio}</span>
+                          <span className="block font-semibold">{slot.horaInicio} - {slot.horaFin}</span>
                         <span className="mt-1 block text-xs opacity-75">{slot.professionalName}</span>
                       </button>
                     );
@@ -687,7 +794,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
             </div>
           ) : null}
 
-          {(activeMode === 'WHATSAPP' ? Boolean(selectedService) : Boolean(selectedService && selectedSlot)) ? (
+            {(activeMode === 'WHATSAPP' ? selectedServices.length > 0 : Boolean(selectedServices.length > 0 && selectedSlot)) ? (
             <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-white/5 p-4">
               <p className="text-xs uppercase tracking-[0.18em] text-white/45">Tus datos</p>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -776,10 +883,10 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
           </div>
           <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
             <p className="text-xs uppercase tracking-[0.18em] text-white/45">Servicio</p>
-            <p className="mt-2 text-lg font-semibold text-white">{selectedService?.name}</p>
+            <p className="mt-2 text-lg font-semibold text-white">{selectedServices.map((service) => service.name).join(' + ')}</p>
             <p className="mt-1 text-sm text-white/70">
-              {selectedService ? `${selectedService.durationMinutes} min` : ''}
-              {selectedService && bookingConfig.showPrices && selectedService.showPricePublicly ? ` · ${formatCurrency(selectedService.publicPrice)}` : ''}
+              {selectedServices.length > 0 ? `${selectedServiceSummary.totalDurationMinutes} min` : ''}
+              {selectedServices.length > 0 && bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
             </p>
             <p className="mt-3 text-sm text-white/80">
               {activeMode === 'WHATSAPP' ? 'Se coordina por chat' : selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : 'Sin horario'}
@@ -791,7 +898,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
               <p className="text-sm text-white"><span className="text-white/50">Nombre:</span> {customer.customerName}</p>
               <p className="text-sm text-white"><span className="text-white/50">Teléfono:</span> {customer.customerPhone || 'No informado'}</p>
               <p className="text-sm text-white"><span className="text-white/50">Email:</span> {customer.customerEmail || 'No informado'}</p>
-              <p className="text-sm text-white"><span className="text-white/50">Canal:</span> WhatsApp</p>
+              <p className="text-sm text-white"><span className="text-white/50">Modo:</span> {getBookingModeLabel(activeMode)}</p>
             </div>
             {customer.message ? <p className="mt-3 text-sm text-white/80">{customer.message}</p> : null}
           </div>
@@ -839,7 +946,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   }
 
   async function handleContinueWhatsapp() {
-    if (!selectedService || !selectedBranch || !isCustomerValid() || !whatsappUrl) {
+    if (!selectedService || !selectedBranch || selectedServices.length === 0 || !isCustomerValid() || !whatsappUrl) {
       return;
     }
 
@@ -848,6 +955,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       setSubmitError(null);
       await api.post<PublicBookingLeadResponse>(`/public/landing/by-slug/${data.account.publicSlug}/whatsapp-leads`, {
         serviceId: selectedService.serviceId,
+        serviceIds: selectedServiceIds,
         sucursalId: selectedBranch.sucursalId,
         barberId: selectedProfessional?.professionalId ?? null,
         requestedStartsAt: selectedSlot ? combineDateAndTime(selectedDate, selectedSlot.horaInicio) : null,
@@ -866,7 +974,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   }
 
   async function handleSubmitBooking() {
-    if (!selectedService || !selectedBranch || !selectedSlot || !isCustomerValid()) {
+    if (!selectedService || !selectedBranch || selectedServices.length === 0 || !selectedSlot || !isCustomerValid()) {
       return;
     }
 
@@ -878,6 +986,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       if (activeMode === 'CALENDAR_AUTO') {
         const holdResponse = await api.post<PublicBookingHoldResponse>(`/public/landing/by-slug/${data.account.publicSlug}/booking-holds`, {
           serviceId: selectedService.serviceId,
+          serviceIds: selectedServiceIds,
           sucursalId: selectedBranch.sucursalId,
           barberId: selectedSlot.professionalId,
           startsAt: combineDateAndTime(selectedDate, selectedSlot.horaInicio),
@@ -886,20 +995,24 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
 
         const bookingResponse = await api.post<PublicBookingResponse>(`/public/landing/by-slug/${data.account.publicSlug}/bookings`, {
           holdId: holdResponse.data.hold.id,
+          serviceId: selectedService.serviceId,
+          serviceIds: selectedServiceIds,
           customerName: customer.customerName,
           customerPhone: customer.customerPhone,
           customerEmail: customer.customerEmail || null,
           acceptsTransactionalNotifications: customer.acceptsTransactionalNotifications,
           acceptsMarketingNotifications: customer.acceptsMarketingNotifications,
-          preferredChannel: 'WHATSAPP',
+          preferredChannel: null,
         });
 
         setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}.`);
+        resetBookingSelection();
         return;
       }
 
       const requestResponse = await api.post<PublicBookingRequestResponse>(`/public/landing/by-slug/${data.account.publicSlug}/booking-requests`, {
         serviceId: selectedService.serviceId,
+        serviceIds: selectedServiceIds,
         sucursalId: selectedBranch.sucursalId,
         barberId: selectedSlot.professionalId,
         requestedStartsAt: combineDateAndTime(selectedDate, selectedSlot.horaInicio),
@@ -909,11 +1022,12 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         message: customer.message || null,
         acceptsTransactionalNotifications: customer.acceptsTransactionalNotifications,
         acceptsMarketingNotifications: customer.acceptsMarketingNotifications,
-        preferredChannel: 'WHATSAPP',
+        preferredChannel: null,
         anyBarber,
       });
 
-      setSuccessMessage(`Solicitud enviada. Estado inicial: ${requestResponse.data.request.status}.`);
+      setSuccessMessage('Solicitud enviada. Quedó pendiente de aprobación por la barbería.');
+      resetBookingSelection();
     } catch (error: unknown) {
       const message = typeof error === 'object' && error !== null && 'response' in error
         ? ((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? null)

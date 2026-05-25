@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { appointmentSettingsSchema, landingConfigSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
+import { appointmentSettingsSchema, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { prisma } from '../lib/prisma';
@@ -22,6 +22,18 @@ const publicBookingRequestsQuerySchema = z.object({
 const publicBookingRequestDecisionSchema = z.object({
   forceOverlap: z.boolean().optional().default(false),
   rejectionReason: z.string().trim().max(500).optional().or(z.literal('')).nullable(),
+});
+
+const publicBookingRequestUpdateSchema = z.object({
+  serviceId: z.string().cuid(),
+  barberId: z.string().cuid().nullable(),
+  requestedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  horaInicio: z.string().regex(/^\d{2}:\d{2}$/),
+  horaFin: z.string().regex(/^\d{2}:\d{2}$/),
+  customerName: z.string().trim().min(2).max(120),
+  customerPhone: z.string().trim().min(3).max(40),
+  customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  message: z.string().trim().max(1000).optional().or(z.literal('')).nullable(),
 });
 
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -74,6 +86,59 @@ function toMinutes(time: string) {
 
 function hasOverlap(startA: string, endA: string, startB: string, endB: string) {
   return toMinutes(startA) < toMinutes(endB) && toMinutes(endA) > toMinutes(startB);
+}
+
+function toDateTimeFromDateAndTime(date: string, time: string) {
+  return new Date(`${date}T${time}:00`);
+}
+
+function buildPublicBookingNotificationPayload(input: {
+  businessName: string | null | undefined;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  branchName: string;
+  serviceName: string;
+  barberName?: string | null;
+  startsAt: Date;
+}) {
+  const formattedDate = input.startsAt.toLocaleString('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const businessName = input.businessName ?? 'la barbería';
+  const whatsapp = normalizeWhatsappPhone(input.customerPhone);
+  const text = `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.\n\nSucursal: ${input.branchName}\nServicio: ${input.serviceName}\nProfesional: ${input.barberName ?? 'A confirmar'}\nHorario propuesto: ${formattedDate}\n\nSi necesitás cambios, respondé este mensaje.`;
+
+  return {
+    whatsappUrl: whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}` : null,
+    emailUrl: input.customerEmail ? `mailto:${encodeURIComponent(input.customerEmail)}?subject=${encodeURIComponent(`Actualización de solicitud en ${businessName}`)}&body=${encodeURIComponent(text)}` : null,
+    messageText: text,
+  };
+}
+
+async function validatePublicBookingRequestReferences(params: {
+  barberiaId: string;
+  serviceId: string;
+  barberId: string | null;
+}) {
+  const [service, barber] = await Promise.all([
+    prisma.servicio.findFirst({
+      where: { id: params.serviceId, barberiaId: params.barberiaId, activo: true },
+      select: { id: true, nombre: true, precio: true, duracionMinutos: true },
+    }),
+    params.barberId
+      ? prisma.barbero.findFirst({
+          where: { id: params.barberId, barberiaId: params.barberiaId, activo: true },
+          include: { professionalServices: { select: { serviceId: true } } },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  return { service, barber };
 }
 
 async function findOverlapConflicts(params: {
@@ -281,6 +346,7 @@ async function loadLandingConfiguration(barberiaId: string) {
 
 export async function registerLandingRoutes(app: FastifyInstance) {
   const landingAccess = [requireAuth, requireTenant, requirePermission('settings')];
+  const publicBookingRequestsAccess = [requireAuth, requireTenant, requirePermission('appointments')];
 
   app.get('/landing-config', { preHandler: landingAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
@@ -787,7 +853,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get('/public-booking-requests', { preHandler: landingAccess }, async (request, reply) => {
+  app.get('/public-booking-requests', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
       return denied;
@@ -797,6 +863,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     return prisma.publicBookingRequest.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
+        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
         status: query.status,
         requestedStartsAt: query.date ? { gte: toDayStart(query.date), lte: toDayEnd(query.date) } : undefined,
       },
@@ -811,7 +878,175 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     });
   });
 
-  app.post('/public-booking-requests/:id/approve', { preHandler: landingAccess }, async (request, reply) => {
+  app.get('/public-booking-requests/:id', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { id: string };
+    const bookingRequest = await prisma.publicBookingRequest.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
+      },
+      include: {
+        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barber: { select: { id: true, nombre: true, apellido: true } },
+        service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
+        sucursal: { select: { id: true, nombre: true } },
+        customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
+      },
+    });
+
+    if (!bookingRequest) {
+      return reply.notFound('Solicitud pública no encontrada.');
+    }
+
+    return {
+      ...bookingRequest,
+      notification: buildPublicBookingNotificationPayload({
+        businessName: bookingRequest.barberia.cuenta?.businessName,
+        customerName: bookingRequest.customerName,
+        customerPhone: bookingRequest.customerPhone,
+        customerEmail: bookingRequest.customerEmail,
+        branchName: bookingRequest.sucursal.nombre,
+        serviceName: bookingRequest.service.nombre,
+        barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
+        startsAt: bookingRequest.requestedStartsAt,
+      }),
+    };
+  });
+
+  app.patch('/public-booking-requests/:id', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { id: string };
+    const input = publicBookingRequestUpdateSchema.parse(request.body ?? {});
+    const bookingRequest = await prisma.publicBookingRequest.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        status: 'PENDING',
+        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
+      },
+      include: {
+        sucursal: { select: { id: true, nombre: true } },
+        barberia: { select: { cuenta: { select: { businessName: true } } } },
+      },
+    });
+
+    if (!bookingRequest) {
+      return reply.notFound('Solicitud pública no encontrada o ya no está pendiente.');
+    }
+
+    if (request.tenant?.role === 'BARBERO' && input.barberId && input.barberId !== request.tenant.barberoId) {
+      return reply.forbidden('Como barbero sólo podés operar sobre tus propias solicitudes.');
+    }
+
+    if (toMinutes(input.horaFin) <= toMinutes(input.horaInicio)) {
+      return reply.badRequest('La hora de fin debe ser mayor a la hora de inicio.');
+    }
+
+    const { service, barber } = await validatePublicBookingRequestReferences({
+      barberiaId: request.tenant!.barberiaId,
+      serviceId: input.serviceId,
+      barberId: input.barberId,
+    });
+
+    if (!service) {
+      return reply.badRequest('Debes seleccionar un servicio válido de esta barbería.');
+    }
+
+    if (input.barberId && !barber) {
+      return reply.badRequest('Debes seleccionar un barbero válido de esta barbería.');
+    }
+
+    if (barber && !barber.professionalServices.some((item) => item.serviceId === service.id)) {
+      return reply.badRequest('El servicio elegido no está habilitado para el barbero seleccionado.');
+    }
+
+    const requestedStartsAt = toDateTimeFromDateAndTime(input.requestedDate, input.horaInicio);
+    const requestedEndsAt = toDateTimeFromDateAndTime(input.requestedDate, input.horaFin);
+
+    const updated = await prisma.publicBookingRequest.update({
+      where: { id: bookingRequest.id },
+      data: {
+        serviceId: service.id,
+        barberId: input.barberId,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        customerEmail: input.customerEmail?.trim() || null,
+        message: input.message?.trim() || null,
+        requestedStartsAt,
+        requestedEndsAt,
+      },
+      include: {
+        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barber: { select: { id: true, nombre: true, apellido: true } },
+        service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
+        sucursal: { select: { id: true, nombre: true } },
+        customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
+      },
+    });
+
+    return {
+      ...updated,
+      notification: buildPublicBookingNotificationPayload({
+        businessName: updated.barberia.cuenta?.businessName,
+        customerName: updated.customerName,
+        customerPhone: updated.customerPhone,
+        customerEmail: updated.customerEmail,
+        branchName: updated.sucursal.nombre,
+        serviceName: updated.service.nombre,
+        barberName: updated.barber ? `${updated.barber.nombre} ${updated.barber.apellido}` : null,
+        startsAt: updated.requestedStartsAt,
+      }),
+    };
+  });
+
+  app.post('/public-booking-requests/:id/notify', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
+    if (denied) {
+      return denied;
+    }
+
+    const params = request.params as { id: string };
+    const bookingRequest = await prisma.publicBookingRequest.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
+      },
+      include: {
+        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barber: { select: { id: true, nombre: true, apellido: true } },
+        service: { select: { id: true, nombre: true } },
+        sucursal: { select: { id: true, nombre: true } },
+      },
+    });
+
+    if (!bookingRequest) {
+      return reply.notFound('Solicitud pública no encontrada.');
+    }
+
+    return buildPublicBookingNotificationPayload({
+      businessName: bookingRequest.barberia.cuenta?.businessName,
+      customerName: bookingRequest.customerName,
+      customerPhone: bookingRequest.customerPhone,
+      customerEmail: bookingRequest.customerEmail,
+      branchName: bookingRequest.sucursal.nombre,
+      serviceName: bookingRequest.service.nombre,
+      barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
+      startsAt: bookingRequest.requestedStartsAt,
+    });
+  });
+
+  app.post('/public-booking-requests/:id/approve', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
       return denied;
@@ -824,6 +1059,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
         status: 'PENDING',
+        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       include: {
         customer: true,
@@ -935,7 +1171,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     return { ok: true, turnoId: turno.id };
   });
 
-  app.post('/public-booking-requests/:id/reject', { preHandler: landingAccess }, async (request, reply) => {
+  app.post('/public-booking-requests/:id/reject', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
       return denied;
@@ -948,6 +1184,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
         status: 'PENDING',
+        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       select: { id: true },
     });

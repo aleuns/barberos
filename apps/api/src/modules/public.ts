@@ -150,6 +150,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         landing,
         date: input.date,
         serviceId: input.serviceId,
+        serviceIds: input.serviceIds,
         sucursalId: input.sucursalId,
         barberId: input.barberId,
         anyBarber: input.anyBarber,
@@ -162,6 +163,9 @@ export async function registerPublicRoutes(app: FastifyInstance) {
           name: availability.branch.nombre,
         },
         service: availability.service,
+        services: availability.services,
+        totalDurationMinutes: availability.totalDurationMinutes,
+        totalEstimatedPrice: availability.totalEstimatedPrice,
         professionals: availability.professionals,
         slots: availability.slots,
         settings: availability.settings,
@@ -202,6 +206,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       const hold = await createPublicBookingHold({
         landing,
         serviceId: input.serviceId,
+        serviceIds: input.serviceIds,
         sucursalId: input.sucursalId,
         barberId: input.barberId,
         startsAt: new Date(input.startsAt),
@@ -220,6 +225,9 @@ export async function registerPublicRoutes(app: FastifyInstance) {
           name: hold.branch.nombre,
         },
         service: hold.service,
+        services: hold.services,
+        totalDurationMinutes: hold.totalDurationMinutes,
+        totalEstimatedPrice: hold.totalEstimatedPrice,
         professional: hold.professional,
         settings: hold.settings,
       });
@@ -259,6 +267,8 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       const booking = await confirmPublicAutoBooking({
         landing,
         holdId: input.holdId,
+        serviceId: input.serviceId,
+        serviceIds: input.serviceIds,
         customerName: input.customerName,
         customerPhone: input.customerPhone,
         customerEmail: input.customerEmail || null,
@@ -335,6 +345,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       const result = await createPublicBookingRequest({
         landing,
         serviceId: input.serviceId,
+        serviceIds: input.serviceIds,
         sucursalId: input.sucursalId,
         barberId: input.barberId,
         requestedStartsAt: new Date(input.requestedStartsAt),
@@ -393,6 +404,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       const result = await createPublicWhatsappLead({
         landing,
         serviceId: input.serviceId || null,
+        serviceIds: input.serviceIds,
         sucursalId: input.sucursalId || null,
         barberId: input.barberId || null,
         requestedStartsAt: input.requestedStartsAt ? new Date(input.requestedStartsAt) : null,

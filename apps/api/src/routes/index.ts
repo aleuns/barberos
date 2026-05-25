@@ -13,6 +13,7 @@ import { registerProveedorRoutes } from '../modules/proveedores';
 import { registerCompraRoutes } from '../modules/compras';
 import { registerTurnoRoutes } from '../modules/turnos';
 import { registerMovimientoRoutes } from '../modules/movimientos-caja';
+import { registerNotificationRoutes } from '../modules/notifications';
 import { registerVentaRoutes } from '../modules/ventas';
 import { registerCajaRoutes } from '../modules/caja';
 import { registerPublicRoutes } from '../modules/public';
@@ -38,6 +39,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerCompraRoutes(app);
   await registerTurnoRoutes(app);
   await registerMovimientoRoutes(app);
+  await registerNotificationRoutes(app);
   await registerVentaRoutes(app);
   await registerCajaRoutes(app);
   await registerReporteRoutes(app);

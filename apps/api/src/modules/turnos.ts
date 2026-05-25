@@ -199,6 +199,26 @@ async function validateTurnoReferences(input: { barberiaId: string; clienteId: s
   return { cliente, barbero, servicio };
 }
 
+function buildInvalidTurnoReferenceMessage(params: {
+  cliente: unknown;
+  barbero: unknown;
+  servicio: unknown;
+}) {
+  if (!params.barbero) {
+    return 'Debes seleccionar un barbero válido de esta barbería.';
+  }
+
+  if (!params.servicio) {
+    return 'Debes seleccionar un servicio válido de esta barbería.';
+  }
+
+  if (!params.cliente) {
+    return 'Debes seleccionar un cliente válido de esta barbería.';
+  }
+
+  return 'Cliente, barbero o servicio inválidos';
+}
+
 function validateTimeRange(input: { horaInicio: string; horaFin: string }) {
   if (!isQuarterHour(input.horaInicio) || !isQuarterHour(input.horaFin)) {
     throw new Error('Los turnos deben usar bloques de 15 minutos');
@@ -339,6 +359,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
 
   app.post('/turnos', { preHandler: appointmentAccess }, async (request, reply) => {
     const createOptions = turnoCreateRequestSchema.parse(request.body ?? {});
+    const rawBody = (request.body ?? {}) as Partial<z.infer<typeof turnoSchema>>;
+    if (!rawBody.barberoId) {
+      return reply.badRequest('Debes seleccionar un barbero para crear el turno.');
+    }
     const input = turnoSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
@@ -366,7 +390,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     });
 
     if (!cliente || !barbero || !servicio) {
-      return reply.badRequest('Cliente, barbero o servicio inválidos');
+      return reply.badRequest(buildInvalidTurnoReferenceMessage({ cliente, barbero, servicio }));
     }
 
     try {
@@ -486,7 +510,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     });
 
     if (!cliente || !barbero || !servicio) {
-      return reply.badRequest('Cliente, barbero o servicio inválidos');
+      return reply.badRequest(buildInvalidTurnoReferenceMessage({ cliente, barbero, servicio }));
     }
 
     try {
