@@ -31,8 +31,34 @@ type PublicBookingRequestDetail = PublicBookingRequestRow & {
   notification?: {
     whatsappUrl: string | null;
     emailUrl: string | null;
+    subject?: string;
     messageText: string;
   } | null;
+};
+
+type PublicBookingNotifyResponse = {
+  ok: boolean;
+  channel: 'whatsapp' | 'email';
+  sent: boolean;
+  message?: string;
+  messageId?: string | null;
+  error?: string | null;
+  from?: string | null;
+  notification: {
+    whatsappUrl: string | null;
+    emailUrl: string | null;
+    subject?: string;
+    messageText: string;
+  };
+};
+
+type PublicBookingApproveResponse = {
+  ok: boolean;
+  turnoId: string;
+  turnSave?: {
+    success: boolean;
+    message: string;
+  };
 };
 
 type RequestFormState = {
@@ -208,6 +234,7 @@ export function PublicBookingRequestsPage() {
   const [savingRequest, setSavingRequest] = useState(false);
   const [processingAction, setProcessingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState<OverlapResponse | null>(null);
 
   const activeBranch = useMemo(
@@ -389,6 +416,7 @@ export function PublicBookingRequestsPage() {
     try {
       setSavingRequest(true);
       setError(null);
+      setSuccessMessage(null);
       const response = await api.patch<PublicBookingRequestDetail>(`/public-booking-requests/${selectedRequestId}`, {
         customerName: requestForm.customerName,
         customerPhone: requestForm.customerPhone,
@@ -405,6 +433,7 @@ export function PublicBookingRequestsPage() {
       setRequests((current) => current.map((item) => item.id === response.data.id ? response.data : item));
       await loadRequests();
       setOverlapWarning(null);
+      setSuccessMessage('Cambios de la solicitud guardados correctamente.');
     } catch (saveError) {
       setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar los cambios de la solicitud.' }));
     } finally {
@@ -412,7 +441,7 @@ export function PublicBookingRequestsPage() {
     }
   }
 
-  async function handleApprove() {
+  async function handleApprove(forceOverlap = false) {
     if (!selectedRequestId) {
       return;
     }
@@ -420,7 +449,8 @@ export function PublicBookingRequestsPage() {
     try {
       setProcessingAction('approve');
       setError(null);
-      await api.post(`/public-booking-requests/${selectedRequestId}/approve`, {});
+      setSuccessMessage(null);
+      const response = await api.post<PublicBookingApproveResponse>(`/public-booking-requests/${selectedRequestId}/approve`, forceOverlap ? { forceOverlap: true } : {});
       if (selectedRequest) {
         const approvedRequest = {
           ...selectedRequest,
@@ -432,6 +462,7 @@ export function PublicBookingRequestsPage() {
       }
       setOverlapWarning(null);
       await agenda.refresh();
+      setSuccessMessage(response.data.turnSave?.message ?? `Turno creado correctamente (ID: ${response.data.turnoId}).`);
     } catch (approveError) {
       if (axios.isAxiosError(approveError) && approveError.response?.status === 409) {
         const payload = approveError.response.data as OverlapResponse;
@@ -481,15 +512,29 @@ export function PublicBookingRequestsPage() {
     try {
       setProcessingAction(`notify:${channel}`);
       setError(null);
-      const response = await api.post<{ whatsappUrl: string | null; emailUrl: string | null; messageText: string }>(`/public-booking-requests/${selectedRequestId}/notify`);
-      const targetUrl = channel === 'whatsapp' ? response.data.whatsappUrl : response.data.emailUrl;
+      setSuccessMessage(null);
+      const response = await api.post<PublicBookingNotifyResponse>(`/public-booking-requests/${selectedRequestId}/notify`, {
+        channel,
+      });
 
-      if (targetUrl) {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      if (channel === 'whatsapp') {
+        const targetUrl = response.data.notification.whatsappUrl;
+        if (targetUrl) {
+          window.open(targetUrl, '_blank', 'noopener,noreferrer');
+          setSuccessMessage('Se preparó el mensaje de WhatsApp para reenvío manual.');
+          return;
+        }
+
+        await navigator.clipboard.writeText(response.data.notification.messageText);
+        setSuccessMessage('No había WhatsApp válido. Copiamos el texto al portapapeles para envío manual.');
         return;
       }
 
-      await navigator.clipboard.writeText(response.data.messageText);
+      if (response.data.sent) {
+        setSuccessMessage(`Email reenviado por SMTP desde ${response.data.from ?? 'la cuenta configurada'}.`);
+      } else {
+        setError(response.data.error ?? 'No se pudo reenviar el email por SMTP.');
+      }
     } catch (notifyError) {
       setError(humanizeApiError(notifyError, { fallback: 'No pudimos preparar la re-notificación para el cliente.' }));
     } finally {
@@ -499,7 +544,7 @@ export function PublicBookingRequestsPage() {
 
   const selectedNotification = selectedRequest?.notification ?? null;
   const hasWhatsappTarget = Boolean(selectedNotification?.whatsappUrl || normalizeWhatsappPhone(requestForm.customerPhone));
-  const hasEmailTarget = Boolean(selectedNotification?.emailUrl || requestForm.customerEmail);
+  const hasEmailTarget = Boolean(requestForm.customerEmail);
   const selectedRequestServices = useMemo(
     () => selectedRequest ? extractRequestedServicesSummary(selectedRequest.message ?? '', selectedRequest.service.nombre) : [],
     [selectedRequest],
@@ -529,6 +574,7 @@ export function PublicBookingRequestsPage() {
       </div>
 
       {error ? <div className="rounded-3xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">{error}</div> : null}
+      {successMessage ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">{successMessage}</div> : null}
 
       {!selectedRequestId ? (
         <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -654,6 +700,11 @@ export function PublicBookingRequestsPage() {
                     <button type="button" className="rounded-2xl border border-amber-300 px-4 py-2 font-semibold text-amber-900" onClick={() => setOverlapWarning(null)}>
                       Revisar horario
                     </button>
+                    {overlapWarning.canForce ? (
+                      <button type="button" className="rounded-2xl bg-amber-500 px-4 py-2 font-semibold text-white disabled:opacity-60" onClick={() => void handleApprove(true)} disabled={processingAction === 'approve'}>
+                        Forzar de todas formas
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}

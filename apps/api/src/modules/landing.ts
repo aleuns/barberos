@@ -7,6 +7,7 @@ import { FastifyInstance } from 'fastify';
 import { appointmentSettingsSchema, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
+import { sendMail } from '../lib/mail';
 import { prisma } from '../lib/prisma';
 import { ensureBarberiaSettings } from '../services/public-booking';
 import { requireAuth } from '../middlewares/auth';
@@ -24,6 +25,12 @@ const publicBookingRequestDecisionSchema = z.object({
   forceOverlap: z.boolean().optional().default(false),
   rejectionReason: z.string().trim().max(500).optional().or(z.literal('')).nullable(),
 });
+
+const publicBookingRequestNotifySchema = z.object({
+  channel: z.enum(['whatsapp', 'email']).default('whatsapp'),
+});
+
+const PUBLIC_BOOKING_NOTIFICATIONS_FROM = 'Turnos Barberos <turnos@barberos.fashion>';
 
 const publicBookingRequestUpdateSchema = z.object({
   serviceId: z.string().cuid(),
@@ -179,13 +186,57 @@ function buildPublicBookingNotificationPayload(input: {
   });
   const businessName = input.businessName ?? 'la barbería';
   const whatsapp = normalizeWhatsappPhone(input.customerPhone);
+  const subject = `Actualización de solicitud en ${businessName}`;
   const text = `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.\n\nSucursal: ${input.branchName}\nServicio: ${input.serviceName}\nProfesional: ${input.barberName ?? 'A confirmar'}\nHorario propuesto: ${formattedDate}\n\nSi necesitás cambios, respondé este mensaje.`;
 
   return {
     whatsappUrl: whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}` : null,
-    emailUrl: input.customerEmail ? `mailto:${encodeURIComponent(input.customerEmail)}?subject=${encodeURIComponent(`Actualización de solicitud en ${businessName}`)}&body=${encodeURIComponent(text)}` : null,
+    emailUrl: input.customerEmail ? `mailto:${encodeURIComponent(input.customerEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` : null,
+    subject,
     messageText: text,
   };
+}
+
+async function deliverPublicBookingEmail(params: {
+  to: string | null | undefined;
+  subject: string;
+  messageText: string;
+}) {
+  if (!params.to) {
+    return {
+      attempted: false,
+      sent: false,
+      messageId: null as string | null,
+      error: 'La solicitud no tiene email del cliente.',
+      from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+    };
+  }
+
+  try {
+    const result = await sendMail({
+      to: params.to,
+      subject: params.subject,
+      text: params.messageText,
+      html: `<pre style="font-family:inherit;white-space:pre-wrap">${params.messageText}</pre>`,
+      from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+    });
+
+    return {
+      attempted: true,
+      sent: true,
+      messageId: result.messageId ?? null,
+      error: null as string | null,
+      from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+    };
+  } catch (error) {
+    return {
+      attempted: true,
+      sent: false,
+      messageId: null as string | null,
+      error: error instanceof Error ? error.message : 'No se pudo enviar el email por SMTP.',
+      from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+    };
+  }
 }
 
 async function validatePublicBookingRequestReferences(params: {
@@ -1159,6 +1210,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const params = request.params as { id: string };
+    const input = publicBookingRequestNotifySchema.parse(request.body ?? {});
     const bookingRequest = await prisma.publicBookingRequest.findFirst({
       where: {
         id: params.id,
@@ -1177,7 +1229,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return reply.notFound('Solicitud pública no encontrada.');
     }
 
-    return buildPublicBookingNotificationPayload({
+    const notificationPayload = buildPublicBookingNotificationPayload({
       businessName: bookingRequest.barberia.cuenta?.businessName,
       customerName: bookingRequest.customerName,
       customerPhone: bookingRequest.customerPhone,
@@ -1187,6 +1239,62 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
       startsAt: bookingRequest.requestedStartsAt,
     });
+
+    if (input.channel === 'whatsapp') {
+      await prisma.technicalAuditLog.create({
+        data: {
+          actorUserId: request.authUser!.id,
+          action: 'PUBLIC_BOOKING_REQUEST_NOTIFY_WHATSAPP_PREPARED',
+          entityType: 'PublicBookingRequest',
+          entityId: bookingRequest.id,
+          metadataJson: {
+            hasWhatsappTarget: Boolean(notificationPayload.whatsappUrl),
+          },
+        },
+      });
+
+      return {
+        ok: true,
+        channel: 'whatsapp',
+        sent: false,
+        message: notificationPayload.whatsappUrl
+          ? 'WhatsApp listo para envío manual.'
+          : 'No hay teléfono válido para WhatsApp.',
+        notification: notificationPayload,
+      };
+    }
+
+    const emailDelivery = await deliverPublicBookingEmail({
+      to: bookingRequest.customerEmail,
+      subject: notificationPayload.subject,
+      messageText: notificationPayload.messageText,
+    });
+
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: emailDelivery.sent ? 'PUBLIC_BOOKING_REQUEST_EMAIL_RESEND_SENT' : 'PUBLIC_BOOKING_REQUEST_EMAIL_RESEND_FAILED',
+        entityType: 'PublicBookingRequest',
+        entityId: bookingRequest.id,
+        metadataJson: {
+          attempted: emailDelivery.attempted,
+          sent: emailDelivery.sent,
+          messageId: emailDelivery.messageId,
+          error: emailDelivery.error,
+          from: emailDelivery.from,
+        },
+      },
+    });
+
+    return {
+      ok: emailDelivery.sent,
+      channel: 'email',
+      sent: emailDelivery.sent,
+      messageId: emailDelivery.messageId,
+      error: emailDelivery.error,
+      from: emailDelivery.from,
+      notification: notificationPayload,
+    };
   });
 
   app.post('/public-booking-requests/:id/approve', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
@@ -1207,6 +1315,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       include: {
         customer: true,
         service: true,
+        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barber: { select: { id: true, nombre: true, apellido: true } },
+        sucursal: { select: { id: true, nombre: true } },
       },
     });
 
@@ -1233,13 +1344,22 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       horaFin: requestedEndTime,
     });
 
-    if (overlapConflicts.length > 0) {
-      return reply.code(409).send({
-        message: 'No se puede aprobar esta solicitud porque el horario ya está ocupado. Las reservas públicas no permiten sobreturnos. Para crear un sobreturno, usá la agenda interna.',
-        overlapPolicy: 'BLOCK',
-        conflicts: overlapConflicts,
-        canForce: false,
-      });
+    const overlapPolicy = settings.appointmentOverlapPolicy;
+    const canForce = overlapPolicy === 'WARN';
+
+    if (overlapConflicts.length > 0 && overlapPolicy !== 'ALLOW') {
+      if (overlapPolicy === 'WARN' && decision.forceOverlap) {
+        // Continue to approval.
+      } else {
+        return reply.code(409).send({
+          message: overlapPolicy === 'WARN'
+            ? 'La solicitud pública entra en conflicto con otro turno y requiere confirmación adicional para aprobarla.'
+            : 'No se puede aprobar esta solicitud porque el horario ya está ocupado y la política actual no permite sobreturnos.',
+          overlapPolicy,
+          conflicts: overlapConflicts,
+          canForce,
+        });
+      }
     }
 
     const turno = await prisma.$transaction(async (tx) => {
@@ -1305,7 +1425,31 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return createdTurno;
     });
 
-    return { ok: true, turnoId: turno.id };
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'PUBLIC_BOOKING_REQUEST_APPROVED_AND_TURNO_CREATED',
+        entityType: 'PublicBookingRequest',
+        entityId: bookingRequest.id,
+        metadataJson: {
+          turnoId: turno.id,
+          approved: true,
+        },
+      },
+    });
+
+    return {
+      ok: true,
+      turnoId: turno.id,
+      turnSave: {
+        success: true,
+        message: 'La solicitud fue aprobada y el turno se guardó correctamente.',
+      },
+      request: {
+        id: bookingRequest.id,
+        status: 'APPROVED',
+      },
+    };
   });
 
   app.post('/public-booking-requests/:id/reject', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {

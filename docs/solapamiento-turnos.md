@@ -1,110 +1,129 @@
 # Política de solapamiento de turnos
 
-## Alcance actual
+## Idea central
 
-La política de solapamiento aplica en dos flujos distintos:
+Hay dos reglas distintas que conviene no mezclar:
 
-- Turnos internos creados o editados desde la agenda administrativa.
-- Reservas públicas cuando una solicitud pendiente se aprueba y se transforma en turno.
+- La agenda interna usa `appointmentOverlapPolicy`.
+- Las reservas públicas usan `bookingMode` y, en modo público, evalúan disponibilidad con sus propias reglas de flujo.
 
-La configuración se guarda por barbería en `BarberiaSettings.appointmentOverlapPolicy`.
+En la práctica, eso da dos planos de comportamiento:
+
+- Privado: `BLOCK`, `WARN`, `ALLOW`.
+- Público: `WHATSAPP`, `CALENDAR_REQUEST`, `CALENDAR_AUTO`.
 
 ## Dónde se configura
 
-En la aplicación interna:
+### Agenda interna
 
-- `Configuración > Turnos y agenda > Política de agenda interna`
+En `Configuración > Turnos y agenda`:
 
-Opciones disponibles:
+- `appointmentOverlapPolicy = BLOCK`
+- `appointmentOverlapPolicy = WARN`
+- `appointmentOverlapPolicy = ALLOW`
 
-- `BLOCK`: no permite guardar turnos superpuestos.
-- `WARN`: muestra conflicto y permite confirmar nuevamente para guardar igual.
-- `ALLOW`: guarda turnos superpuestos sin confirmación extra.
+### Reservas públicas
 
-Valor por defecto:
+En `Configuración > Reservas públicas`:
 
-- `BLOCK`
+- `bookingMode = WHATSAPP`
+- `bookingMode = CALENDAR_REQUEST`
+- `bookingMode = CALENDAR_AUTO`
 
-## Roles que pueden cambiarla
+Variables relacionadas:
 
-No es una configuración exclusiva del Owner.
+- `publicBookingHoldMinutes`
+- `publicBookingDefaultAppointmentStatus`
+- `publicBookingBranchMode`
+- `defaultSucursalId`
+- `publicBookingAllowChooseBranch`
+- `publicBookingAllowChooseBarber`
+- `publicBookingAllowAnyBarber`
 
-Pueden cambiarla los roles que tengan permiso `settings`:
+## Qué hace cada modo público
 
-- `OWNER`
-- `ADMIN`
+### WHATSAPP
 
-No pueden cambiarla desde la UI ni desde la API protegida por `settings`:
+No crea turno ni solicitud operativa automática.
 
-- `BARBERO`
-- `CAJERO`
-- `STOCK`
+- Deriva el contacto a WhatsApp.
+- No interviene la política de solapamiento privada.
+- No consume el estado de turnos.
 
-Adicionalmente, si la sesión está en modo `SECURITY_ONLY`, la pantalla de configuración no expone esta sección operativa.
+### CALENDAR_REQUEST
 
-## Comportamiento funcional exacto
+Crea una solicitud pública pendiente y luego alguien la aprueba desde el panel.
 
-### 1. Turnos internos
+- Si no hay conflicto, aprueba y crea el turno.
+- Si hay conflicto y la política privada es `BLOCK`, rechaza.
+- Si hay conflicto y la política privada es `WARN`, muestra conflicto y permite `forceOverlap=true`.
+- Si hay conflicto y la política privada es `ALLOW`, aprueba directo.
 
-Cuando se crea o edita un turno, el sistema busca conflictos para el mismo `barberiaId`, `barberoId` y día. No considera conflictos con turnos `CANCELADO` ni `NO_ASISTIO`.
+### CALENDAR_AUTO
 
-Regla de superposición:
+Reserva pública con confirmación automática.
 
-- hay conflicto si el inicio del nuevo turno es menor que el fin del existente y el fin del nuevo turno es mayor que el inicio del existente.
-- si un turno empieza exactamente cuando termina el otro, no se considera solapado.
+- El público solo puede elegir huecos vacíos al momento de consultar disponibilidad.
+- La reserva temporal (`hold`) usa `publicBookingHoldMinutes`.
+- No cambia la política privada de sobreturno.
+- El canal público no ofrece un horario ocupado, pero eso no impide que la agenda interna tenga su propia política `WARN` o `ALLOW`.
 
-Respuesta por política:
+## Matriz de 9 casos
 
-- `BLOCK`: responde `409` y no permite guardar.
-- `WARN`: responde `409` con detalle de conflictos y `canForce=true`; si el cliente vuelve a enviar `forceOverlap=true`, guarda.
-- `ALLOW`: guarda directamente.
+### Lectura correcta de la matriz
 
-### 2. Reservas públicas
+- La columna pública indica cómo entra el cliente.
+- La fila privada indica cómo se comporta la agenda interna cuando un Owner o barbero crea o edita un turno directamente.
+- `CALENDAR_REQUEST` sí quedó alineado con la política privada.
+- `CALENDAR_AUTO` no modifica la política privada; solo ofrece disponibilidad pública limpia.
 
-Al aprobar una solicitud pública pendiente, la política efectiva es siempre bloqueante aunque la barbería tenga `WARN` o `ALLOW` para la agenda interna.
+| Política privada | WHATSAPP | CALENDAR_REQUEST | CALENDAR_AUTO |
+|---|---|---|---|
+| `BLOCK` | No crea turno; no aplica solape | Rechaza si hay conflicto | Solo ofrece huecos vacíos; no deja reservar ocupado |
+| `WARN` | No crea turno; no aplica solape | Rechaza sin `forceOverlap`; con `forceOverlap=true` aprueba | Solo ofrece huecos vacíos; la agenda interna sigue pudiendo forzar solapes |
+| `ALLOW` | No crea turno; no aplica solape | Aprueba aunque exista conflicto | Solo ofrece huecos vacíos; la agenda interna sigue pudiendo solapar |
 
-Integridad horaria:
+## Compatibilidad real entre modos
 
-- la hora elegida en la landing pública debe conservarse exactamente como horario de pared de la barbería.
-- no se debe convertir el slot seleccionado con `toISOString()` antes de enviarlo o persistirlo.
-- si una persona elige `09:15`, la solicitud, el formulario interno, la agenda y la disponibilidad pública deben seguir mostrando y evaluando `09:15`.
-- las comparaciones de disponibilidad pública, holds y solicitudes pendientes deben usar el mismo criterio horario para evitar corrimientos de `+/-` horas por timezone del navegador.
+### Compatibles
 
-Respuesta funcional:
+- `CALENDAR_REQUEST` + `BLOCK`
+- `CALENDAR_REQUEST` + `WARN`
+- `CALENDAR_REQUEST` + `ALLOW`
+- `CALENDAR_AUTO` + cualquier política privada, porque el público solo elige disponibilidad y el privado sigue mandando para agenda interna.
+- `WHATSAPP` + cualquier política privada, porque no genera turno operativo automático.
 
-- si no hay conflicto, la solicitud se aprueba y se crea el turno.
-- si hay conflicto, responde `409`, la solicitud queda `PENDING` y no se crea un nuevo turno.
-- `forceOverlap` no habilita excepciones en este flujo.
-- el mensaje operativo debe explicar que las reservas públicas no permiten sobreturnos y que el sobreturno intencional solo se resuelve desde la agenda interna.
+### Incompatibilidad que ya no debe existir
 
-## Restricciones de rol en reservas públicas
+Antes, `CALENDAR_REQUEST` se comportaba como `BLOCK` fijo al aprobar.
+Eso rompía la expectativa cuando la barbería estaba en `WARN` o `ALLOW`.
 
-La aprobación de reservas públicas no usa `settings`; usa permiso `appointments`.
+Ahora el flujo correcto es:
 
-Entonces:
+- `BLOCK`: no permite aprobar el conflicto.
+- `WARN`: permite aprobar sólo con confirmación explícita (`forceOverlap=true`).
+- `ALLOW`: aprueba directo.
 
-- `OWNER`, `ADMIN`, `BARBERO` y `CAJERO` pueden acceder al módulo de solicitudes públicas si tienen contexto operativo válido.
-- `BARBERO` tiene una restricción adicional: solo puede ver y operar solicitudes de su propio `barberoId`.
-- `STOCK` no puede acceder porque no tiene permiso `appointments`.
+## Reglas exactas por flujo
 
-## Cómo cargar un sobreturno desde la agenda
+### Turnos internos
 
-Desde la vista `Turnos por barbero`:
+Se validan por `appointmentOverlapPolicy`.
 
-1. En la columna del barbero, arrastrá sobre el rango horario que querés reservar aunque ya exista otro turno en ese bloque.
-2. Se abre `Crear turno desde la agenda` con ese horario precargado.
-3. Completá cliente, servicio y demás datos.
-4. Presioná `Guardar`.
+- `BLOCK`: responde `409`.
+- `WARN`: responde `409` con conflictos y `canForce=true`.
+- `ALLOW`: guarda sin bloquear.
 
-Resultado esperado según la política:
+### Aprobación de reservas públicas
 
-- `ALLOW`: se guarda enseguida.
-- `WARN`: aparece una advertencia con los turnos en conflicto y el botón `Guardar igual`.
-- `BLOCK`: muestra error y no ofrece forzado; primero hay que cambiar la política en Configuración.
+Se valida con la misma `appointmentOverlapPolicy`.
 
-Esto aplica solo a agenda interna. En reservas públicas no existe `Aprobar igual`.
+- `BLOCK`: responde `409`.
+- `WARN`: responde `409` con conflictos y `canForce=true`; si llega `forceOverlap=true`, aprueba.
+- `ALLOW`: aprueba directo.
 
-Importante:
+## Resumen operativo
 
-- el sobreturno no se crea haciendo clic sobre la tarjeta existente del turno; ese gesto abre edición del turno actual.
-- para crear uno paralelo hay que arrastrar una nueva selección en la grilla horaria del mismo barbero.
+- Si querés sobreturnos internos, usá `WARN` o `ALLOW` en la agenda interna.
+- Si querés que la landing pública no ofrezca huecos ocupados, eso lo resuelve `CALENDAR_AUTO`.
+- Si querés que una solicitud pública pueda aprobarse con la misma flexibilidad que la agenda interna, `CALENDAR_REQUEST` ahora sigue la misma política privada.

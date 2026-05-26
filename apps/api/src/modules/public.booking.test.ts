@@ -639,7 +639,7 @@ test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiv
 
     assert.equal(response.statusCode, 409);
     const body = response.json() as { message: string; overlapPolicy: string; canForce: boolean };
-    assert.equal(body.message, 'No se puede aprobar esta solicitud porque el horario ya está ocupado. Las reservas públicas no permiten sobreturnos. Para crear un sobreturno, usá la agenda interna.');
+    assert.equal(body.message, 'No se puede aprobar esta solicitud porque el horario ya está ocupado y la política actual no permite sobreturnos.');
     assert.equal(body.overlapPolicy, 'BLOCK');
     assert.equal(body.canForce, false);
 
@@ -652,7 +652,7 @@ test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiv
   }
 });
 
-test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiva cuando la policy es WARN aunque se envíe forceOverlap', async () => {
+test('POST /api/public-booking-requests/:id/approve permite forzar una solicitud conflictiva cuando la policy es WARN', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
 
@@ -680,28 +680,40 @@ test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiv
     const requestId = await createPendingBookingRequest(app, fixture);
     await createConflictingTurno(fixture);
 
-    const response = await app.inject({
+    const warningResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(warningResponse.statusCode, 409);
+    const warningBody = warningResponse.json() as { overlapPolicy: string; canForce: boolean; message: string };
+    assert.equal(warningBody.overlapPolicy, 'WARN');
+    assert.equal(warningBody.canForce, true);
+    assert.equal(warningBody.message, 'La solicitud pública entra en conflicto con otro turno y requiere confirmación adicional para aprobarla.');
+
+    const forcedResponse = await app.inject({
       method: 'POST',
       url: `/api/public-booking-requests/${requestId}/approve`,
       headers: ownerAuthHeader(app, fixture),
       payload: { forceOverlap: true },
     });
 
-    assert.equal(response.statusCode, 409);
-    const body = response.json() as { overlapPolicy: string; canForce: boolean };
-    assert.equal(body.overlapPolicy, 'BLOCK');
-    assert.equal(body.canForce, false);
+    assert.equal(forcedResponse.statusCode, 200);
+    const forcedBody = forcedResponse.json() as { turnoId: string };
+    assert.ok(forcedBody.turnoId);
 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.equal(request.status, 'PENDING');
-    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(request.status, 'APPROVED');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 2);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
   }
 });
 
-test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiva cuando la policy es ALLOW', async () => {
+test('POST /api/public-booking-requests/:id/approve aprueba solicitud conflictiva cuando la policy es ALLOW', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
 
@@ -736,14 +748,13 @@ test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiv
       payload: {},
     });
 
-    assert.equal(response.statusCode, 409);
-    const body = response.json() as { overlapPolicy: string; canForce: boolean };
-    assert.equal(body.overlapPolicy, 'BLOCK');
-    assert.equal(body.canForce, false);
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { turnoId: string };
+    assert.ok(body.turnoId);
 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.equal(request.status, 'PENDING');
-    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(request.status, 'APPROVED');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 2);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -784,10 +795,11 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública s
       payload: { forceOverlap: true },
     });
 
-    assert.equal(response.statusCode, 201);
-    const body = response.json() as { turno: { id: string; horaInicio: string; horaFin: string } };
-    assert.equal(body.turno.horaInicio, '11:00');
-    assert.equal(body.turno.horaFin, '11:30');
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { turnoId: string };
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turnoId } });
+    assert.equal(turno.horaInicio, '11:00');
+    assert.equal(turno.horaFin, '11:30');
 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
     assert.equal(request.status, 'APPROVED');

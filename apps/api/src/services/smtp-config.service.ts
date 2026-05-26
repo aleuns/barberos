@@ -449,9 +449,11 @@ export async function sendSmtpMail(input: {
   subject: string;
   text: string;
   html?: string;
+  from?: string;
+  replyTo?: string;
 }) {
   const config = await resolveSmtpRuntimeConfig();
-  if (!config.operational || !config.from) {
+  if (!config.operational || (!config.from && !input.from)) {
     const error = new Error(config.errorMessage ?? 'SMTP no está configurado.');
     error.name = config.errorCode ?? 'MISSING_CONFIGURATION';
     throw error;
@@ -465,8 +467,8 @@ export async function sendSmtpMail(input: {
   }
 
   return transporter.sendMail({
-    from: config.from,
-    replyTo: config.replyTo ?? undefined,
+    from: input.from ?? config.from ?? undefined,
+    replyTo: input.replyTo ?? config.replyTo ?? undefined,
     to: input.to,
     subject: input.subject,
     text: input.text,

@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
+import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, normalizeWhatsappPhone, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
@@ -61,6 +61,50 @@ function deriveCobroEstado(input: { estado: z.infer<typeof turnoEstadoSchema>; m
   if (input.movimientoCajaId) return 'COBRADO' as const;
   if (input.estado === 'CANCELADO' || input.estado === 'NO_ASISTIO' || input.estado === 'BLOQUEADO') return 'NO_APLICA' as const;
   return input.current ?? 'PENDIENTE';
+}
+
+function buildTurnUpdateNotification(turno: {
+  cliente: { nombre: string; apellido: string; telefono?: string | null; email?: string | null };
+  barbero: { nombre: string; apellido: string };
+  servicio: { nombre: string };
+  fecha: Date;
+  horaInicio: string;
+  horaFin: string;
+  estado: string;
+  observaciones?: string | null;
+}) {
+  const clientName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+  const professionalName = `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim();
+  const formattedDate = new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(turno.fecha);
+
+  const messageLines = [
+    `Hola ${clientName}, actualizamos tu turno.`,
+    '',
+    `Fecha: ${formattedDate}`,
+    `Horario: ${turno.horaInicio} a ${turno.horaFin}`,
+    `Profesional: ${professionalName}`,
+    `Servicio: ${turno.servicio.nombre}`,
+    `Estado: ${turno.estado}`,
+    turno.observaciones ? `Observaciones: ${turno.observaciones}` : null,
+    '',
+    'Si necesitás corregir algo, respondé este mensaje.',
+  ].filter((line): line is string => Boolean(line));
+
+  const messageText = messageLines.join('\n');
+  const whatsapp = normalizeWhatsappPhone(turno.cliente.telefono ?? null);
+
+  return {
+    subject: `Actualización de tu turno`,
+    messageText,
+    whatsappUrl: whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(messageText)}` : null,
+    emailUrl: turno.cliente.email
+      ? `mailto:${encodeURIComponent(turno.cliente.email)}?subject=${encodeURIComponent(`Actualización de tu turno`)}&body=${encodeURIComponent(messageText)}`
+      : null,
+  };
 }
 
 async function assertNoOverlap(params: {
@@ -440,7 +484,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
     });
 
-    return reply.code(201).send(turno);
+    return reply.code(201).send({
+      ...turno,
+      notification: buildTurnUpdateNotification(turno),
+    });
   });
 
   app.get('/turnos/:id', { preHandler: appointmentAccess }, async (request, reply) => {
@@ -565,7 +612,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
     });
 
-    return turno;
+    return {
+      ...turno,
+      notification: buildTurnUpdateNotification(turno),
+    };
   }
 
   app.put('/turnos/:id', { preHandler: appointmentAccess }, updateTurno);

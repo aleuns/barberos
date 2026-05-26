@@ -19,6 +19,8 @@ export function AppointmentCard({ turno, layout: providedLayout, onClick }: Appo
   const visualState = getAppointmentVisualState(turno);
   const styles = appointmentVisualStyles[visualState];
   const compact = layout.height < 72;
+  const clientName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+  const clientPhone = turno.cliente.telefono?.trim() ?? '';
 
   return (
     <button
@@ -34,20 +36,25 @@ export function AppointmentCard({ turno, layout: providedLayout, onClick }: Appo
         event.stopPropagation();
         onClick(turno);
       }}
-      title={`${turno.cliente.nombre} ${turno.cliente.apellido} · ${turno.servicio.nombre} · ${turno.horaInicio} - ${turno.horaFin}`}
+      title={`${clientName} · ${turno.servicio.nombre} · ${turno.horaInicio} - ${turno.horaFin}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className={`truncate font-semibold ${compact ? 'text-xs' : 'text-sm'}`}>{turno.cliente.nombre} {turno.cliente.apellido}</p>
+          <p className={`truncate font-semibold ${compact ? 'text-xs' : 'text-sm'}`}>{clientName}</p>
           <p className={`truncate opacity-85 ${compact ? 'text-[11px]' : 'text-xs'}`}>{turno.servicio.nombre}</p>
         </div>
         <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">{styles.label}</span>
       </div>
-      <p className={`mt-1 ${compact ? 'text-[11px]' : 'text-xs'}`}>{turno.horaInicio} - {turno.horaFin}</p>
+
+      <div className={`mt-1 grid gap-1 ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        <p className="font-medium">{turno.horaInicio} - {turno.horaFin}</p>
+        {clientPhone ? <p className="truncate opacity-90">Tel: {clientPhone}</p> : null}
+      </div>
+
       {!compact ? (
         <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
-          <span className="rounded-full bg-white/70 px-2 py-1">Atención: {turno.estadoAtencion || 'PENDIENTE'}</span>
-          <span className="rounded-full bg-white/70 px-2 py-1">Cobro: {turno.estadoCobro || 'PENDIENTE'}</span>
+          <span className="rounded-full bg-white/70 px-2 py-1">Estado: {turno.estado}</span>
+          <span className="rounded-full bg-white/70 px-2 py-1">Servicio: {turno.servicio.nombre}</span>
         </div>
       ) : null}
     </button>

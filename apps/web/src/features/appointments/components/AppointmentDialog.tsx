@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarberAvatar } from '../../barbers/components/BarberAvatar';
-import { isAppointmentOverlapError, type AppointmentOverlapError, type AppointmentRecord, type BarberRecord, type ClienteRecord, type SaveTurnoOptions, type ServicioRecord } from '../hooks/useAppointmentsBoard';
+import { isAppointmentOverlapError, type AppointmentOverlapError, type AppointmentRecord, type AppointmentSaveNotification, type AppointmentSaveResponse, type BarberRecord, type ClienteRecord, type SaveTurnoOptions, type ServicioRecord } from '../hooks/useAppointmentsBoard';
 import { parseTimeToMinutes } from '../utils/timeSlots';
 
 type AppointmentDialogProps = {
@@ -11,7 +11,7 @@ type AppointmentDialogProps = {
   servicios: ServicioRecord[];
   barberos: BarberRecord[];
   onClose: () => void;
-  onSave: (payload: Record<string, unknown>, options?: SaveTurnoOptions) => Promise<void>;
+  onSave: (payload: Record<string, unknown>, options?: SaveTurnoOptions) => Promise<AppointmentSaveResponse>;
   onMarkAtendido: (turnoId: string) => Promise<void>;
   onOpenFacturador: (turnoId: string) => void;
   onChangeEstado: (turnoId: string, payload: Record<string, unknown>) => Promise<void>;
@@ -48,12 +48,14 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState<AppointmentOverlapError | null>(null);
+  const [customerFollowUp, setCustomerFollowUp] = useState<AppointmentSaveNotification | null>(null);
 
   useEffect(() => {
     if (!open) return;
 
     setFormError(null);
     setOverlapWarning(null);
+    setCustomerFollowUp(null);
 
     if (turno) {
       setForm({
@@ -118,7 +120,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
     setSubmitting(true);
     setFormError(null);
     try {
-      await onSave({
+      const savedTurno = await onSave({
         clienteId: form.clienteId,
         servicioId: form.servicioId,
         barberoId: form.barberoId,
@@ -130,6 +132,13 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
         precioEstimado: selectedService?.precio ?? 0,
         precioFinal: form.precioFinal ? Number(form.precioFinal) : undefined,
       }, { turnoId: turno?.id, forceOverlap });
+
+      if (turno && savedTurno.notification) {
+        setCustomerFollowUp(savedTurno.notification);
+        setOverlapWarning(null);
+        return;
+      }
+
       onClose();
     } catch (error) {
       if (isAppointmentOverlapError(error)) {
@@ -177,6 +186,45 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
         </div>
         <div className="grid gap-6 p-6 lg:grid-cols-[1.3fr,0.9fr]">
           <div className="space-y-5">
+            {customerFollowUp ? (
+              <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-4 text-sm text-amber-950">
+                <p className="font-semibold">Falta avisarle al cliente sobre la modificación</p>
+                <p className="mt-1 text-xs text-amber-900/80">Se guardó el turno. Ahora podés enviar el aviso por WhatsApp o correo con los datos actualizados.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {customerFollowUp.whatsappUrl ? (
+                    <a
+                      href={customerFollowUp.whatsappUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-2xl bg-emerald-600 px-4 py-2 font-semibold text-white transition hover:bg-emerald-700"
+                    >
+                      Avisar por WhatsApp
+                    </a>
+                  ) : null}
+                  {customerFollowUp.emailUrl ? (
+                    <a
+                      href={customerFollowUp.emailUrl}
+                      className="rounded-2xl bg-copper px-4 py-2 font-semibold text-white transition hover:opacity-90"
+                    >
+                      Avisar por correo
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="rounded-2xl border border-amber-300 px-4 py-2 font-semibold text-amber-900"
+                    onClick={() => {
+                      setCustomerFollowUp(null);
+                      onClose();
+                    }}
+                  >
+                    Ya lo avisé
+                  </button>
+                </div>
+                {!customerFollowUp.whatsappUrl && !customerFollowUp.emailUrl ? (
+                  <p className="mt-3 text-xs text-amber-900/80">No hay WhatsApp ni email disponible para este cliente.</p>
+                ) : null}
+              </div>
+            ) : null}
             {formError ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{formError}</div> : null}
             {overlapWarning ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-900">
@@ -252,7 +300,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
             <label className="block text-sm text-stone-700"><span className="mb-2 block">Medio de pago</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.medioPago} onChange={(event) => setForm((current) => ({ ...current, medioPago: event.target.value }))}>{['EFECTIVO', 'TRANSFERENCIA', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'MERCADO_PAGO', 'OTRO'].map((medio) => <option key={medio} value={medio}>{medio}</option>)}</select></label>
             <div className="flex flex-wrap gap-2 pt-2">
               <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={onClose}>Cancelar</button>
-              <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleSave()} disabled={submitting || !form.clienteId || !form.servicioId || !form.barberoId || !form.fecha}>{submitting ? 'Guardando...' : 'Guardar'}</button>
+              <button type="button" className={`rounded-2xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 ${turno ? 'bg-amber-500 hover:bg-amber-600' : 'bg-ink'}`} onClick={() => void handleSave()} disabled={submitting || !form.clienteId || !form.servicioId || !form.barberoId || !form.fecha}>{submitting ? 'Guardando...' : turno ? 'Guardar cambios' : 'Guardar'}</button>
               {turno && turno.estadoAtencion !== 'ATENDIDO' ? <button type="button" className="rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleMarkAtendido()} disabled={submitting}>Marcar atendido</button> : null}
               {turno ? <button type="button" className="rounded-2xl bg-copper px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => { onOpenFacturador(turno.id); onClose(); }} disabled={submitting || turno.estadoAtencion !== 'ATENDIDO'}>Abrir facturador</button> : null}
               {turno ? <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleCancelTurno()} disabled={submitting}>Cancelar turno</button> : null}

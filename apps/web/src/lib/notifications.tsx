@@ -216,7 +216,11 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   }, []);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
-    await api.post(`/notifications/${notificationId}/read`);
+    const response = await api.post<{ ok: boolean; updated?: number }>(`/notifications/${notificationId}/read`);
+    if (!response.data?.updated || response.data.updated <= 0) {
+      return;
+    }
+
     setNotifications((current) => {
       const matched = current.find((item) => item.id === notificationId);
       if (!matched) {
@@ -234,7 +238,11 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   }, []);
 
   const markEntityAsRead = useCallback(async (entityType: string, entityId: string) => {
-    await api.post('/notifications/read-entity', { entityType, entityId });
+    const response = await api.post<{ ok: boolean; updated?: number }>('/notifications/read-entity', { entityType, entityId });
+    if (!response.data?.updated || response.data.updated <= 0) {
+      return;
+    }
+
     setNotifications((current) => {
       const matched = current.filter((item) => item.entityType === entityType && item.entityId === entityId);
       if (matched.length === 0) {

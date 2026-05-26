@@ -49,6 +49,7 @@ export type ClienteRecord = {
   nombre: string;
   apellido: string;
   telefono?: string | null;
+  email?: string | null;
 };
 
 export type ServicioRecord = {
@@ -83,6 +84,17 @@ export type AppointmentRecord = {
   barbero: BarberRecord;
   servicio: ServicioRecord;
   movimientoCaja?: MovimientoRecord | null;
+};
+
+export type AppointmentSaveNotification = {
+  subject: string;
+  messageText: string;
+  whatsappUrl: string | null;
+  emailUrl: string | null;
+};
+
+export type AppointmentSaveResponse = AppointmentRecord & {
+  notification?: AppointmentSaveNotification | null;
 };
 
 export function isAppointmentOverlapError(error: unknown): error is AppointmentOverlapError {
@@ -165,20 +177,20 @@ export function useAppointmentsBoard() {
     void load();
   }, [load]);
 
-  async function saveTurno(payload: Record<string, unknown>, options?: SaveTurnoOptions) {
+  async function saveTurno(payload: Record<string, unknown>, options?: SaveTurnoOptions): Promise<AppointmentSaveResponse> {
     try {
-      if (options?.turnoId) {
-        await api.patch(`/turnos/${options.turnoId}`, {
-          ...payload,
-          forceOverlap: options.forceOverlap,
-        });
-      } else {
-        await api.post('/turnos', {
-          ...payload,
-          forceOverlap: options?.forceOverlap,
-        });
-      }
+      const response = options?.turnoId
+        ? await api.patch<AppointmentSaveResponse>(`/turnos/${options.turnoId}`, {
+            ...payload,
+            forceOverlap: options.forceOverlap,
+          })
+        : await api.post<AppointmentSaveResponse>('/turnos', {
+            ...payload,
+            forceOverlap: options?.forceOverlap,
+          });
+
       await load();
+      return response.data;
     } catch (error) {
       const overlapError = extractAppointmentOverlapError(error);
       if (overlapError) {
