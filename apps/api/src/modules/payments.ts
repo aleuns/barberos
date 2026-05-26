@@ -148,6 +148,44 @@ async function loadCurrentOwnedAccount(userId: string) {
   return loadOwnedAccount(userId);
 }
 
+async function loadCurrentAccountForSession(authUser: {
+  id: string;
+  impersonation?: {
+    active?: boolean;
+    targetAccountId?: string;
+  } | null;
+}) {
+  const targetAccountId = authUser.impersonation?.active ? authUser.impersonation.targetAccountId : null;
+  if (targetAccountId) {
+    const account = await prisma.cuenta.findUnique({
+      where: { id: targetAccountId },
+      include: {
+        owner: true,
+        subscription: true,
+      },
+    });
+
+    if (!account?.subscription) {
+      return account;
+    }
+
+    const changed = await applyDueSubscriptionTransition(prisma, account.id);
+    if (!changed) {
+      return account;
+    }
+
+    return prisma.cuenta.findUnique({
+      where: { id: targetAccountId },
+      include: {
+        owner: true,
+        subscription: true,
+      },
+    });
+  }
+
+  return loadCurrentOwnedAccount(authUser.id);
+}
+
 function isTransitionScheduled(subscription: {
   changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'PAUSE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
   changeEffectiveAt?: Date | string | null;
@@ -777,7 +815,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
   });
 
   app.get('/payments/subscription/history', { preHandler: [requireAuth] }, async (request, reply) => {
-    const account = await loadCurrentOwnedAccount(request.authUser!.id);
+    const account = await loadCurrentAccountForSession(request.authUser!);
 
     if (!account || !account.subscription) {
       return reply.notFound('No encontramos una suscripción asociada a esta cuenta.');

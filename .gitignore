@@ -67,3 +67,4 @@ backups/
 
 # Local scratch artifacts
 image.png
+.tmp-landing-images/

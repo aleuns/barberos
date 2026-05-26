@@ -275,6 +275,24 @@ async function resolveAccessibleAccount(user: any, activeBarberiaId?: string | n
   return null;
 }
 
+function normalizeFallbackBarberiasForImpersonation(
+  fallbackBarberias?: Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+  impersonationActive?: boolean,
+) {
+  if (!fallbackBarberias) {
+    return undefined;
+  }
+
+  if (!impersonationActive) {
+    return fallbackBarberias;
+  }
+
+  return fallbackBarberias.map((item) => ({
+    ...item,
+    rol: item.rol === 'ADMINISTRATOR' ? 'OWNER' : item.rol,
+  }));
+}
+
 async function resolveUpToDateAccessibleAccount(user: any, activeBarberiaId?: string | null) {
   const accessibleAccount = await resolveAccessibleAccount(user, activeBarberiaId);
   if (!accessibleAccount?.subscription) {
@@ -313,10 +331,14 @@ export async function serializeSession(
     } | null;
   },
 ) {
+  const normalizedFallbackBarberias = normalizeFallbackBarberiasForImpersonation(
+    fallbackBarberias,
+    options?.impersonation?.active,
+  );
   const resolvedBarberiaId = activeBarberiaId ?? user.barberias[0]?.barberiaId ?? null;
   const accessibleAccount = await resolveUpToDateAccessibleAccount(user, resolvedBarberiaId);
   const sucursales = await loadActiveSucursales(resolvedBarberiaId);
-  const selectedRole = resolveSelectedBarberiaRole(user, resolvedBarberiaId, fallbackBarberias);
+  const selectedRole = resolveSelectedBarberiaRole(user, resolvedBarberiaId, normalizedFallbackBarberias);
   const allowAllSucursales = canUseAllSucursales({ platformRole: user.platformRole, role: selectedRole });
   const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId, allowAllSucursales);
   const accessDecision = buildAccessDecision(accessibleAccount);
@@ -344,7 +366,7 @@ export async function serializeSession(
       emailVerified: Boolean(user.emailVerifiedAt),
       ...serializeTwoFactorSummary(user),
     },
-    barberias: serializeAccessibleBarberias(user, fallbackBarberias),
+    barberias: serializeAccessibleBarberias(user, normalizedFallbackBarberias),
     activeBarberiaId: resolvedBarberiaId,
     sucursales,
     activeSucursalId: resolvedSucursalId,
@@ -374,9 +396,13 @@ async function serializeCurrentUser(
     } | null;
   },
 ) {
+  const normalizedFallbackBarberias = normalizeFallbackBarberiasForImpersonation(
+    fallbackBarberias,
+    options?.impersonation?.active,
+  );
   const accessibleAccount = await resolveUpToDateAccessibleAccount(user, activeBarberiaId ?? null);
   const sucursales = await loadActiveSucursales(activeBarberiaId ?? null);
-  const selectedRole = resolveSelectedBarberiaRole(user, activeBarberiaId ?? null, fallbackBarberias);
+  const selectedRole = resolveSelectedBarberiaRole(user, activeBarberiaId ?? null, normalizedFallbackBarberias);
   const allowAllSucursales = canUseAllSucursales({ platformRole: user.platformRole, role: selectedRole });
   const resolvedSucursalId = resolveActiveSucursalId(sucursales, activeSucursalId, allowAllSucursales);
   const accessDecision = buildAccessDecision(accessibleAccount);
@@ -394,7 +420,7 @@ async function serializeCurrentUser(
       emailVerified: Boolean(user.emailVerifiedAt),
       ...serializeTwoFactorSummary(user),
     },
-    barberias: serializeAccessibleBarberias(user, fallbackBarberias),
+    barberias: serializeAccessibleBarberias(user, normalizedFallbackBarberias),
     activeBarberiaId: activeBarberiaId ?? null,
     sucursales,
     activeSucursalId: resolvedSucursalId,

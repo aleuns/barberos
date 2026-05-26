@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
@@ -37,6 +38,13 @@ const publicBookingRequestUpdateSchema = z.object({
 });
 
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const allowedSeedImageExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+const landingSeedFolders = {
+  banner: 'banner-backgrounds',
+  haircuts: 'haircuts',
+  barberProfiles: 'barber-profiles',
+} as const;
 
 function getImageExtension(mimeType: string) {
   switch (mimeType) {
@@ -49,6 +57,53 @@ function getImageExtension(mimeType: string) {
     default:
       return null;
   }
+}
+
+function resolveLandingSeedRoot() {
+  const candidates = [
+    path.resolve(process.cwd(), 'assets', 'landing-seed'),
+    path.resolve(process.cwd(), '..', '..', 'assets', 'landing-seed'),
+    path.resolve(__dirname, '..', '..', '..', 'assets', 'landing-seed'),
+  ];
+
+  const existing = candidates.find((candidate) => existsSync(candidate));
+  return existing ?? candidates[0];
+}
+
+async function listSeedImages(folderPath: string) {
+  try {
+    const items = await readdir(folderPath, { withFileTypes: true });
+    return items
+      .filter((item) => item.isFile())
+      .map((item) => path.join(folderPath, item.name))
+      .filter((filePath) => allowedSeedImageExtensions.has(path.extname(filePath).toLowerCase()));
+  } catch {
+    return [];
+  }
+}
+
+function pickRandomItem<T>(items: T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+function pickRandomUniqueItems<T>(items: T[], count: number): T[] {
+  const shuffled = [...items];
+
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+
+  return shuffled.slice(0, count);
+}
+
+function resolveSeedExtension(sourcePath: string) {
+  const extension = path.extname(sourcePath).toLowerCase();
+  if (allowedSeedImageExtensions.has(extension)) {
+    return extension.slice(1);
+  }
+
+  return 'jpg';
 }
 
 async function ensureLandingConfigRecord(barberiaId: string) {
@@ -468,6 +523,86 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         slug: saved.slug,
         enabled: saved.enabled,
       },
+    };
+  });
+
+  app.post('/landing-config/demo-seed', { preHandler: landingAccess }, async (request, reply) => {
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    if (denied) {
+      return denied;
+    }
+
+    if (request.tenant?.role !== 'OWNER') {
+      return reply.forbidden('Solo un perfil Owner puede cargar assets demo de landing.');
+    }
+
+    const seedRoot = resolveLandingSeedRoot();
+    const [bannerCandidates, haircutCandidates, barberProfileCandidates] = await Promise.all([
+      listSeedImages(path.join(seedRoot, landingSeedFolders.banner)),
+      listSeedImages(path.join(seedRoot, landingSeedFolders.haircuts)),
+      listSeedImages(path.join(seedRoot, landingSeedFolders.barberProfiles)),
+    ]);
+
+    if (bannerCandidates.length === 0) {
+      return reply.badRequest('No encontramos imágenes en assets/landing-seed/banner-backgrounds.');
+    }
+
+    const galleryPool = [...haircutCandidates, ...barberProfileCandidates];
+    if (galleryPool.length < 3) {
+      return reply.badRequest('Necesitas al menos 3 imágenes combinadas entre haircuts y barber-profiles.');
+    }
+
+    const selectedBanner = pickRandomItem(bannerCandidates);
+    const selectedGallery = pickRandomUniqueItems(galleryPool, 3);
+    const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
+    const currentGalleryItems = parseGalleryItems(config.galleryItems);
+    while (currentGalleryItems.length < 3) {
+      currentGalleryItems.push({ imageUrl: '', title: null, subtitle: null });
+    }
+
+    const bannerExtension = resolveSeedExtension(selectedBanner);
+    const bannerFileName = `${request.tenant!.barberiaId}-banner-${Date.now()}-${randomUUID()}.${bannerExtension}`;
+    const bannerAbsolutePath = path.join(landingUploadsRoot, bannerFileName);
+    const bannerUploadPath = publicUploadPath('landing', bannerFileName);
+
+    await copyFile(selectedBanner, bannerAbsolutePath);
+    if (config.bannerImageUrl) {
+      await removeUpload(config.bannerImageUrl);
+    }
+
+    const nextGalleryItems = [...currentGalleryItems];
+    for (let index = 0; index < selectedGallery.length; index += 1) {
+      const sourcePath = selectedGallery[index];
+      const extension = resolveSeedExtension(sourcePath);
+      const fileName = `${request.tenant!.barberiaId}-${index}-${Date.now()}-${randomUUID()}.${extension}`;
+      const absolutePath = path.join(landingUploadsRoot, fileName);
+      const uploadPath = publicUploadPath('landing', fileName);
+
+      await copyFile(sourcePath, absolutePath);
+
+      const previousImageUrl = nextGalleryItems[index]?.imageUrl;
+      if (previousImageUrl) {
+        await removeUpload(previousImageUrl);
+      }
+
+      nextGalleryItems[index] = {
+        ...nextGalleryItems[index],
+        imageUrl: uploadPath,
+      };
+    }
+
+    await prisma.landingConfig.update({
+      where: { barberiaId: request.tenant!.barberiaId },
+      data: {
+        bannerImageUrl: bannerUploadPath,
+        galleryItems: nextGalleryItems as Prisma.InputJsonValue,
+      },
+    });
+
+    return {
+      ok: true,
+      bannerImageUrl: bannerUploadPath,
+      galleryItems: nextGalleryItems,
     };
   });
 

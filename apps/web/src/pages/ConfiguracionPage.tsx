@@ -468,6 +468,7 @@ export function ConfiguracionPage() {
   const [recoveryCodesPreview, setRecoveryCodesPreview] = useState<string[]>([]);
   const [loadingLanding, setLoadingLanding] = useState(false);
   const [savingLanding, setSavingLanding] = useState(false);
+  const [seedingLandingDemo, setSeedingLandingDemo] = useState(false);
   const [savingAppointmentSettings, setSavingAppointmentSettings] = useState(false);
   const [savingPublicBookingSettings, setSavingPublicBookingSettings] = useState(false);
   const [savingBannerImage, setSavingBannerImage] = useState(false);
@@ -523,6 +524,7 @@ export function ConfiguracionPage() {
   );
   const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
   const canUsePublicBooking = canUseFeature(account?.plan, 'PUBLIC_BOOKING');
+  const canSeedLandingDemo = canUseAccountLanding && (availableRoles.has('OWNER') || user?.platformRole === 'SUPERADMIN');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
   const shouldUseSubdomainPreview = !import.meta.env.DEV;
   const landingPreviewUrl = landingSlugValidation.ok
@@ -1082,6 +1084,44 @@ export function ConfiguracionPage() {
     }
   }
 
+  async function handleSeedLandingDemo() {
+    try {
+      setError(null);
+      setLandingLinkMessage(null);
+      setSeedingLandingDemo(true);
+      const response = await api.post('/landing-config/demo-seed');
+      const payload = response.data as {
+        bannerImageUrl?: string;
+        galleryItems?: Array<{ imageUrl?: string; title?: string | null; subtitle?: string | null }>;
+      };
+
+      setLandingForm((current) => ({
+        ...current,
+        landingBannerImageUrl: payload.bannerImageUrl ?? current.landingBannerImageUrl,
+        galleryItems: current.galleryItems.map((galleryItem, index) => {
+          const nextItem = payload.galleryItems?.[index];
+          if (!nextItem) {
+            return galleryItem;
+          }
+
+          return {
+            ...galleryItem,
+            imageUrl: typeof nextItem.imageUrl === 'string' ? nextItem.imageUrl : galleryItem.imageUrl,
+            title: typeof nextItem.title === 'string' ? nextItem.title : galleryItem.title,
+            subtitle: typeof nextItem.subtitle === 'string' ? nextItem.subtitle : galleryItem.subtitle,
+          };
+        }),
+      }));
+      setBannerPreviewUrl(null);
+      setGalleryPreviewUrls(['', '', '']);
+      setLandingLinkMessage('Se cargaron imágenes demo al azar desde assets/landing-seed.');
+    } catch (seedError) {
+      setError(humanizeApiError(seedError, { fallback: 'No pudimos cargar la demo de landing con assets locales.' }));
+    } finally {
+      setSeedingLandingDemo(false);
+    }
+  }
+
   async function handleSaveAppointmentSettings(event: FormEvent) {
     event.preventDefault();
 
@@ -1312,8 +1352,10 @@ export function ConfiguracionPage() {
         <PublicLandingSettings
           canUseAccountLanding={canUseAccountLanding}
           canUsePublicBooking={canUsePublicBooking}
+          canSeedLandingDemo={canSeedLandingDemo}
           loadingLanding={loadingLanding}
           savingLanding={savingLanding}
+          seedingLandingDemo={seedingLandingDemo}
           savingBannerImage={savingBannerImage}
           savingGalleryImageIndex={savingGalleryImageIndex}
           canPreviewLanding={canPreviewLanding}
@@ -1325,6 +1367,7 @@ export function ConfiguracionPage() {
           galleryPreviewUrls={galleryPreviewUrls}
           setLandingForm={setLandingForm}
           onSaveLanding={handleSaveLanding}
+          onSeedLandingDemo={handleSeedLandingDemo}
           onCopyLandingLink={handleCopyLandingLink}
           onUploadBannerImage={handleUploadBannerImage}
           onRemoveBannerImage={handleRemoveBannerImage}

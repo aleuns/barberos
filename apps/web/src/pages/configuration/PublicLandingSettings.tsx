@@ -57,8 +57,10 @@ type LandingSlugValidation = {
 type PublicLandingSettingsProps = {
   canUseAccountLanding: boolean;
   canUsePublicBooking: boolean;
+  canSeedLandingDemo: boolean;
   loadingLanding: boolean;
   savingLanding: boolean;
+  seedingLandingDemo: boolean;
   savingBannerImage: boolean;
   savingGalleryImageIndex: number | null;
   canPreviewLanding: boolean;
@@ -70,6 +72,7 @@ type PublicLandingSettingsProps = {
   galleryPreviewUrls: string[];
   setLandingForm: Dispatch<SetStateAction<LandingConfigFormState>>;
   onSaveLanding: (event: FormEvent) => Promise<void>;
+  onSeedLandingDemo: () => Promise<void>;
   onCopyLandingLink: () => Promise<void>;
   onUploadBannerImage: (file: File | null, previewUrl: string | null) => Promise<void>;
   onRemoveBannerImage: () => Promise<void>;
@@ -105,8 +108,10 @@ function LandingGroup({
 export function PublicLandingSettings({
   canUseAccountLanding,
   canUsePublicBooking,
+  canSeedLandingDemo,
   loadingLanding,
   savingLanding,
+  seedingLandingDemo,
   savingBannerImage,
   savingGalleryImageIndex,
   canPreviewLanding,
@@ -118,6 +123,7 @@ export function PublicLandingSettings({
   galleryPreviewUrls,
   setLandingForm,
   onSaveLanding,
+  onSeedLandingDemo,
   onCopyLandingLink,
   onUploadBannerImage,
   onRemoveBannerImage,
@@ -146,6 +152,16 @@ export function PublicLandingSettings({
             <p className="mt-2 max-w-3xl text-sm text-stone-600">Configurá el slug público, el mensaje principal y los datos de contacto que verá el cliente en la ruta pública.</p>
           </div>
           <div className="flex flex-wrap gap-3">
+            {canSeedLandingDemo ? (
+              <button
+                type="button"
+                disabled={loadingLanding || savingLanding || seedingLandingDemo}
+                className="rounded-2xl border border-copper/50 bg-copper/10 px-4 py-3 text-sm font-semibold text-copper disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => void onSeedLandingDemo()}
+              >
+                {seedingLandingDemo ? 'Cargando demo...' : 'Cargar demo'}
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={!canPreviewLanding || !landingPreviewUrl}
