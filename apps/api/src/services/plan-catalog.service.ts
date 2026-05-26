@@ -1,4 +1,4 @@
-import { readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider } from '@barberos/shared';
+import { readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider, type PlanPriceBillingCycle } from '@barberos/shared';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
@@ -22,6 +22,36 @@ type SubscriptionEventType =
   | 'REACTIVATED_BY_SUPERADMIN';
 
 let planCatalogStorageWarningLogged = false;
+
+const planPriceCycles = ['monthly', 'annual'] as const satisfies readonly PlanPriceBillingCycle[];
+
+const prismaBillingCycleMap = {
+  monthly: 'MONTHLY',
+  annual: 'ANNUAL',
+} as const;
+
+type PersistedPlanPrice = {
+  id: string;
+  billingCycle: 'MONTHLY' | 'ANNUAL';
+  amount: number;
+  currency: string;
+  validFrom: Date;
+  validTo: Date | null;
+  createdAt: Date;
+  createdByUserId: string | null;
+};
+
+type PlanPriceView = {
+  id: string | null;
+  billingCycle: PlanPriceBillingCycle;
+  amount: number;
+  currency: string;
+  validFrom: Date;
+  validTo: Date | null;
+  createdAt: Date;
+  createdByUserId: string | null;
+  source: 'database' | 'fallback';
+};
 
 const defaultPlanCatalog: Record<AccountPlan, {
   name: string;
@@ -96,6 +126,82 @@ function logPlanCatalogStorageWarning() {
   console.warn('[plan-catalog] Persisted plan catalog is unavailable. Falling back to env/default definitions until the database schema is updated.');
 }
 
+function toPrismaBillingCycle(cycle: PlanPriceBillingCycle) {
+  return prismaBillingCycleMap[cycle];
+}
+
+function fromPrismaBillingCycle(cycle: PersistedPlanPrice['billingCycle']): PlanPriceBillingCycle {
+  return cycle === 'ANNUAL' ? 'annual' : 'monthly';
+}
+
+function buildFallbackPriceView(
+  code: AccountPlan,
+  billingCycle: PlanPriceBillingCycle,
+  at: Date,
+  fallbackCatalog = getFallbackPlanPriceCatalog(),
+): PlanPriceView {
+  return {
+    id: null,
+    billingCycle,
+    amount: fallbackCatalog[code][billingCycle],
+    currency: defaultPlanCatalog[code].currency,
+    validFrom: at,
+    validTo: null,
+    createdAt: at,
+    createdByUserId: null,
+    source: 'fallback',
+  };
+}
+
+function selectCurrentPrices(
+  code: AccountPlan,
+  prices: PersistedPlanPrice[],
+  at: Date,
+  fallbackCatalog = getFallbackPlanPriceCatalog(),
+) {
+  return Object.fromEntries(
+    planPriceCycles.map((billingCycle) => {
+      const match = prices.find((price) => fromPrismaBillingCycle(price.billingCycle) === billingCycle)
+        ?? null;
+
+      return [
+        billingCycle,
+        match
+          ? {
+              id: match.id,
+              billingCycle,
+              amount: match.amount,
+              currency: match.currency,
+              validFrom: match.validFrom,
+              validTo: match.validTo,
+              createdAt: match.createdAt,
+              createdByUserId: match.createdByUserId,
+              source: 'database' as const,
+            }
+          : buildFallbackPriceView(code, billingCycle, at, fallbackCatalog),
+      ];
+    }),
+  ) as Record<PlanPriceBillingCycle, PlanPriceView>;
+}
+
+function mapPriceHistory(code: AccountPlan, prices: PersistedPlanPrice[], at: Date, fallbackCatalog = getFallbackPlanPriceCatalog()) {
+  if (prices.length === 0) {
+    return planPriceCycles.map((billingCycle) => buildFallbackPriceView(code, billingCycle, at, fallbackCatalog));
+  }
+
+  return prices.map((price) => ({
+    id: price.id,
+    billingCycle: fromPrismaBillingCycle(price.billingCycle),
+    amount: price.amount,
+    currency: price.currency,
+    validFrom: price.validFrom,
+    validTo: price.validTo,
+    createdAt: price.createdAt,
+    createdByUserId: price.createdByUserId,
+    source: 'database' as const,
+  }));
+}
+
 function buildFallbackPlanCatalog(at = new Date()) {
   const fallbackCatalog = getFallbackPlanPriceCatalog();
 
@@ -111,6 +217,10 @@ function buildFallbackPlanCatalog(at = new Date()) {
     amount: fallbackCatalog[code].monthly,
     validFrom: at,
     validTo: null,
+    monthlyAmount: fallbackCatalog[code].monthly,
+    annualAmount: fallbackCatalog[code].annual,
+    currentPrices: planPriceCycles.map((billingCycle) => buildFallbackPriceView(code, billingCycle, at, fallbackCatalog)),
+    priceHistory: planPriceCycles.map((billingCycle) => buildFallbackPriceView(code, billingCycle, at, fallbackCatalog)),
     maxBranches: defaultPlanCatalog[code].maxBranches,
     maxBarbers: defaultPlanCatalog[code].maxBarbers,
     maxUsers: defaultPlanCatalog[code].maxUsers,
@@ -152,23 +262,27 @@ export async function ensurePlanCatalogSeeded(db: DbClient = prisma) {
         },
       });
 
-      const openPrice = await db.planPrice.findFirst({
-        where: {
-          planId: plan.id,
-          validTo: null,
-        },
-        select: { id: true },
-      });
-
-      if (!openPrice) {
-        await db.planPrice.create({
-          data: {
+      for (const billingCycle of planPriceCycles) {
+        const openPrice = await db.planPrice.findFirst({
+          where: {
             planId: plan.id,
-            amount: fallbackCatalog[code].monthly,
-            currency: plan.currency,
-            validFrom: now,
+            billingCycle: toPrismaBillingCycle(billingCycle),
+            validTo: null,
           },
+          select: { id: true },
         });
+
+        if (!openPrice) {
+          await db.planPrice.create({
+            data: {
+              planId: plan.id,
+              billingCycle: toPrismaBillingCycle(billingCycle),
+              amount: fallbackCatalog[code][billingCycle],
+              currency: plan.currency,
+              validFrom: now,
+            },
+          });
+        }
       }
     }
   } catch (error) {
@@ -196,8 +310,10 @@ export async function getPlanCatalogEntry(db: DbClient, code: AccountPlan, at = 
               { validTo: { gt: at } },
             ],
           },
-          orderBy: { validFrom: 'desc' },
-          take: 1,
+          orderBy: [
+            { validFrom: 'desc' },
+            { createdAt: 'desc' },
+          ],
         },
       },
     });
@@ -228,8 +344,10 @@ export async function getPlanCatalogEntry(db: DbClient, code: AccountPlan, at = 
               { validTo: { gt: at } },
             ],
           },
-          orderBy: { validFrom: 'desc' },
-          take: 1,
+          orderBy: [
+            { validFrom: 'desc' },
+            { createdAt: 'desc' },
+          ],
         },
       },
     });
@@ -243,9 +361,16 @@ export async function getPlanCatalogEntry(db: DbClient, code: AccountPlan, at = 
   }
 }
 
-export async function resolvePlanCommercialSnapshot(db: DbClient, code: AccountPlan, at = new Date()) {
+export async function resolvePlanCommercialSnapshot(
+  db: DbClient,
+  code: AccountPlan,
+  at = new Date(),
+  billingCycle: PlanPriceBillingCycle = 'monthly',
+) {
   const plan = await getPlanCatalogEntry(db, code, at);
   const fallbackCatalog = getFallbackPlanPriceCatalog();
+  const currentPrices = selectCurrentPrices(code, (plan?.prices ?? []) as PersistedPlanPrice[], at, fallbackCatalog);
+  const selectedPrice = currentPrices[billingCycle];
 
   return {
     planId: plan?.id ?? null,
@@ -254,14 +379,21 @@ export async function resolvePlanCommercialSnapshot(db: DbClient, code: AccountP
     description: plan?.description ?? defaultPlanCatalog[code].description,
     active: plan?.active ?? true,
     publiclyAvailable: plan?.publiclyAvailable ?? defaultPlanCatalog[code].publiclyAvailable,
-    currency: plan?.prices[0]?.currency ?? plan?.currency ?? defaultPlanCatalog[code].currency,
-    amount: plan?.prices[0]?.amount ?? fallbackCatalog[code].monthly,
-    validFrom: plan?.prices[0]?.validFrom ?? at,
-    validTo: plan?.prices[0]?.validTo ?? null,
+    billingCycle,
+    currency: selectedPrice.currency ?? plan?.currency ?? defaultPlanCatalog[code].currency,
+    amount: selectedPrice.amount,
+    validFrom: selectedPrice.validFrom,
+    validTo: selectedPrice.validTo,
+    monthlyAmount: currentPrices.monthly.amount,
+    annualAmount: currentPrices.annual.amount,
+    currentPrices: planPriceCycles.map((cycle) => currentPrices[cycle]),
   };
 }
 
-export async function listPlanCatalog(db: DbClient = prisma, options?: { publiclyAvailableOnly?: boolean; activeOnly?: boolean; at?: Date }) {
+export async function listPlanCatalog(
+  db: DbClient = prisma,
+  options?: { publiclyAvailableOnly?: boolean; activeOnly?: boolean; at?: Date; includeHistory?: boolean; historyLimit?: number },
+) {
   const at = options?.at ?? new Date();
   await ensurePlanCatalogSeeded(db);
 
@@ -273,15 +405,27 @@ export async function listPlanCatalog(db: DbClient = prisma, options?: { publicl
       },
       include: {
         prices: {
-          where: {
-            validFrom: { lte: at },
-            OR: [
-              { validTo: null },
-              { validTo: { gt: at } },
-            ],
-          },
-          orderBy: { validFrom: 'desc' },
-          take: 1,
+          ...(options?.includeHistory
+            ? {
+                orderBy: [
+                  { validFrom: 'desc' },
+                  { createdAt: 'desc' },
+                ],
+                take: options.historyLimit ?? 20,
+              }
+            : {
+                where: {
+                  validFrom: { lte: at },
+                  OR: [
+                    { validTo: null },
+                    { validTo: { gt: at } },
+                  ],
+                },
+                orderBy: [
+                  { validFrom: 'desc' },
+                  { createdAt: 'desc' },
+                ],
+              }),
         },
       },
       orderBy: [
@@ -290,7 +434,11 @@ export async function listPlanCatalog(db: DbClient = prisma, options?: { publicl
       ],
     });
 
-    return plans.map((plan) => ({
+    return plans.map((plan) => {
+      const currentPrices = selectCurrentPrices(plan.code, plan.prices as PersistedPlanPrice[], at);
+      const priceHistory = options?.includeHistory ? mapPriceHistory(plan.code, plan.prices as PersistedPlanPrice[], at) : [];
+
+      return {
       id: plan.id,
       code: plan.code,
       name: plan.name,
@@ -298,15 +446,20 @@ export async function listPlanCatalog(db: DbClient = prisma, options?: { publicl
       active: plan.active,
       publiclyAvailable: plan.publiclyAvailable,
       sortOrder: plan.sortOrder,
-      currency: plan.prices[0]?.currency ?? plan.currency,
-      amount: plan.prices[0]?.amount ?? 0,
-      validFrom: plan.prices[0]?.validFrom ?? null,
-      validTo: plan.prices[0]?.validTo ?? null,
+      currency: currentPrices.monthly.currency ?? plan.currency,
+      amount: currentPrices.monthly.amount,
+      validFrom: currentPrices.monthly.validFrom,
+      validTo: currentPrices.monthly.validTo,
+      monthlyAmount: currentPrices.monthly.amount,
+      annualAmount: currentPrices.annual.amount,
+      currentPrices: planPriceCycles.map((cycle) => currentPrices[cycle]),
+      priceHistory,
       maxBranches: plan.maxBranches,
       maxBarbers: plan.maxBarbers,
       maxUsers: plan.maxUsers,
       featuresJson: plan.featuresJson,
-    }));
+      };
+    });
   } catch (error) {
     if (isPlanCatalogStorageUnavailable(error)) {
       logPlanCatalogStorageWarning();
@@ -317,6 +470,76 @@ export async function listPlanCatalog(db: DbClient = prisma, options?: { publicl
 
     throw error;
   }
+}
+
+export async function importPlanPricesFromEnv(
+  db: DbClient = prisma,
+  input: { replaceExisting: boolean; updatedByUserId?: string | null },
+) {
+  const fallbackCatalog = getFallbackPlanPriceCatalog();
+  const now = new Date();
+
+  await ensurePlanCatalogSeeded(db);
+
+  const existingOpenPrices = await db.planPrice.findMany({
+    where: { validTo: null },
+    select: {
+      id: true,
+      planId: true,
+      billingCycle: true,
+      amount: true,
+      currency: true,
+      plan: { select: { code: true, currency: true } },
+    },
+  });
+
+  const planByCode = new Map(
+    (await db.planCatalog.findMany({ select: { id: true, code: true, currency: true } }))
+      .map((plan) => [plan.code, plan]),
+  );
+
+  const hasExistingConfiguration = existingOpenPrices.length > 0;
+  if (hasExistingConfiguration && !input.replaceExisting) {
+    throw new Error('Ya existen precios vigentes en DB. Usá replaceExisting para reemplazarlos explícitamente desde .env.');
+  }
+
+  await db.$transaction(async (tx) => {
+    for (const code of Object.keys(defaultPlanCatalog) as AccountPlan[]) {
+      const plan = planByCode.get(code);
+      if (!plan) {
+        continue;
+      }
+
+      for (const billingCycle of planPriceCycles) {
+        const targetAmount = fallbackCatalog[code][billingCycle];
+        const currentOpenPrice = existingOpenPrices.find((price) => price.plan.code === code && fromPrismaBillingCycle(price.billingCycle) === billingCycle) ?? null;
+
+        if (currentOpenPrice?.amount === targetAmount && currentOpenPrice.currency === plan.currency) {
+          continue;
+        }
+
+        if (currentOpenPrice) {
+          await tx.planPrice.update({
+            where: { id: currentOpenPrice.id },
+            data: { validTo: now },
+          });
+        }
+
+        await tx.planPrice.create({
+          data: {
+            planId: plan.id,
+            billingCycle: toPrismaBillingCycle(billingCycle),
+            amount: targetAmount,
+            currency: plan.currency,
+            validFrom: now,
+            createdByUserId: input.updatedByUserId ?? null,
+          },
+        });
+      }
+    }
+  });
+
+  return listPlanCatalog(db, { activeOnly: false, includeHistory: true, historyLimit: 24 });
 }
 
 export function calculateProration(input: {

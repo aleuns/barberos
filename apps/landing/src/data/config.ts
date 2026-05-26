@@ -1,5 +1,40 @@
 export const productName = 'Barber Manager';
 
+function resolveBrowserLocalApiUrl() {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  const { protocol, hostname } = window.location;
+  const isLoopbackHost = ['localhost', '127.0.0.1', '::1'].includes(hostname);
+  const isPrivateHost = /^(10\.|127\.|172\.(1[6-9]|2\d|3[0-1])\.|192\.168\.)/.test(hostname);
+
+  if (!isLoopbackHost && !isPrivateHost) {
+    return null;
+  }
+
+  return `${protocol}//${hostname}:4000/api`;
+}
+
+function resolveLandingApiUrl() {
+  const browserLocalUrl = resolveBrowserLocalApiUrl();
+  if (browserLocalUrl) {
+    return browserLocalUrl;
+  }
+
+  const configuredUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '');
+
+  if (configuredUrl) {
+    return configuredUrl;
+  }
+
+  if (import.meta.env.DEV) {
+    return 'http://localhost:4000/api';
+  }
+
+  return 'https://app.barberos.fashion/api';
+}
+
 function resolveAppPublicUrl() {
   const configuredUrl = (import.meta.env.VITE_APP_PUBLIC_URL as string | undefined)?.trim().replace(/\/+$/, '');
 
@@ -15,6 +50,7 @@ function resolveAppPublicUrl() {
 }
 
 const appPublicUrl = resolveAppPublicUrl();
+export const landingApiUrl = resolveLandingApiUrl();
 
 export const appLoginUrl = `${appPublicUrl}/login`;
 export const appRegisterUrl = `${appPublicUrl}/register`;

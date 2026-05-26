@@ -142,37 +142,37 @@ export function SystemAccountsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       <SystemPageHeader title="Cuentas" description="Vista operativa para Superadmin con filtros rápidos, estado comercial y acciones para recuperar cuentas o entrar en modo Owner con auditoría técnica." />
       <SystemSectionNav />
       {loadError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{loadError}</div> : null}
       {actionError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{actionError}</div> : null}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Total</p>
-          <p className="mt-3 font-display text-3xl text-ink">{metrics.total}</p>
+          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{metrics.total}</p>
         </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Activas</p>
-          <p className="mt-3 font-display text-3xl text-ink">{metrics.active}</p>
+          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{metrics.active}</p>
         </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Eliminadas</p>
-          <p className="mt-3 font-display text-3xl text-ink">{metrics.deleted}</p>
+          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{metrics.deleted}</p>
         </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Con riesgo de cobro</p>
-          <p className="mt-3 font-display text-3xl text-ink">{metrics.paymentIssue}</p>
+          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{metrics.paymentIssue}</p>
         </div>
       </div>
-      <div className="grid gap-3 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]">
+      <div className="grid gap-3 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5 md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]">
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta u owner</span>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nombre comercial, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nombre comercial, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
         </label>
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Plan</span>
-          <select value={planFilter} onChange={(event) => setPlanFilter(event.target.value as typeof planFilter)} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none">
+          <select value={planFilter} onChange={(event) => setPlanFilter(event.target.value as typeof planFilter)} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
             <option value="ALL">Todos</option>
             <option value="INITIAL">Inicial</option>
             <option value="PROFESSIONAL">Profesional</option>
@@ -181,7 +181,7 @@ export function SystemAccountsPage() {
         </label>
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none">
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
             <option value="ALL">Todos</option>
             <option value="ACTIVE">Activas</option>
             <option value="DELETED">Eliminadas</option>
@@ -189,65 +189,130 @@ export function SystemAccountsPage() {
           </select>
         </label>
       </div>
-      <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
+      <div className="space-y-3 lg:hidden">
+        {loading ? (
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-500 shadow-sm">Cargando cuentas...</div>
+        ) : filteredItems.length === 0 ? (
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-500 shadow-sm">No encontramos cuentas con esos filtros.</div>
+        ) : filteredItems.map((item) => (
+          <article key={item.accountId} className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-semibold text-stone-900">{item.businessName}</p>
+                <p className="mt-1 break-all text-xs text-stone-500">ID {item.accountId}</p>
+              </div>
+              <span className={`inline-flex shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(subscriptionTone(item))}`}>
+                {item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}
+              </span>
+            </div>
+
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Owner</dt>
+                <dd className="mt-1 font-medium text-stone-900">{item.owner ? `${item.owner.nombre} ${item.owner.apellido}` : 'Sin owner'}</dd>
+                <dd className="mt-1 break-all text-xs text-stone-500">{item.owner?.email ?? 'Sin email'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Barberos</dt>
+                <dd className="mt-1 font-medium text-stone-900">{item.barberCount} <span className="text-xs font-normal text-stone-500">barberos</span></dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan</dt>
+                <dd className="mt-1 font-medium text-stone-900">{planLabel(item.plan)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Facturación</dt>
+                <dd className="mt-1 text-xs text-stone-600">Cobro: <span className="text-stone-900">{formatDateTime(item.subscription?.nextBillingAt ?? null)}</span></dd>
+                <dd className="mt-1 text-xs text-stone-600">Fin: <span className="text-stone-900">{formatDateTime(item.subscription?.currentPeriodEnd ?? null)}</span></dd>
+              </div>
+            </dl>
+
+            <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-600">
+              <p>
+                Cambio: <span className="text-stone-900">{item.subscription?.changeStatus ?? 'NONE'}</span>
+              </p>
+              <p className="mt-1 break-all">
+                Ref: <span className="text-stone-900">{item.subscription?.providerReferenceId ?? '-'}</span>
+              </p>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void handleImpersonation(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                Entrar
+              </button>
+              {item.deletedAt ? (
+                <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-3 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
+                  Restaurar
+                </button>
+              ) : null}
+            </div>
+          </article>
+        ))}
+      </div>
+      <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm hidden lg:block">
         <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
+          <table className="min-w-[980px] text-sm">
             <thead className="bg-stone-50 text-left text-stone-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">Cuenta</th>
-                <th className="px-4 py-3 font-semibold">Owner</th>
-                <th className="px-4 py-3 font-semibold">Barberos</th>
-                <th className="px-4 py-3 font-semibold">Plan</th>
-                <th className="px-4 py-3 font-semibold">Suscripción</th>
-                <th className="px-4 py-3 font-semibold">Facturación</th>
-                <th className="px-4 py-3 font-semibold">Acciones</th>
+                <th className="px-2 py-1.5 font-semibold">Cuenta</th>
+                <th className="px-2 py-1.5 font-semibold">Owner</th>
+                <th className="px-2 py-1.5 font-semibold">Barberos</th>
+                <th className="px-2 py-1.5 font-semibold">Plan</th>
+                <th className="px-2 py-1.5 font-semibold">Suscripción</th>
+                <th className="px-2 py-1.5 font-semibold">Facturación</th>
+                <th className="px-2 py-1.5 font-semibold">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-stone-500">Cargando cuentas...</td>
+                  <td colSpan={7} className="px-2 py-4 text-center text-stone-500">Cargando cuentas...</td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-stone-500">No encontramos cuentas con esos filtros.</td>
+                  <td colSpan={7} className="px-2 py-4 text-center text-stone-500">No encontramos cuentas con esos filtros.</td>
                 </tr>
               ) : filteredItems.map((item) => (
-                <tr key={item.accountId} className="border-t border-stone-100 align-top">
-                  <td className="px-4 py-4">
-                    <p className="font-semibold text-stone-900">{item.businessName}</p>
-                    <p className="mt-1 text-xs text-stone-500">ID {item.accountId}</p>
-                    {item.deletedAt ? <p className="mt-2 text-xs text-amber-700">Eliminada: {formatDateTime(item.deletedAt)}</p> : null}
+                <tr key={item.accountId} className="border-t border-stone-100 align-middle">
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <div className="flex items-center gap-2">
+                      <p className="font-semibold text-stone-900">{item.businessName}</p>
+                      {item.deletedAt ? <p className="text-xs text-amber-700">Eliminada {formatDateTime(item.deletedAt)}</p> : null}
+                    </div>
                   </td>
-                  <td className="px-4 py-4">
-                    <p className="font-medium text-stone-900">{item.owner ? `${item.owner.nombre} ${item.owner.apellido}` : 'Sin owner'}</p>
-                    <p className="mt-1 text-xs text-stone-500">{item.owner?.email ?? 'Sin email'}</p>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <div className="flex items-center">
+                      <p className="font-medium text-stone-900">{item.owner ? `${item.owner.nombre} ${item.owner.apellido}` : 'Sin owner'}</p>
+                    </div>
                   </td>
-                  <td className="px-4 py-4">
+                  <td className="px-2 py-2 whitespace-nowrap">
                     <p className="font-medium text-stone-900">{item.barberCount}</p>
-                    <p className="mt-1 text-xs text-stone-500">{item.barberCount === 1 ? '1 barbero creado' : `${item.barberCount} barberos creados`}</p>
                   </td>
-                  <td className="px-4 py-4">
-                    <p className="font-medium text-stone-900">{planLabel(item.plan)}</p>
-                    <span className={`mt-2 inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(subscriptionTone(item))}`}>
-                      {item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}
-                    </span>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <div className="flex items-center">
+                      <p className="font-medium text-stone-900">{planLabel(item.plan)}</p>
+                    </div>
                   </td>
-                  <td className="px-4 py-4">
-                    <p className="text-stone-900">Cambio: {item.subscription?.changeStatus ?? 'NONE'}</p>
-                    <p className="mt-1 text-xs text-stone-500">Ref: {item.subscription?.providerReferenceId ?? 'Sin referencia'}</p>
+                  <td className="px-2 py-2 whitespace-nowrap text-xs text-stone-600">
+                    <p>
+                      Estado: <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${toneClass(subscriptionTone(item))}`}>{item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}</span>
+                    </p>
                   </td>
-                  <td className="px-4 py-4">
-                    <p className="text-stone-900">Próximo cobro: {formatDateTime(item.subscription?.nextBillingAt ?? null)}</p>
-                    <p className="mt-1 text-xs text-stone-500">Fin de período: {formatDateTime(item.subscription?.currentPeriodEnd ?? null)}</p>
+                  <td className="px-2 py-2 whitespace-nowrap text-xs text-stone-600">
+                    <p>
+                      Cobro: <span className="text-stone-900">{formatDateTime(item.subscription?.nextBillingAt ?? null)}</span>
+                    </p>
+                    <p className="mt-0.5">
+                      Fin: <span className="text-stone-900">{formatDateTime(item.subscription?.currentPeriodEnd ?? null)}</span>
+                    </p>
                   </td>
-                  <td className="px-4 py-4">
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => void handleImpersonation(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
-                        Ver como Owner
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => void handleImpersonation(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                        Entrar
                       </button>
                       {item.deletedAt ? (
-                        <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-3 py-2 font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
+                        <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-2 py-1.5 text-xs font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
                           Restaurar
                         </button>
                       ) : null}

@@ -37,6 +37,7 @@ import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
 import { SystemAccountsPage } from './pages/SystemAccountsPage';
+import { SystemPlansPage } from './pages/SystemPlansPage';
 import { SystemVersionsPage } from './pages/SystemVersionsPage';
 import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
@@ -230,6 +231,7 @@ export default function App() {
           <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
           <Route path="sistema/estado" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
           <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
+          <Route path="sistema/planes" element={<SuperadminGate><SystemPlansPage /></SuperadminGate>} />
           <Route path="sistema/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
           <Route path="sistema/mercadopago" element={<Navigate to="/app/sistema/variables-entorno" replace />} />
           <Route path="sistema/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />

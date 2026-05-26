@@ -110,6 +110,11 @@ enum AccountPlanChangeStatus {
   REACTIVATION_PENDING
 }
 
+enum PlanBillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
 enum AccountDeletionSource {
   CUSTOMER
   SUPERADMIN
@@ -486,6 +491,7 @@ model PlanCatalog {
 model PlanPrice {
   id              String      @id @default(cuid())
   planId          String
+  billingCycle    PlanBillingCycle @default(MONTHLY)
   amount          Int
   currency        String
   validFrom       DateTime
@@ -495,8 +501,8 @@ model PlanPrice {
   plan            PlanCatalog @relation(fields: [planId], references: [id], onDelete: Cascade)
   createdByUser   Usuario?    @relation("PlanPriceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
-  @@index([planId, validFrom])
-  @@index([planId, validTo])
+  @@index([planId, billingCycle, validFrom])
+  @@index([planId, billingCycle, validTo])
 }
 
 model AccountSubscription {

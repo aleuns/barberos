@@ -9,6 +9,10 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
-    "baseUrl": "."
+    "baseUrl": ".",
+    "paths": {
+      "@barberos/shared": ["packages/shared/src/index.ts"],
+      "@barberos/shared/*": ["packages/shared/src/*"]
+    }
   }
 }

@@ -12,7 +12,7 @@ import { findUserForAuth, serializeSession } from './auth';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import { containsMercadoPagoPlaceholderValue, getMaskedMercadoPagoRuntimeConfig, importMercadoPagoConfigFromEnv, mercadoPagoSecretKeys, mercadoPagoSettingKeys, resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
-import { listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { importPlanPricesFromEnv, listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
 import { systemSettingsService } from '../services/system-settings.service';
@@ -28,8 +28,14 @@ const updatePlanCatalogSchema = z.object({
   maxBarbers: z.number().int().nullable().optional(),
   maxUsers: z.number().int().nullable().optional(),
   amount: z.number().int().nonnegative().optional(),
+  monthlyAmount: z.number().int().nonnegative().optional(),
+  annualAmount: z.number().int().nonnegative().optional(),
   currency: z.string().trim().min(3).max(3).optional(),
   featuresJson: z.unknown().optional(),
+});
+
+const importPlanEnvSchema = z.object({
+  replaceExisting: z.boolean().default(false),
 });
 
 const restoreAccountSchema = z.object({
@@ -968,8 +974,29 @@ export async function registerSystemRoutes(app: FastifyInstance) {
   });
 
   app.get('/system/plans', systemAccess, async () => {
-    const items = await listPlanCatalog(prisma, { activeOnly: false });
+    const items = await listPlanCatalog(prisma, { activeOnly: false, includeHistory: true, historyLimit: 24 });
     return { items };
+  });
+
+  app.post('/system/plans/import-env', systemAccess, async (request, reply) => {
+    const input = importPlanEnvSchema.parse(request.body ?? {});
+
+    try {
+      const items = await importPlanPricesFromEnv(prisma, {
+        replaceExisting: input.replaceExisting,
+        updatedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        items,
+      };
+    } catch (error) {
+      return reply.code(400).send({
+        ok: false,
+        message: error instanceof Error ? error.message : 'No pudimos importar los precios de planes desde .env.',
+      });
+    }
   });
 
   app.put('/system/plans/:code', systemAccess, async (request, reply) => {
@@ -980,12 +1007,14 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     }
 
     const input = updatePlanCatalogSchema.parse(request.body);
-    const plan = await prisma.planCatalog.findUnique({ where: { code: parsedCode.data }, include: { prices: { where: { validTo: null }, orderBy: { validFrom: 'desc' }, take: 1 } } });
+    const plan = await prisma.planCatalog.findUnique({ where: { code: parsedCode.data }, include: { prices: { where: { validTo: null }, orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }] } } });
     if (!plan) {
       return reply.notFound('No encontramos el plan solicitado.');
     }
 
     const nextCurrency = input.currency ?? plan.currency;
+    const nextMonthlyAmount = input.monthlyAmount ?? input.amount;
+    const nextAnnualAmount = input.annualAmount;
 
     await prisma.$transaction(async (tx) => {
       await tx.planCatalog.update({
@@ -1004,9 +1033,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         },
       });
 
-      const currentOpenPrice = plan.prices[0] ?? null;
-      const priceChanged = input.amount !== undefined && (currentOpenPrice?.amount !== input.amount || currentOpenPrice?.currency !== nextCurrency);
-      if (priceChanged) {
+      const currentOpenMonthlyPrice = plan.prices.find((price) => price.billingCycle === 'MONTHLY') ?? null;
+      const currentOpenAnnualPrice = plan.prices.find((price) => price.billingCycle === 'ANNUAL') ?? null;
+      const priceUpdates = [
+        ['MONTHLY', nextMonthlyAmount, currentOpenMonthlyPrice],
+        ['ANNUAL', nextAnnualAmount, currentOpenAnnualPrice],
+      ] as const;
+
+      for (const [billingCycle, nextAmount, currentOpenPrice] of priceUpdates) {
+        const priceChanged = nextAmount !== undefined && (currentOpenPrice?.amount !== nextAmount || currentOpenPrice?.currency !== nextCurrency);
+        if (!priceChanged) {
+          continue;
+        }
+
         const now = new Date();
         if (currentOpenPrice) {
           await tx.planPrice.update({
@@ -1018,7 +1057,8 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         await tx.planPrice.create({
           data: {
             planId: plan.id,
-            amount: input.amount!,
+            billingCycle,
+            amount: nextAmount!,
             currency: nextCurrency,
             validFrom: now,
             createdByUserId: request.authUser!.id,
@@ -1027,8 +1067,8 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       }
     });
 
-    const snapshot = await resolvePlanCommercialSnapshot(prisma, parsedCode.data);
-    return { item: snapshot };
+    const items = await listPlanCatalog(prisma, { activeOnly: false, includeHistory: true, historyLimit: 24 });
+    return { item: items.find((item) => item.code === parsedCode.data) ?? null };
   });
 
   app.get('/system/subscriptions', systemAccess, async () => {

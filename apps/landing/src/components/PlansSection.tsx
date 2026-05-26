@@ -1,15 +1,19 @@
 import { normalizeReferralCode, type AccountPlan } from '@barberos/shared';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  fallbackLandingPlanPriceCatalog,
   formatPlanCurrency,
   getPlanCycleTotal,
   getPlanMonthlyDisplay,
   getPlanSavingsPercentage,
   plans,
+  resolveLandingPlanPriceCatalog,
   type LandingBillingCycle,
+  type LandingApiPlanItem,
   type LandingPlan,
   type LandingPlanId,
 } from '../data/plans';
+import { landingApiUrl } from '../data/config';
 
 const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
   initial: 'INITIAL',
@@ -23,11 +27,16 @@ function planPillClass(plan: LandingPlan) {
     : 'border-[#dce8fb] bg-white shadow-[0_18px_44px_rgba(77,124,255,0.08)]';
 }
 
-function renderPriceBlock(plan: LandingPlan, billingCycle: LandingBillingCycle, compact = false) {
-  const monthlyDisplay = getPlanMonthlyDisplay(plan.id, billingCycle);
-  const cycleTotal = getPlanCycleTotal(plan.id, billingCycle);
-  const savings = getPlanSavingsPercentage(plan.id);
-  const monthlyReferenceTotal = getPlanCycleTotal(plan.id, 'monthly') * 12;
+function renderPriceBlock(
+  pricingCatalog: typeof fallbackLandingPlanPriceCatalog,
+  plan: LandingPlan,
+  billingCycle: LandingBillingCycle,
+  compact = false,
+) {
+  const monthlyDisplay = getPlanMonthlyDisplay(pricingCatalog, plan.id, billingCycle);
+  const cycleTotal = getPlanCycleTotal(pricingCatalog, plan.id, billingCycle);
+  const savings = getPlanSavingsPercentage(pricingCatalog, plan.id);
+  const monthlyReferenceTotal = getPlanCycleTotal(pricingCatalog, plan.id, 'monthly') * 12;
   const isFreePlan = cycleTotal === 0;
 
   return {
@@ -48,14 +57,46 @@ function renderPriceBlock(plan: LandingPlan, billingCycle: LandingBillingCycle, 
 }
 
 export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
-  const [billingCycle, setBillingCycle] = useState<LandingBillingCycle>('annual');
+  const [billingCycle, setBillingCycle] = useState<LandingBillingCycle>('monthly');
   const [expandedPlanId, setExpandedPlanId] = useState<LandingPlanId | null>(null);
-  const maxSavings = useMemo(() => Math.max(...plans.map((plan) => getPlanSavingsPercentage(plan.id))), []);
+  const [pricingCatalog, setPricingCatalog] = useState(fallbackLandingPlanPriceCatalog);
+  const [pricingSource, setPricingSource] = useState<'api' | 'fallback'>('fallback');
+  const maxSavings = useMemo(() => Math.max(...plans.map((plan) => getPlanSavingsPercentage(pricingCatalog, plan.id))), [pricingCatalog]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const response = await fetch(`${landingApiUrl}/payments/plans`);
+        if (!response.ok) {
+          throw new Error('No pudimos cargar los planes públicos.');
+        }
+
+        const payload = await response.json() as { plans?: LandingApiPlanItem[] };
+        if (cancelled) {
+          return;
+        }
+
+        setPricingCatalog(resolveLandingPlanPriceCatalog(payload.plans ?? []));
+        setPricingSource('api');
+      } catch {
+        if (!cancelled) {
+          setPricingCatalog(fallbackLandingPlanPriceCatalog);
+          setPricingSource('fallback');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
-    <section id="planes" className="py-14 sm:py-24">
+    <section id="planes" className="py-7 sm:py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-[linear-gradient(180deg,#f9fcff_0%,#eef5ff_100%)] px-4 py-8 text-slate-900 shadow-[0_40px_120px_rgba(18,37,74,0.3)] sm:rounded-[2.75rem] sm:px-10 sm:py-12 lg:px-12">
+        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-[linear-gradient(180deg,#f9fcff_0%,#eef5ff_100%)] px-2 py-4 text-slate-900 shadow-[0_40px_120px_rgba(18,37,74,0.3)] sm:rounded-[2.75rem] sm:px-5 sm:py-6 lg:px-6">
           <div className="absolute inset-x-0 top-0 h-40 bg-[radial-gradient(circle_at_top,_rgba(71,145,255,0.18),_transparent_58%)]" />
 
           <div className="relative">
@@ -65,8 +106,7 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
                 <span className="hidden sm:inline">Elegí el plan comercial que acompaña la etapa de tu barbería</span>
               </h2>
               <p className="mx-auto mt-2 max-w-2xl text-[13px] leading-5 text-slate-600 sm:mt-4 sm:text-base sm:leading-7">
-                <span className="sm:hidden">Compará rápido precio, alcance y beneficios clave.</span>
-                <span className="hidden sm:inline">Compará rápido precio, alcance y beneficios clave. El detalle completo queda disponible dentro de cada plan.</span>
+                <span>Compará precio, alcance y beneficios clave de cada plan.</span>
               </p>
             </div>
 
@@ -97,7 +137,7 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
 
             <div className="mt-6 grid gap-4 lg:grid-cols-3">
               {plans.map((plan) => {
-                const pricing = renderPriceBlock(plan, billingCycle, true);
+                const pricing = renderPriceBlock(pricingCatalog, plan, billingCycle, true);
                 const isExpanded = expandedPlanId === plan.id;
                 const normalizedReferralCode = normalizeReferralCode(referralCode);
                 const registerUrl = new URL(plan.href);

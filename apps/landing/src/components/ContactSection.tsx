@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { MessageCircle, Send } from 'lucide-react';
-import { contactEmail, contactWhatsapp } from '../data/config';
+import { contactEmail, contactWhatsapp, landingApiUrl } from '../data/config';
 import { SectionHeading } from './SectionHeading';
 
 type LeadForm = {
@@ -70,7 +70,7 @@ export function ContactSection() {
       setSubmitting(true);
       setError(null);
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:4000/api'}/public/contact`, {
+      const response = await fetch(`${landingApiUrl}/public/contact`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

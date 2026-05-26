@@ -695,6 +695,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             apellido: input.apellido,
             email: input.email,
             passwordHash,
+            emailVerifiedAt: env.APP_ENV === 'development' ? new Date() : null,
           },
         });
 

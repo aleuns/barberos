@@ -1,4 +1,4 @@
-import { getPlanCyclePrice, normalizeCountryCode, readPlanPriceCatalogFromEnv, supportsMercadoPagoCountry, type AccountPlan } from '@barberos/shared';
+import { normalizeCountryCode, supportsMercadoPagoCountry, type AccountPlan } from '@barberos/shared';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticPanel';
@@ -26,6 +26,8 @@ type SubscriptionSnapshot = {
   recurringCurrency?: string | null;
   recurringInterval?: number | null;
   recurringIntervalUnit?: string | null;
+  planPriceAtSubscription?: number | null;
+  planCurrencyAtSubscription?: string | null;
 };
 
 const planLabels: Record<AccountPlan, string> = {
@@ -34,10 +36,10 @@ const planLabels: Record<AccountPlan, string> = {
   MULTI_BRANCH: 'Multi Sucursal',
 };
 
-function formatCurrency(amount: number) {
+function formatCurrency(amount: number, currency = 'ARS') {
   return new Intl.NumberFormat('es-AR', {
     style: 'currency',
-    currency: 'ARS',
+    currency,
     maximumFractionDigits: 0,
   }).format(amount);
 }
@@ -204,9 +206,16 @@ export function PaymentPendingPage() {
   const showPastDueMessage = subscription?.status === 'PAST_DUE' || subscription?.status === 'PAYMENT_FAILED';
   const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage;
   const currentPlanLabel = account?.plan ? planLabels[account.plan] : 'seleccionado';
-  const currentPlan = account?.plan ?? 'PROFESSIONAL';
-  const pricingCatalog = readPlanPriceCatalogFromEnv(import.meta.env as Record<string, string | number | undefined>);
-  const totalAmount = getPlanCyclePrice(pricingCatalog, currentPlan, 'monthly');
+  const effectiveRecurringAmount = subscription?.recurringAmount
+    ?? subscription?.planPriceAtSubscription
+    ?? account?.subscription?.recurringAmount
+    ?? account?.subscription?.planPriceAtSubscription
+    ?? 0;
+  const effectiveCurrency = subscription?.recurringCurrency
+    ?? subscription?.planCurrencyAtSubscription
+    ?? account?.subscription?.recurringCurrency
+    ?? account?.subscription?.planCurrencyAtSubscription
+    ?? 'ARS';
   const pendingReturnMessage = humanizeMercadoPagoReturn(
     searchParams,
     'Estamos esperando la confirmación del pago para activar tu suscripción. Cuando se apruebe, podrás seguir al dashboard.',
@@ -349,10 +358,10 @@ export function PaymentPendingPage() {
                 <div className="flex items-end justify-between gap-4">
                   <div>
                     <p className="text-xs uppercase tracking-[0.2em] text-gold/80">Total a pagar</p>
-                    <p className="mt-2 text-3xl font-semibold text-ivory">{formatCurrency(totalAmount)}</p>
+                    <p className="mt-2 text-3xl font-semibold text-ivory">{formatCurrency(effectiveRecurringAmount, effectiveCurrency)}</p>
                   </div>
                   <span className="rounded-full border border-gold/30 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-gold">
-                    ARS
+                    {effectiveCurrency}
                   </span>
                 </div>
               </div>

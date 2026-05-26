@@ -37,7 +37,9 @@ test('listPlanCatalog falls back to env/default definitions when plan catalog ta
 
   assert.equal(plans.length, 3);
   assert.deepEqual(plans.map((plan) => plan.code), ['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH']);
-  assert.ok(plans.every((plan) => typeof plan.amount === 'number'));
+  assert.ok(plans.every((plan) => typeof plan.monthlyAmount === 'number'));
+  assert.ok(plans.every((plan) => typeof plan.annualAmount === 'number'));
+  assert.ok(plans.every((plan) => plan.currentPrices.length === 2));
 });
 
 test('resolvePlanCommercialSnapshot falls back cleanly when plan catalog tables are unavailable', async () => {
@@ -65,4 +67,6 @@ test('resolvePlanCommercialSnapshot falls back cleanly when plan catalog tables 
   assert.equal(snapshot.name, 'Profesional');
   assert.equal(snapshot.planId, null);
   assert.ok(snapshot.amount >= 0);
+  assert.equal(snapshot.billingCycle, 'monthly');
+  assert.ok(snapshot.annualAmount >= 0);
 });

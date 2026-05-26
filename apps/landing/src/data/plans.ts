@@ -1,9 +1,11 @@
 import {
+  resolvePlanPriceCatalog,
   getPlanAnnualSavingsPercentage,
   getPlanCyclePrice,
   getPlanMonthlyEquivalentPrice,
   readPlanPriceCatalogFromEnv,
   type AccountPlan,
+  type PlanPriceCatalog,
   type PlanPriceBillingCycle,
 } from '@barberos/shared';
 import { appRegisterUrl } from './config';
@@ -35,13 +37,24 @@ export type PlanComparisonGroup = {
   }>;
 };
 
+export type LandingApiPlanItem = {
+  code: AccountPlan;
+  amount?: number;
+  monthlyAmount?: number;
+  annualAmount?: number;
+  currentPrices?: Array<{
+    billingCycle: PlanPriceBillingCycle;
+    amount: number;
+  }>;
+};
+
 const landingPlanAccountMap = {
   initial: 'INITIAL',
   professional: 'PROFESSIONAL',
   multi_branch: 'MULTI_BRANCH',
 } as const satisfies Record<string, AccountPlan>;
 
-export const landingPlanPriceCatalog = readPlanPriceCatalogFromEnv(import.meta.env as Record<string, string | number | undefined>);
+export const fallbackLandingPlanPriceCatalog = readPlanPriceCatalogFromEnv(import.meta.env as Record<string, string | number | undefined>);
 
 export const plans: LandingPlan[] = [
   {
@@ -187,14 +200,37 @@ export function formatPlanCurrency(amount: number) {
   }).format(amount);
 }
 
-export function getPlanMonthlyDisplay(planId: LandingPlanId, cycle: LandingBillingCycle) {
-  return getPlanMonthlyEquivalentPrice(landingPlanPriceCatalog, landingPlanAccountMap[planId], cycle);
+export function resolveLandingPlanPriceCatalog(plans?: LandingApiPlanItem[] | null): PlanPriceCatalog {
+  if (!plans?.length) {
+    return fallbackLandingPlanPriceCatalog;
+  }
+
+  const byCode = new Map(plans.map((plan) => [plan.code, plan]));
+
+  return resolvePlanPriceCatalog({
+    INITIAL: {
+      monthly: byCode.get('INITIAL')?.currentPrices?.find((price) => price.billingCycle === 'monthly')?.amount ?? byCode.get('INITIAL')?.monthlyAmount ?? byCode.get('INITIAL')?.amount,
+      annual: byCode.get('INITIAL')?.currentPrices?.find((price) => price.billingCycle === 'annual')?.amount ?? byCode.get('INITIAL')?.annualAmount,
+    },
+    PROFESSIONAL: {
+      monthly: byCode.get('PROFESSIONAL')?.currentPrices?.find((price) => price.billingCycle === 'monthly')?.amount ?? byCode.get('PROFESSIONAL')?.monthlyAmount ?? byCode.get('PROFESSIONAL')?.amount,
+      annual: byCode.get('PROFESSIONAL')?.currentPrices?.find((price) => price.billingCycle === 'annual')?.amount ?? byCode.get('PROFESSIONAL')?.annualAmount,
+    },
+    MULTI_BRANCH: {
+      monthly: byCode.get('MULTI_BRANCH')?.currentPrices?.find((price) => price.billingCycle === 'monthly')?.amount ?? byCode.get('MULTI_BRANCH')?.monthlyAmount ?? byCode.get('MULTI_BRANCH')?.amount,
+      annual: byCode.get('MULTI_BRANCH')?.currentPrices?.find((price) => price.billingCycle === 'annual')?.amount ?? byCode.get('MULTI_BRANCH')?.annualAmount,
+    },
+  });
 }
 
-export function getPlanCycleTotal(planId: LandingPlanId, cycle: LandingBillingCycle) {
-  return getPlanCyclePrice(landingPlanPriceCatalog, landingPlanAccountMap[planId], cycle);
+export function getPlanMonthlyDisplay(catalog: PlanPriceCatalog, planId: LandingPlanId, cycle: LandingBillingCycle) {
+  return getPlanMonthlyEquivalentPrice(catalog, landingPlanAccountMap[planId], cycle);
 }
 
-export function getPlanSavingsPercentage(planId: LandingPlanId) {
-  return getPlanAnnualSavingsPercentage(landingPlanPriceCatalog, landingPlanAccountMap[planId]);
+export function getPlanCycleTotal(catalog: PlanPriceCatalog, planId: LandingPlanId, cycle: LandingBillingCycle) {
+  return getPlanCyclePrice(catalog, landingPlanAccountMap[planId], cycle);
+}
+
+export function getPlanSavingsPercentage(catalog: PlanPriceCatalog, planId: LandingPlanId) {
+  return getPlanAnnualSavingsPercentage(catalog, landingPlanAccountMap[planId]);
 }

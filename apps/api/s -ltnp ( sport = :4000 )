@@ -1,0 +1,22 @@
+                                  Table "public.PlanCatalog"
+      Column       |              Type              | Collation | Nullable |      Default      
+-------------------+--------------------------------+-----------+----------+-------------------
+ id                | text                           |           | not null | 
+ code              | "AccountPlan"                  |           | not null | 
+ name              | text                           |           | not null | 
+ description       | text                           |           |          | 
+ currency          | text                           |           | not null | 'ARS'::text
+ active            | boolean                        |           | not null | true
+ publiclyAvailable | boolean                        |           | not null | true
+ sortOrder         | integer                        |           | not null | 0
+ maxBranches       | integer                        |           |          | 
+ maxBarbers        | integer                        |           |          | 
+ maxUsers          | integer                        |           |          | 
+ featuresJson      | jsonb                          |           |          | 
+ createdAt         | timestamp(3) without time zone |           | not null | CURRENT_TIMESTAMP
+ updatedAt         | timestamp(3) without time zone |           | not null | 
+Indexes:
+    "PlanCatalog_pkey" PRIMARY KEY, btree (id)
+    "PlanCatalog_active_publiclyAvailable_sortOrder_idx" btree (active, "publiclyAvailable", "sortOrder")
+    "PlanCatalog_code_key" UNIQUE, btree (code)
+
