@@ -136,6 +136,10 @@ sudo fuser -k 4173/tcp
 
 Este repo no usa Python para arrancar servicios. No hace falta crear `.venv` ni correr `pip install` o `uvicorn`.
 
+## Documentacion relacionada
+
+- `docs/chrome-devtools-mcp-wsl-windows.md`: uso de Chrome DevTools MCP con repo en WSL y Chrome en Windows
+
 ----------------------------------------------------------------------------
 PRODUCCION
 ----------------------------------------------------------------------------

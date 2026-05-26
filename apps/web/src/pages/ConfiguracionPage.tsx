@@ -611,7 +611,7 @@ export function ConfiguracionPage() {
   }, [account?.id, account?.subscription?.changeStatus, account?.subscription?.status, activeSection, t]);
 
   useEffect(() => {
-    if (activeSection !== 'security') {
+    if (visibleSection !== 'security') {
       return;
     }
 
@@ -641,7 +641,7 @@ export function ConfiguracionPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeSection]);
+  }, [visibleSection]);
 
   useEffect(() => {
     if (!activeBarberiaId || !['landing', 'appointments', 'public-booking'].includes(activeSection)) {
