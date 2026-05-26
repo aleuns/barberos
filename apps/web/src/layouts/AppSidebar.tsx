@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   CalendarClock,
   ChevronDown,
   Gift,
@@ -141,7 +142,7 @@ function SidebarGroupBlock({
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
   const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem } = useAuth();
-  const { unreadByArea } = useNotifications();
+  const { unreadByArea, unreadCount } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
   const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: canAccessSystem ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, canAccessSystem, user?.platformRole]);
@@ -261,6 +262,13 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
   ], [t]);
   const bottomItems = useMemo<SidebarLeaf[]>(() => [
     {
+      key: 'notificaciones',
+      label: 'Notificaciones',
+      path: '/app/notificaciones',
+      icon: <Bell size={18} />,
+      badgeCount: unreadCount,
+    },
+    {
       key: 'reportes',
       label: t('sidebar.reports'),
       path: '/app/reportes',
@@ -281,7 +289,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       icon: <Settings size={18} />,
       requiredPermission: 'settings',
     },
-  ], [t]);
+  ], [t, unreadCount]);
   const systemItems = useMemo<SidebarLeaf[]>(() => canAccessSystem
     ? [{
         key: 'sistema',

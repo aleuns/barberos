@@ -11,6 +11,7 @@ import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { BranchOrBarberiaSettings } from './configuration/BranchOrBarberiaSettings';
+import { NotificationsSettingsSection } from './configuration/NotificationsSettingsSection';
 import { PlanSubscriptionSettings } from './configuration/PlanSubscriptionSettings';
 import { PublicLandingSettings } from './configuration/PublicLandingSettings';
 import { SecuritySettings } from './configuration/SecuritySettings';
@@ -152,7 +153,6 @@ type PublicBookingSettingsFormState = {
   publicBookingAllowAnyBarber: boolean;
   publicBookingBranchMode: 'CHOOSE_BRANCH' | 'DEFAULT_BRANCH' | 'AUTO_BY_AVAILABILITY';
   defaultSucursalId: string;
-  publicRequestBlocksSlot: boolean;
   publicBookingRequirePhone: boolean;
   publicBookingRequireEmail: boolean;
   publicBookingRequireTransactionalConsent: boolean;
@@ -280,7 +280,6 @@ function createEmptyPublicBookingSettingsForm(): PublicBookingSettingsFormState 
     publicBookingAllowAnyBarber: false,
     publicBookingBranchMode: 'CHOOSE_BRANCH',
     defaultSucursalId: '',
-    publicRequestBlocksSlot: false,
     publicBookingRequirePhone: true,
     publicBookingRequireEmail: false,
     publicBookingRequireTransactionalConsent: true,
@@ -1441,7 +1440,6 @@ export function ConfiguracionPage() {
                   ['publicBookingAllowChooseBranch', 'Permitir elegir sucursal'],
                   ['publicBookingAllowChooseBarber', 'Permitir elegir profesional'],
                   ['publicBookingAllowAnyBarber', 'Permitir cualquier profesional disponible'],
-                  ['publicRequestBlocksSlot', 'Hacer que solicitudes pendientes bloqueen slots'],
                   ['publicBookingRequirePhone', 'Exigir teléfono'],
                   ['publicBookingRequireEmail', 'Exigir email'],
                   ['publicBookingRequireTransactionalConsent', 'Exigir consentimiento transaccional'],
@@ -1455,6 +1453,10 @@ export function ConfiguracionPage() {
                   </label>
                 ))}
               </div>
+
+              <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Las solicitudes públicas pendientes bloquean siempre el horario en la disponibilidad pública. Ya no es una opción configurable.
+              </p>
 
               <div className="mt-6 flex justify-end">
                 <button type="submit" disabled={savingPublicBookingSettings} className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
@@ -1484,7 +1486,7 @@ export function ConfiguracionPage() {
       ) : null}
 
       {visibleSection === 'preferences' ? (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),320px]">
+        <div className="space-y-6">
           <div id="accesibilidad-idioma" className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.preferencesEyebrow')}</p>
             <h2 className="font-display text-3xl text-ink">{t('settingsPage.preferencesTitle')}</h2>
@@ -1503,11 +1505,7 @@ export function ConfiguracionPage() {
             </label>
           </div>
 
-          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-            <p className="text-sm uppercase tracking-[0.18em] text-copper">{t('settingsPage.futurePreferencesEyebrow')}</p>
-            <h2 className="font-display text-2xl text-ink">{t('settingsPage.futurePreferencesTitle')}</h2>
-            <p className="mt-3 text-sm text-stone-600">{t('settingsPage.futurePreferencesDescription')}</p>
-          </div>
+          <NotificationsSettingsSection />
         </div>
       ) : null}
 

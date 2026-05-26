@@ -12,19 +12,93 @@ El objetivo es ordenar el desarrollo en fases chicas, testeables y reversibles, 
 
 El relevamiento técnico confirmó estos puntos:
 
-- El combo visible en la UI como “Sucursal” en realidad cambia la **Barbería activa**.
-- Técnicamente usa `activeBarberiaId`.
-- Llama a `selectBarberia(...)`.
-- Usa `POST /barberias/seleccionar`.
-- El backend valida membership y reemite JWT con otra `barberiaId`.
+- Existe cambio de **barbería activa** mediante `activeBarberiaId`, `selectBarberia(...)` y `POST /barberias/seleccionar`.
+- Existe cambio de **sucursal activa** mediante `activeSucursalId`, `selectSucursal(...)` y `POST /sucursales/seleccionar`.
+- El backend valida membership para la barbería activa y luego resuelve `sucursalId` o `allSucursales` dentro de ese contexto.
 - `barberiaId` funciona hoy como tenant operativo.
 - `Cuenta` existe como entidad comercial, asociada a planes, branding y suscripción.
-- `sucursalId` existe en algunos modelos, pero hoy no hay selector real de sucursal ni permisos por sucursal.
+- `sucursalId` ya existe como contexto operativo parcial, pero todavía no gobierna de forma homogénea todos los módulos ni existe una capa de permisos por sucursal.
 - No existe `SUPERADMIN_PLATFORM`.
 - No existe `/platform/dashboard`.
 - No existen demos cargadas.
 - El rol `BARBERO` existe, pero no se puede restringir correctamente porque falta vínculo usuario-barbero.
 - Turnos, ventas, caja, clientes, barberos, servicios, productos, proveedores y compras dependen hoy principalmente de `barberiaId`.
+
+## 2.1 Relación actual entre Owner, Cuenta, Barbería y Sucursal
+
+El modelo vigente en código hoy queda así:
+
+```text
+Owner (Usuario)
+└── Cuenta
+        └── Barbería operativa actual
+                ├── Sucursal 1
+                ├── Sucursal 2
+                └── Sucursal N
+```
+
+Puntos confirmados en el esquema actual:
+
+- `Cuenta.ownerId` apunta a un único `Usuario`, por lo que la cuenta pertenece a un `Owner`.
+- `Barberia.cuentaId` vincula la barbería operativa con su cuenta comercial.
+- `Sucursal.barberiaId` vincula cada sucursal con una barbería concreta.
+- La membership operativa del usuario sigue resolviéndose en `UsuarioBarberia`, o sea, al nivel `barberiaId`, no al nivel `sucursalId`.
+
+Lectura práctica del modelo actual:
+
+- Comercialmente, el `Owner` es titular de la `Cuenta`.
+- Operativamente, la sesión queda aislada por `barberiaId`.
+- Internamente, esa barbería puede tener una o más sucursales.
+- `sucursalId` agrega cortes internos de operación, pero no reemplaza la frontera principal de aislamiento.
+
+## 2.2 Contexto de sesión y resolución multi-sucursal ya implementada
+
+La base técnica actual para operar por sucursal ya existe.
+
+- `serializeSession(...)` carga las sucursales activas de la barbería, calcula `activeSucursalId` y soporta `allSucursales` para `Owner` y `SUPERADMIN`.
+- `POST /sucursales/seleccionar` reemite el JWT sin cambiar `barberiaId`, pero cambiando `sucursalId` o activando `allSucursales`.
+- `requireTenant` siempre resuelve `request.tenant` con:
+    - `barberiaId`
+    - `sucursalId`
+    - `allSucursales`
+    - `role`
+    - `barberoId` cuando aplica
+
+Esto significa que el sistema ya tiene dos niveles de contexto:
+
+- aislamiento principal por `barberiaId`
+- corte operativo interno por `sucursalId`
+
+## 2.3 Mapa actual de cortes por sucursal en el código
+
+El estado real no es homogéneo. Hay módulos ya branch-aware y otros que siguen account-wide dentro de la barbería.
+
+| Área | Estado actual | Cómo está implementado hoy |
+|---|---|---|
+| Sesión y contexto | Implementado | `activeSucursalId`, `selectSucursal(...)`, `POST /sucursales/seleccionar`, `allSucursales`, `requireTenant` |
+| Barberos | Branch-aware fuerte | listado y CRUD usan `sucursalId` activo; altas y mutaciones exigen sucursal concreta |
+| Turnos | Parcial | altas y cambios exigen sucursal concreta y persisten `sucursalId`, pero `GET /turnos` sigue consultando principalmente por `barberiaId` |
+| Ventas | Branch-aware fuerte | historial soporta scope `active/account`; mutaciones operativas exigen sucursal concreta; accesos combinan `barberiaId` con `sucursalId` |
+| Caja diaria/mensual | Branch-aware fuerte | `/caja/diaria` y `/caja/mensual` soportan scope `active/account` y consolidado por todas las sucursales activas |
+| Movimientos de caja manuales | Parcial | altas exigen sucursal concreta, pero `GET /movimientos-caja` sigue listando por `barberiaId` sin filtro automático por sucursal |
+| Clientes | Mixto | padrón y resumen comercial son compartidos por `barberiaId`; altas y cobros exigen sucursal concreta; UI ya muestra sucursal de origen/actividad |
+| Compras | Mixto | listado, detalle, edición y confirmación siguen centrados en `barberiaId`; los pagos sí exigen sucursal concreta porque generan caja |
+| Reportes | Branch-aware fuerte | aplican `sucursalId` desde `request.tenant`; cuando `allSucursales` está activo consolidan a nivel barbería |
+| Productos e inventario | Account-wide dentro de barbería | siguen filtrando por `barberiaId`; todavía no usan `sucursalId` como corte operativo |
+| Proveedores | Account-wide dentro de barbería | siguen filtrando por `barberiaId`; no hay corte por sucursal |
+
+## 2.4 Conclusión operativa del modelo existente
+
+Con el código actual, la documentación multi-sucursal debería asumir estas reglas:
+
+- una cuenta/barbería pertenece a un `Owner`
+- una barbería puede tener una o más sucursales
+- `barberiaId` sigue siendo la frontera principal de aislamiento
+- `sucursalId` agrega cortes operativos internos
+- ventas, caja y reportes ya soportan mejor el corte por sucursal y la vista consolidada
+- turnos, clientes y compras están en estado mixto
+- productos, inventario y proveedores siguen mayormente al nivel `barberiaId`
+- la vista consolidada de todas las sucursales ya existe en algunos flujos mediante `allSucursales`, pero no todavía en todos los dominios
 
 ---
 
@@ -84,7 +158,7 @@ Hoy `barberiaId` cumple dos funciones mezcladas:
 
 ```text
 barberiaId = tenant operativo actual
-barberiaId = barbería/local visible en UI
+barberiaId = contenedor operativo actual sobre el que cuelgan las sucursales
 ```
 
 El modelo futuro requiere separar:
@@ -210,7 +284,7 @@ Fase 5.
 
 ### Estado actual
 
-`barberiaId` funciona como tenant operativo. `sucursalId` existe, pero es residual o incipiente.
+`barberiaId` funciona como tenant operativo. `sucursalId` ya existe como selector de sesión y contexto parcial, pero todavía no es una capa funcional completa.
 
 ### Objetivo funcional
 
@@ -241,8 +315,8 @@ sucursales
 
 ### Cambios frontend
 
-- Crear selector real de sucursal cuando corresponda.
-- Diferenciar selector de cuenta/barbería activa actual de selector de sucursal futura.
+- Consolidar el selector real de sucursal ya existente.
+- Diferenciar explícitamente selector de barbería activa y selector de sucursal activa.
 
 ### Tests mínimos
 
@@ -634,7 +708,7 @@ turnos
 
 ### Cambios frontend
 
-- Agregar selector real de sucursal en creación de turno.
+- Aprovechar el selector real de sucursal ya existente en la sesión para que el alta de turno y la agenda expliciten mejor el contexto activo.
 - Filtrar barberos disponibles según sucursal.
 - Mostrar agenda por sucursal y consolidada.
 
@@ -945,7 +1019,7 @@ movimientos_caja
 
 ### Cambios frontend
 
-- Selector real de sucursal para caja/ventas.
+- Reforzar en caja y ventas el selector real de sucursal ya existente y su convivencia con la vista consolidada.
 - Vista consolidada para owner/admin.
 - Vista limitada para admin de sucursal futuro.
 
@@ -1192,10 +1266,10 @@ Objetivo inicial:
 Revisar este plan, contrastarlo contra el código actual y proponer el primer paquete de implementación correspondiente al Sprint 1.
 
 Contexto confirmado:
-- Hoy el selector visible como “Sucursal” en realidad cambia barberiaId.
+- Hoy existen selector de barbería activa y selector de sucursal activa, con responsabilidades distintas.
 - barberiaId funciona como tenant operativo actual.
 - Cuenta existe como entidad comercial.
-- sucursalId existe en algunos modelos, pero no hay selector real de sucursal ni permisos por sucursal.
+- sucursalId ya existe como contexto operativo parcial, pero no hay permisos por sucursal ni cobertura completa en todos los módulos.
 - No existe SUPERADMIN_PLATFORM.
 - No existe /platform/dashboard.
 - No existen demos.

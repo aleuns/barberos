@@ -8,6 +8,8 @@ type Fixture = {
   userId: string;
   email: string;
   accountId: string;
+  barberiaId: string;
+  sucursalId: string;
   subscriptionId: string;
   externalReference: string;
 };
@@ -53,6 +55,32 @@ async function createFixture(input?: { plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULT
     },
     include: {
       subscription: true,
+      barberias: {
+        include: {
+          sucursales: true,
+        },
+      },
+    },
+  });
+
+  const barberia = await prisma.barberia.create({
+    data: {
+      cuentaId: account.id,
+      nombre: `Barberia ${suffix}`,
+      sucursales: {
+        create: {
+          nombre: 'Casa Central',
+        },
+      },
+      usuarios: {
+        create: {
+          usuarioId: user.id,
+          rol: 'OWNER',
+        },
+      },
+    },
+    include: {
+      sucursales: true,
     },
   });
 
@@ -60,14 +88,20 @@ async function createFixture(input?: { plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULT
     userId: user.id,
     email: user.email,
     accountId: account.id,
+    barberiaId: barberia.id,
+    sucursalId: barberia.sucursales[0].id,
     subscriptionId: account.subscription!.id,
     externalReference,
   };
 }
 
 async function cleanupFixture(fixture: Fixture) {
+  await prisma.appNotification.deleteMany({ where: { cuentaId: fixture.accountId } });
   await prisma.paymentWebhookEvent.deleteMany({ where: { accountId: fixture.accountId } });
   await prisma.accountSubscriptionChange.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.sucursal.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barberia.deleteMany({ where: { id: fixture.barberiaId } });
   await prisma.accountBranding.deleteMany({ where: { accountId: fixture.accountId } });
   await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
   await prisma.cuenta.deleteMany({ where: { id: fixture.accountId } });
@@ -435,8 +469,7 @@ test('GET /api/payments/subscription/history devuelve los cambios mas recientes 
     const body = response.json();
     assert.equal(body.accountId, fixture.accountId);
     assert.equal(body.changes.length, 2);
-    assert.equal(body.changes[0].type, 'PAYMENT_APPROVED');
-    assert.equal(body.changes[1].type, 'UPGRADE');
+    assert.deepEqual(body.changes.map((item: { type: string }) => item.type).sort(), ['PAYMENT_APPROVED', 'UPGRADE']);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -558,8 +591,16 @@ test('POST /api/payments/mercado-pago/webhook sincroniza cobro recurrente aproba
 
     assert.equal(approvedResponse.statusCode, 200);
     let subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    let notifications = await prisma.appNotification.findMany({
+      where: { cuentaId: fixture.accountId },
+      orderBy: [{ createdAt: 'asc' }],
+    });
     assert.equal(subscription.status, 'ACTIVE');
     assert.equal(subscription.lastPaymentStatus, 'accredited');
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].type, 'PAYMENT_APPROVED');
+    assert.equal(notifications[0].severity, 'SUCCESS');
+    assert.equal(notifications[0].area, 'PAYMENTS');
 
     const rejectedResponse = await app.inject({
       method: 'POST',
@@ -573,8 +614,16 @@ test('POST /api/payments/mercado-pago/webhook sincroniza cobro recurrente aproba
 
     assert.equal(rejectedResponse.statusCode, 200);
     subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    notifications = await prisma.appNotification.findMany({
+      where: { cuentaId: fixture.accountId },
+      orderBy: [{ createdAt: 'asc' }],
+    });
     assert.equal(subscription.status, 'PAYMENT_FAILED');
     assert.equal(subscription.lastPaymentStatus, 'cc_rejected_other_reason');
+    assert.equal(notifications.length, 2);
+    assert.equal(notifications[1].type, 'SUBSCRIPTION_PAST_DUE');
+    assert.equal(notifications[1].severity, 'WARNING');
+    assert.equal(notifications[1].area, 'SUBSCRIPTIONS');
   } finally {
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);

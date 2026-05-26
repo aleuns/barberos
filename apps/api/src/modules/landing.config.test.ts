@@ -177,6 +177,57 @@ test('PUT /api/landing-config acepta slug válido y lo normaliza a lowercase', a
   }
 });
 
+test('PUT /api/public-booking-settings acepta payload legacy y no reexpone el flag removido', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/public-booking-settings',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        publicBookingHoldMinutes: 15,
+        publicBookingDefaultAppointmentStatus: 'PENDIENTE',
+        publicBookingCreateDraftSale: true,
+        publicBookingAllowChooseBranch: true,
+        publicBookingAllowChooseBarber: true,
+        publicBookingAllowAnyBarber: false,
+        publicBookingBranchMode: 'CHOOSE_BRANCH',
+        defaultSucursalId: null,
+        publicRequestBlocksSlot: false,
+        publicBookingRequirePhone: true,
+        publicBookingRequireEmail: false,
+        publicBookingRequireTransactionalConsent: true,
+        publicBookingAskMarketingConsent: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as Record<string, unknown>;
+    assert.equal(body.publicBookingHoldMinutes, 15);
+    assert.equal(body.publicBookingAskMarketingConsent, false);
+    assert.equal('publicRequestBlocksSlot' in body, false);
+
+    const getResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-settings',
+      headers: authHeader(app, fixture),
+    });
+
+    assert.equal(getResponse.statusCode, 200);
+    const getBody = getResponse.json() as Record<string, unknown>;
+    assert.equal(getBody.publicBookingHoldMinutes, 15);
+    assert.equal('publicRequestBlocksSlot' in getBody, false);
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('PUT /api/landing-config guarda bookingMode WHATSAPP con número válido', async () => {
   const app = await buildServer();
   const fixture = await createLandingFixture();

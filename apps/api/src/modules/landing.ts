@@ -92,6 +92,19 @@ function toDateTimeFromDateAndTime(date: string, time: string) {
   return new Date(`${date}T${time}:00`);
 }
 
+function formatLocalDateInput(value: Date) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatLocalTimeInput(value: Date) {
+  const hours = String(value.getHours()).padStart(2, '0');
+  const minutes = String(value.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
 function buildPublicBookingNotificationPayload(input: {
   businessName: string | null | undefined;
   customerName: string;
@@ -335,7 +348,6 @@ async function loadLandingConfiguration(barberiaId: string) {
       publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
       publicBookingBranchMode: settings.publicBookingBranchMode,
       defaultSucursalId: settings.defaultSucursalId,
-      publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
       publicBookingRequirePhone: settings.publicBookingRequirePhone,
       publicBookingRequireEmail: settings.publicBookingRequireEmail,
       publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
@@ -669,7 +681,6 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
       publicBookingBranchMode: settings.publicBookingBranchMode,
       defaultSucursalId: settings.defaultSucursalId,
-      publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
       publicBookingRequirePhone: settings.publicBookingRequirePhone,
       publicBookingRequireEmail: settings.publicBookingRequireEmail,
       publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
@@ -696,7 +707,6 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         publicBookingAllowAnyBarber: input.publicBookingAllowAnyBarber,
         publicBookingBranchMode: input.publicBookingBranchMode,
         defaultSucursalId: input.defaultSucursalId || null,
-        publicRequestBlocksSlot: input.publicRequestBlocksSlot,
         publicBookingRequirePhone: input.publicBookingRequirePhone,
         publicBookingRequireEmail: input.publicBookingRequireEmail,
         publicBookingRequireTransactionalConsent: input.publicBookingRequireTransactionalConsent,
@@ -711,7 +721,6 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         publicBookingAllowAnyBarber: input.publicBookingAllowAnyBarber,
         publicBookingBranchMode: input.publicBookingBranchMode,
         defaultSucursalId: input.defaultSucursalId || null,
-        publicRequestBlocksSlot: input.publicRequestBlocksSlot,
         publicBookingRequirePhone: input.publicBookingRequirePhone,
         publicBookingRequireEmail: input.publicBookingRequireEmail,
         publicBookingRequireTransactionalConsent: input.publicBookingRequireTransactionalConsent,
@@ -728,7 +737,6 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
       publicBookingBranchMode: settings.publicBookingBranchMode,
       defaultSucursalId: settings.defaultSucursalId,
-      publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
       publicBookingRequirePhone: settings.publicBookingRequirePhone,
       publicBookingRequireEmail: settings.publicBookingRequireEmail,
       publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
@@ -1079,29 +1087,23 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     const approvedCustomerId = bookingRequest.customerId;
 
     const settings = await ensureBarberiaSettings(request.tenant!.barberiaId);
+    const requestedDate = formatLocalDateInput(bookingRequest.requestedStartsAt);
+    const requestedStartTime = formatLocalTimeInput(bookingRequest.requestedStartsAt);
+    const requestedEndTime = formatLocalTimeInput(bookingRequest.requestedEndsAt);
     const overlapConflicts = await findOverlapConflicts({
       barberiaId: request.tenant!.barberiaId,
       barberoId: bookingRequest.barberId,
-      fecha: bookingRequest.requestedStartsAt.toISOString().slice(0, 10),
-      horaInicio: `${String(bookingRequest.requestedStartsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedStartsAt.getMinutes()).padStart(2, '0')}`,
-      horaFin: `${String(bookingRequest.requestedEndsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedEndsAt.getMinutes()).padStart(2, '0')}`,
+      fecha: requestedDate,
+      horaInicio: requestedStartTime,
+      horaFin: requestedEndTime,
     });
 
-    if (settings.appointmentOverlapPolicy === 'BLOCK' && overlapConflicts.length > 0) {
+    if (overlapConflicts.length > 0) {
       return reply.code(409).send({
-        message: 'La solicitud se superpone con otros turnos y la política actual los bloquea.',
-        overlapPolicy: settings.appointmentOverlapPolicy,
+        message: 'No se puede aprobar esta solicitud porque el horario ya está ocupado. Las reservas públicas no permiten sobreturnos. Para crear un sobreturno, usá la agenda interna.',
+        overlapPolicy: 'BLOCK',
         conflicts: overlapConflicts,
         canForce: false,
-      });
-    }
-
-    if (settings.appointmentOverlapPolicy === 'WARN' && overlapConflicts.length > 0 && !decision.forceOverlap) {
-      return reply.code(409).send({
-        message: 'La solicitud se superpone con otros turnos. Confirmá nuevamente para aprobar igual.',
-        overlapPolicy: settings.appointmentOverlapPolicy,
-        conflicts: overlapConflicts,
-        canForce: true,
       });
     }
 
@@ -1113,9 +1115,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           clienteId: approvedCustomerId,
           barberoId: approvedBarberId,
           servicioId: bookingRequest.serviceId,
-          fecha: new Date(`${bookingRequest.requestedStartsAt.toISOString().slice(0, 10)}T00:00:00`),
-          horaInicio: `${String(bookingRequest.requestedStartsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedStartsAt.getMinutes()).padStart(2, '0')}`,
-          horaFin: `${String(bookingRequest.requestedEndsAt.getHours()).padStart(2, '0')}:${String(bookingRequest.requestedEndsAt.getMinutes()).padStart(2, '0')}`,
+          fecha: new Date(`${requestedDate}T00:00:00`),
+          horaInicio: requestedStartTime,
+          horaFin: requestedEndTime,
           estado: settings.publicBookingDefaultAppointmentStatus,
           estadoAtencion: 'PENDIENTE',
           estadoCobro: 'PENDIENTE',
@@ -1133,7 +1135,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
             clienteId: approvedCustomerId,
             turnoId: createdTurno.id,
             barberoId: approvedBarberId,
-            fecha: new Date(`${bookingRequest.requestedStartsAt.toISOString().slice(0, 10)}T00:00:00`),
+            fecha: new Date(`${requestedDate}T00:00:00`),
             estado: 'BORRADOR',
             subtotal: bookingRequest.service.precio,
             descuentoTotal: 0,

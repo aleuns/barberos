@@ -1,87 +1,179 @@
-import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  BadgeCheck,
+  BellRing,
+  CircleAlert,
+  Info,
+  OctagonAlert,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { AppNotificationDto, NotificationPreferences, NotificationUnreadCountDto } from '@barberos/shared';
 import { api } from './api';
 import { useAuth } from './auth';
-import { canAccessPermission } from './permissions';
+import {
+  buildToastStack,
+  isNotificationToast,
+  type NotificationToastItem,
+} from './notificationToasts';
+import {
+  loadNotificationPreferences,
+  mergeNotificationPreferences,
+  resolveNotificationToastDuration,
+  saveNotificationPreferences,
+  isNotificationAreaEnabled,
+  type NotificationPreferencesPatch,
+} from './notificationPreferences';
 
-type NotificationAreaCounts = {
-  appointmentRequests: number;
-  payments: number;
-  system: number;
-  general: number;
-};
-
-type AppNotification = {
-  id: string;
-  barberiaId?: string | null;
-  cuentaId?: string | null;
-  userId?: string | null;
-  type: 'APPOINTMENT_REQUEST_CREATED' | 'APPOINTMENT_REQUEST_UPDATED' | 'PAYMENT_PENDING' | 'PAYMENT_FAILED' | 'SUBSCRIPTION_PAST_DUE' | 'PUBLIC_CONTACT_RECEIVED' | 'SYSTEM_ALERT_CREATED';
-  severity: 'info' | 'success' | 'warning' | 'critical';
-  title: string;
-  message: string;
-  status: 'unread' | 'read' | 'archived' | 'resolved';
-  targetUrl?: string | null;
-  entityType?: string | null;
-  entityId?: string | null;
-  createdAt: string;
-  readAt?: string | null;
-};
-
-type ToastItem = {
-  id: string;
-  notification: AppNotification;
-};
+type NotificationAreaCounts = NotificationUnreadCountDto['byArea'];
+type AppNotification = AppNotificationDto;
+type ToastItem = NotificationToastItem;
 
 type NotificationsContextValue = {
   notifications: AppNotification[];
   unreadCount: number;
   unreadByArea: NotificationAreaCounts;
+  preferences: NotificationPreferences;
   refreshNotifications: () => Promise<void>;
   markNotificationAsRead: (notificationId: string) => Promise<void>;
   markEntityAsRead: (entityType: string, entityId: string) => Promise<void>;
+  updatePreferences: (patch: NotificationPreferencesPatch) => void;
 };
 
-const ENABLE_IN_APP_NOTIFICATION_SOUND = true;
 const NOTIFICATION_POLL_MS = 30000;
-const TOAST_TTL_MS = 8000;
 
 const emptyCounts: NotificationAreaCounts = {
   appointmentRequests: 0,
   payments: 0,
+  subscriptions: 0,
+  security: 0,
+  inventory: 0,
+  sales: 0,
   system: 0,
   general: 0,
 };
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
 
-function severityClasses(severity: AppNotification['severity']) {
+function severityMeta(severity: AppNotification['severity']): {
+  label: string;
+  icon: ReactNode;
+  cardClassName: string;
+  pillClassName: string;
+  actionClassName: string;
+} {
   switch (severity) {
     case 'success':
-      return 'border-emerald-200 bg-emerald-50 text-emerald-950';
+      return {
+        label: 'Exito',
+        icon: <BadgeCheck size={16} aria-hidden="true" />,
+        cardClassName: 'border-emerald-200 bg-emerald-50/95 text-emerald-950',
+        pillClassName: 'bg-emerald-100 text-emerald-900',
+        actionClassName: 'border-emerald-300 text-emerald-900 hover:bg-emerald-100',
+      };
+    case 'action_required':
+      return {
+        label: 'Accion requerida',
+        icon: <BellRing size={16} aria-hidden="true" />,
+        cardClassName: 'border-orange-200 bg-orange-50/95 text-orange-950',
+        pillClassName: 'bg-orange-100 text-orange-900',
+        actionClassName: 'border-orange-300 text-orange-900 hover:bg-orange-100',
+      };
     case 'warning':
-      return 'border-amber-200 bg-amber-50 text-amber-950';
+      return {
+        label: 'Advertencia',
+        icon: <TriangleAlert size={16} aria-hidden="true" />,
+        cardClassName: 'border-amber-200 bg-amber-50/95 text-amber-950',
+        pillClassName: 'bg-amber-100 text-amber-900',
+        actionClassName: 'border-amber-300 text-amber-900 hover:bg-amber-100',
+      };
+    case 'error':
+      return {
+        label: 'Error',
+        icon: <CircleAlert size={16} aria-hidden="true" />,
+        cardClassName: 'border-red-200 bg-red-50/95 text-red-950',
+        pillClassName: 'bg-red-100 text-red-900',
+        actionClassName: 'border-red-300 text-red-900 hover:bg-red-100',
+      };
     case 'critical':
-      return 'border-red-200 bg-red-50 text-red-950';
+      return {
+        label: 'Critica',
+        icon: <OctagonAlert size={16} aria-hidden="true" />,
+        cardClassName: 'border-red-300 bg-red-100/95 text-red-950',
+        pillClassName: 'bg-red-200 text-red-950',
+        actionClassName: 'border-red-400 text-red-950 hover:bg-red-200',
+      };
     case 'info':
     default:
-      return 'border-copper/30 bg-white text-ink';
+      return {
+        label: 'Informacion',
+        icon: <Info size={16} aria-hidden="true" />,
+        cardClassName: 'border-sky-200 bg-sky-50/95 text-sky-950',
+        pillClassName: 'bg-sky-100 text-sky-900',
+        actionClassName: 'border-sky-300 text-sky-900 hover:bg-sky-100',
+      };
   }
 }
 
-function NotificationViewport({ toasts, onOpen, onDismiss }: { toasts: ToastItem[]; onOpen: (notification: AppNotification) => void; onDismiss: (toastId: string) => void }) {
+function getToastDuration(item: ToastItem, preferences: NotificationPreferences) {
+  if (!preferences.autoDismissEnabled) {
+    return null;
+  }
+
+  if (item.kind === 'summary') {
+    return Math.max(4000, Math.min(10000, preferences.defaultToastDurationMs));
+  }
+
+  return resolveNotificationToastDuration(item.severity, preferences);
+}
+
+function NotificationViewport({
+  toasts,
+  onOpen,
+  onDismiss,
+}: {
+  toasts: ToastItem[];
+  onOpen: (notification: AppNotification) => void;
+  onDismiss: (toastId: string) => void;
+}) {
   return (
-    <div className="pointer-events-none fixed right-4 top-4 z-[70] flex w-[min(92vw,24rem)] flex-col gap-3">
+    <div aria-live="polite" aria-relevant="additions text" className="pointer-events-none fixed right-4 top-4 z-[70] flex w-[min(92vw,24rem)] flex-col gap-3">
       {toasts.map((toast) => (
-        <div key={toast.id} className={`pointer-events-auto rounded-[1.5rem] border px-4 py-4 shadow-[0_18px_50px_rgba(28,20,12,0.18)] backdrop-blur ${severityClasses(toast.notification.severity)}`}>
-          <div className="flex items-start gap-3">
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onOpen(toast.notification)}>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">Nueva notificación</p>
-              <p className="mt-1 text-sm font-semibold">{toast.notification.title}</p>
-              <p className="mt-2 text-sm leading-6 text-stone-700">{toast.notification.message}</p>
-            </button>
-            <button type="button" className="rounded-full border border-stone-300 px-2 py-1 text-[11px] font-semibold text-stone-600" onClick={() => onDismiss(toast.id)}>
-              Cerrar
+        <div
+          key={toast.id}
+          role={toast.severity === 'critical' || toast.severity === 'error' ? 'alert' : 'status'}
+          className={`pointer-events-auto rounded-[1.5rem] border px-4 py-4 shadow-[0_18px_50px_rgba(28,20,12,0.18)] backdrop-blur ${severityMeta(toast.severity).cardClassName}`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${severityMeta(toast.severity).pillClassName}`}>
+                  {severityMeta(toast.severity).icon}
+                  <span>{severityMeta(toast.severity).label}</span>
+                </span>
+              </div>
+              <p className="mt-3 text-sm font-semibold text-current">{toast.title}</p>
+              <p className="mt-2 text-sm leading-6 text-current/85">{toast.message}</p>
+              {toast.kind === 'notification' && toast.targetUrl ? (
+                <button
+                  type="button"
+                  className={`mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${severityMeta(toast.severity).actionClassName}`}
+                  onClick={() => onOpen(toast.notification!)}
+                >
+                  Ver
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              aria-label="Cerrar notificacion"
+              className="rounded-full border border-black/10 bg-white/70 p-2 text-current transition hover:bg-white"
+              onClick={() => onDismiss(toast.id)}
+            >
+              <X size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -92,18 +184,19 @@ function NotificationViewport({ toasts, onOpen, onDismiss }: { toasts: ToastItem
 
 export function NotificationsProvider({ children }: PropsWithChildren) {
   const navigate = useNavigate();
-  const { token, activeBarberiaId, effectiveRole, sessionMode } = useAuth();
+  const { token, activeBarberiaId, sessionMode } = useAuth();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadByArea, setUnreadByArea] = useState<NotificationAreaCounts>(emptyCounts);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [preferences, setPreferences] = useState<NotificationPreferences>(() => loadNotificationPreferences());
   const bootstrappedRef = useRef(false);
   const seenUnreadIdsRef = useRef<Set<string>>(new Set());
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioUnlockedRef = useRef(false);
   const toastTimeoutsRef = useRef<Map<string, number>>(new Map());
 
-  const canPollNotifications = Boolean(token && activeBarberiaId && sessionMode !== 'PLATFORM_SUPERADMIN' && canAccessPermission(effectiveRole, 'appointments'));
+  const canPollNotifications = Boolean(token && activeBarberiaId && sessionMode !== 'PLATFORM_SUPERADMIN');
 
   const dismissToast = useCallback((toastId: string) => {
     const timeoutId = toastTimeoutsRef.current.get(toastId);
@@ -114,18 +207,55 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     setToasts((current) => current.filter((item) => item.id !== toastId));
   }, []);
 
+  const updatePreferences = useCallback((patch: NotificationPreferencesPatch) => {
+    setPreferences((current) => {
+      const next = mergeNotificationPreferences(current, patch);
+      saveNotificationPreferences(next);
+      return next;
+    });
+  }, []);
+
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
     await api.post(`/notifications/${notificationId}/read`);
-    setNotifications((current) => current.map((item) => item.id === notificationId ? { ...item, status: 'read', readAt: new Date().toISOString() } : item));
+    setNotifications((current) => {
+      const matched = current.find((item) => item.id === notificationId);
+      if (!matched) {
+        return current;
+      }
+
+      setUnreadCount((value) => Math.max(0, value - 1));
+      setUnreadByArea((currentCounts) => ({
+        ...currentCounts,
+        [matched.area]: Math.max(0, currentCounts[matched.area] - 1),
+      }));
+
+      return current.filter((item) => item.id !== notificationId);
+    });
   }, []);
 
   const markEntityAsRead = useCallback(async (entityType: string, entityId: string) => {
     await api.post('/notifications/read-entity', { entityType, entityId });
-    setNotifications((current) => current.map((item) => item.entityType === entityType && item.entityId === entityId ? { ...item, status: 'read', readAt: item.readAt ?? new Date().toISOString() } : item));
+    setNotifications((current) => {
+      const matched = current.filter((item) => item.entityType === entityType && item.entityId === entityId);
+      if (matched.length === 0) {
+        return current;
+      }
+
+      setUnreadCount((value) => Math.max(0, value - matched.length));
+      setUnreadByArea((currentCounts) => {
+        const nextCounts = { ...currentCounts };
+        for (const item of matched) {
+          nextCounts[item.area] = Math.max(0, nextCounts[item.area] - 1);
+        }
+        return nextCounts;
+      });
+
+      return current.filter((item) => !(item.entityType === entityType && item.entityId === entityId));
+    });
   }, []);
 
   const playSoftChime = useCallback(() => {
-    if (!ENABLE_IN_APP_NOTIFICATION_SOUND || !audioUnlockedRef.current || typeof window === 'undefined') {
+    if (!preferences.soundEnabled || !audioUnlockedRef.current || typeof window === 'undefined') {
       return;
     }
 
@@ -165,7 +295,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     harmony.start(now + 0.015);
     primary.stop(now + 0.52);
     harmony.stop(now + 0.42);
-  }, []);
+  }, [preferences.soundEnabled]);
 
   const openNotification = useCallback(async (notification: AppNotification) => {
     dismissToast(notification.id);
@@ -213,20 +343,14 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    setToasts((current) => {
-      const existing = new Set(current.map((item) => item.id));
-      const additions = newNotifications.filter((item) => !existing.has(item.id)).map((item) => ({ id: item.id, notification: item }));
+    const toastableNotifications = newNotifications.filter((item) => isNotificationAreaEnabled(item.area, preferences));
+    if (toastableNotifications.length === 0) {
+      return;
+    }
 
-      for (const toast of additions) {
-        const timeoutId = window.setTimeout(() => dismissToast(toast.id), TOAST_TTL_MS);
-        toastTimeoutsRef.current.set(toast.id, timeoutId);
-      }
-
-      return [...additions, ...current].slice(0, 4);
-    });
-
+    setToasts((current) => buildToastStack(current, toastableNotifications, preferences.maxVisibleToasts));
     playSoftChime();
-  }, [canPollNotifications, dismissToast, playSoftChime]);
+  }, [canPollNotifications, playSoftChime, preferences]);
 
   useEffect(() => {
     if (!canPollNotifications) {
@@ -261,6 +385,35 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   }, [canPollNotifications, refreshNotifications]);
 
   useEffect(() => {
+    setToasts((current) => buildToastStack(current, [], preferences.maxVisibleToasts));
+  }, [preferences.maxVisibleToasts]);
+
+  useEffect(() => {
+    const nextIds = new Set(toasts.map((item) => item.id));
+
+    for (const [toastId, timeoutId] of toastTimeoutsRef.current.entries()) {
+      if (!nextIds.has(toastId)) {
+        window.clearTimeout(timeoutId);
+        toastTimeoutsRef.current.delete(toastId);
+      }
+    }
+
+    for (const toast of toasts) {
+      if (toastTimeoutsRef.current.has(toast.id)) {
+        continue;
+      }
+
+      const duration = getToastDuration(toast, preferences);
+      if (duration == null) {
+        continue;
+      }
+
+      const timeoutId = window.setTimeout(() => dismissToast(toast.id), duration);
+      toastTimeoutsRef.current.set(toast.id, timeoutId);
+    }
+  }, [dismissToast, preferences, toasts]);
+
+  useEffect(() => {
     function unlockAudio() {
       audioUnlockedRef.current = true;
       if (audioContextRef.current?.state === 'suspended') {
@@ -287,10 +440,12 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     notifications,
     unreadCount,
     unreadByArea,
+    preferences,
     refreshNotifications,
     markNotificationAsRead,
     markEntityAsRead,
-  }), [markEntityAsRead, markNotificationAsRead, notifications, refreshNotifications, unreadByArea, unreadCount]);
+    updatePreferences,
+  }), [markEntityAsRead, markNotificationAsRead, notifications, preferences, refreshNotifications, unreadByArea, unreadCount, updatePreferences]);
 
   return (
     <NotificationsContext.Provider value={value}>

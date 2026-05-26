@@ -11,6 +11,7 @@ type BookingFixture = {
   sucursalId: string;
   secondSucursalId?: string;
   ownerId: string;
+  ownerEmail: string;
   barberoId: string;
   secondBarberoId?: string;
   serviceAId: string;
@@ -159,12 +160,88 @@ async function createPublicBookingFixture(
     sucursalId: barberia.sucursales[0].id,
     secondSucursalId: barberia.sucursales[1]?.id,
     ownerId: owner.id,
+    ownerEmail: owner.email,
     barberoId: barbero.id,
     secondBarberoId: secondBarbero?.id ?? undefined,
     serviceAId: serviceA.id,
     serviceBId: serviceB.id,
     landingSlug: barberia.landingConfig!.slug,
   };
+}
+
+function ownerAuthHeader(app: Awaited<ReturnType<typeof buildServer>>, fixture: BookingFixture) {
+  const token = app.jwt.sign({
+    sub: fixture.ownerId,
+    email: fixture.ownerEmail,
+    barberiaId: fixture.barberiaId,
+    role: 'OWNER',
+  });
+
+  return {
+    authorization: `Bearer ${token}`,
+    'content-type': 'application/json',
+  };
+}
+
+async function setOverlapPolicy(barberiaId: string, policy: 'BLOCK' | 'WARN' | 'ALLOW') {
+  await prisma.barberiaSettings.upsert({
+    where: { barberiaId },
+    update: { appointmentOverlapPolicy: policy },
+    create: {
+      barberiaId,
+      appointmentOverlapPolicy: policy,
+    },
+  });
+}
+
+async function createPendingBookingRequest(app: Awaited<ReturnType<typeof buildServer>>, fixture: BookingFixture, requestedStartsAt = '2026-05-21T10:00:00.000Z') {
+  const response = await app.inject({
+    method: 'POST',
+    url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+    payload: {
+      sucursalId: fixture.sucursalId,
+      barberId: fixture.barberoId,
+      serviceId: fixture.serviceAId,
+      requestedStartsAt,
+      customerName: 'Valentina Rojas',
+      customerPhone: '5491166667777',
+      customerEmail: 'valentina@example.com',
+      message: 'Solicitud desde la landing',
+      acceptsTransactionalNotifications: true,
+      acceptsMarketingNotifications: false,
+      preferredChannel: 'WHATSAPP',
+      anyBarber: false,
+    },
+  });
+
+  assert.equal(response.statusCode, 201);
+  const body = response.json() as { request: { id: string } };
+  return body.request.id;
+}
+
+async function createConflictingTurno(fixture: BookingFixture, overrides?: { horaInicio?: string; horaFin?: string }) {
+  return prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: (await prisma.cliente.create({
+        data: {
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Cliente',
+          apellido: `Conflicto-${Date.now()}`,
+          telefono: '5491100000000',
+        },
+      })).id,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.serviceAId,
+      fecha: new Date('2026-05-21T00:00:00.000Z'),
+      horaInicio: overrides?.horaInicio ?? '10:00',
+      horaFin: overrides?.horaFin ?? '10:30',
+      precioEstimado: 12000,
+      estado: 'PENDIENTE',
+    },
+  });
 }
 
 async function createAutoBooking(app: Awaited<ReturnType<typeof buildServer>>, fixture: BookingFixture, overrides?: {
@@ -316,6 +393,118 @@ test('GET /api/public/landing/by-slug/:slug/availability combina varios servicio
     assert.equal(body.slots.length, 1);
     assert.equal(body.slots[0].horaInicio, '10:00');
     assert.equal(body.slots[0].horaFin, '10:50');
+    assert.equal(body.slots[0].status, 'AVAILABLE');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public/landing/by-slug/:slug/availability incluye horarios no disponibles marcados en gris logico', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '11:00',
+      },
+    });
+
+    await prisma.turno.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        barberoId: fixture.barberoId,
+        clienteId: (await prisma.cliente.create({
+          data: {
+            barberiaId: fixture.barberiaId,
+            sucursalId: fixture.sucursalId,
+            nombre: 'Cliente',
+            apellido: `Disponibilidad-${Date.now()}`,
+            telefono: '5491100000001',
+          },
+        })).id,
+        servicioId: fixture.serviceAId,
+        fecha: new Date('2026-05-21T00:00:00.000Z'),
+        horaInicio: '10:00',
+        horaFin: '10:30',
+        estado: 'PENDIENTE',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=2026-05-21&serviceId=${fixture.serviceAId}`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      slots: Array<{ horaInicio: string; horaFin: string; professionalId: string; status: 'AVAILABLE' | 'UNAVAILABLE' }>;
+    };
+
+    assert.deepEqual(
+      body.slots.map((slot) => ({ horaInicio: slot.horaInicio, status: slot.status })),
+      [
+        { horaInicio: '10:00', status: 'UNAVAILABLE' },
+        { horaInicio: '10:15', status: 'UNAVAILABLE' },
+        { horaInicio: '10:30', status: 'AVAILABLE' },
+      ],
+    );
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicitudes públicas pendientes', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '11:00',
+      },
+    });
+
+    await createPendingBookingRequest(app, fixture);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=2026-05-21&serviceId=${fixture.serviceAId}`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      slots: Array<{ horaInicio: string; status: 'AVAILABLE' | 'UNAVAILABLE' }>;
+    };
+
+    assert.deepEqual(
+      body.slots.map((slot) => ({ horaInicio: slot.horaInicio, status: slot.status })),
+      [
+        { horaInicio: '10:00', status: 'UNAVAILABLE' },
+        { horaInicio: '10:15', status: 'UNAVAILABLE' },
+        { horaInicio: '10:30', status: 'AVAILABLE' },
+      ],
+    );
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -407,6 +596,202 @@ test('POST /api/public/landing/by-slug/:slug/bookings confirma un hold y crea tu
     assert.equal(turno.horaFin, '10:30');
     assert.equal(turno.source, 'PUBLIC_LANDING');
     assert.equal(bookingBody.sale, null);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiva cuando la policy es BLOCK', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    await setOverlapPolicy(fixture.barberiaId, 'BLOCK');
+    const requestId = await createPendingBookingRequest(app, fixture);
+    await createConflictingTurno(fixture);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json() as { message: string; overlapPolicy: string; canForce: boolean };
+    assert.equal(body.message, 'No se puede aprobar esta solicitud porque el horario ya está ocupado. Las reservas públicas no permiten sobreturnos. Para crear un sobreturno, usá la agenda interna.');
+    assert.equal(body.overlapPolicy, 'BLOCK');
+    assert.equal(body.canForce, false);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(request.status, 'PENDING');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiva cuando la policy es WARN aunque se envíe forceOverlap', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    await setOverlapPolicy(fixture.barberiaId, 'WARN');
+    const requestId = await createPendingBookingRequest(app, fixture);
+    await createConflictingTurno(fixture);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: { forceOverlap: true },
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json() as { overlapPolicy: string; canForce: boolean };
+    assert.equal(body.overlapPolicy, 'BLOCK');
+    assert.equal(body.canForce, false);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(request.status, 'PENDING');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiva cuando la policy es ALLOW', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    await setOverlapPolicy(fixture.barberiaId, 'ALLOW');
+    const requestId = await createPendingBookingRequest(app, fixture);
+    await createConflictingTurno(fixture);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json() as { overlapPolicy: string; canForce: boolean };
+    assert.equal(body.overlapPolicy, 'BLOCK');
+    assert.equal(body.canForce, false);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(request.status, 'PENDING');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública sin conflicto y crea turno', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    await setOverlapPolicy(fixture.barberiaId, 'ALLOW');
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T11:00:00.000Z');
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: { forceOverlap: true },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as { turno: { id: string; horaInicio: string; horaFin: string } };
+    assert.equal(body.turno.horaInicio, '11:00');
+    assert.equal(body.turno.horaFin, '11:30');
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(request.status, 'APPROVED');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

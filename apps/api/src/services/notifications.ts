@@ -23,12 +23,15 @@ const notificationSeverityFromDb: Record<AppNotificationSeverity, AppNotificatio
   INFO: 'info',
   SUCCESS: 'success',
   WARNING: 'warning',
+  ERROR: 'error',
   CRITICAL: 'critical',
+  ACTION_REQUIRED: 'action_required',
 };
 
 const notificationTypeFromDb: Record<AppNotification['type'], NotificationType> = {
   APPOINTMENT_REQUEST_CREATED: 'APPOINTMENT_REQUEST_CREATED',
   APPOINTMENT_REQUEST_UPDATED: 'APPOINTMENT_REQUEST_UPDATED',
+  PAYMENT_APPROVED: 'PAYMENT_APPROVED',
   PAYMENT_PENDING: 'PAYMENT_PENDING',
   PAYMENT_FAILED: 'PAYMENT_FAILED',
   SUBSCRIPTION_PAST_DUE: 'SUBSCRIPTION_PAST_DUE',
@@ -39,6 +42,10 @@ const notificationTypeFromDb: Record<AppNotification['type'], NotificationType> 
 const areaKeyFromDb: Record<AppNotificationArea, keyof NotificationUnreadCountDto['byArea']> = {
   APPOINTMENT_REQUESTS: 'appointmentRequests',
   PAYMENTS: 'payments',
+  SUBSCRIPTIONS: 'subscriptions',
+  SECURITY: 'security',
+  INVENTORY: 'inventory',
+  SALES: 'sales',
   SYSTEM: 'system',
   GENERAL: 'general',
 };
@@ -61,6 +68,7 @@ function toNotificationDto(notification: AppNotification): AppNotificationDto {
     userId: notification.userId,
     type: notificationTypeFromDb[notification.type],
     severity: notificationSeverityFromDb[notification.severity],
+    area: areaKeyFromDb[notification.area],
     title: notification.title,
     message: notification.message,
     status: notificationStatusFromDb[notification.status],
@@ -109,7 +117,7 @@ export async function createAppointmentRequestNotifications(
       cuentaId: input.cuentaId,
       userId: recipient.usuarioId,
       type: 'APPOINTMENT_REQUEST_CREATED',
-      severity: 'INFO',
+      severity: 'ACTION_REQUIRED',
       status: 'UNREAD',
       primaryChannel: 'IN_APP',
       area: 'APPOINTMENT_REQUESTS',
@@ -122,6 +130,65 @@ export async function createAppointmentRequestNotifications(
         source: 'PUBLIC_LANDING',
         requestId: input.requestId,
       },
+    })),
+  });
+
+  return result.count;
+}
+
+export async function createAccountBillingNotifications(
+  tx: Prisma.TransactionClient,
+  input: {
+    accountId: string;
+    type: AppNotification['type'];
+    severity: AppNotificationSeverity;
+    area: AppNotificationArea;
+    title: string;
+    message: string;
+    targetUrl?: string | null;
+    entityType?: string | null;
+    entityId?: string | null;
+    metadata?: Prisma.InputJsonValue;
+  },
+) {
+  const memberships = await tx.usuarioBarberia.findMany({
+    where: {
+      barberia: { cuentaId: input.accountId },
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'settings')),
+      },
+      usuario: { activo: true },
+    },
+    select: {
+      barberiaId: true,
+      usuarioId: true,
+    },
+  });
+
+  if (memberships.length === 0) {
+    return 0;
+  }
+
+  const uniqueMemberships = memberships.filter((membership, index, collection) => (
+    collection.findIndex((candidate) => candidate.barberiaId === membership.barberiaId && candidate.usuarioId === membership.usuarioId) === index
+  ));
+
+  const result = await tx.appNotification.createMany({
+    data: uniqueMemberships.map((membership) => ({
+      barberiaId: membership.barberiaId,
+      cuentaId: input.accountId,
+      userId: membership.usuarioId,
+      type: input.type,
+      severity: input.severity,
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: input.area,
+      title: input.title,
+      message: input.message,
+      targetUrl: input.targetUrl ?? null,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      metadata: input.metadata,
     })),
   });
 
@@ -166,6 +233,10 @@ export async function getNotificationUnreadCount(input: {
   const byArea: NotificationUnreadCountDto['byArea'] = {
     appointmentRequests: 0,
     payments: 0,
+    subscriptions: 0,
+    security: 0,
+    inventory: 0,
+    sales: 0,
     system: 0,
     general: 0,
   };

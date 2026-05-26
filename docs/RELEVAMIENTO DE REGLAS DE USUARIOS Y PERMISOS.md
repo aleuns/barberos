@@ -1,22 +1,22 @@
-# Relevamiento Correctivo Barber Manager - Barbería como Account/Tenant y eliminación temporal de Sucursal
+# Relevamiento Correctivo Barber Manager - Barbería como tenant operativo y Sucursal como capa parcial
 
 ## 1. Resumen ejecutivo
-Se confirma que el combo visible en la UI cambia la Barbería activa, no la Sucursal. El valor del selector es `activeBarberiaId`, dispara `selectBarberia(...)`, llama a `POST /barberias/seleccionar`, el backend valida membership y reemite el JWT con otra `barberiaId`. La evidencia principal está en `apps/web/src/layouts/AppLayout.tsx`, `apps/web/src/lib/auth.tsx`, `apps/api/src/modules/barberias.ts` y `apps/api/src/middlewares/tenant.ts`.
+Se confirma que hoy conviven dos selectores de contexto distintos. Por un lado, existe el cambio de barbería activa mediante `activeBarberiaId`, `selectBarberia(...)` y `POST /barberias/seleccionar`, que sigue siendo el mecanismo que cambia el tenant operativo real. Por otro lado, también existe un selector real de sucursal activa mediante `activeSucursalId`, `selectSucursal(...)` y `POST /sucursales/seleccionar`, que reemite el JWT dentro de la misma barbería activa. La evidencia principal está en `apps/web/src/layouts/AppLayout.tsx`, `apps/web/src/lib/auth.tsx`, `apps/api/src/modules/barberias.ts` y `apps/api/src/middlewares/tenant.ts`.
 
-También se confirma que `barberiaId` es la frontera principal de seguridad operativa actual. Turnos, ventas, caja, clientes, barberos, servicios, productos, proveedores y compras se leen o validan principalmente por `barberiaId`. En cambio, `sucursalId` sí existe en base de datos y en algunos flujos backend, pero hoy no aparece como concepto funcional separado ni como selector real de sesión en frontend. Por eso, la conclusión correctiva es: por ahora no conviene tratar Sucursal como capa operativa o permisionada real del sistema; conviene tratarla como un concepto residual o incipiente que el backend completa automáticamente.
+También se confirma que `barberiaId` sigue siendo la frontera principal de seguridad operativa actual. Turnos, ventas, caja, clientes, barberos, servicios, productos, proveedores y compras se leen o validan principalmente por `barberiaId`, aunque varios módulos ya usan `sucursalId` como contexto operativo adicional. Por eso, la conclusión correctiva actualizada es: por ahora no conviene tratar Sucursal como capa funcional completa del sistema. Sí debe tratarse como una capa operativa parcial ya existente, pero todavía subordinada a `barberiaId` y sin cobertura homogénea en permisos, aislamiento y todos los dominios.
 
 Riesgos principales:
-- La UI usa la palabra “Sucursal” para algo que técnicamente hoy es “Barbería activa”.
-- `sucursalId` existe y se persiste, pero el usuario no la elige de forma explícita.
+- La documentación vieja todavía mezcla el selector de barbería con el selector de sucursal.
+- `sucursalId` ya se elige explícitamente en sesión, pero no gobierna de forma homogénea todos los módulos.
 - El backend ya tiene una primera capa de permisos por rol sobre endpoints operativos, pero todavía no existe restricción por `barberoId` propio.
 - No existe vínculo `usuario -> barbero`, por lo que el rol `BARBERO` no puede quedar correctamente acotado a “lo mío”.
 - No existe `SUPERADMIN_PLATFORM`, `/platform`, ni slice de plataforma.
 
 Recomendaciones prioritarias:
-- Corregir el entendimiento del modelo: hoy el cambio activo es de barbería, no de sucursal.
+- Corregir el entendimiento del modelo: hoy existen cambio de barbería activa y cambio de sucursal activa, pero cumplen funciones distintas.
 - Mantener `barberiaId` como clave de aislamiento.
-- Eliminar del relevamiento anterior toda recomendación que presuponga sucursal activa real, `user_branch_access`, Admin de Sucursal o `sucursalId` obligatorio por ahora.
-- Dejar `sucursalId` como residual o incipiente hasta que exista un diseño funcional real.
+- Eliminar del relevamiento anterior toda afirmación que niegue la existencia del selector real de sucursal.
+- No modelar todavía permisos por sucursal, `user_branch_access` ni una autonomía completa de `Sucursal` hasta que exista diseño funcional de punta a punta.
 
 ## 2. Hipótesis revisada y conclusión
 
@@ -28,8 +28,8 @@ Recomendaciones prioritarias:
 | `barberiaId` es la frontera principal de seguridad | Confirmada | `apps/api/src/middlewares/tenant.ts`, `apps/api/src/modules/turnos.ts`, `apps/api/src/modules/ventas.ts` | La mayoría de los módulos operativos filtran por `request.tenant.barberiaId` |
 | El sistema es realmente multi-barbería | Confirmada | `apps/api/prisma/schema.prisma`, `apps/api/src/modules/barberias.ts`, `apps/api/src/modules/auth.ts` | Un usuario puede tener varias memberships en `UsuarioBarberia` |
 | Barbería = Account = Tenant | Parcial | `apps/api/prisma/schema.prisma`, `apps/api/src/middlewares/tenant.ts`, `apps/api/src/modules/auth.ts` | Funcionalmente el tenant operativo es `barberiaId`, pero existe `Cuenta` como entidad comercial separada |
-| Existe un concepto real de Sucursal separado y activo | Parcial | `apps/api/prisma/schema.prisma`, `apps/api/src/middlewares/tenant.ts` | Existe en modelo y persistencia, pero no como selector funcional real de usuario |
-| El concepto de sucursal debe desaparecer por ahora como capa funcional separada | Confirmada | `apps/web/src/layouts/AppLayout.tsx`, `apps/api/src/middlewares/tenant.ts` | Como capa de UX y permisos sí; como residuo de datos no |
+| Existe un concepto real de Sucursal separado y activo | Confirmada | `apps/web/src/layouts/AppLayout.tsx`, `apps/web/src/lib/auth.tsx`, `apps/api/src/modules/barberias.ts`, `apps/api/src/middlewares/tenant.ts` | Ya existe selector real de sucursal y contexto de sesión asociado |
+| Sucursal ya es una capa funcional completa | Rechazada | `apps/api/src/middlewares/tenant.ts`, `apps/api/src/modules/productos.ts`, `apps/api/src/modules/proveedores.ts`, `apps/api/src/modules/inventario.ts` | Ya es una capa operativa parcial, pero no gobierna todavía todo el sistema |
 | Turnos, ventas, caja, clientes, barberos, servicios y productos dependen de `barberiaId` | Confirmada | `apps/api/src/modules/turnos.ts`, `apps/api/src/modules/ventas.ts`, `apps/api/src/modules/clientes.ts`, `apps/api/src/modules/barberos.ts`, `apps/api/src/modules/servicios.ts`, `apps/api/src/modules/productos.ts`, `apps/api/src/modules/movimientos-caja.ts` | Es el patrón dominante en backend |
 | El rol BARBER debería filtrar por `barberiaId + barberoId` | Parcial | `apps/api/prisma/schema.prisma`, `apps/api/src/modules/barberos.ts` | Es correcto como objetivo, pero hoy no puede hacerse bien porque no existe vínculo login-barbero |
 | El futuro `SUPERADMIN_PLATFORM` sería el único rol global | Parcial | `apps/api/prisma/schema.prisma`, `apps/web/src/App.tsx`, `apps/api/src/routes/index.ts` | No existe hoy, pero es consistente con el diseño deseable |
@@ -41,6 +41,12 @@ Recomendaciones prioritarias:
 - `apps/api/src/modules/barberias.ts`
 - `apps/api/src/middlewares/tenant.ts`
 
+### `activeSucursalId`
+Se guarda en el estado de auth del frontend en `apps/web/src/lib/auth.tsx`. También se persiste en `localStorage` dentro del estado general de auth.
+
+### `selectSucursal`
+`selectSucursal(sucursalId)` hace `POST /sucursales/seleccionar`, guarda el nuevo token, actualiza `activeSucursalId`, respeta `allSucursales` cuando corresponde y luego hace `refresh()`. Está en `apps/web/src/lib/auth.tsx`.
+
 ### `activeBarberiaId`
 Se guarda en el estado de auth del frontend en `apps/web/src/lib/auth.tsx`. También se persiste en `localStorage` dentro del estado general de auth.
 
@@ -50,23 +56,25 @@ Se guarda en el estado de auth del frontend en `apps/web/src/lib/auth.tsx`. Tamb
 ### `POST /barberias/seleccionar`
 Recibe `barberiaId`, valida que el usuario tenga membership en esa barbería y que la barbería esté activa. Después firma un nuevo JWT con esa `barberiaId`. Está en `apps/api/src/modules/barberias.ts`.
 
+### `POST /sucursales/seleccionar`
+Recibe `sucursalId`, valida que la sucursal pertenezca a la barbería activa y reemite el JWT manteniendo `barberiaId` y cambiando `sucursalId` o `allSucursales` según el caso. Está en `apps/api/src/modules/barberias.ts`.
+
 ### Reemisión de JWT
 Confirmada en `apps/api/src/modules/barberias.ts` y `apps/api/src/modules/auth.ts`.
 
 ### Texto visible actual
-La UI usa copy de “Sucursal”, “Sucursal activa”, “Mis sucursales” y “Seleccionar sucursal”, pero el selector técnico cambia barbería. La evidencia visible está en:
+La UI hoy distingue “Cuenta activa” y “Sucursal activa”. Esa parte ya refleja el código actual, pero la documentación previa había quedado vieja al asumir que la palabra “Sucursal” siempre escondía un cambio de barbería. La evidencia visible está en:
 - `apps/web/src/layouts/AppLayout.tsx`
 - `apps/web/src/shared/i18n/locales/es-AR.json`
 - `apps/web/src/pages/ConfiguracionPage.tsx`
 - `apps/web/src/pages/TurnosPage.tsx`
 
 ### Recomendación de copy
-Si se mantiene el modelo actual, el texto debería cambiar a algo como:
-- “Barbería activa”
-- “Cambiar barbería”
-- “Mis barberías”
+Si se mantiene el modelo actual, el copy debe preservar la diferencia entre:
+- “Cuenta activa” o “Barbería activa” para el tenant operativo
+- “Sucursal activa” para el contexto operativo interno de agenda, ventas y caja
 
-“Cuenta activa” sería menos preciso hoy porque `Cuenta` sí existe como entidad comercial aparte.
+No conviene volver a colapsar ambos conceptos en una sola etiqueta.
 
 ## 4. Nomenclatura real del sistema
 La conclusión correcta es más precisa que la hipótesis inicial:
@@ -123,7 +131,7 @@ Se toma del JWT verificado en `apps/api/src/middlewares/auth.ts`. Luego `require
 ### Riesgos
 - El frontend manda `x-barberia-id`, pero no se encontró consumo real en backend. Eso reduce el riesgo de spoofing por header.
 - El token no lleva rol efectivo ni `barberoId`.
-- La barbería activa está bien resuelta; la sucursal activa no.
+- La sucursal activa ya existe, pero su alcance funcional todavía es desigual entre módulos.
 
 ## 6. Roles y permisos actuales
 ### Roles existentes
@@ -221,11 +229,11 @@ Esto confirma que el modelo funcional real de turnos está centrado en `barberia
 
 Frontend:
 - el formulario de turno en `apps/web/src/features/appointments/components/AppointmentDialog.tsx` permite elegir cliente, servicio, barbero, fecha y horario
-- no existe selector real de sucursal
-- la agenda gatea por `activeBarberiaId`, no por sucursal, en `apps/web/src/pages/TurnosPage.tsx`
+- no expone un selector propio de sucursal dentro del alta de turno; usa el contexto de sucursal activa resuelto por la sesión
+- la agenda sigue dependiendo principalmente de `barberiaId`, aunque varios flujos operan con `sucursalId` desde el tenant, en `apps/web/src/pages/TurnosPage.tsx`
 
 ### Brechas
-- `sucursalId` en turnos es residual o implícito, no funcional.
+- `sucursalId` en turnos ya existe como contexto operativo, pero todavía no gobierna por completo el modelo funcional.
 - No debe exigirse todavía como capa operativa separada.
 - La recomendación correcta es reforzar `barberiaId`, no introducir sucursal activa.
 
@@ -301,7 +309,7 @@ Conclusión:
 - clientes pertenecen funcionalmente a la barbería
 - `sucursalId` existe pero no gobierna el modelo funcional actual
 
-## 13. Sucursal: existencia real o concepto residual
+## 13. Sucursal: existencia real o capa parcial
 ### Sí existe tabla o modelo `Sucursal`
 Está en `apps/api/prisma/schema.prisma`.
 
@@ -313,17 +321,18 @@ Aparece en:
 - `Venta`
 - `MovimientoCaja`
 
-### No existe selector real de sucursal
-No se encontró:
+### Sí existe selector real de sucursal
+Sí se encontró:
 - `activeSucursalId`
-- `selectedSucursalId`
 - store de sucursal activa
-- rutas para seleccionar sucursal
-- endpoints `/sucursales`
-- guards o permisos por sucursal
+- `selectSucursal(...)`
+- `POST /sucursales/seleccionar`
+- soporte para `allSucursales`
 
-### No hay endpoint real de sucursales
-No apareció ningún módulo `sucursales.ts` ni rutas `/sucursales` en `apps/api/src/routes/index.ts`.
+La sesión ya puede cambiar de sucursal dentro de la barbería activa.
+
+### No hay módulo funcional completo de sucursales
+No apareció un módulo dedicado para ABM completo de sucursales ni una capa de permisos por sucursal. La selección actual vive dentro de `apps/api/src/modules/barberias.ts`.
 
 ### No hay permisos por sucursal
 No se encontró:
@@ -331,15 +340,14 @@ No se encontró:
 - Admin de Sucursal
 - branch-level ACL
 
-### Sí hay código residual y copy incorrecto
-La palabra “Sucursal” se usa en UI, onboarding e i18n para referirse a lo que hoy, en la práctica, es la barbería seleccionable:
+### Sí hay divergencia entre dominios
+La palabra “Sucursal” ya no es solo copy. Ahora existe como contexto de sesión real, pero su adopción no es uniforme en todos los dominios:
 - `apps/web/src/layouts/AppLayout.tsx`
 - `apps/web/src/pages/ConfiguracionPage.tsx`
 - `apps/web/src/shared/i18n/locales/es-AR.json`
 
 ### Qué debe eliminarse del relevamiento anterior
 Debe corregirse y eliminarse como recomendación actual:
-- sucursal activa como estado funcional real
 - `sucursalId` obligatorio en turnos
 - `sucursalId` obligatorio en ventas
 - `sucursalId` obligatorio en caja
@@ -347,8 +355,9 @@ Debe corregirse y eliminarse como recomendación actual:
 - `user_branch_access`
 
 Conclusión correctiva:
-- Sucursal existe en el modelo, pero hoy es residual o incipiente
-- no debe tratarse todavía como capa funcional separada
+- Sucursal existe en el modelo y en la sesión operativa
+- Sucursal ya es una capa parcial para algunos flujos
+- no debe tratarse todavía como capa funcional completa ni como frontera principal de aislamiento
 
 ## 14. Superadmin y plataforma
 No se encontró:
@@ -390,7 +399,7 @@ Dónde convendría hacerlo a futuro:
 | `barberiaId` es la frontera principal | Cumple | `apps/api/src/middlewares/tenant.ts` y módulos operativos | Bajo | Mantener |
 | Cambio de barbería activa valida membership | Cumple | `apps/api/src/modules/barberias.ts` | Bajo | Mantener |
 | Backend evita confiar libremente en `barberiaId` del frontend | Cumple | `apps/api/src/middlewares/auth.ts`, `apps/api/src/middlewares/tenant.ts`, `apps/web/src/lib/api.ts` | Bajo | Mantener patrón y revisar endpoints nuevos |
-| Existe selector real de sucursal | No cumple | búsquedas frontend y rutas | Medio | No modelarlo aún como funcional |
+| Existe selector real de sucursal | Cumple | `apps/web/src/layouts/AppLayout.tsx`, `apps/web/src/lib/auth.tsx`, `apps/api/src/modules/barberias.ts` | Bajo | Mantenerlo como contexto operativo, no como tenant |
 | Hay permisos por sucursal | No cumple | búsquedas globales sin resultados | Bajo | No introducirlos ahora |
 | Turnos dependen de `barberiaId` | Cumple | `apps/api/src/modules/turnos.ts` | Bajo | Mantener |
 | Ventas dependen de `barberiaId` | Cumple | `apps/api/src/modules/ventas.ts` | Bajo | Mantener |

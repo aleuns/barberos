@@ -51,6 +51,7 @@ import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import { applyDueSubscriptionTransition, recordAccountSubscriptionChange } from '../services/account-subscription.service';
 import { resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
+import { createAccountBillingNotifications } from '../services/notifications';
 import { calculateProration, listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { awardReferralPointsIfEligible } from '../services/referral.service';
 
@@ -80,6 +81,18 @@ function resolveSubscriptionPeriodBounds(subscription: {
     currentPeriodStart: start,
     currentPeriodEnd: end,
   };
+}
+
+function formatPlanLabel(plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH') {
+  switch (plan) {
+    case 'MULTI_BRANCH':
+      return 'Multi Sucursal';
+    case 'PROFESSIONAL':
+      return 'Profesional';
+    case 'INITIAL':
+    default:
+      return 'Inicial';
+  }
 }
 
 async function loadOwnedAccount(userId: string) {
@@ -228,6 +241,45 @@ async function syncMercadoPagoSubscription(paymentId: string) {
       note: `mercadopago_payment_${providerStatusDetail}`,
       processedAt: new Date(),
     });
+
+    const isNewPaymentEvent = current.providerPaymentId !== providerPaymentId || current.lastPaymentStatus !== providerStatusDetail || current.status !== nextStatus;
+    if (isNewPaymentEvent) {
+      if (nextStatus === 'ACTIVE') {
+        await createAccountBillingNotifications(tx, {
+          accountId: subscription.accountId,
+          type: 'PAYMENT_APPROVED',
+          severity: 'SUCCESS',
+          area: 'PAYMENTS',
+          title: 'Pago de suscripcion acreditado',
+          message: `El pago del plan ${formatPlanLabel(subscription.plan)} se acreditó correctamente.`,
+          targetUrl: '/app/configuracion/plan/estado',
+          entityType: 'ACCOUNT_SUBSCRIPTION',
+          entityId: subscription.id,
+          metadata: {
+            source: 'MERCADOPAGO_CHECKOUT',
+            providerPaymentId,
+            status: providerStatusDetail,
+          },
+        });
+      } else if (nextStatus === 'PAYMENT_FAILED') {
+        await createAccountBillingNotifications(tx, {
+          accountId: subscription.accountId,
+          type: 'SUBSCRIPTION_PAST_DUE',
+          severity: 'WARNING',
+          area: 'SUBSCRIPTIONS',
+          title: 'No pudimos activar la suscripcion',
+          message: `El cobro inicial del plan ${formatPlanLabel(subscription.plan)} fue rechazado. Revisá el medio de pago para continuar.`,
+          targetUrl: '/app/configuracion/plan/estado',
+          entityType: 'ACCOUNT_SUBSCRIPTION',
+          entityId: subscription.id,
+          metadata: {
+            source: 'MERCADOPAGO_CHECKOUT',
+            providerPaymentId,
+            status: providerStatusDetail,
+          },
+        });
+      }
+    }
 
     return subscription;
   });
@@ -379,6 +431,47 @@ async function syncMercadoPagoAuthorizedPaymentSubscription(authorizedPaymentId:
       note: `mercadopago_authorized_payment_${authorizedPayment.status ?? 'unknown'}`,
       processedAt: new Date(),
     });
+
+    const providerPaymentId = String(authorizedPayment.id);
+    const providerStatus = authorizedPayment.status_detail ?? authorizedPayment.status ?? current.lastPaymentStatus;
+    const isNewPaymentEvent = current.providerPaymentId !== providerPaymentId || current.lastPaymentStatus !== providerStatus || current.status !== nextStatus;
+    if (isNewPaymentEvent) {
+      if (nextStatus === 'ACTIVE') {
+        await createAccountBillingNotifications(tx, {
+          accountId: subscription.accountId,
+          type: 'PAYMENT_APPROVED',
+          severity: 'SUCCESS',
+          area: 'PAYMENTS',
+          title: 'Cobro recurrente acreditado',
+          message: `El pago recurrente del plan ${formatPlanLabel(subscription.plan)} fue aprobado.`,
+          targetUrl: '/app/configuracion/plan/estado',
+          entityType: 'ACCOUNT_SUBSCRIPTION',
+          entityId: subscription.id,
+          metadata: {
+            source: 'MERCADOPAGO_AUTHORIZED_PAYMENT',
+            providerPaymentId,
+            status: providerStatus,
+          },
+        });
+      } else if (nextStatus === 'PAYMENT_FAILED') {
+        await createAccountBillingNotifications(tx, {
+          accountId: subscription.accountId,
+          type: 'SUBSCRIPTION_PAST_DUE',
+          severity: 'WARNING',
+          area: 'SUBSCRIPTIONS',
+          title: 'Suscripcion con cobro pendiente',
+          message: `No pudimos cobrar el plan ${formatPlanLabel(subscription.plan)}. Revisá el medio de pago para evitar interrupciones.`,
+          targetUrl: '/app/configuracion/plan/estado',
+          entityType: 'ACCOUNT_SUBSCRIPTION',
+          entityId: subscription.id,
+          metadata: {
+            source: 'MERCADOPAGO_AUTHORIZED_PAYMENT',
+            providerPaymentId,
+            status: providerStatus,
+          },
+        });
+      }
+    }
 
     return subscription;
   });
