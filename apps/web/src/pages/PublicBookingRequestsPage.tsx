@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { normalizeWhatsappPhone } from '@barberos/shared';
+import { formatUtcDateInputValue, formatUtcTimeInputValue, normalizeWhatsappPhone } from '@barberos/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
@@ -104,12 +104,21 @@ function statusClasses(status: PublicBookingRequestStatus) {
   }
 }
 
-function toDateInput(value: string) {
-  return value.slice(0, 10);
+function padDatePart(value: number) {
+  return String(value).padStart(2, '0');
 }
 
-function toTimeInput(value: string) {
-  return new Date(value).toISOString().slice(11, 16);
+export function formatLocalDateInput(dateLike: string | Date) {
+  return formatUtcDateInputValue(dateLike);
+}
+
+export function formatLocalTimeInput(dateLike: string | Date) {
+  return formatUtcTimeInputValue(dateLike);
+}
+
+function formatRequestDateDisplay(dateLike: string | Date) {
+  const [year, month, day] = formatUtcDateInputValue(dateLike).split('-');
+  return `${day}/${month}/${year}`;
 }
 
 function buildFormState(request: PublicBookingRequestDetail | null): RequestFormState {
@@ -131,9 +140,9 @@ function buildFormState(request: PublicBookingRequestDetail | null): RequestForm
     customerName: request.customerName,
     customerPhone: request.customerPhone,
     customerEmail: request.customerEmail ?? '',
-    requestedDate: toDateInput(request.requestedStartsAt),
-    horaInicio: toTimeInput(request.requestedStartsAt),
-    horaFin: toTimeInput(request.requestedEndsAt),
+    requestedDate: formatLocalDateInput(request.requestedStartsAt),
+    horaInicio: formatLocalTimeInput(request.requestedStartsAt),
+    horaFin: formatLocalTimeInput(request.requestedEndsAt),
     barberId: request.barber?.id ?? '',
     serviceId: request.service.id,
     message: request.message ?? '',
@@ -297,7 +306,7 @@ export function PublicBookingRequestsPage() {
       return;
     }
 
-    const nextDate = toDateInput(selectedRequest.requestedStartsAt);
+    const nextDate = formatLocalDateInput(selectedRequest.requestedStartsAt);
     if (agenda.selectedDate !== nextDate) {
       agenda.setSelectedDate(nextDate);
     }
@@ -403,7 +412,7 @@ export function PublicBookingRequestsPage() {
     }
   }
 
-  async function handleApprove(forceOverlap = false) {
+  async function handleApprove() {
     if (!selectedRequestId) {
       return;
     }
@@ -411,13 +420,22 @@ export function PublicBookingRequestsPage() {
     try {
       setProcessingAction('approve');
       setError(null);
-      await api.post(`/public-booking-requests/${selectedRequestId}/approve`, { forceOverlap });
+      await api.post(`/public-booking-requests/${selectedRequestId}/approve`, {});
+      if (selectedRequest) {
+        const approvedRequest = {
+          ...selectedRequest,
+          status: 'APPROVED' as const,
+        };
+
+        setSelectedRequest(approvedRequest);
+        setRequests((current) => current.map((item) => item.id === selectedRequestId ? { ...item, status: 'APPROVED' as const } : item));
+      }
       setOverlapWarning(null);
-      await loadRequests();
+      await agenda.refresh();
     } catch (approveError) {
       if (axios.isAxiosError(approveError) && approveError.response?.status === 409) {
         const payload = approveError.response.data as OverlapResponse;
-        if (payload?.canForce) {
+        if (payload?.message) {
           setOverlapWarning(payload);
           return;
         }
@@ -438,8 +456,16 @@ export function PublicBookingRequestsPage() {
       setProcessingAction('reject');
       setError(null);
       await api.post(`/public-booking-requests/${selectedRequestId}/reject`, { rejectionReason: null });
+      if (selectedRequest) {
+        const rejectedRequest = {
+          ...selectedRequest,
+          status: 'REJECTED' as const,
+        };
+
+        setSelectedRequest(rejectedRequest);
+        setRequests((current) => current.map((item) => item.id === selectedRequestId ? { ...item, status: 'REJECTED' as const } : item));
+      }
       setOverlapWarning(null);
-      await loadRequests();
     } catch (rejectError) {
       setError(humanizeApiError(rejectError, { fallback: 'No pudimos rechazar la solicitud pública.' }));
     } finally {
@@ -571,8 +597,8 @@ export function PublicBookingRequestsPage() {
                     {item.customerEmail ? <p className="text-xs text-stone-500">{item.customerEmail}</p> : null}
                   </div>
                   <div className="text-sm text-stone-600">
-                    <p>{new Date(item.requestedStartsAt).toLocaleDateString('es-AR')}</p>
-                    <p className="mt-1 font-semibold text-ink">{new Date(item.requestedStartsAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</p>
+                    <p>{formatRequestDateDisplay(item.requestedStartsAt)}</p>
+                    <p className="mt-1 font-semibold text-ink">{formatLocalTimeInput(item.requestedStartsAt)}</p>
                   </div>
                   <div className="text-sm text-stone-600">
                     <p className="font-semibold text-ink">{item.barber ? `${item.barber.nombre} ${item.barber.apellido}` : 'Sin profesional'}</p>
@@ -627,9 +653,6 @@ export function PublicBookingRequestsPage() {
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button type="button" className="rounded-2xl border border-amber-300 px-4 py-2 font-semibold text-amber-900" onClick={() => setOverlapWarning(null)}>
                       Revisar horario
-                    </button>
-                    <button type="button" className="rounded-2xl bg-amber-500 px-4 py-2 font-semibold text-white" onClick={() => void handleApprove(true)}>
-                      Aprobar igual
                     </button>
                   </div>
                 </div>

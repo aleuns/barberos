@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { api } from '../lib/api';
 import { StatCard } from '../components/StatCard';
 import { useAuth } from '../lib/auth';
@@ -42,7 +43,7 @@ const cashSearchPlaceholderByTarget: Record<CashSearchTarget, string> = {
 export function CajaDiariaPage() {
   const { barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
   const [data, setData] = useState<any>(null);
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(formatLocalDateInputValue(new Date()));
   const [scope, setScope] = useState<'active' | 'account'>('active');
   const [search, setSearch] = useState('');
   const [searchTarget, setSearchTarget] = useState<CashSearchTarget>('all');

@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { atencionEstadoSchema, cobroEstadoSchema, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
+import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
@@ -485,7 +485,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       clienteId: input.clienteId ?? current.clienteId,
       barberoId: scopedBarberoId ?? input.barberoId ?? current.barberoId,
       servicioId: input.servicioId ?? current.servicioId,
-      fecha: input.fecha ?? current.fecha.toISOString().slice(0, 10),
+      fecha: input.fecha ?? formatLocalDateInputValue(current.fecha),
       horaInicio: input.horaInicio ?? current.horaInicio,
       horaFin: input.horaFin ?? current.horaFin,
       estado: input.estado ?? current.estado,

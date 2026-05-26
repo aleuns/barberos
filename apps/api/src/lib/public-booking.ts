@@ -1,3 +1,5 @@
+import { formatLocalDateInputValue } from '@barberos/shared';
+
 type TimeRange = {
   start: string;
   end: string;
@@ -119,7 +121,7 @@ export function suggestAvailableSlots(params: {
     }))
     .sort((left, right) => left.start - right.start);
 
-  const isToday = now.toISOString().slice(0, 10) === date;
+  const isToday = formatLocalDateInputValue(now) === date;
   const minStartToday = isToday ? ceilToStep(now.getHours() * 60 + now.getMinutes() + incrementMinutes, incrementMinutes) : null;
 
   const suggestions: SuggestedSlot[] = [];

@@ -1,3 +1,4 @@
+import { formatLocalDateInputValue } from '@barberos/shared';
 import type { DraftItemState, InvoiceStep, PaymentDraftState, PaymentEntry, TurnoDraftSummary, Venta, VentaFormState, VentaItem } from './types';
 
 export const invoiceSteps: Array<{ id: InvoiceStep; label: string; shortLabel: string }> = [
@@ -7,7 +8,7 @@ export const invoiceSteps: Array<{ id: InvoiceStep; label: string; shortLabel: s
 ];
 
 export function todayString() {
-  return new Date().toISOString().slice(0, 10);
+  return formatLocalDateInputValue(new Date());
 }
 
 function makeLocalId(prefix: string) {

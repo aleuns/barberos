@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -30,7 +31,7 @@ export function OnboardingPage() {
   const [barberiaForm, setBarberiaForm] = useState({ nombre: '', telefono: '', direccion: '', email: '' });
   const [barberoForm, setBarberoForm] = useState({ nombre: '', apellido: '', telefono: '', email: '' });
   const [servicioForm, setServicioForm] = useState({ nombre: '', categoria: '', duracionMinutos: '30', precio: '0' });
-  const [cajaForm, setCajaForm] = useState({ fecha: new Date().toISOString().slice(0, 10), monto: '', observacion: 'Saldo inicial de caja' });
+  const [cajaForm, setCajaForm] = useState({ fecha: formatLocalDateInputValue(new Date()), monto: '', observacion: 'Saldo inicial de caja' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 

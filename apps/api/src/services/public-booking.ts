@@ -1,5 +1,5 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
-import { hasAccountFeature, normalizeWhatsappPhone } from '@barberos/shared';
+import { formatUtcDateInputValue, formatUtcTimeInputValue, hasAccountFeature, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
@@ -22,7 +22,6 @@ type PublicBookingSettingsSnapshot = {
   publicBookingAllowAnyBarber: boolean;
   publicBookingBranchMode: 'CHOOSE_BRANCH' | 'DEFAULT_BRANCH' | 'AUTO_BY_AVAILABILITY';
   defaultSucursalId: string | null;
-  publicRequestBlocksSlot: boolean;
   publicBookingRequirePhone: boolean;
   publicBookingRequireEmail: boolean;
   publicBookingRequireTransactionalConsent: boolean;
@@ -64,6 +63,7 @@ type AvailabilitySlot = {
   horaFin: string;
   professionalId: string;
   professionalName: string;
+  status: 'AVAILABLE' | 'UNAVAILABLE';
 };
 
 type BusyRange = {
@@ -91,7 +91,6 @@ const DEFAULT_SETTINGS: PublicBookingSettingsSnapshot = {
   publicBookingAllowAnyBarber: false,
   publicBookingBranchMode: 'CHOOSE_BRANCH',
   defaultSucursalId: null,
-  publicRequestBlocksSlot: false,
   publicBookingRequirePhone: true,
   publicBookingRequireEmail: false,
   publicBookingRequireTransactionalConsent: true,
@@ -105,7 +104,7 @@ function normalizePhone(value: string | null | undefined) {
 
 function toDateOnly(value: Date | string) {
   const date = typeof value === 'string' ? new Date(value) : value;
-  return date.toISOString().slice(0, 10);
+  return formatUtcDateInputValue(date);
 }
 
 function toDayStart(value: string) {
@@ -138,7 +137,6 @@ function extractSettings(settings: BarberiaSettings | null | undefined): PublicB
     publicBookingAllowAnyBarber: settings.publicBookingAllowAnyBarber,
     publicBookingBranchMode: settings.publicBookingBranchMode,
     defaultSucursalId: settings.defaultSucursalId,
-    publicRequestBlocksSlot: settings.publicRequestBlocksSlot,
     publicBookingRequirePhone: settings.publicBookingRequirePhone,
     publicBookingRequireEmail: settings.publicBookingRequireEmail,
     publicBookingRequireTransactionalConsent: settings.publicBookingRequireTransactionalConsent,
@@ -375,7 +373,7 @@ function canFitRange(params: { busyRanges: BusyRange[]; capacity: number; start:
   return true;
 }
 
-function suggestSlotsForProfessional(params: {
+function buildSlotsForProfessional(params: {
   date: string;
   durationMinutes: number;
   incrementMinutes: number;
@@ -386,7 +384,7 @@ function suggestSlotsForProfessional(params: {
 }) {
   const weekday = new Date(`${params.date}T12:00:00`).getDay();
   const intervals = params.availability[weekday] ?? [];
-  const suggestions: Array<{ horaInicio: string; horaFin: string }> = [];
+  const slots: Array<{ horaInicio: string; horaFin: string; status: 'AVAILABLE' | 'UNAVAILABLE' }> = [];
   const now = params.now ?? new Date();
   const isToday = toDateOnly(now) === params.date;
   const minStart = isToday ? Math.ceil((now.getHours() * 60 + now.getMinutes() + params.incrementMinutes) / params.incrementMinutes) * params.incrementMinutes : null;
@@ -401,18 +399,15 @@ function suggestSlotsForProfessional(params: {
       }
 
       const candidateEnd = candidateStart + params.durationMinutes;
-      if (!canFitRange({ busyRanges: params.busyRanges, capacity: params.capacity, start: candidateStart, end: candidateEnd })) {
-        continue;
-      }
-
-      suggestions.push({
+      slots.push({
         horaInicio: fromMinutes(candidateStart),
         horaFin: fromMinutes(candidateEnd),
+        status: canFitRange({ busyRanges: params.busyRanges, capacity: params.capacity, start: candidateStart, end: candidateEnd }) ? 'AVAILABLE' : 'UNAVAILABLE',
       });
     }
   }
 
-  return suggestions;
+  return slots;
 }
 
 function getEffectiveBookingMode(landing: Pick<LandingConfig, 'bookingMode'>, branch?: Pick<Sucursal, 'publicBookingModeOverride'> | null): PublicBookingMode {
@@ -651,34 +646,32 @@ export async function getPublicAvailability(params: {
       },
       select: { barberId: true, startsAt: true, endsAt: true },
     }),
-    settings.publicRequestBlocksSlot
-      ? prisma.publicBookingRequest.findMany({
-          where: {
-            barberiaId: params.landing.barberiaId,
-            sucursalId: branch.id,
-            status: 'PENDING',
-            requestedStartsAt: { gte: toDayStart(params.date), lte: toDayEnd(params.date) },
-            OR: [
-              { barberId: { in: professionalIds } },
-              { barberId: null },
-            ],
-          },
-          select: { barberId: true, requestedStartsAt: true, requestedEndsAt: true },
-        })
-      : Promise.resolve([]),
+    prisma.publicBookingRequest.findMany({
+      where: {
+        barberiaId: params.landing.barberiaId,
+        sucursalId: branch.id,
+        status: 'PENDING',
+        requestedStartsAt: { gte: toDayStart(params.date), lte: toDayEnd(params.date) },
+        OR: [
+          { barberId: { in: professionalIds } },
+          { barberId: null },
+        ],
+      },
+      select: { barberId: true, requestedStartsAt: true, requestedEndsAt: true },
+    }),
   ]);
 
   const slots: AvailabilitySlot[] = [];
   for (const professional of professionals) {
     const busyRanges: BusyRange[] = [
       ...turnos.filter((item) => item.barberoId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(item.horaInicio), end: toMinutes(item.horaFin) })),
-      ...holds.filter((item) => item.barberId === professional.serialized.professionalId).map((item) => ({ start: item.startsAt.getHours() * 60 + item.startsAt.getMinutes(), end: item.endsAt.getHours() * 60 + item.endsAt.getMinutes() })),
+      ...holds.filter((item) => item.barberId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.startsAt)), end: toMinutes(formatUtcTimeInputValue(item.endsAt)) })),
       ...requests
         .filter((item) => item.barberId === null || item.barberId === professional.serialized.professionalId)
-        .map((item) => ({ start: item.requestedStartsAt.getHours() * 60 + item.requestedStartsAt.getMinutes(), end: item.requestedEndsAt.getHours() * 60 + item.requestedEndsAt.getMinutes() })),
+        .map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.requestedStartsAt)), end: toMinutes(formatUtcTimeInputValue(item.requestedEndsAt)) })),
     ];
 
-    const suggested = suggestSlotsForProfessional({
+    const suggested = buildSlotsForProfessional({
       date: params.date,
       durationMinutes: totalDurationMinutes + services.reduce((sum, service) => sum + serviceRequiresBuffer(service), 0),
       incrementMinutes: settings.appointmentGridIntervalMinutes,
@@ -693,6 +686,7 @@ export async function getPublicAvailability(params: {
         horaFin: slot.horaFin,
         professionalId: professional.serialized.professionalId,
         professionalName: professional.serialized.displayName,
+        status: slot.status,
       });
     }
   }
@@ -787,8 +781,8 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
 }
 
 function findMatchingAvailabilitySlot(slots: AvailabilitySlot[], startsAt: Date, barberId?: string | null) {
-  const targetStart = `${String(startsAt.getHours()).padStart(2, '0')}:${String(startsAt.getMinutes()).padStart(2, '0')}`;
-  return slots.find((slot) => slot.horaInicio === targetStart && (!barberId || slot.professionalId === barberId)) ?? null;
+  const targetStart = formatUtcTimeInputValue(startsAt);
+  return slots.find((slot) => slot.status === 'AVAILABLE' && slot.horaInicio === targetStart && (!barberId || slot.professionalId === barberId)) ?? null;
 }
 
 export async function createPublicBookingHold(params: {
@@ -936,8 +930,8 @@ export async function confirmPublicAutoBooking(params: {
         barberoId: hold.barberId,
         servicioId: hold.serviceId,
         fecha: new Date(`${toDateOnly(hold.startsAt)}T00:00:00`),
-        horaInicio: `${String(hold.startsAt.getHours()).padStart(2, '0')}:${String(hold.startsAt.getMinutes()).padStart(2, '0')}`,
-        horaFin: `${String(hold.endsAt.getHours()).padStart(2, '0')}:${String(hold.endsAt.getMinutes()).padStart(2, '0')}`,
+        horaInicio: formatUtcTimeInputValue(hold.startsAt),
+        horaFin: formatUtcTimeInputValue(hold.endsAt),
         estado: settings.publicBookingDefaultAppointmentStatus,
         estadoAtencion: 'PENDIENTE',
         estadoCobro: 'PENDIENTE',

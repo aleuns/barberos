@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest } from 'fastify';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
@@ -21,7 +22,7 @@ function addDays(date: Date, amount: number) {
 }
 
 function dayKey(date: Date) {
-  return date.toISOString().slice(0, 10);
+  return formatLocalDateInputValue(date);
 }
 
 function sumImporte(items: Array<{ importe: number }>) {
@@ -54,7 +55,7 @@ export async function registerReporteRoutes(app: FastifyInstance) {
 
     return Object.values(
       movimientos.reduce((acc: Record<string, { fecha: string; total: number }>, item: any) => {
-        const key = item.fecha.toISOString().slice(0, 10);
+        const key = formatLocalDateInputValue(item.fecha);
         acc[key] ??= { fecha: key, total: 0 };
         acc[key].total += item.importe;
         return acc;

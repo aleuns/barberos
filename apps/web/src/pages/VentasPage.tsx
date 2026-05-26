@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { useSearchParams } from 'react-router-dom';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { InvoiceHeaderStep } from '../features/invoicer/InvoiceHeaderStep';
@@ -34,7 +35,7 @@ function formatCurrency(value: number) {
 }
 
 function formatDateInputValue(date: Date) {
-  return date.toISOString().slice(0, 10);
+  return formatLocalDateInputValue(date);
 }
 
 function resolveDefaultHistoryRange() {

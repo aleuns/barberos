@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
@@ -120,7 +121,7 @@ export async function registerCajaRoutes(app: FastifyInstance) {
 
     const porDia = Object.values(
       movimientos.reduce((acc: Record<string, { fecha: string; ingresos: number; egresos: number }>, item: any) => {
-        const key = item.fecha.toISOString().slice(0, 10);
+        const key = formatLocalDateInputValue(item.fecha);
         acc[key] ??= { fecha: key, ingresos: 0, egresos: 0 };
         if (item.tipo === 'INGRESO') acc[key].ingresos += item.importe;
         if (item.tipo === 'EGRESO') acc[key].egresos += item.importe;

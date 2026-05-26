@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { useNavigate } from 'react-router-dom';
 import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
 import { AppointmentColorLegendDialog } from '../features/appointments/components/AppointmentColorLegendDialog';
@@ -17,7 +18,7 @@ type DialogState = {
 function shiftDate(date: string, deltaDays: number) {
   const value = new Date(`${date}T00:00:00`);
   value.setDate(value.getDate() + deltaDays);
-  return value.toISOString().slice(0, 10);
+  return formatLocalDateInputValue(value);
 }
 
 export function TurnosPage() {
@@ -88,7 +89,7 @@ export function TurnosPage() {
         date={agenda.selectedDate}
         loading={agenda.loading}
         onDateChange={agenda.setSelectedDate}
-        onToday={() => agenda.setSelectedDate(new Date().toISOString().slice(0, 10))}
+        onToday={() => agenda.setSelectedDate(formatLocalDateInputValue(new Date()))}
         onPrevDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}
         onNextDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}
         onScrollShortUp={() => scrollByMinutes(-SHORT_SCROLL_MINUTES)}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { buildWhatsappBookingMessage, buildWhatsappBookingUrl, normalizeWhatsappPhone } from '@barberos/shared';
+import { buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeWhatsappPhone } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
@@ -127,10 +127,20 @@ type PublicAvailabilityResponse = {
     horaFin: string;
     professionalId: string;
     professionalName: string;
+    status: 'AVAILABLE' | 'UNAVAILABLE';
   }>;
   settings: PublicLandingResponse['landing']['booking']['settings'] & {
     publicBookingHoldMinutes: number;
   };
+};
+
+type PublicBookingUnavailableSlot = {
+  key: string;
+  date: string;
+  horaInicio: string;
+  horaFin: string;
+  professionalId: string;
+  professionalName: string;
 };
 
 type PublicBookingHoldResponse = {
@@ -215,7 +225,7 @@ type CustomerForm = {
 };
 
 function getTodayString() {
-  return new Date().toISOString().slice(0, 10);
+  return formatLocalDateInputValue(new Date());
 }
 
 function getUpcomingDateOptions(days = 7) {
@@ -225,7 +235,7 @@ function getUpcomingDateOptions(days = 7) {
     date.setDate(today.getDate() + index);
 
     return {
-      value: date.toISOString().slice(0, 10),
+      value: formatLocalDateInputValue(date),
       shortLabel: new Intl.DateTimeFormat('es-AR', {
         weekday: 'short',
         day: 'numeric',
@@ -280,7 +290,7 @@ function createEmptyCustomerForm(settings: PublicLandingResponse['landing']['boo
 }
 
 function combineDateAndTime(date: string, time: string) {
-  return new Date(`${date}T${time}:00`).toISOString();
+  return buildUtcDateTimeValue(date, time);
 }
 
 function hexToRgba(hex: string, alpha: number) {
@@ -406,6 +416,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [unavailableSlotsByDate, setUnavailableSlotsByDate] = useState<Record<string, PublicBookingUnavailableSlot[]>>({});
   const [customer, setCustomer] = useState<CustomerForm>(() => createEmptyCustomerForm(settings));
 
   const selectedBranch = useMemo(
@@ -456,9 +467,38 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   }), [selectedServices]);
 
   const selectedSlot = useMemo(
-    () => availability?.slots.find((slot) => `${slot.professionalId}:${slot.horaInicio}` === selectedSlotKey) ?? null,
+    () => availability?.slots.find((slot) => slot.status === 'AVAILABLE' && `${slot.professionalId}:${slot.horaInicio}` === selectedSlotKey) ?? null,
     [availability, selectedSlotKey],
   );
+  const visibleSlots = useMemo(() => {
+    const slots = availability?.slots ?? [];
+    const localUnavailableSlots = unavailableSlotsByDate[selectedDate] ?? [];
+    const localUnavailableMap = new Map(localUnavailableSlots.map((slot) => [slot.key, slot]));
+
+    const normalizedSlots = slots.map((slot) => {
+      const slotKey = `${slot.professionalId}:${slot.horaInicio}`;
+      const forcedUnavailable = localUnavailableMap.has(slotKey);
+
+      return {
+        ...slot,
+        status: forcedUnavailable ? 'UNAVAILABLE' as const : slot.status,
+        unavailable: forcedUnavailable || slot.status === 'UNAVAILABLE',
+      };
+    });
+
+    const missingLocalSlots = localUnavailableSlots
+      .filter((slot) => !slots.some((currentSlot) => `${currentSlot.professionalId}:${currentSlot.horaInicio}` === slot.key))
+      .map((slot) => ({
+        horaInicio: slot.horaInicio,
+        horaFin: slot.horaFin,
+        professionalId: slot.professionalId,
+        professionalName: slot.professionalName,
+        status: 'UNAVAILABLE' as const,
+        unavailable: true,
+      }));
+
+    return [...missingLocalSlots, ...normalizedSlots];
+  }, [availability, selectedDate, unavailableSlotsByDate]);
 
   const canChooseBranch = bookableBranches.length > 1;
   const canAdvanceToConfirm = Boolean(
@@ -470,11 +510,38 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   );
 
   useEffect(() => {
+    if (!selectedSlotKey || !availability) {
+      return;
+    }
+
+    const stillAvailable = availability.slots.some(
+      (slot) => slot.status === 'AVAILABLE' && `${slot.professionalId}:${slot.horaInicio}` === selectedSlotKey,
+    );
+
+    if (stillAvailable) {
+      return;
+    }
+
+    setSelectedSlotKey('');
+    if (bookingStep === 'confirm') {
+      setBookingStep('selection');
+    }
+  }, [availability, bookingStep, selectedSlotKey]);
+
+  useEffect(() => {
     setSelectedSlotKey('');
     setSuccessMessage(null);
     setSubmitError(null);
     setBookingStep('selection');
-  }, [selectedBranchId, selectedProfessionalId, selectedDate, anyBarber, selectedServiceIds]);
+  }, [selectedDate]);
+
+  useEffect(() => {
+    setSelectedSlotKey('');
+    setSuccessMessage(null);
+    setSubmitError(null);
+    setBookingStep('selection');
+    setUnavailableSlotsByDate({});
+  }, [selectedBranchId, selectedProfessionalId, anyBarber, selectedServiceIds]);
 
   useEffect(() => {
     if (!selectedBranchId && bookableBranches[0]) {
@@ -634,6 +701,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setBookingStep('selection');
     setAvailability(null);
     setAvailabilityError(null);
+    setUnavailableSlotsByDate({});
     setCustomer(createEmptyCustomerForm(settings));
   }
 
@@ -770,22 +838,31 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                   {availabilityLoading ? <span className="text-xs text-white/60">Calculando...</span> : null}
                 </div>
                 {availabilityError ? <p className="mt-3 text-sm text-rose-300">{availabilityError}</p> : null}
-                {!availabilityLoading && !availabilityError && availability && availability.slots.length === 0 ? (
+                {submitError && !selectedSlot ? <p className="mt-3 text-sm text-rose-300">{submitError}</p> : null}
+                {!availabilityLoading && !availabilityError && availability && visibleSlots.length === 0 ? (
                   <p className="mt-3 text-sm text-stone-300">No hay horarios disponibles para esa fecha.</p>
                 ) : null}
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {availability?.slots.map((slot) => {
+                  {visibleSlots.map((slot) => {
                     const slotKey = `${slot.professionalId}:${slot.horaInicio}`;
+                    const isUnavailable = slot.unavailable;
                     return (
                       <button
                         key={slotKey}
                         type="button"
-                        onClick={() => setSelectedSlotKey(slotKey)}
-                        className={`rounded-2xl border px-4 py-3 text-left text-sm ${selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-200'}`}
-                        style={selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
+                        onClick={() => {
+                          if (!isUnavailable) {
+                            setSubmitError(null);
+                            setSelectedSlotKey(slotKey);
+                          }
+                        }}
+                        disabled={isUnavailable}
+                        className={`rounded-2xl border px-4 py-3 text-left text-sm disabled:cursor-not-allowed ${isUnavailable ? 'border-stone-500/40 bg-stone-700/30 text-stone-400' : selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-200'}`}
+                        style={!isUnavailable && selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
                       >
-                          <span className="block font-semibold">{slot.horaInicio} - {slot.horaFin}</span>
+                        <span className="block font-semibold">{slot.horaInicio} - {slot.horaFin}</span>
                         <span className="mt-1 block text-xs opacity-75">{slot.professionalName}</span>
+                        {isUnavailable ? <span className="mt-2 block text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-400">No disponible</span> : null}
                       </button>
                     );
                   })}
@@ -1032,6 +1109,59 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       const message = typeof error === 'object' && error !== null && 'response' in error
         ? ((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? null)
         : null;
+      if (message === 'El horario solicitado ya no está disponible.' && selectedSlot) {
+        const unavailableKey = `${selectedSlot.professionalId}:${selectedSlot.horaInicio}`;
+
+        setAvailability((current) => {
+          if (!current) {
+            return current;
+          }
+
+          const slotExists = current.slots.some((slot) => `${slot.professionalId}:${slot.horaInicio}` === unavailableKey);
+
+          return {
+            ...current,
+            slots: slotExists
+              ? current.slots.map((slot) => (
+                  `${slot.professionalId}:${slot.horaInicio}` === unavailableKey
+                    ? { ...slot, status: 'UNAVAILABLE' as const }
+                    : slot
+                ))
+              : [
+                  {
+                    horaInicio: selectedSlot.horaInicio,
+                    horaFin: selectedSlot.horaFin,
+                    professionalId: selectedSlot.professionalId,
+                    professionalName: selectedSlot.professionalName,
+                    status: 'UNAVAILABLE' as const,
+                  },
+                  ...current.slots,
+                ],
+          };
+        });
+        setUnavailableSlotsByDate((current) => {
+          const nextForDate = [
+            ...(current[selectedDate] ?? []).filter((slot) => slot.key !== unavailableKey),
+            {
+              key: unavailableKey,
+              date: selectedDate,
+              horaInicio: selectedSlot.horaInicio,
+              horaFin: selectedSlot.horaFin,
+              professionalId: selectedSlot.professionalId,
+              professionalName: selectedSlot.professionalName,
+            },
+          ];
+
+          return {
+            ...current,
+            [selectedDate]: nextForDate,
+          };
+        });
+        setSelectedSlotKey('');
+        setBookingStep('selection');
+        setSubmitError('Ese horario acaba de ocuparse. Te lo marcamos en gris para que elijas otro disponible.');
+        return;
+      }
       setSubmitError(message ?? 'No pudimos registrar la reserva publica.');
     } finally {
       setSubmitting(false);

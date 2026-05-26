@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { formatLocalDateInputValue } from '@barberos/shared';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { DataGrid, type DataGridColumn, type DataGridFilterDefinition, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
@@ -57,11 +58,11 @@ export function ComprasPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [providerId, setProviderId] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [purchaseDate, setPurchaseDate] = useState(formatLocalDateInputValue(new Date()));
   const [items, setItems] = useState<PurchaseItem[]>([]);
   const [draftItem, setDraftItem] = useState(emptyItem);
   const [paymentTarget, setPaymentTarget] = useState<Purchase | null>(null);
-  const [payment, setPayment] = useState({ fecha: new Date().toISOString().slice(0, 10), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
+  const [payment, setPayment] = useState({ fecha: formatLocalDateInputValue(new Date()), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
   const [error, setError] = useState<string | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historySearchTarget, setHistorySearchTarget] = useState<PurchaseSearchTarget>('all');
@@ -231,7 +232,7 @@ export function ComprasPage() {
       onClick: () => {
         setEditingPurchaseId(null);
         setProviderId('');
-        setPurchaseDate(new Date().toISOString().slice(0, 10));
+        setPurchaseDate(formatLocalDateInputValue(new Date()));
         setItems([]);
         setDraftItem(emptyItem);
         setViewMode('form');
@@ -353,7 +354,7 @@ export function ComprasPage() {
         observacion: payment.observacion || null,
       });
       setPaymentTarget(null);
-      setPayment({ fecha: new Date().toISOString().slice(0, 10), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
+      setPayment({ fecha: formatLocalDateInputValue(new Date()), medioPago: 'TRANSFERENCIA', monto: '0', observacion: '' });
       setViewMode('list');
       await load();
     } catch (paymentError) {
