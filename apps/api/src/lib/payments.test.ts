@@ -136,6 +136,13 @@ test('validateMercadoPagoBackUrl rejects localhost', () => {
   });
 });
 
+test('validateMercadoPagoBackUrl allows localhost outside production', () => {
+  assert.deepEqual(validateMercadoPagoBackUrl('http://localhost:5173/payment/success', { requireHttps: false }), {
+    valid: true,
+    value: 'http://localhost:5173/payment/success',
+  });
+});
+
 test('validateMercadoPagoBackUrl rejects undefined path fragments', () => {
   assert.deepEqual(validateMercadoPagoBackUrl('undefined/payment/success', { requireHttps: true }), {
     valid: false,

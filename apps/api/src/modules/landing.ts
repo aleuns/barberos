@@ -213,7 +213,7 @@ async function deliverPublicBookingEmail(params: {
   }
 
   try {
-    const result = await sendMail({
+    await sendMail({
       to: params.to,
       subject: params.subject,
       text: params.messageText,
@@ -224,7 +224,7 @@ async function deliverPublicBookingEmail(params: {
     return {
       attempted: true,
       sent: true,
-      messageId: result.messageId ?? null,
+      messageId: null as string | null,
       error: null as string | null,
       from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
     };

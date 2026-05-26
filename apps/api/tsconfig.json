@@ -5,6 +5,7 @@
     "rootDir": "src",
     "module": "CommonJS",
     "moduleResolution": "Node",
+    "paths": {},
     "types": ["node"],
     "noEmit": false
   },

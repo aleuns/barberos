@@ -6,13 +6,14 @@ import { loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHe
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
 import { sendMail } from '../lib/mail';
-import { createInitialSubscription, serializeSubscription } from '../lib/payments';
+import { createInitialSubscriptionWithSnapshot, serializeSubscription } from '../lib/payments';
 import { prisma } from '../lib/prisma';
 import { buildOtpAuthUri, buildTrustedDeviceRecord, consumeRecoveryCode, decryptText, encryptText, generateEmailOtpCode, generateRecoveryCodes, generateTotpSecret, hashOpaqueToken, maskEmail, resolveEmailOtpExpiry, resolveLoginChallengeExpiry, resolveTotpSetupExpiry, verifyTotpCode } from '../lib/two-factor';
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
-import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE } from '../services/referral.service';
+import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 
 let authAccountWarningLogged = false;
@@ -711,6 +712,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
+  const initialPlanSnapshot = await resolvePlanCommercialSnapshot(prisma, input.plan);
     let payload;
 
     try {
@@ -751,9 +753,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           select: { id: true, plan: true, countryCode: true },
         });
 
-        const subscription = await createInitialSubscription(tx, account);
-        await ensureReferralCodeForAccount(account.id, tx);
-
+        const subscription = await createInitialSubscriptionWithSnapshot(tx, account, initialPlanSnapshot);
         if (input.referralCode) {
           await createReferralForNewAccount(account.id, input.referralCode, tx);
         }
@@ -784,11 +784,24 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       throw error;
     }
 
-    await issueEmailVerification({
-      id: payload.user.id,
-      email: payload.user.email,
-      nombre: payload.user.nombre,
-    });
+    if (payload.account) {
+      try {
+        await ensureReferralCodeForAccount(payload.account.id);
+      } catch (error) {
+        if (!isReferralStorageUnavailable(error)) {
+          throw error;
+        }
+      }
+    }
+
+    const smtpStatus = await getSmtpOperationalStatus();
+    if (smtpStatus.available) {
+      await issueEmailVerification({
+        id: payload.user.id,
+        email: payload.user.email,
+        nombre: payload.user.nombre,
+      });
+    }
 
     return reply.code(201).send(payload);
   });

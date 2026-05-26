@@ -216,6 +216,17 @@ export async function createInitialSubscription(tx: any, account: { id: string; 
   const initial = resolveInitialSubscriptionState(account.plan, countryCode);
   const planSnapshot = await resolvePlanCommercialSnapshot(tx, account.plan);
 
+  return createInitialSubscriptionWithSnapshot(tx, account, planSnapshot);
+}
+
+export async function createInitialSubscriptionWithSnapshot(
+  tx: any,
+  account: { id: string; plan: AccountPlan; countryCode: string },
+  planSnapshot: Awaited<ReturnType<typeof resolvePlanCommercialSnapshot>>,
+) {
+  const countryCode = normalizeCountryCode(account.countryCode);
+  const initial = resolveInitialSubscriptionState(account.plan, countryCode);
+
   return tx.accountSubscription.create({
     data: {
       accountId: account.id,
@@ -281,11 +292,13 @@ export function validateMercadoPagoBackUrl(value?: string | null, options?: { re
   }
 
   const hostname = parsed.hostname.toLowerCase();
-  if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(hostname)) {
+  const requireHttps = options?.requireHttps ?? env.MERCADOPAGO_ENV === 'production';
+
+  if (['localhost', '127.0.0.1', '0.0.0.0', '::1'].includes(hostname) && requireHttps) {
     return { valid: false, reason: 'local_hostname' };
   }
 
-  if ((options?.requireHttps ?? env.MERCADOPAGO_ENV === 'production') && parsed.protocol !== 'https:') {
+  if (requireHttps && parsed.protocol !== 'https:') {
     return { valid: false, reason: 'https_required' };
   }
 

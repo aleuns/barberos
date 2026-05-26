@@ -35,8 +35,17 @@ const referralPointsByPlan: Record<AccountPlan, number> = {
   MULTI_BRANCH: 3,
 };
 
+const referralStorageModels = ['ReferralCode', 'Referral', 'ReferralPointLedger'] as const;
+
 function isUniqueConstraintError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+export function isReferralStorageUnavailable(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError
+    && ['P2021', 'P2022'].includes(error.code)
+    && typeof error.meta?.modelName === 'string'
+    && referralStorageModels.includes(error.meta.modelName as (typeof referralStorageModels)[number]);
 }
 
 function buildReferralCodeBase(input: { businessName?: string | null; slug?: string | null; accountId: string }) {

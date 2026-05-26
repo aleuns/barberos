@@ -494,7 +494,7 @@ export async function importPlanPricesFromEnv(
     throw new Error('Ya existen precios vigentes en DB. Usá replaceExisting para reemplazarlos explícitamente desde .env.');
   }
 
-  await db.$transaction(async (tx) => {
+  const persistChanges = async (tx: DbClient) => {
     for (const code of Object.keys(defaultPlanCatalog) as AccountPlan[]) {
       const plan = planByCode.get(code);
       if (!plan) {
@@ -528,7 +528,16 @@ export async function importPlanPricesFromEnv(
         });
       }
     }
-  });
+  };
+
+  if ('$transaction' in db) {
+    await db.$transaction(async (tx) => {
+      await persistChanges(tx);
+    });
+    return listPlanCatalog(db, { activeOnly: false, includeHistory: true, historyLimit: 24 });
+  }
+
+  await persistChanges(db);
 
   return listPlanCatalog(db, { activeOnly: false, includeHistory: true, historyLimit: 24 });
 }
