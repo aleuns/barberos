@@ -23,6 +23,27 @@ type PublicAccount = {
   } | null;
 };
 
+function resolvePostLoginPath(session: {
+  user?: { platformRole?: 'USER' | 'SUPERADMIN' } | null;
+  impersonation?: { active?: boolean } | null;
+  securitySetupRequired?: boolean;
+  accessDecision?: { canAccessDashboard: boolean; redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled' } | null;
+}) {
+  if (session.securitySetupRequired) {
+    return '/app/configuracion/seguridad';
+  }
+
+  if (session.user?.platformRole === 'SUPERADMIN' && !session.impersonation?.active) {
+    return '/app';
+  }
+
+  if (session.accessDecision?.canAccessDashboard === false) {
+    return session.accessDecision.redirectTo;
+  }
+
+  return '/app';
+}
+
 export function LoginPage() {
   const { login, verifyTwoFactor, resendTwoFactorEmail } = useAuth();
   const navigate = useNavigate();
@@ -98,7 +119,7 @@ export function LoginPage() {
           trustDevice,
           deviceLabel,
         });
-        navigate(session.accessDecision?.canAccessDashboard === false ? session.accessDecision.redirectTo : '/app');
+        navigate(resolvePostLoginPath(session));
       } catch (verifyError) {
         setError(humanizeApiError(verifyError, { fallback: 'No pudimos validar el segundo factor.' }));
       }
@@ -132,7 +153,7 @@ export function LoginPage() {
         return;
       } else {
         const authenticatedSession = session as Exclude<typeof session, { requiresTwoFactor: true }>;
-        navigate(authenticatedSession.securitySetupRequired ? '/app/configuracion/seguridad' : authenticatedSession.accessDecision?.canAccessDashboard === false ? authenticatedSession.accessDecision.redirectTo : '/app');
+        navigate(resolvePostLoginPath(authenticatedSession));
       }
     } catch (error) {
       setError(humanizeApiError(error, { authAction: 'login' }));

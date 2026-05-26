@@ -73,7 +73,11 @@ export function SmokeLoginPage() {
         return;
       } else {
         const authenticatedSession = session as Exclude<typeof session, { requiresTwoFactor: true }>;
-        navigate(authenticatedSession.accessDecision?.canAccessDashboard === false ? authenticatedSession.accessDecision.redirectTo : '/app');
+        navigate(authenticatedSession.user?.platformRole === 'SUPERADMIN' && !authenticatedSession.impersonation?.active
+          ? '/app'
+          : authenticatedSession.accessDecision?.canAccessDashboard === false
+            ? authenticatedSession.accessDecision.redirectTo
+            : '/app');
       }
     } catch (loginError) {
       setError(humanizeApiError(loginError, { authAction: 'login' }));
