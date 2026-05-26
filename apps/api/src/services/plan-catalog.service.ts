@@ -237,16 +237,7 @@ export async function ensurePlanCatalogSeeded(db: DbClient = prisma) {
       const definition = defaultPlanCatalog[code];
       const plan = await db.planCatalog.upsert({
         where: { code },
-        update: {
-          name: definition.name,
-          description: definition.description,
-          currency: definition.currency,
-          sortOrder: definition.sortOrder,
-          maxBranches: definition.maxBranches,
-          maxBarbers: definition.maxBarbers,
-          maxUsers: definition.maxUsers,
-          featuresJson: definition.featuresJson,
-        },
+        update: {},
         create: {
           code,
           name: definition.name,
