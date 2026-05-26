@@ -1,0 +1,506 @@
+import path from 'node:path';
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@barberia/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
+    },
+  },
+  server: {
+    port: 5173,
+er } = require('./apps/api/dist/server.js'); (async()=>{ const app = 
+await buildServer(); const res = await app.inject({ method:'POST', 
+url:'/api/auth/register', payload:{ nombre:'Alejandro Daniel', 
+apellido:'Moreno', email:'aleuns+'+Date.now()+'@gmail.com', 
+telefono:'29044843', businessName:'', countryCode:'AR', 
+plan:'MULTI_BRANCH', password:'secret123' } }); 
+console.log(res.statusCode); console.log(res.body); await app.close(); 
+})().catch(err=>{ console.error(err); process.exit(1); });" },
+ node - <<'NODE'
+const { PrismaClient } = require('./apps/api/node_modules/@prisma/client');
+const prisma = new PrismaClient();
+const email = 'iacontentfactorybahia@gmail.com';
+(async () => {
+  const user = await prisma.usuario.findUnique({
+    where: { email },
+    include: {
+      ownedAccount: { select: { id: true } },
+      barberias: { select: { barberiaId: true } },
+    },
+  });
+
+  if (!user) {
+    console.log(`NOT_FOUND ${email}`);
+    return;
+  }
+
+  if (user.barberias.length) {
+    await prisma.usuarioBarberia.deleteMany({ where: { usuarioId: user.id } });
+  }
+
+  await prisma.usuario.delete({ where: { id: user.id } });
+  console.log(`DELETED ${email}`);
+})();
+NODE
+ node - <<'NODE'
+const { env } = require('./apps/api/dist/lib/env.js');
+const { getMercadoPagoConfig, resolveInitialSubscriptionState } = require('./apps/api/dist/lib/payments.js');
+const summary = {
+  mercadopagoEnv: env.MERCADOPAGO_ENV,
+  hasAccessToken: Boolean(env.MERCADOPAGO_ACCESS_TOKEN),
+  hasPublicKey: Boolean(env.MERCADOPAGO_PUBLIC_KEY),
+  hasWebhookUrl: Boolean(env.MERCADOPAGO_WEBHOOK_URL),
+  professionalPrice: env.MERCADOPAGO_PROFESSIONAL_PRICE ?? null,
+  multiBranchPrice: env.MERCADOPAGO_MULTI_BRANCH_PRICE ?? null,
+  initialStateAR: resolveInitialSubscriptionState('MULTI_BRANCH', 'AR'),
+  configAR: getMercadoPagoConfig('MULTI_BRANCH', 'AR') ? 'configured' : 'missing',
+  initialStateUY: resolveInitialSubscriptionState('MULTI_BRANCH', 'UY'),
+  configUY: getMercadoPagoConfig('MULTI_BRANCH', 'UY') ? 'configured' : 'missing',
+  initialStateCL: resolveInitialSubscriptionState('MULTI_BRANCH', 'CL'),
+  configCL: getMercadoPagoConfig('MULTI_BRANCH', 'CL') ? 'configured' : 'missing',
+};
+console.log(JSON.stringify(summary, null, 2));
+NODE
+ TERM=dumb npm run build -w @barberia/api && TERM=dumb npm run build -w @barberia/web
+ TERM=dumb npm run build -w @barberia/web
+ node - <<'NODE'
+const { env } = require('./apps/api/dist/lib/env.js');
+const { getMercadoPagoConfig, resolveInitialSubscriptionState } = require('./apps/api/dist/lib/payments.js');
+const summary = {
+  mercadopagoEnv: env.MERCADOPAGO_ENV,
+  hasAccessToken: Boolean(env.MERCADOPAGO_ACCESS_TOKEN),
+  hasPublicKey: Boolean(env.MERCADOPAGO_PUBLIC_KEY),
+  hasWebhookUrl: Boolean(env.MERCADOPAGO_WEBHOOK_URL),
+  professionalPrice: env.MERCADOPAGO_PROFESSIONAL_PRICE ?? null,
+  multiBranchPrice: env.MERCADOPAGO_MULTI_BRANCH_PRICE ?? null,
+  initialStateAR: resolveInitialSubscriptionState('MULTI_BRANCH', 'AR'),
+  configAR: getMercadoPagoConfig('MULTI_BRANCH', 'AR') ? 'configured' : 'missing'
+};
+console.log(JSON.stringify(summary, null, 2));
+NODE
+ ss -ltnp '( sport = :4000 )'
+ ps -p 804843 -o pid=,etime=,cmd=
+ kill 804843
+ node - <<'NODE'
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+const email = 'iacontentfactorybahia@gmail.com';
+(async () => {
+  const user = await prisma.usuario.findUnique({ where: { email }, select: { id: true } });
+  if (!user) {
+    console.log(`NOT_FOUND ${email}`);
+    await prisma.$disconnect();
+    return;
+  }
+  await prisma.usuarioBarberia.deleteMany({ where: { usuarioId: user.id } });
+  await prisma.usuario.delete({ where: { id: user.id } });
+  console.log(`DELETED ${email}`);
+  await prisma.$disconnect();
+})();
+NODE
+ TERM=dumb npm run build -w @barberia/api
+ node - <<'NODE'
+const { buildServer } = require('./apps/api/dist/server.js');
+(async () => {
+  const app = await buildServer();
+  const email = 'checkouttest4+' + Date.now() + '@example.com';
+
+  const registerRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/register',
+    payload: {
+      nombre: 'Checkout',
+      apellido: 'Test',
+      email,
+      telefono: '123456',
+      businessName: 'Checkout Test 4',
+      countryCode: 'AR',
+      plan: 'multi_branch_monthly',
+      password: 'secret123'
+    }
+  });
+
+  const registerBody = JSON.parse(registerRes.body);
+  const token = registerBody.token;
+  const accountId = registerBody.account && registerBody.account.id;
+
+  const checkoutRes = await app.inject({
+    method: 'POST',
+    url: '/api/payments/mercado-pago/subscriptions',
+    headers: {
+      authorization: 'Bearer ' + token
+    },
+    payload: {
+      accountId,
+      planId: 'multi_branch_monthly',
+      billingCycle: 'monthly',
+      country: 'AR'
+    }
+  });
+
+  const checkoutBody = JSON.parse(checkoutRes.body);
+
+  console.log(JSON.stringify({
+    registerStatus: registerRes.statusCode,
+    registerBody,
+    checkoutStatus: checkoutRes.statusCode,
+    checkoutBody
+  }, null, 2));
+
+  await app.close();
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+NODE
+ TERM=dumb npm run build -w @barberia/web
+ TERM=dumb npm run test -w @barberia/api && TERM=dumb npm run build -w @barberia/api
+ node - <<'NODE'
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+const email = 'iacontentfactorybahia@gmail.com';
+(async () => {
+  const user = await prisma.usuario.findUnique({ where: { email }, select: { id: true } });
+  if (!user) {
+    console.log(`NOT_FOUND ${email}`);
+    await prisma.$disconnect();
+    return;
+  }
+  await prisma.usuarioBarberia.deleteMany({ where: { usuarioId: user.id } });
+  await prisma.usuario.delete({ where: { id: user.id } });
+  console.log(`DELETED ${email}`);
+  await prisma.$disconnect();
+})();
+NODE
+ TERM=dumb npm run build -w @barberia/web
+ TERM=dumb git status --short
+ git --no-pager status --short | cat
+ TERM=dumb GIT_PAGER=cat git status --short
+ npm run build -w @barberia/web
+ CI=1 npm run build -w @barberia/web | cat
+ npx tsc -p apps/web/tsconfig.json --noEmit
+ TERM=dumb npx tsc -p apps/web/tsconfig.json --noEmit
+ TERM=dumb npm run build -w @barberia/web
+ TERM=dumb npm run build -w @barberia/web > /tmp/barberia-web-build.log 2>&1 && tail -n 40 /tmp/barberia-web-build.log
+ TERM=dumb npm run build -w @barberia/web >/tmp/barberia-web-role-build.log 2>&1; printf 'BUILD_EXIT=%s\n' "$?"; tail -n 40 /tmp/barberia-web-role-build.log
+ TERM=dumb npm run build -w @barberia/web >/tmp/barberia-web-role-build.log 2>&1; printf '%s' "$?" >/tmp/barberia-web-role-build.exit
+ TERM=dumb npx tsx --test apps/api/src/modules/auth.permissions.test.ts
+ TERM=dumb npx tsx --test apps/api/src/modules/auth.permissions.test.ts >/tmp/api-role-test.log 2>&1; printf '%s' "$?" >/tmp/api-role-test.exit
+ npm run build -w @barberia/shared && npx tsx --test apps/api/src/modules/auth.permissions.test.ts
+ npm run build -w @barberia/shared 2>&1 | cat && npx tsx --test apps/api/src/modules/auth.permissions.test.ts 2>&1 | cat
+ TERM=dumb CI=1 npm run build -w @barberia/shared && TERM=dumb CI=1 npx tsx --test apps/api/src/modules/auth.permissions.test.ts
+ TERM=dumb CI=1 npm run build -w @barberia/shared > /tmp/barberos-shared-build.log 2>&1; printf "%s" "$?" > /tmp/barberos-shared-build.exit; TERM=dumb CI=1 npx tsx --test apps/api/src/modules/auth.permissions.test.ts > /tmp/barberos-auth-test.log 2>&1; printf "%s" "$?" > /tmp/barberos-auth-test.exit
+ TERM=dumb npm run seed -w @barberia/api
+ TERM=dumb npm run build -w @barberia/api && node - <<'NODE'
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+(async () => {
+  const count = await prisma.cuenta.count({ where: { slug: { startsWith: 'seed-' } } });
+  console.log(JSON.stringify({ seededAccounts: count }, null, 2));
+  await prisma.$disconnect();
+})();
+NODE
+ TERM=dumb npm run build -w @barberia/api > /tmp/barberos-api-build.log 2>&1; printf "%s" "$?" > /tmp/barberos-api-build.exit; node - <<'NODE' > /tmp/barberos-seed-count.log 2>&1
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+(async () => {
+  const count = await prisma.cuenta.count({ where: { slug: { startsWith: 'seed-' } } });
+  console.log(JSON.stringify({ seededAccounts: count }, null, 2));
+  await prisma.$disconnect();
+})();
+NODE
+printf "%s" "$?" > /tmp/barberos-seed-count.exit
+ node -e "const pkg=require('./package.json'); console.log(pkg.scripts['dev:all'])"
+ TERM=dumb npm run build -w @barberia/web
+ TERM=dumb npm run build -w @barberia/web | tail -n 20
+ TERM=dumb npm run build -w @barberia/web >/tmp/barberia-web-build.log 2>&1; status=$?; tail -n 20 /tmp/barberia-web-build.log; exit $status
+ TERM=dumb npm run build -w @barberia/web
+ TERM=dumb npm run build -w @barberia/web | cat
+ TERM=dumb npm run build -w @barberia/shared && TERM=dumb npm run build -w @barberia/api
+ TERM=dumb npm run build -w @barberia/web
+ CI=1 TERM=dumb npm run build -w @barberia/web
+ git -C /home/alejandro/dev/barberos status --short
+ cd /home/alejandro/dev/barberos && npm install
+ npm run prisma:generate && npm run test -w @barberia/api -- src/lib/seed-policy.test.ts src/modules/system.access.test.ts
+ export CI=1 TERM=dumb && npm run prisma:generate | cat && npm run test -w @barberia/api -- src/lib/seed-policy.test.ts src/modules/system.access.test.ts | cat
+ cd /home/alejandro/dev/barberos && CI=1 TERM=dumb npm run test -w @barberia/api -- src/lib/backups.test.ts src/modules/system.backups.test.ts
+ cd /home/alejandro/dev/barberos/apps/api && CI=1 TERM=dumb npx tsx --test src/lib/backups.test.ts src/modules/system.backups.test.ts | cat
+ cd /home/alejandro/dev/barberos && CI=1 TERM=dumb npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --noEmit
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --noEmit >/tmp/barberos-api-tsc.log 2>&1; code=$?; cat /tmp/barberos-api-tsc.log; exit $code
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit >/tmp/barberos-web-tsc.log 2>&1; code=$?; cat /tmp/barberos-web-tsc.log; exit $code
+ mkdir -p /home/ubuntu/backups/barber-manager && ls -ld /home/ubuntu/backups /home/ubuntu/backups/barber-manager
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && CI=1 npm run build -w @barberia/api -- --pretty false
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --noEmit --pretty false
+ cd /home/alejandro/dev/barberos && npm run prisma:generate
+ cd /home/alejandro/dev/barberos && npm run prisma:push
+ cd /home/alejandro/dev/barberos/apps/api && TERM=dumb npx prisma generate
+ cd /home/alejandro/dev/barberos/apps/api && TERM=dumb npx prisma db push
+ cd /home/alejandro/dev/barberos/apps/api && TERM=dumb ./node_modules/.bin/prisma generate > /tmp/barberos-prisma-generate.log 2>&1 && tail -n 40 /tmp/barberos-prisma-generate.log
+ cd /home/alejandro/dev/barberos/apps/api && TERM=dumb ./node_modules/.bin/prisma db push > /tmp/barberos-prisma-push.log 2>&1 && tail -n 60 /tmp/barberos-prisma-push.log
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api > /tmp/barberos-api-build.log 2>&1; printf "%s" "$?" > /tmp/barberos-api-build.exit
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/shared > /tmp/barberos-shared-build.log 2>&1; printf "%s" "$?" > /tmp/barberos-shared-build.exit
+ cd /home/alejandro/dev/barberos && npm run test -w @barberia/api -- src/lib/seed-policy.test.ts
+ cd /home/alejandro/dev/barberos && npm run build
+ cd /home/alejandro/dev/barberos && ADMIN_EMAIL=admin.seed@barberos.fashion ADMIN_PASSWORD='AdminSeed123!Aa' npm run seed:superadmin -w @barberia/api
+ cd /home/alejandro/dev/barberos && DEMO_PASSWORD='DemoSeed123!Aa' npm run seed:demo -w @barberia/api
+ cd /home/alejandro/dev/barberos && NODE_ENV=production ADMIN_EMAIL=blocked@barberos.fashion ADMIN_PASSWORD='AdminSeed123!Aa' npm run seed:superadmin -w @barberia/api
+ cd /home/alejandro/dev/barberos && NODE_ENV=production DEMO_PASSWORD='DemoSeed123!Aa' npm run seed:demo -w @barberia/api
+ cd /home/alejandro/dev/barberos && printf 'ok' > .validation-probe.txt
+ cd /home/alejandro/dev/barberos && comm -23 <(grep -E '^[A-Z][A-Z0-9_]*=' .env.example | cut -d= -f1 | sort) <(grep -E '^[A-Z][A-Z0-9_]*=' .env | cut -d= -f1 | sort)
+ cd /home/alejandro/dev/barberos && comm -23 <(grep -E '^[A-Z][A-Z0-9_]*=' .env.example | cut -d= -f1 | sort) <(grep -E '^[A-Z][A-Z0-9_]*=' .env | cut -d= -f1 | sort) > .env.missing.check
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ npm run build -w @barberia/web
+ npm run build -w @barberia/api
+ npm run build -w @barberia/api 2>&1 | tail -n 40
+ npm run build -w @barberia/web 2>&1 | tail -n 40
+ npm run build -w @barberia/api >/dev/null 2>&1; printf 'api build exit=%s\n' "$?"
+ npm run build -w @barberia/web >/dev/null 2>&1; printf 'web build exit=%s\n' "$?"
+ DEMO_PASSWORD='DemoSegura123!Aa' npm run seed:demo -w @barberia/api
+ tmpfile=$(mktemp) && cp .env.example "$tmpfile" && npm run plan-prices:update -w @barberia/api -- --env-file "$tmpfile" --professional-monthly 52000 --professional-annual 520000 --multi-branch-monthly 78000 --multi-branch-annual 780000 && rg "PLAN_PROFESSIONAL_MONTHLY|PLAN_PROFESSIONAL_ANNUAL|PLAN_MULTI_BRANCH_MONTHLY|PLAN_MULTI_BRANCH_ANNUAL|MERCADOPAGO_PROFESSIONAL_PRICE|MERCADOPAGO_MULTI_BRANCH_PRICE" "$tmpfile"
+ cp .env.example /tmp/barberos-plan-prices.env && npm run plan-prices:update -w @barberia/api -- --env-file /tmp/barberos-plan-prices.env --professional-monthly 52000 --professional-annual 520000 --multi-branch-monthly 78000 --multi-branch-annual 780000 >/tmp/barberos-plan-prices.out 2>/tmp/barberos-plan-prices.err
+ npm run plan-prices:update -w @barberia/api -- --env-file /home/alejandro/dev/barberos/.tmp-plan-prices-test.env --professional-monthly 52000 --professional-annual 520000 --multi-branch-monthly 78000 --multi-branch-annual 780000
+ cd /home/alejandro/dev/barberos && npm run prisma:generate -w @barberia/api && npm run build -w @barberia/shared
+ cd /home/alejandro/dev/barberos && npm run prisma:generate -w @barberia/api >/tmp/barberos-prisma-generate.log 2>&1 && npm run build -w @barberia/shared >/tmp/barberos-shared-build.log 2>&1 && echo VALIDATION_OK
+ cd /home/alejandro/dev/barberos && npm run prisma:generate -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/shared
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/prisma generate --schema apps/api/prisma/schema.prisma
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p packages/shared/tsconfig.json
+ cd /home/alejandro/dev/barberos && TERM=dumb ./node_modules/.bin/prisma generate --schema apps/api/prisma/schema.prisma > /tmp/barberos-prisma-generate.log 2>&1; status=$?; cat /tmp/barberos-prisma-generate.log; exit $status
+ cd /home/alejandro/dev/barberos && TERM=dumb ./node_modules/.bin/tsc -p packages/shared/tsconfig.json > /tmp/barberos-shared-build.log 2>&1; status=$?; cat /tmp/barberos-shared-build.log; exit $status
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false | cat
+ cd /home/alejandro/dev/barberos && TERM=dumb ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false > /tmp/barberos-web-tsc.log 2>&1; status=$?; tail -n 200 /tmp/barberos-web-tsc.log; exit $status
+ cd /home/alejandro/dev/barberos && npm run test:file -w @barberia/api -- src/modules/turnos.overlap.test.ts
+ cd /home/alejandro/dev/barberos && npm run test:db:push -w @barberia/api
+ cd /home/alejandro/dev/barberos/apps/api && npx tsx src/scripts/test-db-push.ts
+ cd /home/alejandro/dev/barberos/apps/api && ../../node_modules/.bin/tsx src/scripts/test-db-push.ts
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false --ignoreDeprecations 6.0
+ cd /home/alejandro/dev/barberos && npm run prisma:generate && ./node_modules/.bin/tsc -p packages/shared/tsconfig.json --pretty false && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false && npm run build -w @barberia/api && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npx prisma migrate status --schema apps/api/prisma/schema.prisma
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/prisma migrate status --schema apps/api/prisma/schema.prisma | cat
+ cd /home/alejandro/dev/barberos && psql "postgresql://postgres:postgres@localhost:5433/barberia_manager" -c "SELECT column_name, data_type, udt_name FROM information_schema.columns WHERE table_name = 'Sucursal' AND column_name = 'publicBookingModeOverride';"
+ cd /home/alejandro/dev/barberos && psql "postgresql://postgres:postgres@localhost:5433/barberia_manager" -c "SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'PublicBookingMode' ORDER BY enumsortorder;"
+ cd /home/alejandro/dev/barberos && PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d barberia_manager -P pager=off -c "SELECT column_name, udt_name FROM information_schema.columns WHERE table_name = 'Sucursal' AND column_name = 'publicBookingModeOverride';"
+ cd /home/alejandro/dev/barberos && PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d barberia_manager -P pager=off -c "SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'PublicBookingMode' ORDER BY enumsortorder;"
+ cd /home/alejandro/dev/barberos && PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d barberia_manager -P pager=off -c "SELECT migration_name, finished_at, rolled_back_at FROM \"_prisma_migrations\" ORDER BY started_at DESC LIMIT 8;"
+ cd /home/alejandro/dev/barberos && env PAGER=cat PGPASSWORD=postgres psql -X -h localhost -p 5433 -U postgres -d barberia_manager -Atqc "SELECT COALESCE((SELECT 'present' FROM information_schema.columns WHERE table_name = 'Sucursal' AND column_name = 'publicBookingModeOverride' LIMIT 1), 'missing'); SELECT string_agg(enumlabel, ',') FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'PublicBookingMode';" | cat
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false
+ cd /home/alejandro/dev/barberos/apps/api && node -r dotenv/config -e "const {PrismaClient}=require('@prisma/client'); const prisma=new PrismaClient(); (async()=>{ try { const rows=await prisma.$queryRawUnsafe(`SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('BarberiaSettings','PublicBookingRequest') ORDER BY table_name`); console.log(JSON.stringify(rows,null,2)); } catch (error) { console.error(error); process.exitCode=1; } finally { await prisma.$disconnect(); } })();"
+ cd /home/alejandro/dev/barberos/apps/api && node -r dotenv/config -e "const {PrismaClient}=require('@prisma/client'); const prisma=new PrismaClient(); (async()=>{ try { const rows=await prisma.$queryRawUnsafe(`SELECT column_name, udt_name FROM information_schema.columns WHERE table_schema='public' AND table_name='Sucursal' AND column_name IN ('isPublicVisible','acceptsPublicBookings','publicBookingModeOverride','publicWhatsappPhone','publicAddressVisible','publicOpeningHours') ORDER BY column_name`); console.log(JSON.stringify(rows,null,2)); } catch (error) { console.error(error); process.exitCode=1; } finally { await prisma.$disconnect(); } })();"
+ cd /home/alejandro/dev/barberos/apps/api && node -r dotenv/config -e "const {PrismaClient}=require('@prisma/client'); const prisma=new PrismaClient(); (async()=>{ try { const rows=await prisma.$queryRawUnsafe(`SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname='PublicBookingMode' ORDER BY enumsortorder`); console.log(JSON.stringify(rows,null,2)); } catch (error) { console.error(error); process.exitCode=1; } finally { await prisma.$disconnect(); } })();"
+ cd /home/alejandro/dev/barberos/apps/api && printf '%s
+' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "isPublicVisible" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "acceptsPublicBookings" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicBookingModeOverride" "PublicBookingMode";' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicWhatsappPhone" TEXT;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicAddressVisible" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicOpeningHours" JSONB;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+ cd /home/alejandro/dev/barberos && npm run prisma:push
+ cd /home/alejandro/dev/barberos/apps/api && printf '%s
+' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "isPublicVisible" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "acceptsPublicBookings" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicBookingModeOverride" "PublicBookingMode";' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicWhatsappPhone" TEXT;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicAddressVisible" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicOpeningHours" JSONB;' | npx prisma db execute --stdin --schema prisma/schema.prisma > /tmp/barberos-db-bridge.log 2>&1
+ cd /home/alejandro/dev/barberos && npm run prisma:push > /tmp/barberos-prisma-push.log 2>&1
+ cd /home/alejandro/dev/barberos/apps/api && printf '%s
+' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "isPublicVisible" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "acceptsPublicBookings" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicBookingModeOverride" "PublicBookingMode";' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicWhatsappPhone" TEXT;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicAddressVisible" BOOLEAN NOT NULL DEFAULT true;' 'ALTER TABLE "Sucursal" ADD COLUMN IF NOT EXISTS "publicOpeningHours" JSONB;' | ./node_modules/.bin/prisma db execute --stdin --schema prisma/schema.prisma > /home/alejandro/dev/barberos/apps/api/.db-bridge.log 2>&1
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/prisma db push --schema apps/api/prisma/schema.prisma --accept-data-loss > /home/alejandro/dev/barberos/.prisma-push.log 2>&1
+ echo ok > /home/alejandro/dev/barberos/.terminal-smoke.txt
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false
+ cd /home/alejandro/dev/barberos && DEV_PASSWORD='DevSeedAtlas123!Aa' npm run seed:dev -w @barberia/api
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false && ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false
+ npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web
+ npm run build -w @barberia/web
+ npm run build -w @barberia/web >/tmp/barberos-web-build.log 2>&1; status=$?; tail -n 80 /tmp/barberos-web-build.log; exit $status
+ find /home/alejandro/dev/barberos -type f \( -iname 'Logo257.png' -o -iname '*logo257*' -o -iname '*.png' \) | head -n 200
+ CI=1 npm run build -w @barberia/shared >/tmp/barberos-build-shared.log 2>&1 && CI=1 npm run build -w @barberia/api >/tmp/barberos-build-api.log 2>&1 && CI=1 npm run build -w @barberia/web >/tmp/barberos-build-web.log 2>&1 && CI=1 npm run test -w @barberia/api >/tmp/barberos-test-api.log 2>&1
+ cd /home/alejandro/dev/barberos && git status -sb && git branch -vv
+ cd /home/alejandro/dev/barberos && git remote -v && git rev-parse --abbrev-ref HEAD && git rev-parse --abbrev-ref --symbolic-full-name @{u}
+ export TERM=dumb GIT_PAGER=cat PAGER=cat LESS=FRX && cd /home/alejandro/dev/barberos && git --no-pager status -sb
+ export TERM=dumb GIT_PAGER=cat PAGER=cat LESS=FRX && cd /home/alejandro/dev/barberos && git --no-pager branch -vv && git --no-pager remote -v
+ export TERM=dumb GIT_PAGER=cat PAGER=cat LESS=FRX && cd /home/alejandro/dev/barberos && git switch -c backup/pre-pull-2026-05-21 && git add -A && git commit -m "backup: save local work before sync"
+ cd /home/alejandro/dev/barberos && mkdir -p .copilot-backups/2026-05-21-pre-sync && cp apps/web/public/Logo257.png .copilot-backups/2026-05-21-pre-sync/Logo257.png
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm run prisma:generate
+ cd /home/alejandro/dev/barberos && TERM=dumb npm run prisma:generate | cat
+ cd /home/alejandro/dev/barberos && psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager?schema=public" -c "select column_name from information_schema.columns where table_name = 'Sucursal' and column_name in ('deleted','deletedAt') order by column_name;" -c "select b.id, b.nombre, s.id as sucursal_id, s.nombre as sucursal_nombre from \"Barberia\" b left join \"Sucursal\" s on s.\"barberiaId\" = b.id where b.nombre = 'Atlas Barber Club' order by s.\"createdAt\";" -c "select count(*) as clientes_activos from \"Cliente\" c join \"Barberia\" b on b.id = c.\"barberiaId\" where b.nombre = 'Atlas Barber Club' and c.activo = true;" -c "select s.nombre as sucursal, count(*) as barberos_activos from \"Barbero\" br join \"Barberia\" b on b.id = br.\"barberiaId\" join \"Sucursal\" s on s.id = br.\"sucursalId\" where b.nombre = 'Atlas Barber Club' and br.activo = true group by s.nombre order by s.nombre;"
+ cd /home/alejandro/dev/barberos && PAGER=cat TERM=dumb psql -X -A -F '|' "postgresql://barberia:barberia123@localhost:5433/barberia_manager?schema=public" -c "select coalesce(string_agg(column_name, ',' order by column_name), 'none') as sucursal_soft_delete_columns from information_schema.columns where table_name = 'Sucursal' and column_name in ('deleted','deletedAt');" -c "select b.id, b.nombre, s.id as sucursal_id, s.nombre as sucursal_nombre from \"Barberia\" b left join \"Sucursal\" s on s.\"barberiaId\" = b.id where b.nombre = 'Atlas Barber Club' order by s.\"createdAt\";" -c "select count(*) as clientes_activos from \"Cliente\" c join \"Barberia\" b on b.id = c.\"barberiaId\" where b.nombre = 'Atlas Barber Club' and c.activo = true;" -c "select s.nombre as sucursal, count(*) as barberos_activos from \"Barbero\" br join \"Barberia\" b on b.id = br.\"barberiaId\" join \"Sucursal\" s on s.id = br.\"sucursalId\" where b.nombre = 'Atlas Barber Club' and br.activo = true group by s.nombre order by s.nombre;" | cat
+ cd /home/alejandro/dev/barberos && node - <<'NODE'
+const { PrismaClient } = require('./node_modules/@prisma/client');
+const prisma = new PrismaClient();
+(async () => {
+  const columns = await prisma.$queryRawUnsafe(`select coalesce(string_agg(column_name, ',' order by column_name), 'none') as columns from information_schema.columns where table_name = 'Sucursal' and column_name in ('deleted','deletedAt')`);
+  const barberia = await prisma.barberia.findFirst({
+    where: { nombre: 'Atlas Barber Club' },
+    include: { sucursales: { orderBy: { createdAt: 'asc' } } },
+  });
+  const clientes = barberia ? await prisma.cliente.count({ where: { barberiaId: barberia.id, activo: true } }) : null;
+  const barberos = barberia ? await prisma.barbero.groupBy({ by: ['sucursalId'], where: { barberiaId: barberia.id, activo: true }, _count: { _all: true } }) : [];
+  const sucursalMap = barberia ? Object.fromEntries(barberia.sucursales.map((s) => [s.id, s.nombre])) : {};
+  console.log(JSON.stringify({
+    softDeleteColumns: columns,
+    barberia: barberia ? {
+      id: barberia.id,
+      nombre: barberia.nombre,
+      sucursales: barberia.sucursales.map((s) => ({ id: s.id, nombre: s.nombre, activa: s.activa, deleted: s.deleted, deletedAt: s.deletedAt }))
+    } : null,
+    clientesActivos: clientes,
+    barberosActivosPorSucursal: barberos.map((row) => ({ sucursalId: row.sucursalId, sucursalNombre: sucursalMap[row.sucursalId] || row.sucursalId, total: row._count._all }))
+  }, null, 2));
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+}).finally(async () => {
+  await prisma.$disconnect();
+});
+NODE
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm install -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web 2>&1 | tail -n 200
+ cd /home/alejandro/dev/barberos && TERM=dumb CI=1 npm run build -w @barberia/web 2>&1 | tail -n 200
+ cd /home/alejandro/dev/barberos && npx tsc -p apps/web/tsconfig.json --noEmit --pretty false
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web > /tmp/barberia-web-build.log 2>&1 && tail -n 40 /tmp/barberia-web-build.log
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web > apps/web/build.log 2>&1; status=$?; printf '%s
+' "$status" > apps/web/build.exit
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web && printf 'build-ok\n'
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && git diff -- apps/web/src/pages/ProductosPage.tsx apps/web/src/App.tsx apps/web/src/layouts/AppSidebar.tsx
+ cd /home/alejandro/dev/barberos && git --no-pager diff --unified=40 -- apps/web/src/pages/ProductosPage.tsx | sed -n '1,260p'
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && git status --short && git branch --show-current && git remote -v | cat
+ cd /home/alejandro/dev/barberos && git --no-pager log --oneline --decorate -5
+ cd /home/alejandro/dev/barberos && TERM=dumb GIT_PAGER=cat git status --short
+ cd /home/alejandro/dev/barberos && TERM=dumb GIT_PAGER=cat git --no-pager log --oneline --decorate --max-count=5
+ cd /home/alejandro/dev/barberos && TERM=dumb GIT_PAGER=cat git remote -v | cat
+ cd /home/alejandro/dev/barberos && git checkout main && git merge --ff-only work/reapply-account-switch && git push origin main
+ cd /home/alejandro/dev/barberos && rm -f /tmp/barberos-git-main-step1.txt /tmp/barberos-git-main-step2.txt /tmp/barberos-git-main-step3.txt && git checkout main > /tmp/barberos-git-main-step1.txt 2>&1; echo $? >> /tmp/barberos-git-main-step1.txt && git merge --ff-only work/reapply-account-switch > /tmp/barberos-git-main-step2.txt 2>&1; echo $? >> /tmp/barberos-git-main-step2.txt && git push origin main > /tmp/barberos-git-main-step3.txt 2>&1; echo $? >> /tmp/barberos-git-main-step3.txt
+ cd /home/alejandro/dev/barberos && printf 'ok\n' > /home/alejandro/dev/barberos/.git/copilot-terminal-check.txt
+ npm run test:file -w @barberia/api -- src/modules/turnos.overlap.test.ts
+ npm run test:file -w @barberia/api -- src/modules/turnos.overlap.test.ts | cat
+ git --no-pager log --oneline -5
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm test -w @barberia/api -- payments.test.ts
+ cd /home/alejandro/dev/barberos && node --test apps/api/dist/lib/payments.test.js
+ cd /home/alejandro/dev/barberos && npx tsc -p apps/api/tsconfig.json --noEmit --pretty false
+ cd /home/alejandro/dev/barberos && npx prisma validate --schema apps/api/prisma/schema.prisma
+ cd /home/alejandro/dev/barberos && npm exec prisma validate -- --schema apps/api/prisma/schema.prisma | cat
+ cd /home/alejandro/dev/barberos && npm run prisma:generate && npm run build -w @barberia/shared && npm run build -w @barberia/api && npm run build -w @barberia/web
+ cd /home/alejandro/dev/barberos && npm run prisma:generate 2>&1 | cat && npm run build -w @barberia/shared 2>&1 | cat && npm run build -w @barberia/api 2>&1 | cat && npm run build -w @barberia/web 2>&1 | cat
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberia/api | cat
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --noEmit
+ cd /home/alejandro/dev/barberos && npm run prisma:generate
+ npm run test:file -w @barberia/api -- src/modules/system.access.test.ts
+ CI=1 TERM=dumb npm run test:file -w @barberia/api -- src/modules/system.access.test.ts
+ cd /home/alejandro/dev/barberos/apps/api && npm run pretest:file && npx tsx --test src/modules/system.access.test.ts
+ npm run build -w @barberia/api 2>&1 | tail -n 40
+ cd /home/alejandro/dev/barberos && psql postgresql://barberia:barberia123@localhost:5433/barberia_manager -c "select email, \"platformRole\", activo, \"passwordHash\" is not null as has_password from \"Usuario\" where email='admin@barberos.fashion';"
+ cd /home/alejandro/dev/barberos && curl -sS -i -X POST http://localhost:4000/api/auth/login -H 'Content-Type: application/json' --data '{"email":"admin@barberos.fashion","password":"Cambiar1234!Segura"}'
+ cd /home/alejandro/dev/barberos && python - <<'PY'
+import json, urllib.request
+req = urllib.request.Request('http://localhost:4000/api/auth/login', data=json.dumps({'email':'admin@barberos.fashion','password':'Cambiar1234!Segura'}).encode(), headers={'Content-Type':'application/json'})
+try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        print(resp.status)
+        print(resp.read().decode())
+except Exception as exc:
+    if hasattr(exc, 'code'):
+        print(exc.code)
+        print(exc.read().decode())
+    else:
+        print(type(exc).__name__, str(exc))
+PY
+ cd /home/alejandro/dev/barberos && ss -ltnp '( sport = :4000 )'
+ cd /home/alejandro/dev/barberos && ps -ef | grep 'tsx watch src/server.ts' | grep -v grep
+ cd /home/alejandro/dev/barberos && kill 3586636 3457682 3457681
+ cd /home/alejandro/dev/barberos && lsof -nP -iTCP:4000 -sTCP:LISTEN || true
+ cd /home/alejandro/dev/barberos && npm run build -w @barberos/shared && npm run build -w @barberos/api
+ cd /home/alejandro/dev/barberos && TERM=dumb CI=1 npm run build -w @barberos/shared && TERM=dumb CI=1 npm run build -w @barberos/api
+ cd /home/alejandro/dev/barberos && npm run build -w @barberos/shared >/tmp/barberos-shared-build.log 2>&1 && npm run build -w @barberos/api >/tmp/barberos-api-build.log 2>&1 && npm run build -w @barberos/web >/tmp/barberos-web-build.log 2>&1 && printf 'build-ok\n'
+ cd /home/alejandro/dev/barberos && npm run build -w @barberos/web >/tmp/barberos-web-build.log 2>&1; printf '%s' $? >/tmp/barberos-web-build.exit
+ cd /home/alejandro/dev/barberos && npm run test:file -w @barberos/api -- src/modules/context.branch-selection.test.ts src/modules/system.access.test.ts
+ cd /home/alejandro/dev/barberos && npm run test:file -w @barberos/api -- src/modules/context.branch-selection.test.ts src/modules/system.access.test.ts >/tmp/barberos-api-context-tests.log 2>&1; status=$?; echo "$status" >/tmp/barberos-api-context-tests.exit
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npm run test:file -w @barberos/api -- src/modules/context.branch-selection.test.ts src/modules/system.access.test.ts
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS script -q -c "npm run test:file -w @barberos/api -- src/modules/context.branch-selection.test.ts src/modules/system.access.test.ts" /tmp/barberos-api-context-tests.typescript && tail -n 200 /tmp/barberos-api-context-tests.typescript | cat
+ env -u NODE_OPTIONS npm run test:file -w @barberos/api -- src/services/smtp-config.service.test.ts src/modules/auth.two-factor.test.ts
+ env -u NODE_OPTIONS npm run build -w @barberos/shared && env -u NODE_OPTIONS npm run prisma:generate -w @barberos/api && env -u NODE_OPTIONS npm run test:db:push -w @barberos/api && env -u NODE_OPTIONS npx tsx --test apps/api/src/services/smtp-config.service.test.ts apps/api/src/modules/auth.two-factor.test.ts
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npx tsx --test apps/api/src/modules/auth.two-factor.test.ts
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS sh -c 'npx tsx --test apps/api/src/modules/auth.two-factor.test.ts | cat'
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npm run build -w @barberos/api
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false
+ cd /home/alejandro/dev/barberos && git --no-pager diff -- apps/api/src/middlewares/auth.ts apps/api/src/modules/auth.ts apps/api/src/modules/auth.two-factor.test.ts apps/web/src/lib/auth.tsx apps/web/src/App.tsx apps/web/src/pages/LoginPage.tsx packages/shared/src/index.ts
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npm run build -w @barberos/api
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npm run build -w @barberos/web
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npm run build -w @barberos/web
+ cd /home/alejandro/dev/barberos && env -u NODE_OPTIONS npm run build -w @barberos/web
+ cd /home/alejandro/dev/barberos && npm run dev -w @barberos/api
+ cd /home/alejandro/dev/barberos && npx tsx -e "import './apps/api/src/lib/env.ts'; console.log('env-ok')"
+ cd /home/alejandro/dev/barberos && curl -s -i -X POST http://127.0.0.1:4000/api/auth/login -H 'Content-Type: application/json' --data '{"email":"admin@barberos.fashion","password":"test"}'
+ cd /home/alejandro/dev/barberos && npm run prisma:push && npm run seed:superadmin
+ cd /home/alejandro/dev/barberos/apps/api && npm run test:file -- src/modules/auth.two-factor.test.ts
+ npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts
+ CI=1 npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts | cat
+ npm run build -w @barberos/shared && npm run build -w @barberos/api
+ ./node_modules/.bin/tsc -p packages/shared/tsconfig.json --pretty false && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false
+ ./node_modules/.bin/tsc -p packages/shared/tsconfig.json --pretty false > /tmp/barberos-shared-api-build.log 2>&1 && ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false >> /tmp/barberos-shared-api-build.log 2>&1 && echo OK > /tmp/barberos-shared-api-build.status || echo FAIL > /tmp/barberos-shared-api-build.status
+ pwd > /home/alejandro/dev/barberos/.copilot-terminal-probe.txt
+ ./node_modules/.bin/tsx apps/api/src/scripts/run-api-tests.ts apps/api/src/modules/context.branch-selection.test.ts
+ ./node_modules/.bin/tsx apps/api/src/scripts/run-api-tests.ts apps/api/src/modules/context.branch-selection.test.ts | cat
+ ./node_modules/.bin/tsx --test apps/api/src/modules/context.branch-selection.test.ts
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager?schema=public" -P pager=off -c "WITH atlas AS (SELECT b.id AS barberia_id, c.id AS cuenta_id, c.\"businessName\" FROM \"Barberia\" b JOIN \"Cuenta\" c ON c.id = b.\"cuentaId\" WHERE c.\"businessName\" = 'Atlas Barber Club'), loreley_clientes AS (SELECT cl.id, cl.nombre, cl.apellido, cl.telefono, cl.email, cl.\"createdAt\", cl.\"source\" FROM \"Cliente\" cl JOIN atlas a ON a.barberia_id = cl.\"barberiaId\" WHERE lower(cl.nombre) LIKE '%loreley%' OR lower(coalesce(cl.apellido,'')) LIKE '%loreley%' OR lower(coalesce(cl.email,'')) LIKE '%loreley%') SELECT 'CLIENTE' AS tipo, lc.id::text AS id, lc.nombre || ' ' || coalesce(lc.apellido,'') AS referencia, lc.telefono AS detalle1, coalesce(lc.email,'') AS detalle2, lc.\"source\"::text AS estado, lc.\"createdAt\" AS fecha FROM loreley_clientes lc UNION ALL SELECT 'TURNO' AS tipo, t.id::text AS id, cl.nombre || ' ' || cl.apellido AS referencia, to_char(t.fecha, 'YYYY-MM-DD') || ' ' || t.\"horaInicio\" AS detalle1, s.nombre || ' / ' || br.nombre || ' ' || br.apellido AS detalle2, t.source::text || ' / ' || t.estado::text AS estado, t.\"createdAt\" AS fecha FROM \"Turno\" t JOIN \"Cliente\" cl ON cl.id = t.\"clienteId\" JOIN atlas a ON a.barberia_id = t.\"barberiaId\" JOIN \"Servicio\" s ON s.id = t.\"servicioId\" JOIN \"Barbero\" br ON br.id = t.\"barberoId\" WHERE lower(cl.nombre) LIKE '%loreley%' OR lower(coalesce(cl.apellido,'')) LIKE '%loreley%' OR lower(coalesce(cl.email,'')) LIKE '%loreley%' UNION ALL SELECT 'REQUEST' AS tipo, r.id::text AS id, r.\"customerName\" AS referencia, to_char(r.\"requestedStartsAt\", 'YYYY-MM-DD HH24:MI') AS detalle1, s.nombre || ' / ' || coalesce(br.nombre || ' ' || br.apellido, 'Sin profesional') AS detalle2, r.status::text AS estado, r.\"createdAt\" AS fecha FROM \"PublicBookingRequest\" r JOIN atlas a ON a.barberia_id = r.\"barberiaId\" JOIN \"Servicio\" s ON s.id = r.\"serviceId\" LEFT JOIN \"Barbero\" br ON br.id = r.\"barberId\" WHERE lower(r.\"customerName\") LIKE '%loreley%' OR lower(coalesce(r.\"customerEmail\",'')) LIKE '%loreley%' UNION ALL SELECT 'HOLD' AS tipo, h.id::text AS id, cl.nombre || ' ' || cl.apellido AS referencia, to_char(h.\"startsAt\", 'YYYY-MM-DD HH24:MI') AS detalle1, s.nombre || ' / ' || br.nombre || ' ' || br.apellido AS detalle2, h.status::text AS estado, h.\"createdAt\" AS fecha FROM \"PublicBookingHold\" h JOIN atlas a ON a.barberia_id = h.\"barberiaId\" JOIN \"Cliente\" cl ON cl.id = h.\"customerId\" JOIN \"Servicio\" s ON s.id = h.\"serviceId\" JOIN \"Barbero\" br ON br.id = h.\"barberId\" WHERE lower(cl.nombre) LIKE '%loreley%' OR lower(coalesce(cl.apellido,'')) LIKE '%loreley%' OR lower(coalesce(cl.email,'')) LIKE '%loreley%' ORDER BY fecha DESC LIMIT 20;"
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -P pager=off -c "WITH atlas AS (SELECT b.id AS barberia_id, c.id AS cuenta_id, c.\"businessName\" FROM \"Barberia\" b JOIN \"Cuenta\" c ON c.id = b.\"cuentaId\" WHERE c.\"businessName\" = 'Atlas Barber Club'), loreley_clientes AS (SELECT cl.id, cl.nombre, cl.apellido, cl.telefono, cl.email, cl.\"createdAt\", cl.\"source\" FROM \"Cliente\" cl JOIN atlas a ON a.barberia_id = cl.\"barberiaId\" WHERE lower(cl.nombre) LIKE '%loreley%' OR lower(coalesce(cl.apellido,'')) LIKE '%loreley%' OR lower(coalesce(cl.email,'')) LIKE '%loreley%') SELECT 'CLIENTE' AS tipo, lc.id::text AS id, lc.nombre || ' ' || coalesce(lc.apellido,'') AS referencia, lc.telefono AS detalle1, coalesce(lc.email,'') AS detalle2, lc.\"source\"::text AS estado, lc.\"createdAt\" AS fecha FROM loreley_clientes lc UNION ALL SELECT 'TURNO' AS tipo, t.id::text AS id, cl.nombre || ' ' || cl.apellido AS referencia, to_char(t.fecha, 'YYYY-MM-DD') || ' ' || t.\"horaInicio\" AS detalle1, s.nombre || ' / ' || br.nombre || ' ' || br.apellido AS detalle2, t.source::text || ' / ' || t.estado::text AS estado, t.\"createdAt\" AS fecha FROM \"Turno\" t JOIN \"Cliente\" cl ON cl.id = t.\"clienteId\" JOIN atlas a ON a.barberia_id = t.\"barberiaId\" JOIN \"Servicio\" s ON s.id = t.\"servicioId\" JOIN \"Barbero\" br ON br.id = t.\"barberoId\" WHERE lower(cl.nombre) LIKE '%loreley%' OR lower(coalesce(cl.apellido,'')) LIKE '%loreley%' OR lower(coalesce(cl.email,'')) LIKE '%loreley%' UNION ALL SELECT 'REQUEST' AS tipo, r.id::text AS id, r.\"customerName\" AS referencia, to_char(r.\"requestedStartsAt\", 'YYYY-MM-DD HH24:MI') AS detalle1, s.nombre || ' / ' || coalesce(br.nombre || ' ' || br.apellido, 'Sin profesional') AS detalle2, r.status::text AS estado, r.\"createdAt\" AS fecha FROM \"PublicBookingRequest\" r JOIN atlas a ON a.barberia_id = r.\"barberiaId\" JOIN \"Servicio\" s ON s.id = r.\"serviceId\" LEFT JOIN \"Barbero\" br ON br.id = r.\"barberId\" WHERE lower(r.\"customerName\") LIKE '%loreley%' OR lower(coalesce(r.\"customerEmail\",'')) LIKE '%loreley%' UNION ALL SELECT 'HOLD' AS tipo, h.id::text AS id, cl.nombre || ' ' || cl.apellido AS referencia, to_char(h.\"startsAt\", 'YYYY-MM-DD HH24:MI') AS detalle1, s.nombre || ' / ' || br.nombre || ' ' || br.apellido AS detalle2, h.status::text AS estado, h.\"createdAt\" AS fecha FROM \"PublicBookingHold\" h JOIN atlas a ON a.barberia_id = h.\"barberiaId\" JOIN \"Cliente\" cl ON cl.id = h.\"customerId\" JOIN \"Servicio\" s ON s.id = h.\"serviceId\" JOIN \"Barbero\" br ON br.id = h.\"barberId\" WHERE lower(cl.nombre) LIKE '%loreley%' OR lower(coalesce(cl.apellido,'')) LIKE '%loreley%' OR lower(coalesce(cl.email,'')) LIKE '%loreley%' ORDER BY fecha DESC LIMIT 20;"
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -P pager=off -c "SELECT r.id, r.\"customerName\", r.\"customerPhone\", coalesce(r.\"customerEmail\", '') AS email, r.status, s.nombre AS sucursal, sv.nombre AS servicio, coalesce(b.nombre || ' ' || b.apellido, 'Sin profesional') AS barbero, r.\"customerId\", r.\"approvedAt\", r.\"rejectedAt\", r.\"createdAt\" FROM \"PublicBookingRequest\" r JOIN \"Barberia\" ba ON ba.id = r.\"barberiaId\" JOIN \"Cuenta\" c ON c.id = ba.\"cuentaId\" JOIN \"Sucursal\" s ON s.id = r.\"sucursalId\" JOIN \"Servicio\" sv ON sv.id = r.\"serviceId\" LEFT JOIN \"Barbero\" b ON b.id = r.\"barberId\" WHERE c.\"businessName\" = 'Atlas Barber Club' AND lower(r.\"customerName\") LIKE '%loreley%' ORDER BY r.\"createdAt\" DESC;"
+ npm run prisma:generate
+ npm run build -w @barberos/shared
+ ./node_modules/.bin/tsc -p packages/shared/tsconfig.json --pretty false | cat
+ ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false
+ ./node_modules/.bin/tsc -p apps/web/tsconfig.json --pretty false
+ ./node_modules/.bin/tsc -p apps/api/tsconfig.json --pretty false
+ npm run prisma:generate
+ npm run prisma:push
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -Atc "SELECT c.\"businessName\", u.nombre, u.apellido, u.email FROM \"Cuenta\" c JOIN \"Usuario\" u ON u.id = c.\"ownerId\" WHERE c.\"businessName\" = 'Atlas Barber Club';"
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -Atc "SELECT u.nombre, u.apellido, u.email FROM \"Cuenta\" c JOIN \"Usuario\" u ON u.id = c.\"ownerId\" WHERE c.\"businessName\" = 'Atlas Barber Club';" | cat
+ node -e "const bcrypt=require('bcryptjs'); bcrypt.hash('DemoSegura123!Aa',10).then((hash)=>console.log(hash));"
+ hash=$(node -e "const bcrypt=require('bcryptjs'); bcrypt.hashSync('DemoSegura123!Aa',10) && console.log(bcrypt.hashSync('DemoSegura123!Aa',10))") && psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -v ON_ERROR_STOP=1 -c "UPDATE \"Usuario\" SET \"passwordHash\" = '$hash', \"updatedAt\" = NOW() WHERE email = 'seed.multi.active.owner@barberos.fashion';" && psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -Atc "SELECT nombre, apellido, email FROM \"Usuario\" WHERE email = 'seed.multi.active.owner@barberos.fashion';"
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -Atc "SELECT nombre, apellido, email FROM \"Usuario\" WHERE email = 'seed.multi.active.owner@barberos.fashion';" | cat
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -Atc "SELECT to_regclass('public.\"AppNotification\"');"
+ cd apps/api && npx prisma db push --accept-data-loss
+ psql "postgresql://barberia:barberia123@localhost:5433/barberia_manager" -Atc "SELECT to_regclass('public.\"AppNotification\"');" | cat
+ cd apps/api && npx prisma db push --accept-data-loss | cat
+ git status --short
+ git diff --stat HEAD
+ cd /home/alejandro/dev/barberos && npm run build -w @barberos/shared
+ cd /home/alejandro/dev/barberos && ./node_modules/.bin/tsc -p packages/shared/tsconfig.json --pretty false
+ cd /home/alejandro/dev/barberos && TERM=dumb npm run build -w @barberos/shared
+ cd /home/alejandro/dev/barberos/apps/api && TERM=dumb npm run prisma:generate
+ cd /home/alejandro/dev/barberos && npm run build -w @barberos/shared > /tmp/barberos-shared-build.log 2>&1 && tail -n 50 /tmp/barberos-shared-build.log
+ cd /home/alejandro/dev/barberos/apps/api && npm run prisma:generate > /tmp/barberos-prisma-generate.log 2>&1 && tail -n 50 /tmp/barberos-prisma-generate.log
+ cd /home/alejandro/dev/barberos && npm run test:file -w @barberos/api -- src/modules/payments.recurring.test.ts | tail -n 120
+ cd /home/alejandro/dev/barberos && npm run test:file -w @barberos/api -- src/modules/payments.recurring.test.ts > /tmp/barberos-payments-recurring-isolated.log 2>&1 && tail -n 120 /tmp/barberos-payments-recurring-isolated.log
+ cd /home/alejandro/dev/barberos/apps/api && npx tsx src/scripts/run-api-tests.ts src/modules/public.booking.test.ts src/modules/turnos.overlap.test.ts
+ cd /home/alejandro/dev/barberos/apps/api && npx tsx src/scripts/run-api-tests.ts src/modules/public.booking.test.ts src/modules/turnos.overlap.test.ts > /tmp/barberos-overlap-tests.log 2>&1
+ cd /home/alejandro/dev/barberos/apps/api && node_modules/.bin/tsx src/scripts/run-api-tests.ts src/modules/public.booking.test.ts src/modules/turnos.overlap.test.ts > /tmp/barberos-overlap-tests.log 2>&1 && tail -n 60 /tmp/barberos-overlap-tests.log
+ echo ok > /tmp/copilot-terminal-check.txt
+ cd /home/alejandro/dev/barberos && npm run test -w @barberos/web -- src/pages/PublicBookingRequestsPage.test.tsx
+ cd /home/alejandro/dev/barberos && npx tsx apps/api/src/scripts/test-env.ts > /tmp/barberos-api-env-check.log 2>&1
+ npm run test -w @barberos/api -- src/modules/public.booking.test.ts
+ npm run build -w @barberos/api && npm run build -w @barberos/web
+ CI=1 npm run build -w @barberos/api | cat && CI=1 npm run build -w @barberos/web | cat
+ npm run test -w @barberos/api -- src/modules/public.booking.test.ts >/tmp/barberos-public-booking-test.log 2>&1; printf "%s" "$?" >/tmp/barberos-public-booking-test.exit; npm run build -w @barberos/api >/tmp/barberos-api-build.log 2>&1; printf "%s" "$?" >/tmp/barberos-api-build.exit; npm run build -w @barberos/web >/tmp/barberos-web-build.log 2>&1; printf "%s" "$?" >/tmp/barberos-web-build.exit
+ npm run test -w @barberos/api -- src/modules/public.booking.test.ts >/home/alejandro/dev/barberos/.tmp-public-booking-test.log 2>&1; printf "%s" "$?" >/home/alejandro/dev/barberos/.tmp-public-booking-test.exit
+ cd /home/alejandro/dev/barberos/apps/api && npx tsx --test src/modules/public.booking.test.ts >/home/alejandro/dev/barberos/.tmp-public-booking-test.log 2>&1; printf "%s" "$?" >/home/alejandro/dev/barberos/.tmp-public-booking-test.exit
+ npm run build -w @barberos/web
+ ss -ltnp '( sport = :5174 )'
+ ss -ltnp '( sport = :5174 )' > /home/alejandro/dev/barberos/.port-5174.txt 2>&1
+ lsof -iTCP:5174 -sTCP:LISTEN -n -P > /home/alejandro/dev/barberos/.lsof-5174.txt 2>&1
+ cd /home/alejandro/dev/barberos/apps/api && npx tsx --test src/modules/public.booking.test.ts
+ cd /home/alejandro/dev/barberos/apps/api && npx tsx --test src/modules/public.booking.test.ts > ../.public-booking-test.log 2>&1; printf '%s' "$?" > ../.public-booking-test.exit
+ npm run build -w @barberos/web && npm run build -w @barberos/api
+});

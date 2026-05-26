@@ -1,0 +1,5 @@
+'\\wsl.localhost\Ubuntu\home\alejandro\dev\barberos'
+CMD.EXE se inici¢ con esta ruta como el directorio actual. No se permiten
+rutas UNC. Regresando de manera predeterminada al directorio Windows.
+ERROR: El sistema no ha podido encontrar la clave o el valor del Registro
+especificados.
