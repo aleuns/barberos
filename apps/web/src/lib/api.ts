@@ -5,7 +5,28 @@ export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:4000/api',
 });
 
+const AUTH_STORAGE_KEY = 'barberia-manager-auth';
 const TRUSTED_DEVICE_STORAGE_KEY = 'barberos-trusted-device-token';
+
+function getInitialAuthToken() {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  try {
+    const rawSession = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!rawSession) {
+      return null;
+    }
+
+    const parsedSession = JSON.parse(rawSession) as { token?: unknown };
+    return typeof parsedSession.token === 'string' && parsedSession.token.length > 0
+      ? parsedSession.token
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function resolveAssetUrl(assetPath?: string | null) {
   if (!assetPath) {
@@ -50,6 +71,11 @@ export function setTrustedDeviceToken(token: string | null) {
 
   window.localStorage.removeItem(TRUSTED_DEVICE_STORAGE_KEY);
   delete api.defaults.headers.common[trustedDeviceHeaderName];
+}
+
+const initialAuthToken = getInitialAuthToken();
+if (initialAuthToken) {
+  setApiToken(initialAuthToken);
 }
 
 const initialTrustedDeviceToken = getTrustedDeviceToken();
