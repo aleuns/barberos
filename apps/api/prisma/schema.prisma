@@ -417,6 +417,7 @@ model Usuario {
   updatedAt             DateTime               @updatedAt
   ownedAccount          Cuenta?                @relation("CuentaOwner")
   barberias             UsuarioBarberia[]
+  barberoProfiles       Barbero[]
   movimientosInventario MovimientoInventario[]
   conteosInventario     ConteoInventario[]
   createdPlanPrices     PlanPrice[]             @relation("PlanPriceCreatedBy")
@@ -790,6 +791,7 @@ model UsuarioBarberia {
   usuarioId  String
   barberiaId String
   rol        UserRole
+  activo     Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
@@ -797,6 +799,7 @@ model UsuarioBarberia {
 
   @@unique([usuarioId, barberiaId])
   @@index([barberiaId])
+  @@index([barberiaId, activo])
 }
 
 model Cliente {
@@ -839,6 +842,7 @@ model Cliente {
 
 model Barbero {
   id                 String           @id @default(cuid())
+  usuarioId          String?
   cuentaId           String?
   barberiaId         String
   sucursalId         String
@@ -861,6 +865,7 @@ model Barbero {
   observaciones      String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
+  usuario            Usuario?         @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
   cuenta             Cuenta?          @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
   barberia           Barberia         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   sucursal           Sucursal         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
@@ -873,6 +878,7 @@ model Barbero {
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
 
+  @@index([usuarioId])
   @@index([cuentaId])
   @@index([barberiaId, activo])
   @@index([sucursalId])

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getAccountPlanLimit } from '@barberos/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
@@ -20,6 +21,7 @@ type AccountRow = {
   deletionRequestedAt: string | null;
   deletionReason: string | null;
   barberCount: number;
+  userCount: number;
   subscription: {
     id: string;
     status: string;
@@ -61,6 +63,10 @@ function subscriptionTone(item: AccountRow) {
   }
 
   return 'ok';
+}
+
+function planBarberLimit(plan: AccountRow['plan']) {
+  return getAccountPlanLimit(plan, 'barbers');
 }
 
 export function SystemAccountsPage() {
@@ -214,7 +220,11 @@ export function SystemAccountsPage() {
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Barberos</dt>
-                <dd className="mt-1 font-medium text-stone-900">{item.barberCount} <span className="text-xs font-normal text-stone-500">barberos</span></dd>
+                <dd className="mt-1 font-medium text-stone-900">{item.barberCount}/{planBarberLimit(item.plan)} <span className="text-xs font-normal text-stone-500">del plan</span></dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Usuarios</dt>
+                <dd className="mt-1 font-medium text-stone-900">{item.userCount} <span className="text-xs font-normal text-stone-500">activos</span></dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan</dt>
@@ -251,12 +261,13 @@ export function SystemAccountsPage() {
       </div>
       <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm hidden lg:block">
         <div className="overflow-x-auto">
-          <table className="min-w-[980px] text-sm">
+          <table className="min-w-[1080px] text-sm">
             <thead className="bg-stone-50 text-left text-stone-600">
               <tr>
                 <th className="px-2 py-1.5 font-semibold">Cuenta</th>
                 <th className="px-2 py-1.5 font-semibold">Owner</th>
                 <th className="px-2 py-1.5 font-semibold">Barberos</th>
+                <th className="px-2 py-1.5 font-semibold">Usuarios</th>
                 <th className="px-2 py-1.5 font-semibold">Plan</th>
                 <th className="px-2 py-1.5 font-semibold">Suscripción</th>
                 <th className="px-2 py-1.5 font-semibold">Facturación</th>
@@ -266,11 +277,11 @@ export function SystemAccountsPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-2 py-4 text-center text-stone-500">Cargando cuentas...</td>
+                  <td colSpan={8} className="px-2 py-4 text-center text-stone-500">Cargando cuentas...</td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-2 py-4 text-center text-stone-500">No encontramos cuentas con esos filtros.</td>
+                  <td colSpan={8} className="px-2 py-4 text-center text-stone-500">No encontramos cuentas con esos filtros.</td>
                 </tr>
               ) : filteredItems.map((item) => (
                 <tr key={item.accountId} className="border-t border-stone-100 align-middle">
@@ -286,7 +297,12 @@ export function SystemAccountsPage() {
                     </div>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
-                    <p className="font-medium text-stone-900">{item.barberCount}</p>
+                    <p className="font-medium text-stone-900">{item.barberCount}/{planBarberLimit(item.plan)}</p>
+                    <p className="text-xs text-stone-500">uso del plan</p>
+                  </td>
+                  <td className="px-2 py-2 whitespace-nowrap">
+                    <p className="font-medium text-stone-900">{item.userCount}</p>
+                    <p className="text-xs text-stone-500">usuarios activos</p>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <div className="flex items-center">

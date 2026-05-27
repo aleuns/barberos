@@ -86,6 +86,7 @@ async function createRoleFixture(): Promise<Fixture> {
   const [barberProfile, otherBarberProfile, cliente, servicio] = await Promise.all([
     prisma.barbero.create({
       data: {
+        usuarioId: barber.id,
         barberiaId: barberia.id,
         sucursalId: sucursal.id,
         nombre: 'Barber',
@@ -285,6 +286,53 @@ test('BARBERO only sees and operates on own lookup and operational records', asy
     assert.equal(turnosResponse.statusCode, 200);
     assert.equal(ventasResponse.statusCode, 200);
     assert.equal(forbiddenTurnoResponse.statusCode, 403);
+
+    const barberos = barberosResponse.json() as Array<{ id: string }>;
+    const turnos = turnosResponse.json() as Array<{ id: string }>;
+    const ventas = ventasResponse.json() as Array<{ id: string }>;
+
+    assert.deepEqual(barberos.map((item) => item.id), [fixture.barberProfileId]);
+    assert.deepEqual(turnos.map((item) => item.id), [fixture.ownTurnoId]);
+    assert.deepEqual(ventas.map((item) => item.id), [fixture.ownVentaId]);
+  } finally {
+    await cleanupRoleFixture(fixture);
+    await app.close();
+  }
+});
+
+test('BARBERO keeps own scope through explicit barbero link even if email changes', async () => {
+  const app = await buildServer();
+  const fixture = await createRoleFixture();
+
+  try {
+    const barber = await prisma.usuario.update({
+      where: { id: fixture.barberId },
+      data: {
+        email: `updated-${Date.now()}@example.com`,
+      },
+    });
+
+    const [barberosResponse, turnosResponse, ventasResponse] = await Promise.all([
+      app.inject({
+        method: 'GET',
+        url: '/api/barberos',
+        headers: authHeader(app, barber.id, barber.email, fixture.barberiaId),
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/turnos',
+        headers: authHeader(app, barber.id, barber.email, fixture.barberiaId),
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/ventas',
+        headers: authHeader(app, barber.id, barber.email, fixture.barberiaId),
+      }),
+    ]);
+
+    assert.equal(barberosResponse.statusCode, 200);
+    assert.equal(turnosResponse.statusCode, 200);
+    assert.equal(ventasResponse.statusCode, 200);
 
     const barberos = barberosResponse.json() as Array<{ id: string }>;
     const turnos = turnosResponse.json() as Array<{ id: string }>;

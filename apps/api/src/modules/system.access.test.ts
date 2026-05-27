@@ -262,7 +262,7 @@ test('superadmin can access /api/system/version with safe fallback metadata', as
   }
 });
 
-test('superadmin subscriptions list includes barber counts per account', async () => {
+test('superadmin subscriptions list includes barber and user counts per account', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
 
@@ -285,6 +285,7 @@ test('superadmin subscriptions list includes barber counts per account', async (
 
     assert.ok(targetAccount);
     assert.equal(targetAccount.barberCount, 1);
+    assert.equal(targetAccount.userCount, 2);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

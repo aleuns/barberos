@@ -9,6 +9,7 @@ import { useI18n } from '../shared/i18n/i18n';
 
 type Barber = {
   id: string;
+  usuarioId?: string | null;
   nombre: string;
   apellido: string;
   telefono: string;
@@ -54,6 +55,8 @@ type BarberFormState = {
   apellido: string;
   telefono: string;
   email: string;
+  createUserAccess: boolean;
+  sendActivationEmail: boolean;
   colorCalendario: string;
   porcentajeComision: string;
   publicRole: string;
@@ -66,6 +69,8 @@ const emptyForm: BarberFormState = {
   apellido: '',
   telefono: '',
   email: '',
+  createUserAccess: false,
+  sendActivationEmail: false,
   colorCalendario: '#a95d2d',
   porcentajeComision: '0',
   publicRole: '',
@@ -87,6 +92,7 @@ export function BarberosPage() {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiErrorDescriptor | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [publicServices, setPublicServices] = useState<PublicService[]>([]);
   const [publicProfessionalConfigs, setPublicProfessionalConfigs] = useState<PublicProfessionalConfig[]>([]);
   const [publicConfigMessage, setPublicConfigMessage] = useState<string | null>(null);
@@ -95,6 +101,7 @@ export function BarberosPage() {
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
+  const [accessBusyBarberId, setAccessBusyBarberId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -178,6 +185,7 @@ export function BarberosPage() {
     setEditingId(null);
     setForm(emptyForm);
     setError(null);
+    setNotice(null);
     setPendingPhotoFile(null);
     setPendingPhotoPreview(null);
     setRemovePhoto(false);
@@ -197,6 +205,8 @@ export function BarberosPage() {
       apellido: barbero.apellido,
       telefono: barbero.telefono,
       email: barbero.email || '',
+      createUserAccess: false,
+      sendActivationEmail: false,
       colorCalendario: barbero.colorCalendario || '#a95d2d',
       porcentajeComision: String(barbero.porcentajeComision ?? 0),
       publicRole: barbero.publicRole || '',
@@ -249,6 +259,8 @@ export function BarberosPage() {
       apellido: form.apellido,
       telefono: form.telefono,
       email: form.email,
+      createUserAccess: !editingId ? form.createUserAccess : false,
+      sendActivationEmail: !editingId ? form.createUserAccess && form.sendActivationEmail : false,
       colorCalendario: form.colorCalendario,
       porcentajeComision: Number(form.porcentajeComision || 0),
       publicRole: form.publicRole || null,
@@ -278,6 +290,7 @@ export function BarberosPage() {
 
   async function handleDisable(id: string) {
     setError(null);
+    setNotice(null);
     try {
       await api.delete(`/barberos/${id}`);
       if (editingId === id) {
@@ -291,6 +304,53 @@ export function BarberosPage() {
     } catch (deleteError) {
       setError(describeApiError(deleteError, { fallback: 'No pudimos desactivar el barbero. Intentá nuevamente.' }));
     }
+  }
+
+  async function handleManageAccess(barbero: Barber) {
+    if (!barbero.email?.trim()) {
+      setError({ message: 'Debes cargar un email válido en la ficha del barbero antes de crear acceso.' });
+      return;
+    }
+
+    setAccessBusyBarberId(barbero.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      await api.post(`/barberos/${barbero.id}/access`, { sendActivationEmail: true });
+      setNotice(barbero.usuarioId
+        ? 'Se reenviò la activación del acceso del barbero.'
+        : 'Se creó el acceso del barbero y se envió la activación por email.');
+      await load();
+    } catch (accessError) {
+      setError(describeApiError(accessError, { fallback: 'No pudimos preparar el acceso del barbero.' }));
+    } finally {
+      setAccessBusyBarberId(null);
+    }
+  }
+
+  function getBarberAccessLabel(barbero: Barber) {
+    if (!barbero.email?.trim()) {
+      return 'Sin email';
+    }
+
+    if (barbero.usuarioId) {
+      return 'Con acceso';
+    }
+
+    return 'Sin acceso';
+  }
+
+  function getBarberAccessBadgeClasses(barbero: Barber) {
+    if (!barbero.email?.trim()) {
+      return 'border-stone-200 bg-stone-100 text-stone-700';
+    }
+
+    if (barbero.usuarioId) {
+      return 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    }
+
+    return 'border-amber-200 bg-amber-50 text-amber-800';
   }
 
   async function handleSavePublicServices(barberoId: string) {
@@ -399,6 +459,16 @@ export function BarberosPage() {
       </div>
 
       {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
+      {notice ? (
+        <section className="rounded-3xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800">
+          <div className="flex items-start justify-between gap-4">
+            <p>{notice}</p>
+            <button type="button" className="rounded-full border border-emerald-200 px-3 py-1 text-xs font-semibold" onClick={() => setNotice(null)}>
+              Cerrar
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       {viewMode === 'form' ? (
         <form onSubmit={handleSubmit} className="space-y-5 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
@@ -447,6 +517,51 @@ export function BarberosPage() {
               <span className="mb-2 block">Email</span>
               <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} />
             </label>
+            {editingBarber ? (
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="font-medium text-stone-900">Acceso del barbero</p>
+                    <p className="mt-1 text-xs text-stone-500">Esta acción usa el email guardado actualmente. Si lo cambiaste arriba, primero guardá la ficha.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${getBarberAccessBadgeClasses(editingBarber)}`}>
+                      {getBarberAccessLabel(editingBarber)}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={accessBusyBarberId === editingBarber.id || !editingBarber.email}
+                      className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60"
+                      onClick={() => void handleManageAccess(editingBarber)}
+                    >
+                      {accessBusyBarberId === editingBarber.id
+                        ? 'Procesando...'
+                        : editingBarber.usuarioId
+                          ? 'Reenviar activación'
+                          : 'Crear acceso'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+            {!editingId ? (
+              <label className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
+                <input type="checkbox" className="mt-1 h-4 w-4 rounded border-stone-300" checked={form.createUserAccess} onChange={(event) => setForm((current) => ({ ...current, createUserAccess: event.target.checked, sendActivationEmail: event.target.checked ? current.sendActivationEmail : false }))} />
+                <span>
+                  <span className="block font-medium text-stone-900">Crear acceso de usuario para este barbero</span>
+                  <span className="mt-1 block text-xs text-stone-500">Genera o reutiliza un usuario BARBERO en la barbería activa usando este email.</span>
+                </span>
+              </label>
+            ) : null}
+            {!editingId && form.createUserAccess ? (
+              <label className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
+                <input type="checkbox" className="mt-1 h-4 w-4 rounded border-stone-300" checked={form.sendActivationEmail} onChange={(event) => setForm((current) => ({ ...current, sendActivationEmail: event.target.checked }))} />
+                <span>
+                  <span className="block font-medium text-stone-900">Enviar activación por email</span>
+                  <span className="mt-1 block text-xs text-stone-500">El profesional recibe un enlace para validar correo y definir su contraseña.</span>
+                </span>
+              </label>
+            ) : null}
             <label className="text-sm text-stone-700">
               <span className="mb-2 block">Comisión (%)</span>
               <input type="number" min={0} max={100} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.porcentajeComision} onChange={(event) => setForm((current) => ({ ...current, porcentajeComision: event.target.value }))} />
@@ -626,9 +741,16 @@ export function BarberosPage() {
                     {barbero.observaciones ? <p className="mt-3 text-sm text-stone-500">{barbero.observaciones}</p> : null}
 
                     <div className="mt-4 rounded-[1.25rem] border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${getBarberAccessBadgeClasses(barbero)}`}>
+                          {getBarberAccessLabel(barbero)}
+                        </span>
+                      </div>
+                      <p className="mt-2">
                       {publicConfigByBarberId.get(barbero.id)
                         ? 'Servicios públicos y agenda disponibles desde el botón Servicios.'
                         : 'La configuración pública de este profesional todavía no está disponible.'}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -639,6 +761,18 @@ export function BarberosPage() {
                   </button>
                   <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => startManagingServices(barbero)}>
                     Servicios
+                  </button>
+                  <button
+                    type="button"
+                    disabled={accessBusyBarberId === barbero.id || !barbero.email}
+                    className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-60"
+                    onClick={() => void handleManageAccess(barbero)}
+                  >
+                    {accessBusyBarberId === barbero.id
+                      ? 'Procesando...'
+                      : barbero.usuarioId
+                        ? 'Reenviar activación'
+                        : 'Crear acceso'}
                   </button>
                   <button type="button" className="rounded-2xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600" onClick={() => void handleDisable(barbero.id)}>
                     Desactivar

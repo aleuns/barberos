@@ -3,11 +3,13 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Prisma, TwoFactorMethod } from '@prisma/client';
 import { loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
+import { z } from 'zod';
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
 import { sendMail } from '../lib/mail';
 import { createInitialSubscriptionWithSnapshot, serializeSubscription } from '../lib/payments';
 import { prisma } from '../lib/prisma';
+import { issueUserAccessSetupEmail } from '../lib/user-access-setup';
 import { buildOtpAuthUri, buildTrustedDeviceRecord, consumeRecoveryCode, decryptText, encryptText, generateEmailOtpCode, generateRecoveryCodes, generateTotpSecret, hashOpaqueToken, maskEmail, resolveEmailOtpExpiry, resolveLoginChallengeExpiry, resolveTotpSetupExpiry, verifyTotpCode } from '../lib/two-factor';
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
@@ -61,6 +63,11 @@ const authUserIncludeLegacy = {
     orderBy: { createdAt: 'asc' as const },
   },
 } as const;
+
+const accessSetupCompleteSchema = z.object({
+  token: z.string().trim().min(16),
+  password: z.string().trim().min(8),
+});
 
 function isAuthAccountStorageUnavailable(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
@@ -1352,6 +1359,46 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     return {
       verified: true,
       alreadyVerified: false,
+    };
+  });
+
+  app.post('/auth/access/setup/complete', async (request, reply) => {
+    const input = accessSetupCompleteSchema.parse(request.body);
+    const tokenHash = crypto.createHash('sha256').update(input.token).digest('hex');
+    const user = await prisma.usuario.findFirst({
+      where: {
+        emailVerificationHash: tokenHash,
+      },
+      select: {
+        id: true,
+        emailVerifiedAt: true,
+        emailVerificationExpiresAt: true,
+      },
+    });
+
+    if (!user) {
+      return reply.badRequest('El enlace de activacion no es valido. Solicita uno nuevo.');
+    }
+
+    if (!user.emailVerificationExpiresAt || user.emailVerificationExpiresAt.getTime() < Date.now()) {
+      return reply.badRequest('El enlace de activacion vencio. Solicita uno nuevo.');
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 10);
+
+    await prisma.usuario.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+        emailVerificationHash: null,
+        emailVerificationExpiresAt: null,
+      },
+    });
+
+    return {
+      completed: true,
+      emailVerified: true,
     };
   });
 }

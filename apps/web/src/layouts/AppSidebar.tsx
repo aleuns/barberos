@@ -283,6 +283,13 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'settings',
     },
     {
+      key: 'usuarios',
+      label: 'Usuarios',
+      path: '/app/usuarios',
+      icon: <Users size={18} />,
+      requiredPermission: 'settings',
+    },
+    {
       key: 'configuracion',
       label: t('sidebar.settings'),
       path: '/app/configuracion',

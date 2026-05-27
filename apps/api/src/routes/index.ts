@@ -20,6 +20,7 @@ import { registerPublicRoutes } from '../modules/public';
 import { registerReporteRoutes } from '../modules/reportes';
 import { registerReferralRoutes } from '../modules/referrals';
 import { registerSystemRoutes } from '../modules/system';
+import { registerAccountUserRoutes } from '../modules/account-users';
 
 export async function registerRoutes(app: FastifyInstance) {
   await registerPublicRoutes(app);
@@ -43,4 +44,5 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerVentaRoutes(app);
   await registerCajaRoutes(app);
   await registerReporteRoutes(app);
+  await registerAccountUserRoutes(app);
 }

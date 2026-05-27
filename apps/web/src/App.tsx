@@ -45,6 +45,7 @@ import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
 import { SystemReferralsPage } from './pages/SystemReferralsPage';
+import { AccountUsersPage } from './pages/AccountUsersPage';
 import { resolveHostLandingSlug } from './lib/publicLandingRouting';
 
 const SmokeLoginPage = smokeLoginEnabled ? lazy(() => import('./pages/SmokeLoginPage').then((module) => ({ default: module.SmokeLoginPage }))) : null;
@@ -257,6 +258,7 @@ export default function App() {
             <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />
             <Route path="caja-mensual" element={<RoleGate permission="cash"><CajaMensualPage /></RoleGate>} />
             <Route path="reportes" element={<ReportsGate><ReportesPage /></ReportsGate>} />
+            <Route path="usuarios" element={<RoleGate permission="settings"><AccountUsersPage /></RoleGate>} />
           </Route>
         </Route>
       </Route>

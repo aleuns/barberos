@@ -1072,24 +1072,48 @@ export async function registerSystemRoutes(app: FastifyInstance) {
   });
 
   app.get('/system/subscriptions', systemAccess, async () => {
-    const items = await prisma.cuenta.findMany({
+    const accounts = await prisma.cuenta.findMany({
       include: {
         owner: {
           select: { id: true, nombre: true, apellido: true, email: true },
         },
         subscription: true,
-        _count: {
-          select: {
-            barberos: true,
+        barberos: {
+          where: {
+            activo: true,
           },
+          select: { id: true },
         },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
 
+    const userCountsByAccountId = new Map(
+      await Promise.all(accounts.map(async (account) => {
+        const memberships = await prisma.usuarioBarberia.findMany({
+          where: {
+            activo: true,
+            barberia: {
+              cuentaId: account.id,
+            },
+            usuario: {
+              activo: true,
+              platformRole: 'USER',
+            },
+          },
+          distinct: ['usuarioId'],
+          select: {
+            usuarioId: true,
+          },
+        });
+
+        return [account.id, memberships.length] as const;
+      })),
+    );
+
     return {
-      items: items.map((account) => ({
+      items: accounts.map((account) => ({
         accountId: account.id,
         businessName: account.businessName,
         owner: account.owner,
@@ -1098,7 +1122,8 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         deletedAt: account.deletedAt,
         deletionRequestedAt: account.deletionRequestedAt,
         deletionReason: account.deletionReason,
-        barberCount: account._count.barberos,
+        barberCount: account.barberos.length,
+        userCount: userCountsByAccountId.get(account.id) ?? 0,
         subscription: account.subscription
           ? {
               id: account.subscription.id,
