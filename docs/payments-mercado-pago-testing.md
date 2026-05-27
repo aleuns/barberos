@@ -159,14 +159,19 @@ Nota de implementación actual:
 
 - hoy el API redirige hacia `"/payment/mercadopago/return"` sobre `WEB_ORIGIN`;
 - esa ruta debe existir y resolver el estado del pago para continuar el flujo hacia `pending`, `success`, `failure` o dashboard según corresponda;
-- en producción conviene servir `https://app.barberos.fashion/payment/mercadopago/return` como archivo estático dedicado antes del fallback `try_files ... /index.html` de la SPA, para que nginx no entregue el `index.html` genérico en esa URL.
+- en producción conviene mantener `https://app.barberos.fashion/payment/mercadopago/return` como URL pública, pero proxyarla al archivo estático `payment/mercadopago/return.html` antes del fallback de la SPA, para que Nginx devuelva `text/html` real y no `application/octet-stream`.
 
 Bloque sugerido para `app.barberos.fashion`:
 
 ```nginx
 location = /payment/mercadopago/return {
-  try_files /payment/mercadopago/return =404;
-  add_header Cache-Control "no-store";
+  proxy_pass http://web:80/payment/mercadopago/return.html;
+  proxy_http_version 1.1;
+
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto https;
 }
 
 location / {

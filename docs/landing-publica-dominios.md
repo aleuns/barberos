@@ -188,8 +188,13 @@ server {
     index index.html;
 
     location = /payment/mercadopago/return {
-        try_files /payment/mercadopago/return =404;
-        add_header Cache-Control "no-store";
+        proxy_pass http://web:80/payment/mercadopago/return.html;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
     }
 
     location /assets/ {
@@ -216,8 +221,13 @@ server {
     index index.html;
 
     location = /payment/mercadopago/return {
-        try_files /payment/mercadopago/return =404;
-        add_header Cache-Control "no-store";
+        proxy_pass http://web:80/payment/mercadopago/return.html;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
     }
 
     location /assets/ {
@@ -232,7 +242,7 @@ server {
     }
 }
 
-Para el retorno de Mercado Pago en producción conviene dejar esta excepción explícita. Así `https://app.barberos.fashion/payment/mercadopago/return` sirve el archivo estático dedicado generado por el frontend en `dist/payment/mercadopago/return` y no el `index.html` genérico de la SPA.
+Para el retorno de Mercado Pago en producción conviene dejar esta excepción explícita. Así `https://app.barberos.fashion/payment/mercadopago/return` sigue siendo la URL pública, pero Nginx obtiene `payment/mercadopago/return.html` desde `web` y lo entrega con `Content-Type: text/html` en lugar de resolverlo como un archivo sin extensión.
 
 server {
     listen 443 ssl http2;
