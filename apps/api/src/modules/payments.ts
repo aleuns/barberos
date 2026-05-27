@@ -1418,7 +1418,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       });
       recurringPayloadSummary = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
 
-      if (runtimeMercadoPagoConfig.environment === 'sandbox' && runtimeMercadoPagoConfig.sellerUserId) {
+      if (runtimeMercadoPagoConfig.sellerUserId) {
         try {
           const validation = await validateMercadoPagoConnection({ sellerUserId: runtimeMercadoPagoConfig.sellerUserId });
           currentMercadoPagoUserSummary = summarizeMercadoPagoUser(validation.user);
@@ -1438,7 +1438,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
               ...debugConfig,
               currentUserError: error instanceof Error ? error.message : 'fetch_current_user_failed',
             },
-          }, 'Mercado Pago sandbox seller diagnostics failed');
+          }, 'Mercado Pago seller diagnostics failed');
         }
       }
 
