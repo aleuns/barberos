@@ -1546,7 +1546,13 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       };
     } catch (error) {
       const providerError = error instanceof MercadoPagoApiError ? sanitizeMercadoPagoApiError(error.raw) : null;
-      await storeMercadoPagoLastError(providerError?.humanizedMessage ?? (error instanceof Error ? error.message : 'create_preapproval_failed'), request.authUser?.id ?? null);
+      const errorStatusCode = error instanceof MercadoPagoApiError ? error.statusCode : null;
+      const errorContext = error instanceof MercadoPagoApiError ? error.context : null;
+      const lastErrorMessage = errorStatusCode
+        ? `${errorStatusCode}: ${providerError?.humanizedMessage ?? (error instanceof Error ? error.message : 'create_preapproval_failed')}`
+        : providerError?.humanizedMessage ?? (error instanceof Error ? error.message : 'create_preapproval_failed');
+
+      await storeMercadoPagoLastError(lastErrorMessage, request.authUser?.id ?? null);
       const debugConfig = await getMercadoPagoDebugConfig();
       request.log.error({
         mercadopago: {
@@ -1554,9 +1560,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           payload: recurringPayloadSummary,
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
-          errorStatusCode: error instanceof MercadoPagoApiError ? error.statusCode : null,
+          errorStatusCode,
           errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
           errorRaw: error instanceof MercadoPagoApiError ? error.raw : null,
+          errorContext,
           providerError,
         },
         accountId: account.id,
@@ -1585,6 +1592,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           payload: recurringPayloadSummary,
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
+          errorStatusCode,
+          errorMessage: error instanceof Error ? error.message : 'create_preapproval_failed',
+          errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
+          errorContext,
           providerError,
         },
       });

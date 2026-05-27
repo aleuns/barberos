@@ -165,7 +165,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
 
     assert.equal(response.statusCode, 200);
     const body = response.json();
-    assert.equal(body.checkoutUrl, 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_123');
+    assert.equal(body.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_123');
     assert.equal(body.subscription.plan, 'MULTI_BRANCH');
     assert.equal(body.subscription.providerReferenceType, 'PREAPPROVAL');
     assert.equal(body.subscription.providerReferenceId, 'pre_123');
@@ -299,7 +299,7 @@ test('POST /api/payments/subscription/change-plan programa un upgrade sin cambia
 
     assert.equal(response.statusCode, 200);
     const body = response.json();
-    assert.equal(body.checkoutUrl, 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_upgrade');
+    assert.equal(body.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_upgrade');
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });

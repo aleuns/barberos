@@ -307,7 +307,7 @@ export function validateMercadoPagoBackUrl(value?: string | null, options?: { re
   return { valid: true, value: candidate };
 }
 
-export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL, mercadopagoEnv = env.MERCADOPAGO_ENV) {
+export function getRecurringPaymentReturnUrl(backUrl = new URL(WEB_MERCADOPAGO_RETURN_PATH, env.WEB_ORIGIN).toString(), mercadopagoEnv = env.MERCADOPAGO_ENV) {
   const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: mercadopagoEnv === 'production' });
   if (!validation.valid) {
     throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
@@ -482,6 +482,7 @@ export function summarizeMercadoPagoRecurringSubscriptionPayload(payload: Record
   } | undefined;
   const backUrl = payload.back_url;
   const backUrlString = typeof backUrl === 'string' ? backUrl : null;
+  const notificationUrl = typeof payload.notification_url === 'string' ? payload.notification_url : null;
 
   return {
     reason: payload.reason ?? null,
@@ -497,7 +498,7 @@ export function summarizeMercadoPagoRecurringSubscriptionPayload(payload: Record
     hasAutoReturn: Object.hasOwn(payload, 'auto_return'),
     backUrlIsArray: Array.isArray(backUrl),
     backUrlIsObject: typeof backUrl === 'object' && backUrl !== null && !Array.isArray(backUrl),
-    notificationUrl: payload.notification_url ?? null,
+    notificationUrl,
     status: payload.status ?? null,
     frequency: autoRecurring?.frequency ?? null,
     frequencyType: autoRecurring?.frequency_type ?? null,
@@ -525,17 +526,28 @@ type MercadoPagoApiErrorPayload = {
   }>;
 };
 
+type MercadoPagoRecurringRequestContext = {
+  payload: ReturnType<typeof summarizeMercadoPagoRecurringSubscriptionPayload>;
+  backUrl: string | null;
+  notificationUrl: string | null;
+  configurationSource: string;
+  sellerUserIdMasked: string | null;
+  backUrlCharCodes: number[] | null;
+};
+
 export class MercadoPagoApiError extends Error {
   statusCode: number;
   raw: string;
   payload: MercadoPagoApiErrorPayload | null;
+  context: MercadoPagoRecurringRequestContext | null;
 
-  constructor(statusCode: number, raw: string) {
+  constructor(statusCode: number, raw: string, context: MercadoPagoRecurringRequestContext | null = null) {
     super(humanizeMercadoPagoApiError(raw));
     this.name = 'MercadoPagoApiError';
     this.statusCode = statusCode;
     this.raw = raw;
     this.payload = parseMercadoPagoApiError(raw);
+    this.context = context;
   }
 }
 
@@ -593,8 +605,8 @@ export function sanitizeMercadoPagoApiError(raw: string) {
   };
 }
 
-function buildMercadoPagoApiError(statusCode: number, raw: string) {
-  return new MercadoPagoApiError(statusCode, raw);
+function buildMercadoPagoApiError(statusCode: number, raw: string, context?: MercadoPagoRecurringRequestContext | null) {
+  return new MercadoPagoApiError(statusCode, raw, context ?? null);
 }
 
 export async function createMercadoPagoSubscriptionCheckout(input: {
@@ -664,14 +676,22 @@ export async function createMercadoPagoRecurringSubscription(input: {
     return null;
   }
 
+  const requestSummary = summarizeMercadoPagoRecurringSubscriptionPayload(payload);
   const rawBackUrl = payload.back_url;
+  const sellerUserIdMasked = runtimeConfig.sellerUserId ? `${runtimeConfig.sellerUserId.slice(0, 2)}***${runtimeConfig.sellerUserId.slice(-2)}` : null;
   input.logger?.info({
     mercadopago: {
-      payloadJson: JSON.stringify(payload),
+      source: runtimeConfig.source,
+      operational: runtimeConfig.operational,
+      configurationSource: runtimeConfig.source,
+      sellerUserIdMasked,
+      backUrl: rawBackUrl,
       backUrlJson: JSON.stringify(rawBackUrl),
       backUrlType: typeof rawBackUrl,
       backUrlLength: typeof rawBackUrl === 'string' ? rawBackUrl.length : null,
       backUrlCharCodes: typeof rawBackUrl === 'string' ? Array.from(rawBackUrl).map((char) => char.charCodeAt(0)) : null,
+      notificationUrl: requestSummary.notificationUrl,
+      payload: requestSummary,
       hasBackUrlsObject: Object.hasOwn(payload, 'back_urls'),
       hasAutoReturn: Object.hasOwn(payload, 'auto_return'),
       backUrlIsArray: Array.isArray(rawBackUrl),
@@ -690,7 +710,14 @@ export async function createMercadoPagoRecurringSubscription(input: {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw buildMercadoPagoApiError(response.status, errorText);
+    throw buildMercadoPagoApiError(response.status, errorText, {
+      payload: requestSummary,
+      backUrl: rawBackUrl,
+      notificationUrl: requestSummary.notificationUrl,
+      configurationSource: runtimeConfig.source,
+      sellerUserIdMasked,
+      backUrlCharCodes: typeof rawBackUrl === 'string' ? Array.from(rawBackUrl).map((char) => char.charCodeAt(0)) : null,
+    });
   }
 
   return response.json() as Promise<{
@@ -1151,10 +1178,6 @@ export function paidPlanIdMatchesAccountPlan(planId: 'professional_monthly' | 'm
 }
 
 export function resolveMercadoPagoCheckoutUrl(preference: { init_point?: string | null; sandbox_init_point?: string | null }) {
-  if (env.MERCADOPAGO_ENV === 'sandbox') {
-    return preference.sandbox_init_point ?? preference.init_point ?? null;
-  }
-
   return preference.init_point ?? preference.sandbox_init_point ?? null;
 }
 

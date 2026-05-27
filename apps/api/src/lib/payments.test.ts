@@ -20,13 +20,13 @@ import {
   validateMercadoPagoBackUrl,
 } from './payments';
 
-test('resolveMercadoPagoCheckoutUrl prefers sandbox url in sandbox env', () => {
+test('resolveMercadoPagoCheckoutUrl prefers init_point and falls back to sandbox_init_point', () => {
   const checkoutUrl = resolveMercadoPagoCheckoutUrl({
     init_point: 'https://www.mercadopago.com/checkout/v1/redirect?pref_id=prod',
     sandbox_init_point: 'https://sandbox.mercadopago.com/checkout/v1/redirect?pref_id=test',
   });
 
-  assert.equal(checkoutUrl, 'https://sandbox.mercadopago.com/checkout/v1/redirect?pref_id=test');
+  assert.equal(checkoutUrl, 'https://www.mercadopago.com/checkout/v1/redirect?pref_id=prod');
 });
 
 test('buildMercadoPagoSubscriptionPreferencePayload includes back_urls and omits auto_return for localhost', () => {
@@ -88,6 +88,7 @@ test('buildMercadoPagoRecurringSubscriptionPayload normalizes legacy api return 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
   assert.equal(new URL(String(payload?.back_url)).pathname, '/payment/mercadopago/return');
+  assert.equal(new URL(String(payload?.notification_url)).pathname, '/api/payments/mercado-pago/webhook');
   assert.equal('back_urls' in (payload ?? {}), false);
   assert.equal('auto_return' in (payload ?? {}), false);
   assert.equal(payload?.payer_email, 'owner@example.com');
@@ -97,6 +98,31 @@ test('buildMercadoPagoRecurringSubscriptionPayload normalizes legacy api return 
     transaction_amount: expectedAmount,
     currency_id: 'ARS',
   });
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload uses the canonical web return url by default', () => {
+  const payload = buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: 'owner@example.com',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  });
+
+  assert.ok(payload);
+  assert.equal(new URL(String(payload?.back_url)).pathname, '/payment/mercadopago/return');
 });
 
 test('getRecurringPaymentReturnUrl rewrites legacy api callback to canonical web callback', () => {
