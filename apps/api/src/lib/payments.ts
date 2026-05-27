@@ -33,6 +33,8 @@ const recurringFrequencyByCycle: Record<BillingCycle, { frequency: number; frequ
 };
 
 const DEFAULT_GRACE_PERIOD_DAYS = 7;
+const LEGACY_MERCADOPAGO_RETURN_PATH = '/api/payments/mercado-pago/return';
+const WEB_MERCADOPAGO_RETURN_PATH = '/payment/mercadopago/return';
 
 function addMonths(date: Date, months: number) {
   const next = new Date(date);
@@ -309,6 +311,17 @@ export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL,
   const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: mercadopagoEnv === 'production' });
   if (!validation.valid) {
     throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
+  }
+
+  const parsedBackUrl = new URL(validation.value);
+  if (parsedBackUrl.pathname === LEGACY_MERCADOPAGO_RETURN_PATH) {
+    const canonicalWebReturnUrl = new URL(WEB_MERCADOPAGO_RETURN_PATH, env.WEB_ORIGIN).toString();
+    const canonicalValidation = validateMercadoPagoBackUrl(canonicalWebReturnUrl, { requireHttps: mercadopagoEnv === 'production' });
+    if (!canonicalValidation.valid) {
+      throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
+    }
+
+    return canonicalValidation.value;
   }
 
   return validation.value;

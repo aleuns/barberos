@@ -10,6 +10,7 @@ import { smokeLoginEnabled } from './lib/runtimeEnv';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentCancelledPage } from './pages/PaymentCancelledPage';
 import { PaymentFailurePage } from './pages/PaymentFailurePage';
+import { PaymentMercadoPagoReturnPage } from './pages/PaymentMercadoPagoReturnPage';
 import { PaymentPendingPage } from './pages/PaymentPendingPage';
 import { PaymentSuspendedPage } from './pages/PaymentSuspendedPage';
 import { PaymentSuccessPage } from './pages/PaymentSuccessPage';
@@ -208,6 +209,7 @@ export default function App() {
       <Route path="/registro" element={<RegisterPage />} />
       <Route path="/payment/success" element={<PaymentSuccessPage />} />
       <Route path="/payment/pending" element={<PaymentPendingPage />} />
+      <Route path="/payment/mercadopago/return" element={<PaymentMercadoPagoReturnPage />} />
       <Route path="/payment/failure" element={<PaymentFailurePage />} />
       <Route path="/payment/suspended" element={<PaymentSuspendedPage />} />
       <Route path="/payment/cancelled" element={<PaymentCancelledPage />} />

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildMercadoPagoRecurringSubscriptionPayload,
   buildMercadoPagoSubscriptionPreferencePayload,
+  getRecurringPaymentReturnUrl,
   getMercadoPagoConfig,
   humanizeMercadoPagoApiError,
   mapMercadoPagoPreapprovalStatus,
@@ -59,7 +60,7 @@ test('buildMercadoPagoSubscriptionPreferencePayload includes back_urls and omits
   assert.equal('payer' in (payload ?? {}), false);
 });
 
-test('buildMercadoPagoRecurringSubscriptionPayload sends string back_url and keeps recurring metadata', () => {
+test('buildMercadoPagoRecurringSubscriptionPayload normalizes legacy api return urls and keeps recurring metadata', () => {
   const expectedAmount = getMercadoPagoConfig('PROFESSIONAL', 'AR')?.price;
   const payload = buildMercadoPagoRecurringSubscriptionPayload({
     plan: 'PROFESSIONAL',
@@ -86,7 +87,7 @@ test('buildMercadoPagoRecurringSubscriptionPayload sends string back_url and kee
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.equal(payload?.back_url, 'https://api.barberos.fashion/api/payments/mercado-pago/return');
+  assert.equal(new URL(String(payload?.back_url)).pathname, '/payment/mercadopago/return');
   assert.equal('back_urls' in (payload ?? {}), false);
   assert.equal('auto_return' in (payload ?? {}), false);
   assert.equal(payload?.payer_email, 'owner@example.com');
@@ -96,6 +97,12 @@ test('buildMercadoPagoRecurringSubscriptionPayload sends string back_url and kee
     transaction_amount: expectedAmount,
     currency_id: 'ARS',
   });
+});
+
+test('getRecurringPaymentReturnUrl rewrites legacy api callback to canonical web callback', () => {
+  const returnUrl = getRecurringPaymentReturnUrl('https://api.barberos.fashion/api/payments/mercado-pago/return', 'sandbox');
+
+  assert.equal(new URL(returnUrl).pathname, '/payment/mercadopago/return');
 });
 
 test('validateMercadoPagoBackUrl accepts explicit production https url', () => {
