@@ -1,6 +1,26 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { type AccountFeature, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
+import { type AccountFeature, type AccountPlan, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
 import { prisma } from './prisma';
+import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+
+export async function resolveAccountPlanLimit(plan: AccountPlan, limitKey: 'branches' | 'barbers' | 'users' | 'clients') {
+  if (limitKey === 'clients') {
+    return getAccountPlanLimit(plan, 'clients');
+  }
+
+  const snapshot = await resolvePlanCommercialSnapshot(prisma, plan);
+
+  switch (limitKey) {
+    case 'branches':
+      return snapshot.maxBranches;
+    case 'barbers':
+      return snapshot.maxBarbers;
+    case 'users':
+      return snapshot.maxUsers;
+    default:
+      return null;
+  }
+}
 
 export async function resolveTenantAccount(request: FastifyRequest) {
   const tenant = request.tenant;
@@ -44,7 +64,7 @@ export async function requireAccountFeature(request: FastifyRequest, reply: Fast
 export async function enforceAccountLimit(
   request: FastifyRequest,
   reply: FastifyReply,
-  limitKey: 'branches' | 'barbers' | 'clients',
+  limitKey: 'branches' | 'barbers' | 'users' | 'clients',
   currentCount: number,
   message: string,
 ) {
@@ -53,7 +73,7 @@ export async function enforceAccountLimit(
     return;
   }
 
-  const limit = getAccountPlanLimit(account.plan, limitKey);
+  const limit = await resolveAccountPlanLimit(account.plan, limitKey);
   if (limit !== null && currentCount >= limit) {
     return reply.forbidden(message);
   }

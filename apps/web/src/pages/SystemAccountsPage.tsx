@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getAccountPlanLimit } from '@barberos/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
@@ -20,8 +19,12 @@ type AccountRow = {
   deletedAt: string | null;
   deletionRequestedAt: string | null;
   deletionReason: string | null;
+  activeBarberiaCount: number;
   barberCount: number;
   userCount: number;
+  maxBranches: number | null;
+  maxBarbers: number | null;
+  maxUsers: number | null;
   subscription: {
     id: string;
     status: string;
@@ -65,8 +68,8 @@ function subscriptionTone(item: AccountRow) {
   return 'ok';
 }
 
-function planBarberLimit(plan: AccountRow['plan']) {
-  return getAccountPlanLimit(plan, 'barbers');
+function formatPlanLimit(limit: number | null) {
+  return limit === null ? 'Sin límite' : String(limit);
 }
 
 export function SystemAccountsPage() {
@@ -121,12 +124,12 @@ export function SystemAccountsPage() {
     paymentIssue: items.filter((item) => ['PAYMENT_FAILED', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'].includes(item.subscription?.status ?? '')).length,
   }), [items]);
 
-  async function handleImpersonation(accountId: string) {
+  async function handleImpersonation(accountId: string, nextPath = '/app/dashboard') {
     setBusyAccountId(accountId);
     try {
       setActionError(null);
       await startOwnerImpersonation(accountId);
-      navigate('/app/dashboard', { replace: true });
+      navigate(nextPath, { replace: true });
     } catch (error) {
       setActionError(humanizeApiError(error, { fallback: 'No pudimos entrar en modo Owner para esta cuenta.' }));
     } finally {
@@ -220,7 +223,7 @@ export function SystemAccountsPage() {
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Barberos</dt>
-                <dd className="mt-1 font-medium text-stone-900">{item.barberCount}/{planBarberLimit(item.plan)} <span className="text-xs font-normal text-stone-500">del plan</span></dd>
+                <dd className="mt-1 font-medium text-stone-900">{item.barberCount}/{formatPlanLimit(item.maxBarbers)} <span className="text-xs font-normal text-stone-500">del plan</span></dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Usuarios</dt>
@@ -247,8 +250,11 @@ export function SystemAccountsPage() {
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
-              <button type="button" onClick={() => void handleImpersonation(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
                 Entrar
+              </button>
+              <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/usuarios' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                Usuarios
               </button>
               {item.deletedAt ? (
                 <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-3 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
@@ -297,7 +303,7 @@ export function SystemAccountsPage() {
                     </div>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
-                    <p className="font-medium text-stone-900">{item.barberCount}/{planBarberLimit(item.plan)}</p>
+                    <p className="font-medium text-stone-900">{item.barberCount}/{formatPlanLimit(item.maxBarbers)}</p>
                     <p className="text-xs text-stone-500">uso del plan</p>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
@@ -324,8 +330,11 @@ export function SystemAccountsPage() {
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => void handleImpersonation(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                      <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
                         Entrar
+                      </button>
+                      <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/usuarios' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                        Usuarios
                       </button>
                       {item.deletedAt ? (
                         <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-2 py-1.5 text-xs font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">

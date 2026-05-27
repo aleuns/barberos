@@ -4,6 +4,7 @@ import { FastifyInstance, FastifyRequest } from 'fastify';
 import { Prisma, UserRole } from '@prisma/client';
 import { userRoleSchema } from '@barberos/shared';
 import { z } from 'zod';
+import { resolveAccountPlanLimit, resolveTenantAccount } from '../lib/account';
 import { linkExistingBarberoToUserByEmail } from '../lib/barbero-user-link';
 import { prisma } from '../lib/prisma';
 import { issueUserAccessSetupEmail } from '../lib/user-access-setup';
@@ -342,6 +343,7 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
     const input = createAccountUserSchema.parse(request.body);
     const actorRole = request.tenant!.role;
     ensureRoleAssignmentAllowed(app, actorRole, input.rol);
+    const account = await resolveTenantAccount(request);
 
     const normalizedEmail = normalizeEmail(input.email);
     const existingUser = await prisma.usuario.findFirst({
@@ -370,6 +372,44 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
         error: 'REQUEST_ERROR',
         message: 'Debes definir una contraseña inicial o enviar activacion por email para usuarios nuevos.',
       });
+    }
+
+    if (account?.plan && account.id) {
+      const existingAccountMembership = existingUser
+        ? await prisma.usuarioBarberia.findFirst({
+            where: {
+              usuarioId: existingUser.id,
+              barberia: {
+                cuentaId: account.id,
+              },
+            },
+            select: { id: true },
+          })
+        : null;
+
+      if (!existingAccountMembership) {
+        const userLimit = await resolveAccountPlanLimit(account.plan, 'users');
+        if (userLimit !== null) {
+          const memberships = await prisma.usuarioBarberia.findMany({
+            where: {
+              activo: true,
+              barberia: {
+                cuentaId: account.id,
+              },
+              usuario: {
+                activo: true,
+                platformRole: 'USER',
+              },
+            },
+            distinct: ['usuarioId'],
+            select: { usuarioId: true },
+          });
+
+          if (memberships.length >= userLimit) {
+            return reply.forbidden('Tu plan actual alcanzó el límite de usuarios habilitados.');
+          }
+        }
+      }
     }
 
     try {

@@ -1077,6 +1077,18 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         owner: {
           select: { id: true, nombre: true, apellido: true, email: true },
         },
+        barberias: {
+          where: { activa: true },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, nombre: true, activa: true },
+        },
+        planCatalog: {
+          select: {
+            maxBranches: true,
+            maxBarbers: true,
+            maxUsers: true,
+          },
+        },
         subscription: true,
         barberos: {
           where: {
@@ -1123,7 +1135,11 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         deletionRequestedAt: account.deletionRequestedAt,
         deletionReason: account.deletionReason,
         barberCount: account.barberos.length,
+        activeBarberiaCount: account.barberias.length,
         userCount: userCountsByAccountId.get(account.id) ?? 0,
+        maxBranches: account.planCatalog?.maxBranches ?? null,
+        maxBarbers: account.planCatalog?.maxBarbers ?? null,
+        maxUsers: account.planCatalog?.maxUsers ?? null,
         subscription: account.subscription
           ? {
               id: account.subscription.id,
@@ -1156,14 +1172,14 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         barberias: {
           where: { activa: true },
           orderBy: { createdAt: 'asc' },
-          select: { id: true, nombre: true },
+          select: { id: true, nombre: true, activa: true },
           take: 1,
         },
       },
     });
 
-    if (!account?.owner || account.barberias.length === 0) {
-      return reply.notFound('No encontramos una cuenta operativa para impersonar.');
+    if (!account?.owner) {
+      return reply.notFound('No encontramos la cuenta solicitada para impersonar.');
     }
 
     const user = await findUserForAuth({ id: request.authUser!.id });
@@ -1171,12 +1187,13 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       return reply.notFound('No encontramos el usuario superadmin actual.');
     }
 
-    const targetBarberiaId = account.barberias[0].id;
-    const visibleBarberias = await prisma.barberia.findMany({
-      where: { activa: true },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, nombre: true, activa: true },
-    });
+    const targetBarberiaId = account.barberias[0]?.id ?? null;
+    const visibleBarberias = account.barberias.map((item) => ({
+      id: item.id,
+      nombre: item.nombre,
+      activa: item.activa,
+      rol: 'OWNER' as const,
+    }));
 
     const impersonation = {
       active: true,
@@ -1193,7 +1210,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       user,
       targetBarberiaId,
       null,
-      visibleBarberias.map((item) => ({ ...item, rol: 'ADMINISTRATOR' })),
+      visibleBarberias,
       { impersonation },
     );
 
