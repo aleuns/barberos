@@ -520,6 +520,9 @@ function supportsMercadoPagoAutoReturn(url: string) {
 type MercadoPagoApiErrorPayload = {
   message?: string;
   error?: string;
+  code?: string;
+  blocked_by?: string;
+  status?: number;
   cause?: Array<{
     code?: string;
     description?: string;
@@ -561,10 +564,19 @@ function parseMercadoPagoApiError(raw: string) {
 
 export function humanizeMercadoPagoApiError(raw: string) {
   const parsed = parseMercadoPagoApiError(raw);
+  const apiCode = parsed?.code?.toLowerCase() ?? '';
+  const blockedBy = parsed?.blocked_by?.toLowerCase() ?? '';
   const details = [parsed?.message, parsed?.error, ...(parsed?.cause ?? []).flatMap((item) => [item.code, item.description])]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
+
+  if (
+    parsed?.status === 403
+    && (apiCode === 'pa_unauthorized_result_from_policies' || blockedBy === 'policyagent')
+  ) {
+    return 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval y que el pagador sea válido.';
+  }
 
   if (details.includes('same') && details.includes('user')) {
     return 'Mercado Pago rechazó el intento porque la cuenta compradora y la cuenta vendedora coinciden. Creá la preferencia con el Access Token TEST del vendedor e iniciá el checkout con un comprador TEST distinto.';
@@ -596,6 +608,9 @@ export function sanitizeMercadoPagoApiError(raw: string) {
   return {
     message: parsed.message ?? null,
     error: parsed.error ?? null,
+    code: parsed.code ?? null,
+    blockedBy: parsed.blocked_by ?? null,
+    status: parsed.status ?? null,
     causes: (parsed.cause ?? []).map((item) => ({
       code: item.code ?? null,
       description: item.description ?? null,

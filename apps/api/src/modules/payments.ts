@@ -1412,6 +1412,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           id: account.subscription.id,
           externalReference: account.subscription.externalReference,
         },
+      }, {
+        backUrl: runtimeMercadoPagoConfig.backUrl ?? undefined,
+        notificationUrl: runtimeMercadoPagoConfig.notificationUrl ?? undefined,
       });
       recurringPayloadSummary = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
 

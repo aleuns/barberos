@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
-import { buildServer } from '../server';
-import { prisma } from '../lib/prisma';
+import { applyTestEnvOverrides } from '../scripts/test-env';
+
+applyTestEnvOverrides();
+
+let buildServer: typeof import('../server').buildServer;
+let prisma: typeof import('../lib/prisma').prisma;
+let env: typeof import('../lib/env').env;
 
 type Fixture = {
   userId: string;
@@ -13,6 +18,30 @@ type Fixture = {
   subscriptionId: string;
   externalReference: string;
 };
+
+test.beforeEach(async () => {
+  process.env.MERCADOPAGO_ENV = 'sandbox';
+  process.env.MERCADOPAGO_ACCESS_TOKEN = 'TEST-ACCESS-TOKEN';
+  process.env.MERCADOPAGO_PUBLIC_KEY = 'TEST-PUBLIC-KEY';
+  process.env.MERCADOPAGO_BACK_URL = 'http://localhost:5174/payment/mercadopago/return';
+  process.env.MERCADOPAGO_NOTIFICATION_URL = 'http://localhost:4000/api/payments/mercado-pago/webhook';
+
+  if (!buildServer || !prisma || !env) {
+    ({ buildServer } = await import('../server'));
+    ({ prisma } = await import('../lib/prisma'));
+    ({ env } = await import('../lib/env'));
+  }
+
+  env.MERCADOPAGO_ENV = 'sandbox';
+  env.MERCADOPAGO_ACCESS_TOKEN = 'TEST-ACCESS-TOKEN';
+  env.MERCADOPAGO_PUBLIC_KEY = 'TEST-PUBLIC-KEY';
+  env.MERCADOPAGO_BACK_URL = 'http://localhost:5174/payment/mercadopago/return';
+  env.MERCADOPAGO_NOTIFICATION_URL = 'http://localhost:4000/api/payments/mercado-pago/webhook';
+});
+
+test.after(async () => {
+  await prisma?.$disconnect();
+});
 
 async function createFixture(input?: { plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH'; providerReferenceId?: string | null }): Promise<Fixture> {
   const suffix = `recurring-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

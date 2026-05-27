@@ -1,11 +1,15 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "baseUrl": ".",
     "outDir": "dist",
     "rootDir": "src",
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "paths": {},
+    "paths": {
+      "@barberos/shared": ["../../packages/shared/dist/index"],
+      "@barberos/shared/*": ["../../packages/shared/dist/*"]
+    },
     "types": ["node"],
     "noEmit": false
   },

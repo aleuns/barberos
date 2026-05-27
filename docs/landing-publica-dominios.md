@@ -187,6 +187,11 @@ server {
     root /var/www/barber-web/dist;
     index index.html;
 
+    location = /payment/mercadopago/return {
+        try_files /payment/mercadopago/return =404;
+        add_header Cache-Control "no-store";
+    }
+
     location /assets/ {
         try_files $uri =404;
         access_log off;
@@ -210,6 +215,11 @@ server {
     root /var/www/barber-web/dist;
     index index.html;
 
+    location = /payment/mercadopago/return {
+        try_files /payment/mercadopago/return =404;
+        add_header Cache-Control "no-store";
+    }
+
     location /assets/ {
         try_files $uri =404;
         access_log off;
@@ -221,6 +231,8 @@ server {
         try_files $uri /index.html;
     }
 }
+
+Para el retorno de Mercado Pago en producción conviene dejar esta excepción explícita. Así `https://app.barberos.fashion/payment/mercadopago/return` sirve el archivo estático dedicado generado por el frontend en `dist/payment/mercadopago/return` y no el `index.html` genérico de la SPA.
 
 server {
     listen 443 ssl http2;

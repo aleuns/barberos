@@ -14,6 +14,7 @@
     "test:file": "tsx src/scripts/run-api-tests.ts",
     "test:db:push": "tsx src/scripts/test-db-push.ts",
     "mercadopago:whoami": "tsx src/scripts/mercadopago-whoami.ts",
+    "mercadopago:preapproval-diagnostics": "tsx src/scripts/mercadopago-preapproval-diagnostics.ts",
     "mercadopago:import-env": "tsx src/scripts/import-mercadopago-env.ts",
     "plan-prices:import-env": "tsx src/scripts/import-plan-prices-env.ts",
     "plan-prices:update": "tsx src/scripts/update-production-plan-prices.ts",

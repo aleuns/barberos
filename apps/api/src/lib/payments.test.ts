@@ -402,6 +402,18 @@ test('humanizeMercadoPagoApiError explains invalid seller token', () => {
   assert.match(message, /revisá la credencial del vendedor configurada en \.env/i);
 });
 
+test('humanizeMercadoPagoApiError explains policy-agent unauthorized preapproval failure', () => {
+  const message = humanizeMercadoPagoApiError(JSON.stringify({
+    message: 'At least one policy returned UNAUTHORIZED.',
+    blocked_by: 'PolicyAgent',
+    status: 403,
+    code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+  }));
+
+  assert.match(message, /política de autorización de la cuenta o del producto/i);
+  assert.match(message, /preapproval/i);
+});
+
 test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', () => {
   const raw = JSON.stringify({
     message: 'invalid back_urls',
@@ -417,6 +429,9 @@ test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', 
   assert.deepEqual(sanitizeMercadoPagoApiError(raw), {
     message: 'invalid back_urls',
     error: 'bad_request',
+    code: null,
+    blockedBy: null,
+    status: null,
     causes: [
       {
         code: 'invalid_back_url',
@@ -425,6 +440,26 @@ test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', 
     ],
     raw,
     humanizedMessage: 'Mercado Pago rechazó la configuración de retorno o webhook. Revisá las URLs success, pending, failure y notification_url del backend.',
+  });
+});
+
+test('sanitizeMercadoPagoApiError exposes policy-agent diagnostics', () => {
+  const raw = JSON.stringify({
+    message: 'At least one policy returned UNAUTHORIZED.',
+    blocked_by: 'PolicyAgent',
+    status: 403,
+    code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+  });
+
+  assert.deepEqual(sanitizeMercadoPagoApiError(raw), {
+    message: 'At least one policy returned UNAUTHORIZED.',
+    error: null,
+    code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+    blockedBy: 'PolicyAgent',
+    status: 403,
+    causes: [],
+    raw,
+    humanizedMessage: 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval y que el pagador sea válido.',
   });
 });
 
