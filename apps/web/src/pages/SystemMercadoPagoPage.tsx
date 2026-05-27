@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
 
@@ -307,6 +307,31 @@ export function SystemMercadoPagoPage() {
   const [testSubscriptionResult, setTestSubscriptionResult] = useState<TestSubscriptionResponse | null>(null);
   const [revealedRows, setRevealedRows] = useState<Record<string, boolean>>({});
   const [showSecretInputs, setShowSecretInputs] = useState<Record<string, boolean>>({});
+  const smtpEditorRef = useRef<HTMLFormElement | null>(null);
+  const mercadoPagoEditorRef = useRef<HTMLFormElement | null>(null);
+
+  function focusEditor(section: EnvironmentSection) {
+    const target = section === 'smtp' ? smtpEditorRef.current : section === 'mercadopago' ? mercadoPagoEditorRef.current : null;
+    if (!target) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function startEditingSmtp() {
+    setActiveSection('smtp');
+    setEditingSmtp(true);
+    focusEditor('smtp');
+  }
+
+  function startEditingMercadoPago() {
+    setActiveSection('mercadopago');
+    setEditingMercadoPago(true);
+    focusEditor('mercadopago');
+  }
 
   async function load() {
     try {
@@ -663,16 +688,22 @@ export function SystemMercadoPagoPage() {
             {smtpStatusMessage ? <p className="mt-2">{smtpStatusMessage}</p> : null}
           </div>
 
-          <VariableTable rows={smtpRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={() => setEditingSmtp(true)} />
+          <VariableTable rows={smtpRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={startEditingSmtp} />
 
           <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-            <form className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm" onSubmit={(event) => void saveSmtpConfig(event)}>
+            <form ref={smtpEditorRef} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm" onSubmit={(event) => void saveSmtpConfig(event)}>
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-2xl text-ink">Editar SMTP</h2>
                   <p className="mt-2 text-sm text-stone-600">SMTP_PASS se guarda cifrada. JWT_SECRET y SYSTEM_SECRET_ENCRYPTION_KEY siguen siendo solo de entorno.</p>
                 </div>
-                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setEditingSmtp((current) => !current)}>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+                  const nextValue = !editingSmtp;
+                  setEditingSmtp(nextValue);
+                  if (nextValue) {
+                    focusEditor('smtp');
+                  }
+                }}>
                   {editingSmtp ? 'Cerrar edicion' : 'Editar'}
                 </button>
               </div>
@@ -786,16 +817,22 @@ export function SystemMercadoPagoPage() {
             {mercadoPagoStatusMessage ? <p className="mt-2">{mercadoPagoStatusMessage}</p> : null}
           </div>
 
-          <VariableTable rows={mercadoPagoRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={() => setEditingMercadoPago(true)} />
+          <VariableTable rows={mercadoPagoRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={startEditingMercadoPago} />
 
-          <form className="grid gap-6 xl:grid-cols-[1.3fr_0.9fr]" onSubmit={(event) => void saveMercadoPagoConfig(event)}>
+          <form ref={mercadoPagoEditorRef} className="grid gap-6 xl:grid-cols-[1.3fr_0.9fr]" onSubmit={(event) => void saveMercadoPagoConfig(event)}>
             <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-2xl text-ink">Editar Mercado Pago</h2>
                   <p className="mt-2 text-sm text-stone-600">Se preservan users/me, importacion desde .env y suscripcion de prueba.</p>
                 </div>
-                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setEditingMercadoPago((current) => !current)}>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+                  const nextValue = !editingMercadoPago;
+                  setEditingMercadoPago(nextValue);
+                  if (nextValue) {
+                    focusEditor('mercadopago');
+                  }
+                }}>
                   {editingMercadoPago ? 'Cerrar edicion' : 'Editar'}
                 </button>
               </div>

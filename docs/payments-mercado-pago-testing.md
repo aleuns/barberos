@@ -116,6 +116,50 @@ curl -X POST \
 
 Si ya tenés una cuenta compradora TEST fuera del repositorio, reutilizala. No guardes su contraseña dentro del proyecto.
 
+## 3.1 Usuarios sandbox vigentes
+
+Usuarios validados para las pruebas actuales en sandbox:
+
+- Vendedor SaaS TEST
+  - userId: `3419048697`
+  - username: `TESTUSER5562824404169831179`
+  - role: vendedor
+  - country: `AR`
+- Comprador SaaS TEST
+  - userId: `3421002450`
+  - username: `TESTUSER6329596068888496001`
+  - role: comprador
+  - country: `AR`
+
+Las contraseñas y códigos de verificación de estos usuarios no deben guardarse en el repositorio ni en `/docs`. Mantenelos en un gestor seguro fuera del proyecto.
+
+## 3.2 Back URL correcto para suscripción recurrente
+
+Para suscripciones recurrentes (`preapproval`), el valor esperado de `MERCADOPAGO_BACK_URL` debe devolver al frontend web, no al API.
+
+Valor esperado:
+
+```text
+https://app.barberos.fashion/payment/mercadopago/return
+```
+
+No usar como `back_url`:
+
+```text
+https://api.barberos.fashion/api/payments/mercado-pago/return
+```
+
+Motivo:
+
+- el backend ya contempla un retorno web en `"/payment/mercadopago/return"`;
+- los tests validan explícitamente esa URL web como valor correcto;
+- con el valor actual del API, Mercado Pago está rechazando la creación del `preapproval` con `Invalid value for back_url, must be a valid URL`.
+
+Nota de implementación actual:
+
+- hoy el API redirige hacia `"/payment/mercadopago/return"` sobre `WEB_ORIGIN`;
+- esa ruta debe existir y resolver el estado del pago para continuar el flujo hacia `pending`, `success`, `failure` o dashboard según corresponda.
+
 ## 4. Probar flujo completo
 
 Flujo esperado:
