@@ -125,7 +125,7 @@ export function SystemBackupsPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Backups" description="Historial de backups, estado, tamaño, destino, errores y restores probados." />
-      <SystemSectionNav />
+      <SystemSectionNav section="configuration" />
       {summary ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <div className={`rounded-3xl border p-5 shadow-sm ${healthTone(summary.health.status)}`}>

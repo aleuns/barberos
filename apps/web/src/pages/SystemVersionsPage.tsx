@@ -61,7 +61,7 @@ export function SystemVersionsPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Versiones" description="Versión de producto, componentes, metadata de build y última migración conocida de Prisma para identificar claramente qué release está corriendo." />
-      <SystemSectionNav />
+      <SystemSectionNav section="configuration" />
       {snapshot.warnings.length > 0 ? (
         <div className={`rounded-3xl border p-4 text-sm ${toneClass('warning')}`}>
           <p className="font-semibold">Advertencias técnicas</p>

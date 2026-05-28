@@ -579,7 +579,7 @@ export function SystemMercadoPagoPage() {
     return (
       <div className="space-y-6">
         <SystemPageHeader title="Variables de Entorno" description="Configuracion segura del sistema, organizada por dominio operativo y con origen explicito por variable." />
-        <SystemSectionNav />
+        <SystemSectionNav section="configuration" />
         <div className="rounded-3xl border border-rose-300 bg-rose-50 p-5 text-sm text-rose-900 shadow-sm">
           <p className="font-semibold">No pudimos cargar la configuracion del sistema.</p>
           <p className="mt-2">{loadError}</p>
@@ -650,7 +650,7 @@ export function SystemMercadoPagoPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Variables de Entorno" description="Configuracion segura del sistema organizada por dominio. La UI prioriza DB cifrada, informa fallback a entorno y no expone secretos completos." />
-      <SystemSectionNav />
+      <SystemSectionNav section="configuration" />
       <div className="grid gap-3 md:grid-cols-3">
         {sectionButtons.map((section) => (
           <button

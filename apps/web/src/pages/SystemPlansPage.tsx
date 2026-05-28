@@ -199,13 +199,13 @@ export function SystemPlansPage() {
   }
 
   if (loading) {
-    return <div className="grid gap-6"><SystemPageHeader title="Planes" description="Catálogo comercial del sistema y valor operativo vigente por plan." /><SystemSectionNav /><div className="rounded-3xl border border-stone-200 bg-white p-6 text-sm text-stone-500">Cargando catálogo de planes...</div></div>;
+    return <div className="grid gap-6"><SystemPageHeader title="Planes" description="Catálogo comercial del sistema y valor operativo vigente por plan." /><SystemSectionNav section="configuration" /><div className="rounded-3xl border border-stone-200 bg-white p-6 text-sm text-stone-500">Cargando catálogo de planes...</div></div>;
   }
 
   return (
     <div className="grid gap-6">
       <SystemPageHeader title="Planes" description="Gestioná el catálogo comercial del sistema desde una única fuente operativa. Los cobros y altas nuevas deben salir de este catálogo, no de variables de entorno." />
-      <SystemSectionNav />
+      <SystemSectionNav section="configuration" />
 
       <section className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">

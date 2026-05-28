@@ -94,7 +94,7 @@ export function SystemStatusPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Sistema" description="Estado técnico consolidado, salud de PostgreSQL, backups, pagos y métricas resumidas de la plataforma." />
-      <SystemSectionNav />
+      <SystemSectionNav section="dashboard" />
       {showTwoFactorReminder ? (
         <div className={`rounded-3xl border p-5 shadow-sm ${toneClass('warning')}`}>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

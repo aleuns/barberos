@@ -262,7 +262,7 @@ export function SystemReferralsPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Sistema de referidos" description="Auditoría operativa del programa de referidos: quién invitó a quién, qué plan activó la cuenta invitada y cuántos puntos recibió cada lado." />
-      <SystemSectionNav />
+      <SystemSectionNav section="dashboard" />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {metricCards.map((card) => (

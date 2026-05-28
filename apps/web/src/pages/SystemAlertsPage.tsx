@@ -32,7 +32,7 @@ export function SystemAlertsPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Alertas" description="Alertas activas y resueltas del sistema, con resolución manual por Superadmin." />
-      <SystemSectionNav />
+      <SystemSectionNav section="configuration" />
       <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
         <table className="min-w-full divide-y divide-stone-200 text-sm">
           <thead className="bg-stone-50 text-left text-stone-600">

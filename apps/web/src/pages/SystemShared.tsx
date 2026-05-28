@@ -1,5 +1,25 @@
 import { NavLink } from 'react-router-dom';
 
+export const systemDashboardLinks = [
+  { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Resumen ejecutivo' },
+  { to: '/app/sistema/dashboard/ventas-saas', label: 'Ventas SaaS' },
+  { to: '/app/sistema/dashboard/suscripciones', label: 'Suscripciones' },
+  { to: '/app/sistema/dashboard/cuentas', label: 'Cuentas' },
+  { to: '/app/sistema/dashboard/performance-barberias', label: 'Performance de barberías' },
+  { to: '/app/sistema/dashboard/referidos', label: 'Referidos' },
+  { to: '/app/sistema/dashboard/riesgos', label: 'Riesgos' },
+] as const;
+
+export const systemConfigurationLinks = [
+  { to: '/app/sistema/configuraciones/planes', label: 'Planes' },
+  { to: '/app/sistema/configuraciones/variables-entorno', label: 'Variables de entorno' },
+  { to: '/app/sistema/configuraciones/backups', label: 'Backups' },
+  { to: '/app/sistema/configuraciones/auditoria-tecnica', label: 'Auditoría técnica' },
+  { to: '/app/sistema/configuraciones/versiones', label: 'Versiones' },
+  { to: '/app/sistema/configuraciones/seguridad', label: 'Seguridad' },
+  { to: '/app/sistema/configuraciones/alertas-tecnicas', label: 'Alertas técnicas' },
+] as const;
+
 export function SystemPageHeader({ title, description }: { title: string; description: string }) {
   return (
     <div>
@@ -10,18 +30,59 @@ export function SystemPageHeader({ title, description }: { title: string; descri
   );
 }
 
-export function SystemSectionNav() {
+export function SystemSectionNav({ section }: { section?: 'dashboard' | 'configuration' }) {
+  const groupLinks = [
+    { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Dashboard' },
+    { to: '/app/sistema/configuraciones/planes', label: 'Configuraciones' },
+  ] as const;
+  const links = section === 'dashboard'
+    ? systemDashboardLinks
+    : section === 'configuration'
+      ? systemConfigurationLinks
+      : [];
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-3">
+        {groupLinks.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            className={({ isActive }) => isActive
+              ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+              : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+          >
+            {link.label}
+          </NavLink>
+        ))}
+      </div>
+      {links.length > 0 ? (
+        <div className="flex flex-wrap gap-3">
+          {links.map((link) => (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              className={({ isActive }) => isActive
+                ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+                : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+            >
+              {link.label}
+            </NavLink>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function SystemStandaloneNav() {
   const links = [
-    { to: '/app/sistema/estado', label: 'Estado' },
-    { to: '/app/sistema/cuentas', label: 'Cuentas' },
-    { to: '/app/sistema/planes', label: 'Planes' },
-    { to: '/app/sistema/variables-entorno', label: 'Variables de Entorno' },
-    { to: '/app/sistema/backups', label: 'Backups' },
-    { to: '/app/sistema/alertas', label: 'Alertas' },
-    { to: '/app/sistema/referidos', label: 'Referidos' },
-    { to: '/app/sistema/auditoria', label: 'Auditoría técnica' },
-    { to: '/app/sistema/versiones', label: 'Versiones' },
-  ];
+    { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Dashboard' },
+    { to: '/app/sistema/dashboard/cuentas', label: 'Cuentas' },
+    { to: '/app/sistema/dashboard/referidos', label: 'Referidos' },
+    { to: '/app/sistema/notificaciones', label: 'Notificaciones' },
+    { to: '/app/sistema/configuraciones/planes', label: 'Configuraciones' },
+  ] as const;
 
   return (
     <div className="flex flex-wrap gap-3">

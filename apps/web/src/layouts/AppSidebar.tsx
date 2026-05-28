@@ -28,6 +28,7 @@ import { useNotifications } from '../lib/notifications';
 import { accountHasFeature, type FrontendAccountFeature } from '../lib/accountPlan';
 import { canAccessReportsCenter, resolveInsightsRole } from '../lib/insights';
 import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from '../lib/permissions';
+import { systemConfigurationLinks, systemDashboardLinks } from '../pages/SystemShared';
 import { useI18n } from '../shared/i18n/i18n';
 
 type SidebarLeaf = {
@@ -360,6 +361,100 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
 
   function handleNavigate() {
     onCloseMobile();
+  }
+
+  const superadminDashboardGroup: SidebarGroup = {
+    key: 'superadmin-dashboard',
+    label: 'Dashboard',
+    path: '/app/sistema/dashboard/resumen-ejecutivo',
+    icon: <LayoutDashboard size={18} />,
+    activePaths: systemDashboardLinks.map((item) => item.to),
+    items: systemDashboardLinks.map((item) => ({
+      key: item.to,
+      label: item.label,
+      path: item.to,
+      icon: <LayoutDashboard size={16} />,
+    })),
+  };
+
+  const superadminConfigurationGroup: SidebarGroup = {
+    key: 'superadmin-config',
+    label: 'Configuraciones',
+    path: '/app/sistema/configuraciones/planes',
+    icon: <Settings size={18} />,
+    activePaths: [...systemConfigurationLinks.map((item) => item.to), '/app/configuracion/seguridad'],
+    items: systemConfigurationLinks.map((item) => ({
+      key: item.to,
+      label: item.label,
+      path: item.to,
+      icon: <Settings size={16} />,
+      activePaths: item.to === '/app/sistema/configuraciones/seguridad' ? ['/app/sistema/configuraciones/seguridad', '/app/configuracion/seguridad'] : undefined,
+    })),
+  };
+  const superadminDashboardExpanded = expandedGroups[superadminDashboardGroup.key] ?? isActivePath(location.pathname, { path: superadminDashboardGroup.path, activePaths: superadminDashboardGroup.activePaths });
+  const superadminConfigurationExpanded = expandedGroups[superadminConfigurationGroup.key] ?? isActivePath(location.pathname, { path: superadminConfigurationGroup.path, activePaths: superadminConfigurationGroup.activePaths });
+
+  if (canAccessSystem) {
+    return (
+      <>
+        <div className={`sidebar-backdrop ${mobileOpen ? 'sidebar-backdrop-open' : ''}`} onClick={onCloseMobile} aria-hidden={!mobileOpen} />
+        <aside className={`app-sidebar ${collapsed ? 'app-sidebar-collapsed' : ''} ${mobileOpen ? 'app-sidebar-open' : ''}`}>
+          <div className="sidebar-header-row">
+            <BrandLogo collapsed={collapsed} />
+            <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
+              {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
+            <button type="button" onClick={onCloseMobile} className="sidebar-icon-button xl:hidden" aria-label={t('common.aria.closeNavigation')}>
+              <X size={18} />
+            </button>
+          </div>
+
+          <nav className="sidebar-scroll mt-8 flex-1 space-y-3 overflow-y-auto pr-2">
+            <div className="space-y-3">
+              <SidebarGroupBlock
+                group={superadminDashboardGroup}
+                collapsed={collapsed}
+                expanded={Boolean(superadminDashboardExpanded)}
+                onToggle={() => toggleGroup(superadminDashboardGroup.key)}
+                onNavigate={() => {
+                  if (collapsed) {
+                    onToggleCollapse();
+                    return;
+                  }
+                  handleNavigate();
+                }}
+              />
+            </div>
+
+            <div className="sidebar-divider" />
+
+            <div className="space-y-2">
+              <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/dashboard/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/dashboard/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+              <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referidos', path: '/app/sistema/dashboard/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/dashboard/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+              <SidebarLeafLink key="superadmin-notificaciones" item={{ key: 'superadmin-notificaciones', label: 'Notificaciones', path: '/app/sistema/notificaciones', icon: <Bell size={18} />, activePaths: ['/app/sistema/notificaciones'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+            </div>
+
+            <div className="sidebar-divider" />
+
+            <div className="space-y-3">
+              <SidebarGroupBlock
+                group={superadminConfigurationGroup}
+                collapsed={collapsed}
+                expanded={Boolean(superadminConfigurationExpanded)}
+                onToggle={() => toggleGroup(superadminConfigurationGroup.key)}
+                onNavigate={() => {
+                  if (collapsed) {
+                    onToggleCollapse();
+                    return;
+                  }
+                  handleNavigate();
+                }}
+              />
+            </div>
+          </nav>
+        </aside>
+      </>
+    );
   }
 
   return (

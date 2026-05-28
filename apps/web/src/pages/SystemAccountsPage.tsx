@@ -153,7 +153,7 @@ export function SystemAccountsPage() {
   return (
     <div className="space-y-4 lg:space-y-6">
       <SystemPageHeader title="Cuentas" description="Vista operativa para Superadmin con filtros rápidos, estado comercial y acciones para recuperar cuentas o entrar en modo Owner con auditoría técnica." />
-      <SystemSectionNav />
+      <SystemSectionNav section="dashboard" />
       {loadError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{loadError}</div> : null}
       {actionError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{actionError}</div> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
