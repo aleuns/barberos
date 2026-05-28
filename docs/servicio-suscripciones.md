@@ -122,10 +122,18 @@ Comportamiento:
 1. valida que el usuario sea duenio de la cuenta o tenga acceso a ella
 2. normaliza pais y plan objetivo
 3. persiste el plan objetivo en la suscripcion
-4. intenta crear la suscripcion recurrente en Mercado Pago
+4. valida reglas locales previas al `preapproval` e intenta crear la suscripcion recurrente en Mercado Pago
 5. guarda `providerReferenceType = PREAPPROVAL`
 6. persiste `providerReferenceId`, `checkoutUrl`, monto recurrente y proximo cobro
 7. si Mercado Pago devuelve suscripcion ya activa, aplica el plan a la cuenta
+
+Regla operativa adicional para Argentina:
+
+- si `countryCode = AR` y `currency_id = ARS`, el `transaction_amount` minimo para `preapproval` es `15`
+- si el precio configurado del plan queda por debajo de ese minimo, el backend bloquea localmente la solicitud y no llama a Mercado Pago
+- `payer_email` debe estar presente y ser válido antes de crear el `preapproval`
+- el `back_url` del `preapproval` se envía como raíz pública compatible; si la configuración trae un path válido, el backend lo normaliza al origin raíz antes de llamar a Mercado Pago
+- esto evita rechazos remotos ambiguos como `403 PA_UNAUTHORIZED_RESULT_FROM_POLICIES` cuando el problema real es el monto minimo
 
 Fallbacks previstos:
 
@@ -259,6 +267,19 @@ Esto asegura que una cuenta cambie de estado aunque no entre un webhook exactame
 - `GET /api/payments/mercadopago/preference/:preferenceId`
 - `GET /api/payments/mercadopago/preapproval/:preapprovalId`
 - `GET /api/payments/mercadopago/authorized-payment/:authorizedPaymentId`
+
+Para incidentes de `preapproval` recurrente, capturar al menos:
+
+- `transaction_amount`
+- `currency_id`
+- `application_id` si está presente
+- `x-request-id` de la respuesta de Mercado Pago
+
+Evidencia manual ya confirmada en MLA:
+
+- `transaction_amount = 15` sin `payer_email` devuelve `400 payer_email is required`
+- `transaction_amount = 15` con `back_url = https://app.barberos.fashion/payment/success` devuelve `400 Invalid value for back_url`
+- `transaction_amount = 15` con `payer_email` válido y `back_url = https://app.barberos.fashion` devuelve `201 pending` con `init_point`
 
 ### Compatibilidad previa
 

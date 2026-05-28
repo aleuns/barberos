@@ -173,9 +173,10 @@ export const accountPlanSchema = z.enum(['INITIAL', 'PROFESSIONAL', 'MULTI_BRANC
 export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'MULTI_BRANCH_LANDING']);
 export const countryCodeSchema = z.string().trim().min(2).max(2).transform((value) => value.toUpperCase());
 export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
-export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
-export const paymentProviderSchema = z.enum(['MERCADO_PAGO', 'MANUAL']);
-export const accountPlanChangeStatusSchema = z.enum(['NONE', 'UPGRADE_PENDING', 'DOWNGRADE_SCHEDULED', 'CANCELLATION_SCHEDULED', 'CANCELLED', 'REACTIVATION_PENDING']);
+export const subscriptionStatusSchema = z.enum(['TRIAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE', 'PAUSED', 'PAST_DUE', 'GRACE_PERIOD', 'PAYMENT_FAILED', 'SUSPENDED', 'CANCELLED']);
+export const paymentProviderSchema = z.enum(['MERCADO_PAGO', 'REBILL', 'MANUAL']);
+export const paymentScopeSchema = z.enum(['PLATFORM_SAAS', 'ACCOUNT_CUSTOMER_PAYMENTS']);
+export const accountPlanChangeStatusSchema = z.enum(['NONE', 'UPGRADE_PENDING', 'DOWNGRADE_SCHEDULED', 'PAUSE_SCHEDULED', 'CANCELLATION_SCHEDULED', 'CANCELLED', 'REACTIVATION_PENDING']);
 export const billingCycleSchema = z.enum(['monthly']);
 export const planPriceBillingCycleSchema = z.enum(['monthly', 'annual']);
 export const paidPlanIdSchema = z.enum(['professional_monthly', 'multi_branch_monthly']);
@@ -469,7 +470,7 @@ export const createMercadoPagoSubscriptionSchema = z.object({
   billingCycle: billingCycleSchema,
   country: z.string().trim().transform((value, context) => {
     const normalized = normalizeCountryCode(value);
-    const parsedCountry = mercadoPagoCountrySchema.safeParse(normalized);
+    const parsedCountry = countryCodeSchema.safeParse(normalized);
     if (parsedCountry.success) {
       return parsedCountry.data;
     }
@@ -507,6 +508,7 @@ export const changeAccountPlanSchema = z.object({
 
 export const cancelAccountSubscriptionSchema = z.object({
   accountId: z.string().min(1),
+  mode: z.enum(['now', 'period_end']).default('period_end').optional(),
 });
 
 export const reactivateAccountSubscriptionSchema = z.object({
@@ -1041,6 +1043,7 @@ export type CountryCode = z.infer<typeof countryCodeSchema>;
 export type MercadoPagoCountry = z.infer<typeof mercadoPagoCountrySchema>;
 export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 export type PaymentProvider = z.infer<typeof paymentProviderSchema>;
+export type PaymentScope = z.infer<typeof paymentScopeSchema>;
 export type AccountPlanChangeStatus = z.infer<typeof accountPlanChangeStatusSchema>;
 export type BillingCycle = z.infer<typeof billingCycleSchema>;
 export type PaidPlanId = z.infer<typeof paidPlanIdSchema>;

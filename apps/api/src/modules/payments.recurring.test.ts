@@ -8,6 +8,10 @@ applyTestEnvOverrides();
 let buildServer: typeof import('../server').buildServer;
 let prisma: typeof import('../lib/prisma').prisma;
 let env: typeof import('../lib/env').env;
+let systemSettingsService: typeof import('../services/system-settings.service').systemSettingsService;
+let setAccountSubscriptionProviderOverride: typeof import('../services/subscription-provider-selection.service').setAccountSubscriptionProviderOverride;
+let subscriptionProviderOverrideKeyPrefix: typeof import('../services/subscription-provider-selection.service').subscriptionProviderOverrideKeyPrefix;
+let subscriptionProviderPolicySettingKey: typeof import('../services/subscription-provider-selection.service').subscriptionProviderPolicySettingKey;
 
 type Fixture = {
   userId: string;
@@ -23,31 +27,147 @@ test.beforeEach(async () => {
   process.env.MERCADOPAGO_ENV = 'sandbox';
   process.env.MERCADOPAGO_ACCESS_TOKEN = 'TEST-ACCESS-TOKEN';
   process.env.MERCADOPAGO_PUBLIC_KEY = 'TEST-PUBLIC-KEY';
-  process.env.MERCADOPAGO_BACK_URL = 'http://localhost:5174/payment/mercadopago/return';
-  process.env.MERCADOPAGO_NOTIFICATION_URL = 'http://localhost:4000/api/payments/mercado-pago/webhook';
+  process.env.MERCADOPAGO_BACK_URL = 'https://app.barber.test/payment/mercadopago/return';
+  process.env.MERCADOPAGO_NOTIFICATION_URL = 'https://api.barber.test/api/payments/mercado-pago/webhook';
+  process.env.MERCADOPAGO_SELLER_USER_ID = '123456';
+  process.env.MERCADOPAGO_SUCCESS_URL = 'https://app.barber.test/payment/success';
+  process.env.MERCADOPAGO_FAILURE_URL = 'https://app.barber.test/payment/failure';
+  process.env.MERCADOPAGO_PENDING_URL = 'https://app.barber.test/payment/pending';
+  process.env.MERCADOPAGO_ENABLED_COUNTRIES = 'AR,UY,CL';
 
-  if (!buildServer || !prisma || !env) {
+  if (!buildServer || !prisma || !env || !systemSettingsService || !setAccountSubscriptionProviderOverride || !subscriptionProviderOverrideKeyPrefix || !subscriptionProviderPolicySettingKey) {
     ({ buildServer } = await import('../server'));
     ({ prisma } = await import('../lib/prisma'));
     ({ env } = await import('../lib/env'));
+    ({ systemSettingsService } = await import('../services/system-settings.service'));
+    ({
+      setAccountSubscriptionProviderOverride,
+      subscriptionProviderOverrideKeyPrefix,
+      subscriptionProviderPolicySettingKey,
+    } = await import('../services/subscription-provider-selection.service'));
   }
 
   env.MERCADOPAGO_ENV = 'sandbox';
   env.MERCADOPAGO_ACCESS_TOKEN = 'TEST-ACCESS-TOKEN';
   env.MERCADOPAGO_PUBLIC_KEY = 'TEST-PUBLIC-KEY';
-  env.MERCADOPAGO_BACK_URL = 'http://localhost:5174/payment/mercadopago/return';
-  env.MERCADOPAGO_NOTIFICATION_URL = 'http://localhost:4000/api/payments/mercado-pago/webhook';
+  env.MERCADOPAGO_BACK_URL = 'https://app.barber.test/payment/mercadopago/return';
+  env.MERCADOPAGO_NOTIFICATION_URL = 'https://api.barber.test/api/payments/mercado-pago/webhook';
+  env.MERCADOPAGO_SELLER_USER_ID = '123456';
+  env.MERCADOPAGO_SUCCESS_URL = 'https://app.barber.test/payment/success';
+  env.MERCADOPAGO_FAILURE_URL = 'https://app.barber.test/payment/failure';
+  env.MERCADOPAGO_PENDING_URL = 'https://app.barber.test/payment/pending';
+  env.MERCADOPAGO_ENABLED_COUNTRIES = 'AR,UY,CL';
+  env.REBILL_ENABLED = false;
+  env.REBILL_ENV = 'sandbox';
+  env.REBILL_API_BASE_URL = 'https://api.rebill.com/v3';
+  env.REBILL_CHECKOUT_BASE_URL = '';
+  env.REBILL_SECRET_KEY = undefined;
+  env.REBILL_PUBLIC_KEY = undefined;
+  env.REBILL_WEBHOOK_URL = undefined;
+
+  await cleanupProviderSelectionSettings();
 });
 
 test.after(async () => {
+  await cleanupProviderSelectionSettings();
   await prisma?.$disconnect();
 });
 
-async function createFixture(input?: { plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH'; providerReferenceId?: string | null }): Promise<Fixture> {
+async function cleanupProviderSelectionSettings() {
+  if (!prisma) {
+    return;
+  }
+
+  await prisma.systemSetting.deleteMany({
+    where: {
+      OR: [
+        { key: subscriptionProviderPolicySettingKey ?? 'payments.subscriptionProviderPolicy' },
+        { key: { startsWith: subscriptionProviderOverrideKeyPrefix ?? 'payments.subscriptionProviderOverride.' } },
+        { key: { startsWith: 'rebill.plan.' } },
+        { key: { startsWith: 'rebill.' } },
+      ],
+    },
+  });
+  await prisma.systemSecret.deleteMany({
+    where: {
+      key: {
+        in: ['rebill.secret_key', 'rebill.public_key', 'rebill.webhook_secret'],
+      },
+    },
+  });
+}
+
+function enableRebillRuntimeForTests() {
+  env.REBILL_ENABLED = true;
+  env.REBILL_ENV = 'sandbox';
+  env.REBILL_API_BASE_URL = 'https://api.rebill.com/v3';
+  env.REBILL_CHECKOUT_BASE_URL = 'https://pay.rebill.com/barberos-sandbox';
+  env.REBILL_SECRET_KEY = 'TEST-REBILL-SECRET';
+  env.REBILL_PUBLIC_KEY = 'TEST-REBILL-PUBLIC';
+  env.REBILL_WEBHOOK_URL = 'https://api.barber.test/api/payments/rebill/webhook';
+}
+
+async function setRebillPlanConfigForTest(input: {
+  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+  currency: 'ARS' | 'BRL' | 'CLP' | 'COP' | 'MXN' | 'PEN';
+  remotePlanIdSandbox?: string | null;
+  monthlyAmount?: number;
+}) {
+  const otherCurrencies = ['ARS', 'BRL', 'CLP', 'COP', 'MXN', 'PEN']
+    .filter((currency) => currency !== input.currency)
+    .map((currency) => ({ currency, amount: 0, enabled: false, isDefault: false }));
+
+  await systemSettingsService.setSetting({
+    key: `rebill.plan.${input.plan}`,
+    value: 'v1',
+    category: 'payments.rebill.plans',
+    metadataJson: {
+      monthly: {
+        enabled: true,
+        remotePlanIdSandbox: input.remotePlanIdSandbox ?? null,
+        remotePlanIdProduction: null,
+        syncStatus: input.remotePlanIdSandbox ? 'SYNCED' : 'NOT_SYNCED',
+        lastSyncedAt: input.remotePlanIdSandbox ? '2026-05-28T10:00:00.000Z' : null,
+        lastError: null,
+        currencies: [
+          { currency: input.currency, amount: input.monthlyAmount ?? 30000, enabled: true, isDefault: true },
+          ...otherCurrencies,
+        ],
+      },
+      annual: {
+        enabled: false,
+        remotePlanIdSandbox: null,
+        remotePlanIdProduction: null,
+        syncStatus: 'NOT_SYNCED',
+        lastSyncedAt: null,
+        lastError: null,
+        currencies: [
+          { currency: input.currency, amount: 0, enabled: false, isDefault: true },
+          ...otherCurrencies,
+        ],
+      },
+    },
+  });
+}
+
+async function createFixture(input?: {
+  plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+  provider?: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
+  providerReferenceId?: string | null;
+  countryCode?: string;
+  status?: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+}): Promise<Fixture> {
   const suffix = `recurring-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('Segura1234!Aa', 10);
   const plan = input?.plan ?? 'PROFESSIONAL';
-  const providerReferenceId = input?.providerReferenceId ?? 'pre_active';
+  const provider = input?.provider === undefined ? (plan === 'INITIAL' ? null : 'MERCADO_PAGO') : input.provider;
+  const providerReferenceId = input?.providerReferenceId === undefined
+    ? provider === 'MERCADO_PAGO'
+      ? 'pre_active'
+      : provider === 'REBILL'
+        ? 'sub_active'
+        : null
+    : input.providerReferenceId;
   const email = process.env.MERCADOPAGO_ENV === 'sandbox'
     ? `test_user_${suffix.replace(/[^a-z0-9]/gi, '').toLowerCase()}@testuser.com`
     : `owner-${suffix}@example.com`;
@@ -68,16 +188,22 @@ async function createFixture(input?: { plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULT
       plan,
       businessName: `Cuenta ${suffix}`,
       slug: `cuenta-${suffix}`,
-      countryCode: 'AR',
+      countryCode: input?.countryCode ?? 'AR',
       branding: { create: { businessName: `Cuenta ${suffix}` } },
       subscription: {
         create: {
           plan,
-          countryCode: 'AR',
-          status: plan === 'INITIAL' ? 'TRIAL' : 'ACTIVE',
-          provider: plan === 'INITIAL' ? null : 'MERCADO_PAGO',
+          countryCode: input?.countryCode ?? 'AR',
+          status: input?.status ?? (plan === 'INITIAL' ? 'TRIAL' : 'ACTIVE'),
+          provider,
           externalReference,
-          providerReferenceType: providerReferenceId ? 'PREAPPROVAL' : null,
+          providerReferenceType: providerReferenceId
+            ? provider === 'REBILL'
+              ? 'REBILL_SUBSCRIPTION'
+              : provider === 'MERCADO_PAGO'
+                ? 'PREAPPROVAL'
+                : null
+            : null,
           providerReferenceId,
         },
       },
@@ -154,10 +280,21 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
   const app = await buildServer();
   const fixture = await createFixture();
   const originalFetch = globalThis.fetch;
+  let preapprovalRequestBody: Record<string, unknown> | null = null;
 
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
     if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalRequestBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
       return new Response(JSON.stringify({
         id: 'pre_123',
         status: 'pending',
@@ -199,6 +336,8 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(body.subscription.providerReferenceType, 'PREAPPROVAL');
     assert.equal(body.subscription.providerReferenceId, 'pre_123');
     assert.equal(body.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(preapprovalRequestBody?.['payer_email'], fixture.email);
+    assert.equal(preapprovalRequestBody?.['back_url'], 'https://app.barber.test');
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });
@@ -207,6 +346,435 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(subscription.providerReferenceId, 'pre_123');
     assert.equal(subscription.recurringAmount, 60000);
     assert.equal(account.plan, 'PROFESSIONAL');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea montos ARS menores a 15 antes de llamar a Mercado Pago', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({
+    plan: 'INITIAL',
+    provider: null,
+    providerReferenceId: null,
+    status: 'TRIAL',
+  });
+  const originalFetch = globalThis.fetch;
+  let preapprovalCalls = 0;
+  let createdPlanPriceId: string | null = null;
+
+  const planCatalog = await prisma.planCatalog.upsert({
+    where: { code: 'PROFESSIONAL' },
+    update: {},
+    create: {
+      code: 'PROFESSIONAL',
+      name: 'Profesional',
+      description: 'Plan operativo principal para una barberia con modulos comerciales.',
+      currency: 'ARS',
+      active: true,
+      publiclyAvailable: true,
+      sortOrder: 20,
+      maxBranches: 1,
+      featuresJson: ['AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING'],
+    },
+  });
+
+  const createdPlanPrice = await prisma.planPrice.create({
+    data: {
+      planId: planCatalog.id,
+      billingCycle: 'MONTHLY',
+      amount: 10,
+      currency: 'ARS',
+      validFrom: new Date(),
+    },
+  });
+  createdPlanPriceId = createdPlanPrice.id;
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalCalls += 1;
+      throw new Error('Mercado Pago no debería crear /preapproval cuando el monto está debajo del mínimo local');
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, {
+        id: fixture.userId,
+        email: fixture.email,
+      }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    const body = response.json();
+    assert.equal(body.code, 'MERCADOPAGO_RECURRING_CONFIGURATION_ERROR');
+    assert.equal(body.reason, 'INVALID_RECURRING_AMOUNT');
+    assert.equal(body.provider, 'MERCADO_PAGO');
+    assert.match(body.message, /transaction_amount >= 15 ARS/i);
+    assert.equal(preapprovalCalls, 0);
+  } finally {
+    if (createdPlanPriceId) {
+      await prisma.planPrice.delete({ where: { id: createdPlanPriceId } });
+    }
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions con AR nuevo sigue Mercado Pago', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL' });
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calls.push(url);
+
+    if (url === 'https://api.mercadopago.com/checkout/preferences') {
+      return jsonResponse({
+        id: 'pref_ar_new',
+        init_point: 'https://www.mercadopago.com/checkout/v1/redirect?pref_id=pref_ar_new',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/checkout/v1/redirect?pref_id=pref_ar_new',
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.provider, 'MERCADO_PAGO');
+    assert.equal(subscription.providerReferenceId, 'pref_ar_new');
+    assert.equal(calls.filter((url) => url === 'https://api.mercadopago.com/checkout/preferences').length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions con BR nuevo usa Rebill', async () => {
+  enableRebillRuntimeForTests();
+  await setRebillPlanConfigForTest({ plan: 'PROFESSIONAL', currency: 'BRL', remotePlanIdSandbox: 'rebill_professional_brl' });
+
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL', countryCode: 'BR' });
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(`${init?.method ?? 'GET'} ${url}`);
+
+    if (url === 'https://api.rebill.com/v3/payment-links' && (init?.method ?? 'POST') === 'POST') {
+      return jsonResponse({
+        id: 'rebill_link_br_1',
+        url: 'https://pay.rebill.com/barberos-sandbox/link/rebill_link_br_1',
+        status: 'pending',
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'BR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.checkoutUrl, 'https://pay.rebill.com/barberos-sandbox/link/rebill_link_br_1');
+
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.provider, 'REBILL');
+    assert.equal(subscription.providerPaymentId, 'rebill_link_br_1');
+    assert.equal(subscription.providerReferenceId, null);
+    assert.equal(subscription.checkoutUrl, 'https://pay.rebill.com/barberos-sandbox/link/rebill_link_br_1');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0], 'POST https://api.rebill.com/v3/payment-links');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions con BR sin remotePlanId bloquea y no crea checkout', async () => {
+  enableRebillRuntimeForTests();
+  await setRebillPlanConfigForTest({ plan: 'PROFESSIONAL', currency: 'BRL', remotePlanIdSandbox: null });
+
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL', countryCode: 'BR' });
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error('No provider call should happen when selection is blocked');
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'BR',
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json();
+    assert.equal(body.code, 'PROVIDER_SELECTION_BLOCKED');
+    assert.equal(body.reason, 'MISSING_REMOTE_PLAN');
+    assert.equal(body.provider, 'REBILL');
+    assert.match(body.message, /remotePlanId/i);
+    assert.equal(fetchCalls, 0);
+
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.provider, null);
+    assert.equal(subscription.checkoutUrl, null);
+    assert.equal(subscription.providerPaymentId, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions con Rebill disabled bloquea', async () => {
+  await setRebillPlanConfigForTest({ plan: 'PROFESSIONAL', currency: 'BRL', remotePlanIdSandbox: 'rebill_professional_disabled_brl' });
+  await systemSettingsService.setSetting({
+    key: 'rebill.enabled',
+    value: 'false',
+    category: 'payments.rebill',
+  });
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL', countryCode: 'BR' });
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error('No provider call should happen when Rebill is disabled');
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'BR',
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json();
+    assert.equal(body.code, 'PROVIDER_SELECTION_BLOCKED');
+    assert.equal(body.reason, 'PROVIDER_DISABLED');
+    assert.equal(body.provider, 'REBILL');
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions conserva Mercado Pago existente aunque país sea BR', async () => {
+  enableRebillRuntimeForTests();
+  await setRebillPlanConfigForTest({ plan: 'PROFESSIONAL', currency: 'BRL', remotePlanIdSandbox: 'rebill_professional_brl_keep_mp' });
+
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: 'MERCADO_PAGO', providerReferenceId: 'pre_current', status: 'ACTIVE', countryCode: 'AR' });
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(`${init?.method ?? 'GET'} ${url}`);
+
+    if (url === 'https://api.mercadopago.com/checkout/preferences' && (init?.method ?? 'POST') === 'POST') {
+      return jsonResponse({
+        id: 'pref_keep_mp',
+        init_point: 'https://www.mercadopago.com/checkout/v1/redirect?pref_id=pref_keep_mp',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/checkout/v1/redirect?pref_id=pref_keep_mp',
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'BR',
+      },
+    });
+
+    assert.equal(response.statusCode, 202);
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.provider, 'MERCADO_PAGO');
+    assert.ok(calls.every((entry) => !entry.includes('api.rebill.com')));
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions conserva Rebill existente aunque país sea AR', async () => {
+  enableRebillRuntimeForTests();
+  await setRebillPlanConfigForTest({ plan: 'PROFESSIONAL', currency: 'ARS', remotePlanIdSandbox: 'rebill_professional_ars_keep' });
+
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: 'REBILL', providerReferenceId: 'sub_current', status: 'ACTIVE', countryCode: 'AR' });
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(`${init?.method ?? 'GET'} ${url}`);
+
+    if (url === 'https://api.rebill.com/v3/payment-links' && (init?.method ?? 'POST') === 'POST') {
+      return jsonResponse({
+        id: 'rebill_link_keep_ars',
+        url: 'https://pay.rebill.com/barberos-sandbox/link/rebill_link_keep_ars',
+        status: 'pending',
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.provider, 'REBILL');
+    assert.ok(calls.some((entry) => entry === 'POST https://api.rebill.com/v3/payment-links'));
+    assert.ok(calls.every((entry) => !entry.includes('api.mercadopago.com')));
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/subscriptions usa override a Rebill si no hay existingProvider', async () => {
+  enableRebillRuntimeForTests();
+  await setRebillPlanConfigForTest({ plan: 'PROFESSIONAL', currency: 'ARS', remotePlanIdSandbox: 'rebill_professional_override_ars' });
+
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL', countryCode: 'AR' });
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+
+  await setAccountSubscriptionProviderOverride(fixture.accountId, 'REBILL');
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(`${init?.method ?? 'GET'} ${url}`);
+
+    if (url === 'https://api.rebill.com/v3/payment-links' && (init?.method ?? 'POST') === 'POST') {
+      return jsonResponse({
+        id: 'rebill_link_override_1',
+        url: 'https://pay.rebill.com/barberos-sandbox/link/rebill_link_override_1',
+        status: 'pending',
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.provider, 'REBILL');
+    assert.ok(calls.some((entry) => entry === 'POST https://api.rebill.com/v3/payment-links'));
   } finally {
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);

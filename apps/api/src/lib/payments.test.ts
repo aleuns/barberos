@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { env } from './env';
 import {
   buildMercadoPagoRecurringSubscriptionPayload,
   buildMercadoPagoSubscriptionPreferencePayload,
   getRecurringPaymentReturnUrl,
   getMercadoPagoConfig,
   humanizeMercadoPagoApiError,
+  MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT,
   mapMercadoPagoPreapprovalStatus,
   mapMercadoPagoStatus,
+  MercadoPagoRecurringConfigurationError,
   resolveMercadoPagoCheckoutUrl,
   sanitizeMercadoPagoApiError,
   sanitizeMercadoPagoPreapproval,
@@ -87,7 +90,7 @@ test('buildMercadoPagoRecurringSubscriptionPayload normalizes legacy api return 
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.equal(new URL(String(payload?.back_url)).pathname, '/payment/mercadopago/return');
+  assert.equal(payload?.back_url, new URL(env.WEB_ORIGIN).origin);
   assert.equal(new URL(String(payload?.notification_url)).pathname, '/api/payments/mercado-pago/webhook');
   assert.equal('back_urls' in (payload ?? {}), false);
   assert.equal('auto_return' in (payload ?? {}), false);
@@ -122,13 +125,168 @@ test('buildMercadoPagoRecurringSubscriptionPayload uses the canonical web return
   });
 
   assert.ok(payload);
-  assert.equal(new URL(String(payload?.back_url)).pathname, '/payment/mercadopago/return');
+  assert.equal(payload?.back_url, new URL(env.WEB_ORIGIN).origin);
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload normalizes a configured back_url with path to the compatible root origin', () => {
+  const payload = buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: 'owner@example.com',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  }, {
+    backUrl: 'https://app.barberos.fashion/payment/success',
+  });
+
+  assert.equal(payload?.back_url, 'https://app.barberos.fashion');
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload rejects ARS recurring amounts below the Mercado Pago minimum', () => {
+  assert.throws(() => buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: 'owner@example.com',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  }, {
+    config: {
+      price: 10,
+      currencyId: 'ARS',
+    },
+  }), (error) => {
+    assert.ok(error instanceof MercadoPagoRecurringConfigurationError);
+    assert.equal(error.amount, 10);
+    assert.equal(error.minimumAmount, MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT);
+    return true;
+  });
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload accepts ARS recurring amounts at the Mercado Pago minimum', () => {
+  const payload = buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: 'owner@example.com',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  }, {
+    config: {
+      price: MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT,
+      currencyId: 'ARS',
+    },
+  });
+
+  assert.equal(payload?.auto_recurring.transaction_amount, MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT);
+  assert.equal(payload?.auto_recurring.currency_id, 'ARS');
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload rejects missing payer_email before calling Mercado Pago', () => {
+  assert.throws(() => buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: '',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  }), (error) => {
+    assert.ok(error instanceof MercadoPagoRecurringConfigurationError);
+    assert.equal(error.code, 'INVALID_PAYER_EMAIL');
+    return true;
+  });
+});
+
+test('buildMercadoPagoRecurringSubscriptionPayload keeps a valid payer_email in the preapproval payload', () => {
+  const payload = buildMercadoPagoRecurringSubscriptionPayload({
+    plan: 'PROFESSIONAL',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    countryCode: 'AR',
+    account: {
+      id: 'acct_123',
+      businessName: 'Barber Manager',
+      owner: {
+        nombre: 'Test',
+        apellido: 'Owner',
+        email: 'owner@example.com',
+      },
+    },
+    subscription: {
+      id: 'sub_123',
+      externalReference: 'acct_acct_123_external',
+    },
+  }, {
+    backUrl: 'https://app.barberos.fashion',
+  });
+
+  assert.equal(payload?.payer_email, 'owner@example.com');
+  assert.equal(payload?.back_url, 'https://app.barberos.fashion');
 });
 
 test('getRecurringPaymentReturnUrl rewrites legacy api callback to canonical web callback', () => {
   const returnUrl = getRecurringPaymentReturnUrl('https://api.barberos.fashion/api/payments/mercado-pago/return', 'sandbox');
 
-  assert.equal(new URL(returnUrl).pathname, '/payment/mercadopago/return');
+  assert.equal(returnUrl, new URL(env.WEB_ORIGIN).origin);
+});
+
+test('getRecurringPaymentReturnUrl normalizes compatible https urls with path to the origin root', () => {
+  const returnUrl = getRecurringPaymentReturnUrl('https://app.barberos.fashion/payment/success', 'production');
+
+  assert.equal(returnUrl, 'https://app.barberos.fashion');
+});
+
+test('getRecurringPaymentReturnUrl rejects invalid back_url values before calling Mercado Pago', () => {
+  assert.throws(() => getRecurringPaymentReturnUrl('app.barberos.fashion/payment/success', 'production'), (error) => {
+    assert.ok(error instanceof MercadoPagoRecurringConfigurationError);
+    assert.equal(error.code, 'INVALID_BACK_URL');
+    return true;
+  });
 });
 
 test('validateMercadoPagoBackUrl accepts explicit production https url', () => {
@@ -412,6 +570,7 @@ test('humanizeMercadoPagoApiError explains policy-agent unauthorized preapproval
 
   assert.match(message, /política de autorización de la cuenta o del producto/i);
   assert.match(message, /preapproval/i);
+  assert.match(message, /al menos 15/i);
 });
 
 test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', () => {
@@ -459,7 +618,7 @@ test('sanitizeMercadoPagoApiError exposes policy-agent diagnostics', () => {
     status: 403,
     causes: [],
     raw,
-    humanizedMessage: 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval y que el pagador sea válido.',
+    humanizedMessage: 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval, que el pagador sea válido y, para Argentina/ARS, que transaction_amount sea al menos 15.',
   });
 });
 

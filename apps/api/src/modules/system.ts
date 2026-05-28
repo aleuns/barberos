@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, paymentProviderSchema } from '@barberos/shared';
 import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
@@ -13,8 +13,24 @@ import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import { containsMercadoPagoPlaceholderValue, getMaskedMercadoPagoRuntimeConfig, importMercadoPagoConfigFromEnv, mercadoPagoSecretKeys, mercadoPagoSettingKeys, resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
 import { importPlanPricesFromEnv, listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { attachRebillPlanConfig, setRebillPlanConfig, syncRebillPlan } from '../services/rebill-plan-config.service';
+import { containsRebillPlaceholderValue, getMaskedRebillRuntimeConfig, importRebillConfigFromEnv, isValidRebillApiBaseUrl, isValidRebillCheckoutBaseUrl, rebillSecretKeys, rebillSettingKeys, resolveRebillRuntimeConfig, storeRebillLastError, validateRebillConnection } from '../services/rebill-config.service';
+import { getRebillPlanConfig } from '../services/rebill-plan-config.service';
 import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
+import {
+  buildSubscriptionProviderSelectionContext,
+  defaultSubscriptionProviderPolicy,
+  getAccountSubscriptionProviderOverride,
+  getSubscriptionProviderPolicy,
+  resolveSubscriptionProviderDecisionForAccount,
+  resolveSubscriptionProviderForAccount,
+  resolveSubscriptionProviderSelection,
+  setAccountSubscriptionProviderOverride,
+  subscriptionProviderPolicySettingKey,
+  updateSubscriptionProviderPolicy,
+  type SubscriptionProviderSelectionReason,
+} from '../services/subscription-provider-selection.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 
@@ -32,6 +48,36 @@ const updatePlanCatalogSchema = z.object({
   annualAmount: z.number().int().nonnegative().optional(),
   currency: z.string().trim().min(3).max(3).optional(),
   featuresJson: z.unknown().optional(),
+  rebill: z.object({
+    monthly: z.object({
+      enabled: z.boolean(),
+      remotePlanIdSandbox: z.string().trim().min(1).nullable(),
+      remotePlanIdProduction: z.string().trim().min(1).nullable(),
+      syncStatus: z.enum(['NOT_SYNCED', 'SYNCED', 'ERROR']),
+      lastSyncedAt: z.string().nullable(),
+      lastError: z.string().nullable(),
+      currencies: z.array(z.object({
+        currency: z.enum(['ARS', 'BRL', 'CLP', 'COP', 'MXN', 'PEN']),
+        amount: z.number().nonnegative(),
+        enabled: z.boolean(),
+        isDefault: z.boolean(),
+      })),
+    }),
+    annual: z.object({
+      enabled: z.boolean(),
+      remotePlanIdSandbox: z.string().trim().min(1).nullable(),
+      remotePlanIdProduction: z.string().trim().min(1).nullable(),
+      syncStatus: z.enum(['NOT_SYNCED', 'SYNCED', 'ERROR']),
+      lastSyncedAt: z.string().nullable(),
+      lastError: z.string().nullable(),
+      currencies: z.array(z.object({
+        currency: z.enum(['ARS', 'BRL', 'CLP', 'COP', 'MXN', 'PEN']),
+        amount: z.number().nonnegative(),
+        enabled: z.boolean(),
+        isDefault: z.boolean(),
+      })),
+    }),
+  }).optional(),
 });
 
 const importPlanEnvSchema = z.object({
@@ -58,6 +104,18 @@ const updateMercadoPagoConfigSchema = z.object({
   webhookSecret: z.string().trim().min(1).nullable().optional(),
 });
 
+const updateRebillConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  environment: z.enum(['sandbox', 'production']).optional(),
+  apiBaseUrl: z.string().trim().url().nullable().optional(),
+  checkoutBaseUrl: z.string().trim().url().nullable().optional(),
+  webhookUrl: z.string().trim().url().nullable().optional(),
+  allowPlanSync: z.boolean().optional(),
+  secretKey: z.string().trim().min(1).nullable().optional(),
+  publicKey: z.string().trim().min(1).nullable().optional(),
+  webhookSecret: z.string().trim().min(1).nullable().optional(),
+});
+
 const systemMercadoPagoTestSubscriptionSchema = z.object({
   payerEmail: z.string().trim().email(),
   plan: accountPlanSchema,
@@ -67,6 +125,14 @@ const systemMercadoPagoTestSubscriptionSchema = z.object({
 
 const importMercadoPagoEnvSchema = z.object({
   replaceExisting: z.boolean().default(false),
+});
+
+const importRebillEnvSchema = z.object({
+  replaceExisting: z.boolean().default(false),
+});
+
+const syncRebillPlanSchema = z.object({
+  billingCycle: z.enum(['monthly', 'annual']),
 });
 
 const updateSmtpConfigSchema = z.object({
@@ -86,6 +152,40 @@ const importSmtpEnvSchema = z.object({
 const smtpTestSendSchema = z.object({
   to: z.string().trim().email(),
 });
+
+const subscriptionProviderPolicyUpdateSchema = z.object({
+  policy: z.record(countryCodeSchema, paymentProviderSchema),
+});
+
+const subscriptionProviderOverrideUpdateSchema = z.object({
+  provider: paymentProviderSchema.nullable(),
+});
+
+const subscriptionProviderSelectionPreviewSchema = z.object({
+  accountId: z.string().trim().min(1).optional(),
+  countryCode: countryCodeSchema,
+  plan: accountPlanSchema,
+  billingCycle: z.enum(['monthly', 'annual']),
+});
+
+const providerSelectionAuditSource = 'SUPERADMIN_PROVIDER_SELECTION';
+const providerSelectionAuditActions = {
+  policyUpdated: 'SUBSCRIPTION_PROVIDER_POLICY_UPDATED',
+  overrideUpdated: 'SUBSCRIPTION_PROVIDER_OVERRIDE_UPDATED',
+  overrideCleared: 'SUBSCRIPTION_PROVIDER_OVERRIDE_CLEARED',
+} as const;
+
+type ProviderSelectionDecisionResponse = {
+  decision: 'SELECTED' | 'BLOCKED';
+  code?: 'PROVIDER_SELECTION_BLOCKED';
+  provider: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
+  reason: SubscriptionProviderSelectionReason;
+  message: string;
+  countryCode: string;
+  currency: string;
+  plan: z.infer<typeof accountPlanSchema>;
+  billingCycle: 'monthly' | 'annual';
+};
 
 type HealthStatus = 'ok' | 'warning' | 'critical';
 
@@ -391,6 +491,144 @@ function serializeAuditLog(entry: {
   };
 }
 
+function serializeSubscriptionProviderPolicyRecord(record: Awaited<ReturnType<typeof systemSettingsService.getSetting>>) {
+  return {
+    updatedAt: record?.updatedAt?.toISOString() ?? null,
+    updatedBy: record?.updatedByUserId ?? null,
+  };
+}
+
+function serializeSubscriptionProviderSelectionResult(result: ProviderSelectionDecisionResponse) {
+  return {
+    decision: result.decision,
+    code: result.decision === 'BLOCKED' ? 'PROVIDER_SELECTION_BLOCKED' : undefined,
+    provider: result.provider,
+    reason: result.reason,
+    message: result.message,
+    countryCode: result.countryCode,
+    currency: result.currency,
+    plan: result.plan,
+    billingCycle: result.billingCycle,
+  };
+}
+
+function recommendationForCountry(countryCode: keyof typeof defaultSubscriptionProviderPolicy) {
+  return defaultSubscriptionProviderPolicy[countryCode];
+}
+
+function currencyForCountry(countryCode: keyof typeof defaultSubscriptionProviderPolicy) {
+  switch (countryCode) {
+    case 'AR':
+      return 'ARS';
+    case 'BR':
+      return 'BRL';
+    case 'CL':
+      return 'CLP';
+    case 'CO':
+      return 'COP';
+    case 'MX':
+      return 'MXN';
+    case 'PE':
+      return 'PEN';
+    default:
+      return 'ARS';
+  }
+}
+
+async function createProviderSelectionAuditEntry(input: {
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  request: any;
+  metadataJson: Record<string, unknown>;
+}) {
+  const meta = extractRequestMetadata(input.request);
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: input.actorUserId,
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId ?? null,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+      metadataJson: {
+        ...input.metadataJson,
+        source: providerSelectionAuditSource,
+      },
+    },
+  });
+}
+
+async function buildSubscriptionProviderOperationalStatus() {
+  const [mercadoPagoConfig, rebillConfig, plans] = await Promise.all([
+    getMaskedMercadoPagoRuntimeConfig(),
+    getMaskedRebillRuntimeConfig(),
+    listPlanCatalog(prisma, { activeOnly: false, includeHistory: false }),
+  ]);
+
+  const rebillPlanStatus = await Promise.all(plans.map(async (plan) => {
+    const config = await getRebillPlanConfig(plan);
+    return {
+      plan: plan.code,
+      monthly: {
+        remotePlanIdSandbox: config.monthly.remotePlanIdSandbox,
+        remotePlanIdProduction: config.monthly.remotePlanIdProduction,
+        currencies: config.monthly.currencies,
+      },
+      annual: {
+        remotePlanIdSandbox: config.annual.remotePlanIdSandbox,
+        remotePlanIdProduction: config.annual.remotePlanIdProduction,
+        currencies: config.annual.currencies,
+      },
+    };
+  }));
+
+  const warnings = [
+    !rebillConfig.enabled ? 'REBILL_DISABLED' : null,
+    !mercadoPagoConfig.operational ? 'MISSING_PROVIDER_CONFIG' : null,
+    !rebillConfig.operational ? 'MISSING_PROVIDER_CONFIG' : null,
+  ].filter(Boolean);
+
+  return {
+    mercadoPago: {
+      enabled: mercadoPagoConfig.operational,
+      configured: mercadoPagoConfig.databaseConfigured || mercadoPagoConfig.environmentFallbackAvailable,
+      operational: mercadoPagoConfig.operational,
+      warningCode: mercadoPagoConfig.warningCode,
+      warningMessage: mercadoPagoConfig.warningMessage,
+      errorCode: mercadoPagoConfig.errorCode,
+      errorMessage: mercadoPagoConfig.errorMessage,
+    },
+    rebill: {
+      enabled: rebillConfig.enabled,
+      configured: rebillConfig.databaseConfigured || rebillConfig.environmentFallbackAvailable,
+      operational: rebillConfig.operational,
+      warningCode: rebillConfig.warningCode,
+      warningMessage: rebillConfig.warningMessage,
+      errorCode: rebillConfig.errorCode,
+      errorMessage: rebillConfig.errorMessage,
+      plans: rebillPlanStatus,
+    },
+    warnings,
+  };
+}
+
+async function listProviderSelectionAuditEntries() {
+  const items = await prisma.technicalAuditLog.findMany({
+    where: {
+      metadataJson: {
+        path: ['source'],
+        equals: providerSelectionAuditSource,
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+
+  return items.map(serializeAuditLog);
+}
+
 function validateMercadoPagoManualInput(input: {
   sellerUserId?: string | null;
   backUrl?: string | null;
@@ -411,6 +649,52 @@ function validateMercadoPagoManualInput(input: {
     ok: placeholderFields.length === 0,
     placeholderFields,
   };
+}
+
+function validateRebillManualInput(input: {
+  enabled: boolean;
+  apiBaseUrl?: string | null;
+  checkoutBaseUrl?: string | null;
+  secretKey?: string | null;
+  publicKey?: string | null;
+  webhookSecret?: string | null;
+  webhookUrl?: string | null;
+}) {
+  const fields = {
+    apiBaseUrl: input.apiBaseUrl,
+    checkoutBaseUrl: input.checkoutBaseUrl,
+    secretKey: input.secretKey,
+    publicKey: input.publicKey,
+    webhookSecret: input.webhookSecret,
+    webhookUrl: input.webhookUrl,
+  };
+  const missingFields = input.enabled
+    ? Object.entries({
+        apiBaseUrl: input.apiBaseUrl,
+        secretKey: input.secretKey,
+        publicKey: input.publicKey,
+        webhookUrl: input.webhookUrl,
+      }).filter(([, value]) => !value?.trim()).map(([key]) => key)
+    : [];
+  const placeholderFields = Object.entries(fields)
+    .filter(([key, value]) => containsRebillPlaceholderValue(key, value))
+    .map(([key]) => key);
+
+  const invalidFields = [
+    input.apiBaseUrl && !isValidRebillApiBaseUrl(input.apiBaseUrl) ? 'apiBaseUrl' : null,
+    input.checkoutBaseUrl && !isValidRebillCheckoutBaseUrl(input.checkoutBaseUrl) ? 'checkoutBaseUrl' : null,
+  ].filter(Boolean);
+
+  return {
+    ok: missingFields.length === 0 && placeholderFields.length === 0 && invalidFields.length === 0,
+    missingFields,
+    placeholderFields,
+    invalidFields,
+  };
+}
+
+async function attachRebillConfigToPlans(items: Awaited<ReturnType<typeof listPlanCatalog>>) {
+  return Promise.all(items.map((item) => attachRebillPlanConfig(item)));
 }
 
 export async function registerSystemRoutes(app: FastifyInstance) {
@@ -692,6 +976,232 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return getMaskedMercadoPagoRuntimeConfig();
   });
 
+  app.get('/system/rebill', systemAccess, async () => {
+    return getMaskedRebillRuntimeConfig();
+  });
+
+  app.get('/system/subscription-provider-policy', systemAccess, async () => {
+    const [policy, record] = await Promise.all([
+      getSubscriptionProviderPolicy(),
+      systemSettingsService.getSetting(subscriptionProviderPolicySettingKey),
+    ]);
+
+    return {
+      policy,
+      defaults: defaultSubscriptionProviderPolicy,
+      ...serializeSubscriptionProviderPolicyRecord(record),
+    };
+  });
+
+  app.put('/system/subscription-provider-policy', systemAccess, async (request, reply) => {
+    const input = subscriptionProviderPolicyUpdateSchema.parse(request.body ?? {});
+    const previousPolicy = await getSubscriptionProviderPolicy();
+    const nextPolicy = await updateSubscriptionProviderPolicy(input.policy, request.authUser!.id);
+
+    await createProviderSelectionAuditEntry({
+      actorUserId: request.authUser!.id,
+      action: providerSelectionAuditActions.policyUpdated,
+      entityType: 'SystemSetting',
+      entityId: subscriptionProviderPolicySettingKey,
+      request,
+      metadataJson: {
+        previousValue: previousPolicy,
+        newValue: nextPolicy,
+      },
+    });
+
+    const record = await systemSettingsService.getSetting(subscriptionProviderPolicySettingKey);
+    return {
+      policy: nextPolicy,
+      defaults: defaultSubscriptionProviderPolicy,
+      ...serializeSubscriptionProviderPolicyRecord(record),
+    };
+  });
+
+  app.get('/system/accounts/:accountId/subscription-provider-override', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a consultar.');
+    }
+
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      include: {
+        owner: { select: { id: true, nombre: true, apellido: true, email: true } },
+        subscription: true,
+      },
+    });
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta solicitada.');
+    }
+
+    const [overrideProvider, resolvedDecision, overrideRecord] = await Promise.all([
+      getAccountSubscriptionProviderOverride(accountId),
+      resolveSubscriptionProviderDecisionForAccount({
+        accountId,
+        countryCode: account.subscription?.countryCode ?? account.countryCode,
+        plan: account.subscription?.pendingPlan ?? account.subscription?.plan ?? account.plan,
+        billingCycle: 'monthly',
+      }),
+      systemSettingsService.getSetting(`payments.subscriptionProviderOverride.${accountId}`),
+    ]);
+
+    return {
+      accountId,
+      account: {
+        businessName: account.businessName,
+        countryCode: account.countryCode,
+        owner: account.owner,
+      },
+      overrideProvider,
+      effectiveProvider: resolvedDecision.selection.provider,
+      reason: resolvedDecision.selection.reason,
+      message: resolvedDecision.selection.message,
+      existingProvider: resolvedDecision.context.existingProvider,
+      updatedAt: overrideRecord?.updatedAt?.toISOString() ?? null,
+      updatedBy: overrideRecord?.updatedByUserId ?? null,
+    };
+  });
+
+  app.put('/system/accounts/:accountId/subscription-provider-override', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a actualizar.');
+    }
+
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      include: {
+        owner: { select: { id: true, nombre: true, apellido: true, email: true } },
+      },
+    });
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta solicitada.');
+    }
+
+    const input = subscriptionProviderOverrideUpdateSchema.parse(request.body ?? {});
+    const previousValue = await getAccountSubscriptionProviderOverride(accountId);
+    const nextValue = await setAccountSubscriptionProviderOverride(accountId, input.provider, request.authUser!.id);
+
+    await createProviderSelectionAuditEntry({
+      actorUserId: request.authUser!.id,
+      action: nextValue == null ? providerSelectionAuditActions.overrideCleared : providerSelectionAuditActions.overrideUpdated,
+      entityType: 'AccountSubscriptionProviderOverride',
+      entityId: accountId,
+      request,
+      metadataJson: {
+        accountId,
+        previousValue,
+        newValue: nextValue,
+      },
+    });
+
+    const resolvedDecision = await resolveSubscriptionProviderDecisionForAccount({
+      accountId,
+      countryCode: account.countryCode,
+      plan: account.plan,
+      billingCycle: 'monthly',
+    });
+    const overrideRecord = await systemSettingsService.getSetting(`payments.subscriptionProviderOverride.${accountId}`);
+
+    return {
+      accountId,
+      account: {
+        businessName: account.businessName,
+        countryCode: account.countryCode,
+        owner: account.owner,
+      },
+      overrideProvider: nextValue,
+      effectiveProvider: resolvedDecision.selection.provider,
+      reason: resolvedDecision.selection.reason,
+      message: resolvedDecision.selection.message,
+      existingProvider: resolvedDecision.context.existingProvider,
+      updatedAt: overrideRecord?.updatedAt?.toISOString() ?? null,
+      updatedBy: overrideRecord?.updatedByUserId ?? null,
+    };
+  });
+
+  app.post('/system/subscription-provider-selection/preview', systemAccess, async (request, reply) => {
+    const input = subscriptionProviderSelectionPreviewSchema.parse(request.body ?? {});
+
+    const resolvedDecision = input.accountId
+      ? await resolveSubscriptionProviderDecisionForAccount({
+          accountId: input.accountId,
+          countryCode: input.countryCode,
+          plan: input.plan,
+          billingCycle: input.billingCycle,
+        })
+      : (() => {
+          const normalizedCountryCode = input.countryCode;
+          const recommendedProvider = defaultSubscriptionProviderPolicy[normalizedCountryCode as keyof typeof defaultSubscriptionProviderPolicy] ?? null;
+          const context = {
+            accountId: '',
+            countryCode: normalizedCountryCode,
+            currency: currencyForCountry(normalizedCountryCode as keyof typeof defaultSubscriptionProviderPolicy),
+            plan: input.plan,
+            billingCycle: input.billingCycle,
+            existingProvider: null,
+            accountOverrideProvider: null,
+            countryPolicyProvider: recommendedProvider,
+            enabledProviders: {
+              mercadoPago: true,
+              rebill: false,
+              manual: true,
+            },
+            configuredProviders: {
+              mercadoPago: false,
+              rebill: false,
+            },
+            remotePlans: {
+              rebillRemotePlanId: null,
+            },
+          };
+
+          return {
+            context,
+            selection: resolveSubscriptionProviderSelection(context),
+          };
+        })();
+
+    return {
+      ...serializeSubscriptionProviderSelectionResult(resolvedDecision.selection),
+      diagnostics: {
+        existingProvider: resolvedDecision.context.existingProvider,
+        accountOverrideProvider: resolvedDecision.context.accountOverrideProvider,
+        countryPolicyProvider: resolvedDecision.context.countryPolicyProvider,
+        rebillEnabled: resolvedDecision.context.enabledProviders.rebill,
+        mercadoPagoEnabled: resolvedDecision.context.enabledProviders.mercadoPago,
+        rebillRemotePlanIdPresent: Boolean(resolvedDecision.context.remotePlans?.rebillRemotePlanId),
+      },
+    };
+  });
+
+  app.get('/system/subscription-provider-selection', systemAccess, async () => {
+    const [policy, record, operationalStatus, audit] = await Promise.all([
+      getSubscriptionProviderPolicy(),
+      systemSettingsService.getSetting(subscriptionProviderPolicySettingKey),
+      buildSubscriptionProviderOperationalStatus(),
+      listProviderSelectionAuditEntries(),
+    ]);
+
+    return {
+      policy,
+      defaults: defaultSubscriptionProviderPolicy,
+      countries: (Object.keys(defaultSubscriptionProviderPolicy) as Array<keyof typeof defaultSubscriptionProviderPolicy>).map((countryCode) => ({
+        countryCode,
+        currency: currencyForCountry(countryCode),
+        providerDefault: policy[countryCode],
+        providerRecommended: recommendationForCountry(countryCode),
+        status: policy[countryCode] === recommendationForCountry(countryCode) ? 'RECOMMENDED' : 'CUSTOM',
+      })),
+      operationalStatus,
+      audit,
+      ...serializeSubscriptionProviderPolicyRecord(record),
+    };
+  });
+
   app.get('/system/smtp', systemAccess, async () => {
     return getMaskedSmtpRuntimeConfig();
   });
@@ -777,6 +1287,130 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return getMaskedMercadoPagoRuntimeConfig();
   });
 
+  app.put('/system/rebill', systemAccess, async (request, reply) => {
+    const input = updateRebillConfigSchema.parse(request.body ?? {});
+    const actorUserId = request.authUser!.id;
+    const runtimeConfig = await resolveRebillRuntimeConfig();
+    const environment = input.environment ?? runtimeConfig.environment;
+    const enabled = input.enabled ?? runtimeConfig.enabled;
+    const secretKey = input.secretKey === undefined ? runtimeConfig.secretKey : input.secretKey;
+    const publicKey = input.publicKey === undefined ? runtimeConfig.publicKey : input.publicKey;
+    const webhookSecret = input.webhookSecret === undefined ? runtimeConfig.webhookSecret : input.webhookSecret;
+    const apiBaseUrl = input.apiBaseUrl === undefined ? runtimeConfig.apiBaseUrl : input.apiBaseUrl;
+    const checkoutBaseUrl = input.checkoutBaseUrl === undefined ? runtimeConfig.checkoutBaseUrl : input.checkoutBaseUrl;
+    const webhookUrl = input.webhookUrl === undefined ? runtimeConfig.webhookUrl : input.webhookUrl;
+    const allowPlanSync = input.allowPlanSync ?? runtimeConfig.allowPlanSync;
+
+    const validation = validateRebillManualInput({
+      enabled,
+      apiBaseUrl,
+      checkoutBaseUrl,
+      secretKey,
+      publicKey,
+      webhookSecret,
+      webhookUrl,
+    });
+    if (!validation.ok) {
+      const details = [
+        validation.missingFields.length > 0 ? `faltan: ${validation.missingFields.join(', ')}` : null,
+        validation.placeholderFields.length > 0 ? `placeholders: ${validation.placeholderFields.join(', ')}` : null,
+        validation.invalidFields.length > 0 ? `inválidos: ${validation.invalidFields.join(', ')}` : null,
+      ].filter(Boolean).join(' · ');
+      return reply.badRequest(`No se guardó la configuración de Rebill. ${details}`.trim());
+    }
+
+    await systemSettingsService.setSetting({
+      key: rebillSettingKeys.env,
+      value: environment,
+      category: 'payments',
+      environment: 'global',
+      updatedByUserId: actorUserId,
+    });
+    await systemSettingsService.setSetting({
+      key: rebillSettingKeys.enabled,
+      value: enabled ? 'true' : 'false',
+      category: 'payments',
+      environment: 'global',
+      updatedByUserId: actorUserId,
+    });
+    await systemSettingsService.setSetting({
+      key: rebillSettingKeys.allowPlanSync,
+      value: allowPlanSync ? 'true' : 'false',
+      category: 'payments',
+      environment: 'global',
+      updatedByUserId: actorUserId,
+    });
+
+    if (input.apiBaseUrl !== undefined) {
+      if (apiBaseUrl) {
+        await systemSettingsService.setSetting({
+          key: rebillSettingKeys.apiBaseUrl,
+          value: apiBaseUrl,
+          category: 'payments',
+          environment,
+          updatedByUserId: actorUserId,
+        });
+      } else {
+        await systemSettingsService.deleteSetting(rebillSettingKeys.apiBaseUrl, environment, actorUserId);
+      }
+    }
+
+    if (input.checkoutBaseUrl !== undefined) {
+      if (checkoutBaseUrl) {
+        await systemSettingsService.setSetting({
+          key: rebillSettingKeys.checkoutBaseUrl,
+          value: checkoutBaseUrl,
+          category: 'payments',
+          environment,
+          updatedByUserId: actorUserId,
+        });
+      } else {
+        await systemSettingsService.deleteSetting(rebillSettingKeys.checkoutBaseUrl, environment, actorUserId);
+      }
+    }
+
+    if (input.webhookUrl !== undefined) {
+      if (webhookUrl) {
+        await systemSettingsService.setSetting({
+          key: rebillSettingKeys.webhookUrl,
+          value: webhookUrl,
+          category: 'payments',
+          environment,
+          updatedByUserId: actorUserId,
+        });
+      } else {
+        await systemSettingsService.deleteSetting(rebillSettingKeys.webhookUrl, environment, actorUserId);
+      }
+    }
+
+    const secretUpdates = [
+      [rebillSecretKeys.secretKey, input.secretKey, secretKey],
+      [rebillSecretKeys.publicKey, input.publicKey, publicKey],
+      [rebillSecretKeys.webhookSecret, input.webhookSecret, webhookSecret],
+    ] as const;
+
+    for (const [key, providedValue, resolvedValue] of secretUpdates) {
+      if (providedValue === undefined) {
+        continue;
+      }
+
+      if (resolvedValue === null) {
+        await secretService.deleteSecret(key, environment, actorUserId);
+        continue;
+      }
+
+      await secretService.setSecret({
+        key,
+        value: resolvedValue,
+        category: 'payments',
+        environment,
+        updatedByUserId: actorUserId,
+      });
+    }
+
+    return getMaskedRebillRuntimeConfig();
+  });
+
   app.post('/system/mercadopago/import-env', systemAccess, async (request, reply) => {
     const input = importMercadoPagoEnvSchema.parse(request.body ?? {});
 
@@ -794,6 +1428,27 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       return reply.code(400).send({
         ok: false,
         message: error instanceof Error ? error.message : 'No pudimos importar la configuración desde .env.',
+      });
+    }
+  });
+
+  app.post('/system/rebill/import-env', systemAccess, async (request, reply) => {
+    const input = importRebillEnvSchema.parse(request.body ?? {});
+
+    try {
+      const config = await importRebillConfigFromEnv({
+        replaceExisting: input.replaceExisting,
+        updatedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        config,
+      };
+    } catch (error) {
+      return reply.code(400).send({
+        ok: false,
+        message: error instanceof Error ? error.message : 'No pudimos importar la configuración Rebill desde .env.',
       });
     }
   });
@@ -924,6 +1579,24 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     }
   });
 
+  app.post('/system/rebill/test-connection', systemAccess, async (request, reply) => {
+    try {
+      const result = await validateRebillConnection();
+      return {
+        ok: true,
+        source: result.source,
+        organization: result.organization,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos validar la conexión con Rebill.';
+      await storeRebillLastError(message, request.authUser!.id);
+      return reply.code(400).send({
+        ok: false,
+        message,
+      });
+    }
+  });
+
   app.post('/system/mercadopago/test-subscription', systemAccess, async (request, reply) => {
     const input = systemMercadoPagoTestSubscriptionSchema.parse(request.body ?? {});
     const planId = accountPlanToPaidPlanId(input.plan);
@@ -975,7 +1648,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/plans', systemAccess, async () => {
     const items = await listPlanCatalog(prisma, { activeOnly: false, includeHistory: true, historyLimit: 24 });
-    return { items };
+    return { items: await attachRebillConfigToPlans(items) };
   });
 
   app.post('/system/plans/import-env', systemAccess, async (request, reply) => {
@@ -989,7 +1662,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
       return {
         ok: true,
-        items,
+        items: await attachRebillConfigToPlans(items),
       };
     } catch (error) {
       return reply.code(400).send({
@@ -1067,8 +1740,45 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       }
     });
 
+    if (input.rebill) {
+      await setRebillPlanConfig({
+        code: parsedCode.data,
+        config: input.rebill,
+        updatedByUserId: request.authUser!.id,
+      });
+    }
+
     const items = await listPlanCatalog(prisma, { activeOnly: false, includeHistory: true, historyLimit: 24 });
-    return { item: items.find((item) => item.code === parsedCode.data) ?? null };
+    const enrichedItems = await attachRebillConfigToPlans(items);
+    return { item: enrichedItems.find((item) => item.code === parsedCode.data) ?? null };
+  });
+
+  app.post('/system/plans/:code/rebill/sync', systemAccess, async (request, reply) => {
+    const params = request.params as { code?: string };
+    const parsedCode = accountPlanSchema.safeParse(params.code ?? '');
+    if (!parsedCode.success) {
+      return reply.badRequest('Código de plan inválido.');
+    }
+
+    const input = syncRebillPlanSchema.parse(request.body ?? {});
+
+    try {
+      const result = await syncRebillPlan({
+        code: parsedCode.data,
+        billingCycle: input.billingCycle,
+        updatedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        result,
+      };
+    } catch (error) {
+      return reply.code(400).send({
+        ok: false,
+        message: error instanceof Error ? error.message : 'No pudimos sincronizar el plan con Rebill.',
+      });
+    }
   });
 
   app.get('/system/subscriptions', systemAccess, async () => {

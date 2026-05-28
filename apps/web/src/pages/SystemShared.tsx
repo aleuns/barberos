@@ -12,6 +12,7 @@ export const systemDashboardLinks = [
 
 export const systemConfigurationLinks = [
   { to: '/app/sistema/configuraciones/planes', label: 'Planes' },
+  { to: '/app/sistema/configuraciones/providers-saas', label: 'Providers SaaS' },
   { to: '/app/sistema/configuraciones/variables-entorno', label: 'Variables de entorno' },
   { to: '/app/sistema/configuraciones/backups', label: 'Backups' },
   { to: '/app/sistema/configuraciones/auditoria-tecnica', label: 'Auditoría técnica' },

@@ -3,7 +3,7 @@ import { api } from '../lib/api';
 import { SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
 
 type RuntimeConfigSource = 'database' | 'environment_fallback' | 'missing';
-type EnvironmentSection = 'smtp' | 'mercadopago' | 'server';
+type EnvironmentSection = 'smtp' | 'mercadopago' | 'rebill' | 'server';
 
 type MercadoPagoConfigResponse = {
   source: RuntimeConfigSource;
@@ -56,6 +56,31 @@ type SmtpConfigResponse = {
   secrets: {
     user: { maskedValue: string | null; lastFour: string | null };
     pass: { maskedValue: string | null; lastFour: string | null };
+  };
+};
+
+type RebillConfigResponse = {
+  source: RuntimeConfigSource;
+  operational: boolean;
+  enabled: boolean;
+  environment: 'sandbox' | 'production';
+  apiBaseUrl: string | null;
+  checkoutBaseUrl: string | null;
+  webhookUrl: string | null;
+  allowPlanSync: boolean;
+  lastError: string | null;
+  databaseConfigured: boolean;
+  environmentFallbackAvailable: boolean;
+  warningCode: string | null;
+  warningMessage: string | null;
+  warningHint: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  sources: Record<string, RuntimeConfigSource>;
+  secrets: {
+    secretKey: { maskedValue: string | null; lastFour: string | null };
+    publicKey: { maskedValue: string | null; lastFour: string | null };
+    webhookSecret: { maskedValue: string | null; lastFour: string | null };
   };
 };
 
@@ -122,6 +147,19 @@ type SmtpTestResponse = {
   };
 };
 
+type RebillConnectionTestResponse = {
+  ok: boolean;
+  message?: string;
+  source?: RuntimeConfigSource;
+  organization?: {
+    id: string | null;
+    name: string | null;
+    alias: string | null;
+    status: string | null;
+    environment: string | null;
+  };
+};
+
 type MercadoPagoDraftState = {
   environment: 'sandbox' | 'production';
   sellerUserId: string;
@@ -145,6 +183,18 @@ type SmtpDraftState = {
   replyTo: string;
   user: string;
   pass: string;
+};
+
+type RebillDraftState = {
+  enabled: boolean;
+  environment: 'sandbox' | 'production';
+  apiBaseUrl: string;
+  checkoutBaseUrl: string;
+  webhookUrl: string;
+  allowPlanSync: boolean;
+  secretKey: string;
+  publicKey: string;
+  webhookSecret: string;
 };
 
 type VariableRow = {
@@ -183,6 +233,18 @@ const initialSmtpDraft: SmtpDraftState = {
   replyTo: '',
   user: '',
   pass: '',
+};
+
+const initialRebillDraft: RebillDraftState = {
+  enabled: false,
+  environment: 'sandbox',
+  apiBaseUrl: 'https://api.rebill.com/v3',
+  checkoutBaseUrl: '',
+  webhookUrl: '',
+  allowPlanSync: false,
+  secretKey: '',
+  publicKey: '',
+  webhookSecret: '',
 };
 
 function normalizeNullableString(value: string) {
@@ -284,23 +346,31 @@ export function SystemMercadoPagoPage() {
   const [runtimeSecrets, setRuntimeSecrets] = useState<RuntimeSecretsResponse | null>(null);
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfigResponse | null>(null);
   const [mercadoPagoConfig, setMercadoPagoConfig] = useState<MercadoPagoConfigResponse | null>(null);
+  const [rebillConfig, setRebillConfig] = useState<RebillConfigResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [smtpDraft, setSmtpDraft] = useState<SmtpDraftState>(initialSmtpDraft);
   const [mercadoPagoDraft, setMercadoPagoDraft] = useState<MercadoPagoDraftState>(initialMercadoPagoDraft);
+  const [rebillDraft, setRebillDraft] = useState<RebillDraftState>(initialRebillDraft);
   const [editingSmtp, setEditingSmtp] = useState(false);
   const [editingMercadoPago, setEditingMercadoPago] = useState(false);
+  const [editingRebill, setEditingRebill] = useState(false);
   const [savingSmtp, setSavingSmtp] = useState(false);
   const [savingMercadoPago, setSavingMercadoPago] = useState(false);
+  const [savingRebill, setSavingRebill] = useState(false);
   const [importingSmtp, setImportingSmtp] = useState(false);
   const [importingMercadoPago, setImportingMercadoPago] = useState(false);
+  const [importingRebill, setImportingRebill] = useState(false);
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [testingSubscription, setTestingSubscription] = useState(false);
+  const [testingRebillConnection, setTestingRebillConnection] = useState(false);
   const [smtpStatusMessage, setSmtpStatusMessage] = useState<string | null>(null);
   const [mercadoPagoStatusMessage, setMercadoPagoStatusMessage] = useState<string | null>(null);
+  const [rebillStatusMessage, setRebillStatusMessage] = useState<string | null>(null);
   const [smtpTestTarget, setSmtpTestTarget] = useState('');
   const [smtpTestResult, setSmtpTestResult] = useState<SmtpTestResponse | null>(null);
   const [connectionResult, setConnectionResult] = useState<ConnectionTestResponse | null>(null);
+  const [rebillConnectionResult, setRebillConnectionResult] = useState<RebillConnectionTestResponse | null>(null);
   const [testPayerEmail, setTestPayerEmail] = useState('');
   const [testBusinessName, setTestBusinessName] = useState('BarberOS Test');
   const [testPlan, setTestPlan] = useState<'PROFESSIONAL' | 'MULTI_BRANCH'>('PROFESSIONAL');
@@ -309,9 +379,16 @@ export function SystemMercadoPagoPage() {
   const [showSecretInputs, setShowSecretInputs] = useState<Record<string, boolean>>({});
   const smtpEditorRef = useRef<HTMLFormElement | null>(null);
   const mercadoPagoEditorRef = useRef<HTMLFormElement | null>(null);
+  const rebillEditorRef = useRef<HTMLFormElement | null>(null);
 
   function focusEditor(section: EnvironmentSection) {
-    const target = section === 'smtp' ? smtpEditorRef.current : section === 'mercadopago' ? mercadoPagoEditorRef.current : null;
+    const target = section === 'smtp'
+      ? smtpEditorRef.current
+      : section === 'mercadopago'
+        ? mercadoPagoEditorRef.current
+        : section === 'rebill'
+          ? rebillEditorRef.current
+          : null;
     if (!target) {
       return;
     }
@@ -333,17 +410,25 @@ export function SystemMercadoPagoPage() {
     focusEditor('mercadopago');
   }
 
+  function startEditingRebill() {
+    setActiveSection('rebill');
+    setEditingRebill(true);
+    focusEditor('rebill');
+  }
+
   async function load() {
     try {
-      const [runtimeSecretsResponse, smtpResponse, mercadoPagoResponse] = await Promise.all([
+      const [runtimeSecretsResponse, smtpResponse, mercadoPagoResponse, rebillResponse] = await Promise.all([
         api.get<RuntimeSecretsResponse>('/system/runtime-secrets'),
         api.get<SmtpConfigResponse>('/system/smtp'),
         api.get<MercadoPagoConfigResponse>('/system/mercadopago'),
+        api.get<RebillConfigResponse>('/system/rebill'),
       ]);
 
       setRuntimeSecrets(runtimeSecretsResponse.data);
       setSmtpConfig(smtpResponse.data);
       setMercadoPagoConfig(mercadoPagoResponse.data);
+      setRebillConfig(rebillResponse.data);
       setLoadError(null);
       setSmtpDraft({
         host: smtpResponse.data.host ?? '',
@@ -366,6 +451,17 @@ export function SystemMercadoPagoPage() {
         accessToken: '',
         publicKey: '',
         clientSecret: '',
+        webhookSecret: '',
+      });
+      setRebillDraft({
+        enabled: rebillResponse.data.enabled,
+        environment: rebillResponse.data.environment,
+        apiBaseUrl: rebillResponse.data.apiBaseUrl ?? 'https://api.rebill.com/v3',
+        checkoutBaseUrl: rebillResponse.data.checkoutBaseUrl ?? '',
+        webhookUrl: rebillResponse.data.webhookUrl ?? '',
+        allowPlanSync: rebillResponse.data.allowPlanSync,
+        secretKey: '',
+        publicKey: '',
         webhookSecret: '',
       });
     } catch (error: any) {
@@ -548,6 +644,86 @@ export function SystemMercadoPagoPage() {
     }
   }
 
+  async function saveRebillConfig(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingRebill(true);
+    setRebillStatusMessage(null);
+
+    try {
+      await api.put('/system/rebill', {
+        enabled: rebillDraft.enabled,
+        environment: rebillDraft.environment,
+        apiBaseUrl: normalizeNullableString(rebillDraft.apiBaseUrl),
+        checkoutBaseUrl: normalizeNullableString(rebillDraft.checkoutBaseUrl),
+        webhookUrl: normalizeNullableString(rebillDraft.webhookUrl),
+        allowPlanSync: rebillDraft.allowPlanSync,
+        secretKey: normalizeNullableString(rebillDraft.secretKey) ?? undefined,
+        publicKey: normalizeNullableString(rebillDraft.publicKey) ?? undefined,
+        webhookSecret: normalizeNullableString(rebillDraft.webhookSecret) ?? undefined,
+      });
+      await load();
+      setEditingRebill(false);
+      setRebillDraft((current) => ({
+        ...current,
+        secretKey: '',
+        publicKey: '',
+        webhookSecret: '',
+      }));
+      setRebillStatusMessage('Configuracion de Rebill actualizada.');
+    } catch (error: any) {
+      setRebillStatusMessage(error?.response?.data?.message ?? 'No pudimos guardar la configuracion de Rebill.');
+    } finally {
+      setSavingRebill(false);
+    }
+  }
+
+  async function importRebillFromEnv() {
+    if (!rebillConfig) {
+      return;
+    }
+
+    setImportingRebill(true);
+    setRebillStatusMessage(null);
+
+    try {
+      const replaceExisting = rebillConfig.databaseConfigured
+        ? window.confirm('Ya existe configuracion de Rebill en DB. Queres reemplazarla explicitamente con los valores actuales de .env?')
+        : false;
+
+      if (rebillConfig.databaseConfigured && !replaceExisting) {
+        setRebillStatusMessage('Importacion cancelada. La configuracion actual de Rebill en DB no fue reemplazada.');
+        return;
+      }
+
+      const response = await api.post<ImportEnvResponse<RebillConfigResponse>>('/system/rebill/import-env', { replaceExisting });
+      setRebillStatusMessage(response.data.ok ? 'Configuracion de Rebill importada desde .env a DB cifrada.' : response.data.message ?? 'No se pudo importar Rebill desde .env.');
+      await load();
+    } catch (error: any) {
+      setRebillStatusMessage(error?.response?.data?.message ?? 'No se pudo importar Rebill desde .env.');
+      await load();
+    } finally {
+      setImportingRebill(false);
+    }
+  }
+
+  async function testRebillConnection() {
+    setTestingRebillConnection(true);
+    setRebillStatusMessage(null);
+
+    try {
+      const response = await api.post<RebillConnectionTestResponse>('/system/rebill/test-connection');
+      setRebillConnectionResult(response.data);
+      setRebillStatusMessage(response.data.ok ? 'Conexion validada contra organizations/me.' : response.data.message ?? 'Conexion invalida.');
+      await load();
+    } catch (error: any) {
+      setRebillConnectionResult(error?.response?.data ?? { ok: false, message: 'No pudimos validar la conexion con Rebill.' });
+      setRebillStatusMessage(error?.response?.data?.message ?? 'No pudimos validar la conexion con Rebill.');
+      await load();
+    } finally {
+      setTestingRebillConnection(false);
+    }
+  }
+
   async function createTestSubscription() {
     setTestingSubscription(true);
     setMercadoPagoStatusMessage(null);
@@ -571,11 +747,11 @@ export function SystemMercadoPagoPage() {
     }
   }
 
-  if ((!smtpConfig || !mercadoPagoConfig || !runtimeSecrets) && !loadError) {
+  if ((!smtpConfig || !mercadoPagoConfig || !rebillConfig || !runtimeSecrets) && !loadError) {
     return <div className="text-stone-500">Cargando Variables de Entorno...</div>;
   }
 
-  if (!smtpConfig || !mercadoPagoConfig || !runtimeSecrets) {
+  if (!smtpConfig || !mercadoPagoConfig || !rebillConfig || !runtimeSecrets) {
     return (
       <div className="space-y-6">
         <SystemPageHeader title="Variables de Entorno" description="Configuracion segura del sistema, organizada por dominio operativo y con origen explicito por variable." />
@@ -616,6 +792,18 @@ export function SystemMercadoPagoPage() {
     { id: 'mp-countries', category: 'Pagos', label: 'MERCADOPAGO_ENABLED_COUNTRIES', value: mercadoPagoConfig.enabledCountries.join(', ') || 'Sin configurar', fullValue: mercadoPagoConfig.enabledCountries.join(', '), source: mercadoPagoConfig.sources.enabledCountries },
   ];
 
+  const rebillRows: VariableRow[] = [
+    { id: 'rebill-enabled', category: 'Pagos', label: 'REBILL_ENABLED', value: rebillConfig.enabled ? 'true' : 'false', fullValue: rebillConfig.enabled ? 'true' : 'false', source: rebillConfig.sources.enabled },
+    { id: 'rebill-env', category: 'Pagos', label: 'REBILL_ENV', value: rebillConfig.environment, fullValue: rebillConfig.environment, source: rebillConfig.sources.environment },
+    { id: 'rebill-api-base-url', category: 'Pagos', label: 'REBILL_API_BASE_URL', value: rebillConfig.apiBaseUrl ?? 'Sin configurar', fullValue: rebillConfig.apiBaseUrl, source: rebillConfig.sources.apiBaseUrl },
+    { id: 'rebill-checkout-base-url', category: 'Pagos', label: 'REBILL_CHECKOUT_BASE_URL', value: rebillConfig.checkoutBaseUrl ?? 'Sin configurar', fullValue: rebillConfig.checkoutBaseUrl, source: rebillConfig.sources.checkoutBaseUrl },
+    { id: 'rebill-secret', category: 'Pagos', label: 'REBILL_SECRET_KEY', value: rebillConfig.secrets.secretKey.maskedValue ?? 'Sin configurar', source: rebillConfig.sources.secretKey, lastFour: rebillConfig.secrets.secretKey.lastFour, secret: true },
+    { id: 'rebill-public', category: 'Pagos', label: 'REBILL_PUBLIC_KEY', value: rebillConfig.secrets.publicKey.maskedValue ?? 'Sin configurar', source: rebillConfig.sources.publicKey, lastFour: rebillConfig.secrets.publicKey.lastFour, secret: true },
+    { id: 'rebill-webhook-secret', category: 'Pagos', label: 'REBILL_WEBHOOK_SECRET', value: rebillConfig.secrets.webhookSecret.maskedValue ?? 'Sin configurar', source: rebillConfig.sources.webhookSecret, lastFour: rebillConfig.secrets.webhookSecret.lastFour, secret: true },
+    { id: 'rebill-webhook-url', category: 'Pagos', label: 'REBILL_WEBHOOK_URL', value: rebillConfig.webhookUrl ?? 'Sin configurar', fullValue: rebillConfig.webhookUrl, source: rebillConfig.sources.webhookUrl },
+    { id: 'rebill-sync', category: 'Pagos', label: 'ALLOW_REBILL_PLAN_SYNC', value: rebillConfig.allowPlanSync ? 'true' : 'false', fullValue: rebillConfig.allowPlanSync ? 'true' : 'false', source: rebillConfig.sources.allowPlanSync },
+  ];
+
   const serverRows: VariableRow[] = [
     {
       id: 'server-jwt',
@@ -644,6 +832,7 @@ export function SystemMercadoPagoPage() {
   const sectionButtons: Array<{ id: EnvironmentSection; label: string; description: string }> = [
     { id: 'smtp', label: 'SMTP', description: 'Email transaccional y 2FA por correo.' },
     { id: 'mercadopago', label: 'Mercado Pago', description: 'Cobros, validacion users/me y checkout de prueba.' },
+    { id: 'rebill', label: 'Rebill', description: 'Gateway SaaS multi-moneda, payment links y sync de planes.' },
     { id: 'server', label: 'Servidor y seguridad', description: 'Variables solo de entorno no editables.' },
   ];
 
@@ -958,6 +1147,138 @@ export function SystemMercadoPagoPage() {
               </div>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {activeSection === 'rebill' ? (
+        <div className="space-y-6">
+          {rebillConfig.source === 'environment_fallback' ? (
+            <div className="rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="font-semibold">Rebill esta usando credenciales desde .env.</p>
+                <span className="cursor-help rounded-full border border-amber-400 px-3 py-1 text-xs font-semibold uppercase" title={rebillConfig.warningHint ?? undefined}>i</span>
+              </div>
+              <p className="mt-2">{rebillConfig.warningMessage}</p>
+            </div>
+          ) : null}
+
+          <div className={`rounded-3xl border p-4 text-sm ${toneClass(rebillConfig.operational ? rebillConfig.source === 'environment_fallback' ? 'warning' : 'ok' : 'critical')}`}>
+            <p className="font-semibold">Estado Rebill: {rebillConfig.operational ? 'Operativo' : rebillConfig.enabled ? 'Config incompleta' : 'Deshabilitado'}</p>
+            <p className="mt-1">Origen activo: <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${sourceBadge(rebillConfig.source)}`}>{sourceLabel(rebillConfig.source)}</span></p>
+            <p className="mt-1">Sync de planes en produccion: {rebillConfig.allowPlanSync ? 'Permitido' : 'Bloqueado'}</p>
+            <p className="mt-1">Ultimo error sanitizado: {rebillConfig.lastError ?? 'Sin errores recientes'}</p>
+            {rebillStatusMessage ? <p className="mt-2">{rebillStatusMessage}</p> : null}
+          </div>
+
+          <VariableTable rows={rebillRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={startEditingRebill} />
+
+          <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+            <form ref={rebillEditorRef} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm" onSubmit={(event) => void saveRebillConfig(event)}>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-2xl text-ink">Editar Rebill</h2>
+                  <p className="mt-2 text-sm text-stone-600">Las claves se guardan cifradas en DB. Rebill no se activa por default; primero se configura y luego se usa de forma explícita.</p>
+                </div>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+                  const nextValue = !editingRebill;
+                  setEditingRebill(nextValue);
+                  if (nextValue) {
+                    focusEditor('rebill');
+                  }
+                }}>
+                  {editingRebill ? 'Cerrar edicion' : 'Editar'}
+                </button>
+              </div>
+              {editingRebill ? (
+                <>
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    <label className="flex items-center gap-3 rounded-2xl border border-stone-200 px-4 py-3 text-sm text-stone-700 md:col-span-2">
+                      <input type="checkbox" checked={rebillDraft.enabled} onChange={(event) => setRebillDraft((current) => ({ ...current, enabled: event.target.checked }))} />
+                      <span>REBILL_ENABLED</span>
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700">
+                      <span>REBILL_ENV</span>
+                      <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={rebillDraft.environment} onChange={(event) => setRebillDraft((current) => ({ ...current, environment: event.target.value as 'sandbox' | 'production' }))}>
+                        <option value="sandbox">Sandbox</option>
+                        <option value="production">Production</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-3 rounded-2xl border border-stone-200 px-4 py-3 text-sm text-stone-700">
+                      <input type="checkbox" checked={rebillDraft.allowPlanSync} onChange={(event) => setRebillDraft((current) => ({ ...current, allowPlanSync: event.target.checked }))} />
+                      <span>ALLOW_REBILL_PLAN_SYNC</span>
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>REBILL_API_BASE_URL</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={rebillDraft.apiBaseUrl} onChange={(event) => setRebillDraft((current) => ({ ...current, apiBaseUrl: event.target.value }))} placeholder="https://api.rebill.com/v3" />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>REBILL_CHECKOUT_BASE_URL</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={rebillDraft.checkoutBaseUrl} onChange={(event) => setRebillDraft((current) => ({ ...current, checkoutBaseUrl: event.target.value }))} placeholder="https://pay.rebill.com/barberos-sandbox" />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>REBILL_WEBHOOK_URL</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={rebillDraft.webhookUrl} onChange={(event) => setRebillDraft((current) => ({ ...current, webhookUrl: event.target.value }))} />
+                    </label>
+                    {[
+                      ['rebillSecretKey', 'secretKey', 'Reemplazar secret key'],
+                      ['rebillPublicKey', 'publicKey', 'Reemplazar public key'],
+                      ['rebillWebhookSecret', 'webhookSecret', 'Reemplazar webhook secret'],
+                    ].map(([visibilityKey, field, label]) => (
+                      <label key={field} className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                        <span>{label}</span>
+                        <div className="flex gap-2">
+                          <input
+                            type={showSecretInputs[visibilityKey] ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                            value={rebillDraft[field as keyof Pick<RebillDraftState, 'secretKey' | 'publicKey' | 'webhookSecret'>]}
+                            onChange={(event) => setRebillDraft((current) => ({ ...current, [field]: event.target.value }))}
+                            placeholder="Se guarda cifrada en DB"
+                          />
+                          <button
+                            type="button"
+                            className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700"
+                            onMouseDown={() => setSecretInputVisibility(visibilityKey, true)}
+                            onMouseUp={() => setSecretInputVisibility(visibilityKey, false)}
+                            onMouseLeave={() => setSecretInputVisibility(visibilityKey, false)}
+                            onTouchStart={() => setSecretInputVisibility(visibilityKey, true)}
+                            onTouchEnd={() => setSecretInputVisibility(visibilityKey, false)}
+                            onTouchCancel={() => setSecretInputVisibility(visibilityKey, false)}
+                          >Mantener para ver</button>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button type="submit" disabled={savingRebill} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                      {savingRebill ? 'Guardando...' : 'Guardar Rebill'}
+                    </button>
+                    <button type="button" disabled={importingRebill} className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void importRebillFromEnv()}>
+                      {importingRebill ? 'Importando...' : 'Importar Rebill desde .env'}
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </form>
+
+            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+              <h2 className="font-display text-2xl text-ink">Probar conexion</h2>
+              <p className="mt-2 text-sm text-stone-600">Valida la secret key activa contra `organizations/me` y devuelve el estado operativo de la organización.</p>
+              <button type="button" disabled={testingRebillConnection} className="mt-5 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void testRebillConnection()}>
+                {testingRebillConnection ? 'Validando...' : 'Probar conexion'}
+              </button>
+              {rebillConnectionResult ? (
+                <div className={`mt-4 rounded-2xl border p-4 text-sm ${toneClass(rebillConnectionResult.ok ? 'ok' : 'critical')}`}>
+                  <p>Resultado: {rebillConnectionResult.ok ? 'OK' : 'Error'}</p>
+                  <p className="mt-1">Organizacion: {rebillConnectionResult.organization?.name ?? 'Sin datos'}</p>
+                  <p className="mt-1">Alias: {rebillConnectionResult.organization?.alias ?? 'Sin datos'}</p>
+                  <p className="mt-1">Estado: {rebillConnectionResult.organization?.status ?? 'Sin datos'}</p>
+                  <p className="mt-1">Entorno remoto: {rebillConnectionResult.organization?.environment ?? 'Sin datos'}</p>
+                  {rebillConnectionResult.message ? <p className="mt-1">Detalle: {rebillConnectionResult.message}</p> : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
 

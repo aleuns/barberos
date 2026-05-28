@@ -61,7 +61,7 @@ function printUsage() {
     'npm run mercadopago:preapproval-diagnostics -w @barberos/api -- \\',
     '  --payer-email buyer@example.com \\',
     '  [--back-url https://app.barberos.fashion] \\',
-    '  [--amount 10] \\',
+    '  [--amount 15] \\',
     '  [--confirm-production-diagnostic]',
     '',
     'Prueba variaciones incrementales del payload de preapproval:',
@@ -75,12 +75,12 @@ function printUsage() {
 
 function parseAmount(rawValue: string | undefined) {
   if (!rawValue) {
-    return 10;
+    return 15;
   }
 
   const amount = Number(rawValue);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new Error('--amount debe ser un número mayor a 0');
+  if (!Number.isFinite(amount) || amount < 15) {
+    throw new Error('--amount debe ser un número mayor o igual a 15 para preapproval ARS en Argentina');
   }
 
   return amount;
@@ -200,6 +200,7 @@ async function callPreapproval(accessToken: string, payload: DiagnosticPayload) 
   return {
     status: response.status,
     ok: response.ok,
+    requestId: response.headers.get('x-request-id'),
     rawBody,
     parsedBody,
   };
@@ -268,7 +269,9 @@ async function main() {
       payload: sanitizePayload(diagnosticCase.payload),
       payloadSummary: summarizeMercadoPagoRecurringSubscriptionPayload(diagnosticCase.payload),
       httpStatus: response.status,
+      xRequestId: response.requestId,
       rawBody: response.rawBody,
+      applicationId: providerPayload?.application_id ?? null,
       code: typeof providerPayload?.code === 'string' ? providerPayload.code : null,
       message: typeof providerPayload?.message === 'string' ? providerPayload.message : null,
       blockedBy: typeof providerPayload?.blocked_by === 'string' ? providerPayload.blocked_by : null,

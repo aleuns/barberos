@@ -15,6 +15,7 @@
     "test:db:push": "tsx src/scripts/test-db-push.ts",
     "mercadopago:whoami": "tsx src/scripts/mercadopago-whoami.ts",
     "mercadopago:preapproval-diagnostics": "tsx src/scripts/mercadopago-preapproval-diagnostics.ts",
+    "rebill:reconcile-subscriptions": "tsx src/scripts/rebill-reconcile-subscriptions.ts",
     "mercadopago:import-env": "tsx src/scripts/import-mercadopago-env.ts",
     "plan-prices:import-env": "tsx src/scripts/import-plan-prices-env.ts",
     "plan-prices:update": "tsx src/scripts/update-production-plan-prices.ts",

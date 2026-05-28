@@ -16,6 +16,23 @@ type PlanPriceItem = {
   source: 'database' | 'fallback';
 };
 
+type RebillCurrencyConfig = {
+  currency: 'ARS' | 'BRL' | 'CLP' | 'COP' | 'MXN' | 'PEN';
+  amount: number;
+  enabled: boolean;
+  isDefault: boolean;
+};
+
+type RebillCycleConfig = {
+  enabled: boolean;
+  remotePlanIdSandbox: string | null;
+  remotePlanIdProduction: string | null;
+  syncStatus: 'NOT_SYNCED' | 'SYNCED' | 'ERROR';
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  currencies: RebillCurrencyConfig[];
+};
+
 type PlanItem = {
   id: string | null;
   code: AccountPlan;
@@ -32,6 +49,27 @@ type PlanItem = {
   maxBranches: number | null;
   maxBarbers: number | null;
   maxUsers: number | null;
+  rebill: {
+    monthly: RebillCycleConfig;
+    annual: RebillCycleConfig;
+  };
+};
+
+type RebillCurrencyDraft = {
+  currency: RebillCurrencyConfig['currency'];
+  amount: string;
+  enabled: boolean;
+  isDefault: boolean;
+};
+
+type RebillCycleDraft = {
+  enabled: boolean;
+  remotePlanIdSandbox: string | null;
+  remotePlanIdProduction: string | null;
+  syncStatus: RebillCycleConfig['syncStatus'];
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  currencies: RebillCurrencyDraft[];
 };
 
 type PlanDraft = {
@@ -46,7 +84,28 @@ type PlanDraft = {
   maxBranches: string;
   maxBarbers: string;
   maxUsers: string;
+  rebill: {
+    monthly: RebillCycleDraft;
+    annual: RebillCycleDraft;
+  };
 };
+
+function buildRebillCycleDraft(cycle: RebillCycleConfig): RebillCycleDraft {
+  return {
+    enabled: cycle.enabled,
+    remotePlanIdSandbox: cycle.remotePlanIdSandbox,
+    remotePlanIdProduction: cycle.remotePlanIdProduction,
+    syncStatus: cycle.syncStatus,
+    lastSyncedAt: cycle.lastSyncedAt,
+    lastError: cycle.lastError,
+    currencies: cycle.currencies.map((entry) => ({
+      currency: entry.currency,
+      amount: String(entry.amount ?? 0),
+      enabled: entry.enabled,
+      isDefault: entry.isDefault,
+    })),
+  };
+}
 
 function buildDraft(item: PlanItem): PlanDraft {
   return {
@@ -61,6 +120,10 @@ function buildDraft(item: PlanItem): PlanDraft {
     maxBranches: item.maxBranches == null ? '' : String(item.maxBranches),
     maxBarbers: item.maxBarbers == null ? '' : String(item.maxBarbers),
     maxUsers: item.maxUsers == null ? '' : String(item.maxUsers),
+    rebill: {
+      monthly: buildRebillCycleDraft(item.rebill.monthly),
+      annual: buildRebillCycleDraft(item.rebill.annual),
+    },
   };
 }
 
@@ -93,12 +156,41 @@ function formatDate(value: string | null) {
   }).format(new Date(value));
 }
 
+function formatSyncStatus(status: RebillCycleConfig['syncStatus']) {
+  switch (status) {
+    case 'SYNCED':
+      return 'Sincronizado';
+    case 'ERROR':
+      return 'Error';
+    default:
+      return 'Pendiente';
+  }
+}
+
+function buildRebillPayload(cycle: RebillCycleDraft): RebillCycleConfig {
+  return {
+    enabled: cycle.enabled,
+    remotePlanIdSandbox: cycle.remotePlanIdSandbox,
+    remotePlanIdProduction: cycle.remotePlanIdProduction,
+    syncStatus: cycle.syncStatus,
+    lastSyncedAt: cycle.lastSyncedAt,
+    lastError: cycle.lastError,
+    currencies: cycle.currencies.map((entry) => ({
+      currency: entry.currency,
+      amount: Number(entry.amount || 0),
+      enabled: entry.enabled,
+      isDefault: entry.isDefault,
+    })),
+  };
+}
+
 export function SystemPlansPage() {
   const [items, setItems] = useState<PlanItem[]>([]);
   const [drafts, setDrafts] = useState<Record<AccountPlan, PlanDraft>>({} as Record<AccountPlan, PlanDraft>);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingCode, setSavingCode] = useState<AccountPlan | null>(null);
+  const [syncingKey, setSyncingKey] = useState<string | null>(null);
   const [importingEnv, setImportingEnv] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -134,6 +226,38 @@ export function SystemPlansPage() {
     }));
   }
 
+  function updateRebillCycle(code: AccountPlan, billingCycle: 'monthly' | 'annual', patch: Partial<RebillCycleDraft>) {
+    setDrafts((current) => ({
+      ...current,
+      [code]: {
+        ...current[code],
+        rebill: {
+          ...current[code].rebill,
+          [billingCycle]: {
+            ...current[code].rebill[billingCycle],
+            ...patch,
+          },
+        },
+      },
+    }));
+  }
+
+  function updateRebillCurrency(code: AccountPlan, billingCycle: 'monthly' | 'annual', currency: RebillCurrencyDraft['currency'], patch: Partial<RebillCurrencyDraft>) {
+    setDrafts((current) => ({
+      ...current,
+      [code]: {
+        ...current[code],
+        rebill: {
+          ...current[code].rebill,
+          [billingCycle]: {
+            ...current[code].rebill[billingCycle],
+            currencies: current[code].rebill[billingCycle].currencies.map((entry) => entry.currency === currency ? { ...entry, ...patch } : { ...entry, ...(patch.isDefault ? { isDefault: false } : {}) }),
+          },
+        },
+      },
+    }));
+  }
+
   async function savePlan(code: AccountPlan) {
     const draft = drafts[code];
     if (!draft) {
@@ -155,6 +279,10 @@ export function SystemPlansPage() {
         maxBranches: parseOptionalInteger(draft.maxBranches),
         maxBarbers: parseOptionalInteger(draft.maxBarbers),
         maxUsers: parseOptionalInteger(draft.maxUsers),
+        rebill: {
+          monthly: buildRebillPayload(draft.rebill.monthly),
+          annual: buildRebillPayload(draft.rebill.annual),
+        },
       });
 
       setItems((current) => current.map((item) => (item.code === code ? data.item : item)));
@@ -167,6 +295,20 @@ export function SystemPlansPage() {
       setStatusMessage(humanizeApiError(error, { fallback: 'No pudimos guardar el plan.' }));
     } finally {
       setSavingCode(null);
+    }
+  }
+
+  async function syncRebill(code: AccountPlan, billingCycle: 'monthly' | 'annual') {
+    try {
+      setSyncingKey(`${code}-${billingCycle}`);
+      setStatusMessage(null);
+      const { data } = await api.post<{ ok: boolean; result?: { remotePlanId: string }; message?: string }>(`/system/plans/${code}/rebill/sync`, { billingCycle });
+      await loadPlans();
+      setStatusMessage(data.ok ? `Rebill ${billingCycle === 'monthly' ? 'mensual' : 'anual'} sincronizado. Plan remoto: ${data.result?.remotePlanId ?? 'sin id'}.` : data.message ?? 'No se pudo sincronizar con Rebill.');
+    } catch (error) {
+      setStatusMessage(humanizeApiError(error, { fallback: 'No pudimos sincronizar el plan con Rebill.' }));
+    } finally {
+      setSyncingKey(null);
     }
   }
 
@@ -350,6 +492,95 @@ export function SystemPlansPage() {
                     Máx. usuarios
                     <input value={draft.maxUsers} onChange={(event) => updateDraft(item.code, { maxUsers: event.target.value })} inputMode="numeric" placeholder="Sin límite" className="w-full rounded-2xl border border-stone-300 px-3 py-2 text-sm font-medium normal-case tracking-normal text-ink outline-none" />
                   </label>
+                </div>
+
+                <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Proveedor Rebill</p>
+                      <p className="mt-1 text-sm text-stone-600">Configurá los precios multi-moneda por ciclo y sincronizalos explícitamente con Rebill. Esto no cambia el pricing comercial común del sistema.</p>
+                    </div>
+                    <div className="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-stone-700">
+                      Mercado Pago sigue tomando el pricing común de este plan
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid gap-4 xl:grid-cols-2">
+                    {(['monthly', 'annual'] as const).map((billingCycle) => {
+                      const rebillCycle = draft.rebill[billingCycle];
+                      const syncing = syncingKey === `${item.code}-${billingCycle}`;
+                      return (
+                        <div key={billingCycle} className="rounded-3xl border border-stone-200 bg-white p-4">
+                          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                            <div>
+                              <p className="text-sm font-semibold text-ink">{billingCycle === 'monthly' ? 'Rebill mensual' : 'Rebill anual'}</p>
+                              <p className="mt-1 text-xs text-stone-500">Estado: {formatSyncStatus(rebillCycle.syncStatus)}{rebillCycle.lastSyncedAt ? ` · ${formatDate(rebillCycle.lastSyncedAt)}` : ''}</p>
+                              {rebillCycle.lastError ? <p className="mt-1 text-xs text-rose-700">{rebillCycle.lastError}</p> : null}
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <label className="flex items-center gap-2 text-sm text-stone-700">
+                                <input type="checkbox" checked={rebillCycle.enabled} onChange={(event) => updateRebillCycle(item.code, billingCycle, { enabled: event.target.checked })} />
+                                Habilitado
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => void syncRebill(item.code, billingCycle)}
+                                disabled={syncing}
+                                className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-800 disabled:cursor-not-allowed disabled:opacity-60"
+                              >
+                                {syncing ? 'Sincronizando...' : 'Sync Rebill'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 grid gap-3 md:grid-cols-2">
+                            <div className="rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3 text-xs text-stone-600">
+                              <p className="font-semibold uppercase tracking-[0.12em] text-stone-500">Sandbox</p>
+                              <p className="mt-1 break-all">{rebillCycle.remotePlanIdSandbox ?? 'Sin plan remoto'}</p>
+                            </div>
+                            <div className="rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3 text-xs text-stone-600">
+                              <p className="font-semibold uppercase tracking-[0.12em] text-stone-500">Producción</p>
+                              <p className="mt-1 break-all">{rebillCycle.remotePlanIdProduction ?? 'Sin plan remoto'}</p>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 grid gap-3">
+                            {rebillCycle.currencies.map((currencyEntry) => (
+                              <div key={`${billingCycle}-${currencyEntry.currency}`} className="grid gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3 md:grid-cols-[0.8fr_1.2fr_auto_auto] md:items-center">
+                                <div>
+                                  <p className="text-sm font-semibold text-ink">{currencyEntry.currency}</p>
+                                </div>
+                                <input
+                                  value={currencyEntry.amount}
+                                  onChange={(event) => updateRebillCurrency(item.code, billingCycle, currencyEntry.currency, { amount: event.target.value })}
+                                  inputMode="decimal"
+                                  className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+                                  placeholder="Importe"
+                                />
+                                <label className="flex items-center gap-2 text-sm text-stone-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={currencyEntry.enabled}
+                                    onChange={(event) => updateRebillCurrency(item.code, billingCycle, currencyEntry.currency, { enabled: event.target.checked })}
+                                  />
+                                  Activa
+                                </label>
+                                <label className="flex items-center gap-2 text-sm text-stone-700">
+                                  <input
+                                    type="radio"
+                                    name={`${item.code}-${billingCycle}-rebill-default`}
+                                    checked={currencyEntry.isDefault}
+                                    onChange={() => updateRebillCurrency(item.code, billingCycle, currencyEntry.currency, { isDefault: true })}
+                                  />
+                                  Default
+                                </label>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

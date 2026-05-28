@@ -10,7 +10,7 @@ import {
   supportsMercadoPagoCountry,
 } from '@barberos/shared';
 import { Prisma } from '@prisma/client';
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   buildMercadoPagoSubscriptionPreferencePayload,
@@ -29,6 +29,7 @@ import {
   mapMercadoPagoPreapprovalStatus,
   mapMercadoPagoStatus,
   MercadoPagoApiError,
+  MercadoPagoRecurringConfigurationError,
   paidPlanIdMatchesAccountPlan,
   resolveMercadoPagoCheckoutUrl,
   sanitizeMercadoPagoApiError,
@@ -52,7 +53,31 @@ import { requireSuperadmin } from '../middlewares/platform';
 import { applyDueSubscriptionTransition, recordAccountSubscriptionChange } from '../services/account-subscription.service';
 import { resolveMercadoPagoRuntimeConfig, storeMercadoPagoLastError, validateMercadoPagoConnection } from '../services/mercadopago-config.service';
 import { createAccountBillingNotifications } from '../services/notifications';
+import { getPaymentGateway, normalizePaymentGatewayError } from '../services/payment-gateways';
 import { calculateProration, listPlanCatalog, recordSubscriptionEvent, resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { fetchRebillPayment, fetchRebillSubscription } from '../services/rebill-api.service';
+import { resolveRebillRuntimeConfig } from '../services/rebill-config.service';
+import {
+  resolveSubscriptionProviderDecisionForAccount,
+  serializeSubscriptionProviderBlockedPayload,
+  type BuildSubscriptionProviderSelectionContextResult,
+  type SubscriptionProviderSelectionResult,
+} from '../services/subscription-provider-selection.service';
+import {
+  reconcileRebillSubscriptionState,
+  requestRebillSubscriptionDowngradeScheduled,
+  requestRebillSubscriptionPlanChangeImmediate,
+  requestRebillSubscriptionCancellationNow,
+  requestRebillSubscriptionPause,
+  requestRebillSubscriptionReactivation,
+  resolveLocalPlanFromRebillRemotePlanId,
+} from '../services/rebill-subscriptions.service';
+import {
+  mapRebillPaymentStatusToInternal,
+  mapRebillSubscriptionStatusToInternal,
+  normalizeRebillWebhookEvent,
+  type NormalizedRebillWebhookEvent,
+} from '../services/rebill-webhook.service';
 import { awardReferralPointsIfEligible } from '../services/referral.service';
 
 const pauseAccountSubscriptionSchema = z.object({
@@ -95,6 +120,107 @@ function formatPlanLabel(plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH') {
   }
 }
 
+function resolveGatewayCountryCodeForSelectedProvider(input: {
+  provider: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL';
+  requestedCountryCode: string;
+  currentSubscriptionCountryCode?: string | null;
+}) {
+  if (
+    input.provider === 'MERCADO_PAGO'
+    && !supportsMercadoPagoCountry(input.requestedCountryCode)
+    && input.currentSubscriptionCountryCode
+    && supportsMercadoPagoCountry(input.currentSubscriptionCountryCode)
+  ) {
+    return normalizeCountryCode(input.currentSubscriptionCountryCode);
+  }
+
+  return normalizeCountryCode(input.requestedCountryCode);
+}
+
+
+function logSaasCheckoutProviderSelection(
+  request: FastifyRequest,
+  input: {
+    accountId: string;
+    context: BuildSubscriptionProviderSelectionContextResult;
+    selection: SubscriptionProviderSelectionResult;
+  },
+) {
+  request.log.info({
+    subscriptionProviderSelection: {
+      accountId: input.accountId,
+      countryCode: input.selection.countryCode,
+      currency: input.selection.currency,
+      plan: input.selection.plan,
+      billingCycle: input.selection.billingCycle,
+      selectedProvider: input.selection.provider,
+      reason: input.selection.reason,
+      blockedReason: input.selection.decision === 'BLOCKED' ? input.selection.reason : null,
+      existingProvider: input.context.existingProvider,
+      overrideProviderPresent: input.context.accountOverrideProvider != null,
+    },
+  }, 'Resolved SaaS subscription provider selection');
+}
+
+function replyBlockedProviderSelection(reply: FastifyReply, selection: SubscriptionProviderSelectionResult) {
+  return reply.code(409).send(serializeSubscriptionProviderBlockedPayload(selection));
+}
+
+function buildBlockedProviderSelection(
+  selection: SubscriptionProviderSelectionResult,
+  input: {
+    reason: SubscriptionProviderSelectionResult['reason'];
+    message: string;
+  },
+): SubscriptionProviderSelectionResult {
+  return {
+    ...selection,
+    decision: 'BLOCKED',
+    reason: input.reason,
+    message: input.message,
+  };
+}
+
+function replyMercadoPagoRecurringConfigurationError(
+  reply: FastifyReply,
+  error: MercadoPagoRecurringConfigurationError,
+) {
+  return reply.code(400).send({
+    code: 'MERCADOPAGO_RECURRING_CONFIGURATION_ERROR',
+    reason: error.code,
+    message: error.message,
+    provider: 'MERCADO_PAGO',
+    countryCode: error.countryCode,
+    currency: error.currencyId,
+    amount: error.amount,
+    minimumAmount: error.minimumAmount,
+    payerEmailMasked: error.payerEmailMasked,
+    backUrl: error.sanitizedBackUrl ?? null,
+  });
+}
+
+async function persistManualSubscriptionSelection(input: {
+  accountId: string;
+  countryCode: string;
+  plan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+}) {
+  return prisma.accountSubscription.update({
+    where: { accountId: input.accountId },
+    data: {
+      countryCode: input.countryCode,
+      ...(input.plan ? { plan: input.plan } : {}),
+      status: 'PENDING_ACTIVATION',
+      provider: 'MANUAL',
+      providerReferenceType: null,
+      providerReferenceId: null,
+      providerPaymentId: null,
+      checkoutUrl: null,
+      lastProviderStatus: 'manual_activation_required',
+      nextBillingAt: null,
+      gracePeriodEndsAt: null,
+    },
+  });
+}
 async function loadOwnedAccount(userId: string) {
   return prisma.cuenta.findUnique({
     where: { ownerId: userId },
@@ -542,6 +668,279 @@ async function recordMercadoPagoWebhookEvent(input: {
   });
 }
 
+function toJsonValue(value: unknown) {
+  return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
+}
+
+async function recordRebillWebhookEvent(input: {
+  eventId?: string | null;
+  eventType?: string | null;
+  action?: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
+  externalReference?: string | null;
+  accountId?: string | null;
+  subscriptionId?: string | null;
+  payloadJson?: Prisma.InputJsonValue;
+}) {
+  return prisma.paymentWebhookEvent.create({
+    data: {
+      provider: 'REBILL',
+      eventType: input.eventType ?? null,
+      action: input.action ?? null,
+      resourceType: input.resourceType ?? null,
+      resourceId: input.resourceId ?? null,
+      externalReference: input.externalReference ?? null,
+      accountId: input.accountId ?? null,
+      subscriptionId: input.subscriptionId ?? null,
+      requestId: input.eventId ?? null,
+      payloadJson: input.payloadJson,
+    },
+  });
+}
+
+async function findExistingRebillWebhookEvent(eventId: string | null) {
+  if (!eventId) {
+    return null;
+  }
+
+  return prisma.paymentWebhookEvent.findFirst({
+    where: {
+      provider: 'REBILL',
+      requestId: eventId,
+    },
+    select: { id: true },
+  });
+}
+
+type ResolvedRebillSubscription = Awaited<ReturnType<typeof prisma.accountSubscription.findUnique>>;
+
+async function resolveRebillWebhookSubscription(input: NormalizedRebillWebhookEvent) {
+  if (input.metadata.accountId) {
+    const byAccountId = await prisma.accountSubscription.findUnique({
+      where: { accountId: input.metadata.accountId },
+    });
+    if (byAccountId) {
+      return byAccountId;
+    }
+  }
+
+  const externalReference = input.externalReference ?? input.metadata.externalReference;
+  if (externalReference) {
+    const byExternalReference = await prisma.accountSubscription.findUnique({
+      where: { externalReference },
+    });
+    if (byExternalReference) {
+      return byExternalReference;
+    }
+  }
+
+  if (input.subscriptionId) {
+    const bySubscriptionId = await prisma.accountSubscription.findFirst({
+      where: {
+        provider: 'REBILL',
+        providerReferenceId: input.subscriptionId,
+      },
+    });
+    if (bySubscriptionId) {
+      return bySubscriptionId;
+    }
+  }
+
+  if (input.paymentId) {
+    const byPaymentId = await prisma.accountSubscription.findFirst({
+      where: {
+        provider: 'REBILL',
+        providerPaymentId: input.paymentId,
+      },
+    });
+    if (byPaymentId) {
+      return byPaymentId;
+    }
+  }
+
+  return null;
+}
+
+function shouldVerifyRebillWebhook(input: NormalizedRebillWebhookEvent) {
+  if (input.resourceType === 'subscription') {
+    return mapRebillSubscriptionStatusToInternal(input.status) === 'ACTIVE';
+  }
+
+  if (input.resourceType === 'payment') {
+    return mapRebillPaymentStatusToInternal(input.status) === 'ACTIVE';
+  }
+
+  return false;
+}
+
+async function verifyRebillWebhookEvent(input: NormalizedRebillWebhookEvent) {
+  if (!shouldVerifyRebillWebhook(input)) {
+    return input;
+  }
+
+  if (input.resourceType === 'subscription' && input.subscriptionId) {
+    try {
+      const subscription = await fetchRebillSubscription(input.subscriptionId);
+      return normalizeRebillWebhookEvent({
+        webhook: {
+          id: input.eventId,
+          logId: input.eventId,
+          event: input.eventType,
+        },
+        data: {
+          subscription,
+        },
+      });
+    } catch {
+      return input;
+    }
+  }
+
+  if (input.resourceType === 'payment' && input.paymentId) {
+    try {
+      const payment = await fetchRebillPayment(input.paymentId);
+      return normalizeRebillWebhookEvent({
+        webhook: {
+          id: input.eventId,
+          logId: input.eventId,
+          event: input.eventType,
+        },
+        data: {
+          payment,
+        },
+      });
+    } catch {
+      return input;
+    }
+  }
+
+  return input;
+}
+
+async function syncRebillWebhookSubscription(input: NormalizedRebillWebhookEvent) {
+  const normalized = await verifyRebillWebhookEvent(input);
+  const current = await resolveRebillWebhookSubscription(normalized);
+
+  if (!current) {
+    return {
+      normalized,
+      subscription: null,
+      changed: false,
+    };
+  }
+
+  const mappedStatus = normalized.resourceType === 'subscription'
+    ? mapRebillSubscriptionStatusToInternal(normalized.status)
+    : normalized.resourceType === 'payment'
+      ? mapRebillPaymentStatusToInternal(normalized.status)
+      : null;
+
+  if (!mappedStatus) {
+    return {
+      normalized,
+      subscription: current,
+      changed: false,
+    };
+  }
+
+  let syncedLocalPlan: Awaited<ReturnType<typeof resolveLocalPlanFromRebillRemotePlanId>> | null = null;
+  if (normalized.resourceType === 'subscription' && normalized.subscriptionId) {
+    try {
+      const remoteSubscription = await fetchRebillSubscription(normalized.subscriptionId);
+      const remotePlan = remoteSubscription.plan && typeof remoteSubscription.plan === 'object'
+        ? remoteSubscription.plan as { id?: unknown }
+        : null;
+      const remotePlanId = typeof remotePlan?.id === 'string' && remotePlan.id.trim()
+        ? remotePlan.id.trim()
+        : null;
+      syncedLocalPlan = remotePlanId ? await resolveLocalPlanFromRebillRemotePlanId(remotePlanId) : null;
+    } catch {
+      syncedLocalPlan = null;
+    }
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const fresh = await tx.accountSubscription.findUniqueOrThrow({ where: { id: current.id } });
+    const paymentTimestamp = parseProviderDate(normalized.timestamps.paidAt ?? normalized.timestamps.updatedAt ?? normalized.timestamps.eventAt);
+    const nextStatus = normalized.resourceType === 'payment' && mappedStatus === 'PENDING_PAYMENT' && fresh.status === 'ACTIVE'
+      ? fresh.status
+      : mappedStatus;
+    const shouldActivate = nextStatus === 'ACTIVE' && fresh.status !== 'ACTIVE';
+    const confirmedPlan = syncedLocalPlan?.plan ?? fresh.plan;
+    const planConfirmed = Boolean(fresh.pendingPlan && syncedLocalPlan?.plan === fresh.pendingPlan);
+    const updated = await tx.accountSubscription.update({
+      where: { id: fresh.id },
+      data: {
+        provider: 'REBILL',
+        providerReferenceType: normalized.subscriptionId
+          ? 'REBILL_SUBSCRIPTION'
+          : fresh.providerReferenceType,
+        providerReferenceId: normalized.subscriptionId ?? fresh.providerReferenceId,
+        providerPaymentId: normalized.paymentId ?? fresh.providerPaymentId,
+        plan: confirmedPlan,
+        status: nextStatus,
+        changeStatus: planConfirmed ? 'NONE' : fresh.changeStatus,
+        pendingPlan: planConfirmed ? null : fresh.pendingPlan,
+        changeEffectiveAt: planConfirmed ? null : fresh.changeEffectiveAt,
+        lastProviderStatus: normalized.status ?? fresh.lastProviderStatus,
+        lastPaymentStatus: normalized.resourceType === 'payment'
+          ? (normalized.status ?? fresh.lastPaymentStatus)
+          : fresh.lastPaymentStatus,
+        lastPaymentAt: normalized.resourceType === 'payment'
+          ? (paymentTimestamp ?? fresh.lastPaymentAt)
+          : fresh.lastPaymentAt,
+        activatedAt: shouldActivate ? new Date() : fresh.activatedAt,
+        cancelledAt: nextStatus === 'CANCELLED' ? (fresh.cancelledAt ?? new Date()) : fresh.cancelledAt,
+      },
+    });
+
+    if (shouldActivate) {
+      await applyAccountPlanFromSubscription(tx, updated);
+      await awardReferralPointsIfEligible(updated.accountId, updated.plan, tx);
+    } else if (syncedLocalPlan?.plan && syncedLocalPlan.plan !== fresh.plan) {
+      await tx.cuenta.update({
+        where: { id: updated.accountId },
+        data: { plan: syncedLocalPlan.plan },
+      });
+    }
+
+    const changed = fresh.status !== updated.status
+      || fresh.plan !== updated.plan
+      || fresh.changeStatus !== updated.changeStatus
+      || fresh.pendingPlan !== updated.pendingPlan
+      || fresh.providerReferenceId !== updated.providerReferenceId
+      || fresh.providerPaymentId !== updated.providerPaymentId
+      || fresh.lastProviderStatus !== updated.lastProviderStatus
+      || fresh.lastPaymentStatus !== updated.lastPaymentStatus;
+
+    if (changed) {
+      await recordAccountSubscriptionChange(tx, {
+        accountId: updated.accountId,
+        subscriptionId: updated.id,
+        type: normalized.resourceType === 'payment'
+          ? (nextStatus === 'ACTIVE' ? 'PAYMENT_APPROVED' : nextStatus === 'PAYMENT_FAILED' ? 'PAYMENT_FAILED' : 'WEBHOOK_SYNC')
+          : 'WEBHOOK_SYNC',
+        status: updated.changeStatus,
+        fromPlan: fresh.plan,
+        toPlan: updated.plan,
+        fromProviderReferenceId: fresh.providerReferenceId,
+        toProviderReferenceId: updated.providerReferenceId,
+        effectiveAt: parseProviderDate(normalized.timestamps.updatedAt ?? normalized.timestamps.eventAt),
+        note: `rebill_${normalized.resourceType ?? 'unknown'}_${normalized.status ?? 'unknown'}`,
+        payloadJson: toJsonValue(normalized.payloadJson),
+        processedAt: new Date(),
+      });
+    }
+
+    return {
+      normalized,
+      subscription: updated,
+      changed,
+    };
+  });
+}
+
 async function activateSubscriptionManually(accountId: string, note: string) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.accountSubscription.findUnique({
@@ -731,7 +1130,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get('/payments/subscription-status', { preHandler: [requireAuth] }, async (request, reply) => {
+  const getCurrentSubscriptionHandler = async (request: FastifyRequest, reply: FastifyReply) => {
     const query = request.query as {
       provider?: string;
       payment_id?: string;
@@ -793,6 +1192,18 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       }
     }
 
+    if (account?.subscription?.providerReferenceType === 'REBILL_SUBSCRIPTION' && account.subscription.providerReferenceId) {
+      try {
+        await reconcileRebillSubscriptionState({
+          subscriptionId: account.subscription.id,
+          currentStatus: account.subscription.status,
+        });
+        account = await loadAccessibleAccount(request.authUser!.id, request.authUser?.barberiaId ?? null);
+      } catch {
+        // Keep fallback behavior controlled for environments without valid credentials or delayed Rebill webhooks.
+      }
+    }
+
     if (account?.subscription) {
       try {
         await applyDueSubscriptionTransition(prisma, account.id);
@@ -812,7 +1223,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       countryCode: account.countryCode,
       subscription: serializeSubscription(account.subscription),
     };
-  });
+  };
+
+  app.get('/payments/subscription-status', { preHandler: [requireAuth] }, getCurrentSubscriptionHandler);
+  app.get('/payments/subscription', { preHandler: [requireAuth] }, getCurrentSubscriptionHandler);
 
   app.get('/payments/subscription/history', { preHandler: [requireAuth] }, async (request, reply) => {
     const account = await loadCurrentAccountForSession(request.authUser!);
@@ -910,30 +1324,97 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         return reply.conflict('Ya existe un upgrade pendiente de confirmación para esta cuenta.');
       }
 
+      if (account.subscription.provider === 'REBILL') {
+        const rebillAccount = {
+          ...account,
+          subscription: account.subscription,
+        };
+
+        try {
+          const result = await requestRebillSubscriptionPlanChangeImmediate({
+            account: rebillAccount,
+            actorUserId: request.authUser!.id,
+            targetPlan,
+            billingCycle: input.billingCycle,
+            changeType: 'UPGRADE',
+          });
+          account = await loadCurrentOwnedAccount(request.authUser!.id);
+
+          await recordSubscriptionEvent(prisma, {
+            accountId: rebillAccount.id,
+            subscriptionId: rebillAccount.subscription.id,
+            eventType: 'PLAN_UPGRADED',
+            fromPlanCode: currentPlan,
+            toPlanCode: targetPlan,
+            amount: Math.max(proration.differentialAmount, 0),
+            currency: targetPlanSnapshot.currency,
+            proratedAmount: proration.proratedTargetAmount,
+            creditAmount: proration.creditAmount,
+            provider: 'REBILL',
+            providerReferenceId: rebillAccount.subscription.providerReferenceId,
+            performedByUserId: request.authUser!.id,
+            metadataJson: {
+              currentPeriodStart,
+              currentPeriodEnd,
+              remainingDays: proration.remainingDays,
+              totalDays: proration.totalDays,
+              confirmationMode: result.confirmationMode,
+              remotePlanId: result.remotePlanId,
+            },
+          });
+
+          return reply.code(202).send({
+            subscription: serializeSubscription(account?.subscription ?? rebillAccount.subscription),
+            proration,
+            currentPlan: currentPlanSnapshot,
+            targetPlan: targetPlanSnapshot,
+            providerRequestAccepted: result.providerRequestAccepted,
+            confirmationMode: result.confirmationMode,
+            message: 'El cambio de plan fue solicitado a Rebill. La aplicación final del plan quedará confirmada por webhook o reconciliación backend.',
+          });
+        } catch (error) {
+          if (error instanceof Error) {
+            return reply.badRequest(error.message);
+          }
+
+          throw error;
+        }
+      }
+
       const targetPlanId = accountPlanToPaidPlanId(targetPlan);
       if (!targetPlanId) {
         return reply.badRequest('El plan indicado no puede activarse con Mercado Pago.');
       }
 
-      const preapproval = await createMercadoPagoRecurringSubscription({
-        plan: targetPlan,
-        planId: targetPlanId,
-        billingCycle: input.billingCycle,
-        countryCode,
-        account: {
-          id: account.id,
-          businessName: account.businessName,
-          owner: {
-            nombre: account.owner.nombre,
-            apellido: account.owner.apellido,
-            email: account.owner.email,
+      let preapproval;
+      try {
+        preapproval = await createMercadoPagoRecurringSubscription({
+          plan: targetPlan,
+          planId: targetPlanId,
+          billingCycle: input.billingCycle,
+          countryCode,
+          account: {
+            id: account.id,
+            businessName: account.businessName,
+            owner: {
+              nombre: account.owner.nombre,
+              apellido: account.owner.apellido,
+              email: account.owner.email,
+            },
           },
-        },
-        subscription: {
-          id: account.subscription.id,
-          externalReference: account.subscription.externalReference,
-        },
-      });
+          subscription: {
+            id: account.subscription.id,
+            externalReference: account.subscription.externalReference,
+          },
+        });
+      } catch (error) {
+        if (error instanceof MercadoPagoRecurringConfigurationError) {
+          await storeMercadoPagoLastError(error.message, request.authUser?.id ?? null);
+          return replyMercadoPagoRecurringConfigurationError(reply, error);
+        }
+
+        throw error;
+      }
 
       if (!preapproval) {
         return reply.code(202).send({
@@ -1009,6 +1490,56 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     const effectiveAt = resolveScheduledChangeEffectiveAt(account.subscription);
+
+    if (account.subscription.provider === 'REBILL') {
+      const rebillAccount = {
+        ...account,
+        subscription: account.subscription,
+      };
+
+      try {
+        const result = await requestRebillSubscriptionDowngradeScheduled({
+          account: rebillAccount,
+          actorUserId: request.authUser!.id,
+          targetPlan,
+          billingCycle: input.billingCycle,
+          effectiveAt,
+        });
+
+        await recordSubscriptionEvent(prisma, {
+          accountId: rebillAccount.id,
+          subscriptionId: rebillAccount.subscription.id,
+          eventType: 'PLAN_DOWNGRADED_SCHEDULED',
+          fromPlanCode: currentPlan,
+          toPlanCode: targetPlan,
+          currency: targetPlanSnapshot.currency,
+          provider: 'REBILL',
+          providerReferenceId: rebillAccount.subscription.providerReferenceId,
+          performedByUserId: request.authUser!.id,
+          metadataJson: {
+            effectiveAt,
+            confirmationMode: result.confirmationMode,
+            remotePlanId: result.remotePlanId,
+          },
+        });
+
+        return reply.code(202).send({
+          subscription: serializeSubscription(result.subscription),
+          proration,
+          currentPlan: currentPlanSnapshot,
+          targetPlan: targetPlanSnapshot,
+          providerRequestAccepted: result.providerRequestAccepted,
+          confirmationMode: result.confirmationMode,
+          message: 'El downgrade quedó programado para el fin del período. Rebill se actualizará en la fecha efectiva y la confirmación final llegará por webhook o reconciliación backend.',
+        });
+      } catch (error) {
+        if (error instanceof Error) {
+          return reply.badRequest(error.message);
+        }
+
+        throw error;
+      }
+    }
 
     if (targetPlan === 'INITIAL') {
       if (account.subscription.providerReferenceType === 'PREAPPROVAL' && account.subscription.providerReferenceId) {
@@ -1126,6 +1657,96 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.forbidden('No puedes cancelar esa cuenta.');
     }
 
+    if (account.subscription.provider === 'REBILL') {
+      const rebillAccount = {
+        ...account,
+        subscription: account.subscription,
+      };
+
+      if (input.mode === 'now') {
+        try {
+          await requestRebillSubscriptionCancellationNow({
+            account: rebillAccount,
+            actorUserId: request.authUser!.id,
+          });
+        } catch (error) {
+          if (error instanceof Error) {
+            return reply.badRequest(error.message);
+          }
+
+          throw error;
+        }
+
+        const refreshed = await loadCurrentOwnedAccount(request.authUser!.id);
+        const subscription = refreshed?.subscription ?? account.subscription;
+
+        await recordSubscriptionEvent(prisma, {
+          accountId: account.id,
+          subscriptionId: account.subscription.id,
+          eventType: 'CANCELLATION_REQUESTED',
+          fromPlanCode: account.plan,
+          toPlanCode: 'INITIAL',
+          provider: 'REBILL',
+          providerReferenceId: account.subscription.providerReferenceId,
+          performedByUserId: request.authUser!.id,
+          metadataJson: { mode: 'now', provider: 'REBILL' },
+        });
+
+        return reply.code(202).send({
+          subscription: serializeSubscription(subscription),
+          message: 'La cancelación fue solicitada a Rebill. El estado final quedará confirmado por webhook o reconciliación backend.',
+        });
+      }
+
+      const effectiveAt = resolveScheduledChangeEffectiveAt(account.subscription);
+      const subscription = await prisma.accountSubscription.update({
+        where: { accountId: account.id },
+        data: {
+          changeStatus: 'CANCELLATION_SCHEDULED',
+          pendingPlan: 'INITIAL',
+          changeEffectiveAt: effectiveAt,
+          cancelAtPeriodEnd: true,
+          checkoutUrl: null,
+          lastProviderStatus: 'rebill_cancel_period_end_requested',
+        },
+      });
+
+      await recordAccountSubscriptionChange(prisma, {
+        accountId: account.id,
+        subscriptionId: subscription.id,
+        type: 'CANCELLATION',
+        status: 'CANCELLATION_SCHEDULED',
+        fromPlan: account.plan,
+        toPlan: 'INITIAL',
+        fromProviderReferenceId: account.subscription.providerReferenceId,
+        toProviderReferenceId: account.subscription.providerReferenceId,
+        effectiveAt,
+        note: 'rebill_cancel_period_end_requested',
+        payloadJson: toJsonValue({
+          action: 'cancel_period_end',
+          provider: 'REBILL',
+          effectiveAt,
+        }),
+      });
+
+      await recordSubscriptionEvent(prisma, {
+        accountId: account.id,
+        subscriptionId: subscription.id,
+        eventType: 'CANCELLATION_REQUESTED',
+        fromPlanCode: account.plan,
+        toPlanCode: 'INITIAL',
+        provider: 'REBILL',
+        providerReferenceId: account.subscription.providerReferenceId,
+        performedByUserId: request.authUser!.id,
+        metadataJson: { effectiveAt, mode: 'period_end', provider: 'REBILL' },
+      });
+
+      return reply.code(202).send({
+        subscription: serializeSubscription(subscription),
+        message: 'La cancelación quedó programada para el fin del período vigente. La llamada a Rebill se ejecutará en la fecha efectiva.',
+      });
+    }
+
     const effectiveAt = resolveScheduledChangeEffectiveAt(account.subscription);
 
     if (account.subscription.providerReferenceType === 'PREAPPROVAL' && account.subscription.providerReferenceId) {
@@ -1188,6 +1809,46 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.forbidden('No puedes pausar esa cuenta.');
     }
 
+    if (account.subscription.provider === 'REBILL') {
+      const rebillAccount = {
+        ...account,
+        subscription: account.subscription,
+      };
+
+      try {
+        await requestRebillSubscriptionPause({
+          account: rebillAccount,
+          actorUserId: request.authUser!.id,
+        });
+      } catch (error) {
+        if (error instanceof Error) {
+          return reply.badRequest(error.message);
+        }
+
+        throw error;
+      }
+
+      const refreshed = await loadCurrentOwnedAccount(request.authUser!.id);
+      const subscription = refreshed?.subscription ?? account.subscription;
+
+      await recordSubscriptionEvent(prisma, {
+        accountId: account.id,
+        subscriptionId: account.subscription.id,
+        eventType: 'PLAN_PAUSED',
+        fromPlanCode: account.plan,
+        toPlanCode: account.plan,
+        provider: 'REBILL',
+        providerReferenceId: account.subscription.providerReferenceId,
+        performedByUserId: request.authUser!.id,
+        metadataJson: { scheduled: false, provider: 'REBILL' },
+      });
+
+      return reply.code(202).send({
+        subscription: serializeSubscription(subscription),
+        message: 'La pausa fue solicitada a Rebill. El estado final quedará confirmado por webhook o reconciliación backend.',
+      });
+    }
+
     const effectiveAt = resolveScheduledChangeEffectiveAt(account.subscription);
 
     if (account.subscription.providerReferenceType === 'PREAPPROVAL' && account.subscription.providerReferenceId) {
@@ -1238,6 +1899,47 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     if (!account || !account.subscription || account.id !== input.accountId) {
       return reply.forbidden('No puedes reactivar esa cuenta.');
+    }
+
+    if (account.subscription.provider === 'REBILL') {
+      const rebillAccount = {
+        ...account,
+        subscription: account.subscription,
+      };
+
+      let result;
+      try {
+        result = await requestRebillSubscriptionReactivation({
+          account: rebillAccount,
+          actorUserId: request.authUser!.id,
+        });
+      } catch (error) {
+        if (error instanceof Error) {
+          return reply.badRequest(error.message);
+        }
+
+        throw error;
+      }
+
+      const refreshed = await loadCurrentOwnedAccount(request.authUser!.id);
+      const subscription = refreshed?.subscription ?? account.subscription;
+
+      await recordSubscriptionEvent(prisma, {
+        accountId: account.id,
+        subscriptionId: account.subscription.id,
+        eventType: 'PLAN_REACTIVATED',
+        fromPlanCode: account.plan,
+        toPlanCode: account.plan,
+        provider: 'REBILL',
+        providerReferenceId: account.subscription.providerReferenceId,
+        performedByUserId: request.authUser!.id,
+        metadataJson: { provider: 'REBILL', localOnly: 'localOnly' in result },
+      });
+
+      return {
+        subscription: serializeSubscription(subscription),
+        message: 'La reactivación fue registrada. El estado final quedará confirmado por webhook o reconciliación backend.',
+      };
     }
 
     if (!['CANCELLATION_SCHEDULED', 'PAUSE_SCHEDULED'].includes(account.subscription.changeStatus) || !account.subscription.providerReferenceId) {
@@ -1345,6 +2047,36 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     const countryCode = normalizeCountryCode(input.country);
     const targetPlan = planIdToAccountPlan(input.planId);
 
+    const { context: providerSelectionContext, selection: providerSelection } = await resolveSubscriptionProviderDecisionForAccount({
+      accountId: account.id,
+      countryCode,
+      plan: targetPlan,
+      billingCycle: input.billingCycle,
+    });
+    logSaasCheckoutProviderSelection(request, {
+      accountId: account.id,
+      context: providerSelectionContext,
+      selection: providerSelection,
+    });
+
+    if (providerSelection.decision === 'BLOCKED') {
+      return replyBlockedProviderSelection(reply, providerSelection);
+    }
+
+    if (!providerSelection.provider) {
+      return replyBlockedProviderSelection(reply, buildBlockedProviderSelection(providerSelection, {
+        reason: 'MISSING_PROVIDER_CONFIG',
+        message: 'No se pudo resolver un provider operativo para esta suscripción.',
+      }));
+    }
+
+    const provider = providerSelection.provider;
+    const gatewayCountryCode = resolveGatewayCountryCodeForSelectedProvider({
+      provider,
+      requestedCountryCode: countryCode,
+      currentSubscriptionCountryCode: account.subscription.countryCode,
+    });
+
     await prisma.cuenta.update({
       where: { id: account.id },
       data: { countryCode },
@@ -1353,30 +2085,165 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     await prisma.accountSubscription.update({
       where: { accountId: account.id },
       data: {
-        countryCode,
+        countryCode: gatewayCountryCode,
         plan: targetPlan,
       },
     });
 
-    if (!supportsMercadoPagoCountry(countryCode)) {
-      const subscription = await prisma.accountSubscription.update({
-        where: { accountId: account.id },
-        data: {
-          plan: targetPlan,
-          status: 'PENDING_ACTIVATION',
-          provider: 'MANUAL',
-          checkoutUrl: null,
-          providerReferenceType: null,
-          nextBillingAt: null,
-          gracePeriodEndsAt: null,
-        },
+    if (provider === 'MANUAL') {
+      const subscription = await persistManualSubscriptionSelection({
+        accountId: account.id,
+        countryCode,
+        plan: targetPlan,
       });
 
       return reply.code(202).send({
         checkoutUrl: null,
         subscription: serializeSubscription(subscription),
-        message: 'Tu país todavía no tiene pasarela automática configurada. Te vamos a contactar para activar la cuenta.',
+        message: 'La suscripción requiere activación manual. Te vamos a contactar para activarla.',
       });
+    }
+
+    const gateway = getPaymentGateway({ provider, scope: 'PLATFORM_SAAS' });
+
+    if (provider === 'REBILL') {
+      try {
+        const rebillRuntimeConfig = await resolveRebillRuntimeConfig();
+        if (!rebillRuntimeConfig.enabled) {
+          return replyBlockedProviderSelection(reply, buildBlockedProviderSelection(providerSelection, {
+            reason: 'PROVIDER_DISABLED',
+            message: 'Rebill está deshabilitado para esta selección de suscripción.',
+          }));
+        }
+
+        if (!rebillRuntimeConfig.operational) {
+          return replyBlockedProviderSelection(reply, buildBlockedProviderSelection(providerSelection, {
+            reason: 'MISSING_PROVIDER_CONFIG',
+            message: 'Rebill no tiene configuración local suficiente para iniciar la suscripción.',
+          }));
+        }
+
+        const paymentLinkResult = await gateway.createSubscription({
+          scope: 'PLATFORM_SAAS',
+          plan: targetPlan,
+          planId: input.planId,
+          billingCycle: input.billingCycle,
+          countryCode: gatewayCountryCode,
+          account: {
+            id: account.id,
+            businessName: account.businessName,
+            owner: {
+              nombre: account.owner.nombre,
+              apellido: account.owner.apellido,
+              email: account.owner.email,
+            },
+          },
+          subscription: {
+            id: account.subscription.id,
+            externalReference: account.subscription.externalReference,
+          },
+          logger: request.log,
+        });
+
+        const paymentLink = paymentLinkResult?.raw ?? null;
+        if (!paymentLink) {
+          const subscription = await prisma.accountSubscription.update({
+            where: { accountId: account.id },
+            data: {
+              plan: targetPlan,
+              status: 'PENDING_PAYMENT',
+              provider,
+              providerReferenceType: null,
+              providerReferenceId: null,
+              providerPaymentId: null,
+              checkoutUrl: null,
+              lastProviderStatus: 'rebill_not_configured',
+              nextBillingAt: null,
+              gracePeriodEndsAt: null,
+            },
+          });
+
+          return reply.code(202).send({
+            checkoutUrl: null,
+            subscription: serializeSubscription(subscription),
+            message: 'Rebill todavía no está configurado en este entorno. Verificá la configuración del backend para continuar con el pago.',
+          });
+        }
+
+        const checkoutUrl = paymentLinkResult?.checkoutUrl ?? null;
+        const paymentStatus = typeof paymentLink.status === 'string' ? paymentLink.status : null;
+        const nextStatus = mapRebillPaymentStatusToInternal(paymentStatus) ?? 'PENDING_PAYMENT';
+
+        request.log.info({
+          rebill: {
+            paymentLinkId: typeof paymentLink.id === 'string' ? paymentLink.id : null,
+            status: paymentStatus,
+            checkoutUrlPresent: Boolean(checkoutUrl),
+          },
+          accountId: account.id,
+        }, 'Rebill payment link created');
+
+        const subscription = await prisma.accountSubscription.update({
+          where: { accountId: account.id },
+          data: {
+            plan: targetPlan,
+            status: nextStatus,
+            provider,
+            providerReferenceType: null,
+            providerReferenceId: null,
+            providerPaymentId: typeof paymentLink.id === 'string' ? paymentLink.id : null,
+            checkoutUrl,
+            lastProviderStatus: paymentStatus,
+            lastPaymentStatus: paymentStatus,
+            recurringCurrency: typeof paymentLink.currency_id === 'string' ? paymentLink.currency_id : providerSelection.currency,
+            nextBillingAt: null,
+            gracePeriodEndsAt: null,
+            activatedAt: nextStatus === 'ACTIVE' ? new Date() : null,
+            cancelledAt: nextStatus === 'CANCELLED' ? new Date() : null,
+          },
+        });
+
+        if (subscription.status === 'ACTIVE') {
+          await prisma.cuenta.update({
+            where: { id: subscription.accountId },
+            data: { plan: subscription.plan },
+          });
+        }
+
+        return {
+          checkoutUrl,
+          subscription: serializeSubscription(subscription),
+        };
+      } catch (error) {
+        const normalizedGatewayError = normalizePaymentGatewayError(error, provider);
+        request.log.error({
+          accountId: account.id,
+          provider,
+          error: normalizedGatewayError.message,
+        }, 'Rebill payment link creation failed');
+
+        const subscription = await prisma.accountSubscription.update({
+          where: { accountId: account.id },
+          data: {
+            plan: targetPlan,
+            status: 'PENDING_PAYMENT',
+            provider,
+            providerReferenceType: null,
+            providerReferenceId: null,
+            providerPaymentId: null,
+            checkoutUrl: null,
+            lastProviderStatus: normalizedGatewayError.message,
+            nextBillingAt: null,
+            gracePeriodEndsAt: null,
+          },
+        });
+
+        return reply.code(202).send({
+          checkoutUrl: null,
+          subscription: serializeSubscription(subscription),
+          message: 'No pudimos iniciar Rebill en este entorno. Verificá la configuración del backend para continuar con el pago.',
+        });
+      }
     }
 
     let recurringPayloadSummary: ReturnType<typeof summarizeMercadoPagoRecurringSubscriptionPayload> | null = null;
@@ -1398,7 +2265,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         plan: targetPlan,
         planId: input.planId,
         billingCycle: input.billingCycle,
-        countryCode,
+        countryCode: gatewayCountryCode,
         account: {
           id: account.id,
           businessName: account.businessName,
@@ -1460,11 +2327,12 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         },
       }, 'Creating Mercado Pago recurring subscription');
 
-      const preapproval = await createMercadoPagoRecurringSubscription({
+      const preapprovalResult = await gateway.createSubscription({
+        scope: 'PLATFORM_SAAS',
         plan: targetPlan,
         planId: input.planId,
         billingCycle: input.billingCycle,
-        countryCode,
+        countryCode: gatewayCountryCode,
         account: {
           id: account.id,
           businessName: account.businessName,
@@ -1481,13 +2349,15 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         logger: request.log,
       });
 
+      const preapproval = preapprovalResult?.raw ?? null;
+
       if (!preapproval) {
         const subscription = await prisma.accountSubscription.update({
           where: { accountId: account.id },
           data: {
             plan: targetPlan,
             status: 'PENDING_PAYMENT',
-            provider: 'MERCADO_PAGO',
+            provider,
             providerReferenceType: 'PREAPPROVAL',
             checkoutUrl: null,
             lastProviderStatus: 'mercadopago_not_configured',
@@ -1503,7 +2373,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         });
       }
 
-      const checkoutUrl = resolveMercadoPagoCheckoutUrl(preapproval);
+      const checkoutUrl = preapprovalResult?.checkoutUrl ?? null;
       const createdDebugConfig = await getMercadoPagoDebugConfig();
       request.log.info({
         mercadopago: {
@@ -1520,7 +2390,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         data: {
           plan: targetPlan,
           status: mapMercadoPagoPreapprovalStatus(preapproval.status),
-          provider: 'MERCADO_PAGO',
+          provider,
           providerReferenceType: 'PREAPPROVAL',
           providerReferenceId: preapproval.id,
           checkoutUrl,
@@ -1548,12 +2418,37 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
+      if (error instanceof MercadoPagoRecurringConfigurationError) {
+        await storeMercadoPagoLastError(error.message, request.authUser?.id ?? null);
+        request.log.warn({
+          mercadopago: {
+            payload: recurringPayloadSummary,
+            currentUser: currentMercadoPagoUserSummary,
+            matchesConfiguredSeller,
+            code: error.code,
+            countryCode: error.countryCode,
+            currencyId: error.currencyId,
+            amount: error.amount,
+            minimumAmount: error.minimumAmount,
+            payerEmailMasked: error.payerEmailMasked,
+            backUrl: recurringPayloadSummary?.backUrl ?? error.sanitizedBackUrl ?? null,
+            transactionAmount: recurringPayloadSummary?.transactionAmount ?? error.amount,
+            currency: recurringPayloadSummary?.currencyId ?? error.currencyId,
+          },
+          accountId: account.id,
+        }, 'Mercado Pago recurring subscription blocked by local validation');
+
+        return replyMercadoPagoRecurringConfigurationError(reply, error);
+      }
+
+      const normalizedGatewayError = normalizePaymentGatewayError(error, provider);
       const providerError = error instanceof MercadoPagoApiError ? sanitizeMercadoPagoApiError(error.raw) : null;
       const errorStatusCode = error instanceof MercadoPagoApiError ? error.statusCode : null;
+      const errorRequestId = error instanceof MercadoPagoApiError ? error.requestId : null;
       const errorContext = error instanceof MercadoPagoApiError ? error.context : null;
       const lastErrorMessage = errorStatusCode
-        ? `${errorStatusCode}: ${providerError?.humanizedMessage ?? (error instanceof Error ? error.message : 'create_preapproval_failed')}`
-        : providerError?.humanizedMessage ?? (error instanceof Error ? error.message : 'create_preapproval_failed');
+        ? `${errorStatusCode}: ${providerError?.humanizedMessage ?? normalizedGatewayError.message}`
+        : providerError?.humanizedMessage ?? normalizedGatewayError.message;
 
       await storeMercadoPagoLastError(lastErrorMessage, request.authUser?.id ?? null);
       const debugConfig = await getMercadoPagoDebugConfig();
@@ -1564,13 +2459,18 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
           errorStatusCode,
+          errorCode: providerError?.code ?? null,
+          errorMessage: providerError?.message ?? normalizedGatewayError.message,
+          errorRequestId,
+          backUrl: errorContext?.backUrl ?? recurringPayloadSummary?.backUrl ?? null,
+          transactionAmount: errorContext?.payload.transactionAmount ?? recurringPayloadSummary?.transactionAmount ?? null,
+          currency: errorContext?.payload.currencyId ?? recurringPayloadSummary?.currencyId ?? null,
           errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
-          errorRaw: error instanceof MercadoPagoApiError ? error.raw : null,
           errorContext,
           providerError,
         },
         accountId: account.id,
-        error: error instanceof Error ? error.message : 'create_preapproval_failed',
+        error: normalizedGatewayError.message,
       }, 'Mercado Pago recurring subscription creation failed');
 
       const subscription = await prisma.accountSubscription.update({
@@ -1578,10 +2478,10 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         data: {
           plan: targetPlan,
           status: 'PENDING_PAYMENT',
-          provider: 'MERCADO_PAGO',
+          provider,
           providerReferenceType: 'PREAPPROVAL',
           checkoutUrl: null,
-          lastProviderStatus: error instanceof Error ? error.message : 'create_preapproval_failed',
+          lastProviderStatus: normalizedGatewayError.message,
           nextBillingAt: null,
           gracePeriodEndsAt: null,
         },
@@ -1595,8 +2495,13 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           payload: recurringPayloadSummary,
           currentUser: currentMercadoPagoUserSummary,
           matchesConfiguredSeller,
+          gatewayError: normalizedGatewayError,
           errorStatusCode,
-          errorMessage: error instanceof Error ? error.message : 'create_preapproval_failed',
+          errorRequestId,
+          errorMessage: normalizedGatewayError.message,
+          backUrl: errorContext?.backUrl ?? recurringPayloadSummary?.backUrl ?? null,
+          transactionAmount: errorContext?.payload.transactionAmount ?? recurringPayloadSummary?.transactionAmount ?? null,
+          currency: errorContext?.payload.currencyId ?? recurringPayloadSummary?.currencyId ?? null,
           errorPayload: error instanceof MercadoPagoApiError ? error.payload : null,
           errorContext,
           providerError,
@@ -1618,6 +2523,37 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
 
     const countryCode = normalizeCountryCode(input.country);
+
+    const { context: providerSelectionContext, selection: providerSelection } = await resolveSubscriptionProviderDecisionForAccount({
+      accountId: account.id,
+      countryCode,
+      plan: account.plan,
+      billingCycle: input.billingCycle,
+    });
+    logSaasCheckoutProviderSelection(request, {
+      accountId: account.id,
+      context: providerSelectionContext,
+      selection: providerSelection,
+    });
+
+    if (providerSelection.decision === 'BLOCKED') {
+      return replyBlockedProviderSelection(reply, providerSelection);
+    }
+
+    if (!providerSelection.provider) {
+      return replyBlockedProviderSelection(reply, buildBlockedProviderSelection(providerSelection, {
+        reason: 'MISSING_PROVIDER_CONFIG',
+        message: 'No se pudo resolver un provider operativo para esta suscripción.',
+      }));
+    }
+
+    const provider = providerSelection.provider;
+    const gatewayCountryCode = resolveGatewayCountryCodeForSelectedProvider({
+      provider,
+      requestedCountryCode: countryCode,
+      currentSubscriptionCountryCode: account.subscription.countryCode,
+    });
+
     await prisma.cuenta.update({
       where: { id: account.id },
       data: { countryCode },
@@ -1625,26 +2561,159 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     await prisma.accountSubscription.update({
       where: { accountId: account.id },
-      data: { countryCode },
+      data: { countryCode: gatewayCountryCode },
     });
 
-    if (!supportsMercadoPagoCountry(countryCode)) {
-      const subscription = await prisma.accountSubscription.update({
-        where: { accountId: account.id },
-        data: {
-          status: 'PENDING_ACTIVATION',
-          provider: 'MANUAL',
-          checkoutUrl: null,
-          nextBillingAt: null,
-          gracePeriodEndsAt: null,
-        },
+    if (provider === 'MANUAL') {
+      const subscription = await persistManualSubscriptionSelection({
+        accountId: account.id,
+        countryCode,
       });
 
       return reply.code(202).send({
         checkoutUrl: null,
         subscription: serializeSubscription(subscription),
-        message: 'Tu país todavía no tiene pasarela automática configurada. Te vamos a contactar para activar la cuenta.',
+        message: 'La suscripción requiere activación manual. Te vamos a contactar para activarla.',
       });
+    }
+
+    const gateway = getPaymentGateway({ provider, scope: 'PLATFORM_SAAS' });
+
+    if (provider === 'REBILL') {
+      try {
+        const rebillRuntimeConfig = await resolveRebillRuntimeConfig();
+        if (!rebillRuntimeConfig.enabled) {
+          return replyBlockedProviderSelection(reply, buildBlockedProviderSelection(providerSelection, {
+            reason: 'PROVIDER_DISABLED',
+            message: 'Rebill está deshabilitado para esta selección de suscripción.',
+          }));
+        }
+
+        if (!rebillRuntimeConfig.operational) {
+          return replyBlockedProviderSelection(reply, buildBlockedProviderSelection(providerSelection, {
+            reason: 'MISSING_PROVIDER_CONFIG',
+            message: 'Rebill no tiene configuración local suficiente para iniciar la suscripción.',
+          }));
+        }
+
+        const paymentLinkResult = await gateway.createSubscription({
+          scope: 'PLATFORM_SAAS',
+          plan: account.plan,
+          planId: input.planId,
+          billingCycle: input.billingCycle,
+          countryCode: gatewayCountryCode,
+          account: {
+            id: account.id,
+            businessName: account.businessName,
+            owner: {
+              nombre: account.owner.nombre,
+              apellido: account.owner.apellido,
+              email: account.owner.email,
+            },
+          },
+          subscription: {
+            id: account.subscription.id,
+            externalReference: account.subscription.externalReference,
+          },
+          logger: request.log,
+        });
+
+        const paymentLink = paymentLinkResult?.raw ?? null;
+        if (!paymentLink) {
+          const subscription = await prisma.accountSubscription.update({
+            where: { accountId: account.id },
+            data: {
+              status: 'PENDING_PAYMENT',
+              provider,
+              providerReferenceType: null,
+              providerReferenceId: null,
+              providerPaymentId: null,
+              checkoutUrl: null,
+              lastProviderStatus: 'rebill_not_configured',
+              nextBillingAt: null,
+              gracePeriodEndsAt: null,
+            },
+          });
+
+          return reply.code(202).send({
+            checkoutUrl: null,
+            subscription: serializeSubscription(subscription),
+            message: 'Rebill todavía no está configurado en este entorno. Verificá la configuración del backend para continuar con el pago.',
+          });
+        }
+
+        const checkoutUrl = paymentLinkResult?.checkoutUrl ?? null;
+        const paymentStatus = typeof paymentLink.status === 'string' ? paymentLink.status : null;
+        const nextStatus = mapRebillPaymentStatusToInternal(paymentStatus) ?? 'PENDING_PAYMENT';
+
+        request.log.info({
+          rebill: {
+            paymentLinkId: typeof paymentLink.id === 'string' ? paymentLink.id : null,
+            status: paymentStatus,
+            checkoutUrlPresent: Boolean(checkoutUrl),
+          },
+          accountId: account.id,
+        }, 'Rebill payment link created');
+
+        const subscription = await prisma.accountSubscription.update({
+          where: { accountId: account.id },
+          data: {
+            status: nextStatus,
+            provider,
+            providerReferenceType: null,
+            providerReferenceId: null,
+            providerPaymentId: typeof paymentLink.id === 'string' ? paymentLink.id : null,
+            checkoutUrl,
+            lastProviderStatus: paymentStatus,
+            lastPaymentStatus: paymentStatus,
+            recurringCurrency: typeof paymentLink.currency_id === 'string' ? paymentLink.currency_id : providerSelection.currency,
+            nextBillingAt: null,
+            gracePeriodEndsAt: null,
+            activatedAt: nextStatus === 'ACTIVE' ? new Date() : null,
+            cancelledAt: nextStatus === 'CANCELLED' ? new Date() : null,
+          },
+        });
+
+        if (subscription.status === 'ACTIVE') {
+          await prisma.cuenta.update({
+            where: { id: subscription.accountId },
+            data: { plan: subscription.plan },
+          });
+        }
+
+        return {
+          checkoutUrl,
+          subscription: serializeSubscription(subscription),
+        };
+      } catch (error) {
+        const normalizedGatewayError = normalizePaymentGatewayError(error, provider);
+        request.log.error({
+          accountId: account.id,
+          provider,
+          error: normalizedGatewayError.message,
+        }, 'Rebill payment link creation failed');
+
+        const subscription = await prisma.accountSubscription.update({
+          where: { accountId: account.id },
+          data: {
+            status: 'PENDING_PAYMENT',
+            provider,
+            providerReferenceType: null,
+            providerReferenceId: null,
+            providerPaymentId: null,
+            checkoutUrl: null,
+            lastProviderStatus: normalizedGatewayError.message,
+            nextBillingAt: null,
+            gracePeriodEndsAt: null,
+          },
+        });
+
+        return reply.code(202).send({
+          checkoutUrl: null,
+          subscription: serializeSubscription(subscription),
+          message: 'No pudimos iniciar Rebill en este entorno. Verificá la configuración del backend para continuar con el pago.',
+        });
+      }
     }
 
     try {
@@ -1654,7 +2723,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         plan: account.plan,
         planId: input.planId,
         billingCycle: input.billingCycle,
-        countryCode,
+        countryCode: gatewayCountryCode,
         account: {
           id: account.id,
           businessName: account.businessName,
@@ -1685,7 +2754,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         },
       }, 'Creating Mercado Pago preference');
 
-      const preference = await createMercadoPagoSubscriptionCheckout({
+      const preferenceResult = await gateway.createCheckoutPayment({
+        scope: 'PLATFORM_SAAS',
         plan: account.plan,
         planId: input.planId,
         billingCycle: input.billingCycle,
@@ -1705,12 +2775,14 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         },
       });
 
+      const preference = preferenceResult?.raw ?? null;
+
       if (!preference) {
         const subscription = await prisma.accountSubscription.update({
           where: { accountId: account.id },
           data: {
             status: 'PENDING_PAYMENT',
-            provider: 'MERCADO_PAGO',
+            provider,
             checkoutUrl: null,
             lastProviderStatus: 'mercadopago_not_configured',
             nextBillingAt: null,
@@ -1725,15 +2797,25 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         });
       }
 
-      const checkoutUrl = resolveMercadoPagoCheckoutUrl(preference);
-  const createdDebugConfig = await getMercadoPagoDebugConfig();
-  request.log.info({ mercadopago: { ...createdDebugConfig, ...summarizeMercadoPagoPreference(preference, checkoutUrl) }, accountId: account.id }, 'Mercado Pago preference created');
+      const checkoutUrl = preferenceResult?.checkoutUrl ?? null;
+      const createdDebugConfig = await getMercadoPagoDebugConfig();
+      request.log.info({
+        mercadopago: {
+          ...createdDebugConfig,
+          ...summarizeMercadoPagoPreference({
+            id: preference.id,
+            init_point: preference.init_point ?? undefined,
+            sandbox_init_point: preference.sandbox_init_point ?? undefined,
+          }, checkoutUrl),
+        },
+        accountId: account.id,
+      }, 'Mercado Pago preference created');
 
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
         data: {
           status: 'PENDING_PAYMENT',
-          provider: 'MERCADO_PAGO',
+          provider,
           providerReferenceId: preference.id,
           checkoutUrl,
           nextBillingAt: null,
@@ -1746,17 +2828,18 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         subscription: serializeSubscription(subscription),
       };
     } catch (error) {
-      await storeMercadoPagoLastError(error instanceof Error ? error.message : 'create_preference_failed', request.authUser?.id ?? null);
+      const normalizedGatewayError = normalizePaymentGatewayError(error, provider);
+      await storeMercadoPagoLastError(normalizedGatewayError.message, request.authUser?.id ?? null);
       const debugConfig = await getMercadoPagoDebugConfig();
-      request.log.error({ mercadopago: debugConfig, accountId: account.id, error: error instanceof Error ? error.message : 'create_preference_failed' }, 'Mercado Pago preference creation failed');
+      request.log.error({ mercadopago: debugConfig, accountId: account.id, error: normalizedGatewayError.message }, 'Mercado Pago preference creation failed');
 
       const subscription = await prisma.accountSubscription.update({
         where: { accountId: account.id },
         data: {
           status: 'PENDING_PAYMENT',
-          provider: 'MERCADO_PAGO',
+          provider,
           checkoutUrl: null,
-          lastProviderStatus: error instanceof Error ? error.message : 'create_preference_failed',
+          lastProviderStatus: normalizedGatewayError.message,
           nextBillingAt: null,
           gracePeriodEndsAt: null,
         },
@@ -1845,6 +2928,71 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           externalReference: subscription?.externalReference ?? null,
           accountId: subscription?.accountId ?? null,
           subscriptionId: subscription?.id ?? null,
+          processedAt: new Date(),
+        },
+      }).catch(() => null);
+    }
+
+    return { ok: true };
+  });
+
+  app.post('/payments/rebill/webhook', async (request) => {
+    const normalized = normalizeRebillWebhookEvent(request.body);
+
+    request.log.info({
+      rebill: {
+        headers: {
+          contentType: request.headers['content-type'] ?? null,
+          userAgent: request.headers['user-agent'] ?? null,
+          xRequestId: request.headers['x-request-id'] ?? null,
+        },
+        eventId: normalized.eventId,
+        eventType: normalized.eventType,
+        resourceType: normalized.resourceType,
+        resourceId: normalized.resourceId,
+      },
+    }, 'Rebill webhook received');
+
+    const duplicate = await findExistingRebillWebhookEvent(normalized.eventId);
+    if (duplicate) {
+      return { ok: true };
+    }
+
+    const webhookEvent = await recordRebillWebhookEvent({
+      eventId: normalized.eventId,
+      eventType: normalized.eventType,
+      action: normalized.action,
+      resourceType: normalized.resourceType,
+      resourceId: normalized.resourceId,
+      externalReference: normalized.externalReference ?? normalized.metadata.externalReference,
+      payloadJson: toJsonValue(normalized.payloadJson),
+    }).catch(() => null);
+
+    const result = await syncRebillWebhookSubscription(normalized).catch((error) => {
+      request.log.error({
+        rebill: {
+          eventId: normalized.eventId,
+          eventType: normalized.eventType,
+          resourceType: normalized.resourceType,
+          resourceId: normalized.resourceId,
+        },
+        error: error instanceof Error ? error.message : 'rebill_webhook_sync_failed',
+      }, 'Rebill webhook sync failed');
+
+      return {
+        normalized,
+        subscription: null as ResolvedRebillSubscription,
+        changed: false,
+      };
+    });
+
+    if (webhookEvent) {
+      await prisma.paymentWebhookEvent.update({
+        where: { id: webhookEvent.id },
+        data: {
+          externalReference: result.normalized.externalReference ?? result.normalized.metadata.externalReference,
+          accountId: result.subscription?.accountId ?? result.normalized.metadata.accountId,
+          subscriptionId: result.subscription?.id ?? null,
           processedAt: new Date(),
         },
       }).catch(() => null);

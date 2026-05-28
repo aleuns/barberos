@@ -262,6 +262,15 @@ type MercadoPagoBackUrlValidationResult =
   | { valid: true; value: string }
   | { valid: false; reason: string };
 
+function sanitizeMercadoPagoBackUrlForLog(value?: string | null) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmedValue = value.trim();
+  return trimmedValue.length > 200 ? `${trimmedValue.slice(0, 200)}...` : trimmedValue;
+}
+
 export function validateMercadoPagoBackUrl(value?: string | null, options?: { requireHttps?: boolean }): MercadoPagoBackUrlValidationResult {
   if (typeof value !== 'string' || value.length === 0) {
     return { valid: false, reason: 'missing' };
@@ -307,24 +316,95 @@ export function validateMercadoPagoBackUrl(value?: string | null, options?: { re
   return { valid: true, value: candidate };
 }
 
-export function getRecurringPaymentReturnUrl(backUrl = new URL(WEB_MERCADOPAGO_RETURN_PATH, env.WEB_ORIGIN).toString(), mercadopagoEnv = env.MERCADOPAGO_ENV) {
+export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL ?? env.WEB_ORIGIN, mercadopagoEnv = env.MERCADOPAGO_ENV) {
   const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: mercadopagoEnv === 'production' });
   if (!validation.valid) {
-    throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
+    throw new MercadoPagoRecurringConfigurationError({
+      code: 'INVALID_BACK_URL',
+      message: 'Mercado Pago recurrente requiere un back_url absoluto y compatible. Configurá una URL pública HTTPS válida antes de iniciar el preapproval.',
+      sanitizedBackUrl: sanitizeMercadoPagoBackUrlForLog(backUrl),
+    });
   }
 
   const parsedBackUrl = new URL(validation.value);
   if (parsedBackUrl.pathname === LEGACY_MERCADOPAGO_RETURN_PATH) {
-    const canonicalWebReturnUrl = new URL(WEB_MERCADOPAGO_RETURN_PATH, env.WEB_ORIGIN).toString();
+    const canonicalWebReturnUrl = new URL(env.WEB_ORIGIN).origin;
     const canonicalValidation = validateMercadoPagoBackUrl(canonicalWebReturnUrl, { requireHttps: mercadopagoEnv === 'production' });
     if (!canonicalValidation.valid) {
-      throw new Error('MERCADOPAGO_BACK_URL inválida o ausente');
+      throw new MercadoPagoRecurringConfigurationError({
+        code: 'INVALID_BACK_URL',
+        message: 'Mercado Pago recurrente requiere un back_url absoluto y compatible. Configurá una URL pública HTTPS válida antes de iniciar el preapproval.',
+        sanitizedBackUrl: sanitizeMercadoPagoBackUrlForLog(canonicalWebReturnUrl),
+      });
     }
 
     return canonicalValidation.value;
   }
 
-  return validation.value;
+  return parsedBackUrl.origin;
+}
+
+export const MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT = 15;
+
+export class MercadoPagoRecurringConfigurationError extends Error {
+  code: 'INVALID_RECURRING_AMOUNT' | 'INVALID_PAYER_EMAIL' | 'INVALID_BACK_URL';
+  countryCode: string | null;
+  currencyId: string | null;
+  amount: number | null;
+  minimumAmount: number | null;
+  sanitizedBackUrl: string | null;
+  payerEmailMasked: string | null;
+
+  constructor(input: {
+    code: 'INVALID_RECURRING_AMOUNT' | 'INVALID_PAYER_EMAIL' | 'INVALID_BACK_URL';
+    message: string;
+    countryCode?: string | null;
+    currencyId?: string | null;
+    amount?: number | null;
+    minimumAmount?: number | null;
+    sanitizedBackUrl?: string | null;
+    payerEmailMasked?: string | null;
+  }) {
+    super(input.message);
+    this.name = 'MercadoPagoRecurringConfigurationError';
+    this.code = input.code;
+    this.countryCode = input.countryCode ?? null;
+    this.currencyId = input.currencyId ?? null;
+    this.amount = input.amount ?? null;
+    this.minimumAmount = input.minimumAmount ?? null;
+    this.sanitizedBackUrl = input.sanitizedBackUrl ?? null;
+    this.payerEmailMasked = input.payerEmailMasked ?? null;
+  }
+}
+
+function assertMercadoPagoRecurringAmountIsAllowed(input: { countryCode: string; currencyId: string; amount: number }) {
+  if (
+    input.countryCode === 'AR'
+    && input.currencyId === 'ARS'
+    && input.amount < MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT
+  ) {
+    throw new MercadoPagoRecurringConfigurationError({
+      code: 'INVALID_RECURRING_AMOUNT',
+      message: `Mercado Pago recurrente en Argentina requiere transaction_amount >= ${MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT} ARS para preapproval. Ajustá el precio del plan antes de iniciar la suscripción.`,
+      countryCode: input.countryCode,
+      currencyId: input.currencyId,
+      amount: input.amount,
+      minimumAmount: MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT,
+    });
+  }
+}
+
+function assertMercadoPagoRecurringPayerEmailIsAllowed(value: string) {
+  const normalizedValue = value.trim();
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedValue);
+
+  if (!normalizedValue || !isValidEmail) {
+    throw new MercadoPagoRecurringConfigurationError({
+      code: 'INVALID_PAYER_EMAIL',
+      message: 'Mercado Pago recurrente requiere payer_email presente y válido antes de crear el preapproval.',
+      payerEmailMasked: maskEmail(normalizedValue),
+    });
+  }
 }
 
 export async function getMercadoPagoDebugConfig() {
@@ -414,6 +494,13 @@ export function buildMercadoPagoRecurringSubscriptionPayload(input: {
   if (!config) {
     return null;
   }
+
+  assertMercadoPagoRecurringAmountIsAllowed({
+    countryCode,
+    currencyId: config.currencyId,
+    amount: config.price,
+  });
+  assertMercadoPagoRecurringPayerEmailIsAllowed(input.account.owner.email);
 
   const recurring = recurringFrequencyByCycle[input.billingCycle];
   const backUrl = getRecurringPaymentReturnUrl(options?.backUrl);
@@ -543,14 +630,16 @@ export class MercadoPagoApiError extends Error {
   raw: string;
   payload: MercadoPagoApiErrorPayload | null;
   context: MercadoPagoRecurringRequestContext | null;
+  requestId: string | null;
 
-  constructor(statusCode: number, raw: string, context: MercadoPagoRecurringRequestContext | null = null) {
+  constructor(statusCode: number, raw: string, context: MercadoPagoRecurringRequestContext | null = null, requestId: string | null = null) {
     super(humanizeMercadoPagoApiError(raw));
     this.name = 'MercadoPagoApiError';
     this.statusCode = statusCode;
     this.raw = raw;
     this.payload = parseMercadoPagoApiError(raw);
     this.context = context;
+    this.requestId = requestId;
   }
 }
 
@@ -575,7 +664,7 @@ export function humanizeMercadoPagoApiError(raw: string) {
     parsed?.status === 403
     && (apiCode === 'pa_unauthorized_result_from_policies' || blockedBy === 'policyagent')
   ) {
-    return 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval y que el pagador sea válido.';
+    return 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval, que el pagador sea válido y, para Argentina/ARS, que transaction_amount sea al menos 15.';
   }
 
   if (details.includes('same') && details.includes('user')) {
@@ -620,8 +709,8 @@ export function sanitizeMercadoPagoApiError(raw: string) {
   };
 }
 
-function buildMercadoPagoApiError(statusCode: number, raw: string, context?: MercadoPagoRecurringRequestContext | null) {
-  return new MercadoPagoApiError(statusCode, raw, context ?? null);
+function buildMercadoPagoApiError(statusCode: number, raw: string, context?: MercadoPagoRecurringRequestContext | null, requestId?: string | null) {
+  return new MercadoPagoApiError(statusCode, raw, context ?? null, requestId ?? null);
 }
 
 export async function createMercadoPagoSubscriptionCheckout(input: {
@@ -658,7 +747,7 @@ export async function createMercadoPagoSubscriptionCheckout(input: {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw buildMercadoPagoApiError(response.status, errorText);
+    throw buildMercadoPagoApiError(response.status, errorText, null, response.headers.get('x-request-id'));
   }
 
   return response.json() as Promise<{
@@ -732,7 +821,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
       configurationSource: runtimeConfig.source,
       sellerUserIdMasked,
       backUrlCharCodes: typeof rawBackUrl === 'string' ? Array.from(rawBackUrl).map((char) => char.charCodeAt(0)) : null,
-    });
+    }, response.headers.get('x-request-id'));
   }
 
   return response.json() as Promise<{

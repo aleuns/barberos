@@ -135,31 +135,59 @@ Las contraseñas y códigos de verificación de estos usuarios no deben guardars
 
 ## 3.2 Back URL correcto para suscripción recurrente
 
-Para suscripciones recurrentes (`preapproval`), el valor esperado de `MERCADOPAGO_BACK_URL` debe devolver al frontend web, no al API.
+Para suscripciones recurrentes (`preapproval`), la evidencia real con soporte Mercado Pago mostró que el `back_url` aceptado en `MLA` debe enviarse como raíz pública compatible, no como path interno de la UI ni como callback del API.
 
-Valor esperado:
+Valor aceptado en prueba real:
 
 ```text
-https://app.barberos.fashion/payment/mercadopago/return
+https://app.barberos.fashion
 ```
 
-No usar como `back_url`:
+No usar por ahora en el campo `back_url` enviado a `/preapproval`:
 
 ```text
+https://app.barberos.fashion/payment/success
 https://api.barberos.fashion/api/payments/mercado-pago/return
 ```
 
-Motivo:
+Evidencia real:
 
-- el backend ya contempla un retorno web en `"/payment/mercadopago/return"`;
-- los tests validan explícitamente esa URL web como valor correcto;
-- con el valor actual del API, Mercado Pago está rechazando la creación del `preapproval` con `Invalid value for back_url, must be a valid URL`.
+- `transaction_amount = 15`, sin `payer_email` -> `400 payer_email is required`
+- `transaction_amount = 15`, `payer_email` presente, `back_url = https://app.barberos.fashion/payment/success` -> `400 Invalid value for back_url, must be a valid URL`
+- `transaction_amount = 15`, `payer_email` presente, `back_url = https://app.barberos.fashion` -> `201`, `status = pending`, `init_point` presente
 
 Nota de implementación actual:
 
-- hoy el API redirige hacia `"/payment/mercadopago/return"` sobre `WEB_ORIGIN`;
-- esa ruta debe existir y resolver el estado del pago para continuar el flujo hacia `pending`, `success`, `failure` o dashboard según corresponda;
-- en producción conviene mantener `https://app.barberos.fashion/payment/mercadopago/return` como URL pública, pero proxyarla al archivo estático `payment/mercadopago/return.html` antes del fallback de la SPA, para que Nginx devuelva `text/html` real y no `application/octet-stream`.
+- el backend mantiene `success`, `pending` y `failure` para la UI, pero normaliza el `back_url` del `preapproval` a la raíz compatible
+- si la configuración trae un path válido, el flujo recurrente lo reduce al origin raíz antes de llamar a Mercado Pago
+- si el `back_url` no es una URL absoluta compatible, Barber Manager bloquea localmente el `preapproval`
+
+### Shape funcional de bloqueo local para recurrente
+
+Los bloqueos locales de configuración antes de llamar a `/preapproval` devuelven payload estructurado:
+
+```json
+{
+  "code": "MERCADOPAGO_RECURRING_CONFIGURATION_ERROR",
+  "reason": "INVALID_RECURRING_AMOUNT",
+  "message": "Mercado Pago requiere transaction_amount >= 15 ARS para suscripciones recurrentes en Argentina.",
+  "provider": "MERCADO_PAGO",
+  "countryCode": "AR",
+  "currency": "ARS"
+}
+```
+
+Razones esperadas:
+
+- `INVALID_RECURRING_AMOUNT`
+- `INVALID_PAYER_EMAIL`
+- `INVALID_BACK_URL`
+
+Mensajes esperados:
+
+- monto `ARS` menor a `15` bloquea localmente
+- `payer_email` faltante bloquea localmente
+- `back_url` inválida o no compatible bloquea localmente
 
 Bloque sugerido para `app.barberos.fashion`:
 
@@ -401,6 +429,15 @@ Si Mercado Pago rechaza o deja pendiente el cobro, registrar siempre:
 8. `payment_type_id`.
 9. `external_reference`.
 10. `transaction_amount`.
+11. `x-request-id` de la respuesta de Mercado Pago.
+
+Para suscripciones recurrentes `preapproval` en Argentina (`country = AR`, `currency_id = ARS`), el monto minimo admitido por soporte de Mercado Pago es `15`.
+
+- si `transaction_amount < 15`, Barber Manager ahora bloquea localmente la solicitud antes de llamar a `/preapproval`
+- `payer_email` es obligatorio; si falta o es inválido, Barber Manager bloquea localmente la solicitud antes de llamar a `/preapproval`
+- el rechazo remoto `403 PA_UNAUTHORIZED_RESULT_FROM_POLICIES` puede aparecer cuando se intenta crear un `preapproval` ARS por debajo de ese minimo
+- en una prueba real exitosa con `transaction_amount = 15`, `payer_email` válido y `back_url = https://app.barberos.fashion`, Mercado Pago respondió `201` con `x-request-id = f50392d0-94ba-468f-bf03-2905b314badf`
+- si el error persiste con `transaction_amount >= 15`, capturar tambien `application_id` y `x-request-id` para soporte
 
 Con eso ya no hace falta cambiar de tarjeta a ciegas: el motivo tecnico queda expuesto desde la API y en el bloque `Diagnostico Mercado Pago` que aparece en desarrollo.
 
@@ -468,6 +505,11 @@ Si aparece un `status_detail` nuevo, agregarlo al mapeo del frontend y conservar
 2. Confirmar que la cuenta quede en `PENDING_PAYMENT`.
 3. Confirmar que el backend responda `checkoutUrl`.
 4. Confirmar redireccion a Mercado Pago.
+
+Nota para sandbox y diagnostico recurrente:
+
+- no usar `transaction_amount` menor a `15` si el `preapproval` es `ARS`
+- el script `npm run mercadopago:preapproval-diagnostics -w @barberos/api -- --payer-email ...` ahora usa `--amount 15` por default
 
 ### Caso 3. Plan multi_branch_monthly
 
