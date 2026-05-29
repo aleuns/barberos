@@ -55,4 +55,4 @@ function ensureDatabaseExists(urlValue: string) {
 ensureDatabaseExists(databaseUrl);
 
 const command = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-runCommand(command, ['prisma', 'db', 'push', '--skip-generate', '--accept-data-loss']);
+runCommand(command, ['prisma', 'db', 'push', '--skip-generate', '--accept-data-loss', '--force-reset']);

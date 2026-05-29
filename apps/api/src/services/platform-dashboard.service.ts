@@ -1294,11 +1294,17 @@ export async function getPlatformReferralsSummary(
       select: {
         id: true,
         active: true,
+        referrerId: true,
         accountId: true,
-        account: {
+        referrer: {
           select: {
-            businessName: true,
-            plan: true,
+            displayName: true,
+            account: {
+              select: {
+                businessName: true,
+                plan: true,
+              },
+            },
           },
         },
       },
@@ -1312,6 +1318,7 @@ export async function getPlatformReferralsSummary(
       },
       select: {
         id: true,
+        referrerId: true,
         referrerAccountId: true,
         referredAccountId: true,
         status: true,
@@ -1319,6 +1326,11 @@ export async function getPlatformReferralsSummary(
         activatedAt: true,
         awardedPlan: true,
         initialPlan: true,
+        referrer: {
+          select: {
+            displayName: true,
+          },
+        },
         referrerAccount: {
           select: {
             businessName: true,
@@ -1354,7 +1366,7 @@ export async function getPlatformReferralsSummary(
     }),
   ]);
 
-  const activeCodeAccounts = new Set(referralCodes.filter((code) => code.active).map((code) => code.accountId));
+  const activeCodeAccounts = new Set(referralCodes.filter((code) => code.active && code.accountId).map((code) => code.accountId as string));
   const registeredReferrals = referrals.filter((referral) => referral.registeredAt >= from && referral.registeredAt < toExclusive);
   const convertedStatuses = new Set(['ACTIVE', 'POINTS_AWARDED']);
   const convertedReferrals = referrals.filter((referral) => convertedStatuses.has(referral.status) && referral.activatedAt && referral.activatedAt >= from && referral.activatedAt < toExclusive);
@@ -1400,10 +1412,11 @@ export async function getPlatformReferralsSummary(
   }>();
 
   for (const referral of registeredReferrals) {
-    const current = rankingMap.get(referral.referrerAccountId) ?? {
-      referrerId: referral.referrerAccountId,
-      referrerName: referral.referrerAccount.businessName,
-      referrerType: 'Cuenta',
+    const rankingKey = referral.referrerId;
+    const current = rankingMap.get(rankingKey) ?? {
+      referrerId: rankingKey,
+      referrerName: referral.referrerAccount?.businessName ?? referral.referrer.displayName,
+      referrerType: referral.referrerAccountId ? 'Cuenta' : 'Externo',
       invitedCount: 0,
       convertedCount: 0,
       points: 0,
@@ -1416,14 +1429,15 @@ export async function getPlatformReferralsSummary(
     if (!current.lastReferredAt || referral.registeredAt > current.lastReferredAt) {
       current.lastReferredAt = referral.registeredAt;
     }
-    rankingMap.set(referral.referrerAccountId, current);
+    rankingMap.set(rankingKey, current);
   }
 
   for (const referral of convertedReferrals) {
-    const current = rankingMap.get(referral.referrerAccountId) ?? {
-      referrerId: referral.referrerAccountId,
-      referrerName: referral.referrerAccount.businessName,
-      referrerType: 'Cuenta',
+    const rankingKey = referral.referrerId;
+    const current = rankingMap.get(rankingKey) ?? {
+      referrerId: rankingKey,
+      referrerName: referral.referrerAccount?.businessName ?? referral.referrer.displayName,
+      referrerType: referral.referrerAccountId ? 'Cuenta' : 'Externo',
       invitedCount: 0,
       convertedCount: 0,
       points: 0,
@@ -1434,7 +1448,7 @@ export async function getPlatformReferralsSummary(
 
     current.convertedCount += 1;
     current.generatedAmount += estimateRecurringAmount(referral.referredAccount.subscription ?? {});
-    rankingMap.set(referral.referrerAccountId, current);
+    rankingMap.set(rankingKey, current);
   }
 
   for (const entry of ledgerEntries) {
@@ -1443,12 +1457,12 @@ export async function getPlatformReferralsSummary(
       continue;
     }
 
-    const current = rankingMap.get(referral.referrerAccountId);
+    const current = rankingMap.get(referral.referrerId);
     if (!current) {
       continue;
     }
 
-    if (entry.accountId === referral.referrerAccountId && entry.points > 0) {
+    if (entry.accountId && entry.accountId === referral.referrerAccountId && entry.points > 0) {
       current.points += entry.points;
       if (entry.type === 'REFERRER_REWARD') {
         current.rewards += 1;

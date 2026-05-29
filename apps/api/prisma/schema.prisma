@@ -95,6 +95,12 @@ enum ReferralReferrerType {
   OTHER
 }
 
+enum ReferralReferrerStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
 enum ReferralRewardTriggerEvent {
   ACCOUNT_CREATED
   FIRST_PAYMENT_APPROVED
@@ -510,7 +516,8 @@ model Cuenta {
   branding     AccountBranding?
   subscription AccountSubscription?
   planCatalog  PlanCatalog?    @relation(fields: [plan], references: [code])
-  referralCode ReferralCode?
+  referralReferrer ReferralReferrer?
+  referralCodes ReferralCode[]
   referralsMade Referral[]      @relation("ReferralReferrerAccount")
   referralsReceived Referral[]  @relation("ReferralReferredAccount")
   referralLedger ReferralPointLedger[]
@@ -711,9 +718,32 @@ model AccountBranding {
   account            Cuenta   @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }
 
+model ReferralReferrer {
+  id           String                 @id @default(cuid())
+  type         ReferralReferrerType   @default(ACCOUNT)
+  accountId    String?                @unique
+  displayName  String
+  publicName   String?
+  email        String?
+  phone        String?
+  status       ReferralReferrerStatus @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  account      Cuenta?                @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  codes        ReferralCode[]
+  referrals    Referral[]
+  rewardLedger ReferralPointLedger[]
+
+  @@index([type, status])
+  @@index([displayName])
+  @@index([email])
+}
+
 model ReferralCode {
   id            String                @id @default(cuid())
-  accountId     String                @unique
+  referrerId    String
+  accountId     String?
   code          String                @unique
   active        Boolean               @default(true)
   referrerType  ReferralReferrerType  @default(ACCOUNT)
@@ -721,17 +751,21 @@ model ReferralCode {
   freeDays      Int                   @default(60)
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
-  account       Cuenta                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  referrer      ReferralReferrer      @relation(fields: [referrerId], references: [id], onDelete: Cascade)
+  account       Cuenta?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
   referrals     Referral[]
 
   @@index([active])
   @@index([referrerType])
+  @@index([referrerId, active])
+  @@index([accountId])
 }
 
 model Referral {
   id                       String         @id @default(cuid())
   referralCodeId           String
-  referrerAccountId        String
+  referrerId               String
+  referrerAccountId        String?
   referredAccountId        String         @unique
   status                   ReferralStatus @default(PENDING)
   initialPlan              AccountPlan?
@@ -745,11 +779,13 @@ model Referral {
   createdAt                DateTime       @default(now())
   updatedAt                DateTime       @updatedAt
   referralCode             ReferralCode   @relation(fields: [referralCodeId], references: [id], onDelete: Restrict)
-  referrerAccount          Cuenta         @relation("ReferralReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: Cascade)
+  referrer                 ReferralReferrer @relation(fields: [referrerId], references: [id], onDelete: Cascade)
+  referrerAccount          Cuenta?        @relation("ReferralReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
   referredAccount          Cuenta         @relation("ReferralReferredAccount", fields: [referredAccountId], references: [id], onDelete: Cascade)
   pointLedger              ReferralPointLedger[]
 
   @@index([referralCodeId])
+  @@index([referrerId, status])
   @@index([referrerAccountId, status])
   @@index([referredAccountId, status])
   @@index([registeredAt])
@@ -758,7 +794,8 @@ model Referral {
 
 model ReferralPointLedger {
   id               String                    @id @default(cuid())
-  accountId        String
+  accountId        String?
+  referrerId       String?
   referrerAccountId String?
   referralId       String?
   type             ReferralPointLedgerType
@@ -772,11 +809,13 @@ model ReferralPointLedger {
   settledAt        DateTime?
   createdAt        DateTime                  @default(now())
   updatedAt        DateTime                  @updatedAt
-  account          Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account          Cuenta?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  referrer         ReferralReferrer?         @relation(fields: [referrerId], references: [id], onDelete: SetNull)
   referrerAccount  Cuenta?                   @relation("ReferralRewardReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
   referral         Referral?                 @relation(fields: [referralId], references: [id], onDelete: SetNull)
 
   @@index([accountId, createdAt])
+  @@index([referrerId, createdAt])
   @@index([referrerAccountId, createdAt])
   @@index([referralId])
   @@index([type, createdAt])

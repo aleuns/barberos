@@ -93,6 +93,7 @@ async function createFixture(): Promise<Fixture> {
   await prisma.referral.create({
     data: {
       referralCodeId: code.id,
+      referrerId: code.referrerId,
       referrerAccountId: referrerAccount.id,
       referredAccountId: referredAccount.id,
       initialPlan: 'PROFESSIONAL',

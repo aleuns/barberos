@@ -1,17 +1,23 @@
 import { FastifyInstance } from 'fastify';
+import QRCode from 'qrcode';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import {
+  createReferralReferrer,
   createReferralRewardAdjustment,
   getAdminReferralAccounts,
   getAdminReferralAudit,
   getAdminReferralLedger,
   getAdminReferralSummary,
+  getReferralPublicPayload,
   getMyReferralSummary,
   getMyReferrals,
   listReferralRewardPolicies,
+  renewReferralReferrerCode,
+  sendReferralKit,
   settleReferralRewardLedgerEntry,
+  updateReferralReferrerStatus,
   validateReferralCode,
 } from '../services/referral.service';
 
@@ -85,6 +91,53 @@ export async function registerReferralRoutes(app: FastifyInstance) {
         };
   });
 
+  app.get('/referrals/codes/:code/public', async (request, reply) => {
+    const params = request.params as { code?: string };
+
+    try {
+      return await getReferralPublicPayload(params.code ?? '');
+    } catch {
+      return reply.code(404).send({
+        valid: false,
+        code: params.code ?? '',
+        message: 'No encontramos ese código de referido.',
+      });
+    }
+  });
+
+  app.get('/referrals/codes/:code/qr.svg', async (request, reply) => {
+    const params = request.params as { code?: string };
+    const payload = await getReferralPublicPayload(params.code ?? '');
+    const svg = await QRCode.toString(payload.publicLink, {
+      type: 'svg',
+      margin: 1,
+      width: 320,
+      color: {
+        dark: '#0f172a',
+        light: '#ffffffff',
+      },
+    });
+
+    reply.header('Content-Type', 'image/svg+xml; charset=utf-8');
+    return svg;
+  });
+
+  app.get('/referrals/codes/:code/qr.png', async (request, reply) => {
+    const params = request.params as { code?: string };
+    const payload = await getReferralPublicPayload(params.code ?? '');
+    const dataUrl = await QRCode.toDataURL(payload.publicLink, {
+      margin: 1,
+      width: 320,
+      color: {
+        dark: '#0f172a',
+        light: '#ffffffff',
+      },
+    });
+
+    reply.header('Content-Type', 'image/png');
+    return reply.send(Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64'));
+  });
+
   app.get('/me/referrals/summary', { preHandler: [requireAuth] }, async (request, reply) => {
     const accountId = await loadAccessibleAccountId(request.authUser!.id, request.authUser?.barberiaId ?? null);
 
@@ -111,6 +164,7 @@ export async function registerReferralRoutes(app: FastifyInstance) {
 
   const parseAdminReferralQuery = (query: Record<string, unknown>) => ({
     referrer: typeof query.referrer === 'string' && query.referrer.trim() ? query.referrer.trim() : undefined,
+    referrerId: typeof query.referrerId === 'string' && query.referrerId.trim() ? query.referrerId.trim() : undefined,
     referred: typeof query.referred === 'string' && query.referred.trim() ? query.referred.trim() : undefined,
     code: typeof query.code === 'string' && query.code.trim() ? query.code.trim() : undefined,
     plan: typeof query.plan === 'string' && ['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH'].includes(query.plan) ? query.plan as 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' : undefined,
@@ -134,9 +188,119 @@ export async function registerReferralRoutes(app: FastifyInstance) {
     };
   });
 
+  app.post('/admin/referrals/referrers', adminAccess, async (request, reply) => {
+    const body = (request.body ?? {}) as {
+      type?: string;
+      accountId?: string;
+      displayName?: string;
+      publicName?: string;
+      email?: string;
+      phone?: string;
+      notes?: string;
+      freeDays?: number | string;
+      suggestedCode?: string;
+      status?: string;
+    };
+
+    if (!body.displayName?.trim()) {
+      return reply.badRequest('Hace falta completar el nombre visible del referente.');
+    }
+
+    try {
+      const item = await createReferralReferrer({
+        type: (typeof body.type === 'string' && ['ACCOUNT', 'EXTERNAL', 'PARTNER', 'INFLUENCER', 'EVENT', 'OTHER'].includes(body.type) ? body.type : 'EXTERNAL') as 'ACCOUNT' | 'EXTERNAL' | 'PARTNER' | 'INFLUENCER' | 'EVENT' | 'OTHER',
+        accountId: typeof body.accountId === 'string' && body.accountId.trim() ? body.accountId.trim() : null,
+        displayName: body.displayName.trim(),
+        publicName: typeof body.publicName === 'string' && body.publicName.trim() ? body.publicName.trim() : null,
+        email: typeof body.email === 'string' && body.email.trim() ? body.email.trim() : null,
+        phone: typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim() : null,
+        notes: typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null,
+        freeDays: Number(body.freeDays ?? 0),
+        suggestedCode: typeof body.suggestedCode === 'string' && body.suggestedCode.trim() ? body.suggestedCode.trim() : null,
+        status: (typeof body.status === 'string' && ['ACTIVE', 'PAUSED', 'ARCHIVED'].includes(body.status) ? body.status : 'ACTIVE') as 'ACTIVE' | 'PAUSED' | 'ARCHIVED',
+        performedByUserId: request.authUser?.id ?? null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+      });
+
+      return reply.code(201).send(item);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos crear el referente.';
+      if (/código de referido ya está en uso/i.test(message)) {
+        return reply.code(409).send({ message });
+      }
+      return reply.badRequest(message);
+    }
+  });
+
   app.get('/admin/referrals/accounts', adminAccess, async (request) => {
     const query = request.query as Record<string, unknown>;
     return getAdminReferralAccounts(parseAdminReferralQuery(query));
+  });
+
+  app.post('/admin/referrals/referrers/:referrerId/send-kit', adminAccess, async (request, reply) => {
+    const params = request.params as { referrerId?: string };
+
+    try {
+      return await sendReferralKit({
+        referrerId: params.referrerId ?? '',
+        performedByUserId: request.authUser?.id ?? null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+      });
+    } catch (error) {
+      return reply.badRequest(error instanceof Error ? error.message : 'No pudimos enviar el kit comercial.');
+    }
+  });
+
+  app.post('/admin/referrals/referrers/:referrerId/pause', adminAccess, async (request) => {
+    const params = request.params as { referrerId?: string };
+    return updateReferralReferrerStatus(params.referrerId ?? '', {
+      status: 'PAUSED',
+      performedByUserId: request.authUser?.id ?? null,
+      ip: request.ip,
+      userAgent: request.headers['user-agent'] ?? null,
+    });
+  });
+
+  app.post('/admin/referrals/referrers/:referrerId/archive', adminAccess, async (request) => {
+    const params = request.params as { referrerId?: string };
+    return updateReferralReferrerStatus(params.referrerId ?? '', {
+      status: 'ARCHIVED',
+      performedByUserId: request.authUser?.id ?? null,
+      ip: request.ip,
+      userAgent: request.headers['user-agent'] ?? null,
+    });
+  });
+
+  app.post('/admin/referrals/referrers/:referrerId/activate', adminAccess, async (request) => {
+    const params = request.params as { referrerId?: string };
+    return updateReferralReferrerStatus(params.referrerId ?? '', {
+      status: 'ACTIVE',
+      performedByUserId: request.authUser?.id ?? null,
+      ip: request.ip,
+      userAgent: request.headers['user-agent'] ?? null,
+    });
+  });
+
+  app.post('/admin/referrals/referrers/:referrerId/renew-code', adminAccess, async (request, reply) => {
+    const params = request.params as { referrerId?: string };
+    const body = (request.body ?? {}) as { suggestedCode?: string };
+
+    try {
+      return await renewReferralReferrerCode(params.referrerId ?? '', {
+        suggestedCode: typeof body.suggestedCode === 'string' && body.suggestedCode.trim() ? body.suggestedCode.trim() : null,
+        performedByUserId: request.authUser?.id ?? null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos renovar el código.';
+      if (/código de referido ya está en uso/i.test(message)) {
+        return reply.code(409).send({ message });
+      }
+      return reply.badRequest(message);
+    }
   });
 
   app.get('/admin/referrals/audit', adminAccess, async (request) => {
@@ -154,22 +318,26 @@ export async function registerReferralRoutes(app: FastifyInstance) {
         ? query.type as 'REFERRER_REWARD' | 'REFERRED_WELCOME_REWARD' | 'ADJUSTMENT' | 'REDEEMED' | 'REVERSED'
         : undefined,
       accountId: typeof query.accountId === 'string' && query.accountId.trim() ? query.accountId.trim() : undefined,
+      referrerId: typeof query.referrerId === 'string' && query.referrerId.trim() ? query.referrerId.trim() : undefined,
       code: typeof query.code === 'string' && query.code.trim() ? query.code.trim() : undefined,
     });
   });
 
   app.post('/admin/referrals/ledger/:ledgerId/settle', adminAccess, async (request) => {
     const params = request.params as { ledgerId?: string };
-    const body = (request.body ?? {}) as { note?: string };
+    const body = (request.body ?? {}) as { note?: string; method?: string; equivalentAmount?: number | string };
 
     return settleReferralRewardLedgerEntry(params.ledgerId ?? '', {
       note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
+      method: typeof body.method === 'string' && body.method.trim() ? body.method.trim() : undefined,
+      equivalentAmount: Number(body.equivalentAmount ?? Number.NaN),
       performedByUserId: request.authUser?.id ?? null,
     });
   });
 
   app.post('/admin/referrals/adjustments', adminAccess, async (request) => {
     const body = (request.body ?? {}) as {
+      referrerId?: string;
       accountId?: string;
       referralId?: string;
       points?: number | string;
@@ -178,7 +346,8 @@ export async function registerReferralRoutes(app: FastifyInstance) {
     };
 
     return createReferralRewardAdjustment({
-      accountId: body.accountId ?? '',
+      referrerId: typeof body.referrerId === 'string' && body.referrerId.trim() ? body.referrerId.trim() : null,
+      accountId: typeof body.accountId === 'string' && body.accountId.trim() ? body.accountId.trim() : null,
       referralId: typeof body.referralId === 'string' && body.referralId.trim() ? body.referralId.trim() : null,
       points: Number(body.points ?? 0),
       reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Ajuste manual de recompensa de referido',

@@ -62,10 +62,22 @@ async function cleanupAccountsByIds(accountIds: string[]) {
   await prisma.referralPointLedger.deleteMany({ where: { accountId: { in: accountIds } } });
   await prisma.referral.deleteMany({ where: { OR: [{ referrerAccountId: { in: accountIds } }, { referredAccountId: { in: accountIds } }] } });
   await prisma.referralCode.deleteMany({ where: { accountId: { in: accountIds } } });
+  await prisma.referralReferrer.deleteMany({ where: { accountId: { in: accountIds } } });
   await prisma.accountBranding.deleteMany({ where: { accountId: { in: accountIds } } });
   await prisma.accountSubscription.deleteMany({ where: { accountId: { in: accountIds } } });
   await prisma.cuenta.deleteMany({ where: { id: { in: accountIds } } });
   await prisma.usuario.deleteMany({ where: { id: { in: users.map((item) => item.ownerId) } } });
+}
+
+async function cleanupReferrersByIds(referrerIds: string[]) {
+  if (referrerIds.length === 0) {
+    return;
+  }
+
+  await prisma.referralPointLedger.deleteMany({ where: { referrerId: { in: referrerIds } } });
+  await prisma.referral.deleteMany({ where: { referrerId: { in: referrerIds } } });
+  await prisma.referralCode.deleteMany({ where: { referrerId: { in: referrerIds } } });
+  await prisma.referralReferrer.deleteMany({ where: { id: { in: referrerIds } } });
 }
 
 test('GET /api/admin/referrals/audit aplica filtros y paginación backend', async () => {
@@ -127,6 +139,7 @@ test('GET /api/admin/referrals/audit aplica filtros y paginación backend', asyn
       data: [
         {
           referralCodeId: code.id,
+          referrerId: code.referrerId,
           referrerAccountId: referrer.accountId,
           referredAccountId: referredOne.id,
           status: 'POINTS_AWARDED',
@@ -141,6 +154,7 @@ test('GET /api/admin/referrals/audit aplica filtros y paginación backend', asyn
         },
         {
           referralCodeId: code.id,
+          referrerId: code.referrerId,
           referrerAccountId: referrer.accountId,
           referredAccountId: referredTwo.id,
           status: 'PENDING',
@@ -195,6 +209,97 @@ test('GET /api/referrals/codes/:code/validate informa si el código existe', asy
     assert.equal(invalidResponse.json().valid, false);
   } finally {
     await cleanupAccountsByIds([fixture.accountId]);
+    await app.close();
+  }
+});
+
+test('GET /api/referrals/codes/:code/public devuelve assets públicos del referido', async () => {
+  const app = await buildServer();
+  const fixture = await createReferrerFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/referrals/codes/${fixture.code}/public`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      valid: boolean;
+      code: string;
+      publicLink: string;
+      widgetLink: string;
+      qrSvgUrl: string | null;
+      shareText: string;
+    };
+
+    assert.equal(body.valid, true);
+    assert.equal(body.code, fixture.code);
+    assert.match(body.publicLink, new RegExp(`/r/${fixture.code}$`));
+    assert.match(body.widgetLink, new RegExp(`/widgets/referral\\?code=${fixture.code}$`));
+    assert.equal(typeof body.qrSvgUrl, 'string');
+    assert.match(body.shareText, new RegExp(fixture.code));
+  } finally {
+    await cleanupAccountsByIds([fixture.accountId]);
+    await app.close();
+  }
+});
+
+test('POST /api/admin/referrals/referrers crea un referente externo con código activo', async () => {
+  const app = await buildServer();
+  const superadmin = await prisma.usuario.create({
+    data: {
+      nombre: 'Super',
+      apellido: 'Admin',
+      email: `superadmin-ref-ext-${Date.now()}@example.com`,
+      passwordHash: 'secret',
+      platformRole: 'SUPERADMIN',
+      twoFactorEnabled: true,
+      twoFactorEnabledAt: new Date(),
+    },
+  });
+  let referrerId: string | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/referrals/referrers',
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        type: 'EXTERNAL',
+        displayName: 'Embajador Zona Norte',
+        publicName: 'Embajador Barber Manager',
+        email: 'embajador@example.com',
+        freeDays: 75,
+        suggestedCode: 'ZONANORTE75',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      referrerId: string;
+      referrerType: string;
+      code: string | null;
+      freeDays: number;
+      status: string;
+      email: string | null;
+    };
+
+    referrerId = body.referrerId;
+    assert.equal(body.referrerType, 'EXTERNAL');
+    assert.equal(body.code, 'ZONANORTE75');
+    assert.equal(body.freeDays, 75);
+    assert.equal(body.status, 'ACTIVE');
+    assert.equal(body.email, 'embajador@example.com');
+  } finally {
+    if (referrerId) {
+      await cleanupReferrersByIds([referrerId]);
+    }
+    await prisma.usuario.deleteMany({ where: { id: superadmin.id } });
     await app.close();
   }
 });

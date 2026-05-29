@@ -3,6 +3,7 @@ import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
+import { ensureReferralCodeForAccount } from '../services/referral.service';
 
 type Fixture = {
   suffix: string;
@@ -279,6 +280,7 @@ async function createFixture(): Promise<Fixture> {
 
   const referralCode = await prisma.referralCode.create({
     data: {
+      referrerId: (await ensureReferralCodeForAccount(activeAccount.id)).referrerId,
       accountId: activeAccount.id,
       code: `REF-${suffix.toUpperCase()}`,
       active: true,
@@ -288,6 +290,7 @@ async function createFixture(): Promise<Fixture> {
   const awardedReferral = await prisma.referral.create({
     data: {
       referralCodeId: referralCode.id,
+      referrerId: referralCode.referrerId,
       referrerAccountId: activeAccount.id,
       referredAccountId: failedAccount.id,
       status: 'POINTS_AWARDED',
@@ -305,6 +308,7 @@ async function createFixture(): Promise<Fixture> {
   await prisma.referral.create({
     data: {
       referralCodeId: referralCode.id,
+      referrerId: referralCode.referrerId,
       referrerAccountId: activeAccount.id,
       referredAccountId: pendingAccount.id,
       status: 'PENDING',

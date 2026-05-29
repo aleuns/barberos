@@ -27,11 +27,18 @@ type AdminSummary = {
 };
 
 type AdminReferralAccount = {
+  referrerId: string;
   referrerAccountId: string;
   referrerBusinessName: string;
+  referrerDisplayName: string;
+  referrerPublicName: string;
   referrerPlan: string;
   referrerType: 'ACCOUNT' | 'EXTERNAL' | 'PARTNER' | 'INFLUENCER' | 'EVENT' | 'OTHER';
-  code: string;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  code: string | null;
+  codeId: string | null;
   active: boolean;
   promotionType: 'FREE_DAYS';
   freeDays: number;
@@ -46,6 +53,13 @@ type AdminReferralAccount = {
   estimatedRewardPoints: number;
   lastReferralAt: string | null;
   status: string;
+  publicLink: string;
+  publicPath: string;
+  widgetLink: string;
+  widgetSnippet: string;
+  qrSvgUrl: string | null;
+  qrPngUrl: string | null;
+  shareText: string;
   referrals: Array<{
     id: string;
     status: string;
@@ -68,6 +82,7 @@ type AdminReferralAccount = {
 
 type AuditItem = {
   id: string;
+  referrerId: string;
   code: string;
   status: string;
   initialPlan: string | null;
@@ -81,9 +96,10 @@ type AuditItem = {
   activatedAt: string | null;
   referrerPointsAwardedAt: string | null;
   referredPointsAwardedAt: string | null;
-  referrerAccountId: string;
+  referrerAccountId: string | null;
   referrerBusinessName: string;
-  referrerPlan: string;
+  referrerPlan: string | null;
+  referrerEmail: string | null;
   referredAccountId: string;
   referredBusinessName: string;
   referredPlan: string;
@@ -101,11 +117,19 @@ type LedgerItem = {
   confirmedAt: string | null;
   settledAt: string | null;
   createdAt: string;
+  referrer: {
+    id: string;
+    type: string;
+    displayName: string;
+    email: string | null;
+    accountId: string | null;
+    accountPlan: string | null;
+  } | null;
   account: {
     id: string;
     businessName: string;
     plan: string;
-  };
+  } | null;
   referral: {
     id: string;
     status: string;
@@ -173,6 +197,7 @@ async function loadReferralsData(args: {
     params.set('pageSize', String(pageSize));
 
     if (args.filters.referrer) params.set('referrer', args.filters.referrer);
+    if (args.filters.referrerId) params.set('referrerId', args.filters.referrerId);
     if (args.filters.referred) params.set('referred', args.filters.referred);
     if (args.filters.code) params.set('code', args.filters.code);
     if (args.filters.plan !== 'ALL') params.set('plan', args.filters.plan);
@@ -219,6 +244,19 @@ export function SystemReferralsPage() {
   const [ledgerPage, setLedgerPage] = useState(1);
   const [activatingAccountId, setActivatingAccountId] = useState<string | null>(null);
   const [settlingLedgerId, setSettlingLedgerId] = useState<string | null>(null);
+  const [workingReferrerId, setWorkingReferrerId] = useState<string | null>(null);
+  const [creatingReferrer, setCreatingReferrer] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    type: 'EXTERNAL',
+    displayName: '',
+    publicName: '',
+    email: '',
+    phone: '',
+    notes: '',
+    freeDays: '60',
+    suggestedCode: '',
+    status: 'ACTIVE',
+  });
   const filters = useMemo(() => ({
     referrer: searchParams.get('referrer') ?? '',
     referrerId: searchParams.get('referrerId') ?? '',
@@ -279,18 +317,22 @@ export function SystemReferralsPage() {
     };
   }, [accountsPage, auditPage, ledgerPage, filters]);
 
+  async function refreshData() {
+    const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
+    setSummary(data.summary);
+    setAccounts(data.accounts);
+    setAccountsPagination(data.accountsPagination ?? null);
+    setAuditItems(data.auditItems);
+    setAuditPagination(data.auditPagination ?? null);
+    setLedger(data.ledger);
+    setLedgerPagination(data.ledgerPagination ?? null);
+  }
+
   async function activateManual(accountId: string) {
     try {
       setActivatingAccountId(accountId);
       await api.post(`/admin/payments/accounts/${accountId}/activate-manual`);
-      const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
-      setSummary(data.summary);
-      setAccounts(data.accounts);
-      setAccountsPagination(data.accountsPagination ?? null);
-      setAuditItems(data.auditItems);
-      setAuditPagination(data.auditPagination ?? null);
-      setLedger(data.ledger);
-      setLedgerPagination(data.ledgerPagination ?? null);
+      await refreshData();
     } finally {
       setActivatingAccountId(null);
     }
@@ -304,14 +346,7 @@ export function SystemReferralsPage() {
       await api.post(`/admin/referrals/ledger/${ledgerId}/settle`, {
         note,
       });
-      const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
-      setSummary(data.summary);
-      setAccounts(data.accounts);
-      setAccountsPagination(data.accountsPagination ?? null);
-      setAuditItems(data.auditItems);
-      setAuditPagination(data.auditPagination ?? null);
-      setLedger(data.ledger);
-      setLedgerPagination(data.ledgerPagination ?? null);
+      await refreshData();
     } finally {
       setSettlingLedgerId(null);
     }
@@ -335,50 +370,108 @@ export function SystemReferralsPage() {
 
     await api.post('/admin/referrals/adjustments', {
       accountId: item.referrerAccountId,
+      referrerId: item.referrerId,
       points,
       reason,
-      note: `Código ${item.code}`,
+      note: `Código ${item.code ?? 'sin-codigo'}`,
     });
 
-    const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
-    setSummary(data.summary);
-    setAccounts(data.accounts);
-    setAccountsPagination(data.accountsPagination ?? null);
-    setAuditItems(data.auditItems);
-    setAuditPagination(data.auditPagination ?? null);
-    setLedger(data.ledger);
-    setLedgerPagination(data.ledgerPagination ?? null);
+    await refreshData();
   }
 
   async function copyAccountSummary(item: AdminReferralAccount) {
     const summaryText = [
       `Referente: ${item.referrerBusinessName}`,
       `Tipo: ${referrerTypeLabel(item.referrerType)}`,
-      `Código: ${item.code}`,
+      `Código: ${item.code ?? 'Sin código activo'}`,
       `Beneficio invitado: ${item.freeDays} días gratis`,
       `Puntos acumulados: ${item.rewardPointsAccumulated}`,
       `Puntos pendientes: ${item.rewardPointsPending}`,
       `Puntos liquidados: ${item.rewardPointsSettled}`,
       `Cuentas creadas: ${item.totalReferrals}`,
       `Conversiones pagas: ${item.paidConversions}`,
+      `Link público: ${item.publicLink}`,
     ].join('\n');
 
     await navigator.clipboard.writeText(summaryText);
   }
 
+  async function copyCommercialAssets(item: AdminReferralAccount) {
+    await navigator.clipboard.writeText([
+      `Referente: ${item.referrerBusinessName}`,
+      `Código: ${item.code ?? 'Sin código activo'}`,
+      `Link público: ${item.publicLink}`,
+      `Widget: ${item.widgetLink}`,
+      item.shareText ? `Texto sugerido: ${item.shareText}` : '',
+      item.widgetSnippet ? `Snippet:\n${item.widgetSnippet}` : '',
+    ].filter(Boolean).join('\n\n'));
+  }
+
+  async function runReferrerAction(referrerId: string, action: 'activate' | 'pause' | 'archive' | 'renew-code' | 'send-kit', payload?: Record<string, unknown>) {
+    try {
+      setWorkingReferrerId(referrerId);
+      await api.post(`/admin/referrals/referrers/${referrerId}/${action}`, payload ?? {});
+      await refreshData();
+    } finally {
+      setWorkingReferrerId(null);
+    }
+  }
+
+  async function createExternalReferrer() {
+    if (!createForm.displayName.trim()) {
+      return;
+    }
+
+    try {
+      setCreatingReferrer(true);
+      await api.post('/admin/referrals/referrers', {
+        type: createForm.type,
+        displayName: createForm.displayName,
+        publicName: createForm.publicName || null,
+        email: createForm.email || null,
+        phone: createForm.phone || null,
+        notes: createForm.notes || null,
+        freeDays: Number(createForm.freeDays || '0'),
+        suggestedCode: createForm.suggestedCode || null,
+        status: createForm.status,
+      });
+      setCreateForm({
+        type: 'EXTERNAL',
+        displayName: '',
+        publicName: '',
+        email: '',
+        phone: '',
+        notes: '',
+        freeDays: '60',
+        suggestedCode: '',
+        status: 'ACTIVE',
+      });
+      await refreshData();
+    } finally {
+      setCreatingReferrer(false);
+    }
+  }
+
+  async function renewCode(item: AdminReferralAccount) {
+    const suggestedCode = window.prompt(`Nuevo código para ${item.referrerBusinessName}`, item.code ?? '') ?? '';
+    await runReferrerAction(item.referrerId, 'renew-code', {
+      suggestedCode: suggestedCode.trim() || undefined,
+    });
+  }
+
   const visibleAccounts = useMemo(() => accounts.filter((item) => {
-    const matchesReferrerId = !filters.referrerId || item.referrerAccountId === filters.referrerId;
+    const matchesReferrerId = !filters.referrerId || item.referrerId === filters.referrerId;
     const matchesConverted = filters.status !== 'CONVERTED' || item.referrals.some((referral) => ['ACTIVE', 'POINTS_AWARDED'].includes(referral.status));
     return matchesReferrerId && matchesConverted;
   }), [accounts, filters.referrerId, filters.status]);
 
   const visibleAuditItems = useMemo(() => auditItems.filter((item) => {
-    const matchesReferrerId = !filters.referrerId || item.referrerAccountId === filters.referrerId;
+    const matchesReferrerId = !filters.referrerId || item.referrerId === filters.referrerId;
     const matchesConverted = filters.status !== 'CONVERTED' || ['ACTIVE', 'POINTS_AWARDED'].includes(item.status);
     return matchesReferrerId && matchesConverted;
   }), [auditItems, filters.referrerId, filters.status]);
 
-  const visibleLedger = useMemo(() => ledger.filter((item) => !filters.referrerId || item.account.id === filters.referrerId), [filters.referrerId, ledger]);
+  const visibleLedger = useMemo(() => ledger.filter((item) => !filters.referrerId || item.referrer?.id === filters.referrerId), [filters.referrerId, ledger]);
   const topAccounts = useMemo(() => [...visibleAccounts].sort((left, right) => right.totalReferrals - left.totalReferrals).slice(0, 5), [visibleAccounts]);
 
   if (loading) {
@@ -414,17 +507,52 @@ export function SystemReferralsPage() {
         ))}
       </div>
 
+      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <h2 className="font-display text-2xl text-ink">Alta y kit comercial</h2>
+            <p className="mt-2 max-w-3xl text-sm text-stone-600">Creá referentes externos sin cuenta cliente, definí su código sugerido y dejá listo el material comercial para QR, link público y widget embebible.</p>
+          </div>
+        </div>
+        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createForm.type} onChange={(event) => setCreateForm((current) => ({ ...current, type: event.target.value }))}>
+            <option value="EXTERNAL">Referente externo</option>
+            <option value="PARTNER">Partner</option>
+            <option value="INFLUENCER">Influencer</option>
+            <option value="EVENT">Evento</option>
+            <option value="OTHER">Otro</option>
+          </select>
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Nombre visible" value={createForm.displayName} onChange={(event) => setCreateForm((current) => ({ ...current, displayName: event.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Nombre público opcional" value={createForm.publicName} onChange={(event) => setCreateForm((current) => ({ ...current, publicName: event.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Email para enviar kit" value={createForm.email} onChange={(event) => setCreateForm((current) => ({ ...current, email: event.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Teléfono" value={createForm.phone} onChange={(event) => setCreateForm((current) => ({ ...current, phone: event.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Código sugerido" value={createForm.suggestedCode} onChange={(event) => setCreateForm((current) => ({ ...current, suggestedCode: event.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="1" max="365" placeholder="Días gratis" value={createForm.freeDays} onChange={(event) => setCreateForm((current) => ({ ...current, freeDays: event.target.value }))} />
+          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createForm.status} onChange={(event) => setCreateForm((current) => ({ ...current, status: event.target.value }))}>
+            <option value="ACTIVE">Activo</option>
+            <option value="PAUSED">Pausado</option>
+            <option value="ARCHIVED">Archivado</option>
+          </select>
+        </div>
+        <textarea className="mt-4 min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Notas internas para operaciones o comercial" value={createForm.notes} onChange={(event) => setCreateForm((current) => ({ ...current, notes: event.target.value }))} />
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-50" disabled={creatingReferrer || !createForm.displayName.trim()} onClick={() => void createExternalReferrer()}>
+            {creatingReferrer ? 'Creando referente...' : 'Crear referente externo'}
+          </button>
+        </div>
+      </div>
+
       <div className="grid gap-6 xl:grid-cols-[1.05fr_1.35fr]">
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <h2 className="font-display text-2xl text-ink">Ranking de referentes</h2>
           <p className="mt-2 text-sm text-stone-600">Cuentas con más registros y mayor saldo de recompensa dentro del filtro actual.</p>
           <div className="mt-5 space-y-3">
             {topAccounts.map((item) => (
-              <div key={item.referrerAccountId} className="rounded-2xl bg-sand px-4 py-4">
+              <div key={item.referrerId} className="rounded-2xl bg-sand px-4 py-4">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="font-semibold text-ink">{item.referrerBusinessName}</p>
-                    <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">Código {item.code}</p>
+                    <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">Código {item.code ?? 'sin activo'}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-2xl font-semibold text-ink">{item.rewardPointsAccumulated}</p>
@@ -441,8 +569,8 @@ export function SystemReferralsPage() {
         </div>
 
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl text-ink">Cuentas referentes</h2>
-          <p className="mt-2 text-sm text-stone-600">Tabla resumida por referente: tipo, código, promoción para invitados y saldo de recompensa pendiente o liquidado.</p>
+          <h2 className="font-display text-2xl text-ink">Referentes y códigos</h2>
+          <p className="mt-2 text-sm text-stone-600">Tabla resumida por referente: tipo, código activo, assets públicos, estado operativo y saldo de recompensa pendiente o liquidado.</p>
           <div className="mt-5 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -453,6 +581,7 @@ export function SystemReferralsPage() {
                   <th className="pb-3 pr-4 font-medium">Beneficio invitado</th>
                   <th className="pb-3 pr-4 font-medium">Saldo pendiente</th>
                   <th className="pb-3 pr-4 font-medium">Saldo liquidado</th>
+                  <th className="pb-3 pr-4 font-medium">Canal</th>
                   <th className="pb-3 pr-4 font-medium">Último referido</th>
                   <th className="pb-3 pr-4 font-medium">Estado</th>
                   <th className="pb-3 font-medium">Acciones</th>
@@ -460,18 +589,33 @@ export function SystemReferralsPage() {
               </thead>
               <tbody>
                 {visibleAccounts.map((item) => (
-                  <tr key={item.referrerAccountId} className="border-b border-stone-100 align-top">
-                    <td className="py-4 pr-4 font-semibold text-stone-900">{item.referrerBusinessName}</td>
+                  <tr key={item.referrerId} className="border-b border-stone-100 align-top">
+                    <td className="py-4 pr-4">
+                      <div>
+                        <p className="font-semibold text-stone-900">{item.referrerBusinessName}</p>
+                        <p className="mt-1 text-xs text-stone-500">ID {item.referrerId}</p>
+                        {item.email ? <p className="mt-1 text-xs text-stone-500">{item.email}</p> : null}
+                      </div>
+                    </td>
                     <td className="py-4 pr-4 text-stone-700">{referrerTypeLabel(item.referrerType)}</td>
-                    <td className="py-4 pr-4 text-stone-700">{item.code}</td>
+                    <td className="py-4 pr-4 text-stone-700">{item.code ?? 'Sin código activo'}</td>
                     <td className="py-4 pr-4 font-semibold text-ink">{item.freeDays} días gratis</td>
                     <td className="py-4 pr-4 font-semibold text-ink">{item.rewardPointsPending} pts</td>
                     <td className="py-4 pr-4 font-semibold text-stone-700">{item.rewardPointsSettled} pts</td>
+                    <td className="py-4 pr-4 text-stone-700">{item.email ?? item.phone ?? 'Sin canal cargado'}</td>
                     <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.lastReferralAt)}</td>
-                    <td className="py-4 pr-4"><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{item.active ? 'Activo' : 'Inactivo'}</span></td>
+                    <td className="py-4 pr-4"><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{item.status}</span></td>
                     <td className="py-4 text-stone-700">
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => copyAccountSummary(item)}>Copiar resumen</button>
+                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => void copyCommercialAssets(item)}>Copiar assets</button>
+                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId || !item.email || !item.code} onClick={() => void runReferrerAction(item.referrerId, 'send-kit')}>
+                          {workingReferrerId === item.referrerId ? 'Procesando...' : 'Enviar kit'}
+                        </button>
+                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void renewCode(item)}>Renovar código</button>
+                        {item.status !== 'ACTIVE' ? <button type="button" className="rounded-2xl border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void runReferrerAction(item.referrerId, 'activate')}>Activar</button> : null}
+                        {item.status === 'ACTIVE' ? <button type="button" className="rounded-2xl border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void runReferrerAction(item.referrerId, 'pause')}>Pausar</button> : null}
+                        {item.status !== 'ARCHIVED' ? <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void runReferrerAction(item.referrerId, 'archive')}>Archivar</button> : null}
                         <button type="button" className="rounded-2xl border border-copper px-3 py-2 text-xs font-semibold text-copper" onClick={() => void createManualAdjustment(item)}>Ajustar puntos</button>
                       </div>
                     </td>
@@ -606,7 +750,7 @@ export function SystemReferralsPage() {
               {visibleLedger.map((item) => (
                 <tr key={item.id} className="border-b border-stone-100 align-top">
                   <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.createdAt)}</td>
-                  <td className="py-4 pr-4 font-semibold text-stone-900">{item.account.businessName}</td>
+                  <td className="py-4 pr-4 font-semibold text-stone-900">{item.account?.businessName ?? item.referrer?.displayName ?? 'Sin cuenta asociada'}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.type}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.event ?? 'Manual'}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.status === 'SETTLED' ? 'Liquidado manualmente' : item.status === 'CONFIRMED' ? 'Pendiente de liquidación' : item.status}</td>
