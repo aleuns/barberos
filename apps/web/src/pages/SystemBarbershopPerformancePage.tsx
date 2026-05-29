@@ -77,7 +77,7 @@ function formatCurrency(amount: number) {
 function planLabel(plan: AccountPlan) {
   switch (plan) {
     case 'INITIAL':
-      return 'Inicial';
+      return 'Trial 60 días';
     case 'PROFESSIONAL':
       return 'Profesional';
     case 'MULTI_BRANCH':
@@ -304,7 +304,7 @@ export function SystemBarbershopPerformancePage() {
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Plan</span>
           <select value={planFilter} onChange={(event) => updateParams({ plan: event.target.value })} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
             <option value="ALL">Todos</option>
-            <option value="INITIAL">Inicial</option>
+            <option value="INITIAL">Trial 60 días</option>
             <option value="PROFESSIONAL">Profesional</option>
             <option value="MULTI_BRANCH">Multi Sucursal</option>
           </select>

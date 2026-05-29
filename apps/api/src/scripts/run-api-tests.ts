@@ -22,8 +22,9 @@ function collectTestFiles(directory: string): string[] {
 const command = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const args = process.argv.slice(2);
 const testTargets = args.length > 0 ? args : collectTestFiles('src');
+const testConcurrency = process.env.API_TEST_CONCURRENCY?.trim() || '1';
 
-const result = spawnSync(command, ['tsx', '--test', ...testTargets], {
+const result = spawnSync(command, ['tsx', '--test', `--test-concurrency=${testConcurrency}`, ...testTargets], {
   stdio: 'inherit',
   env: process.env,
 });

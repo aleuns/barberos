@@ -388,7 +388,7 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
         : null;
 
       if (!existingAccountMembership) {
-        const userLimit = await resolveAccountPlanLimit(account.plan, 'users');
+        const userLimit = await resolveAccountPlanLimit(account.plan, 'users', account.id);
         if (userLimit !== null) {
           const memberships = await prisma.usuarioBarberia.findMany({
             where: {

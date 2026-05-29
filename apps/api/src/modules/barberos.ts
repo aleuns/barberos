@@ -239,7 +239,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         where: account.id ? { cuentaId: account.id, activo: true } : { barberiaId: request.tenant!.barberiaId, activo: true },
       });
 
-      const limit = await resolveAccountPlanLimit(account.plan as AccountPlan, 'barbers');
+      const limit = await resolveAccountPlanLimit(account.plan as AccountPlan, 'barbers', account.id);
       if (limit !== null && count >= limit) {
         return reply.forbidden('Tu plan actual alcanzó el límite de barberos habilitados.');
       }

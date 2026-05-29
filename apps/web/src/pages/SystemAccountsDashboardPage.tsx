@@ -43,7 +43,7 @@ function formatDateTime(value: string) {
 function planLabel(plan: AccountsSummaryResponse['byPlan'][number]['plan']) {
   switch (plan) {
     case 'INITIAL':
-      return 'Inicial';
+      return 'Trial 60 días';
     case 'PROFESSIONAL':
       return 'Profesional';
     case 'MULTI_BRANCH':

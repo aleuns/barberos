@@ -77,6 +77,8 @@ test('GET /api/admin/referrals/audit aplica filtros y paginación backend', asyn
       email: `superadmin-referrals-${Date.now()}@example.com`,
       passwordHash: 'secret',
       platformRole: 'SUPERADMIN',
+      twoFactorEnabled: true,
+      twoFactorEnabledAt: new Date(),
     },
   });
   const referrer = await createReferrerFixture();
@@ -265,7 +267,9 @@ test('POST /api/auth/register crea Referral cuando llega un referralCode válido
       : null;
 
     assert.equal(referral?.referrerAccountId, fixture.accountId);
-    assert.equal(referral?.status, 'PENDING');
+    assert.equal(referral?.status, 'ACTIVE');
+    assert.equal(referral?.referrerAwardedPoints, 10);
+    assert.equal(referral?.referredAwardedPoints, 0);
   } finally {
     await cleanupAccountsByIds([fixture.accountId, ...(createdAccountId ? [createdAccountId] : [])]);
     await app.close();

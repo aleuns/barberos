@@ -5,7 +5,7 @@ import { humanizeApiError } from '../lib/humanizeApiError';
 
 const smokeScenarios = [
   {
-    title: 'Inicial Trial',
+    title: 'Trial 60 días',
     subtitle: 'Cuenta gratis con acceso normal',
     users: [
       { label: 'Owner', email: 'seed.initial.owner@barberos.fashion' },

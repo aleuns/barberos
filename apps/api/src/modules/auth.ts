@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Prisma, TwoFactorMethod } from '@prisma/client';
-import { loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
+import { INITIAL_TRIAL_DAYS, loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
 import { z } from 'zod';
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
@@ -15,7 +15,7 @@ import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
-import { awardReferralPointsIfEligible, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable } from '../services/referral.service';
+import { awardReferralRewardForEvent, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable, resolveReferralTrialDays, validateReferralCode } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 
 let authAccountWarningLogged = false;
@@ -760,13 +760,17 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           select: { id: true, plan: true, countryCode: true },
         });
 
-        const subscription = await createInitialSubscriptionWithSnapshot(tx, account, initialPlanSnapshot);
+        const referralValidation = input.referralCode
+          ? await validateReferralCode(input.referralCode, tx)
+          : null;
+        const trialDays = referralValidation && account.plan === 'INITIAL'
+          ? Math.max(INITIAL_TRIAL_DAYS, resolveReferralTrialDays(referralValidation))
+          : undefined;
+
+        const subscription = await createInitialSubscriptionWithSnapshot(tx, account, initialPlanSnapshot, { trialDays });
         if (input.referralCode) {
           await createReferralForNewAccount(account.id, input.referralCode, tx);
-        }
-
-        if (subscription.status === 'TRIAL') {
-          await awardReferralPointsIfEligible(account.id, account.plan, tx);
+          await awardReferralRewardForEvent(account.id, 'ACCOUNT_CREATED', { plan: account.plan }, tx);
         }
 
         const hydratedUser = await tx.usuario.findUniqueOrThrow({

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticPanel';
 import { api } from '../lib/api';
-import { toPaidPlanId } from '../lib/accountPlan';
+import { resolveCheckoutPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { extractMercadoPagoReturnParams, humanizeMercadoPagoReturn, humanizeMercadoPagoStatusDetail, resolveMercadoPagoPaymentId, type MercadoPagoPaymentDiagnostic, type MercadoPagoPreferenceDiagnostic } from '../lib/mercadoPagoMessages';
@@ -31,7 +31,7 @@ type SubscriptionSnapshot = {
 };
 
 const planLabels: Record<AccountPlan, string> = {
-  INITIAL: 'Inicial',
+  INITIAL: 'Trial 60 días',
   PROFESSIONAL: 'Profesional',
   MULTI_BRANCH: 'Multi Sucursal',
 };
@@ -163,7 +163,7 @@ export function PaymentPendingPage() {
 
   const normalizedCountryCode = normalizeCountryCode(subscription?.countryCode ?? account?.countryCode ?? '');
   const supportsAutomaticCheckout = supportsMercadoPagoCountry(normalizedCountryCode);
-  const planId = toPaidPlanId(account?.plan);
+  const planId = resolveCheckoutPlanId(account?.plan, subscription?.plan ?? account?.subscription?.plan);
   const isPendingPayment = subscription?.status === 'PENDING_PAYMENT';
   const canContinueToPayment = Boolean(account?.id && planId && isPendingPayment && supportsAutomaticCheckout);
 
@@ -205,7 +205,8 @@ export function PaymentPendingPage() {
   const showManualMessage = (subscription?.status === 'PENDING_ACTIVATION' || provider === 'manual') && !supportsAutomaticCheckout;
   const showPastDueMessage = subscription?.status === 'PAST_DUE' || subscription?.status === 'PAYMENT_FAILED';
   const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage;
-  const currentPlanLabel = account?.plan ? planLabels[account.plan] : 'seleccionado';
+  const currentPlan = subscription?.plan ?? account?.subscription?.plan ?? account?.plan ?? null;
+  const currentPlanLabel = currentPlan ? planLabels[currentPlan] : 'seleccionado';
   const effectiveRecurringAmount = subscription?.recurringAmount
     ?? subscription?.planPriceAtSubscription
     ?? account?.subscription?.recurringAmount
@@ -239,7 +240,7 @@ export function PaymentPendingPage() {
             <h1 className="mt-3 font-display text-4xl text-ivory">Tu cuenta ya fue creada</h1>
             <p className="mt-4 max-w-2xl text-sm leading-7 text-mist">
               {showPaymentPrompt
-                ? `Para activar el plan ${currentPlanLabel}, completá el pago y confirmá tu suscripción.`
+                ? `Para activar el plan ${currentPlanLabel}, completá el pago en ARS por Mercado Pago. Volver desde Mercado Pago no activa la cuenta por sí solo: esperamos confirmación del proveedor y del backend.`
                 : showConfigurationMessage
                 ? 'La cuenta está creada, pero Mercado Pago no pudo iniciar el checkout. Revisá el Access Token TEST del vendedor y las URLs del backend antes de reintentar.'
                 : showManualMessage
@@ -311,7 +312,7 @@ export function PaymentPendingPage() {
                   </button>
                 ) : null}
                 <Link to="/payment/success" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
-                  Verificar activación
+                  Verificar estado con backend
                 </Link>
                 <Link to="/login" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">
                   Volver al login

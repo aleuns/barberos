@@ -948,12 +948,18 @@ export async function reconcileRebillSubscriptionState(input: {
   };
 }
 
-function buildRebillReconciliationWhere(input?: { accountId?: string }) {
+function buildRebillReconciliationWhere(input?: { accountId?: string; accountIds?: string[] }) {
+  const accountFilter = input?.accountId
+    ? { accountId: input.accountId }
+    : input?.accountIds?.length
+      ? { accountId: { in: input.accountIds } }
+      : {};
+
   return {
     provider: 'REBILL',
     providerReferenceType: 'REBILL_SUBSCRIPTION',
     providerReferenceId: { not: null },
-    ...(input?.accountId ? { accountId: input.accountId } : {}),
+    ...accountFilter,
     OR: [
       {
         changeStatus: {
@@ -967,8 +973,8 @@ function buildRebillReconciliationWhere(input?: { accountId?: string }) {
   } satisfies Prisma.AccountSubscriptionWhereInput;
 }
 
-async function listRebillReconciliationCandidates(input?: { limit?: number; accountId?: string }) {
-  const where = buildRebillReconciliationWhere({ accountId: input?.accountId });
+async function listRebillReconciliationCandidates(input?: { limit?: number; accountId?: string; accountIds?: string[] }) {
+  const where = buildRebillReconciliationWhere({ accountId: input?.accountId, accountIds: input?.accountIds });
   const [candidatesCount, candidates] = await Promise.all([
     prisma.accountSubscription.count({ where }),
     prisma.accountSubscription.findMany({
@@ -1039,11 +1045,12 @@ async function inspectRebillReconciliationCandidate(candidate: RebillReconciliat
   };
 }
 
-export async function reconcilePendingRebillSubscriptions(input?: { limit?: number; accountId?: string; dryRun?: boolean }) {
+export async function reconcilePendingRebillSubscriptions(input?: { limit?: number; accountId?: string; accountIds?: string[]; dryRun?: boolean }) {
   const startedAt = Date.now();
   const { candidatesCount, candidates } = await listRebillReconciliationCandidates({
     limit: input?.limit,
     accountId: input?.accountId,
+    accountIds: input?.accountIds,
   });
 
   const results: Array<{

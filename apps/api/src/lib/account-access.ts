@@ -31,6 +31,15 @@ export function resolveEffectiveSubscriptionStatus(subscription?: SubscriptionSn
     return rawStatus;
   }
 
+  if (rawStatus === 'TRIAL') {
+    const trialEndsAt = isValidDate(subscription.nextBillingAt);
+    if (!trialEndsAt || now < trialEndsAt) {
+      return rawStatus;
+    }
+
+    return 'PENDING_PAYMENT';
+  }
+
   if (!['ACTIVE', 'GRACE_PERIOD'].includes(rawStatus)) {
     return rawStatus;
   }

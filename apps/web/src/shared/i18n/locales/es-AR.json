@@ -106,7 +106,7 @@
       "phonePlaceholder": "Teléfono",
       "businessNamePlaceholder": "Nombre comercial",
       "referralPlaceholder": "Código de referido",
-      "referralHelp": "¿Tenés un código de referido? Ingresalo y recibí puntos de bienvenida cuando actives tu cuenta.",
+      "referralHelp": "¿Tenés un código de referido? Ingresalo para aplicar días gratis. Siempre usamos el mayor beneficio entre el trial base y el código.",
       "referralChecking": "Validando código de referido...",
       "referralInvalid": "No encontramos ese código de referido. Revisalo o continuá sin código.",
       "passwordPlaceholder": "Contraseña",
@@ -115,9 +115,9 @@
       "loginPrompt": "¿Ya tienes cuenta?",
       "loginLink": "Ingresar",
       "fallback": "No pudimos crear la cuenta. Revisá los datos e intentá nuevamente.",
-      "referralValid": "Código válido. Al activar tu cuenta vas a recibir puntos de bienvenida.",
+      "referralValid": "Código válido. Este referido aplica días gratis sobre la alta.",
       "plans": {
-        "INITIAL": "Inicial",
+        "INITIAL": "Trial 60 días",
         "PROFESSIONAL": "Profesional",
         "MULTI_BRANCH": "Multi Sucursal"
       }
@@ -153,7 +153,7 @@
       "upgradeToProfessional": "Subir a Profesional",
       "upgradeToMultiBranch": "Subir a Multi Sucursal",
       "downgradeToProfessional": "Bajar a Profesional",
-      "downgradeToInitial": "Bajar a Inicial",
+      "downgradeToInitial": "Bajar a Trial 60 días",
       "cancelSubscription": "Cancelar renovación",
       "reactivateSubscription": "Reactivar servicio"
     },
@@ -204,12 +204,12 @@
       "notes": {
         "upgradeRequested": "Se inició un cambio a un plan superior y quedó pendiente de confirmación.",
         "downgradeScheduled": "Se programó el cambio a un plan menor para el próximo ciclo.",
-        "downgradeToInitialScheduled": "Se programó el paso a Inicial al final del período vigente.",
+        "downgradeToInitialScheduled": "Se programó el paso a Trial 60 días al final del período vigente.",
         "scheduledDowngradeApplied": "Se aplicó el downgrade programado.",
         "cancellationScheduled": "Se canceló la renovación automática y la baja quedó programada para fin de ciclo.",
         "scheduledCancellationApplied": "La baja programada ya fue aplicada.",
         "reactivationRequested": "Se solicitó reactivar la renovación automática.",
-        "downgradeToInitialApplied": "La cuenta volvió al plan Inicial.",
+        "downgradeToInitialApplied": "La cuenta volvió al plan Trial 60 días.",
         "downgradeApplied": "Se aplicó el cambio al plan menor.",
         "cancellationApplied": "La suscripción quedó cancelada localmente.",
         "paymentApproved": "Mercado Pago confirmó un cobro recurrente aprobado.",

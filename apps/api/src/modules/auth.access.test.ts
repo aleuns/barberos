@@ -5,9 +5,9 @@ import { Prisma } from '@prisma/client';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 
-type SubscriptionStatus = 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED';
+type SubscriptionStatus = 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED' | 'TRIAL';
 
-async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { nextBillingAt?: Date | null; gracePeriodEndsAt?: Date | null }) {
+async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { nextBillingAt?: Date | null; gracePeriodEndsAt?: Date | null; provider?: 'MERCADO_PAGO' | 'MANUAL' | null }) {
   const suffix = `${status.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const password = 'secret123';
   const passwordHash = await bcrypt.hash(password, 10);
@@ -34,7 +34,7 @@ async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { 
           plan: 'PROFESSIONAL',
           countryCode: 'AR',
           status,
-          provider: 'MERCADO_PAGO',
+          provider: options?.provider ?? 'MERCADO_PAGO',
           externalReference: `ext-${suffix}`,
           nextBillingAt: options?.nextBillingAt ?? null,
           gracePeriodEndsAt: options?.gracePeriodEndsAt ?? null,
@@ -154,6 +154,37 @@ test('owner login requires payment when next billing and grace period are expire
     assert.equal(body.account.subscription.status, 'PAST_DUE');
     assert.equal(body.accessDecision.canAccessDashboard, false);
     assert.equal(body.accessDecision.status, 'PAST_DUE');
+    assert.equal(body.accessDecision.redirectTo, '/payment/pending');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login requires payment when the trial end date is expired', async () => {
+  const app = await buildServer();
+  const now = new Date();
+  const fixture = await createFixture('TRIAL', {
+    nextBillingAt: new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000),
+    gracePeriodEndsAt: null,
+    provider: null,
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.status, 'PENDING_PAYMENT');
     assert.equal(body.accessDecision.redirectTo, '/payment/pending');
   } finally {
     await cleanupFixture(fixture);

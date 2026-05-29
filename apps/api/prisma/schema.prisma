@@ -82,6 +82,47 @@ enum ReferralStatus {
   REJECTED
 }
 
+enum ReferralPromotionType {
+  FREE_DAYS
+}
+
+enum ReferralReferrerType {
+  ACCOUNT
+  EXTERNAL
+  PARTNER
+  INFLUENCER
+  EVENT
+  OTHER
+}
+
+enum ReferralRewardTriggerEvent {
+  ACCOUNT_CREATED
+  FIRST_PAYMENT_APPROVED
+  SECOND_PAYMENT_APPROVED
+  SUBSCRIPTION_ACTIVE_60_DAYS
+}
+
+enum ReferralRewardType {
+  POINTS
+  PLATFORM_CREDIT
+  FREE_DAYS_FOR_REFERRER
+  FREE_MONTH_FOR_REFERRER
+  MANUAL_PAYOUT
+  ADDON_CREDIT
+}
+
+enum ReferralRewardPolicyStatus {
+  ACTIVE
+  PAUSED
+}
+
+enum ReferralRewardLedgerStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  SETTLED
+}
+
 enum ReferralPointLedgerType {
   REFERRER_REWARD
   REFERRED_WELCOME_REWARD
@@ -115,6 +156,21 @@ enum AccountPlanChangeStatus {
 enum PlanBillingCycle {
   MONTHLY
   ANNUAL
+}
+
+enum AccountAddonCode {
+  EXTRA_BARBERS
+  EXTRA_BRANCHES
+  AI_RECEPTIONIST
+  PREMIUM_SUPPORT
+  CUSTOM_DOMAIN
+}
+
+enum AccountAddonStatus {
+  ACTIVE
+  SCHEDULED
+  CANCELLED
+  EXPIRED
 }
 
 enum AccountDeletionSource {
@@ -458,6 +514,8 @@ model Cuenta {
   referralsMade Referral[]      @relation("ReferralReferrerAccount")
   referralsReceived Referral[]  @relation("ReferralReferredAccount")
   referralLedger ReferralPointLedger[]
+  referralRewardLedgerAsReferrer ReferralPointLedger[] @relation("ReferralRewardReferrerAccount")
+  addonSubscriptions AccountAddonSubscription[]
   barberias    Barberia[]
   clientes     Cliente[]
   barberos     Barbero[]
@@ -654,16 +712,20 @@ model AccountBranding {
 }
 
 model ReferralCode {
-  id        String   @id @default(cuid())
-  accountId String   @unique
-  code      String   @unique
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  account   Cuenta   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  referrals Referral[]
+  id            String                @id @default(cuid())
+  accountId     String                @unique
+  code          String                @unique
+  active        Boolean               @default(true)
+  referrerType  ReferralReferrerType  @default(ACCOUNT)
+  promotionType ReferralPromotionType @default(FREE_DAYS)
+  freeDays      Int                   @default(60)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  account       Cuenta                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  referrals     Referral[]
 
   @@index([active])
+  @@index([referrerType])
 }
 
 model Referral {
@@ -695,19 +757,68 @@ model Referral {
 }
 
 model ReferralPointLedger {
-  id          String                  @id @default(cuid())
-  accountId   String
-  referralId  String?
-  type        ReferralPointLedgerType
-  points      Int
-  description String?
-  createdAt   DateTime                @default(now())
-  account     Cuenta                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  referral    Referral?               @relation(fields: [referralId], references: [id], onDelete: SetNull)
+  id               String                    @id @default(cuid())
+  accountId        String
+  referrerAccountId String?
+  referralId       String?
+  type             ReferralPointLedgerType
+  event            ReferralRewardTriggerEvent?
+  points           Int
+  description      String?
+  reason           String?
+  status           ReferralRewardLedgerStatus @default(CONFIRMED)
+  metadataJson     Json?
+  confirmedAt      DateTime?
+  settledAt        DateTime?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+  account          Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  referrerAccount  Cuenta?                   @relation("ReferralRewardReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
+  referral         Referral?                 @relation(fields: [referralId], references: [id], onDelete: SetNull)
 
   @@index([accountId, createdAt])
+  @@index([referrerAccountId, createdAt])
   @@index([referralId])
   @@index([type, createdAt])
+  @@index([event, createdAt])
+  @@index([status, createdAt])
+}
+
+model ReferralRewardPolicy {
+  id                    String                     @id @default(cuid())
+  name                  String
+  referrerType          ReferralReferrerType      @default(ACCOUNT)
+  triggerEvent          ReferralRewardTriggerEvent
+  rewardType            ReferralRewardType        @default(POINTS)
+  points                Int?
+  creditAmount          Int?
+  currency              String?
+  freeDays              Int?
+  addonCode             AccountAddonCode?
+  requiresPaidConversion Boolean                  @default(false)
+  status                ReferralRewardPolicyStatus @default(ACTIVE)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  @@index([referrerType, triggerEvent, status])
+}
+
+model AccountAddonSubscription {
+  id          String            @id @default(cuid())
+  accountId   String
+  code        AccountAddonCode
+  status      AccountAddonStatus @default(ACTIVE)
+  quantity    Int               @default(1)
+  startsAt    DateTime          @default(now())
+  endsAt      DateTime?
+  metadataJson Json?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  account     Cuenta            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, status, code])
+  @@index([startsAt])
+  @@index([endsAt])
 }
 
 model Barberia {

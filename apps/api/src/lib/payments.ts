@@ -1,4 +1,5 @@
 import {
+  INITIAL_TRIAL_DAYS,
   billingCycleSchema,
   accountPlanRequiresPayment,
   accountPlanToPaidPlanId,
@@ -50,6 +51,15 @@ function addDays(date: Date, days: number) {
   const next = new Date(date);
   next.setDate(next.getDate() + days);
   return next;
+}
+
+export function buildTrialWindow(startAt = new Date(), trialDays = INITIAL_TRIAL_DAYS) {
+  const normalizedStartAt = new Date(startAt);
+
+  return {
+    nextBillingAt: addDays(normalizedStartAt, trialDays),
+    gracePeriodEndsAt: null,
+  };
 }
 
 export function buildBillingWindow(startAt = new Date(), billingCycle: BillingCycle = 'monthly') {
@@ -229,9 +239,11 @@ export async function createInitialSubscriptionWithSnapshot(
   tx: any,
   account: { id: string; plan: AccountPlan; countryCode: string },
   planSnapshot: Awaited<ReturnType<typeof resolvePlanCommercialSnapshot>>,
+  options?: { trialDays?: number },
 ) {
   const countryCode = normalizeCountryCode(account.countryCode);
   const initial = resolveInitialSubscriptionState(account.plan, countryCode);
+  const trialWindow = initial.status === 'TRIAL' ? buildTrialWindow(new Date(), options?.trialDays ?? INITIAL_TRIAL_DAYS) : null;
 
   return tx.accountSubscription.create({
     data: {
@@ -244,8 +256,8 @@ export async function createInitialSubscriptionWithSnapshot(
       externalReference: `acct_${account.id}_${Date.now()}`,
       planPriceAtSubscription: planSnapshot.amount,
       planCurrencyAtSubscription: planSnapshot.currency,
-      nextBillingAt: null,
-      gracePeriodEndsAt: null,
+      nextBillingAt: trialWindow?.nextBillingAt ?? null,
+      gracePeriodEndsAt: trialWindow?.gracePeriodEndsAt ?? null,
     },
   });
 }

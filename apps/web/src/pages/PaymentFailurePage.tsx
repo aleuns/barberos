@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MercadoPagoDiagnosticPanel } from '../components/MercadoPagoDiagnosticPanel';
 import { api } from '../lib/api';
-import { toPaidPlanId } from '../lib/accountPlan';
+import { resolveCheckoutPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { normalizeCountryCode } from '@barberos/shared';
 import { humanizeApiError } from '../lib/humanizeApiError';
@@ -22,7 +22,7 @@ export function PaymentFailurePage() {
   const preferenceId = searchParams.get('preference_id');
   const returnMessage = humanizeMercadoPagoReturn(
     searchParams,
-    'Mercado Pago no aprobó el cobro. Tu plan sigue pendiente hasta que completes un pago válido.',
+    'Mercado Pago no aprobó el cobro. Tu plan sigue pendiente hasta que completes un pago válido y el backend confirme la suscripción.',
   );
   const technicalMessage = humanizeMercadoPagoStatusDetail(paymentDiagnostic?.status_detail ?? searchParams.get('status_detail'));
 
@@ -59,7 +59,7 @@ export function PaymentFailurePage() {
       return;
     }
 
-    const planId = toPaidPlanId(account.plan);
+    const planId = resolveCheckoutPlanId(account.plan, account.subscription?.plan);
     if (!planId) {
       return;
     }

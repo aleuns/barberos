@@ -124,7 +124,7 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
         },
       });
 
-      const branchLimit = await resolveAccountPlanLimit(account.plan as AccountPlan, 'branches');
+      const branchLimit = await resolveAccountPlanLimit(account.plan as AccountPlan, 'branches', account.id);
       if (branchLimit !== null && count >= branchLimit) {
         return reply.forbidden('Tu plan actual no permite crear más barberías.');
       }

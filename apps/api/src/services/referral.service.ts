@@ -1,5 +1,16 @@
-import { AccountPlan, Prisma, ReferralPointLedgerType, ReferralStatus } from '@prisma/client';
-import { buildReferralInvitationPath, normalizeReferralCode } from '@barberos/shared';
+import {
+  AccountPlan,
+  Prisma,
+  ReferralPointLedgerType,
+  ReferralPromotionType,
+  ReferralReferrerType,
+  ReferralRewardLedgerStatus,
+  ReferralRewardPolicyStatus,
+  ReferralRewardTriggerEvent,
+  ReferralRewardType,
+  ReferralStatus,
+} from '@prisma/client';
+import { DEFAULT_REFERRAL_FREE_DAYS, buildReferralInvitationPath, normalizeReferralCode } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -35,7 +46,75 @@ const referralPointsByPlan: Record<AccountPlan, number> = {
   MULTI_BRANCH: 3,
 };
 
+type ReferralRewardPolicySnapshot = {
+  id: string;
+  name: string;
+  referrerType: ReferralReferrerType;
+  triggerEvent: ReferralRewardTriggerEvent;
+  rewardType: ReferralRewardType;
+  points: number | null;
+  creditAmount: number | null;
+  currency: string | null;
+  freeDays: number | null;
+  addonCode: Prisma.JsonValue | null;
+  requiresPaidConversion: boolean;
+  status: ReferralRewardPolicyStatus;
+};
+
+const defaultReferralRewardPolicies: ReferralRewardPolicySnapshot[] = [
+  {
+    id: 'default-account-created-account',
+    name: 'Cuenta creada con referido valido',
+    referrerType: 'ACCOUNT',
+    triggerEvent: 'ACCOUNT_CREATED',
+    rewardType: 'POINTS',
+    points: 10,
+    creditAmount: null,
+    currency: null,
+    freeDays: null,
+    addonCode: null,
+    requiresPaidConversion: false,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'default-first-payment-account',
+    name: 'Primer pago aprobado de la cuenta referida',
+    referrerType: 'ACCOUNT',
+    triggerEvent: 'FIRST_PAYMENT_APPROVED',
+    rewardType: 'POINTS',
+    points: 100,
+    creditAmount: null,
+    currency: null,
+    freeDays: null,
+    addonCode: null,
+    requiresPaidConversion: true,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'default-second-payment-account',
+    name: 'Segundo pago aprobado de la cuenta referida',
+    referrerType: 'ACCOUNT',
+    triggerEvent: 'SECOND_PAYMENT_APPROVED',
+    rewardType: 'POINTS',
+    points: 50,
+    creditAmount: null,
+    currency: null,
+    freeDays: null,
+    addonCode: null,
+    requiresPaidConversion: true,
+    status: 'PAUSED',
+  },
+];
+
 const referralStorageModels = ['ReferralCode', 'Referral', 'ReferralPointLedger'] as const;
+
+function normalizeReferralFreeDays(value?: number | null) {
+  if (!Number.isFinite(value) || !value || value <= 0) {
+    return DEFAULT_REFERRAL_FREE_DAYS;
+  }
+
+  return Math.floor(value);
+}
 
 function isUniqueConstraintError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -59,12 +138,56 @@ function buildReferralCodeBase(input: { businessName?: string | null; slug?: str
   return primary.slice(0, 10) || 'BARBER';
 }
 
-function formatReferralLedgerDescription(type: ReferralPointLedgerType, businessName: string | null, points: number) {
-  if (type === 'REFERRER_REWARD') {
-    return `Referido activado: ${businessName ?? 'cuenta invitada'} (${points} punto${points === 1 ? '' : 's'}).`;
+function pluralizePoints(points: number) {
+  return `${points} punto${points === 1 ? '' : 's'}`;
+}
+
+function formatReferralRewardReason(event: ReferralRewardTriggerEvent, businessName: string | null, points: number) {
+  const targetName = businessName ?? 'cuenta invitada';
+
+  switch (event) {
+    case 'ACCOUNT_CREATED':
+      return `Cuenta creada con referido valido: ${targetName} (${pluralizePoints(points)}).`;
+    case 'FIRST_PAYMENT_APPROVED':
+      return `Primer pago aprobado del referido: ${targetName} (${pluralizePoints(points)}).`;
+    case 'SECOND_PAYMENT_APPROVED':
+      return `Segundo pago aprobado del referido: ${targetName} (${pluralizePoints(points)}).`;
+    case 'SUBSCRIPTION_ACTIVE_60_DAYS':
+      return `Suscripcion activa durante 60 dias: ${targetName} (${pluralizePoints(points)}).`;
+    default:
+      return `Recompensa de referido: ${targetName} (${pluralizePoints(points)}).`;
+  }
+}
+
+function asJsonObject(value: Prisma.JsonValue | null | undefined) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Prisma.JsonObject : {};
+}
+
+async function resolveReferralRewardPolicy(
+  triggerEvent: ReferralRewardTriggerEvent,
+  referrerType: ReferralReferrerType,
+  db: DbClient = prisma,
+) {
+  const fallback = defaultReferralRewardPolicies.find((item) => item.triggerEvent === triggerEvent && item.referrerType === referrerType) ?? null;
+
+  if (!('referralRewardPolicy' in db)) {
+    return fallback;
   }
 
-  return `Puntos de bienvenida por activar la cuenta con referido (${points} punto${points === 1 ? '' : 's'}).`;
+  try {
+    const policy = await db.referralRewardPolicy.findFirst({
+      where: {
+        triggerEvent,
+        referrerType,
+        status: 'ACTIVE',
+      },
+      orderBy: [{ updatedAt: 'desc' }],
+    });
+
+    return policy ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function normalizePagination(page?: number, pageSize?: number, defaults?: { page: number; pageSize: number; maxPageSize: number }) {
@@ -194,6 +317,28 @@ function buildAdminLedgerWhere(filters: AdminLedgerQuery): Prisma.ReferralPointL
   return and.length > 0 ? { AND: and } : {};
 }
 
+function summarizeRewardLedgerEntries(items: Array<{ points: number; status: ReferralRewardLedgerStatus }>) {
+  return items.reduce((accumulator, item) => {
+    accumulator.total += item.points;
+
+    if (item.status === 'SETTLED') {
+      accumulator.settled += item.points;
+    } else if (item.status === 'PENDING') {
+      accumulator.pending += item.points;
+    } else if (item.status === 'CONFIRMED') {
+      accumulator.pending += item.points;
+      accumulator.confirmed += item.points;
+    }
+
+    return accumulator;
+  }, {
+    total: 0,
+    pending: 0,
+    confirmed: 0,
+    settled: 0,
+  });
+}
+
 export function getReferralPointsForPlan(plan: AccountPlan) {
   return referralPointsByPlan[plan];
 }
@@ -216,6 +361,8 @@ export async function validateReferralCode(code: string, db: DbClient = prisma) 
       id: true,
       code: true,
       active: true,
+      promotionType: true,
+      freeDays: true,
       accountId: true,
       account: {
         select: {
@@ -243,8 +390,21 @@ export async function validateReferralCode(code: string, db: DbClient = prisma) 
       code: item.code,
       accountId: item.accountId,
       businessName: item.account.businessName,
+      promotionType: item.promotionType,
+      freeDays: normalizeReferralFreeDays(item.freeDays),
     },
   } as const;
+}
+
+export function resolveReferralTrialDays(validation: {
+  valid: boolean;
+  item?: { promotionType?: ReferralPromotionType | null; freeDays?: number | null } | null;
+}) {
+  if (!validation.valid || !validation.item || validation.item.promotionType !== 'FREE_DAYS') {
+    return DEFAULT_REFERRAL_FREE_DAYS;
+  }
+
+  return normalizeReferralFreeDays(validation.item.freeDays);
 }
 
 export async function ensureReferralCodeForAccount(accountId: string, db: DbClient = prisma) {
@@ -255,6 +415,8 @@ export async function ensureReferralCodeForAccount(accountId: string, db: DbClie
       accountId: true,
       code: true,
       active: true,
+      promotionType: true,
+      freeDays: true,
       createdAt: true,
     },
   });
@@ -288,12 +450,16 @@ export async function ensureReferralCodeForAccount(accountId: string, db: DbClie
           accountId: account.id,
           code,
           active: true,
+          promotionType: 'FREE_DAYS',
+          freeDays: DEFAULT_REFERRAL_FREE_DAYS,
         },
         select: {
           id: true,
           accountId: true,
           code: true,
           active: true,
+          promotionType: true,
+          freeDays: true,
           createdAt: true,
         },
       });
@@ -309,12 +475,16 @@ export async function ensureReferralCodeForAccount(accountId: string, db: DbClie
       accountId: account.id,
       code: normalizeReferralCode(account.id).slice(0, 12),
       active: true,
+      promotionType: 'FREE_DAYS',
+      freeDays: DEFAULT_REFERRAL_FREE_DAYS,
     },
     select: {
       id: true,
       accountId: true,
       code: true,
       active: true,
+      promotionType: true,
+      freeDays: true,
       createdAt: true,
     },
   });
@@ -423,6 +593,9 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
         id: true,
         code: true,
         active: true,
+        referrerType: true,
+        promotionType: true,
+        freeDays: true,
         createdAt: true,
         account: {
           select: {
@@ -470,6 +643,10 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
       referrerPlan: item.account.plan,
       code: item.code,
       active: item.active,
+      referrerType: item.referrerType,
+      promotionType: item.promotionType,
+      freeDays: normalizeReferralFreeDays(item.freeDays),
+      codeCreatedAt: item.createdAt,
       totalReferrals,
       activeReferrals,
       totalPoints,
@@ -480,6 +657,9 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
         status: referral.status,
         initialPlan: referral.initialPlan,
         awardedPlan: referral.awardedPlan,
+        code: item.code,
+        promotionType: item.promotionType,
+        freeDays: normalizeReferralFreeDays(item.freeDays),
         referrerAwardedPoints: referral.referrerAwardedPoints,
         referredAwardedPoints: referral.referredAwardedPoints,
         registeredAt: referral.registeredAt,
@@ -493,8 +673,51 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
     };
   });
 
+  const rewardSummaries = await db.referralPointLedger.findMany({
+    where: {
+      referrerAccountId: {
+        in: items.map((item) => item.referrerAccountId),
+      },
+      type: ReferralPointLedgerType.REFERRER_REWARD,
+    },
+    select: {
+      referrerAccountId: true,
+      points: true,
+      status: true,
+      event: true,
+    },
+  });
+
+  const rewardByReferrer = rewardSummaries.reduce<Record<string, ReturnType<typeof summarizeRewardLedgerEntries> & { paidConversions: number }>>((accumulator, item) => {
+    const key = item.referrerAccountId ?? '';
+    if (!key) {
+      return accumulator;
+    }
+
+    const current = accumulator[key] ?? { total: 0, pending: 0, confirmed: 0, settled: 0, paidConversions: 0 };
+    const next = summarizeRewardLedgerEntries([{ points: item.points, status: item.status }]);
+    accumulator[key] = {
+      total: current.total + next.total,
+      pending: current.pending + next.pending,
+      confirmed: current.confirmed + next.confirmed,
+      settled: current.settled + next.settled,
+      paidConversions: current.paidConversions + (item.event === 'FIRST_PAYMENT_APPROVED' || item.event === 'SECOND_PAYMENT_APPROVED' ? 1 : 0),
+    };
+    return accumulator;
+  }, {});
+
   return {
-    items,
+    items: items.map((item) => {
+      const reward = rewardByReferrer[item.referrerAccountId] ?? { total: 0, pending: 0, confirmed: 0, settled: 0, paidConversions: 0 };
+      return {
+        ...item,
+        rewardPointsAccumulated: reward.total,
+        rewardPointsPending: reward.pending,
+        rewardPointsSettled: reward.settled,
+        paidConversions: reward.paidConversions,
+        estimatedRewardPoints: reward.pending,
+      };
+    }),
     pagination: {
       page,
       pageSize,
@@ -529,6 +752,9 @@ export async function getAdminReferralAudit(filters: AdminReferralQuery = {}, db
         referralCode: {
           select: {
             code: true,
+            referrerType: true,
+            promotionType: true,
+            freeDays: true,
           },
         },
         referrerAccount: {
@@ -555,6 +781,9 @@ export async function getAdminReferralAudit(filters: AdminReferralQuery = {}, db
       status: item.status,
       initialPlan: item.initialPlan,
       awardedPlan: item.awardedPlan,
+      referrerType: item.referralCode.referrerType,
+      promotionType: item.referralCode.promotionType,
+      freeDays: normalizeReferralFreeDays(item.referralCode.freeDays),
       referrerAwardedPoints: item.referrerAwardedPoints,
       referredAwardedPoints: item.referredAwardedPoints,
       registeredAt: item.registeredAt,
@@ -591,8 +820,14 @@ export async function getAdminReferralLedger(filters: AdminLedgerQuery = {}, db:
       select: {
         id: true,
         type: true,
+        event: true,
         points: true,
         description: true,
+        reason: true,
+        status: true,
+        metadataJson: true,
+        confirmedAt: true,
+        settledAt: true,
         createdAt: true,
         account: {
           select: {
@@ -630,8 +865,14 @@ export async function getAdminReferralLedger(filters: AdminLedgerQuery = {}, db:
     items: items.map((item) => ({
       id: item.id,
       type: item.type,
+      event: item.event,
       points: item.points,
       description: item.description,
+      reason: item.reason,
+      status: item.status,
+      metadata: item.metadataJson,
+      confirmedAt: item.confirmedAt,
+      settledAt: item.settledAt,
       createdAt: item.createdAt,
       account: item.account,
       referral: item.referral
@@ -653,148 +894,271 @@ export async function getAdminReferralLedger(filters: AdminLedgerQuery = {}, db:
   };
 }
 
-async function awardReferralPointsInDb(referredAccountId: string, plan: AccountPlan, tx: DbClient) {
-    const referral = await tx.referral.findUnique({
-      where: { referredAccountId },
-      select: {
-        id: true,
-        status: true,
-        referrerAccountId: true,
-        referredAccountId: true,
-        activatedAt: true,
-        referrerPointsAwardedAt: true,
-        referredPointsAwardedAt: true,
-        referredAccount: {
-          select: {
-            businessName: true,
-          },
+async function awardReferralRewardInDb(
+  referredAccountId: string,
+  input: {
+    triggerEvent: ReferralRewardTriggerEvent;
+    plan?: AccountPlan;
+  },
+  tx: DbClient,
+) {
+  const referral = await tx.referral.findUnique({
+    where: { referredAccountId },
+    select: {
+      id: true,
+      status: true,
+      referrerAccountId: true,
+      referredAccountId: true,
+      activatedAt: true,
+      referrerAwardedPoints: true,
+      referrerPointsAwardedAt: true,
+      referralCode: {
+        select: {
+          id: true,
+          code: true,
+          active: true,
+          referrerType: true,
         },
       },
-    });
-
-    if (!referral || referral.status === ReferralStatus.CANCELLED || referral.status === ReferralStatus.REJECTED) {
-      return {
-        referralId: referral?.id ?? null,
-        applied: false,
-        referrerAwarded: false,
-        referredAwarded: false,
-        points: 0,
-      };
-    }
-
-    const points = getReferralPointsForPlan(plan);
-    const now = new Date();
-
-    await tx.referral.updateMany({
-      where: { id: referral.id, activatedAt: null },
-      data: {
-        activatedAt: now,
-        awardedPlan: plan,
-        status: ReferralStatus.ACTIVE,
-      },
-    });
-
-    const referrerUpdate = await tx.referral.updateMany({
-      where: { id: referral.id, referrerPointsAwardedAt: null },
-      data: {
-        activatedAt: referral.activatedAt ?? now,
-        awardedPlan: plan,
-        status: ReferralStatus.ACTIVE,
-        referrerAwardedPoints: points,
-        referrerPointsAwardedAt: now,
-      },
-    });
-
-    if (referrerUpdate.count === 1) {
-      await tx.referralPointLedger.create({
-        data: {
-          accountId: referral.referrerAccountId,
-          referralId: referral.id,
-          type: ReferralPointLedgerType.REFERRER_REWARD,
-          points,
-          description: formatReferralLedgerDescription(ReferralPointLedgerType.REFERRER_REWARD, referral.referredAccount.businessName, points),
+      referredAccount: {
+        select: {
+          businessName: true,
         },
-      });
-    }
-
-    const referredUpdate = await tx.referral.updateMany({
-      where: { id: referral.id, referredPointsAwardedAt: null },
-      data: {
-        activatedAt: referral.activatedAt ?? now,
-        awardedPlan: plan,
-        status: ReferralStatus.ACTIVE,
-        referredAwardedPoints: points,
-        referredPointsAwardedAt: now,
       },
-    });
+    },
+  });
 
-    if (referredUpdate.count === 1) {
-      await tx.referralPointLedger.create({
-        data: {
-          accountId: referral.referredAccountId,
-          referralId: referral.id,
-          type: ReferralPointLedgerType.REFERRED_WELCOME_REWARD,
-          points,
-          description: formatReferralLedgerDescription(ReferralPointLedgerType.REFERRED_WELCOME_REWARD, referral.referredAccount.businessName, points),
-        },
-      });
-    }
+  if (!referral || referral.status === ReferralStatus.CANCELLED || referral.status === ReferralStatus.REJECTED) {
+    return {
+      referralId: referral?.id ?? null,
+      applied: false,
+      points: 0,
+      status: referral?.status ?? null,
+    };
+  }
 
-    const updated = await tx.referral.findUniqueOrThrow({
-      where: { id: referral.id },
-      select: {
-        id: true,
-        referrerAwardedPoints: true,
-        referredAwardedPoints: true,
-        referrerPointsAwardedAt: true,
-        referredPointsAwardedAt: true,
-      },
-    });
-
-    const nextStatus = updated.referrerPointsAwardedAt && updated.referredPointsAwardedAt
-      ? ReferralStatus.POINTS_AWARDED
-      : ReferralStatus.ACTIVE;
-
-    await tx.referral.update({
-      where: { id: referral.id },
-      data: {
-        awardedPlan: plan,
-        status: nextStatus,
-      },
-    });
-
+  if (!referral.referralCode.active) {
     return {
       referralId: referral.id,
-      applied: referrerUpdate.count === 1 || referredUpdate.count === 1,
-      referrerAwarded: referrerUpdate.count === 1,
-      referredAwarded: referredUpdate.count === 1,
-      points,
-      status: nextStatus,
+      applied: false,
+      points: 0,
+      status: referral.status,
+      blockedReason: 'REFERRAL_CODE_INACTIVE',
     };
+  }
+
+  const policy = await resolveReferralRewardPolicy(input.triggerEvent, referral.referralCode.referrerType, tx);
+  if (!policy || policy.status !== 'ACTIVE' || policy.rewardType !== 'POINTS' || !policy.points || policy.points <= 0) {
+    return {
+      referralId: referral.id,
+      applied: false,
+      points: 0,
+      status: referral.status,
+      blockedReason: 'NO_ACTIVE_POINTS_POLICY',
+    };
+  }
+
+  const existingReward = await tx.referralPointLedger.findFirst({
+    where: {
+      referralId: referral.id,
+      type: ReferralPointLedgerType.REFERRER_REWARD,
+      event: input.triggerEvent,
+      status: {
+        not: 'CANCELLED',
+      },
+    },
+    select: { id: true },
+  });
+
+  if (existingReward) {
+    return {
+      referralId: referral.id,
+      applied: false,
+      points: policy.points,
+      status: referral.status,
+      blockedReason: 'ALREADY_REWARDED',
+    };
+  }
+
+  const now = new Date();
+  const ledgerStatus: ReferralRewardLedgerStatus = policy.requiresPaidConversion && input.triggerEvent === 'ACCOUNT_CREATED'
+    ? 'PENDING'
+    : 'CONFIRMED';
+
+  await tx.referralPointLedger.create({
+    data: {
+      accountId: referral.referrerAccountId,
+      referrerAccountId: referral.referrerAccountId,
+      referralId: referral.id,
+      type: ReferralPointLedgerType.REFERRER_REWARD,
+      event: input.triggerEvent,
+      points: policy.points,
+      description: formatReferralRewardReason(input.triggerEvent, referral.referredAccount.businessName, policy.points),
+      reason: formatReferralRewardReason(input.triggerEvent, referral.referredAccount.businessName, policy.points),
+      status: ledgerStatus,
+      metadataJson: {
+        rewardPolicyId: policy.id,
+        rewardPolicyName: policy.name,
+        rewardType: policy.rewardType,
+        guestBenefitType: 'FREE_DAYS',
+        guestBenefitAppliedSeparately: true,
+        referralCode: referral.referralCode.code,
+      },
+      confirmedAt: ledgerStatus === 'CONFIRMED' ? now : null,
+    },
+  });
+
+  const nextStatus = input.triggerEvent === 'ACCOUNT_CREATED' ? ReferralStatus.ACTIVE : ReferralStatus.POINTS_AWARDED;
+  await tx.referral.update({
+    where: { id: referral.id },
+    data: {
+      awardedPlan: input.plan,
+      activatedAt: input.triggerEvent === 'ACCOUNT_CREATED' ? referral.activatedAt : (referral.activatedAt ?? now),
+      status: nextStatus,
+      referrerAwardedPoints: referral.referrerAwardedPoints + policy.points,
+      referrerPointsAwardedAt: now,
+    },
+  });
+
+  return {
+    referralId: referral.id,
+    applied: true,
+    points: policy.points,
+    status: nextStatus,
+  };
 }
 
-export async function awardReferralPointsIfEligible(referredAccountId: string, plan: AccountPlan, db: DbClient = prisma) {
+export async function awardReferralRewardForEvent(
+  referredAccountId: string,
+  triggerEvent: ReferralRewardTriggerEvent,
+  options?: { plan?: AccountPlan },
+  db: DbClient = prisma,
+) {
   if ('$transaction' in db) {
-    return db.$transaction((tx) => awardReferralPointsInDb(referredAccountId, plan, tx), {
+    return db.$transaction((tx) => awardReferralRewardInDb(referredAccountId, { triggerEvent, plan: options?.plan }, tx), {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     });
   }
 
-  return awardReferralPointsInDb(referredAccountId, plan, db);
+  return awardReferralRewardInDb(referredAccountId, { triggerEvent, plan: options?.plan }, db);
+}
+
+export async function awardReferralPointsIfEligible(referredAccountId: string, plan: AccountPlan, db: DbClient = prisma) {
+  return awardReferralRewardForEvent(referredAccountId, 'FIRST_PAYMENT_APPROVED', { plan }, db);
+}
+
+export async function listReferralRewardPolicies(db: DbClient = prisma) {
+  if (!('referralRewardPolicy' in db)) {
+    return defaultReferralRewardPolicies;
+  }
+
+  try {
+    const items = await db.referralRewardPolicy.findMany({
+      orderBy: [{ referrerType: 'asc' }, { triggerEvent: 'asc' }, { createdAt: 'asc' }],
+    });
+    return items.length > 0 ? items : defaultReferralRewardPolicies;
+  } catch {
+    return defaultReferralRewardPolicies;
+  }
+}
+
+export async function settleReferralRewardLedgerEntry(
+  ledgerId: string,
+  input: { note?: string; performedByUserId?: string | null },
+  db: DbClient = prisma,
+) {
+  const ledger = await db.referralPointLedger.findUniqueOrThrow({
+    where: { id: ledgerId },
+    select: {
+      id: true,
+      status: true,
+      metadataJson: true,
+      type: true,
+    },
+  });
+
+  if (ledger.type !== 'REFERRER_REWARD' && ledger.type !== 'ADJUSTMENT') {
+    throw new Error('Solo se pueden liquidar recompensas o ajustes del referente.');
+  }
+
+  if (ledger.status === 'CANCELLED') {
+    throw new Error('No se puede liquidar un movimiento cancelado.');
+  }
+
+  if (ledger.status === 'SETTLED') {
+    return db.referralPointLedger.findUniqueOrThrow({ where: { id: ledgerId } });
+  }
+
+  const metadata = asJsonObject(ledger.metadataJson);
+  return db.referralPointLedger.update({
+    where: { id: ledgerId },
+    data: {
+      status: 'SETTLED',
+      settledAt: new Date(),
+      metadataJson: {
+        ...metadata,
+        settlementNote: input.note ?? null,
+        settledByUserId: input.performedByUserId ?? null,
+      },
+    },
+  });
+}
+
+export async function createReferralRewardAdjustment(
+  input: {
+    accountId: string;
+    referralId?: string | null;
+    points: number;
+    reason: string;
+    note?: string;
+    performedByUserId?: string | null;
+  },
+  db: DbClient = prisma,
+) {
+  const account = await db.cuenta.findUniqueOrThrow({
+    where: { id: input.accountId },
+    select: { id: true },
+  });
+
+  return db.referralPointLedger.create({
+    data: {
+      accountId: account.id,
+      referrerAccountId: account.id,
+      referralId: input.referralId ?? null,
+      type: 'ADJUSTMENT',
+      points: input.points,
+      description: input.reason,
+      reason: input.reason,
+      status: 'CONFIRMED',
+      confirmedAt: new Date(),
+      metadataJson: {
+        note: input.note ?? null,
+        performedByUserId: input.performedByUserId ?? null,
+      },
+    },
+  });
 }
 
 export async function getMyReferralSummary(accountId: string, db: DbClient = prisma) {
   const code = await ensureReferralCodeForAccount(accountId, db);
 
-  const [counts, points, receivedReferral] = await Promise.all([
+  const [counts, rewardLedger, receivedReferral] = await Promise.all([
     db.referral.groupBy({
       by: ['status'],
       where: { referrerAccountId: accountId },
       _count: { _all: true },
     }),
-    db.referralPointLedger.aggregate({
-      where: { accountId },
-      _sum: { points: true },
+    db.referralPointLedger.findMany({
+      where: {
+        accountId,
+        type: {
+          in: ['REFERRER_REWARD', 'ADJUSTMENT', 'REDEEMED', 'REVERSED'],
+        },
+      },
+      select: {
+        points: true,
+        status: true,
+      },
     }),
     db.referral.findUnique({
       where: { referredAccountId: accountId },
@@ -809,6 +1173,8 @@ export async function getMyReferralSummary(accountId: string, db: DbClient = pri
         referralCode: {
           select: {
             code: true,
+            promotionType: true,
+            freeDays: true,
             account: {
               select: {
                 businessName: true,
@@ -824,21 +1190,30 @@ export async function getMyReferralSummary(accountId: string, db: DbClient = pri
     accumulator[item.status] = item._count._all;
     return accumulator;
   }, {});
+  const rewardPoints = summarizeRewardLedgerEntries(rewardLedger);
 
   return {
     code: code.code,
     active: code.active,
+    promotionType: code.promotionType,
+    freeDays: normalizeReferralFreeDays(code.freeDays),
+    createdAt: code.createdAt,
     invitationPath: buildReferralInvitationPath(code.code),
     metrics: {
       totalRegistered: Object.values(groupedCounts).reduce((sum, current) => sum + current, 0),
       totalActive: (groupedCounts.ACTIVE ?? 0) + (groupedCounts.POINTS_AWARDED ?? 0),
       pendingActivation: groupedCounts.PENDING ?? 0,
-      points: points._sum.points ?? 0,
+      points: rewardPoints.total,
+      rewardPointsAccumulated: rewardPoints.total,
+      rewardPointsPending: rewardPoints.pending,
+      rewardPointsSettled: rewardPoints.settled,
     },
     receivedReferral: receivedReferral
       ? {
           referrerBusinessName: receivedReferral.referralCode.account.businessName,
           code: receivedReferral.referralCode.code,
+          promotionType: receivedReferral.referralCode.promotionType,
+          freeDays: normalizeReferralFreeDays(receivedReferral.referralCode.freeDays),
           status: receivedReferral.status,
           awardedPlan: receivedReferral.awardedPlan,
           registeredAt: receivedReferral.registeredAt,
@@ -867,6 +1242,15 @@ export async function getMyReferrals(accountId: string, db: DbClient = prisma) {
       activatedAt: true,
       referrerPointsAwardedAt: true,
       referredPointsAwardedAt: true,
+      referralCode: {
+        select: {
+          code: true,
+          promotionType: true,
+          freeDays: true,
+          active: true,
+          createdAt: true,
+        },
+      },
       referredAccount: {
         select: {
           id: true,
@@ -883,6 +1267,11 @@ export async function getMyReferrals(accountId: string, db: DbClient = prisma) {
     status: item.status,
     initialPlan: item.initialPlan,
     awardedPlan: item.awardedPlan,
+    code: item.referralCode.code,
+    promotionType: item.referralCode.promotionType,
+    freeDays: normalizeReferralFreeDays(item.referralCode.freeDays),
+    codeActive: item.referralCode.active,
+    codeCreatedAt: item.referralCode.createdAt,
     referrerAwardedPoints: item.referrerAwardedPoints,
     referredAwardedPoints: item.referredAwardedPoints,
     registeredAt: item.registeredAt,
@@ -894,24 +1283,32 @@ export async function getMyReferrals(accountId: string, db: DbClient = prisma) {
 }
 
 export async function getAdminReferralSummary(db: DbClient = prisma) {
-  const [totalReferrers, totalReferredAccounts, pendingReferrals, activeReferrals, awardedReferrals, referrerPoints, referredPoints] = await Promise.all([
+  const [codes, totalReferrers, totalReferredAccounts, pendingReferrals, activeReferrals, awardedReferrals, rewardLedger] = await Promise.all([
+    db.referralCode.findMany({
+      select: {
+        active: true,
+        freeDays: true,
+      },
+    }),
     db.referral.groupBy({ by: ['referrerAccountId'] }),
     db.referral.count(),
     db.referral.count({ where: { status: ReferralStatus.PENDING } }),
     db.referral.count({ where: { status: ReferralStatus.ACTIVE } }),
     db.referral.count({ where: { status: ReferralStatus.POINTS_AWARDED } }),
-    db.referralPointLedger.aggregate({
+    db.referralPointLedger.findMany({
       where: { type: ReferralPointLedgerType.REFERRER_REWARD },
-      _sum: { points: true },
-    }),
-    db.referralPointLedger.aggregate({
-      where: { type: ReferralPointLedgerType.REFERRED_WELCOME_REWARD },
-      _sum: { points: true },
+      select: {
+        points: true,
+        status: true,
+        event: true,
+      },
     }),
   ]);
 
-  const totalPointsToReferrers = referrerPoints._sum.points ?? 0;
-  const totalPointsToReferred = referredPoints._sum.points ?? 0;
+  const rewardPoints = summarizeRewardLedgerEntries(rewardLedger);
+  const activeCodes = codes.filter((item) => item.active).length;
+  const maxFreeDays = codes.reduce((max, item) => Math.max(max, normalizeReferralFreeDays(item.freeDays)), DEFAULT_REFERRAL_FREE_DAYS);
+  const paidConversions = rewardLedger.filter((item) => item.event === 'FIRST_PAYMENT_APPROVED' || item.event === 'SECOND_PAYMENT_APPROVED').length;
 
   return {
     totalReferrers: totalReferrers.length,
@@ -919,9 +1316,14 @@ export async function getAdminReferralSummary(db: DbClient = prisma) {
     pendingReferrals,
     activeReferrals,
     awardedReferrals,
-    totalPointsToReferrers,
-    totalPointsToReferred,
-    totalPoints: totalPointsToReferrers + totalPointsToReferred,
+    activeCodes,
+    maxFreeDays,
+    paidConversions,
+    totalPointsToReferrers: rewardPoints.total,
+    totalPointsToReferred: 0,
+    totalPoints: rewardPoints.total,
+    pendingRewardPoints: rewardPoints.pending,
+    settledRewardPoints: rewardPoints.settled,
   };
 }
 

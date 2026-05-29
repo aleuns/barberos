@@ -7,16 +7,24 @@ import { buildMarketingSiteUrl } from '../lib/marketingSite';
 type ReferralSummary = {
   code: string;
   active: boolean;
+  promotionType: 'FREE_DAYS';
+  freeDays: number;
+  createdAt: string;
   invitationPath: string;
   metrics: {
     totalRegistered: number;
     totalActive: number;
     pendingActivation: number;
     points: number;
+    rewardPointsAccumulated: number;
+    rewardPointsPending: number;
+    rewardPointsSettled: number;
   };
   receivedReferral: {
     referrerBusinessName: string;
     code: string;
+    promotionType: 'FREE_DAYS';
+    freeDays: number;
     status: string;
     awardedPlan: string | null;
     registeredAt: string;
@@ -31,6 +39,11 @@ type ReferralItem = {
   status: string;
   initialPlan: string | null;
   awardedPlan: string | null;
+  code: string;
+  promotionType: 'FREE_DAYS';
+  freeDays: number;
+  codeActive: boolean;
+  codeCreatedAt: string;
   referrerAwardedPoints: number;
   referredAwardedPoints: number;
   registeredAt: string;
@@ -63,7 +76,7 @@ function formatStatus(status: string) {
     case 'ACTIVE':
       return 'Activo';
     case 'POINTS_AWARDED':
-      return 'Puntos acreditados';
+      return 'Convertido y acreditado';
     case 'CANCELLED':
       return 'Cancelado';
     case 'REJECTED':
@@ -109,7 +122,7 @@ export function ReferralsPage() {
     }
 
     const accountName = account?.businessName ?? 'BarberOS.fashion';
-    const message = `Te comparto mi código de referido de ${accountName}: ${summary.code}. Registrate desde ${invitationLink} y sumá puntos de bienvenida cuando actives tu cuenta.`;
+    const message = `Te comparto mi código de referido de ${accountName}: ${summary.code}. Registrate desde ${invitationLink} y obtené hasta ${summary.freeDays} días gratis si supera el trial base de 60 días.`;
     return `https://wa.me/?text=${encodeURIComponent(message)}`;
   }, [account?.businessName, invitationLink, summary]);
 
@@ -123,24 +136,29 @@ export function ReferralsPage() {
 
   const cards = [
     { label: 'Referidos registrados', value: summary.metrics.totalRegistered, icon: <Users size={18} /> },
-    { label: 'Referidos activos', value: summary.metrics.totalActive, icon: <Gift size={18} /> },
-    { label: 'Pendientes de activación', value: summary.metrics.pendingActivation, icon: <Gift size={18} /> },
-    { label: 'Puntos acumulados', value: summary.metrics.points, icon: <Gift size={18} /> },
+    { label: 'Conversiones pagas', value: summary.metrics.totalActive, icon: <Gift size={18} /> },
+    { label: 'Saldo pendiente', value: summary.metrics.rewardPointsPending, icon: <Gift size={18} /> },
+    { label: 'Saldo liquidado', value: summary.metrics.rewardPointsSettled, icon: <Gift size={18} /> },
   ];
 
   return (
     <div className="space-y-6">
       <div className="rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
         <p className="text-sm uppercase tracking-[0.24em] text-copper">Referidos</p>
-        <h1 className="mt-3 font-display text-4xl text-ink">Compartí tu código y sumá puntos</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">Compartí tu código. Vos sumás puntos y la barbería invitada también recibe puntos de bienvenida.</p>
-        <p className="mt-2 max-w-3xl text-sm leading-7 text-stone-500">Tus puntos se acumulan. Próximamente vas a poder canjearlos por beneficios.</p>
+        <h1 className="mt-3 font-display text-4xl text-ink">Referí cuentas y separá beneficio de recompensa</h1>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">Beneficio para invitados: {summary.freeDays} días gratis con tu código, siempre aplicando el mayor beneficio frente al trial base.</p>
+        <p className="mt-2 max-w-3xl text-sm leading-7 text-stone-500">Recompensa del referente: puntos o créditos de referido. Se acreditan por evento y quedan disponibles para liquidación manual o canje futuro, sin descontar automáticamente el SaaS en esta fase.</p>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
           <div className="rounded-3xl bg-stone-950 p-6 text-white shadow-sm">
             <p className="text-xs uppercase tracking-[0.22em] text-copper">Código propio</p>
             <p className="mt-3 font-display text-4xl">{summary.code}</p>
-            <p className="mt-3 text-sm text-stone-300">{summary.active ? 'Código activo para invitar nuevas barberías.' : 'Código pausado temporalmente.'}</p>
+            <p className="mt-3 text-sm text-stone-300">{summary.active ? `Código activo para invitar nuevas barberías. Beneficio comercial: ${summary.freeDays} días gratis.` : 'Código pausado temporalmente.'}</p>
+            <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-stone-200">
+              <p>Vigencia: {summary.active ? 'Vigente mientras el código siga activo' : 'Inactivo'}</p>
+              <p className="mt-1">Creado: {formatDate(summary.createdAt)}</p>
+              <p className="mt-1">Recompensa actual del referente: {summary.metrics.rewardPointsAccumulated} puntos acumulados.</p>
+            </div>
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" className="rounded-2xl bg-white/10 px-4 py-3 text-sm font-semibold text-white" onClick={() => copyText(summary.code, 'Código copiado.')}> <Copy className="mr-2 inline-block" size={16} /> Copiar código</button>
               <button type="button" className="rounded-2xl bg-white/10 px-4 py-3 text-sm font-semibold text-white" onClick={() => copyText(invitationLink, 'Link copiado.')}> <Copy className="mr-2 inline-block" size={16} /> Copiar link</button>
@@ -154,13 +172,14 @@ export function ReferralsPage() {
             <p className="mt-3 break-all text-sm font-semibold text-stone-800">{invitationLink}</p>
             {summary.receivedReferral ? (
               <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                <p className="font-semibold">{summary.receivedReferral.awardedPoints > 0 ? `Recibiste ${summary.receivedReferral.awardedPoints} puntos de bienvenida por activar tu cuenta con un código referido.` : 'Tu cuenta fue registrada con un código referido válido.'}</p>
+                <p className="font-semibold">Tu cuenta fue registrada con un código referido válido.</p>
+                <p className="mt-2">Beneficio comercial visible: hasta {summary.receivedReferral.freeDays} días gratis si supera el trial base de 60 días.</p>
                 <p className="mt-2">Referente: {summary.receivedReferral.referrerBusinessName}</p>
                 <p className="mt-1">Estado: {formatStatus(summary.receivedReferral.status)}</p>
               </div>
             ) : (
               <div className="mt-6 rounded-2xl border border-stone-200 bg-white p-4 text-sm text-stone-600">
-                Compartí tu código y sumá puntos cuando una barbería se registre y active su cuenta.
+                Compartí tu código y otorgá días gratis cuando una barbería se registre. Tu recompensa queda separada como puntos o créditos de referido.
               </div>
             )}
           </div>
@@ -183,7 +202,7 @@ export function ReferralsPage() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-2xl text-ink">Detalle de referidos</h2>
-            <p className="mt-2 text-sm text-stone-600">Seguí quién se registró, qué plan activó y cuántos puntos recibió cada parte.</p>
+            <p className="mt-2 text-sm text-stone-600">Seguí registros, conversiones y el saldo de recompensa del referente sin mezclarlo con el beneficio FREE_DAYS del invitado.</p>
           </div>
         </div>
 
@@ -198,10 +217,10 @@ export function ReferralsPage() {
                 <tr className="border-b border-stone-200 text-left text-stone-500">
                   <th className="pb-3 pr-4 font-medium">Barbería invitada</th>
                   <th className="pb-3 pr-4 font-medium">Registro</th>
-                  <th className="pb-3 pr-4 font-medium">Plan</th>
+                  <th className="pb-3 pr-4 font-medium">Beneficio</th>
                   <th className="pb-3 pr-4 font-medium">Estado</th>
-                  <th className="pb-3 pr-4 font-medium">Tus puntos</th>
-                  <th className="pb-3 font-medium">Puntos invitada</th>
+                  <th className="pb-3 pr-4 font-medium">Vigencia</th>
+                  <th className="pb-3 font-medium">Recompensa</th>
                 </tr>
               </thead>
               <tbody>
@@ -212,12 +231,12 @@ export function ReferralsPage() {
                       <p className="mt-1 text-xs text-stone-500">Slug: {item.referredAccount.slug}</p>
                     </td>
                     <td className="py-4 pr-4 text-stone-700">{formatDate(item.registeredAt)}</td>
-                    <td className="py-4 pr-4 text-stone-700">{item.awardedPlan ?? item.initialPlan ?? 'Sin plan'}</td>
+                    <td className="py-4 pr-4 text-stone-700">{item.freeDays} días gratis</td>
                     <td className="py-4 pr-4">
                       <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{formatStatus(item.status)}</span>
                     </td>
-                    <td className="py-4 pr-4 font-semibold text-ink">{item.referrerAwardedPoints}</td>
-                    <td className="py-4 font-semibold text-ink">{item.referredAwardedPoints}</td>
+                    <td className="py-4 pr-4 text-stone-700">{item.codeActive ? 'Vigente' : 'Inactivo'}</td>
+                    <td className="py-4 font-semibold text-ink">{item.referrerAwardedPoints} pts</td>
                   </tr>
                 ))}
               </tbody>

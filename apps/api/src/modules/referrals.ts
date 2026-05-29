@@ -3,12 +3,15 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import {
+  createReferralRewardAdjustment,
   getAdminReferralAccounts,
   getAdminReferralAudit,
   getAdminReferralLedger,
   getAdminReferralSummary,
   getMyReferralSummary,
   getMyReferrals,
+  listReferralRewardPolicies,
+  settleReferralRewardLedgerEntry,
   validateReferralCode,
 } from '../services/referral.service';
 
@@ -71,7 +74,9 @@ export async function registerReferralRoutes(app: FastifyInstance) {
           valid: true,
           code: validation.code,
           referrerBusinessName: validation.item.businessName,
-          message: 'Código válido. Al activar tu cuenta vas a recibir puntos de bienvenida.',
+          promotionType: validation.item.promotionType,
+          freeDays: validation.item.freeDays,
+          message: `Codigo valido. Este referido otorga ${validation.item.freeDays} dias gratis. Siempre se aplica el mayor beneficio entre el trial base y el codigo.`,
         }
       : {
           valid: false,
@@ -123,6 +128,12 @@ export async function registerReferralRoutes(app: FastifyInstance) {
     return getAdminReferralSummary();
   });
 
+  app.get('/admin/referrals/reward-policies', adminAccess, async () => {
+    return {
+      items: await listReferralRewardPolicies(),
+    };
+  });
+
   app.get('/admin/referrals/accounts', adminAccess, async (request) => {
     const query = request.query as Record<string, unknown>;
     return getAdminReferralAccounts(parseAdminReferralQuery(query));
@@ -144,6 +155,35 @@ export async function registerReferralRoutes(app: FastifyInstance) {
         : undefined,
       accountId: typeof query.accountId === 'string' && query.accountId.trim() ? query.accountId.trim() : undefined,
       code: typeof query.code === 'string' && query.code.trim() ? query.code.trim() : undefined,
+    });
+  });
+
+  app.post('/admin/referrals/ledger/:ledgerId/settle', adminAccess, async (request) => {
+    const params = request.params as { ledgerId?: string };
+    const body = (request.body ?? {}) as { note?: string };
+
+    return settleReferralRewardLedgerEntry(params.ledgerId ?? '', {
+      note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
+      performedByUserId: request.authUser?.id ?? null,
+    });
+  });
+
+  app.post('/admin/referrals/adjustments', adminAccess, async (request) => {
+    const body = (request.body ?? {}) as {
+      accountId?: string;
+      referralId?: string;
+      points?: number | string;
+      reason?: string;
+      note?: string;
+    };
+
+    return createReferralRewardAdjustment({
+      accountId: body.accountId ?? '',
+      referralId: typeof body.referralId === 'string' && body.referralId.trim() ? body.referralId.trim() : null,
+      points: Number(body.points ?? 0),
+      reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Ajuste manual de recompensa de referido',
+      note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
+      performedByUserId: request.authUser?.id ?? null,
     });
   });
 }

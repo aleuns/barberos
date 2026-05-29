@@ -16,6 +16,11 @@ type AdminSummary = {
   pendingReferrals: number;
   activeReferrals: number;
   awardedReferrals: number;
+  activeCodes: number;
+  maxFreeDays: number;
+  paidConversions: number;
+  pendingRewardPoints: number;
+  settledRewardPoints: number;
   totalPointsToReferrers: number;
   totalPointsToReferred: number;
   totalPoints: number;
@@ -25,11 +30,20 @@ type AdminReferralAccount = {
   referrerAccountId: string;
   referrerBusinessName: string;
   referrerPlan: string;
+  referrerType: 'ACCOUNT' | 'EXTERNAL' | 'PARTNER' | 'INFLUENCER' | 'EVENT' | 'OTHER';
   code: string;
   active: boolean;
+  promotionType: 'FREE_DAYS';
+  freeDays: number;
+  codeCreatedAt: string;
   totalReferrals: number;
   activeReferrals: number;
   totalPoints: number;
+  rewardPointsAccumulated: number;
+  rewardPointsPending: number;
+  rewardPointsSettled: number;
+  paidConversions: number;
+  estimatedRewardPoints: number;
   lastReferralAt: string | null;
   status: string;
   referrals: Array<{
@@ -37,6 +51,9 @@ type AdminReferralAccount = {
     status: string;
     initialPlan: string | null;
     awardedPlan: string | null;
+    code: string;
+    promotionType: 'FREE_DAYS';
+    freeDays: number;
     referrerAwardedPoints: number;
     referredAwardedPoints: number;
     registeredAt: string;
@@ -55,6 +72,9 @@ type AuditItem = {
   status: string;
   initialPlan: string | null;
   awardedPlan: string | null;
+  referrerType: 'ACCOUNT' | 'EXTERNAL' | 'PARTNER' | 'INFLUENCER' | 'EVENT' | 'OTHER';
+  promotionType: 'FREE_DAYS';
+  freeDays: number;
   referrerAwardedPoints: number;
   referredAwardedPoints: number;
   registeredAt: string;
@@ -72,8 +92,14 @@ type AuditItem = {
 type LedgerItem = {
   id: string;
   type: string;
+  event: string | null;
   points: number;
   description: string | null;
+  reason: string | null;
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'SETTLED';
+  metadata: Record<string, unknown> | null;
+  confirmedAt: string | null;
+  settledAt: string | null;
   createdAt: string;
   account: {
     id: string;
@@ -96,13 +122,31 @@ function statusLabel(status: string) {
     case 'ACTIVE':
       return 'Activo';
     case 'POINTS_AWARDED':
-      return 'Puntos acreditados';
+      return 'Convertido y acreditado';
     case 'CANCELLED':
       return 'Cancelado';
     case 'REJECTED':
       return 'Rechazado';
     default:
       return status;
+  }
+}
+
+function referrerTypeLabel(value: AdminReferralAccount['referrerType']) {
+  switch (value) {
+    case 'ACCOUNT':
+      return 'Cuenta cliente';
+    case 'EXTERNAL':
+      return 'Referente externo';
+    case 'PARTNER':
+      return 'Partner';
+    case 'INFLUENCER':
+      return 'Influencer';
+    case 'EVENT':
+      return 'Evento';
+    case 'OTHER':
+    default:
+      return 'Otro';
   }
 }
 
@@ -116,7 +160,6 @@ async function loadReferralsData(args: {
     status: string;
     from: string;
     to: string;
-    minPoints: string;
     onlyPending: boolean;
     onlyAwarded: boolean;
   };
@@ -136,7 +179,6 @@ async function loadReferralsData(args: {
     if (args.filters.status !== 'ALL') params.set('status', args.filters.status);
     if (args.filters.from) params.set('fromDate', args.filters.from);
     if (args.filters.to) params.set('toDate', args.filters.to);
-    if (args.filters.minPoints) params.set('minPoints', args.filters.minPoints);
     if (args.filters.onlyPending) params.set('onlyPending', 'true');
     if (args.filters.onlyAwarded) params.set('onlyAwarded', 'true');
     if (includeLedgerExtras && args.filters.code) params.set('code', args.filters.code);
@@ -176,6 +218,7 @@ export function SystemReferralsPage() {
   const [auditPage, setAuditPage] = useState(1);
   const [ledgerPage, setLedgerPage] = useState(1);
   const [activatingAccountId, setActivatingAccountId] = useState<string | null>(null);
+  const [settlingLedgerId, setSettlingLedgerId] = useState<string | null>(null);
   const filters = useMemo(() => ({
     referrer: searchParams.get('referrer') ?? '',
     referrerId: searchParams.get('referrerId') ?? '',
@@ -185,7 +228,6 @@ export function SystemReferralsPage() {
     status: searchParams.get('status') ?? 'ALL',
     from: searchParams.get('from') ?? '',
     to: searchParams.get('to') ?? '',
-    minPoints: searchParams.get('minPoints') ?? '',
     onlyPending: searchParams.get('onlyPending') === 'true',
     onlyAwarded: searchParams.get('onlyAwarded') === 'true',
   }), [searchParams]);
@@ -254,6 +296,76 @@ export function SystemReferralsPage() {
     }
   }
 
+  async function settleLedger(ledgerId: string) {
+    const note = window.prompt('Nota interna para esta liquidación manual', 'Liquidado manualmente desde la mesa operativa de referidos') ?? '';
+
+    try {
+      setSettlingLedgerId(ledgerId);
+      await api.post(`/admin/referrals/ledger/${ledgerId}/settle`, {
+        note,
+      });
+      const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
+      setSummary(data.summary);
+      setAccounts(data.accounts);
+      setAccountsPagination(data.accountsPagination ?? null);
+      setAuditItems(data.auditItems);
+      setAuditPagination(data.auditPagination ?? null);
+      setLedger(data.ledger);
+      setLedgerPagination(data.ledgerPagination ?? null);
+    } finally {
+      setSettlingLedgerId(null);
+    }
+  }
+
+  async function createManualAdjustment(item: AdminReferralAccount) {
+    const pointsInput = window.prompt(`Ajuste manual para ${item.referrerBusinessName}. Ingresá puntos positivos o negativos.`, '0');
+    if (pointsInput === null) {
+      return;
+    }
+
+    const points = Number(pointsInput);
+    if (!Number.isFinite(points) || points === 0) {
+      return;
+    }
+
+    const reason = window.prompt('Motivo del ajuste', 'Ajuste manual de recompensa de referido');
+    if (!reason) {
+      return;
+    }
+
+    await api.post('/admin/referrals/adjustments', {
+      accountId: item.referrerAccountId,
+      points,
+      reason,
+      note: `Código ${item.code}`,
+    });
+
+    const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
+    setSummary(data.summary);
+    setAccounts(data.accounts);
+    setAccountsPagination(data.accountsPagination ?? null);
+    setAuditItems(data.auditItems);
+    setAuditPagination(data.auditPagination ?? null);
+    setLedger(data.ledger);
+    setLedgerPagination(data.ledgerPagination ?? null);
+  }
+
+  async function copyAccountSummary(item: AdminReferralAccount) {
+    const summaryText = [
+      `Referente: ${item.referrerBusinessName}`,
+      `Tipo: ${referrerTypeLabel(item.referrerType)}`,
+      `Código: ${item.code}`,
+      `Beneficio invitado: ${item.freeDays} días gratis`,
+      `Puntos acumulados: ${item.rewardPointsAccumulated}`,
+      `Puntos pendientes: ${item.rewardPointsPending}`,
+      `Puntos liquidados: ${item.rewardPointsSettled}`,
+      `Cuentas creadas: ${item.totalReferrals}`,
+      `Conversiones pagas: ${item.paidConversions}`,
+    ].join('\n');
+
+    await navigator.clipboard.writeText(summaryText);
+  }
+
   const visibleAccounts = useMemo(() => accounts.filter((item) => {
     const matchesReferrerId = !filters.referrerId || item.referrerAccountId === filters.referrerId;
     const matchesConverted = filters.status !== 'CONVERTED' || item.referrals.some((referral) => ['ACTIVE', 'POINTS_AWARDED'].includes(referral.status));
@@ -267,7 +379,7 @@ export function SystemReferralsPage() {
   }), [auditItems, filters.referrerId, filters.status]);
 
   const visibleLedger = useMemo(() => ledger.filter((item) => !filters.referrerId || item.account.id === filters.referrerId), [filters.referrerId, ledger]);
-  const topAccounts = useMemo(() => [...visibleAccounts].sort((left, right) => right.totalPoints - left.totalPoints).slice(0, 5), [visibleAccounts]);
+  const topAccounts = useMemo(() => [...visibleAccounts].sort((left, right) => right.totalReferrals - left.totalReferrals).slice(0, 5), [visibleAccounts]);
 
   if (loading) {
     return <div className="text-stone-500">Cargando sistema de referidos...</div>;
@@ -280,17 +392,17 @@ export function SystemReferralsPage() {
   const metricCards = [
     { label: 'Total de referentes', value: summary.totalReferrers },
     { label: 'Total de cuentas invitadas', value: summary.totalReferredAccounts },
-    { label: 'Puntos a referentes', value: summary.totalPointsToReferrers },
-    { label: 'Puntos a invitadas', value: summary.totalPointsToReferred },
-    { label: 'Puntos totales', value: summary.totalPoints },
-    { label: 'Pendientes', value: summary.pendingReferrals },
-    { label: 'Activados', value: summary.activeReferrals },
-    { label: 'Con puntos acreditados', value: summary.awardedReferrals },
+    { label: 'Códigos activos', value: summary.activeCodes },
+    { label: 'Mayor beneficio FREE_DAYS', value: `${summary.maxFreeDays} días` },
+    { label: 'Registros pendientes', value: summary.pendingReferrals },
+    { label: 'Conversiones pagas', value: summary.paidConversions },
+    { label: 'Saldo pendiente', value: summary.pendingRewardPoints },
+    { label: 'Saldo liquidado', value: summary.settledRewardPoints },
   ];
 
   return (
     <div className="space-y-6">
-      <SystemPageHeader title="Sistema de referidos" description="Auditoría operativa del programa de referidos: quién invitó a quién, qué plan activó la cuenta invitada y cuántos puntos recibió cada lado." />
+      <SystemPageHeader title="Sistema de referidos" description="Auditoría operativa del programa de referidos: beneficio para invitados en FREE_DAYS y recompensa del referente en puntos o créditos auditables, con posibilidad de liquidación manual." />
       <SystemStandaloneNav />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -305,7 +417,7 @@ export function SystemReferralsPage() {
       <div className="grid gap-6 xl:grid-cols-[1.05fr_1.35fr]">
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <h2 className="font-display text-2xl text-ink">Ranking de referentes</h2>
-          <p className="mt-2 text-sm text-stone-600">Cuentas con más puntos otorgados dentro del filtro actual.</p>
+          <p className="mt-2 text-sm text-stone-600">Cuentas con más registros y mayor saldo de recompensa dentro del filtro actual.</p>
           <div className="mt-5 space-y-3">
             {topAccounts.map((item) => (
               <div key={item.referrerAccountId} className="rounded-2xl bg-sand px-4 py-4">
@@ -315,13 +427,13 @@ export function SystemReferralsPage() {
                     <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">Código {item.code}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-2xl font-semibold text-ink">{item.totalPoints}</p>
-                    <p className="text-xs text-stone-500">puntos</p>
+                    <p className="text-2xl font-semibold text-ink">{item.rewardPointsAccumulated}</p>
+                    <p className="text-xs text-stone-500">pts acumulados</p>
                   </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-sm text-stone-600">
-                  <span>{item.totalReferrals} referidos</span>
-                  <span>{item.activeReferrals} activos</span>
+                  <span>{item.totalReferrals} registros</span>
+                  <span>{item.paidConversions} conversiones pagas</span>
                 </div>
               </div>
             ))}
@@ -330,30 +442,39 @@ export function SystemReferralsPage() {
 
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <h2 className="font-display text-2xl text-ink">Cuentas referentes</h2>
-          <p className="mt-2 text-sm text-stone-600">Tabla resumida por cuenta referente, código, referidos, puntos y último movimiento.</p>
+          <p className="mt-2 text-sm text-stone-600">Tabla resumida por referente: tipo, código, promoción para invitados y saldo de recompensa pendiente o liquidado.</p>
           <div className="mt-5 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-stone-200 text-left text-stone-500">
                   <th className="pb-3 pr-4 font-medium">Referente</th>
+                  <th className="pb-3 pr-4 font-medium">Tipo</th>
                   <th className="pb-3 pr-4 font-medium">Código</th>
-                  <th className="pb-3 pr-4 font-medium">Referidos</th>
-                  <th className="pb-3 pr-4 font-medium">Activos</th>
-                  <th className="pb-3 pr-4 font-medium">Puntos</th>
+                  <th className="pb-3 pr-4 font-medium">Beneficio invitado</th>
+                  <th className="pb-3 pr-4 font-medium">Saldo pendiente</th>
+                  <th className="pb-3 pr-4 font-medium">Saldo liquidado</th>
                   <th className="pb-3 pr-4 font-medium">Último referido</th>
-                  <th className="pb-3 font-medium">Estado</th>
+                  <th className="pb-3 pr-4 font-medium">Estado</th>
+                  <th className="pb-3 font-medium">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleAccounts.map((item) => (
                   <tr key={item.referrerAccountId} className="border-b border-stone-100 align-top">
                     <td className="py-4 pr-4 font-semibold text-stone-900">{item.referrerBusinessName}</td>
+                    <td className="py-4 pr-4 text-stone-700">{referrerTypeLabel(item.referrerType)}</td>
                     <td className="py-4 pr-4 text-stone-700">{item.code}</td>
-                    <td className="py-4 pr-4">{item.totalReferrals}</td>
-                    <td className="py-4 pr-4">{item.activeReferrals}</td>
-                    <td className="py-4 pr-4 font-semibold text-ink">{item.totalPoints}</td>
+                    <td className="py-4 pr-4 font-semibold text-ink">{item.freeDays} días gratis</td>
+                    <td className="py-4 pr-4 font-semibold text-ink">{item.rewardPointsPending} pts</td>
+                    <td className="py-4 pr-4 font-semibold text-stone-700">{item.rewardPointsSettled} pts</td>
                     <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.lastReferralAt)}</td>
-                    <td className="py-4"><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{item.active ? 'Activo' : 'Inactivo'}</span></td>
+                    <td className="py-4 pr-4"><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{item.active ? 'Activo' : 'Inactivo'}</span></td>
+                    <td className="py-4 text-stone-700">
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => copyAccountSummary(item)}>Copiar resumen</button>
+                        <button type="button" className="rounded-2xl border border-copper px-3 py-2 text-xs font-semibold text-copper" onClick={() => void createManualAdjustment(item)}>Ajustar puntos</button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -379,7 +500,7 @@ export function SystemReferralsPage() {
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por código" value={filters.code} onChange={(event) => updateParams({ code: event.target.value || null })} />
           <select className="rounded-2xl border border-stone-300 px-4 py-3" value={filters.plan} onChange={(event) => updateParams({ plan: event.target.value })}>
             <option value="ALL">Todos los planes</option>
-            <option value="INITIAL">Inicial</option>
+            <option value="INITIAL">Trial 60 días</option>
             <option value="PROFESSIONAL">Pro</option>
             <option value="MULTI_BRANCH">Multi</option>
           </select>
@@ -387,28 +508,27 @@ export function SystemReferralsPage() {
             <option value="ALL">Todos los estados</option>
             <option value="PENDING">Pendiente</option>
             <option value="ACTIVE">Activo</option>
-            <option value="POINTS_AWARDED">Puntos acreditados</option>
+            <option value="POINTS_AWARDED">Convertido y acreditado</option>
             <option value="CONVERTED">Convertidos</option>
             <option value="CANCELLED">Cancelado</option>
             <option value="REJECTED">Rechazado</option>
           </select>
           <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={filters.from} onChange={(event) => updateParams({ from: event.target.value || null })} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={filters.to} onChange={(event) => updateParams({ to: event.target.value || null })} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="0" placeholder="Puntos mínimos" value={filters.minPoints} onChange={(event) => updateParams({ minPoints: event.target.value || null })} />
           <label className="flex items-center gap-3 rounded-2xl border border-stone-300 px-4 py-3 text-sm text-stone-700">
             <input type="checkbox" checked={filters.onlyPending} onChange={(event) => updateParams({ onlyPending: event.target.checked || null })} />
             Solo pendientes de activación
           </label>
           <label className="flex items-center gap-3 rounded-2xl border border-stone-300 px-4 py-3 text-sm text-stone-700">
             <input type="checkbox" checked={filters.onlyAwarded} onChange={(event) => updateParams({ onlyAwarded: event.target.checked || null })} />
-            Solo con puntos acreditados
+            Solo convertidos y acreditados
           </label>
         </div>
       </div>
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <h2 className="font-display text-2xl text-ink">Auditoría de referidos</h2>
-        <p className="mt-2 text-sm text-stone-600">Vista consolidada para auditar quién invitó a quién, qué plan activó la invitada y cuántos puntos recibió cada parte.</p>
+        <p className="mt-2 text-sm text-stone-600">Vista consolidada para auditar quién invitó a quién, qué FREE_DAYS recibió la cuenta invitada y cuántos puntos o créditos acumuló el referente.</p>
         <div className="mt-6 overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
@@ -416,13 +536,11 @@ export function SystemReferralsPage() {
                 <th className="pb-3 pr-4 font-medium">Cuenta referente</th>
                 <th className="pb-3 pr-4 font-medium">Código</th>
                 <th className="pb-3 pr-4 font-medium">Cuenta invitada</th>
-                <th className="pb-3 pr-4 font-medium">Plan</th>
-                <th className="pb-3 pr-4 font-medium">Puntos referente</th>
-                <th className="pb-3 pr-4 font-medium">Puntos invitada</th>
+                <th className="pb-3 pr-4 font-medium">Beneficio</th>
                 <th className="pb-3 pr-4 font-medium">Estado</th>
                 <th className="pb-3 pr-4 font-medium">Registro</th>
                 <th className="pb-3 pr-4 font-medium">Activación</th>
-                <th className="pb-3 font-medium">Acreditación</th>
+                <th className="pb-3 font-medium">Recompensa del referente</th>
               </tr>
             </thead>
             <tbody>
@@ -431,15 +549,13 @@ export function SystemReferralsPage() {
                   <td className="py-4 pr-4 font-semibold text-stone-900">{item.referrerBusinessName}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.code}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.referredBusinessName}</td>
-                  <td className="py-4 pr-4 text-stone-700">{item.awardedPlan ?? item.initialPlan ?? item.referredPlan}</td>
-                  <td className="py-4 pr-4 font-semibold text-ink">{item.referrerAwardedPoints}</td>
-                  <td className="py-4 pr-4 font-semibold text-ink">{item.referredAwardedPoints}</td>
+                  <td className="py-4 pr-4 text-stone-700">{item.freeDays} días gratis</td>
                   <td className="py-4 pr-4"><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{statusLabel(item.status)}</span></td>
                   <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.registeredAt)}</td>
                   <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.activatedAt)}</td>
                   <td className="py-4 text-stone-700">
                     <div className="space-y-2">
-                      <div>{formatDateTime(item.referrerPointsAwardedAt ?? item.referredPointsAwardedAt)}</div>
+                      <div>{item.referrerAwardedPoints} pts · {formatDateTime(item.referrerPointsAwardedAt)}</div>
                       {item.status === 'PENDING' ? (
                         <button
                           type="button"
@@ -469,8 +585,8 @@ export function SystemReferralsPage() {
       </div>
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-2xl text-ink">Ledger de puntos</h2>
-        <p className="mt-2 text-sm text-stone-600">Movimientos separados por cuenta para auditar las acreditaciones del programa.</p>
+        <h2 className="font-display text-2xl text-ink">Ledger de recompensas del referente</h2>
+        <p className="mt-2 text-sm text-stone-600">Beneficio para invitados: FREE_DAYS. Recompensa del referente: puntos o créditos auditables con estado pendiente, confirmado o liquidado manualmente.</p>
         <div className="mt-6 overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
@@ -478,9 +594,12 @@ export function SystemReferralsPage() {
                 <th className="pb-3 pr-4 font-medium">Fecha</th>
                 <th className="pb-3 pr-4 font-medium">Cuenta</th>
                 <th className="pb-3 pr-4 font-medium">Tipo</th>
+                <th className="pb-3 pr-4 font-medium">Evento</th>
+                <th className="pb-3 pr-4 font-medium">Estado</th>
                 <th className="pb-3 pr-4 font-medium">Puntos</th>
                 <th className="pb-3 pr-4 font-medium">Código</th>
-                <th className="pb-3 font-medium">Descripción</th>
+                <th className="pb-3 pr-4 font-medium">Detalle</th>
+                <th className="pb-3 font-medium">Acción</th>
               </tr>
             </thead>
             <tbody>
@@ -489,9 +608,25 @@ export function SystemReferralsPage() {
                   <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.createdAt)}</td>
                   <td className="py-4 pr-4 font-semibold text-stone-900">{item.account.businessName}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.type}</td>
+                  <td className="py-4 pr-4 text-stone-700">{item.event ?? 'Manual'}</td>
+                  <td className="py-4 pr-4 text-stone-700">{item.status === 'SETTLED' ? 'Liquidado manualmente' : item.status === 'CONFIRMED' ? 'Pendiente de liquidación' : item.status}</td>
                   <td className="py-4 pr-4 font-semibold text-ink">{item.points}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.referral?.code ?? 'Sin código'}</td>
-                  <td className="py-4 text-stone-700">{item.description ?? 'Sin descripción'}</td>
+                  <td className="py-4 pr-4 text-stone-700">{item.reason ?? item.description ?? 'Sin descripción'}</td>
+                  <td className="py-4 text-stone-700">
+                    {item.type === 'REFERRER_REWARD' && item.status !== 'SETTLED' && item.status !== 'CANCELLED' ? (
+                      <button
+                        type="button"
+                        className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50"
+                        disabled={settlingLedgerId === item.id}
+                        onClick={() => settleLedger(item.id)}
+                      >
+                        {settlingLedgerId === item.id ? 'Liquidando...' : 'Marcar liquidado'}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-stone-500">Sin acción</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

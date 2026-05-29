@@ -152,9 +152,12 @@ npm install
 ## Sincronizar esquema con la base
 
 ```bash
-npm run prisma:push
 npm run prisma:generate
+npx prisma migrate status --schema apps/api/prisma/schema.prisma
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
 ```
+
+En producción usar siempre `prisma migrate deploy`. `prisma:push` puede servir sólo para entornos locales de desarrollo cuando haga falta iterar rápido, pero no es la vía operativa para aplicar cambios versionados.
 
 ## Seeds seguros
 

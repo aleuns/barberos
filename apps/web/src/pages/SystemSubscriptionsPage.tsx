@@ -25,12 +25,12 @@ type SubscriptionsSummary = {
 
 const statusCards: Array<{ key: keyof SubscriptionsSummary; label: string; tone?: string }> = [
   { key: 'active', label: 'Activas', tone: 'border-emerald-300 bg-emerald-50 text-emerald-900' },
-  { key: 'trialInitial', label: 'Trial / Inicial' },
-  { key: 'pendingPayment', label: 'Pending payment', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
-  { key: 'gracePeriod', label: 'Grace period', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
-  { key: 'pastDue', label: 'Past due', tone: 'border-rose-300 bg-rose-50 text-rose-900' },
-  { key: 'suspended', label: 'Suspended', tone: 'border-rose-300 bg-rose-50 text-rose-900' },
-  { key: 'cancelled', label: 'Cancelled' },
+  { key: 'trialInitial', label: 'Trial 60 días' },
+  { key: 'pendingPayment', label: 'Pago pendiente', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
+  { key: 'gracePeriod', label: 'Período de gracia', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
+  { key: 'pastDue', label: 'Vencidas', tone: 'border-rose-300 bg-rose-50 text-rose-900' },
+  { key: 'suspended', label: 'Suspendidas', tone: 'border-rose-300 bg-rose-50 text-rose-900' },
+  { key: 'cancelled', label: 'Canceladas' },
 ];
 
 export function SystemSubscriptionsPage() {

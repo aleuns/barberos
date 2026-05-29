@@ -27,6 +27,8 @@ async function createFixture(): Promise<Fixture> {
         email: `superadmin-${suffix}@example.com`,
         passwordHash,
         platformRole: 'SUPERADMIN',
+        twoFactorEnabled: true,
+        twoFactorEnabledAt: new Date(),
       },
     }),
     prisma.usuario.create({
@@ -73,14 +75,14 @@ async function createFixture(): Promise<Fixture> {
       plan: 'PROFESSIONAL',
       businessName: `Referred ${suffix}`,
       slug: `referred-${suffix}`,
-      countryCode: 'MX',
+      countryCode: 'AR',
       branding: { create: { businessName: `Referred ${suffix}` } },
       subscription: {
         create: {
           plan: 'PROFESSIONAL',
-          countryCode: 'MX',
-          status: 'PENDING_ACTIVATION',
-          provider: 'MANUAL',
+          countryCode: 'AR',
+          status: 'PENDING_PAYMENT',
+          provider: 'MERCADO_PAGO',
           externalReference: `referred-${suffix}`,
         },
       },
@@ -132,11 +134,16 @@ function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: s
 test('POST /api/admin/payments/accounts/:accountId/activate-manual activa la suscripción manual y acredita referidos una sola vez', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
+  const before = Date.now();
 
   try {
     const firstResponse = await app.inject({
       method: 'POST',
       url: `/api/admin/payments/accounts/${fixture.referredAccountId}/activate-manual`,
+      payload: {
+        periodDays: 14,
+        note: 'campania-lanzamiento',
+      },
       headers: authHeader(app, {
         id: fixture.superadminId,
         email: fixture.superadminEmail,
@@ -146,6 +153,7 @@ test('POST /api/admin/payments/accounts/:accountId/activate-manual activa la sus
 
     assert.equal(firstResponse.statusCode, 200);
     assert.equal(firstResponse.json().subscription.status, 'ACTIVE');
+    assert.equal(firstResponse.json().subscription.provider, 'MANUAL');
 
     const secondResponse = await app.inject({
       method: 'POST',
@@ -162,12 +170,17 @@ test('POST /api/admin/payments/accounts/:accountId/activate-manual activa la sus
     const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: fixture.referredAccountId } });
     const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id } });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.referredAccountId } });
+    const nextBillingAt = subscription.nextBillingAt?.getTime() ?? 0;
 
     assert.equal(subscription.status, 'ACTIVE');
+    assert.equal(subscription.provider, 'MANUAL');
+    assert.ok(nextBillingAt >= before + (13 * 24 * 60 * 60 * 1000));
+    assert.ok(nextBillingAt <= before + (15 * 24 * 60 * 60 * 1000));
     assert.equal(referral.status, 'POINTS_AWARDED');
-    assert.equal(referral.referrerAwardedPoints, 2);
-    assert.equal(referral.referredAwardedPoints, 2);
-    assert.equal(ledger.length, 2);
+    assert.equal(referral.referrerAwardedPoints, 100);
+    assert.equal(referral.referredAwardedPoints, 0);
+    assert.equal(ledger.length, 1);
+    assert.equal(ledger[0].event, 'FIRST_PAYMENT_APPROVED');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

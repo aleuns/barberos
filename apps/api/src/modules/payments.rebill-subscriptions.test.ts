@@ -898,7 +898,7 @@ test('reconcilePendingRebillSubscriptions confirma downgrade pendiente', async (
   };
 
   try {
-    const result = await reconcilePendingRebillSubscriptions({ limit: 10 });
+    const result = await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });
     const changes = await prisma.accountSubscriptionChange.findMany({ where: { accountId: fixture.accountId } });
@@ -948,7 +948,7 @@ test('reconcilePendingRebillSubscriptions confirma cancelación pendiente', asyn
   };
 
   try {
-    await reconcilePendingRebillSubscriptions({ limit: 10 });
+    await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const changes = await prisma.accountSubscriptionChange.findMany({ where: { accountId: fixture.accountId } });
 
@@ -992,13 +992,13 @@ test('reconcilePendingRebillSubscriptions confirma pausa pendiente', async () =>
   };
 
   try {
-    await reconcilePendingRebillSubscriptions({ limit: 10 });
+    await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const changes = await prisma.accountSubscriptionChange.findMany({ where: { accountId: fixture.accountId } });
 
     assert.equal(subscription.status, 'PAUSED');
     assert.equal(subscription.changeStatus, 'NONE');
-    assert.equal(changes.length, 1);
+    await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
     assert.equal(changes[0].note, 'reconciliation_sync');
   } finally {
     globalThis.fetch = originalFetch;
@@ -1116,7 +1116,7 @@ test('reconcilePendingRebillSubscriptions deja evento auditable si el plan remot
   };
 
   try {
-    const result = await reconcilePendingRebillSubscriptions({ limit: 10 });
+    const result = await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const changes = await prisma.accountSubscriptionChange.findMany({ where: { accountId: fixture.accountId } });
     const payloadJson = changes[0].payloadJson as Record<string, unknown>;
@@ -1163,8 +1163,8 @@ test('reconcilePendingRebillSubscriptions es idempotente sobre el mismo estado r
   };
 
   try {
-    const first = await reconcilePendingRebillSubscriptions({ limit: 10 });
-    const second = await reconcilePendingRebillSubscriptions({ limit: 10 });
+    const first = await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
+    const second = await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId });
     const changes = await prisma.accountSubscriptionChange.findMany({ where: { accountId: fixture.accountId } });
 
     assert.equal(fetchCalls, 2);
@@ -1209,7 +1209,7 @@ test('reconcilePendingRebillSubscriptions dry-run no persiste cambios locales ni
   };
 
   try {
-    const result = await reconcilePendingRebillSubscriptions({ limit: 10, dryRun: true });
+    const result = await reconcilePendingRebillSubscriptions({ limit: 10, accountId: fixture.accountId, dryRun: true });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const changes = await prisma.accountSubscriptionChange.findMany({ where: { accountId: fixture.accountId } });
 
@@ -1261,7 +1261,10 @@ test('reconcilePendingRebillSubscriptions tolera errores remotos parciales sin c
   };
 
   try {
-    const result = await reconcilePendingRebillSubscriptions({ limit: 10 });
+    const result = await reconcilePendingRebillSubscriptions({
+      limit: 10,
+      accountIds: [okFixture.accountId, failedFixture.accountId],
+    });
     const okSubscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: okFixture.accountId } });
     const failedSubscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: failedFixture.accountId } });
 

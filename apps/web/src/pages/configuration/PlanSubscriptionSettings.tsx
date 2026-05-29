@@ -206,6 +206,9 @@ export function PlanSubscriptionSettings({
         <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
           <p className="font-semibold text-ink">{t('settingsPage.planManagementTitle')}</p>
           <p className="mt-2">{t('settingsPage.planManagementDescription')}</p>
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Los add-ons quedan preparados sólo como foundation en esta fase: ya impactan límites efectivos cuando corresponda, pero todavía no generan cobro automático, prorrateo ni actualización del monto en Mercado Pago.
+          </div>
           {canManagePlan ? (
             <div className="mt-4 flex flex-wrap gap-3">
               {account?.plan === 'INITIAL' ? (

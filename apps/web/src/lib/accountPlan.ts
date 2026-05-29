@@ -1,4 +1,4 @@
-import { accountPlanToPaidPlanId, canUseFeature as sharedCanUseFeature, hasAccountFeature, type AccountPlan } from '@barberos/shared';
+import { accountPlanToPaidPlanId, canUseFeature as sharedCanUseFeature, hasAccountFeature, type AccountPlan, type PaidPlanId } from '@barberos/shared';
 
 export type FrontendAccountFeature = 'ADVANCED_INVENTORY' | 'PURCHASING' | 'CUSTOM_BRANDING' | 'PUBLIC_BOOKING' | 'MULTI_BRANCH' | 'ACCOUNT_LANDING' | 'PROFESSIONAL_SERVICE_ASSIGNMENT' | 'MULTI_BRANCH_LANDING';
 export type FrontendSubscriptionStatus = 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
@@ -33,6 +33,20 @@ export function toPaidPlanId(plan: AccountPlan | null | undefined) {
   }
 
   return accountPlanToPaidPlanId(plan);
+}
+
+export function resolveCheckoutPlanId(plan: AccountPlan | null | undefined, subscriptionPlan?: AccountPlan | null): PaidPlanId | null {
+  const paidSubscriptionPlan = subscriptionPlan ? accountPlanToPaidPlanId(subscriptionPlan) : null;
+  if (paidSubscriptionPlan) {
+    return paidSubscriptionPlan;
+  }
+
+  const paidCurrentPlan = plan ? accountPlanToPaidPlanId(plan) : null;
+  if (paidCurrentPlan) {
+    return paidCurrentPlan;
+  }
+
+  return 'professional_monthly';
 }
 
 export function getSubscriptionRedirectPath(status: FrontendSubscriptionStatus | null | undefined) {

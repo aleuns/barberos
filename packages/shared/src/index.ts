@@ -287,6 +287,11 @@ export const accountPlanChangeStatusSchema = z.enum(['NONE', 'UPGRADE_PENDING', 
 export const billingCycleSchema = z.enum(['monthly']);
 export const planPriceBillingCycleSchema = z.enum(['monthly', 'annual']);
 export const paidPlanIdSchema = z.enum(['professional_monthly', 'multi_branch_monthly']);
+export const INITIAL_TRIAL_DAYS = 60;
+export const DEFAULT_REFERRAL_FREE_DAYS = 60;
+export const referralPromotionTypeSchema = z.enum(['FREE_DAYS']);
+export const accountAddonCodeSchema = z.enum(['EXTRA_BARBERS', 'EXTRA_BRANCHES', 'AI_RECEPTIONIST', 'PREMIUM_SUPPORT', 'CUSTOM_DOMAIN']);
+export const accountAddonStatusSchema = z.enum(['ACTIVE', 'SCHEDULED', 'CANCELLED', 'EXPIRED']);
 export const turnoEstadoSchema = z.enum(['PENDIENTE', 'CONFIRMADO', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO']);
 export const atencionEstadoSchema = z.enum(['PENDIENTE', 'EN_ATENCION', 'ATENDIDO', 'CANCELADO', 'NO_ASISTIO']);
 export const cobroEstadoSchema = z.enum(['PENDIENTE', 'COBRADO', 'NO_APLICA']);
@@ -1154,6 +1159,9 @@ export type PaymentScope = z.infer<typeof paymentScopeSchema>;
 export type AccountPlanChangeStatus = z.infer<typeof accountPlanChangeStatusSchema>;
 export type BillingCycle = z.infer<typeof billingCycleSchema>;
 export type PaidPlanId = z.infer<typeof paidPlanIdSchema>;
+export type ReferralPromotionType = z.infer<typeof referralPromotionTypeSchema>;
+export type AccountAddonCode = z.infer<typeof accountAddonCodeSchema>;
+export type AccountAddonStatus = z.infer<typeof accountAddonStatusSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPagoSubscriptionSchema>;
@@ -1236,8 +1244,8 @@ export const appModules = [
 export const accountPlanLimits: Record<AccountPlan, { branches: number; barbers: number; clients: number | null }> = {
   INITIAL: {
     branches: 1,
-    barbers: 1,
-    clients: 100,
+    barbers: 2,
+    clients: null,
   },
   PROFESSIONAL: {
     branches: 1,
@@ -1252,9 +1260,41 @@ export const accountPlanLimits: Record<AccountPlan, { branches: number; barbers:
 };
 
 export const accountPlanFeatures: Record<AccountPlan, AccountFeature[]> = {
-  INITIAL: [],
+  INITIAL: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT'],
   PROFESSIONAL: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT'],
   MULTI_BRANCH: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'MULTI_BRANCH_LANDING'],
+};
+
+export const accountAddonCatalog: Record<AccountAddonCode, {
+  quantityStep: number;
+  limitIncrements: Partial<Record<'branches' | 'barbers', number>>;
+  unlocks: Array<'AI_RECEPTIONIST' | 'PREMIUM_SUPPORT' | 'CUSTOM_DOMAIN'>;
+}> = {
+  EXTRA_BARBERS: {
+    quantityStep: 1,
+    limitIncrements: { barbers: 1 },
+    unlocks: [],
+  },
+  EXTRA_BRANCHES: {
+    quantityStep: 1,
+    limitIncrements: { branches: 1 },
+    unlocks: [],
+  },
+  AI_RECEPTIONIST: {
+    quantityStep: 1,
+    limitIncrements: {},
+    unlocks: ['AI_RECEPTIONIST'],
+  },
+  PREMIUM_SUPPORT: {
+    quantityStep: 1,
+    limitIncrements: {},
+    unlocks: ['PREMIUM_SUPPORT'],
+  },
+  CUSTOM_DOMAIN: {
+    quantityStep: 1,
+    limitIncrements: {},
+    unlocks: ['CUSTOM_DOMAIN'],
+  },
 };
 
 export function hasAccountFeature(plan: AccountPlan, feature: AccountFeature) {

@@ -63,6 +63,31 @@ npm run build -w @barberos/web
 npm run build -w @barberos/landing
 ```
 
+## Tests API
+
+Runner oficial de API:
+
+```bash
+npm run test -w @barberos/api
+```
+
+Ejecutar una suite puntual:
+
+```bash
+npm run test -w @barberos/api -- src/modules/payments.recurring.test.ts
+npm run test -w @barberos/api -- src/modules/payments.rebill-subscriptions.test.ts
+```
+
+El runner oficial usa ejecucion serial por defecto porque la DB de test es compartida y algunas suites mutan configuracion global como `rebill.plan.*`.
+
+Override de concurrencia solo para casos controlados:
+
+```bash
+API_TEST_CONCURRENCY=2 npm run test -w @barberos/api -- src/modules/payments.rebill-subscriptions.test.ts
+```
+
+No usar este override como workaround general mientras la aislacion de DB y settings compartidos siga siendo global.
+
 ## Mercado Pago
 
 Validar el owner real del access token activo:

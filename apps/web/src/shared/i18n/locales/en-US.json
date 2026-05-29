@@ -106,7 +106,7 @@
       "phonePlaceholder": "Phone",
       "businessNamePlaceholder": "Business name",
       "referralPlaceholder": "Referral code",
-      "referralHelp": "Have a referral code? Enter it to receive welcome points when you activate your account.",
+      "referralHelp": "Have a referral code? Enter it to apply free days. We always use the larger benefit between the base trial and the code.",
       "referralChecking": "Validating referral code...",
       "referralInvalid": "We couldn't find that referral code. Review it or continue without a code.",
       "passwordPlaceholder": "Password",
@@ -115,9 +115,9 @@
       "loginPrompt": "Already have an account?",
       "loginLink": "Sign in",
       "fallback": "We couldn't create the account. Check the data and try again.",
-      "referralValid": "Valid code. When you activate your account you will receive welcome points.",
+      "referralValid": "Valid code. This referral applies free days on signup.",
       "plans": {
-        "INITIAL": "Initial",
+        "INITIAL": "60-day Trial",
         "PROFESSIONAL": "Professional",
         "MULTI_BRANCH": "Multi Branch"
       }
@@ -153,7 +153,7 @@
       "upgradeToProfessional": "Upgrade to Professional",
       "upgradeToMultiBranch": "Upgrade to Multi Branch",
       "downgradeToProfessional": "Downgrade to Professional",
-      "downgradeToInitial": "Downgrade to Initial",
+      "downgradeToInitial": "Downgrade to 60-day Trial",
       "cancelSubscription": "Cancel renewal",
       "reactivateSubscription": "Reactivate service"
     },
@@ -204,12 +204,12 @@
       "notes": {
         "upgradeRequested": "A higher-tier plan change was started and is pending confirmation.",
         "downgradeScheduled": "A lower-tier plan change was scheduled for the next cycle.",
-        "downgradeToInitialScheduled": "The move back to Initial was scheduled for the end of the current period.",
+        "downgradeToInitialScheduled": "The move back to the 60-day Trial was scheduled for the end of the current period.",
         "scheduledDowngradeApplied": "The scheduled downgrade was applied.",
         "cancellationScheduled": "Automatic renewal was cancelled and the service cancellation was scheduled for period end.",
         "scheduledCancellationApplied": "The scheduled cancellation has already been applied.",
         "reactivationRequested": "Automatic renewal reactivation was requested.",
-        "downgradeToInitialApplied": "The account returned to the Initial plan.",
+        "downgradeToInitialApplied": "The account returned to the 60-day Trial plan.",
         "downgradeApplied": "The lower-tier plan change was applied.",
         "cancellationApplied": "The subscription was cancelled locally.",
         "paymentApproved": "Mercado Pago confirmed an approved recurring charge.",

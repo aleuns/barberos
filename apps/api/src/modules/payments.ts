@@ -89,6 +89,15 @@ const requestAccountDeletionSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
+const manualActivationSchema = z.object({
+  periodDays: z.coerce.number().int().min(1).max(365).optional(),
+  note: z.string().trim().max(200).optional(),
+});
+
+function addDays(date: Date, days: number) {
+  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
 function resolveSubscriptionPeriodBounds(subscription: {
   currentPeriodStart?: Date | null;
   currentPeriodEnd?: Date | null;
@@ -941,7 +950,7 @@ async function syncRebillWebhookSubscription(input: NormalizedRebillWebhookEvent
   });
 }
 
-async function activateSubscriptionManually(accountId: string, note: string) {
+async function activateSubscriptionManually(accountId: string, note: string, options?: { periodDays?: number; performedByUserId?: string | null }) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.accountSubscription.findUnique({
       where: { accountId },
@@ -951,6 +960,10 @@ async function activateSubscriptionManually(accountId: string, note: string) {
         plan: true,
         status: true,
         provider: true,
+        providerReferenceId: true,
+        planPriceAtSubscription: true,
+        planCurrencyAtSubscription: true,
+        changeStatus: true,
       },
     });
 
@@ -958,24 +971,72 @@ async function activateSubscriptionManually(accountId: string, note: string) {
       throw new Error('No encontramos una suscripción asociada a la cuenta indicada.');
     }
 
-    if (current.status === 'ACTIVE') {
+    if (current.status === 'ACTIVE' && !options?.periodDays) {
       return current;
     }
 
-    if (current.status !== 'PENDING_ACTIVATION' || current.provider !== 'MANUAL') {
+    const allowTimedManualGrant = typeof options?.periodDays === 'number';
+
+    if (!allowTimedManualGrant && (current.status !== 'PENDING_ACTIVATION' || current.provider !== 'MANUAL')) {
       throw new Error('Solo se pueden activar manualmente suscripciones pendientes con proveedor manual.');
     }
 
-    const billingWindow = buildBillingWindow(new Date());
+    if (allowTimedManualGrant && current.status === 'CANCELLED') {
+      throw new Error('No se puede otorgar un acceso manual temporal sobre una suscripción cancelada.');
+    }
+
+    const activatedAt = new Date();
+    const nextBillingAt = options?.periodDays ? addDays(activatedAt, options.periodDays) : buildBillingWindow(activatedAt).nextBillingAt;
+    const gracePeriodEndsAt = addDays(nextBillingAt, 7);
     const subscription = await tx.accountSubscription.update({
       where: { id: current.id },
       data: {
         status: 'ACTIVE',
-        activatedAt: new Date(),
-        nextBillingAt: billingWindow.nextBillingAt,
-        gracePeriodEndsAt: billingWindow.gracePeriodEndsAt,
+        provider: 'MANUAL',
+        activatedAt,
+        currentPeriodStart: activatedAt,
+        currentPeriodEnd: nextBillingAt,
+        nextBillingAt,
+        gracePeriodEndsAt,
+        checkoutUrl: null,
         lastProviderStatus: note,
       },
+    });
+
+    await recordAccountSubscriptionChange(tx, {
+      accountId: subscription.accountId,
+      subscriptionId: subscription.id,
+      type: 'REACTIVATION',
+      status: current.changeStatus,
+      fromPlan: current.plan,
+      toPlan: subscription.plan,
+      fromProviderReferenceId: current.providerReferenceId,
+      toProviderReferenceId: subscription.providerReferenceId,
+      effectiveAt: activatedAt,
+      note,
+      payloadJson: {
+        mode: options?.periodDays ? 'timed_manual_grant' : 'manual_activation',
+        periodDays: options?.periodDays ?? null,
+      },
+      processedAt: activatedAt,
+    });
+
+    await recordSubscriptionEvent(tx, {
+      accountId: subscription.accountId,
+      subscriptionId: subscription.id,
+      eventType: 'REACTIVATED_BY_SUPERADMIN',
+      fromPlanCode: current.plan,
+      toPlanCode: subscription.plan,
+      amount: current.planPriceAtSubscription,
+      currency: current.planCurrencyAtSubscription,
+      provider: 'MANUAL',
+      providerReferenceId: subscription.providerReferenceId,
+      metadataJson: {
+        mode: options?.periodDays ? 'timed_manual_grant' : 'manual_activation',
+        periodDays: options?.periodDays ?? null,
+        note,
+      },
+      performedByUserId: options?.performedByUserId ?? null,
     });
 
     await awardReferralPointsIfEligible(subscription.accountId, subscription.plan, tx);
@@ -1025,13 +1086,18 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
   app.post('/admin/payments/accounts/:accountId/activate-manual', { preHandler: [requireAuth, requireSuperadmin] }, async (request, reply) => {
     const params = request.params as { accountId?: string };
     const accountId = params.accountId?.trim();
+    const input = manualActivationSchema.parse(request.body ?? {});
 
     if (!accountId) {
       return reply.badRequest('Falta la cuenta a activar.');
     }
 
     try {
-      const subscription = await activateSubscriptionManually(accountId, `manual_activation_by_${request.authUser!.id}`);
+      const note = input.note?.trim() || `manual_activation_by_${request.authUser!.id}`;
+      const subscription = await activateSubscriptionManually(accountId, note, {
+        periodDays: input.periodDays,
+        performedByUserId: request.authUser!.id,
+      });
 
       return {
         accountId,

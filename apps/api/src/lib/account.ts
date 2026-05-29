@@ -1,20 +1,60 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { type AccountFeature, type AccountPlan, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
+import { accountAddonCatalog, type AccountFeature, type AccountPlan, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
 import { prisma } from './prisma';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 
-export async function resolveAccountPlanLimit(plan: AccountPlan, limitKey: 'branches' | 'barbers' | 'users' | 'clients') {
+export async function resolveAccountAddonEntitlements(accountId: string, at = new Date()) {
+  const items = await prisma.accountAddonSubscription.findMany({
+    where: {
+      accountId,
+      status: 'ACTIVE',
+      startsAt: { lte: at },
+      OR: [
+        { endsAt: null },
+        { endsAt: { gt: at } },
+      ],
+    },
+    select: {
+      code: true,
+      quantity: true,
+    },
+  });
+
+  return items.reduce((accumulator, item) => {
+    const catalogEntry = accountAddonCatalog[item.code];
+    if (!catalogEntry) {
+      return accumulator;
+    }
+
+    const quantity = Math.max(1, item.quantity);
+    accumulator.branches += (catalogEntry.limitIncrements.branches ?? 0) * quantity;
+    accumulator.barbers += (catalogEntry.limitIncrements.barbers ?? 0) * quantity;
+
+    for (const unlock of catalogEntry.unlocks) {
+      accumulator.unlocks.add(unlock);
+    }
+
+    return accumulator;
+  }, {
+    branches: 0,
+    barbers: 0,
+    unlocks: new Set<'AI_RECEPTIONIST' | 'PREMIUM_SUPPORT' | 'CUSTOM_DOMAIN'>(),
+  });
+}
+
+export async function resolveAccountPlanLimit(plan: AccountPlan, limitKey: 'branches' | 'barbers' | 'users' | 'clients', accountId?: string) {
   if (limitKey === 'clients') {
     return getAccountPlanLimit(plan, 'clients');
   }
 
   const snapshot = await resolvePlanCommercialSnapshot(prisma, plan);
+  const addonEntitlements = accountId ? await resolveAccountAddonEntitlements(accountId) : null;
 
   switch (limitKey) {
     case 'branches':
-      return snapshot.maxBranches;
+      return snapshot.maxBranches === null ? null : snapshot.maxBranches + (addonEntitlements?.branches ?? 0);
     case 'barbers':
-      return snapshot.maxBarbers;
+      return snapshot.maxBarbers === null ? null : snapshot.maxBarbers + (addonEntitlements?.barbers ?? 0);
     case 'users':
       return snapshot.maxUsers;
     default:
@@ -73,7 +113,7 @@ export async function enforceAccountLimit(
     return;
   }
 
-  const limit = await resolveAccountPlanLimit(account.plan, limitKey);
+  const limit = await resolveAccountPlanLimit(account.plan, limitKey, account.id);
   if (limit !== null && currentCount >= limit) {
     return reply.forbidden(message);
   }

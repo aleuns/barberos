@@ -62,7 +62,7 @@ function toDateInputValue(value: Date) {
 function planLabel(plan: ReferralsDashboardResponse['referralsByPlan'][number]['plan']) {
   switch (plan) {
     case 'INITIAL':
-      return 'Inicial';
+      return 'Trial 60 días';
     case 'PROFESSIONAL':
       return 'Profesional';
     case 'MULTI_BRANCH':
@@ -214,9 +214,9 @@ export function SystemReferralsDashboardPage() {
               <p className="mt-3 font-display text-4xl text-ink">{formatPercent(data.summary.conversionRate)}</p>
             </div>
             <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Puntos acumulados</p>
+              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Histórico de puntos</p>
               <p className="mt-3 font-display text-4xl text-ink">{data.summary.pointsAccumulated}</p>
-              <p className="mt-2 text-xs text-stone-500">{data.summary.rewardsGranted} recompensas otorgadas.</p>
+              <p className="mt-2 text-xs text-stone-500">{data.summary.rewardsGranted} acreditaciones históricas registradas.</p>
             </div>
             <div className="rounded-3xl border border-emerald-300 bg-emerald-50 p-5 shadow-sm text-emerald-950">
               <p className="text-xs uppercase tracking-[0.18em]">Monto generado</p>

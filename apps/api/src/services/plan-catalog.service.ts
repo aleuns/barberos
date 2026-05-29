@@ -1,4 +1,4 @@
-import { DEFAULT_BILLING_CURRENCY, readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider, type PlanPriceBillingCycle } from '@barberos/shared';
+import { DEFAULT_BILLING_CURRENCY, INITIAL_TRIAL_DAYS, readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider, type PlanPriceBillingCycle } from '@barberos/shared';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
@@ -65,15 +65,15 @@ const defaultPlanCatalog: Record<AccountPlan, {
   featuresJson: Prisma.InputJsonValue;
 }> = {
   INITIAL: {
-    name: 'Inicial',
-    description: 'Plan de entrada para una sola barberia con funcionalidades basicas.',
+    name: `Trial ${INITIAL_TRIAL_DAYS} dias`,
+    description: 'Acceso inicial sin cargo con las mismas funcionalidades que Profesional y hasta 2 barberos.',
     currency: DEFAULT_BILLING_CURRENCY,
     publiclyAvailable: true,
     sortOrder: 10,
     maxBranches: 1,
     maxBarbers: 2,
-    maxUsers: 1,
-    featuresJson: ['AGENDA', 'CLIENTES', 'DASHBOARD'],
+    maxUsers: null,
+    featuresJson: ['AGENDA', 'CLIENTES', 'DASHBOARD', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING'],
   },
   PROFESSIONAL: {
     name: 'Profesional',
@@ -82,7 +82,7 @@ const defaultPlanCatalog: Record<AccountPlan, {
     publiclyAvailable: true,
     sortOrder: 20,
     maxBranches: 1,
-    maxBarbers: null,
+    maxBarbers: 5,
     maxUsers: null,
     featuresJson: ['AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING'],
   },

@@ -4,9 +4,11 @@ import { AccountPlan } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import {
   awardReferralPointsIfEligible,
+  awardReferralRewardForEvent,
   createReferralForNewAccount,
   ensureReferralCodeForAccount,
   getReferralPointsForPlan,
+  settleReferralRewardLedgerEntry,
   validateReferralCode,
 } from './referral.service';
 
@@ -74,6 +76,8 @@ test('validateReferralCode valida códigos existentes y activos', async () => {
 
     assert.equal(valid.valid, true);
     assert.equal(valid.item?.accountId, referrer.accountId);
+    assert.equal(valid.item?.promotionType, 'FREE_DAYS');
+    assert.equal(valid.item?.freeDays, 60);
     assert.equal(invalid.valid, false);
     assert.match(invalid.message ?? '', /No encontramos ese código de referido/i);
   } finally {
@@ -98,54 +102,104 @@ test('createReferralForNewAccount crea la relación pendiente para una cuenta nu
   }
 });
 
-for (const scenario of [
-  { plan: 'INITIAL' as const, expectedPoints: 1 },
-  { plan: 'PROFESSIONAL' as const, expectedPoints: 2 },
-  { plan: 'MULTI_BRANCH' as const, expectedPoints: 3 },
-]) {
-  test(`awardReferralPointsIfEligible acredita ${scenario.expectedPoints} punto(s) a ambos lados para ${scenario.plan}`, async () => {
-    const referrer = await createAccount(`Award-${scenario.plan}-Referrer`);
-    const referred = await createAccount(`Award-${scenario.plan}-Referred`, scenario.plan);
+test('awardReferralRewardForEvent acredita +10 al referente cuando se crea la cuenta', async () => {
+  const referrer = await createAccount('AccountCreated-Referrer');
+  const referred = await createAccount('AccountCreated-Referred', 'PROFESSIONAL');
 
-    try {
-      const code = await ensureReferralCodeForAccount(referrer.accountId);
-      await createReferralForNewAccount(referred.accountId, code.code);
+  try {
+    const code = await ensureReferralCodeForAccount(referrer.accountId);
+    await createReferralForNewAccount(referred.accountId, code.code);
 
-      const result = await awardReferralPointsIfEligible(referred.accountId, scenario.plan);
-      const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: referred.accountId } });
-      const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id }, orderBy: { createdAt: 'asc' } });
+    const result = await awardReferralRewardForEvent(referred.accountId, 'ACCOUNT_CREATED', { plan: 'PROFESSIONAL' });
+    const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: referred.accountId } });
+    const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id }, orderBy: { createdAt: 'asc' } });
 
-      assert.equal(result.applied, true);
-      assert.equal(referral.status, 'POINTS_AWARDED');
-      assert.equal(referral.referrerAwardedPoints, scenario.expectedPoints);
-      assert.equal(referral.referredAwardedPoints, scenario.expectedPoints);
-      assert.equal(ledger.length, 2);
-      assert.deepEqual(ledger.map((item) => item.type).sort(), ['REFERRED_WELCOME_REWARD', 'REFERRER_REWARD']);
-      assert.deepEqual(ledger.map((item) => item.points), [scenario.expectedPoints, scenario.expectedPoints]);
-    } finally {
-      await cleanupAccounts(referrer, referred);
-    }
-  });
-}
+    assert.equal(result.applied, true);
+    assert.equal(result.points, 10);
+    assert.equal(referral.status, 'ACTIVE');
+    assert.equal(referral.referrerAwardedPoints, 10);
+    assert.equal(referral.referredAwardedPoints, 0);
+    assert.equal(ledger.length, 1);
+    assert.equal(ledger[0].type, 'REFERRER_REWARD');
+    assert.equal(ledger[0].event, 'ACCOUNT_CREATED');
+    assert.equal(ledger[0].status, 'CONFIRMED');
+    assert.equal(ledger[0].points, 10);
+  } finally {
+    await cleanupAccounts(referrer, referred);
+  }
+});
 
-test('awardReferralPointsIfEligible es idempotente y no duplica movimientos', async () => {
+test('awardReferralPointsIfEligible acredita +100 al referente en el primer pago aprobado y no duplica con webhooks repetidos', async () => {
   const referrer = await createAccount('Idempotent-Referrer');
   const referred = await createAccount('Idempotent-Referred', 'PROFESSIONAL');
 
   try {
     const code = await ensureReferralCodeForAccount(referrer.accountId);
     await createReferralForNewAccount(referred.accountId, code.code);
+    await awardReferralRewardForEvent(referred.accountId, 'ACCOUNT_CREATED', { plan: 'PROFESSIONAL' });
 
     const first = await awardReferralPointsIfEligible(referred.accountId, 'PROFESSIONAL');
     const second = await awardReferralPointsIfEligible(referred.accountId, 'PROFESSIONAL');
     const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: referred.accountId } });
-    const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id } });
+    const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id }, orderBy: { createdAt: 'asc' } });
 
     assert.equal(first.applied, true);
     assert.equal(second.applied, false);
     assert.equal(ledger.length, 2);
-    assert.equal(referral.referrerAwardedPoints, 2);
-    assert.equal(referral.referredAwardedPoints, 2);
+    assert.equal(referral.status, 'POINTS_AWARDED');
+    assert.equal(referral.referrerAwardedPoints, 110);
+    assert.equal(referral.referredAwardedPoints, 0);
+    assert.deepEqual(ledger.map((item) => item.event), ['ACCOUNT_CREATED', 'FIRST_PAYMENT_APPROVED']);
+    assert.deepEqual(ledger.map((item) => item.points), [10, 100]);
+  } finally {
+    await cleanupAccounts(referrer, referred);
+  }
+});
+
+test('awardReferralRewardForEvent no suma puntos si el código fue pausado', async () => {
+  const referrer = await createAccount('PausedCode-Referrer');
+  const referred = await createAccount('PausedCode-Referred', 'PROFESSIONAL');
+
+  try {
+    const code = await ensureReferralCodeForAccount(referrer.accountId);
+    await createReferralForNewAccount(referred.accountId, code.code);
+    await prisma.referralCode.update({ where: { id: code.id }, data: { active: false } });
+
+    const result = await awardReferralRewardForEvent(referred.accountId, 'ACCOUNT_CREATED', { plan: 'PROFESSIONAL' });
+    const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: referred.accountId } });
+    const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id } });
+
+    assert.equal(result.applied, false);
+    assert.equal(ledger.length, 0);
+    assert.equal(referral.referrerAwardedPoints, 0);
+  } finally {
+    await cleanupAccounts(referrer, referred);
+  }
+});
+
+test('settleReferralRewardLedgerEntry marca una recompensa del referente como liquidada manualmente', async () => {
+  const referrer = await createAccount('Settled-Referrer');
+  const referred = await createAccount('Settled-Referred', 'PROFESSIONAL');
+
+  try {
+    const code = await ensureReferralCodeForAccount(referrer.accountId);
+    await createReferralForNewAccount(referred.accountId, code.code);
+    await awardReferralRewardForEvent(referred.accountId, 'ACCOUNT_CREATED', { plan: 'PROFESSIONAL' });
+    const ledger = await prisma.referralPointLedger.findFirstOrThrow({
+      where: {
+        accountId: referrer.accountId,
+        type: 'REFERRER_REWARD',
+        event: 'ACCOUNT_CREATED',
+      },
+    });
+
+    const settled = await settleReferralRewardLedgerEntry(ledger.id, {
+      note: 'Liquidado por Superadmin',
+      performedByUserId: referrer.userId,
+    });
+
+    assert.equal(settled.status, 'SETTLED');
+    assert.equal(settled.settledAt instanceof Date, true);
   } finally {
     await cleanupAccounts(referrer, referred);
   }
