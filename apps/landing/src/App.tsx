@@ -1,4 +1,4 @@
-import { normalizeReferralCode } from '@barberos/shared';
+import { buildRegisterPath, normalizeReferralCode } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
@@ -29,13 +29,11 @@ type ReferralPublicPayload = {
   ctaLabel: string;
 };
 
-function buildRegisterHref(referralCode: string) {
-  const registerUrl = new URL(appRegisterUrl);
-
-  if (referralCode) {
-    registerUrl.searchParams.set('ref', referralCode);
-  }
-
+export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl) {
+  const registerUrl = new URL(buildRegisterPath({
+    plan: 'INITIAL',
+    referralCode,
+  }), baseUrl);
   return registerUrl.toString();
 }
 

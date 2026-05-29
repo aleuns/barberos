@@ -191,6 +191,18 @@ async function loadReferralsData(args: {
   auditPage: number;
   ledgerPage: number;
 }) {
+  const buildAccountsQueryString = (page: number, pageSize: number) => {
+    const params = new URLSearchParams();
+    params.set('page', String(page));
+    params.set('pageSize', String(pageSize));
+
+    if (args.filters.referrer) params.set('referrer', args.filters.referrer);
+    if (args.filters.referrerId) params.set('referrerId', args.filters.referrerId);
+    if (args.filters.code) params.set('code', args.filters.code);
+
+    return params.toString();
+  };
+
   const buildQueryString = (page: number, pageSize: number, includeLedgerExtras = false) => {
     const params = new URLSearchParams();
     params.set('page', String(page));
@@ -213,7 +225,7 @@ async function loadReferralsData(args: {
 
   const [summaryResponse, accountsResponse, auditResponse, ledgerResponse] = await Promise.all([
     api.get('/admin/referrals/summary'),
-    api.get(`/admin/referrals/accounts?${buildQueryString(args.accountsPage, 10)}`),
+    api.get(`/admin/referrals/accounts?${buildAccountsQueryString(args.accountsPage, 10)}`),
     api.get(`/admin/referrals/audit?${buildQueryString(args.auditPage, 20)}`),
     api.get(`/admin/referrals/ledger?${buildQueryString(args.ledgerPage, 25, true)}`),
   ]);

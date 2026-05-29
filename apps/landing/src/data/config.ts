@@ -1,11 +1,24 @@
 export const productName = 'Barber Manager';
 
-function resolveBrowserLocalApiUrl() {
+type BrowserLocationLike = {
+  protocol: string;
+  hostname: string;
+};
+
+function getBrowserLocation(): BrowserLocationLike | null {
   if (typeof window === 'undefined') {
     return null;
   }
 
-  const { protocol, hostname } = window.location;
+  return window.location;
+}
+
+export function resolveBrowserLocalOrigin(location: BrowserLocationLike | null, port: number) {
+  if (!location) {
+    return null;
+  }
+
+  const { protocol, hostname } = location;
   const isLoopbackHost = ['localhost', '127.0.0.1', '::1'].includes(hostname);
   const isPrivateHost = /^(10\.|127\.|172\.(1[6-9]|2\d|3[0-1])\.|192\.168\.)/.test(hostname);
 
@@ -13,44 +26,61 @@ function resolveBrowserLocalApiUrl() {
     return null;
   }
 
-  return `${protocol}//${hostname}:4000/api`;
+  return `${protocol}//${hostname}:${port}`;
 }
 
-function resolveLandingApiUrl() {
-  const browserLocalUrl = resolveBrowserLocalApiUrl();
+export function resolveLandingApiUrl(options?: {
+  location?: BrowserLocationLike | null;
+  configuredUrl?: string | null;
+  isDev?: boolean;
+}) {
+  const browserLocalUrl = resolveBrowserLocalOrigin(options?.location ?? getBrowserLocation(), 4000);
   if (browserLocalUrl) {
-    return browserLocalUrl;
+    return `${browserLocalUrl}/api`;
   }
 
-  const configuredUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '');
+  const configuredUrl = options?.configuredUrl?.trim().replace(/\/+$/, '');
 
   if (configuredUrl) {
     return configuredUrl;
   }
 
-  if (import.meta.env.DEV) {
+  if (options?.isDev ?? import.meta.env.DEV) {
     return 'http://localhost:4000/api';
   }
 
   return 'https://app.barberos.fashion/api';
 }
 
-function resolveAppPublicUrl() {
-  const configuredUrl = (import.meta.env.VITE_APP_PUBLIC_URL as string | undefined)?.trim().replace(/\/+$/, '');
+export function resolveAppPublicUrl(options?: {
+  location?: BrowserLocationLike | null;
+  configuredUrl?: string | null;
+  isDev?: boolean;
+}) {
+  const browserLocalUrl = resolveBrowserLocalOrigin(options?.location ?? getBrowserLocation(), 5174);
+  if (browserLocalUrl) {
+    return browserLocalUrl;
+  }
+
+  const configuredUrl = options?.configuredUrl?.trim().replace(/\/+$/, '');
 
   if (configuredUrl) {
     return configuredUrl;
   }
 
-  if (import.meta.env.DEV) {
+  if (options?.isDev ?? import.meta.env.DEV) {
     return 'http://localhost:5174';
   }
 
   return 'https://app.barberos.fashion';
 }
 
-const appPublicUrl = resolveAppPublicUrl();
-export const landingApiUrl = resolveLandingApiUrl();
+const appPublicUrl = resolveAppPublicUrl({
+  configuredUrl: import.meta.env.VITE_APP_PUBLIC_URL as string | undefined,
+});
+export const landingApiUrl = resolveLandingApiUrl({
+  configuredUrl: import.meta.env.VITE_API_URL as string | undefined,
+});
 
 export const appLoginUrl = `${appPublicUrl}/login`;
 export const appRegisterUrl = `${appPublicUrl}/register`;
