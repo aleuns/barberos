@@ -70,5 +70,8 @@ describe('SystemAccountsDashboardPage', () => {
     expect(screen.queryByText('Altas y bajas recientes')).not.toBeNull();
     expect(screen.getByRole('link', { name: 'Ir a Performance' }).getAttribute('href')?.includes('/app/sistema/dashboard/performance-barberias')).toBe(true);
     expect(screen.getByRole('link', { name: 'ACTIVE 8' }).getAttribute('href')?.includes('status=ACTIVE')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Abrir cuentas' }).getAttribute('href')).toBe('/app/sistema/cuentas');
+    expect(screen.getByRole('link', { name: 'Cuentas' }).className.includes('bg-stone-950')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Resumen ejecutivo' }).className.includes('bg-stone-950')).toBe(false);
   });
 });

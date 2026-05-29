@@ -143,6 +143,10 @@ describe('SystemReferralsPage', () => {
     expect(document.body.textContent?.includes('1 referentes filtrados.')).toBe(true);
     expect(document.body.textContent?.includes('0 referidos filtrados.')).toBe(true);
     expect(screen.queryByText('Cuenta Invitada Demo')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Ver estadísticas' }).getAttribute('href')).toBe('/app/sistema/dashboard/referidos');
+    expect(screen.queryByRole('link', { name: 'Resumen ejecutivo' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ventas SaaS' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Suscripciones' })).toBeNull();
 
     const accountsRequest = getMock.mock.calls.find(([url]) => String(url).startsWith('/admin/referrals/accounts?'))?.[0] as string;
     const auditRequest = getMock.mock.calls.find(([url]) => String(url).startsWith('/admin/referrals/audit?'))?.[0] as string;

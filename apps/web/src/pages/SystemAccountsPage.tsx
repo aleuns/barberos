@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
-import { SystemPageHeader, SystemSectionNav, formatDateTime, toneClass } from './SystemShared';
+import { SystemBreadcrumb, SystemPageHeader, formatDateTime, toneClass } from './SystemShared';
 
 type AccountRow = {
   accountId: string;
@@ -168,8 +168,13 @@ export function SystemAccountsPage() {
 
   return (
     <div className="space-y-4 lg:space-y-6">
+      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Cuentas']} />
       <SystemPageHeader title="Cuentas" description="Vista operativa para Superadmin con filtros rápidos, estado comercial y acciones para recuperar cuentas o entrar en modo Owner con auditoría técnica." />
-      <SystemSectionNav section="dashboard" />
+      <div className="flex flex-wrap gap-3">
+        <Link to="/app/sistema/dashboard/cuentas" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:border-stone-400 hover:bg-stone-50">
+          Ver estadísticas
+        </Link>
+      </div>
       {loadError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{loadError}</div> : null}
       {actionError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{actionError}</div> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

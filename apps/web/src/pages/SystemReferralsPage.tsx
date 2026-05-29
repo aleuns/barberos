@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { SystemPageHeader, SystemStandaloneNav, formatDateTime } from './SystemShared';
+import { SystemBreadcrumb, SystemPageHeader, formatDateTime } from './SystemShared';
 
 type Pagination = {
   page: number;
@@ -496,10 +496,8 @@ export function SystemReferralsPage() {
 
   const metricCards = [
     { label: 'Total de referentes', value: summary.totalReferrers },
-    { label: 'Total de cuentas invitadas', value: summary.totalReferredAccounts },
     { label: 'Códigos activos', value: summary.activeCodes },
-    { label: 'Mayor beneficio FREE_DAYS', value: `${summary.maxFreeDays} días` },
-    { label: 'Registros pendientes', value: summary.pendingReferrals },
+    { label: 'Invitados registrados', value: summary.totalReferredAccounts },
     { label: 'Conversiones pagas', value: summary.paidConversions },
     { label: 'Saldo pendiente', value: summary.pendingRewardPoints },
     { label: 'Saldo liquidado', value: summary.settledRewardPoints },
@@ -507,14 +505,19 @@ export function SystemReferralsPage() {
 
   return (
     <div className="space-y-6">
+      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Referidos']} />
       <SystemPageHeader title="Sistema de referidos" description="Auditoría operativa del programa de referidos: beneficio para invitados en FREE_DAYS y recompensa del referente en puntos o créditos auditables, con posibilidad de liquidación manual." />
-      <SystemStandaloneNav />
+      <div className="flex flex-wrap gap-3">
+        <Link to="/app/sistema/dashboard/referidos" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:border-stone-400 hover:bg-stone-50">
+          Ver estadísticas
+        </Link>
+      </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
         {metricCards.map((card) => (
           <div key={card.label} className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{card.label}</p>
-            <p className="mt-3 font-display text-4xl text-ink">{card.value}</p>
+            <p className="mt-3 font-display text-3xl text-ink">{card.value}</p>
           </div>
         ))}
       </div>

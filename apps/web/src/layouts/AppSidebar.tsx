@@ -421,7 +421,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
 
             <div className="space-y-2">
               <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-              <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referidos', path: '/app/sistema/dashboard/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/dashboard/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+              <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referidos', path: '/app/sistema/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
               <SidebarLeafLink key="superadmin-notificaciones" item={{ key: 'superadmin-notificaciones', label: 'Notificaciones', path: '/app/sistema/notificaciones', icon: <Bell size={18} />, activePaths: ['/app/sistema/notificaciones'] }} collapsed={collapsed} onNavigate={handleNavigate} />
             </div>
 

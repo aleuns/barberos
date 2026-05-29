@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { SystemPageHeader, SystemSectionNav, SystemStandaloneNav } from './SystemShared';
+import { SystemBreadcrumb, SystemPageHeader, SystemSectionNav } from './SystemShared';
 
 export function SystemPlaceholderPage({
   title,
@@ -16,8 +16,9 @@ export function SystemPlaceholderPage({
 }) {
   return (
     <div className="space-y-6">
+      <SystemBreadcrumb items={['Superadmin', section === 'dashboard' ? 'Dashboard' : section === 'configuration' ? 'Configuraciones' : 'Operación', title]} />
       <SystemPageHeader title={title} description={description} />
-      {section ? <SystemSectionNav section={section} /> : <SystemStandaloneNav />}
+      {section ? <SystemSectionNav section={section} /> : null}
       <div className="rounded-3xl border border-stone-200 bg-white p-8 shadow-sm">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">En preparación</p>
         <h2 className="mt-3 font-display text-3xl text-ink">Esta subventana queda preparada en la nueva navegación</h2>

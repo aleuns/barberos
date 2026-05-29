@@ -1,6 +1,6 @@
 import { DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
@@ -14,8 +14,9 @@ function isValidEmail(value: string) {
 const countryOptions = listBillingCountryOptions();
 
 export function RegisterPage() {
-  const { register } = useAuth();
+  const { register, logout, token } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { t } = useI18n();
   const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
@@ -149,6 +150,15 @@ export function RegisterPage() {
     }
   }
 
+  function continueWithCurrentSession() {
+    navigate('/app', { replace: true });
+  }
+
+  function closeSessionAndContinueRegister() {
+    logout();
+    navigate(`${location.pathname}${location.search}`, { replace: true });
+  }
+
   if (!selectedPlan) {
     return (
       <div className="grid min-h-screen place-items-center bg-sand px-6 text-center text-stone-600">
@@ -156,6 +166,31 @@ export function RegisterPage() {
           <p className="text-sm uppercase tracking-[0.3em] text-copper">Planes</p>
           <h1 className="mt-3 font-display text-4xl text-ink">Redirigiendo a la selección de plan</h1>
           <p className="mt-3 max-w-md text-sm leading-6">Necesitamos que elijas un plan antes de crear la cuenta. Conservamos tu código de referido durante el redireccionamiento.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (token) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-sand px-6">
+        <div className="w-full max-w-xl rounded-[2rem] bg-white p-8 shadow-xl">
+          <p className="text-sm uppercase tracking-[0.3em] text-copper">Registro público</p>
+          <h1 className="mt-3 font-display text-4xl text-ink">Ya tenés una sesión iniciada</h1>
+          <p className="mt-3 text-sm leading-6 text-stone-600">
+            Este alta pública conserva el plan {selectedPlan} y el código {initialReferralCode || 'sin referido'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.
+          </p>
+          <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
+            Plan: {selectedPlan} {initialReferralCode ? `· Referido ${initialReferralCode}` : ''}
+          </div>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <button type="button" onClick={closeSessionAndContinueRegister} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-black">
+              Cerrar sesión y continuar registro
+            </button>
+            <button type="button" onClick={continueWithCurrentSession} className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
+              Continuar con esta sesión
+            </button>
+          </div>
         </div>
       </div>
     );

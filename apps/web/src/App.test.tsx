@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Outlet, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -25,6 +25,10 @@ const { authState, onboardingState } = vi.hoisted(() => ({
     sessionMode: 'STANDARD' as 'STANDARD' | 'PLATFORM_SUPERADMIN',
     effectiveRole: 'OWNER',
     isPlatformSuperadmin: false,
+    register: vi.fn(),
+    logout: vi.fn(() => {
+      authState.token = null;
+    }),
   },
   onboardingState: {
     loading: false,
@@ -40,6 +44,18 @@ vi.mock('./lib/publicLandingRouting', () => ({
 
 vi.mock('./lib/auth', () => ({
   useAuth: () => authState,
+}));
+
+vi.mock('./lib/api', () => ({
+  api: {
+    get: vi.fn(() => Promise.resolve({ data: { valid: true, message: 'ok' } })),
+  },
+}));
+
+vi.mock('./shared/i18n/i18n', () => ({
+  useI18n: () => ({
+    t: (key: string) => key,
+  }),
 }));
 
 vi.mock('./lib/onboarding', () => ({
@@ -113,6 +129,8 @@ describe('App public landing routing', () => {
     authState.sessionMode = 'STANDARD';
     authState.effectiveRole = 'OWNER';
     authState.isPlatformSuperadmin = false;
+    authState.register.mockReset();
+    authState.logout.mockClear();
     onboardingState.loading = false;
     onboardingState.completed = false;
     onboardingState.skipped = false;
@@ -158,6 +176,48 @@ describe('App public landing routing', () => {
 
     expect(screen.getByTestId('login-page').textContent).toBe('login');
     expect(screen.queryByTestId('public-landing')).toBeNull();
+  });
+
+  it('renderiza registro referido publico sin redirigir a login cuando no hay sesion', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(screen.getByText('auth.register.title')).not.toBeNull();
+    expect(screen.getByDisplayValue('CODIGO60')).not.toBeNull();
+    expect(document.body.textContent?.includes('auth.register.selectedPlan')).toBe(true);
+  });
+
+  it('muestra decision de sesion en registro referido y preserva plan y ref', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(screen.getByText('Ya tenés una sesión iniciada')).not.toBeNull();
+    expect(document.body.textContent?.includes('INITIAL')).toBe(true);
+    expect(document.body.textContent?.includes('CODIGO60')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión y continuar registro' }));
+    rerender(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(authState.logout).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('auth.register.title')).not.toBeNull();
+    expect(screen.getByDisplayValue('CODIGO60')).not.toBeNull();
   });
 
   it('permite abrir Configuraciones > Planes para Superadmin', () => {

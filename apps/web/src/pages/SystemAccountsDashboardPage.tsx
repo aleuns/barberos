@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
-import { SystemPageHeader, SystemSectionNav } from './SystemShared';
+import { SystemBreadcrumb, SystemPageHeader, SystemSectionNav } from './SystemShared';
 
 type AccountsSummaryResponse = {
   generatedAt: string;
@@ -141,6 +141,7 @@ export function SystemAccountsDashboardPage() {
 
   return (
     <div className="space-y-6">
+      <SystemBreadcrumb items={['Superadmin', 'Dashboard', 'Cuentas']} />
       <SystemPageHeader title="Cuentas" description="Vista analítica del parque de cuentas, su composición por plan y estado de suscripción, y señales tempranas de alta, baja o falta de actividad." />
       <SystemSectionNav section="dashboard" />
 
@@ -154,6 +155,9 @@ export function SystemAccountsDashboardPage() {
         </Link>
         <Link to={buildSubscriptionsLink()} className="self-end rounded-2xl border border-stone-300 px-4 py-2.5 text-center text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
           Ir a Suscripciones
+        </Link>
+        <Link to="/app/sistema/cuentas" className="self-end rounded-2xl border border-stone-300 px-4 py-2.5 text-center text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
+          Abrir cuentas
         </Link>
       </div>
 

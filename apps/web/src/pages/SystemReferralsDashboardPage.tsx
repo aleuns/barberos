@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
-import { SystemPageHeader, SystemSectionNav, formatDateTime } from './SystemShared';
+import { SystemBreadcrumb, SystemPageHeader, SystemSectionNav, formatDateTime } from './SystemShared';
 
 type ReferralsDashboardResponse = {
   generatedAt: string;
@@ -162,6 +162,7 @@ export function SystemReferralsDashboardPage() {
 
   return (
     <div className="space-y-6">
+      <SystemBreadcrumb items={['Superadmin', 'Dashboard', 'Referidos']} />
       <SystemPageHeader title="Referidos" description="Vista analítica del programa de referidos para medir activación de referentes, conversión a cuentas reales, puntos otorgados y monto SaaS generado en el período seleccionado." />
       <SystemSectionNav section="dashboard" />
 

@@ -104,4 +104,74 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Mercado Pago')).toBeNull();
     expect(screen.queryByText('Pagos')).toBeNull();
   });
+
+  it('marca Dashboard > Referidos sin activar Referidos operativo', () => {
+    authState.canAccessSystem = true;
+    authState.platformRole = 'SUPERADMIN';
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/referidos']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const dashboardButton = screen.getByRole('button', { name: 'Dashboard' });
+    const referralLinks = screen.getAllByRole('link', { name: 'Referidos' });
+    const dashboardReferralLink = referralLinks.find((link) => link.getAttribute('href') === '/app/sistema/dashboard/referidos');
+    const operationalReferralLink = referralLinks.find((link) => link.getAttribute('href') === '/app/sistema/referidos');
+
+    expect(dashboardButton.className.includes('sidebar-group-button-active')).toBe(true);
+    expect(dashboardReferralLink?.className.includes('sidebar-link-active')).toBe(true);
+    expect(operationalReferralLink?.className.includes('sidebar-link-active')).toBe(false);
+  });
+
+  it('marca Referidos operativo sin activar Dashboard > Referidos', () => {
+    authState.canAccessSystem = true;
+    authState.platformRole = 'SUPERADMIN';
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/referidos']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const dashboardButton = screen.getByRole('button', { name: 'Dashboard' });
+    const referralLinks = screen.getAllByRole('link', { name: 'Referidos' });
+    const operationalReferralLink = referralLinks.find((link) => link.getAttribute('href') === '/app/sistema/referidos');
+
+    expect(dashboardButton.className.includes('sidebar-group-button-active')).toBe(false);
+    expect(referralLinks.some((link) => link.getAttribute('href') === '/app/sistema/dashboard/referidos')).toBe(false);
+    expect(operationalReferralLink?.className.includes('sidebar-link-active')).toBe(true);
+  });
+
+  it('marca Cuentas dashboard u operativo segun la ruta real', () => {
+    authState.canAccessSystem = true;
+    authState.platformRole = 'SUPERADMIN';
+
+    const firstRender = render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/cuentas']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    let accountLinks = screen.getAllByRole('link', { name: 'Cuentas' });
+    let dashboardAccountLink = accountLinks.find((link) => link.getAttribute('href') === '/app/sistema/dashboard/cuentas');
+    let operationalAccountLink = accountLinks.find((link) => link.getAttribute('href') === '/app/sistema/cuentas');
+    expect(dashboardAccountLink?.className.includes('sidebar-link-active')).toBe(true);
+    expect(operationalAccountLink?.className.includes('sidebar-link-active')).toBe(false);
+
+    firstRender.unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/cuentas']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    accountLinks = screen.getAllByRole('link', { name: 'Cuentas' });
+    dashboardAccountLink = accountLinks.find((link) => link.getAttribute('href') === '/app/sistema/dashboard/cuentas');
+    operationalAccountLink = accountLinks.find((link) => link.getAttribute('href') === '/app/sistema/cuentas');
+    expect(Boolean(dashboardAccountLink)).toBe(false);
+    expect(operationalAccountLink?.className.includes('sidebar-link-active')).toBe(true);
+  });
 });

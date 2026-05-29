@@ -31,61 +31,27 @@ export function SystemPageHeader({ title, description }: { title: string; descri
   );
 }
 
+export function SystemBreadcrumb({ items }: { items: string[] }) {
+  return (
+    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
+      {items.map((item, index) => (
+        <span key={`${item}-${index}`} className="inline-flex items-center gap-2">
+          {index > 0 ? <span className="text-stone-300">/</span> : null}
+          <span className={index === items.length - 1 ? 'text-stone-900' : undefined}>{item}</span>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
 export function SystemSectionNav({ section }: { section?: 'dashboard' | 'configuration' }) {
-  const groupLinks = [
-    { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Dashboard' },
-    { to: '/app/sistema/configuraciones/planes', label: 'Configuraciones' },
-  ] as const;
   const links = section === 'dashboard'
     ? systemDashboardLinks
     : section === 'configuration'
       ? systemConfigurationLinks
       : [];
 
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-3">
-        {groupLinks.map((link) => (
-          <NavLink
-            key={link.to}
-            to={link.to}
-            className={({ isActive }) => isActive
-              ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
-              : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
-          >
-            {link.label}
-          </NavLink>
-        ))}
-      </div>
-      {links.length > 0 ? (
-        <div className="flex flex-wrap gap-3">
-          {links.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              className={({ isActive }) => isActive
-                ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
-                : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
-            >
-              {link.label}
-            </NavLink>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-export function SystemStandaloneNav() {
-  const links = [
-    { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Dashboard' },
-    { to: '/app/sistema/cuentas', label: 'Cuentas' },
-    { to: '/app/sistema/dashboard/referidos', label: 'Referidos' },
-    { to: '/app/sistema/notificaciones', label: 'Notificaciones' },
-    { to: '/app/sistema/configuraciones/planes', label: 'Configuraciones' },
-  ] as const;
-
-  return (
+  return links.length > 0 ? (
     <div className="flex flex-wrap gap-3">
       {links.map((link) => (
         <NavLink
@@ -99,7 +65,7 @@ export function SystemStandaloneNav() {
         </NavLink>
       ))}
     </div>
-  );
+  ) : null;
 }
 
 export function formatDateTime(value?: string | null) {
