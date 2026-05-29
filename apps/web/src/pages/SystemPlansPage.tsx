@@ -1,8 +1,38 @@
-import { type AccountPlan } from '@barberos/shared';
+import { accountPlanFeatures, type AccountFeature, type AccountPlan } from '@barberos/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { SystemPageHeader, SystemSectionNav } from './SystemShared';
+
+const planModuleOptions = [
+  { code: 'DASHBOARD', label: 'Dashboard' },
+  { code: 'AGENDA', label: 'Agenda' },
+  { code: 'CLIENTES', label: 'Clientes' },
+  { code: 'VENTAS', label: 'Ventas' },
+  { code: 'COMPRAS', label: 'Compras' },
+  { code: 'INVENTARIO', label: 'Inventario' },
+] as const;
+
+const planCapabilityOptions = [
+  { code: 'LANDING', label: 'Landing pública' },
+  { code: 'PUBLIC_BOOKING', label: 'Reservas públicas' },
+  { code: 'MULTI_BRANCH', label: 'Multi sucursal' },
+] as const;
+
+const accountFeatureLabels: Record<AccountFeature, string> = {
+  ADVANCED_INVENTORY: 'Inventario avanzado',
+  PURCHASING: 'Compras',
+  CUSTOM_BRANDING: 'Branding personalizado',
+  PUBLIC_BOOKING: 'Reservas públicas',
+  MULTI_BRANCH: 'Multi sucursal',
+  ACCOUNT_LANDING: 'Landing pública',
+  PROFESSIONAL_SERVICE_ASSIGNMENT: 'Asignación profesional',
+  MULTI_BRANCH_LANDING: 'Landing multi sucursal',
+};
+
+const accountFeatureFallbackByPlan: Record<AccountPlan, readonly AccountFeature[]> = accountPlanFeatures;
+
+type PlanCatalogFeatureCode = (typeof planModuleOptions)[number]['code'] | (typeof planCapabilityOptions)[number]['code'];
 
 type PlanPriceItem = {
   id: string | null;
@@ -49,6 +79,7 @@ type PlanItem = {
   maxBranches: number | null;
   maxBarbers: number | null;
   maxUsers: number | null;
+  featuresJson: unknown;
   rebill: {
     monthly: RebillCycleConfig;
     annual: RebillCycleConfig;
@@ -84,11 +115,79 @@ type PlanDraft = {
   maxBranches: string;
   maxBarbers: string;
   maxUsers: string;
+  features: string[];
   rebill: {
     monthly: RebillCycleDraft;
     annual: RebillCycleDraft;
   };
 };
+
+function parseStoredFeatures(value: unknown) {
+  if (!Array.isArray(value)) {
+    return [] as string[];
+  }
+
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+function buildInitialFeatureSet(item: PlanItem) {
+  const stored = new Set(parseStoredFeatures(item.featuresJson));
+  const fallbackAccountFeatures = new Set(accountFeatureFallbackByPlan[item.code]);
+
+  if (stored.has('LANDING') || fallbackAccountFeatures.has('ACCOUNT_LANDING') || fallbackAccountFeatures.has('MULTI_BRANCH_LANDING')) {
+    stored.add('LANDING');
+  }
+
+  if (fallbackAccountFeatures.has('PUBLIC_BOOKING')) {
+    stored.add('PUBLIC_BOOKING');
+  }
+
+  if (fallbackAccountFeatures.has('MULTI_BRANCH')) {
+    stored.add('MULTI_BRANCH');
+  }
+
+  return [...stored];
+}
+
+function sortFeatures(features: string[]) {
+  const preferredOrder = [...planModuleOptions.map((item) => item.code), ...planCapabilityOptions.map((item) => item.code)];
+  return [...features].sort((left, right) => {
+    const leftIndex = preferredOrder.indexOf(left as PlanCatalogFeatureCode);
+    const rightIndex = preferredOrder.indexOf(right as PlanCatalogFeatureCode);
+
+    if (leftIndex === -1 && rightIndex === -1) {
+      return left.localeCompare(right);
+    }
+
+    if (leftIndex === -1) {
+      return 1;
+    }
+
+    if (rightIndex === -1) {
+      return -1;
+    }
+
+    return leftIndex - rightIndex;
+  });
+}
+
+function featureLabel(feature: string) {
+  const moduleOption = planModuleOptions.find((item) => item.code === feature);
+  if (moduleOption) {
+    return moduleOption.label;
+  }
+
+  const capabilityOption = planCapabilityOptions.find((item) => item.code === feature);
+  if (capabilityOption) {
+    return capabilityOption.label;
+  }
+
+  if (feature in accountFeatureLabels) {
+    return accountFeatureLabels[feature as AccountFeature];
+  }
+
+  return feature;
+}
 
 function buildRebillCycleDraft(cycle: RebillCycleConfig): RebillCycleDraft {
   return {
@@ -120,6 +219,7 @@ function buildDraft(item: PlanItem): PlanDraft {
     maxBranches: item.maxBranches == null ? '' : String(item.maxBranches),
     maxBarbers: item.maxBarbers == null ? '' : String(item.maxBarbers),
     maxUsers: item.maxUsers == null ? '' : String(item.maxUsers),
+    features: sortFeatures(buildInitialFeatureSet(item)),
     rebill: {
       monthly: buildRebillCycleDraft(item.rebill.monthly),
       annual: buildRebillCycleDraft(item.rebill.annual),
@@ -258,6 +358,22 @@ export function SystemPlansPage() {
     }));
   }
 
+  function toggleFeature(code: AccountPlan, feature: string, enabled: boolean) {
+    setDrafts((current) => {
+      const nextFeatures = enabled
+        ? sortFeatures([...current[code].features, feature])
+        : current[code].features.filter((entry) => entry !== feature);
+
+      return {
+        ...current,
+        [code]: {
+          ...current[code],
+          features: nextFeatures,
+        },
+      };
+    });
+  }
+
   async function savePlan(code: AccountPlan) {
     const draft = drafts[code];
     if (!draft) {
@@ -279,6 +395,7 @@ export function SystemPlansPage() {
         maxBranches: parseOptionalInteger(draft.maxBranches),
         maxBarbers: parseOptionalInteger(draft.maxBarbers),
         maxUsers: parseOptionalInteger(draft.maxUsers),
+        featuresJson: draft.features,
         rebill: {
           monthly: buildRebillPayload(draft.rebill.monthly),
           annual: buildRebillPayload(draft.rebill.annual),
@@ -346,7 +463,7 @@ export function SystemPlansPage() {
 
   return (
     <div className="grid gap-6">
-      <SystemPageHeader title="Planes" description="Gestioná el catálogo comercial del sistema desde una única fuente operativa. Los cobros y altas nuevas deben salir de este catálogo, no de variables de entorno." />
+      <SystemPageHeader title="Planes" description="Gestioná el catálogo comercial del sistema desde una única fuente operativa. Dashboard muestra métricas; Configuraciones > Planes administra precios, límites, módulos y features." />
       <SystemSectionNav section="configuration" />
 
       <section className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
@@ -389,6 +506,10 @@ export function SystemPlansPage() {
           if (!draft) {
             return null;
           }
+
+          const enabledModules = planModuleOptions.filter((option) => draft.features.includes(option.code));
+          const enabledCapabilities = planCapabilityOptions.filter((option) => draft.features.includes(option.code));
+          const enabledFeatureLabels = sortFeatures(draft.features).map(featureLabel);
 
           return (
             <article key={item.code} className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
@@ -492,6 +613,86 @@ export function SystemPlansPage() {
                     Máx. usuarios
                     <input value={draft.maxUsers} onChange={(event) => updateDraft(item.code, { maxUsers: event.target.value })} inputMode="numeric" placeholder="Sin límite" className="w-full rounded-2xl border border-stone-300 px-3 py-2 text-sm font-medium normal-case tracking-normal text-ink outline-none" />
                   </label>
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-3">
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Landing pública</p>
+                    <p className="mt-2 text-lg font-semibold text-ink">{draft.features.includes('LANDING') ? 'Habilitada' : 'No habilitada'}</p>
+                    <p className="mt-1 text-sm text-stone-600">Define si el plan ofrece presencia pública y experiencia de landing.</p>
+                  </div>
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Reservas públicas</p>
+                    <p className="mt-2 text-lg font-semibold text-ink">{draft.features.includes('PUBLIC_BOOKING') ? 'Habilitadas' : 'No habilitadas'}</p>
+                    <p className="mt-1 text-sm text-stone-600">Separa la capacidad de turnos públicos del resto del catálogo comercial.</p>
+                  </div>
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Módulos visibles</p>
+                    <p className="mt-2 text-lg font-semibold text-ink">{enabledModules.length}</p>
+                    <p className="mt-1 text-sm text-stone-600">Módulos comerciales actualmente catalogados para este plan.</p>
+                  </div>
+                </div>
+
+                <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Módulos y features incluidas</p>
+                      <p className="mt-1 text-sm text-stone-600">Acá queda preparada la configuración comercial del plan: módulos disponibles, landing pública, reservas públicas y otras capacidades.</p>
+                    </div>
+                    <div className="text-xs uppercase tracking-[0.16em] text-stone-500">Fuente persistida en PlanCatalog</div>
+                  </div>
+
+                  <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                    <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Módulos disponibles por plan</p>
+                      <div className="mt-3 grid gap-2">
+                        {planModuleOptions.map((option) => (
+                          <label key={option.code} className="flex items-center gap-3 text-sm text-stone-700">
+                            <input
+                              type="checkbox"
+                              checked={draft.features.includes(option.code)}
+                              onChange={(event) => toggleFeature(item.code, option.code, event.target.checked)}
+                            />
+                            {option.label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Features comerciales</p>
+                      <div className="mt-3 grid gap-2">
+                        {planCapabilityOptions.map((option) => (
+                          <label key={option.code} className="flex items-center gap-3 text-sm text-stone-700">
+                            <input
+                              type="checkbox"
+                              checked={draft.features.includes(option.code)}
+                              onChange={(event) => toggleFeature(item.code, option.code, event.target.checked)}
+                            />
+                            {option.label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Features incluidas</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {enabledFeatureLabels.length > 0 ? enabledFeatureLabels.map((label) => (
+                          <span key={label} className="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs font-semibold text-stone-700">{label}</span>
+                        )) : <span className="text-sm text-stone-500">Sin features catalogadas.</span>}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Resumen operativo</p>
+                      <p className="mt-2 text-sm text-stone-600">
+                        Módulos: {enabledModules.length > 0 ? enabledModules.map((option) => option.label).join(', ') : 'Sin módulos definidos'}.
+                        {' '}Capabilities: {enabledCapabilities.length > 0 ? enabledCapabilities.map((option) => option.label).join(', ') : 'Sin capabilities definidas'}.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">

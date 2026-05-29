@@ -1,99 +1,102 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { SystemPageHeader, SystemSectionNav, formatDateTime, toneClass } from './SystemShared';
+import { humanizeApiError } from '../lib/humanizeApiError';
+import { SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
 
-function backupTone(status: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN') {
-  switch (status) {
-    case 'GREEN':
-      return toneClass('ok');
-    case 'YELLOW':
-      return toneClass('warning');
-    case 'RED':
-      return toneClass('critical');
-    default:
-      return 'border-stone-300 bg-stone-50 text-stone-900';
-  }
-}
-
-type SystemHealth = {
-  status: 'ok' | 'warning' | 'critical';
-  api: { status: 'ok' | 'warning' | 'critical'; checkedAt: string };
-  database: { status: 'ok' | 'warning' | 'critical'; latencyMs: number | null; checkedAt: string };
-  backups: {
-    status: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
-    label: string;
-    message: string;
-    lastBackupAt: string | null;
-    lastSuccessfulBackupAt: string | null;
-    backupAgeHours: number | null;
-    lastStatus: string | null;
-    backupCount: number;
-    warningMessage: string | null;
-    nextExpectedRunAt: string | null;
-    cronInstalled: boolean | null;
-    retentionDays: number | null;
-    minKeep: number | null;
-  };
-  payments: { status: 'ok' | 'warning' | 'critical'; lastWebhookAt: string | null };
-  disk: { status: 'ok' | 'warning' | 'critical'; usagePercent: number | null };
-  activeAlerts: number;
+type MoneyMetric = {
+  displayCurrency: string;
+  availableCurrencies: string[];
+  hasMixedCurrencies: boolean;
+  totalsByCurrency: Record<string, number>;
+  displayAmount: number;
 };
 
-type MetricsSummary = {
+type DashboardSummary = {
+  estimatedMrr: MoneyMetric;
+  collectedThisMonth: MoneyMetric;
   activeAccounts: number;
-  activeUsers: number;
-  appointmentsToday: number;
-  salesToday: number;
+  paidAccounts: number;
+  delinquentAccounts: number;
+  newAccountsThisMonth: number;
+  cancellationsThisMonth: number;
   pendingPayments: number;
+  failedPayments: number;
   errorsLast24Hours: number;
 };
 
-export function SystemStatusPage() {
-  const { user, isPlatformSuperadmin } = useAuth();
-  const [health, setHealth] = useState<SystemHealth | null>(null);
-  const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
+function formatMoney(metric: MoneyMetric) {
+  return new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: metric.displayCurrency,
+    maximumFractionDigits: 0,
+  }).format(metric.displayAmount);
+}
 
-  useEffect(() => {
-    void Promise.all([api.get('/system/health'), api.get('/system/metrics-summary')]).then(([healthResponse, metricsResponse]) => {
-      setHealth(healthResponse.data);
-      setMetrics(metricsResponse.data);
-    });
-  }, []);
-
-  if (!health || !metrics) {
-    return <div className="text-stone-500">Cargando estado del sistema...</div>;
+function metricHelper(metric: MoneyMetric) {
+  if (!metric.hasMixedCurrencies) {
+    return `Moneda operativa: ${metric.displayCurrency}`;
   }
 
-  const cards = [
-    { label: 'API', value: health.api.status.toUpperCase(), detail: `Chequeado ${formatDateTime(health.api.checkedAt)}`, status: health.api.status },
-    { label: 'PostgreSQL', value: health.database.status.toUpperCase(), detail: health.database.latencyMs !== null ? `${health.database.latencyMs} ms` : 'Sin latencia', status: health.database.status },
-    {
-      label: 'Backups',
-      value: health.backups.label,
-      detail: health.backups.message,
-      status: health.backups.status === 'GREEN' ? 'ok' : health.backups.status === 'YELLOW' ? 'warning' : 'critical',
-    },
-    { label: 'Pagos/Webhooks', value: health.payments.status.toUpperCase(), detail: `Último webhook ${formatDateTime(health.payments.lastWebhookAt)}`, status: health.payments.status },
-    { label: 'Disco', value: health.disk.usagePercent !== null ? `${health.disk.usagePercent}%` : 'Sin datos', detail: 'Uso actual', status: health.disk.status },
-    { label: 'Alertas', value: String(health.activeAlerts), detail: 'Alertas activas', status: health.activeAlerts > 0 ? 'warning' : 'ok' },
-  ];
+  return `Vista principal en ${metric.displayCurrency}. Hay múltiples monedas activas.`;
+}
 
-  const metricsCards = [
-    { label: 'Cuentas activas', value: metrics.activeAccounts },
-    { label: 'Usuarios activos', value: metrics.activeUsers },
-    { label: 'Turnos de hoy', value: metrics.appointmentsToday },
-    { label: 'Ventas de hoy', value: metrics.salesToday },
-    { label: 'Pagos pendientes', value: metrics.pendingPayments },
-    { label: 'Errores últimas 24 hs', value: metrics.errorsLast24Hours },
-  ];
+export function SystemStatusPage() {
+  const { user, isPlatformSuperadmin } = useAuth();
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    void api.get<DashboardSummary>('/platform/dashboard/summary')
+      .then((response) => {
+        if (!active) {
+          return;
+        }
+
+        setSummary(response.data);
+      })
+      .catch((loadError) => {
+        if (!active) {
+          return;
+        }
+
+        setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar el resumen ejecutivo.' }));
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const metricCards = useMemo(() => summary ? [
+    { label: 'MRR estimado', value: formatMoney(summary.estimatedMrr), detail: metricHelper(summary.estimatedMrr), tone: 'border-stone-200 bg-white text-stone-900' },
+    { label: 'Ingresos cobrados del mes', value: formatMoney(summary.collectedThisMonth), detail: metricHelper(summary.collectedThisMonth), tone: 'border-emerald-300 bg-emerald-50 text-emerald-900' },
+    { label: 'Cuentas activas', value: String(summary.activeAccounts), detail: 'Cuentas operativas con acceso activo.', tone: 'border-stone-200 bg-white text-stone-900' },
+    { label: 'Cuentas pagas', value: String(summary.paidAccounts), detail: 'Planes pagos vigentes o pendientes de cobro.', tone: 'border-stone-200 bg-white text-stone-900' },
+    { label: 'Cuentas morosas', value: String(summary.delinquentAccounts), detail: 'Grace period, past due, fallidas o suspendidas.', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
+    { label: 'Altas del mes', value: String(summary.newAccountsThisMonth), detail: 'Cuentas registradas durante el mes en curso.', tone: 'border-stone-200 bg-white text-stone-900' },
+    { label: 'Bajas / cancelaciones', value: String(summary.cancellationsThisMonth), detail: 'Cancelaciones aplicadas en el mes.', tone: 'border-stone-200 bg-white text-stone-900' },
+    { label: 'Pagos pendientes', value: String(summary.pendingPayments), detail: 'Suscripciones en espera de activación o cobro.', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
+    { label: 'Pagos fallidos', value: String(summary.failedPayments), detail: 'Suscripciones con último estado fallido.', tone: 'border-rose-300 bg-rose-50 text-rose-900' },
+    { label: 'Errores últimas 24 hs', value: String(summary.errorsLast24Hours), detail: 'Fuente técnica simple disponible en auditoría.', tone: 'border-rose-300 bg-rose-50 text-rose-900' },
+  ] : [], [summary]);
 
   const showTwoFactorReminder = isPlatformSuperadmin && !user?.twoFactorEnabled;
 
   return (
     <div className="space-y-6">
-      <SystemPageHeader title="Sistema" description="Estado técnico consolidado, salud de PostgreSQL, backups, pagos y métricas resumidas de la plataforma." />
+      <SystemPageHeader title="Resumen ejecutivo" description="KPIs agregados de plataforma para seguimiento comercial y operativo del SaaS." />
       <SystemSectionNav section="dashboard" />
       {showTwoFactorReminder ? (
         <div className={`rounded-3xl border p-5 shadow-sm ${toneClass('warning')}`}>
@@ -103,54 +106,28 @@ export function SystemStatusPage() {
               <p className="mt-2 text-lg font-semibold">Falta activar 2FA en esta cuenta Superadmin</p>
               <p className="mt-2 text-sm">La plataforma ya soporta doble factor, pero la obligatoriedad para Superadmin todavía no está forzada automáticamente en el login. Activá Authenticator para completar la protección de la cuenta.</p>
             </div>
-            <Link to="/app/configuracion/seguridad" className="inline-flex rounded-2xl border border-amber-400 bg-white px-4 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100">
+            <Link to="/app/sistema/configuraciones/seguridad" className="inline-flex rounded-2xl border border-amber-400 bg-white px-4 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100">
               Ir a Seguridad y activar 2FA
             </Link>
           </div>
         </div>
       ) : null}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {cards.map((card) => (
-          <div key={card.label} className={`rounded-3xl border p-5 shadow-sm ${toneClass(card.status)}`}>
-            <p className="text-xs uppercase tracking-[0.18em]">{card.label}</p>
-            <p className="mt-3 font-display text-3xl">{card.value}</p>
-            <p className="mt-2 text-sm">{card.detail}</p>
-          </div>
-        ))}
-      </div>
-      <div className={`rounded-3xl border p-6 shadow-sm ${backupTone(health.backups.status)}`}>
-        <h2 className="font-display text-2xl">Continuidad de backups</h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em]">Último backup exitoso</p>
-            <p className="mt-2 text-lg font-semibold">{formatDateTime(health.backups.lastSuccessfulBackupAt)}</p>
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em]">Próximo esperado</p>
-            <p className="mt-2 text-lg font-semibold">{formatDateTime(health.backups.nextExpectedRunAt)}</p>
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em]">Cron</p>
-            <p className="mt-2 text-lg font-semibold">{health.backups.cronInstalled === true ? 'Instalado' : health.backups.cronInstalled === false ? 'No instalado' : 'No verificado'}</p>
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em]">Retención</p>
-            <p className="mt-2 text-lg font-semibold">{health.backups.retentionDays ? `${health.backups.retentionDays} días` : 'Sin datos'}</p>
-            <p className="mt-1 text-sm">Mínimo {health.backups.minKeep ?? 'Sin datos'} backups</p>
-          </div>
-        </div>
-      </div>
-      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-2xl text-ink">Métricas SaaS</h2>
-        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {metricsCards.map((item) => (
-            <div key={item.label} className="rounded-2xl bg-sand px-5 py-4 text-stone-800">
-              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{item.label}</p>
-              <p className="mt-2 text-3xl font-semibold">{item.value}</p>
+      {error ? <div className="rounded-3xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">{error}</div> : null}
+      {loading ? (
+        <div className="rounded-3xl border border-stone-200 bg-white p-6 text-sm text-stone-500 shadow-sm">Cargando resumen ejecutivo...</div>
+      ) : !summary ? (
+        <div className="rounded-3xl border border-stone-200 bg-white p-6 text-sm text-stone-500 shadow-sm">No hay datos disponibles para el dashboard.</div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {metricCards.map((card) => (
+            <div key={card.label} className={`rounded-3xl border p-5 shadow-sm ${card.tone}`}>
+              <p className="text-xs uppercase tracking-[0.18em]">{card.label}</p>
+              <p className="mt-3 font-display text-3xl">{card.value}</p>
+              <p className="mt-2 text-sm">{card.detail}</p>
             </div>
           ))}
         </div>
-      </div>
+      )}
     </div>
   );
 }

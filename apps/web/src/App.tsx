@@ -38,8 +38,14 @@ import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
 import { SystemAccountsPage } from './pages/SystemAccountsPage';
+import { SystemAccountsDashboardPage } from './pages/SystemAccountsDashboardPage';
 import { SystemPlansPage } from './pages/SystemPlansPage';
 import { SystemProviderSelectionPage } from './pages/SystemProviderSelectionPage';
+import { SystemRevenuePage } from './pages/SystemRevenuePage';
+import { SystemBarbershopPerformancePage } from './pages/SystemBarbershopPerformancePage';
+import { SystemReferralsDashboardPage } from './pages/SystemReferralsDashboardPage';
+import { SystemRisksPage } from './pages/SystemRisksPage';
+import { SystemSubscriptionsPage } from './pages/SystemSubscriptionsPage';
 import { SystemVersionsPage } from './pages/SystemVersionsPage';
 import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
@@ -236,7 +242,7 @@ export default function App() {
           <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />
           <Route path="sistema" element={<Navigate to="/app/sistema/dashboard/resumen-ejecutivo" replace />} />
           <Route path="sistema/estado" element={<Navigate to="/app/sistema/dashboard/resumen-ejecutivo" replace />} />
-          <Route path="sistema/cuentas" element={<Navigate to="/app/sistema/dashboard/cuentas" replace />} />
+          <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
           <Route path="sistema/planes" element={<Navigate to="/app/sistema/configuraciones/planes" replace />} />
           <Route path="sistema/providers-saas" element={<Navigate to="/app/sistema/configuraciones/providers-saas" replace />} />
           <Route path="sistema/versiones" element={<Navigate to="/app/sistema/configuraciones/versiones" replace />} />
@@ -245,14 +251,14 @@ export default function App() {
           <Route path="sistema/backups" element={<Navigate to="/app/sistema/configuraciones/backups" replace />} />
           <Route path="sistema/alertas" element={<Navigate to="/app/sistema/configuraciones/alertas-tecnicas" replace />} />
           <Route path="sistema/auditoria" element={<Navigate to="/app/sistema/configuraciones/auditoria-tecnica" replace />} />
-          <Route path="sistema/referidos" element={<Navigate to="/app/sistema/dashboard/referidos" replace />} />
+          <Route path="sistema/referidos" element={<SuperadminGate><SystemReferralsPage /></SuperadminGate>} />
           <Route path="sistema/dashboard/resumen-ejecutivo" element={<SuperadminGate><SystemStatusPage /></SuperadminGate>} />
-          <Route path="sistema/dashboard/ventas-saas" element={<SuperadminGate><SystemPlaceholderPage section="dashboard" title="Ventas SaaS" description="Panel comercial para facturación, recaudación y evolución de ingresos SaaS." /></SuperadminGate>} />
-          <Route path="sistema/dashboard/suscripciones" element={<SuperadminGate><SystemPlaceholderPage section="dashboard" title="Suscripciones" description="Seguimiento de altas, renovaciones, morosidad y comportamiento de suscripciones activas." /></SuperadminGate>} />
-          <Route path="sistema/dashboard/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
-          <Route path="sistema/dashboard/performance-barberias" element={<SuperadminGate><SystemPlaceholderPage section="dashboard" title="Performance de barberías" description="Comparativo operativo entre cuentas para detectar adopción, actividad y concentración de uso." /></SuperadminGate>} />
-          <Route path="sistema/dashboard/referidos" element={<SuperadminGate><SystemReferralsPage /></SuperadminGate>} />
-          <Route path="sistema/dashboard/riesgos" element={<SuperadminGate><SystemPlaceholderPage section="dashboard" title="Riesgos" description="Vista consolidada de cuentas con riesgo comercial, técnico u operativo para seguimiento de Superadmin." /></SuperadminGate>} />
+          <Route path="sistema/dashboard/ventas-saas" element={<SuperadminGate><SystemRevenuePage /></SuperadminGate>} />
+          <Route path="sistema/dashboard/suscripciones" element={<SuperadminGate><SystemSubscriptionsPage /></SuperadminGate>} />
+          <Route path="sistema/dashboard/cuentas" element={<SuperadminGate><SystemAccountsDashboardPage /></SuperadminGate>} />
+          <Route path="sistema/dashboard/performance-barberias" element={<SuperadminGate><SystemBarbershopPerformancePage /></SuperadminGate>} />
+          <Route path="sistema/dashboard/referidos" element={<SuperadminGate><SystemReferralsDashboardPage /></SuperadminGate>} />
+          <Route path="sistema/dashboard/riesgos" element={<SuperadminGate><SystemRisksPage /></SuperadminGate>} />
           <Route path="sistema/notificaciones" element={<SuperadminGate><SystemPlaceholderPage title="Notificaciones" description="Centro de notificaciones globales de Superadmin para eventos relevantes del negocio y de la operación." ctaLabel="Ver alertas técnicas" ctaTo="/app/sistema/configuraciones/alertas-tecnicas" /></SuperadminGate>} />
           <Route path="sistema/configuraciones/planes" element={<SuperadminGate><SystemPlansPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/providers-saas" element={<SuperadminGate><SystemProviderSelectionPage /></SuperadminGate>} />

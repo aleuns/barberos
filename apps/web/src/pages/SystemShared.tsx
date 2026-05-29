@@ -79,7 +79,7 @@ export function SystemSectionNav({ section }: { section?: 'dashboard' | 'configu
 export function SystemStandaloneNav() {
   const links = [
     { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Dashboard' },
-    { to: '/app/sistema/dashboard/cuentas', label: 'Cuentas' },
+    { to: '/app/sistema/cuentas', label: 'Cuentas' },
     { to: '/app/sistema/dashboard/referidos', label: 'Referidos' },
     { to: '/app/sistema/notificaciones', label: 'Notificaciones' },
     { to: '/app/sistema/configuraciones/planes', label: 'Configuraciones' },

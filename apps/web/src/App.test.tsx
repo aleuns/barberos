@@ -2,12 +2,35 @@
 
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter, useParams } from 'react-router-dom';
+import { MemoryRouter, Outlet, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
 const { vi_resolveHostLandingSlugMock } = vi.hoisted(() => ({
   vi_resolveHostLandingSlugMock: vi.fn<(hostname?: string | null) => string | null>(),
+}));
+
+const { authState, onboardingState } = vi.hoisted(() => ({
+  authState: {
+    token: null as string | null,
+    loading: false,
+    account: null as any,
+    accessDecision: null as any,
+    barberias: [] as Array<{ id: string; nombre: string; rol: string; activa: boolean }>,
+    activeBarberiaId: null as string | null,
+    user: null as any,
+    bypassAccountStatusRedirect: false,
+    securitySetupRequired: false,
+    canAccessSystem: false,
+    sessionMode: 'STANDARD' as 'STANDARD' | 'PLATFORM_SUPERADMIN',
+    effectiveRole: 'OWNER',
+    isPlatformSuperadmin: false,
+  },
+  onboardingState: {
+    loading: false,
+    completed: false,
+    skipped: false,
+  },
 }));
 
 vi.mock('./lib/publicLandingRouting', () => ({
@@ -16,23 +39,19 @@ vi.mock('./lib/publicLandingRouting', () => ({
 }));
 
 vi.mock('./lib/auth', () => ({
-  useAuth: () => ({
-    token: null,
-    loading: false,
-    account: null,
-    accessDecision: null,
-    barberias: [],
-    activeBarberiaId: null,
-    user: null,
-  }),
+  useAuth: () => authState,
 }));
 
 vi.mock('./lib/onboarding', () => ({
-  useOnboarding: () => ({
-    loading: false,
-    completed: false,
-    skipped: false,
-  }),
+  useOnboarding: () => onboardingState,
+}));
+
+vi.mock('./layouts/AppLayout', () => ({
+  AppLayout: () => (
+    <div data-testid="app-layout">
+      <Outlet />
+    </div>
+  ),
 }));
 
 vi.mock('./pages/PublicLandingPage', () => ({
@@ -46,9 +65,57 @@ vi.mock('./pages/LoginPage', () => ({
   LoginPage: () => <div data-testid="login-page">login</div>,
 }));
 
+vi.mock('./pages/DashboardPage', () => ({
+  DashboardPage: () => <div data-testid="dashboard-page">dashboard</div>,
+}));
+
+vi.mock('./pages/SystemPlansPage', () => ({
+  SystemPlansPage: () => <div data-testid="system-plans-page">planes</div>,
+}));
+
+vi.mock('./pages/SystemAccountsPage', () => ({
+  SystemAccountsPage: () => <div data-testid="system-accounts-page">cuentas-operativas</div>,
+}));
+
+vi.mock('./pages/SystemAccountsDashboardPage', () => ({
+  SystemAccountsDashboardPage: () => <div data-testid="system-accounts-dashboard-page">cuentas-dashboard</div>,
+}));
+
+vi.mock('./pages/SystemReferralsDashboardPage', () => ({
+  SystemReferralsDashboardPage: () => <div data-testid="system-referrals-dashboard-page">referidos-dashboard</div>,
+}));
+
+vi.mock('./pages/SystemRisksPage', () => ({
+  SystemRisksPage: () => <div data-testid="system-risks-page">riesgos</div>,
+}));
+
+vi.mock('./pages/SystemBarbershopPerformancePage', () => ({
+  SystemBarbershopPerformancePage: () => <div data-testid="system-barbershop-performance-page">performance</div>,
+}));
+
+vi.mock('./pages/SystemReferralsPage', () => ({
+  SystemReferralsPage: () => <div data-testid="system-referrals-page">referidos-operativo</div>,
+}));
+
 describe('App public landing routing', () => {
   beforeEach(() => {
     vi_resolveHostLandingSlugMock.mockReset();
+    authState.token = null;
+    authState.loading = false;
+    authState.account = null;
+    authState.accessDecision = null;
+    authState.barberias = [];
+    authState.activeBarberiaId = null;
+    authState.user = null;
+    authState.bypassAccountStatusRedirect = false;
+    authState.securitySetupRequired = false;
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.effectiveRole = 'OWNER';
+    authState.isPlatformSuperadmin = false;
+    onboardingState.loading = false;
+    onboardingState.completed = false;
+    onboardingState.skipped = false;
   });
 
   afterEach(() => {
@@ -91,5 +158,278 @@ describe('App public landing routing', () => {
 
     expect(screen.getByTestId('login-page').textContent).toBe('login');
     expect(screen.queryByTestId('public-landing')).toBeNull();
+  });
+
+  it('permite abrir Configuraciones > Planes para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/configuraciones/planes']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-plans-page')).not.toBeNull();
+  });
+
+  it('redirige a dashboard si un Owner intenta abrir Configuraciones > Planes', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/configuraciones/planes']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-plans-page')).toBeNull();
+  });
+
+  it('permite abrir Dashboard > Riesgos para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/riesgos']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-risks-page')).not.toBeNull();
+  });
+
+  it('permite abrir Dashboard > Cuentas para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/cuentas']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-accounts-dashboard-page')).not.toBeNull();
+  });
+
+  it('permite abrir Dashboard > Referidos para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/referidos']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-referrals-dashboard-page')).not.toBeNull();
+  });
+
+  it('redirige a dashboard si un Owner intenta abrir Dashboard > Cuentas', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/cuentas']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-accounts-dashboard-page')).toBeNull();
+  });
+
+  it('redirige a dashboard si un Owner intenta abrir Dashboard > Referidos', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/referidos']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-referrals-dashboard-page')).toBeNull();
+  });
+
+  it('mantiene la ruta operativa de Cuentas para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/cuentas']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-accounts-page')).not.toBeNull();
+  });
+
+  it('mantiene la ruta operativa de Referidos para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/referidos']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-referrals-page')).not.toBeNull();
+  });
+
+  it('bloquea la ruta operativa de Cuentas para Owner', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/cuentas']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-accounts-page')).toBeNull();
+  });
+
+  it('bloquea la ruta operativa de Referidos para Owner', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/referidos']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-referrals-page')).toBeNull();
+  });
+
+  it('redirige a dashboard si un Owner intenta abrir Dashboard > Riesgos', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/riesgos']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-risks-page')).toBeNull();
+  });
+
+  it('permite abrir Dashboard > Performance de barberías para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/performance-barberias']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-barbershop-performance-page')).not.toBeNull();
+  });
+
+  it('redirige a dashboard si un Owner intenta abrir Dashboard > Performance de barberías', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/dashboard/performance-barberias']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-barbershop-performance-page')).toBeNull();
   });
 });

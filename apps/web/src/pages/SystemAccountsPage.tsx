@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
@@ -74,15 +74,29 @@ function formatPlanLimit(limit: number | null) {
 
 export function SystemAccountsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { startOwnerImpersonation } = useAuth();
   const [items, setItems] = useState<AccountRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [planFilter, setPlanFilter] = useState<'ALL' | AccountRow['plan']>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'DELETED' | 'PAYMENT_ISSUE'>('ALL');
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const search = searchParams.get('q') ?? searchParams.get('accountId') ?? '';
+  const accountIdFilter = searchParams.get('accountId') ?? '';
+  const planFilter = (searchParams.get('plan') as 'ALL' | AccountRow['plan'] | null) ?? 'ALL';
+  const statusFilter = (searchParams.get('status') as 'ALL' | 'ACTIVE' | 'DELETED' | 'PAYMENT_ISSUE' | null) ?? 'ALL';
+
+  function updateParams(updates: Record<string, string | null>) {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(updates).forEach(([key, value]) => {
+      if (!value || value === 'ALL') {
+        next.delete(key);
+      } else {
+        next.set(key, value);
+      }
+    });
+    setSearchParams(next, { replace: true });
+  }
 
   async function load() {
     setLoading(true);
@@ -102,9 +116,11 @@ export function SystemAccountsPage() {
   }, []);
 
   const filteredItems = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
+    const normalizedSearch = (searchParams.get('q') ?? search).trim().toLowerCase();
     return items.filter((item) => {
+      const matchesAccountId = !accountIdFilter || item.accountId === accountIdFilter;
       const matchesSearch = !normalizedSearch
+        || item.accountId.toLowerCase().includes(normalizedSearch)
         || item.businessName.toLowerCase().includes(normalizedSearch)
         || item.owner?.email.toLowerCase().includes(normalizedSearch)
         || `${item.owner?.nombre ?? ''} ${item.owner?.apellido ?? ''}`.toLowerCase().includes(normalizedSearch);
@@ -113,9 +129,9 @@ export function SystemAccountsPage() {
         || (statusFilter === 'ACTIVE' && item.isActive && !item.deletedAt)
         || (statusFilter === 'DELETED' && Boolean(item.deletedAt))
         || (statusFilter === 'PAYMENT_ISSUE' && ['PAYMENT_FAILED', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'].includes(item.subscription?.status ?? ''));
-      return matchesSearch && matchesPlan && matchesStatus;
+      return matchesAccountId && matchesSearch && matchesPlan && matchesStatus;
     });
-  }, [items, planFilter, search, statusFilter]);
+  }, [accountIdFilter, items, planFilter, search, searchParams, statusFilter]);
 
   const metrics = useMemo(() => ({
     total: items.length,
@@ -177,11 +193,11 @@ export function SystemAccountsPage() {
       <div className="grid gap-3 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5 md:grid-cols-[minmax(0,2fr)_minmax(180px,1fr)_minmax(180px,1fr)]">
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta u owner</span>
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nombre comercial, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+          <input value={search} onChange={(event) => updateParams({ q: event.target.value || null, accountId: null })} placeholder="Nombre comercial, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
         </label>
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Plan</span>
-          <select value={planFilter} onChange={(event) => setPlanFilter(event.target.value as typeof planFilter)} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+          <select value={planFilter} onChange={(event) => updateParams({ plan: event.target.value })} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
             <option value="ALL">Todos</option>
             <option value="INITIAL">Inicial</option>
             <option value="PROFESSIONAL">Profesional</option>
@@ -190,7 +206,7 @@ export function SystemAccountsPage() {
         </label>
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+          <select value={statusFilter} onChange={(event) => updateParams({ status: event.target.value })} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
             <option value="ALL">Todos</option>
             <option value="ACTIVE">Activas</option>
             <option value="DELETED">Eliminadas</option>

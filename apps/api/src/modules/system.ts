@@ -31,6 +31,7 @@ import {
   updateSubscriptionProviderPolicy,
   type SubscriptionProviderSelectionReason,
 } from '../services/subscription-provider-selection.service';
+import { getPlatformAccountsSummary, getPlatformBarbershopsPerformance, getPlatformDashboardSummary, getPlatformReferralsSummary, getPlatformRevenueMonthly, getPlatformRisksSummary, getPlatformSubscriptionsSummary, resolvePlatformDashboardDefaultMonths } from '../services/platform-dashboard.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 
@@ -168,6 +169,15 @@ const subscriptionProviderSelectionPreviewSchema = z.object({
   billingCycle: z.enum(['monthly', 'annual']),
 });
 
+const platformRevenueMonthlyQuerySchema = z.object({
+  months: z.coerce.number().int().min(1).max(24).optional(),
+});
+
+const platformPerformanceQuerySchema = z.object({
+  from: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
 const providerSelectionAuditSource = 'SUPERADMIN_PROVIDER_SELECTION';
 const providerSelectionAuditActions = {
   policyUpdated: 'SUBSCRIPTION_PROVIDER_POLICY_UPDATED',
@@ -192,6 +202,14 @@ type HealthStatus = 'ok' | 'warning' | 'critical';
 function startOfToday() {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function parsePlatformDateInput(value?: string) {
+  if (!value) {
+    return undefined;
+  }
+
+  return new Date(`${value}T00:00:00.000Z`);
 }
 
 function startOfLast24Hours() {
@@ -955,6 +973,43 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/metrics-summary', systemAccess, async () => {
     return getMetricsSummary();
+  });
+
+  app.get('/platform/dashboard/summary', systemAccess, async () => {
+    return getPlatformDashboardSummary(prisma);
+  });
+
+  app.get('/platform/revenue/monthly', systemAccess, async (request) => {
+    const query = platformRevenueMonthlyQuerySchema.parse(request.query ?? {});
+    return getPlatformRevenueMonthly(prisma, { months: query.months ?? resolvePlatformDashboardDefaultMonths() });
+  });
+
+  app.get('/platform/subscriptions/summary', systemAccess, async () => {
+    return getPlatformSubscriptionsSummary(prisma);
+  });
+
+  app.get('/platform/risks/summary', systemAccess, async () => {
+    return getPlatformRisksSummary(prisma);
+  });
+
+  app.get('/platform/accounts/summary', systemAccess, async () => {
+    return getPlatformAccountsSummary(prisma);
+  });
+
+  app.get('/platform/referrals/summary', systemAccess, async (request) => {
+    const query = platformPerformanceQuerySchema.parse(request.query ?? {});
+    return getPlatformReferralsSummary(prisma, {
+      from: parsePlatformDateInput(query.from),
+      to: parsePlatformDateInput(query.to),
+    });
+  });
+
+  app.get('/platform/barbershops/performance', systemAccess, async (request) => {
+    const query = platformPerformanceQuerySchema.parse(request.query ?? {});
+    return getPlatformBarbershopsPerformance(prisma, {
+      from: parsePlatformDateInput(query.from),
+      to: parsePlatformDateInput(query.to),
+    });
   });
 
   app.get('/system/version', systemAccess, async () => {

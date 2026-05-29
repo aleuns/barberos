@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { SystemPageHeader, SystemSectionNav, formatDateTime } from './SystemShared';
+import { SystemPageHeader, SystemStandaloneNav, formatDateTime } from './SystemShared';
 
 type Pagination = {
   page: number;
@@ -108,12 +109,13 @@ function statusLabel(status: string) {
 async function loadReferralsData(args: {
   filters: {
     referrer: string;
+    referrerId: string;
     referred: string;
     code: string;
     plan: string;
     status: string;
-    fromDate: string;
-    toDate: string;
+    from: string;
+    to: string;
     minPoints: string;
     onlyPending: boolean;
     onlyAwarded: boolean;
@@ -132,8 +134,8 @@ async function loadReferralsData(args: {
     if (args.filters.code) params.set('code', args.filters.code);
     if (args.filters.plan !== 'ALL') params.set('plan', args.filters.plan);
     if (args.filters.status !== 'ALL') params.set('status', args.filters.status);
-    if (args.filters.fromDate) params.set('fromDate', args.filters.fromDate);
-    if (args.filters.toDate) params.set('toDate', args.filters.toDate);
+    if (args.filters.from) params.set('fromDate', args.filters.from);
+    if (args.filters.to) params.set('toDate', args.filters.to);
     if (args.filters.minPoints) params.set('minPoints', args.filters.minPoints);
     if (args.filters.onlyPending) params.set('onlyPending', 'true');
     if (args.filters.onlyAwarded) params.set('onlyAwarded', 'true');
@@ -161,6 +163,7 @@ async function loadReferralsData(args: {
 }
 
 export function SystemReferralsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [summary, setSummary] = useState<AdminSummary | null>(null);
   const [accounts, setAccounts] = useState<AdminReferralAccount[]>([]);
   const [accountsPagination, setAccountsPagination] = useState<Pagination | null>(null);
@@ -173,18 +176,31 @@ export function SystemReferralsPage() {
   const [auditPage, setAuditPage] = useState(1);
   const [ledgerPage, setLedgerPage] = useState(1);
   const [activatingAccountId, setActivatingAccountId] = useState<string | null>(null);
-  const [filters, setFilters] = useState({
-    referrer: '',
-    referred: '',
-    code: '',
-    plan: 'ALL',
-    status: 'ALL',
-    fromDate: '',
-    toDate: '',
-    minPoints: '',
-    onlyPending: false,
-    onlyAwarded: false,
-  });
+  const filters = useMemo(() => ({
+    referrer: searchParams.get('referrer') ?? '',
+    referrerId: searchParams.get('referrerId') ?? '',
+    referred: searchParams.get('referred') ?? '',
+    code: searchParams.get('code') ?? '',
+    plan: searchParams.get('plan') ?? 'ALL',
+    status: searchParams.get('status') ?? 'ALL',
+    from: searchParams.get('from') ?? '',
+    to: searchParams.get('to') ?? '',
+    minPoints: searchParams.get('minPoints') ?? '',
+    onlyPending: searchParams.get('onlyPending') === 'true',
+    onlyAwarded: searchParams.get('onlyAwarded') === 'true',
+  }), [searchParams]);
+
+  function updateParams(updates: Record<string, string | boolean | null>) {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(updates).forEach(([key, value]) => {
+      if (value === null || value === '' || value === false || value === 'ALL') {
+        next.delete(key);
+      } else {
+        next.set(key, String(value));
+      }
+    });
+    setSearchParams(next, { replace: true });
+  }
 
   useEffect(() => {
     setAccountsPage(1);
@@ -238,7 +254,20 @@ export function SystemReferralsPage() {
     }
   }
 
-  const topAccounts = useMemo(() => [...accounts].sort((left, right) => right.totalPoints - left.totalPoints).slice(0, 5), [accounts]);
+  const visibleAccounts = useMemo(() => accounts.filter((item) => {
+    const matchesReferrerId = !filters.referrerId || item.referrerAccountId === filters.referrerId;
+    const matchesConverted = filters.status !== 'CONVERTED' || item.referrals.some((referral) => ['ACTIVE', 'POINTS_AWARDED'].includes(referral.status));
+    return matchesReferrerId && matchesConverted;
+  }), [accounts, filters.referrerId, filters.status]);
+
+  const visibleAuditItems = useMemo(() => auditItems.filter((item) => {
+    const matchesReferrerId = !filters.referrerId || item.referrerAccountId === filters.referrerId;
+    const matchesConverted = filters.status !== 'CONVERTED' || ['ACTIVE', 'POINTS_AWARDED'].includes(item.status);
+    return matchesReferrerId && matchesConverted;
+  }), [auditItems, filters.referrerId, filters.status]);
+
+  const visibleLedger = useMemo(() => ledger.filter((item) => !filters.referrerId || item.account.id === filters.referrerId), [filters.referrerId, ledger]);
+  const topAccounts = useMemo(() => [...visibleAccounts].sort((left, right) => right.totalPoints - left.totalPoints).slice(0, 5), [visibleAccounts]);
 
   if (loading) {
     return <div className="text-stone-500">Cargando sistema de referidos...</div>;
@@ -262,7 +291,7 @@ export function SystemReferralsPage() {
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Sistema de referidos" description="Auditoría operativa del programa de referidos: quién invitó a quién, qué plan activó la cuenta invitada y cuántos puntos recibió cada lado." />
-      <SystemSectionNav section="dashboard" />
+      <SystemStandaloneNav />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {metricCards.map((card) => (
@@ -316,7 +345,7 @@ export function SystemReferralsPage() {
                 </tr>
               </thead>
               <tbody>
-                {accounts.map((item) => (
+                {visibleAccounts.map((item) => (
                   <tr key={item.referrerAccountId} className="border-b border-stone-100 align-top">
                     <td className="py-4 pr-4 font-semibold text-stone-900">{item.referrerBusinessName}</td>
                     <td className="py-4 pr-4 text-stone-700">{item.code}</td>
@@ -345,32 +374,33 @@ export function SystemReferralsPage() {
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <h2 className="font-display text-2xl text-ink">Filtros de auditoría</h2>
         <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por cuenta referente" value={filters.referrer} onChange={(event) => setFilters((current) => ({ ...current, referrer: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por cuenta invitada" value={filters.referred} onChange={(event) => setFilters((current) => ({ ...current, referred: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por código" value={filters.code} onChange={(event) => setFilters((current) => ({ ...current, code: event.target.value }))} />
-          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={filters.plan} onChange={(event) => setFilters((current) => ({ ...current, plan: event.target.value }))}>
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por cuenta referente" value={filters.referrer} onChange={(event) => updateParams({ referrer: event.target.value || null, referrerId: null })} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por cuenta invitada" value={filters.referred} onChange={(event) => updateParams({ referred: event.target.value || null })} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por código" value={filters.code} onChange={(event) => updateParams({ code: event.target.value || null })} />
+          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={filters.plan} onChange={(event) => updateParams({ plan: event.target.value })}>
             <option value="ALL">Todos los planes</option>
             <option value="INITIAL">Inicial</option>
             <option value="PROFESSIONAL">Pro</option>
             <option value="MULTI_BRANCH">Multi</option>
           </select>
-          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}>
+          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={filters.status} onChange={(event) => updateParams({ status: event.target.value })}>
             <option value="ALL">Todos los estados</option>
             <option value="PENDING">Pendiente</option>
             <option value="ACTIVE">Activo</option>
             <option value="POINTS_AWARDED">Puntos acreditados</option>
+            <option value="CONVERTED">Convertidos</option>
             <option value="CANCELLED">Cancelado</option>
             <option value="REJECTED">Rechazado</option>
           </select>
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={filters.fromDate} onChange={(event) => setFilters((current) => ({ ...current, fromDate: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={filters.toDate} onChange={(event) => setFilters((current) => ({ ...current, toDate: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="0" placeholder="Puntos mínimos" value={filters.minPoints} onChange={(event) => setFilters((current) => ({ ...current, minPoints: event.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={filters.from} onChange={(event) => updateParams({ from: event.target.value || null })} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={filters.to} onChange={(event) => updateParams({ to: event.target.value || null })} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="0" placeholder="Puntos mínimos" value={filters.minPoints} onChange={(event) => updateParams({ minPoints: event.target.value || null })} />
           <label className="flex items-center gap-3 rounded-2xl border border-stone-300 px-4 py-3 text-sm text-stone-700">
-            <input type="checkbox" checked={filters.onlyPending} onChange={(event) => setFilters((current) => ({ ...current, onlyPending: event.target.checked }))} />
+            <input type="checkbox" checked={filters.onlyPending} onChange={(event) => updateParams({ onlyPending: event.target.checked || null })} />
             Solo pendientes de activación
           </label>
           <label className="flex items-center gap-3 rounded-2xl border border-stone-300 px-4 py-3 text-sm text-stone-700">
-            <input type="checkbox" checked={filters.onlyAwarded} onChange={(event) => setFilters((current) => ({ ...current, onlyAwarded: event.target.checked }))} />
+            <input type="checkbox" checked={filters.onlyAwarded} onChange={(event) => updateParams({ onlyAwarded: event.target.checked || null })} />
             Solo con puntos acreditados
           </label>
         </div>
@@ -396,7 +426,7 @@ export function SystemReferralsPage() {
               </tr>
             </thead>
             <tbody>
-              {auditItems.map((item) => (
+              {visibleAuditItems.map((item) => (
                 <tr key={item.id} className="border-b border-stone-100 align-top">
                   <td className="py-4 pr-4 font-semibold text-stone-900">{item.referrerBusinessName}</td>
                   <td className="py-4 pr-4 text-stone-700">{item.code}</td>
@@ -454,7 +484,7 @@ export function SystemReferralsPage() {
               </tr>
             </thead>
             <tbody>
-              {ledger.map((item) => (
+              {visibleLedger.map((item) => (
                 <tr key={item.id} className="border-b border-stone-100 align-top">
                   <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.createdAt)}</td>
                   <td className="py-4 pr-4 font-semibold text-stone-900">{item.account.businessName}</td>

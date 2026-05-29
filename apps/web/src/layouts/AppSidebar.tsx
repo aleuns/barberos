@@ -298,15 +298,6 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'settings',
     },
   ], [t, unreadCount]);
-  const systemItems = useMemo<SidebarLeaf[]>(() => canAccessSystem
-    ? [{
-        key: 'sistema',
-        label: 'Sistema',
-        path: '/app/sistema/estado',
-          activePaths: ['/app/sistema/estado', '/app/sistema/cuentas', '/app/sistema/planes', '/app/sistema/versiones', '/app/sistema/mercadopago', '/app/sistema/variables-entorno', '/app/sistema/backups', '/app/sistema/alertas', '/app/sistema/auditoria', '/app/sistema/referidos'],
-        icon: <Settings size={18} />,
-      }]
-    : [], [canAccessSystem]);
   const visibleTopLevelItems = useMemo(
     () => topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
     [activeRole, topLevelItems],
@@ -429,7 +420,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
             <div className="sidebar-divider" />
 
             <div className="space-y-2">
-              <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/dashboard/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/dashboard/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+              <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
               <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referidos', path: '/app/sistema/dashboard/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/dashboard/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
               <SidebarLeafLink key="superadmin-notificaciones" item={{ key: 'superadmin-notificaciones', label: 'Notificaciones', path: '/app/sistema/notificaciones', icon: <Bell size={18} />, activePaths: ['/app/sistema/notificaciones'] }} collapsed={collapsed} onNavigate={handleNavigate} />
             </div>
@@ -503,9 +494,6 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
 
           <div className="space-y-2">
             {visibleBottomItems.map((item) => (
-              <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
-            ))}
-            {systemItems.map((item) => (
               <SidebarLeafLink key={item.key} item={item} collapsed={collapsed} onNavigate={handleNavigate} />
             ))}
           </div>

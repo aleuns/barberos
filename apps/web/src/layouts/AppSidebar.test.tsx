@@ -10,6 +10,13 @@ const { roleState } = vi.hoisted(() => ({
   roleState: { current: 'OWNER' as 'OWNER' | 'ADMIN' | 'BARBERO' | 'CAJERO' | 'STOCK' },
 }));
 
+const { authState } = vi.hoisted(() => ({
+  authState: {
+    canAccessSystem: false,
+    platformRole: 'USER' as 'USER' | 'SUPERADMIN',
+  },
+}));
+
 const { notificationsState, i18nState } = vi.hoisted(() => ({
   notificationsState: {
     unreadByArea: { appointmentRequests: 0 },
@@ -25,9 +32,9 @@ vi.mock('../lib/auth', () => ({
     account: { plan: 'PROFESSIONAL' },
     barberias: [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: roleState.current, activa: true }],
     activeBarberiaId: 'barberia-1',
-    user: { platformRole: 'USER' },
+    user: { platformRole: authState.canAccessSystem ? authState.platformRole : 'USER' },
     effectiveRole: roleState.current,
-    canAccessSystem: false,
+    canAccessSystem: authState.canAccessSystem,
   }),
 }));
 
@@ -41,6 +48,9 @@ vi.mock('../shared/i18n/i18n', () => ({
 
 describe('AppSidebar account users item', () => {
   afterEach(() => {
+    authState.canAccessSystem = false;
+    authState.platformRole = 'USER';
+    roleState.current = 'OWNER';
     cleanup();
   });
 
@@ -72,5 +82,26 @@ describe('AppSidebar account users item', () => {
       expect(screen.queryByText('Usuarios')).toBeNull();
       unmount();
     }
+  });
+
+  it('muestra la navegación Superadmin limpia y mantiene Planes bajo Configuraciones', () => {
+    authState.canAccessSystem = true;
+    authState.platformRole = 'SUPERADMIN';
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/configuraciones/planes']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText('Dashboard')).not.toBeNull();
+    expect(screen.queryByText('Cuentas')).not.toBeNull();
+    expect(screen.queryByText('Referidos')).not.toBeNull();
+    expect(screen.queryByText('Notificaciones')).not.toBeNull();
+    expect(screen.queryByText('Configuraciones')).not.toBeNull();
+    expect(screen.queryByText('Planes')).not.toBeNull();
+    expect(screen.queryByText('Sistema')).toBeNull();
+    expect(screen.queryByText('Mercado Pago')).toBeNull();
+    expect(screen.queryByText('Pagos')).toBeNull();
   });
 });
