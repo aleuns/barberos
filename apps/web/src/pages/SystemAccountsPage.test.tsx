@@ -92,5 +92,11 @@ describe('SystemAccountsPage', () => {
     expect(screen.queryByRole('link', { name: 'Ventas SaaS' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Suscripciones' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Referidos' })).toBeNull();
+    expect(screen.getAllByText('3/5').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Prof').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Estado').length).toBeGreaterThan(0);
+    expect(screen.queryByText('uso del plan')).toBeNull();
+    expect(screen.queryByText('usuarios activos')).toBeNull();
   });
 });

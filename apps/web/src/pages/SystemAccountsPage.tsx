@@ -44,9 +44,9 @@ function planLabel(plan: AccountRow['plan']) {
     case 'INITIAL':
       return 'Trial 60 días';
     case 'PROFESSIONAL':
-      return 'Profesional';
+      return 'Prof';
     case 'MULTI_BRANCH':
-      return 'Multi Sucursal';
+      return 'Multi';
     default:
       return plan;
   }
@@ -69,7 +69,7 @@ function subscriptionTone(item: AccountRow) {
 }
 
 function formatPlanLimit(limit: number | null) {
-  return limit === null ? 'Sin límite' : String(limit);
+  return limit === null ? '∞' : String(limit);
 }
 
 export function SystemAccountsPage() {
@@ -244,11 +244,11 @@ export function SystemAccountsPage() {
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Barberos</dt>
-                <dd className="mt-1 font-medium text-stone-900">{item.barberCount}/{formatPlanLimit(item.maxBarbers)} <span className="text-xs font-normal text-stone-500">del plan</span></dd>
+                <dd className="mt-1 font-medium text-stone-900">{item.barberCount}/{formatPlanLimit(item.maxBarbers)}</dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Usuarios</dt>
-                <dd className="mt-1 font-medium text-stone-900">{item.userCount} <span className="text-xs font-normal text-stone-500">activos</span></dd>
+                <dd className="mt-1 font-medium text-stone-900">{item.userCount}</dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan</dt>
@@ -296,7 +296,7 @@ export function SystemAccountsPage() {
                 <th className="px-2 py-1.5 font-semibold">Barberos</th>
                 <th className="px-2 py-1.5 font-semibold">Usuarios</th>
                 <th className="px-2 py-1.5 font-semibold">Plan</th>
-                <th className="px-2 py-1.5 font-semibold">Suscripción</th>
+                <th className="px-2 py-1.5 font-semibold">Estado</th>
                 <th className="px-2 py-1.5 font-semibold">Facturación</th>
                 <th className="px-2 py-1.5 font-semibold">Acciones</th>
               </tr>
@@ -325,11 +325,9 @@ export function SystemAccountsPage() {
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <p className="font-medium text-stone-900">{item.barberCount}/{formatPlanLimit(item.maxBarbers)}</p>
-                    <p className="text-xs text-stone-500">uso del plan</p>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <p className="font-medium text-stone-900">{item.userCount}</p>
-                    <p className="text-xs text-stone-500">usuarios activos</p>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <div className="flex items-center">
@@ -337,9 +335,7 @@ export function SystemAccountsPage() {
                     </div>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs text-stone-600">
-                    <p>
-                      Estado: <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${toneClass(subscriptionTone(item))}`}>{item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}</span>
-                    </p>
+                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${toneClass(subscriptionTone(item))}`}>{item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}</span>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs text-stone-600">
                     <p>

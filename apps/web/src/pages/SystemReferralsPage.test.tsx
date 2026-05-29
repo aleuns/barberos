@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemReferralsPage } from './SystemReferralsPage';
 
-const { getMock, postMock } = vi.hoisted(() => ({
+const { getMock, postMock, writeTextMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
+  writeTextMock: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -21,6 +22,14 @@ describe('SystemReferralsPage', () => {
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
+    writeTextMock.mockReset();
+
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: writeTextMock,
+      },
+    });
 
     getMock.mockImplementation((url: string) => {
       if (url === '/admin/referrals/summary') {
@@ -48,7 +57,7 @@ describe('SystemReferralsPage', () => {
           data: {
             items: [
               {
-                referrerId: 'ref-ext-1',
+                referrerId: 'cmprg7kjb0004qI7wm2f8euxe',
                 referrerAccountId: 'ref-ext-1',
                 referrerBusinessName: 'Referente Nuevo',
                 referrerDisplayName: 'Referente Nuevo',
@@ -143,10 +152,66 @@ describe('SystemReferralsPage', () => {
     expect(document.body.textContent?.includes('1 referentes filtrados.')).toBe(true);
     expect(document.body.textContent?.includes('0 referidos filtrados.')).toBe(true);
     expect(screen.queryByText('Cuenta Invitada Demo')).toBeNull();
+    expect(screen.queryByText('Alta y kit comercial')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Nuevo referente' })).not.toBeNull();
+    expect(screen.queryByText('Ranking de referentes')).toBeNull();
+    expect(screen.queryByText('cmprg7kjb0004qI7wm2f8euxe')).toBeNull();
+    expect(document.body.textContent?.includes('Externo · referente@example.com')).toBe(true);
+    expect(screen.getByText('NUEVO60')).not.toBeNull();
+    expect(screen.getByText('60 días gratis')).not.toBeNull();
+    expect(screen.getAllByText('Activo').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Copiar código' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Copiar link' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Ver' })).not.toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Enviar kit' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Ver estadísticas' }).getAttribute('href')).toBe('/app/sistema/dashboard/referidos');
     expect(screen.queryByRole('link', { name: 'Resumen ejecutivo' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Ventas SaaS' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Suscripciones' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo referente' }));
+
+    expect(screen.getByText('Alta y kit comercial')).not.toBeNull();
+    expect(screen.getByPlaceholderText('Nombre visible')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Crear referente' })).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    expect(screen.queryByText('Alta y kit comercial')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver' }));
+
+    expect(screen.getByText('Detalle operativo, assets y administración del referente.')).not.toBeNull();
+    const assetsSection = screen.getByText('Código y assets').closest('section');
+    const qrContainer = screen.getByTestId('referral-qr');
+
+    expect(assetsSection).not.toBeNull();
+    const assetsScope = within(assetsSection!);
+
+    expect(qrContainer.getAttribute('data-qr-value')).toBe('https://barberos.fashion/r/NUEVO60');
+    expect(qrContainer.querySelector('svg')).not.toBeNull();
+    expect(screen.queryByAltText(/QR/i)).toBeNull();
+    expect(screen.getAllByText('NUEVO60').length).toBeGreaterThan(1);
+    expect(assetsScope.getByText('Código activo')).not.toBeNull();
+    expect(assetsScope.getByText('Link público')).not.toBeNull();
+    expect(assetsScope.getByText('Widget iframe')).not.toBeNull();
+    expect(assetsScope.getByRole('button', { name: 'Copiar código' })).not.toBeNull();
+    expect(assetsScope.getByRole('button', { name: 'Copiar link público' })).not.toBeNull();
+    expect(assetsScope.getByRole('button', { name: 'Copiar iframe' })).not.toBeNull();
+    expect(assetsScope.queryByRole('button', { name: 'Copiar resumen' })).toBeNull();
+    expect(assetsScope.queryByRole('button', { name: 'Copiar assets' })).toBeNull();
+    expect(assetsScope.getByRole('link', { name: 'Abrir link público' }).getAttribute('href')).toBe('https://barberos.fashion/r/NUEVO60');
+    expect(assetsScope.getByText(/\/widgets\/referral\?code=NUEVO60/)).not.toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Enviar kit' }).length).toBeGreaterThan(1);
+    expect(screen.getByRole('button', { name: 'Renovar código' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Ajustar puntos' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Pausar' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Archivar' })).not.toBeNull();
+
+    fireEvent.click(assetsScope.getByRole('button', { name: 'Copiar link público' }));
+
+    expect(writeTextMock).toHaveBeenCalledWith('https://barberos.fashion/r/NUEVO60');
 
     const accountsRequest = getMock.mock.calls.find(([url]) => String(url).startsWith('/admin/referrals/accounts?'))?.[0] as string;
     const auditRequest = getMock.mock.calls.find(([url]) => String(url).startsWith('/admin/referrals/audit?'))?.[0] as string;

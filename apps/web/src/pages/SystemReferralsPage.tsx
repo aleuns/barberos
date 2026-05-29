@@ -1,4 +1,6 @@
+import { Copy, Link2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { SystemBreadcrumb, SystemPageHeader, formatDateTime } from './SystemShared';
@@ -174,6 +176,70 @@ function referrerTypeLabel(value: AdminReferralAccount['referrerType']) {
   }
 }
 
+function referrerTypeCompactLabel(value: AdminReferralAccount['referrerType']) {
+  switch (value) {
+    case 'ACCOUNT':
+      return 'Cuenta';
+    case 'EXTERNAL':
+      return 'Externo';
+    case 'PARTNER':
+      return 'Partner';
+    case 'INFLUENCER':
+      return 'Influencer';
+    case 'EVENT':
+      return 'Evento';
+    case 'OTHER':
+    default:
+      return 'Otro';
+  }
+}
+
+function referrerStatusTone(status: string) {
+  switch (status) {
+    case 'ACTIVE':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+    case 'PAUSED':
+      return 'border-amber-200 bg-amber-50 text-amber-700';
+    case 'ARCHIVED':
+      return 'border-stone-200 bg-stone-100 text-stone-600';
+    default:
+      return 'border-stone-200 bg-stone-100 text-stone-700';
+  }
+}
+
+function getReferralPublicUrl(item: Pick<AdminReferralAccount, 'publicLink' | 'publicPath' | 'code'>) {
+  if (item.publicLink?.trim()) {
+    return item.publicLink.trim();
+  }
+
+  if (item.publicPath?.trim()) {
+    return new URL(item.publicPath.trim(), 'https://barberos.fashion').toString();
+  }
+
+  if (item.code?.trim()) {
+    return `https://barberos.fashion/r/${encodeURIComponent(item.code.trim())}`;
+  }
+
+  return '';
+}
+
+function getReferralWidgetUrl(item: Pick<AdminReferralAccount, 'code'>) {
+  if (!item.code?.trim()) {
+    return '';
+  }
+
+  return `https://barberos.fashion/widgets/referral?code=${encodeURIComponent(item.code.trim())}`;
+}
+
+function getReferralWidgetSnippet(item: Pick<AdminReferralAccount, 'code'>) {
+  const widgetUrl = getReferralWidgetUrl(item);
+  if (!widgetUrl) {
+    return '';
+  }
+
+  return `<iframe src="${widgetUrl}" width="100%" height="220" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
+}
+
 async function loadReferralsData(args: {
   filters: {
     referrer: string;
@@ -257,6 +323,8 @@ export function SystemReferralsPage() {
   const [activatingAccountId, setActivatingAccountId] = useState<string | null>(null);
   const [settlingLedgerId, setSettlingLedgerId] = useState<string | null>(null);
   const [workingReferrerId, setWorkingReferrerId] = useState<string | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [detailReferrerId, setDetailReferrerId] = useState<string | null>(null);
   const [creatingReferrer, setCreatingReferrer] = useState(false);
   const [createForm, setCreateForm] = useState({
     type: 'EXTERNAL',
@@ -391,32 +459,30 @@ export function SystemReferralsPage() {
     await refreshData();
   }
 
-  async function copyAccountSummary(item: AdminReferralAccount) {
-    const summaryText = [
-      `Referente: ${item.referrerBusinessName}`,
-      `Tipo: ${referrerTypeLabel(item.referrerType)}`,
-      `Código: ${item.code ?? 'Sin código activo'}`,
-      `Beneficio invitado: ${item.freeDays} días gratis`,
-      `Puntos acumulados: ${item.rewardPointsAccumulated}`,
-      `Puntos pendientes: ${item.rewardPointsPending}`,
-      `Puntos liquidados: ${item.rewardPointsSettled}`,
-      `Cuentas creadas: ${item.totalReferrals}`,
-      `Conversiones pagas: ${item.paidConversions}`,
-      `Link público: ${item.publicLink}`,
-    ].join('\n');
+  async function copyReferralCode(item: AdminReferralAccount) {
+    if (!item.code) {
+      return;
+    }
 
-    await navigator.clipboard.writeText(summaryText);
+    await navigator.clipboard.writeText(item.code);
   }
 
-  async function copyCommercialAssets(item: AdminReferralAccount) {
-    await navigator.clipboard.writeText([
-      `Referente: ${item.referrerBusinessName}`,
-      `Código: ${item.code ?? 'Sin código activo'}`,
-      `Link público: ${item.publicLink}`,
-      `Widget: ${item.widgetLink}`,
-      item.shareText ? `Texto sugerido: ${item.shareText}` : '',
-      item.widgetSnippet ? `Snippet:\n${item.widgetSnippet}` : '',
-    ].filter(Boolean).join('\n\n'));
+  async function copyReferralLink(item: AdminReferralAccount) {
+    const publicReferralUrl = getReferralPublicUrl(item);
+    if (!publicReferralUrl) {
+      return;
+    }
+
+    await navigator.clipboard.writeText(publicReferralUrl);
+  }
+
+  async function copyWidgetSnippet(item: AdminReferralAccount) {
+    const widgetSnippet = getReferralWidgetSnippet(item);
+    if (!widgetSnippet) {
+      return;
+    }
+
+    await navigator.clipboard.writeText(widgetSnippet);
   }
 
   async function runReferrerAction(referrerId: string, action: 'activate' | 'pause' | 'archive' | 'renew-code' | 'send-kit', payload?: Record<string, unknown>) {
@@ -458,6 +524,7 @@ export function SystemReferralsPage() {
         suggestedCode: '',
         status: 'ACTIVE',
       });
+      setCreateModalOpen(false);
       await refreshData();
     } finally {
       setCreatingReferrer(false);
@@ -465,6 +532,11 @@ export function SystemReferralsPage() {
   }
 
   async function renewCode(item: AdminReferralAccount) {
+    const confirmed = window.confirm(`Vas a renovar el código de ${item.referrerBusinessName}. ¿Querés continuar?`);
+    if (!confirmed) {
+      return;
+    }
+
     const suggestedCode = window.prompt(`Nuevo código para ${item.referrerBusinessName}`, item.code ?? '') ?? '';
     await runReferrerAction(item.referrerId, 'renew-code', {
       suggestedCode: suggestedCode.trim() || undefined,
@@ -484,7 +556,31 @@ export function SystemReferralsPage() {
   }), [auditItems, filters.referrerId, filters.status]);
 
   const visibleLedger = useMemo(() => ledger.filter((item) => !filters.referrerId || item.referrer?.id === filters.referrerId), [filters.referrerId, ledger]);
-  const topAccounts = useMemo(() => [...visibleAccounts].sort((left, right) => right.totalReferrals - left.totalReferrals).slice(0, 5), [visibleAccounts]);
+  const detailReferrer = useMemo(() => visibleAccounts.find((item) => item.referrerId === detailReferrerId) ?? null, [detailReferrerId, visibleAccounts]);
+  const detailReferrerPublicUrl = detailReferrer ? getReferralPublicUrl(detailReferrer) : '';
+  const detailReferrerWidgetSnippet = detailReferrer ? getReferralWidgetSnippet(detailReferrer) : '';
+  const detailLedger = useMemo(() => visibleLedger.filter((item) => item.referrer?.id === detailReferrerId).slice(0, 5), [detailReferrerId, visibleLedger]);
+
+  async function toggleReferrerStatus(item: AdminReferralAccount) {
+    await runReferrerAction(item.referrerId, item.status === 'ACTIVE' ? 'pause' : 'activate');
+  }
+
+  async function archiveReferrer(item: AdminReferralAccount) {
+    const confirmed = window.confirm(`Vas a archivar a ${item.referrerBusinessName}. ¿Querés continuar?`);
+    if (!confirmed) {
+      return;
+    }
+
+    await runReferrerAction(item.referrerId, 'archive');
+  }
+
+  async function sendKit(item: AdminReferralAccount) {
+    if (!item.email || !item.code) {
+      return;
+    }
+
+    await runReferrerAction(item.referrerId, 'send-kit');
+  }
 
   if (loading) {
     return <div className="text-stone-500">Cargando sistema de referidos...</div>;
@@ -523,115 +619,63 @@ export function SystemReferralsPage() {
       </div>
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h2 className="font-display text-2xl text-ink">Alta y kit comercial</h2>
-            <p className="mt-2 max-w-3xl text-sm text-stone-600">Creá referentes externos sin cuenta cliente, definí su código sugerido y dejá listo el material comercial para QR, link público y widget embebible.</p>
-          </div>
-        </div>
-        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createForm.type} onChange={(event) => setCreateForm((current) => ({ ...current, type: event.target.value }))}>
-            <option value="EXTERNAL">Referente externo</option>
-            <option value="PARTNER">Partner</option>
-            <option value="INFLUENCER">Influencer</option>
-            <option value="EVENT">Evento</option>
-            <option value="OTHER">Otro</option>
-          </select>
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Nombre visible" value={createForm.displayName} onChange={(event) => setCreateForm((current) => ({ ...current, displayName: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Nombre público opcional" value={createForm.publicName} onChange={(event) => setCreateForm((current) => ({ ...current, publicName: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Email para enviar kit" value={createForm.email} onChange={(event) => setCreateForm((current) => ({ ...current, email: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Teléfono" value={createForm.phone} onChange={(event) => setCreateForm((current) => ({ ...current, phone: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Código sugerido" value={createForm.suggestedCode} onChange={(event) => setCreateForm((current) => ({ ...current, suggestedCode: event.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="1" max="365" placeholder="Días gratis" value={createForm.freeDays} onChange={(event) => setCreateForm((current) => ({ ...current, freeDays: event.target.value }))} />
-          <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createForm.status} onChange={(event) => setCreateForm((current) => ({ ...current, status: event.target.value }))}>
-            <option value="ACTIVE">Activo</option>
-            <option value="PAUSED">Pausado</option>
-            <option value="ARCHIVED">Archivado</option>
-          </select>
-        </div>
-        <textarea className="mt-4 min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Notas internas para operaciones o comercial" value={createForm.notes} onChange={(event) => setCreateForm((current) => ({ ...current, notes: event.target.value }))} />
-        <div className="mt-4 flex flex-wrap gap-3">
-          <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-50" disabled={creatingReferrer || !createForm.displayName.trim()} onClick={() => void createExternalReferrer()}>
-            {creatingReferrer ? 'Creando referente...' : 'Crear referente externo'}
-          </button>
-        </div>
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[1.05fr_1.35fr]">
-        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="font-display text-2xl text-ink">Ranking de referentes</h2>
-          <p className="mt-2 text-sm text-stone-600">Cuentas con más registros y mayor saldo de recompensa dentro del filtro actual.</p>
-          <div className="mt-5 space-y-3">
-            {topAccounts.map((item) => (
-              <div key={item.referrerId} className="rounded-2xl bg-sand px-4 py-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <p className="font-semibold text-ink">{item.referrerBusinessName}</p>
-                    <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">Código {item.code ?? 'sin activo'}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-2xl font-semibold text-ink">{item.rewardPointsAccumulated}</p>
-                    <p className="text-xs text-stone-500">pts acumulados</p>
-                  </div>
-                </div>
-                <div className="mt-3 flex items-center justify-between text-sm text-stone-600">
-                  <span>{item.totalReferrals} registros</span>
-                  <span>{item.paidConversions} conversiones pagas</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
           <h2 className="font-display text-2xl text-ink">Referentes y códigos</h2>
-          <p className="mt-2 text-sm text-stone-600">Tabla resumida por referente: tipo, código activo, assets públicos, estado operativo y saldo de recompensa pendiente o liquidado.</p>
+          <p className="mt-2 text-sm text-stone-600">Vista compacta para operar referentes, con acciones rápidas por fila y acciones avanzadas dentro del detalle.</p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-black" onClick={() => setCreateModalOpen(true)}>
+                Nuevo referente
+              </button>
+            </div>
+          </div>
           <div className="mt-5 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-stone-200 text-left text-stone-500">
                   <th className="pb-3 pr-4 font-medium">Referente</th>
-                  <th className="pb-3 pr-4 font-medium">Tipo</th>
                   <th className="pb-3 pr-4 font-medium">Código</th>
                   <th className="pb-3 pr-4 font-medium">Beneficio invitado</th>
-                  <th className="pb-3 pr-4 font-medium">Saldo pendiente</th>
-                  <th className="pb-3 pr-4 font-medium">Saldo liquidado</th>
-                  <th className="pb-3 pr-4 font-medium">Canal</th>
-                  <th className="pb-3 pr-4 font-medium">Último referido</th>
+                  <th className="hidden pb-3 pr-4 font-medium md:table-cell">Recompensa</th>
+                  <th className="hidden pb-3 pr-4 font-medium xl:table-cell">Conversión</th>
                   <th className="pb-3 pr-4 font-medium">Estado</th>
                   <th className="pb-3 font-medium">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleAccounts.map((item) => (
-                  <tr key={item.referrerId} className="border-b border-stone-100 align-top">
+                  <tr key={item.referrerId} className="border-b border-stone-100 align-middle">
                     <td className="py-4 pr-4">
                       <div>
                         <p className="font-semibold text-stone-900">{item.referrerBusinessName}</p>
-                        <p className="mt-1 text-xs text-stone-500">ID {item.referrerId}</p>
-                        {item.email ? <p className="mt-1 text-xs text-stone-500">{item.email}</p> : null}
+                        <p className="mt-1 text-xs text-stone-500">{referrerTypeCompactLabel(item.referrerType)}{item.email ? ` · ${item.email}` : item.phone ? ` · ${item.phone}` : ''}</p>
                       </div>
                     </td>
-                    <td className="py-4 pr-4 text-stone-700">{referrerTypeLabel(item.referrerType)}</td>
-                    <td className="py-4 pr-4 text-stone-700">{item.code ?? 'Sin código activo'}</td>
-                    <td className="py-4 pr-4 font-semibold text-ink">{item.freeDays} días gratis</td>
-                    <td className="py-4 pr-4 font-semibold text-ink">{item.rewardPointsPending} pts</td>
-                    <td className="py-4 pr-4 font-semibold text-stone-700">{item.rewardPointsSettled} pts</td>
-                    <td className="py-4 pr-4 text-stone-700">{item.email ?? item.phone ?? 'Sin canal cargado'}</td>
-                    <td className="py-4 pr-4 text-stone-700">{formatDateTime(item.lastReferralAt)}</td>
-                    <td className="py-4 pr-4"><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{item.status}</span></td>
-                    <td className="py-4 text-stone-700">
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => copyAccountSummary(item)}>Copiar resumen</button>
-                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700" onClick={() => void copyCommercialAssets(item)}>Copiar assets</button>
-                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId || !item.email || !item.code} onClick={() => void runReferrerAction(item.referrerId, 'send-kit')}>
-                          {workingReferrerId === item.referrerId ? 'Procesando...' : 'Enviar kit'}
+                    <td className="py-4 pr-4 text-stone-700">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-stone-700">{item.code ?? 'Sin código'}</span>
+                        <button type="button" title="Copiar código" aria-label="Copiar código" disabled={!item.code} onClick={() => void copyReferralCode(item)} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50">
+                          <Copy size={14} />
                         </button>
-                        <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void renewCode(item)}>Renovar código</button>
-                        {item.status !== 'ACTIVE' ? <button type="button" className="rounded-2xl border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void runReferrerAction(item.referrerId, 'activate')}>Activar</button> : null}
-                        {item.status === 'ACTIVE' ? <button type="button" className="rounded-2xl border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void runReferrerAction(item.referrerId, 'pause')}>Pausar</button> : null}
-                        {item.status !== 'ARCHIVED' ? <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-50" disabled={workingReferrerId === item.referrerId} onClick={() => void runReferrerAction(item.referrerId, 'archive')}>Archivar</button> : null}
-                        <button type="button" className="rounded-2xl border border-copper px-3 py-2 text-xs font-semibold text-copper" onClick={() => void createManualAdjustment(item)}>Ajustar puntos</button>
+                      </div>
+                    </td>
+                    <td className="py-4 pr-4 font-semibold text-ink">{item.freeDays} días gratis</td>
+                    <td className="hidden py-4 pr-4 text-stone-700 md:table-cell">{item.rewardPointsPending} pend. / {item.rewardPointsSettled} liq.</td>
+                    <td className="hidden py-4 pr-4 text-stone-700 xl:table-cell">{item.totalReferrals} reg. / {item.paidConversions} pagos</td>
+                    <td className="py-4 pr-4"><span className={`rounded-full border px-3 py-1 text-xs font-semibold ${referrerStatusTone(item.status)}`}>{statusLabel(item.status)}</span></td>
+                    <td className="py-4 text-stone-700">
+                      <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                        <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => setDetailReferrerId(item.referrerId)}>
+                          Ver
+                        </button>
+                        <button type="button" title="Copiar link" aria-label="Copiar link" className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void copyReferralLink(item)}>
+                          <Link2 size={14} />
+                          <span className="hidden sm:inline">Copiar link</span>
+                        </button>
+                        <button type="button" disabled={workingReferrerId === item.referrerId || !item.email || !item.code} title={!item.email ? 'Falta email para enviar el kit' : undefined} className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void sendKit(item)}>
+                          Enviar kit
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -648,8 +692,171 @@ export function SystemReferralsPage() {
               </div>
             </div>
           ) : null}
-        </div>
       </div>
+
+      {createModalOpen ? (
+        <div className="fixed inset-0 z-20 grid place-items-center bg-black/35 p-6">
+          <div className="w-full max-w-5xl rounded-[2rem] bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Nuevo referente</p>
+                <h2 className="mt-2 font-display text-3xl text-ink">Alta y kit comercial</h2>
+                <p className="mt-2 max-w-3xl text-sm text-stone-600">Creá referentes externos sin cuenta cliente, definí su código sugerido y dejá listo el material comercial para QR, link público y widget embebible.</p>
+              </div>
+              <button type="button" aria-label="Cerrar alta de referente" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 text-stone-600 transition hover:bg-stone-50" onClick={() => setCreateModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createForm.type} onChange={(event) => setCreateForm((current) => ({ ...current, type: event.target.value }))}>
+                <option value="EXTERNAL">Referente externo</option>
+                <option value="PARTNER">Partner</option>
+                <option value="INFLUENCER">Influencer</option>
+                <option value="EVENT">Evento</option>
+                <option value="OTHER">Otro</option>
+              </select>
+              <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Nombre visible" value={createForm.displayName} onChange={(event) => setCreateForm((current) => ({ ...current, displayName: event.target.value }))} />
+              <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Nombre público opcional" value={createForm.publicName} onChange={(event) => setCreateForm((current) => ({ ...current, publicName: event.target.value }))} />
+              <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Email para enviar kit" value={createForm.email} onChange={(event) => setCreateForm((current) => ({ ...current, email: event.target.value }))} />
+              <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Teléfono" value={createForm.phone} onChange={(event) => setCreateForm((current) => ({ ...current, phone: event.target.value }))} />
+              <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Código sugerido" value={createForm.suggestedCode} onChange={(event) => setCreateForm((current) => ({ ...current, suggestedCode: event.target.value }))} />
+              <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="1" max="365" placeholder="Días gratis" value={createForm.freeDays} onChange={(event) => setCreateForm((current) => ({ ...current, freeDays: event.target.value }))} />
+              <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createForm.status} onChange={(event) => setCreateForm((current) => ({ ...current, status: event.target.value }))}>
+                <option value="ACTIVE">Activo</option>
+                <option value="PAUSED">Pausado</option>
+                <option value="ARCHIVED">Archivado</option>
+              </select>
+            </div>
+            <textarea className="mt-4 min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder="Notas internas para operaciones o comercial" value={createForm.notes} onChange={(event) => setCreateForm((current) => ({ ...current, notes: event.target.value }))} />
+            <div className="mt-4 flex flex-wrap justify-end gap-3">
+              <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => setCreateModalOpen(false)}>
+                Cancelar
+              </button>
+              <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-50" disabled={creatingReferrer || !createForm.displayName.trim()} onClick={() => void createExternalReferrer()}>
+                {creatingReferrer ? 'Creando referente...' : 'Crear referente'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {detailReferrer ? (
+        <div className="fixed inset-0 z-20 flex items-stretch justify-end bg-black/35">
+          <div className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Ver / editar</p>
+                <h2 className="mt-2 font-display text-3xl text-ink">{detailReferrer.referrerBusinessName}</h2>
+                <p className="mt-2 text-sm text-stone-600">Detalle operativo, assets y administración del referente.</p>
+              </div>
+              <button type="button" aria-label="Cerrar detalle" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 text-stone-600 transition hover:bg-stone-50" onClick={() => setDetailReferrerId(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="mt-6 space-y-6">
+              <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <h3 className="font-semibold text-ink">Datos</h3>
+                <p className="mt-1 text-xs text-stone-500">Campos de solo lectura en esta etapa. La edición queda preparada para un endpoint de actualización.</p>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Nombre público</p><p className="mt-1 text-sm text-stone-900">{detailReferrer.referrerPublicName || 'Sin nombre público'}</p></div>
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Tipo</p><p className="mt-1 text-sm text-stone-900">{referrerTypeLabel(detailReferrer.referrerType)}</p></div>
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Email</p><p className="mt-1 text-sm text-stone-900">{detailReferrer.email || 'Sin email'}</p></div>
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Teléfono</p><p className="mt-1 text-sm text-stone-900">{detailReferrer.phone || 'Sin teléfono'}</p></div>
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado</p><p className="mt-1 text-sm text-stone-900">{statusLabel(detailReferrer.status)}</p></div>
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">ID técnico / legacy</p><p className="mt-1 break-all text-sm text-stone-900">{detailReferrer.referrerId}</p></div>
+                  <div className="md:col-span-2"><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Notas internas</p><p className="mt-1 text-sm text-stone-900">{detailReferrer.notes || 'Sin notas cargadas'}</p></div>
+                </div>
+              </section>
+
+              <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <h3 className="font-semibold text-ink">Código y assets</h3>
+                <div className="mt-4 grid gap-4 md:grid-cols-[1fr_auto]">
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Código activo</p>
+                      <div className="mt-1 flex items-start gap-2">
+                        <p className="min-w-0 flex-1 text-sm font-semibold text-stone-900">{detailReferrer.code || 'Sin código activo'}</p>
+                        <button type="button" title="Copiar código" aria-label="Copiar código" className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-300 text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" disabled={!detailReferrer.code} onClick={() => void copyReferralCode(detailReferrer)}>
+                          <Copy size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Link público</p>
+                        {detailReferrerPublicUrl ? <a href={detailReferrerPublicUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-copper transition hover:text-ink">Abrir link público</a> : null}
+                      </div>
+                      <div className="mt-1 flex items-start gap-2">
+                        <p className="min-w-0 flex-1 break-all text-sm text-stone-900">{detailReferrerPublicUrl || 'Sin link público disponible'}</p>
+                        <button type="button" title="Copiar link público" aria-label="Copiar link público" className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-300 text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" disabled={!detailReferrerPublicUrl} onClick={() => void copyReferralLink(detailReferrer)}>
+                          <Copy size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Widget iframe</p>
+                      <div className="mt-1 flex items-start gap-2">
+                        <p className="min-w-0 flex-1 break-all text-sm text-stone-900">{detailReferrerWidgetSnippet || 'Sin widget disponible'}</p>
+                        <button type="button" title="Copiar iframe" aria-label="Copiar iframe" className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-300 text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" disabled={!detailReferrerWidgetSnippet} onClick={() => void copyWidgetSnippet(detailReferrer)}>
+                          <Copy size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    {detailReferrer.code && detailReferrerPublicUrl ? (
+                      <div data-testid="referral-qr" data-qr-value={detailReferrerPublicUrl} className="flex flex-col items-center gap-2 rounded-2xl border border-stone-200 bg-white p-3">
+                        <QRCodeSVG value={detailReferrerPublicUrl} size={128} level="M" includeMargin />
+                        <p className="text-sm font-semibold uppercase tracking-[0.14em] text-stone-900">{detailReferrer.code}</p>
+                      </div>
+                    ) : (
+                      <div className="grid h-32 w-32 place-items-center rounded-2xl border border-dashed border-stone-300 px-3 text-center text-xs text-stone-500">No hay QR disponible para este referente.</div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <h3 className="font-semibold text-ink">Recompensas</h3>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Saldo pendiente</p><p className="mt-1 text-sm text-stone-900">{detailReferrer.rewardPointsPending} pts</p></div>
+                  <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Saldo liquidado</p><p className="mt-1 text-sm text-stone-900">{detailReferrer.rewardPointsSettled} pts</p></div>
+                </div>
+                <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Últimos movimientos</p>
+                  <div className="mt-3 space-y-2">
+                    {detailLedger.length > 0 ? detailLedger.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-4 text-sm text-stone-700">
+                        <span>{item.reason ?? item.description ?? item.event ?? item.type}</span>
+                        <span className="font-semibold text-stone-900">{item.points} pts</span>
+                      </div>
+                    )) : <p className="text-sm text-stone-500">Sin movimientos cargados para este referente dentro del filtro actual.</p>}
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" className="rounded-2xl border border-copper px-3 py-2 text-sm font-semibold text-copper transition hover:bg-copper/5" onClick={() => void createManualAdjustment(detailReferrer)}>Ajustar puntos</button>
+                  {detailLedger.find((item) => item.type === 'REFERRER_REWARD' && item.status !== 'SETTLED' && item.status !== 'CANCELLED') ? (
+                    <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void settleLedger(detailLedger.find((item) => item.type === 'REFERRER_REWARD' && item.status !== 'SETTLED' && item.status !== 'CANCELLED')?.id ?? '')}>
+                      Marcar liquidado
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+
+              <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <h3 className="font-semibold text-ink">Administración</h3>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" disabled={workingReferrerId === detailReferrer.referrerId || !detailReferrer.email || !detailReferrer.code} title={!detailReferrer.email ? 'Falta email para enviar el kit' : undefined} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void sendKit(detailReferrer)}>Enviar kit</button>
+                  <button type="button" disabled={workingReferrerId === detailReferrer.referrerId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void renewCode(detailReferrer)}>Renovar código</button>
+                  <button type="button" disabled={workingReferrerId === detailReferrer.referrerId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void toggleReferrerStatus(detailReferrer)}>{detailReferrer.status === 'ACTIVE' ? 'Pausar' : 'Activar'}</button>
+                  <button type="button" disabled={workingReferrerId === detailReferrer.referrerId || detailReferrer.status === 'ARCHIVED'} className="rounded-2xl border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void archiveReferrer(detailReferrer)}>Archivar</button>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <h2 className="font-display text-2xl text-ink">Filtros de auditoría</h2>
