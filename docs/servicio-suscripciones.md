@@ -1,8 +1,17 @@
 # Servicio de Suscripciones
 
-Esta documentacion resume el servicio de suscripciones actualmente implementado en Barberia Manager, con foco en el flujo recurrente de Mercado Pago, los cambios de plan, el control de acceso y la auditoria operativa.
+Esta documentacion resume el estado actual del servicio de suscripciones SaaS en Barberos.fashion, con foco en el flujo recurrente para Argentina, la preservacion de Rebill, la seleccion de provider y la separacion entre superficies operativas y analiticas.
 
-## Objetivo
+## Estado operativo actual
+
+- Argentina / `AR` es el pais comercial activo en esta etapa.
+- `ARS` es la moneda operativa default.
+- Mercado Pago es el provider SaaS default para Argentina.
+- Rebill sigue preservado como provider tecnico y experimental, pero no es el default para Argentina.
+- La matriz multi-pais y multi-provider sigue existiendo.
+- Este diseño no elimina la futura expansion multi-pais; solo deja a Argentina como mercado activo actual.
+
+## Objetivo del servicio
 
 El sistema separa claramente:
 
@@ -10,16 +19,17 @@ El sistema separa claramente:
 - el estado real de la suscripcion
 - los cambios programados de plan
 - el acceso efectivo al dashboard
+- la analitica agregada de negocio para Superadmin
 
-La plataforma no habilita ni mantiene acceso premium solo por una redireccion del frontend. La fuente de verdad es siempre el backend, apoyado por persistencia local, webhooks y sincronizacion contra Mercado Pago.
+La fuente de verdad sigue siendo el backend, apoyado por persistencia local, webhooks y sincronizacion segura. Una redireccion del frontend no activa por si sola una cuenta paga.
 
 ## Modelo de datos
 
-El servicio se apoya en tres entidades principales en Prisma:
+Las entidades principales siguen siendo:
 
-- `AccountSubscription`: snapshot vivo de la suscripcion de la cuenta.
-- `AccountSubscriptionChange`: bitacora funcional de cambios de plan y lifecycle.
-- `PaymentWebhookEvent`: auditoria tecnica de eventos recibidos desde el proveedor.
+- `AccountSubscription`: snapshot vivo de la suscripcion de la cuenta
+- `AccountSubscriptionChange`: bitacora funcional de cambios de plan y lifecycle
+- `PaymentWebhookEvent`: auditoria tecnica de eventos recibidos desde el provider
 
 Estados de suscripcion soportados:
 
@@ -27,367 +37,204 @@ Estados de suscripcion soportados:
 - `PENDING_PAYMENT`
 - `PENDING_ACTIVATION`
 - `ACTIVE`
-- `PAST_DUE`
 - `GRACE_PERIOD`
+- `PAST_DUE`
 - `PAYMENT_FAILED`
 - `SUSPENDED`
 - `CANCELLED`
 
-Estados de cambio de plan soportados:
+Movimientos y cambios relevantes:
 
-- `NONE`
-- `UPGRADE_PENDING`
-- `DOWNGRADE_SCHEDULED`
-- `CANCELLATION_SCHEDULED`
-- `CANCELLED`
-- `REACTIVATION_PENDING`
-
-Tipos de auditoria funcional:
-
-- `UPGRADE`
-- `DOWNGRADE`
-- `CANCELLATION`
-- `REACTIVATION`
-- `WEBHOOK_SYNC`
-- `PAYMENT_APPROVED`
-- `PAYMENT_FAILED`
-- `REPLACED`
-
-Ademas de los campos basicos, la suscripcion guarda:
-
-- `provider`, `providerReferenceType`, `providerReferenceId`, `providerPaymentId`
-- `externalReference`
-- `pendingPlan`, `changeEffectiveAt`, `cancelAtPeriodEnd`
-- `checkoutUrl`
-- `lastProviderStatus`, `lastPaymentStatus`, `lastPaymentAt`
-- `activatedAt`, `nextBillingAt`, `gracePeriodEndsAt`, `cancelledAt`
-- `recurringAmount`, `recurringCurrency`, `recurringInterval`, `recurringIntervalUnit`
+- upgrades
+- downgrades
+- cancelaciones
+- reactivaciones
+- sincronizaciones por webhook
+- eventos de pago aprobado o fallido
 
 ## Estado efectivo y control de acceso
 
-El acceso no depende solo del `status` crudo guardado en base. El backend calcula un estado efectivo:
+El acceso no depende solo del `status` crudo guardado en base. El backend calcula un estado efectivo para decidir si la cuenta entra, queda pendiente, suspendida o cancelada.
 
-- si la suscripcion esta `ACTIVE` y todavia no vencio `nextBillingAt`, sigue `ACTIVE`
-- si vencio `nextBillingAt` pero sigue dentro de `gracePeriodEndsAt`, pasa a `GRACE_PERIOD`
-- si ya vencio la gracia, pasa a `PAST_DUE`
+Regla actual de acceso:
 
-La decision de acceso queda asi:
-
-- `TRIAL`, `ACTIVE`, `GRACE_PERIOD`: acceso permitido al dashboard
+- `TRIAL`, `ACTIVE`, `GRACE_PERIOD`: acceso operativo permitido
 - `PENDING_PAYMENT`, `PENDING_ACTIVATION`, `PAST_DUE`, `PAYMENT_FAILED`: redireccion a pago pendiente
-- `SUSPENDED`: redireccion a pantalla suspendida
-- `CANCELLED`: redireccion a pantalla cancelada
+- `SUSPENDED`: pantalla suspendida
+- `CANCELLED`: pantalla cancelada
 
-Esto evita habilitar operaciones por una URL de retorno del proveedor si el backend no confirmo el estado real.
+Esto evita activar operaciones por una simple URL de retorno del provider.
 
-## Provision inicial de suscripcion
+## Provision inicial de la suscripcion
 
-Cuando una cuenta nace, el backend crea siempre un registro de suscripcion inicial.
+Cuando nace una cuenta, el backend crea una suscripcion inicial.
 
 Regla actual:
 
 - plan gratuito: `TRIAL`
-- plan pago con pais soportado por Mercado Pago: `PENDING_PAYMENT`
-- plan pago sin pasarela automatica para ese pais: `PENDING_ACTIVATION` con proveedor manual
+- plan pago con provider automatico disponible para ese pais: `PENDING_PAYMENT`
+- plan pago sin pasarela automatica disponible: `PENDING_ACTIVATION`
 
-Esto permite unificar el lifecycle desde el primer momento, incluso antes de que exista un cobro exitoso.
+## Seleccion de provider
 
-## Proveedor automatico: Mercado Pago recurrente
+La seleccion de provider para SaaS esta centralizada y no debe romper la arquitectura futura.
 
-El flujo nuevo principal usa `preapproval` de Mercado Pago para suscripciones recurrentes.
+Reglas actuales:
 
-### Resolucion de credenciales
+- `AR + ARS => MERCADO_PAGO`
+- Rebill no es default para Argentina
+- pais desconocido no debe caer silenciosamente a Argentina
+- los paises inactivos en web quedan controlados como inactivos o `proximamente`
+- la matriz multi-pais y multi-provider sigue viva para futura expansion
 
-La plataforma resuelve las credenciales de Mercado Pago con prioridad estricta:
+Consecuencia operativa:
 
-- primero configuracion activa cifrada en DB
-- si no existe DB activa, fallback operativo desde `.env`
-- si existe DB activa pero invalida o incompleta, no cae silenciosamente a `.env`
+- Argentina usa Mercado Pago como flujo recurrente principal
+- otros providers o paises no activos no deben presentarse como oferta comercial habilitada en la web
 
-El panel `Sistema > Mercado Pago` expone:
+## Validaciones antes de crear suscripcion recurrente
 
-- fuente activa: `database`, `environment_fallback` o `missing`
-- estado operativo
-- warning visible cuando se usa `.env`
-- accion para importar desde `.env` hacia DB cifrada
+Antes de crear una suscripcion recurrente, el backend valida como minimo:
 
-Esto permite continuidad operativa inicial sin perder el objetivo de centralizar secretos y validacion del vendedor en backend.
+- importe minimo `ARS 15` para Argentina
+- `payer_email` requerido y valido
+- `back_url` real y soportada
+- plan pago valido
+- moneda `ARS` para Argentina
+
+Comportamiento esperado:
+
+- montos menores a `15` se bloquean localmente antes de llamar a Mercado Pago
+- `ARS 15` exactos es valido
+- si `payer_email` no puede resolverse desde cuenta o usuario, el endpoint falla con error controlado
+- la ruta real de retorno es `/payment/mercadopago/return`
+- `success_url` o `return_url` no activan la cuenta por si solas
+
+## Mercado Pago recurrente
 
 Endpoint principal:
 
 - `POST /api/payments/mercado-pago/recurring-subscriptions`
 
-Comportamiento:
+Comportamiento resumido:
 
-1. valida que el usuario sea duenio de la cuenta o tenga acceso a ella
-2. normaliza pais y plan objetivo
-3. persiste el plan objetivo en la suscripcion
-4. valida reglas locales previas al `preapproval` e intenta crear la suscripcion recurrente en Mercado Pago
-5. guarda `providerReferenceType = PREAPPROVAL`
-6. persiste `providerReferenceId`, `checkoutUrl`, monto recurrente y proximo cobro
-7. si Mercado Pago devuelve suscripcion ya activa, aplica el plan a la cuenta
+1. valida acceso del usuario a la cuenta
+2. resuelve provider, pais, moneda y plan objetivo
+3. valida reglas locales del flujo recurrente
+4. crea el `preapproval` si la configuracion es valida
+5. persiste referencias del provider, checkout y datos recurrentes
+6. activa o mantiene el estado segun confirmacion backend segura
 
-Regla operativa adicional para Argentina:
+## Webhooks y sincronizacion
 
-- si `countryCode = AR` y `currency_id = ARS`, el `transaction_amount` minimo para `preapproval` es `15`
-- si el precio configurado del plan queda por debajo de ese minimo, el backend bloquea localmente la solicitud y no llama a Mercado Pago
-- `payer_email` debe estar presente y ser válido antes de crear el `preapproval`
-- el `back_url` del `preapproval` se envía como raíz pública compatible; si la configuración trae un path válido, el backend lo normaliza al origin raíz antes de llamar a Mercado Pago
-- esto evita rechazos remotos ambiguos como `403 PA_UNAUTHORIZED_RESULT_FROM_POLICIES` cuando el problema real es el monto minimo
-
-Fallbacks previstos:
-
-- si el pais no soporta Mercado Pago, pasa a `PENDING_ACTIVATION` con proveedor manual
-- si Mercado Pago no esta configurado o falla la creacion, la cuenta queda `PENDING_PAYMENT` con diagnostico persistido en `lastProviderStatus`
-
-## Sincronizacion de estado
-
-El backend sincroniza suscripciones por tres caminos:
-
-- callback de pantalla con `GET /api/payments/subscription-status`
-- webhook de Mercado Pago
-- aplicacion local de cambios programados por fecha
-
-### Recursos sincronizados
-
-Se soportan estos recursos de Mercado Pago:
+Recursos soportados:
 
 - `payment`
 - `preapproval`
 - `authorized_payment`
 
-Logica resumida:
+Rol de cada uno:
 
-- `payment`: sincroniza pagos de checkout clasico
-- `preapproval`: sincroniza el estado general de la suscripcion recurrente
-- `authorized_payment`: sincroniza el cobro concreto del ciclo recurrente y actualiza `lastPaymentStatus`
+- `payment`: checkout clasico
+- `preapproval`: estado general de la suscripcion recurrente
+- `authorized_payment`: cobro del ciclo recurrente
 
-El webhook es idempotente: registra el evento y vuelve a aplicar sincronizacion sin romper el estado local ante duplicados.
+La activacion y conciliacion dependen de backend, webhook o sincronizacion segura. No dependen solo del retorno visual del checkout.
 
-## Politica de cambios de plan
+## Cambios de plan
 
 ### Upgrade
 
-Endpoint:
+- crea una nueva suscripcion recurrente cuando corresponde
+- la cuenta sigue operando con el plan actual hasta confirmacion segura
+- `pendingPlan` y `changeStatus` mantienen el cambio programado
 
-- `POST /api/payments/subscription/change-plan`
+### Downgrade
 
-Si el plan objetivo es mayor al actual:
+- si sigue siendo plan pago, se agenda para el siguiente ciclo
+- si baja a `INITIAL`, se desactiva la renovacion automatica y se respeta el periodo ya pago
 
-1. se crea un nuevo `preapproval`
-2. la cuenta sigue operando con su plan actual
-3. la suscripcion queda con `changeStatus = UPGRADE_PENDING`
-4. `pendingPlan` guarda el nuevo plan
-5. cuando Mercado Pago confirma la nueva suscripcion como `ACTIVE`, el backend aplica el upgrade
-6. si corresponde, intenta cancelar la referencia recurrente anterior
+### Cancelacion
 
-Punto importante:
-
-- el `plan` de la cuenta no cambia al pedir el upgrade; cambia solo cuando el proveedor confirma la nueva suscripcion
-
-### Downgrade entre planes pagos
-
-Si el plan objetivo es menor pero sigue siendo pago:
-
-1. se actualiza el `preapproval` actual para el proximo ciclo
-2. la suscripcion queda `DOWNGRADE_SCHEDULED`
-3. `pendingPlan` guarda el plan futuro
-4. `changeEffectiveAt` define cuando aplicar el cambio
-5. hasta entonces la cuenta sigue con el plan vigente
-
-### Downgrade a `INITIAL`
-
-Si el destino es el plan gratuito:
-
-1. se cancela la renovacion automatica en Mercado Pago
-2. la suscripcion queda `DOWNGRADE_SCHEDULED`
-3. el plan actual sigue activo hasta fin de ciclo
-4. cuando llega `changeEffectiveAt`, la cuenta vuelve a `INITIAL` y la suscripcion queda en `TRIAL`
-
-### Cancelacion del servicio
-
-Endpoint:
-
-- `POST /api/payments/subscription/cancel`
-
-Comportamiento:
-
-1. cancela la renovacion automatica del `preapproval` actual
-2. deja la cuenta operativa hasta fin del periodo ya pago
-3. marca `changeStatus = CANCELLATION_SCHEDULED`
-4. programa `pendingPlan = INITIAL`
-5. al vencer el periodo, la cuenta vuelve a `INITIAL` y la suscripcion pasa a `TRIAL` con `changeStatus = CANCELLED`
+- deja la cuenta operativa hasta fin del periodo abonado
+- programa la vuelta a `INITIAL`
 
 ### Reactivacion
 
-Endpoint:
+- limpia la cancelacion programada y reactiva el flujo cuando aplica
 
-- `POST /api/payments/subscription/reactivate`
+## Superficies de producto y navegacion
 
-Comportamiento:
+### Configuraciones > Planes
 
-1. solo aplica si existe una cancelacion programada
-2. reactiva el `preapproval` en Mercado Pago
-3. limpia `pendingPlan`, `changeEffectiveAt` y `cancelAtPeriodEnd`
-4. devuelve la suscripcion a `changeStatus = NONE`
+`Configuraciones > Planes` sigue siendo la superficie para administrar:
 
-## Transiciones diferidas locales
+- precios mensuales y anuales
+- moneda
+- limites
+- features
+- usuarios, barberos y sucursales
+- landing publica
+- reservas publicas
+- modulos disponibles
 
-El backend tambien ejecuta cambios locales por fecha con `applyDueSubscriptionTransition()`.
+Planes no debe moverse fuera de Configuraciones.
 
-Casos cubiertos:
+### Donde se mira cada cosa en Superadmin
 
-- aplicar un downgrade programado
-- aplicar una cancelacion programada
+- no existe menu visible `Pagos`
+- no existe menu visible `Mercado Pago`
+- los cobros se miran desde `Dashboard > Ventas SaaS`
+- los estados de abono se miran desde `Dashboard > Suscripciones`
+- los riesgos tecnicos y comerciales se miran desde `Dashboard > Riesgos` y desde `Configuraciones > Auditoria tecnica` o `Configuraciones > Variables de entorno` segun el caso
 
-Esto asegura que una cuenta cambie de estado aunque no entre un webhook exactamente al momento del vencimiento.
+### Reglas de producto que no deben romperse
 
-## Endpoints disponibles
+- no recrear menu `Sistema`
+- no crear menu `Pagos`
+- no crear menu `Mercado Pago`
+- no mover `Planes` fuera de `Configuraciones`
+- Dashboard muestra metricas y monitoreo
+- Configuraciones administra variables, planes, backups, auditoria, versiones, seguridad y alertas tecnicas
+- `Cuentas` operativo y `Dashboard > Cuentas` no son lo mismo
+- `Referidos` operativo y `Dashboard > Referidos` no son lo mismo
+- Rebill no se elimina aunque Argentina use Mercado Pago por defecto
 
-### Estado e historial
+## Dashboard Superadmin relacionado
+
+La separacion actual de Superadmin es:
+
+- `Dashboard`: estadisticas, monitoreo y control
+- `Cuentas`: gestion operativa
+- `Referidos`: gestion operativa
+- `Notificaciones`: superficie global reservada
+- `Configuraciones`: administracion tecnica y comercial
+
+## Endpoints principales del servicio y analitica asociada
+
+Estado e historial:
 
 - `GET /api/payments/subscription-status`
 - `GET /api/payments/subscription/history`
 
-### Gestion de plan
+Gestion de plan:
 
 - `POST /api/payments/subscription/change-plan`
 - `POST /api/payments/subscription/cancel`
 - `POST /api/payments/subscription/reactivate`
 
-### Mercado Pago recurrente
+Mercado Pago recurrente:
 
 - `POST /api/payments/mercado-pago/recurring-subscriptions`
 - `POST /api/payments/mercado-pago/webhook`
 
-### Diagnostico tecnico
+Analitica Superadmin:
 
-- `GET /api/payments/mercadopago/debug/me`
-- `GET /api/payments/mercadopago/status/:paymentId`
-- `GET /api/payments/mercadopago/preference/:preferenceId`
-- `GET /api/payments/mercadopago/preapproval/:preapprovalId`
-- `GET /api/payments/mercadopago/authorized-payment/:authorizedPaymentId`
+- `GET /api/platform/dashboard/summary`
+- `GET /api/platform/revenue/monthly`
+- `GET /api/platform/subscriptions/summary`
+- `GET /api/platform/risks/summary`
 
-Para incidentes de `preapproval` recurrente, capturar al menos:
+## Nota sobre Rebill
 
-- `transaction_amount`
-- `currency_id`
-- `application_id` si está presente
-- `x-request-id` de la respuesta de Mercado Pago
-
-Evidencia manual ya confirmada en MLA:
-
-- `transaction_amount = 15` sin `payer_email` devuelve `400 payer_email is required`
-- `transaction_amount = 15` con `back_url = https://app.barberos.fashion/payment/success` devuelve `400 Invalid value for back_url`
-- `transaction_amount = 15` con `payer_email` válido y `back_url = https://app.barberos.fashion` devuelve `201 pending` con `init_point`
-
-### Compatibilidad previa
-
-Sigue existiendo el flujo anterior de checkout no recurrente:
-
-- `POST /api/payments/mercado-pago/subscriptions`
-
-Pero la implementacion nueva y recomendada para el servicio de suscripciones es la recurrente basada en `PREAPPROVAL`.
-
-## Frontend afectado
-
-La implementacion no quedo solo en backend. Tambien se incorporaron pantallas y reglas en web.
-
-### Ruteo y gating
-
-- el `App.tsx` redirige automaticamente segun el estado de acceso resuelto
-- cuentas sin pago al dia no entran al dashboard operativo
-
-### Pantallas de pago
-
-- `PaymentPendingPage`: consulta estado, reintenta checkout recurrente y muestra diagnostico
-- `PaymentSuccessPage`: verifica activacion post-retorno
-- `PaymentFailurePage`: permite reintentar cuando el checkout no quedo aprobado
-- `PaymentCancelledPage`: informa cancelacion
-- `PaymentSuspendedPage`: informa suspension backend
-
-### Configuracion
-
-En `ConfiguracionPage` se incorporo gestion operativa del plan:
-
-- ver estado de suscripcion
-- ver proximo cobro y fin de gracia
-- ver `pendingPlan`, `changeStatus` y `changeEffectiveAt`
-- solicitar upgrade y downgrade
-- cancelar renovacion
-- reactivar renovacion
-- consultar historial de cambios recientes
-
-## Auditoria y trazabilidad
-
-La solucion separa auditoria tecnica de auditoria funcional.
-
-### Auditoria tecnica
-
-`PaymentWebhookEvent` registra:
-
-- proveedor
-- tipo de evento
-- accion
-- recurso y request id
-- payload serializado
-- cuenta y suscripcion asociadas cuando se resuelven
-- `processedAt`
-
-### Auditoria funcional
-
-`AccountSubscriptionChange` registra:
-
-- tipo de cambio
-- estado funcional
-- plan anterior y siguiente
-- referencias del proveedor antes y despues
-- fecha efectiva
-- nota y payload opcional
-- marca de procesamiento
-
-Esto permite responder tanto preguntas tecnicas como operativas.
-
-## Cobertura automatizada
-
-Hay tests especificos para el flujo recurrente, incluyendo:
-
-- alta de suscripcion recurrente
-- activacion por webhook `preapproval`
-- upgrade pendiente sin cambio inmediato del plan de cuenta
-- downgrade programado
-- cancelacion con mantenimiento de acceso hasta fin de ciclo
-- historial de cambios
-- idempotencia ante webhooks duplicados
-- sincronizacion de cobros recurrentes aprobados y rechazados
-- rechazo de segunda suscripcion activa para el mismo plan
-
-## Restricciones y decisiones actuales
-
-- El dashboard no se habilita por volver desde `success_url`.
-- Los cambios programados siguen dependiendo del backend, no del frontend.
-- `MercadoPago` puede convivir con fallback manual por pais.
-- El flujo de upgrade prioriza consistencia sobre inmediatez: primero confirma proveedor, despues cambia el plan operativo.
-- El sistema conserva el flujo previo de preferencias simples, pero la estrategia nueva es suscripcion recurrente.
-
-## Archivos clave
-
-- `apps/api/prisma/schema.prisma`
-- `apps/api/src/lib/payments.ts`
-- `apps/api/src/lib/account-access.ts`
-- `apps/api/src/services/account-subscription.service.ts`
-- `apps/api/src/modules/payments.ts`
-- `apps/api/src/modules/payments.recurring.test.ts`
-- `apps/web/src/App.tsx`
-- `apps/web/src/pages/PaymentPendingPage.tsx`
-- `apps/web/src/pages/PaymentSuccessPage.tsx`
-- `apps/web/src/pages/PaymentFailurePage.tsx`
-- `apps/web/src/pages/PaymentCancelledPage.tsx`
-- `apps/web/src/pages/PaymentSuspendedPage.tsx`
-- `apps/web/src/pages/ConfiguracionPage.tsx`
-
-## Relacion con la guia de testing
-
-La guia `docs/payments-mercado-pago-testing.md` sigue siendo la referencia de sandbox, credenciales, pruebas locales y debugging de Mercado Pago.
-
-Este documento complementa esa guia explicando el servicio de suscripciones como funcionalidad de producto y como diseño tecnico persistido dentro del sistema.
+Rebill sigue preservado. No fue eliminado del sistema. Lo que cambio es la politica operativa visible para el lanzamiento actual de Argentina: el default SaaS es Mercado Pago.

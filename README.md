@@ -72,6 +72,8 @@ Pendiente para próximas iteraciones:
 
 - `docs/servicio-suscripciones.md`: servicio de suscripciones, cambios de plan, webhooks, acceso y trazabilidad.
 - `docs/payments-mercado-pago-testing.md`: sandbox, configuracion y pruebas locales de Mercado Pago.
+- `docs/argentina-only-launch.md`: alcance comercial actual Argentina-only, defaults AR/ARS/Mercado Pago y checklist previo a produccion.
+- `docs/superadmin-dashboard-estadisticas.md`: separacion Dashboard vs modulos operativos, menu Superadmin, metricas y endpoints analiticos.
 - `docs/notificaciones-in-app.md`: arquitectura inicial de notificaciones in-app, polling, badge, toast y sonido.
 - `docs/usuarios-prueba.md`: usuarios seed y cuentas de prueba para validaciones operativas.
 
