@@ -1,4 +1,4 @@
-import { normalizeCountryCode, paymentProviderSchema, supportsMercadoPagoCountry, type AccountPlan, type PaymentProvider } from '@barberos/shared';
+import { defaultSaasPaymentProviderPolicy, getDefaultSaasPaymentProviderForCountry, normalizeCountryCode, paymentProviderSchema, supportsMercadoPagoCountry, type AccountPlan, type PaymentProvider } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { resolveMercadoPagoRuntimeConfig } from './mercadopago-config.service';
 import { resolvePlanCommercialSnapshot } from './plan-catalog.service';
@@ -96,14 +96,7 @@ const settingsCategory = 'payments.subscription-provider-selection';
 export const subscriptionProviderPolicySettingKey = 'payments.subscriptionProviderPolicy';
 export const subscriptionProviderOverrideKeyPrefix = 'payments.subscriptionProviderOverride.';
 
-export const defaultSubscriptionProviderPolicy = {
-  AR: 'MERCADO_PAGO',
-  BR: 'REBILL',
-  CL: 'REBILL',
-  CO: 'REBILL',
-  MX: 'REBILL',
-  PE: 'REBILL',
-} as const satisfies Record<string, PaymentProvider>;
+export const defaultSubscriptionProviderPolicy = defaultSaasPaymentProviderPolicy satisfies Record<string, PaymentProvider>;
 
 export type SubscriptionProviderPolicyCountry = keyof typeof defaultSubscriptionProviderPolicy;
 export type SubscriptionProviderPolicy = Record<SubscriptionProviderPolicyCountry, PaymentProvider>;
@@ -497,16 +490,17 @@ function validateSelectedProvider(
 
 function resolveCountryDefaultProvider(countryCode: string): PaymentProvider | null {
   const normalizedCountryCode = normalizeCountryCode(countryCode);
+  const defaultProvider = getDefaultSaasPaymentProviderForCountry(normalizedCountryCode);
 
-  if (defaultSubscriptionProviderPolicy.AR === 'MERCADO_PAGO' && normalizedCountryCode === 'AR') {
+  if (defaultProvider === 'MERCADO_PAGO') {
     return 'MERCADO_PAGO';
   }
 
-  if (rebillDefaultCountries.has(normalizedCountryCode as SubscriptionProviderPolicyCountry)) {
+  if (defaultProvider === 'REBILL' && rebillDefaultCountries.has(normalizedCountryCode as SubscriptionProviderPolicyCountry)) {
     return 'REBILL';
   }
 
-  return null;
+  return defaultSubscriptionProviderPolicy[normalizedCountryCode as SubscriptionProviderPolicyCountry] ?? null;
 }
 
 export function resolveSubscriptionProviderSelection(

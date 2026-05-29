@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, paymentProviderSchema } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema } from '@barberos/shared';
 import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
@@ -535,22 +535,7 @@ function recommendationForCountry(countryCode: keyof typeof defaultSubscriptionP
 }
 
 function currencyForCountry(countryCode: keyof typeof defaultSubscriptionProviderPolicy) {
-  switch (countryCode) {
-    case 'AR':
-      return 'ARS';
-    case 'BR':
-      return 'BRL';
-    case 'CL':
-      return 'CLP';
-    case 'CO':
-      return 'COP';
-    case 'MX':
-      return 'MXN';
-    case 'PE':
-      return 'PEN';
-    default:
-      return 'ARS';
-  }
+  return getBillingCurrencyForCountry(countryCode);
 }
 
 async function createProviderSelectionAuditEntry(input: {
@@ -1250,6 +1235,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         providerDefault: policy[countryCode],
         providerRecommended: recommendationForCountry(countryCode),
         status: policy[countryCode] === recommendationForCountry(countryCode) ? 'RECOMMENDED' : 'CUSTOM',
+        enabled: isBillingCountryActiveInWeb(countryCode),
       })),
       operationalStatus,
       audit,

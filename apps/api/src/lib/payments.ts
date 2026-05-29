@@ -36,6 +36,10 @@ const DEFAULT_GRACE_PERIOD_DAYS = 7;
 const LEGACY_MERCADOPAGO_RETURN_PATH = '/api/payments/mercado-pago/return';
 const WEB_MERCADOPAGO_RETURN_PATH = '/payment/mercadopago/return';
 
+function buildCanonicalMercadoPagoReturnUrl(baseUrl: string) {
+  return new URL(WEB_MERCADOPAGO_RETURN_PATH, baseUrl).toString();
+}
+
 function addMonths(date: Date, months: number) {
   const next = new Date(date);
   next.setMonth(next.getMonth() + months);
@@ -316,7 +320,10 @@ export function validateMercadoPagoBackUrl(value?: string | null, options?: { re
   return { valid: true, value: candidate };
 }
 
-export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL ?? env.WEB_ORIGIN, mercadopagoEnv = env.MERCADOPAGO_ENV) {
+export function getRecurringPaymentReturnUrl(
+  backUrl = env.MERCADOPAGO_BACK_URL ?? buildCanonicalMercadoPagoReturnUrl(env.WEB_ORIGIN),
+  mercadopagoEnv = env.MERCADOPAGO_ENV,
+) {
   const validation = validateMercadoPagoBackUrl(backUrl, { requireHttps: mercadopagoEnv === 'production' });
   if (!validation.valid) {
     throw new MercadoPagoRecurringConfigurationError({
@@ -327,8 +334,10 @@ export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL 
   }
 
   const parsedBackUrl = new URL(validation.value);
-  if (parsedBackUrl.pathname === LEGACY_MERCADOPAGO_RETURN_PATH) {
-    const canonicalWebReturnUrl = new URL(env.WEB_ORIGIN).origin;
+  const normalizedPathname = parsedBackUrl.pathname.replace(/\/$/, '') || '/';
+
+  if (normalizedPathname === LEGACY_MERCADOPAGO_RETURN_PATH || normalizedPathname === '/' || normalizedPathname === '') {
+    const canonicalWebReturnUrl = buildCanonicalMercadoPagoReturnUrl(parsedBackUrl.origin);
     const canonicalValidation = validateMercadoPagoBackUrl(canonicalWebReturnUrl, { requireHttps: mercadopagoEnv === 'production' });
     if (!canonicalValidation.valid) {
       throw new MercadoPagoRecurringConfigurationError({
@@ -341,7 +350,17 @@ export function getRecurringPaymentReturnUrl(backUrl = env.MERCADOPAGO_BACK_URL 
     return canonicalValidation.value;
   }
 
-  return parsedBackUrl.origin;
+  if (normalizedPathname !== WEB_MERCADOPAGO_RETURN_PATH) {
+    throw new MercadoPagoRecurringConfigurationError({
+      code: 'INVALID_BACK_URL',
+      message: `Mercado Pago recurrente requiere un back_url apuntando a ${WEB_MERCADOPAGO_RETURN_PATH}. Configurá una ruta soportada antes de iniciar el preapproval.`,
+      sanitizedBackUrl: sanitizeMercadoPagoBackUrlForLog(validation.value),
+    });
+  }
+
+  parsedBackUrl.search = '';
+  parsedBackUrl.hash = '';
+  return parsedBackUrl.toString();
 }
 
 export const MERCADOPAGO_ARS_RECURRING_MINIMUM_AMOUNT = 15;

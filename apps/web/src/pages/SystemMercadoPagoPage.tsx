@@ -1,3 +1,4 @@
+import { DEFAULT_BILLING_COUNTRY } from '@barberos/shared';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
@@ -218,7 +219,7 @@ const initialMercadoPagoDraft: MercadoPagoDraftState = {
   successUrl: '',
   failureUrl: '',
   pendingUrl: '',
-  enabledCountries: 'AR, UY, CL',
+  enabledCountries: DEFAULT_BILLING_COUNTRY,
   accessToken: '',
   publicKey: '',
   clientSecret: '',

@@ -1,3 +1,4 @@
+import { DEFAULT_BILLING_COUNTRY } from '@barberos/shared';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 import { secretService } from './secret.service';
@@ -130,11 +131,11 @@ function maskSellerUserId(value?: string | null) {
 
 function splitCountries(value?: string | null) {
   if (!value) {
-    return ['AR', 'UY', 'CL'];
+    return [DEFAULT_BILLING_COUNTRY];
   }
 
   const countries = value.split(',').map((item) => item.trim().toUpperCase()).filter(Boolean);
-  return countries.length > 0 ? countries : ['AR', 'UY', 'CL'];
+  return countries.length > 0 ? countries : [DEFAULT_BILLING_COUNTRY];
 }
 
 function normalizeOptionalValue(value?: string | null) {

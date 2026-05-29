@@ -12,6 +12,7 @@ type PolicyCountry = {
   providerDefault: Provider;
   providerRecommended: Provider;
   status: 'RECOMMENDED' | 'CUSTOM';
+  enabled: boolean;
 };
 
 type ProviderOperationalStatus = {
@@ -298,6 +299,7 @@ export function SystemProviderSelectionPage() {
                   <th className="px-4 py-3 font-semibold">Recomendado</th>
                   <th className="px-4 py-3 font-semibold">Policy actual</th>
                   <th className="px-4 py-3 font-semibold">Estado</th>
+                  <th className="px-4 py-3 font-semibold">Web</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
@@ -326,11 +328,16 @@ export function SystemProviderSelectionPage() {
                         {item.status === 'CUSTOM' ? 'Custom' : 'Recomendado'}
                       </span>
                     </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${item.enabled ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+                        {item.enabled ? 'Activo en web' : 'Inactivo por ahora'}
+                      </span>
+                    </td>
                   </tr>
                 ))}
                 {!loading && (summary?.countries ?? []).length === 0 ? (
                   <tr>
-                    <td className="px-4 py-4 text-stone-500" colSpan={5}>No hay países configurados.</td>
+                    <td className="px-4 py-4 text-stone-500" colSpan={6}>No hay países configurados.</td>
                   </tr>
                 ) : null}
               </tbody>

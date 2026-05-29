@@ -1,4 +1,4 @@
-import { readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider, type PlanPriceBillingCycle } from '@barberos/shared';
+import { DEFAULT_BILLING_CURRENCY, readPlanPriceCatalogFromEnv, type AccountPlan, type PaymentProvider, type PlanPriceBillingCycle } from '@barberos/shared';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
@@ -67,7 +67,7 @@ const defaultPlanCatalog: Record<AccountPlan, {
   INITIAL: {
     name: 'Inicial',
     description: 'Plan de entrada para una sola barberia con funcionalidades basicas.',
-    currency: 'ARS',
+    currency: DEFAULT_BILLING_CURRENCY,
     publiclyAvailable: true,
     sortOrder: 10,
     maxBranches: 1,
@@ -78,7 +78,7 @@ const defaultPlanCatalog: Record<AccountPlan, {
   PROFESSIONAL: {
     name: 'Profesional',
     description: 'Plan operativo principal para una barberia con modulos comerciales.',
-    currency: 'ARS',
+    currency: DEFAULT_BILLING_CURRENCY,
     publiclyAvailable: true,
     sortOrder: 20,
     maxBranches: 1,
@@ -89,7 +89,7 @@ const defaultPlanCatalog: Record<AccountPlan, {
   MULTI_BRANCH: {
     name: 'Multi Sucursal',
     description: 'Plan para cuentas con multiples sucursales y operacion ampliada.',
-    currency: 'ARS',
+    currency: DEFAULT_BILLING_CURRENCY,
     publiclyAvailable: true,
     sortOrder: 30,
     maxBranches: null,

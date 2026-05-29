@@ -337,7 +337,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(body.subscription.providerReferenceId, 'pre_123');
     assert.equal(body.subscription.status, 'PENDING_PAYMENT');
     assert.equal(preapprovalRequestBody?.['payer_email'], fixture.email);
-    assert.equal(preapprovalRequestBody?.['back_url'], 'https://app.barber.test');
+    assert.equal(preapprovalRequestBody?.['back_url'], 'https://app.barber.test/payment/mercadopago/return');
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });
@@ -439,6 +439,256 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea montos ARS
     if (createdPlanPriceId) {
       await prisma.planPrice.delete({ where: { id: createdPlanPriceId } });
     }
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions permite montos ARS iguales a 15', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({
+    plan: 'INITIAL',
+    provider: null,
+    providerReferenceId: null,
+    status: 'TRIAL',
+  });
+  const originalFetch = globalThis.fetch;
+  let preapprovalCalls = 0;
+  let createdPlanPriceId: string | null = null;
+
+  const planCatalog = await prisma.planCatalog.upsert({
+    where: { code: 'PROFESSIONAL' },
+    update: {},
+    create: {
+      code: 'PROFESSIONAL',
+      name: 'Profesional',
+      description: 'Plan operativo principal para una barberia con modulos comerciales.',
+      currency: 'ARS',
+      active: true,
+      publiclyAvailable: true,
+      sortOrder: 20,
+      maxBranches: 1,
+      featuresJson: ['AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING'],
+    },
+  });
+
+  const createdPlanPrice = await prisma.planPrice.create({
+    data: {
+      planId: planCatalog.id,
+      billingCycle: 'MONTHLY',
+      amount: 15,
+      currency: 'ARS',
+      validFrom: new Date(),
+    },
+  });
+  createdPlanPriceId = createdPlanPrice.id;
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalCalls += 1;
+      return jsonResponse({
+        id: 'pre_min_ars_ok',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_min_ars_ok',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_min_ars_ok',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 15,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, {
+        id: fixture.userId,
+        email: fixture.email,
+      }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(preapprovalCalls, 1);
+  } finally {
+    if (createdPlanPriceId) {
+      await prisma.planPrice.delete({ where: { id: createdPlanPriceId } });
+    }
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea payer email faltante', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL' });
+  const originalFetch = globalThis.fetch;
+  let preapprovalCalls = 0;
+
+  await prisma.usuario.update({
+    where: { id: fixture.userId },
+    data: { email: '' },
+  });
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalCalls += 1;
+      throw new Error('Mercado Pago no debería recibir preapproval sin payer_email');
+    }
+
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({ id: 123456, nickname: 'TESTSELLER', email: 'seller@testuser.com', country_id: 'AR' });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: '' }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    const body = response.json();
+    assert.equal(body.reason, 'INVALID_PAYER_EMAIL');
+    assert.equal(preapprovalCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea payer email inválido', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL' });
+  const originalFetch = globalThis.fetch;
+  let preapprovalCalls = 0;
+
+  await prisma.usuario.update({
+    where: { id: fixture.userId },
+    data: { email: 'owner-invalido' },
+  });
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalCalls += 1;
+      throw new Error('Mercado Pago no debería recibir preapproval con payer_email inválido');
+    }
+
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({ id: 123456, nickname: 'TESTSELLER', email: 'seller@testuser.com', country_id: 'AR' });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: 'owner-invalido' }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    const body = response.json();
+    assert.equal(body.reason, 'INVALID_PAYER_EMAIL');
+    assert.equal(preapprovalCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea back_url sin ruta soportada', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL' });
+  const originalFetch = globalThis.fetch;
+  const previousBackUrl = env.MERCADOPAGO_BACK_URL;
+  let preapprovalCalls = 0;
+
+  process.env.MERCADOPAGO_BACK_URL = 'https://app.barber.test/payment/no-existe';
+  env.MERCADOPAGO_BACK_URL = 'https://app.barber.test/payment/no-existe';
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalCalls += 1;
+      throw new Error('Mercado Pago no debería recibir preapproval con back_url inválido');
+    }
+
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({ id: 123456, nickname: 'TESTSELLER', email: 'seller@testuser.com', country_id: 'AR' });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    const body = response.json();
+    assert.equal(body.reason, 'INVALID_BACK_URL');
+    assert.match(body.message, /payment\/mercadopago\/return/i);
+    assert.equal(preapprovalCalls, 0);
+  } finally {
+    process.env.MERCADOPAGO_BACK_URL = previousBackUrl ?? '';
+    env.MERCADOPAGO_BACK_URL = previousBackUrl;
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);
     await app.close();

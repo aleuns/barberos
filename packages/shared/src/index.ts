@@ -128,18 +128,125 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   };
 }
 
-const countryCodeAliases: Record<string, 'AR' | 'UY' | 'CL'> = {
+export const DEFAULT_BILLING_COUNTRY = 'AR' as const;
+export const DEFAULT_BILLING_CURRENCY = 'ARS' as const;
+
+export const billingCountryCatalog = {
+  AR: {
+    label: 'Argentina',
+    currency: 'ARS',
+    defaultProvider: 'MERCADO_PAGO',
+    availableProviders: ['MERCADO_PAGO', 'REBILL', 'MANUAL'],
+    activeInWeb: true,
+  },
+  UY: {
+    label: 'Uruguay',
+    currency: 'UYU',
+    defaultProvider: 'MERCADO_PAGO',
+    availableProviders: ['MERCADO_PAGO', 'REBILL', 'MANUAL'],
+    activeInWeb: false,
+  },
+  BR: {
+    label: 'Brasil',
+    currency: 'BRL',
+    defaultProvider: 'REBILL',
+    availableProviders: ['REBILL', 'MANUAL'],
+    activeInWeb: false,
+  },
+  CL: {
+    label: 'Chile',
+    currency: 'CLP',
+    defaultProvider: 'REBILL',
+    availableProviders: ['MERCADO_PAGO', 'REBILL', 'MANUAL'],
+    activeInWeb: false,
+  },
+  CO: {
+    label: 'Colombia',
+    currency: 'COP',
+    defaultProvider: 'REBILL',
+    availableProviders: ['REBILL', 'MANUAL'],
+    activeInWeb: false,
+  },
+  MX: {
+    label: 'México',
+    currency: 'MXN',
+    defaultProvider: 'REBILL',
+    availableProviders: ['REBILL', 'MANUAL'],
+    activeInWeb: false,
+  },
+  PE: {
+    label: 'Perú',
+    currency: 'PEN',
+    defaultProvider: 'REBILL',
+    availableProviders: ['REBILL', 'MANUAL'],
+    activeInWeb: false,
+  },
+} as const;
+
+export type BillingCountryCode = keyof typeof billingCountryCatalog;
+
+export const defaultSaasPaymentProviderPolicy = {
+  AR: billingCountryCatalog.AR.defaultProvider,
+  UY: billingCountryCatalog.UY.defaultProvider,
+  BR: billingCountryCatalog.BR.defaultProvider,
+  CL: billingCountryCatalog.CL.defaultProvider,
+  CO: billingCountryCatalog.CO.defaultProvider,
+  MX: billingCountryCatalog.MX.defaultProvider,
+  PE: billingCountryCatalog.PE.defaultProvider,
+} as const;
+
+export function getBillingCountryConfig(countryCode?: string | null) {
+  if (!countryCode?.trim()) {
+    return billingCountryCatalog[DEFAULT_BILLING_COUNTRY];
+  }
+
+  const normalized = normalizeCountryCode(countryCode);
+  return billingCountryCatalog[normalized as BillingCountryCode] ?? null;
+}
+
+export function getBillingCurrencyForCountry(countryCode?: string | null) {
+  return getBillingCountryConfig(countryCode)?.currency ?? DEFAULT_BILLING_CURRENCY;
+}
+
+export function getDefaultSaasPaymentProviderForCountry(countryCode?: string | null) {
+  return getBillingCountryConfig(countryCode)?.defaultProvider ?? null;
+}
+
+export function isBillingCountryActiveInWeb(countryCode?: string | null) {
+  return getBillingCountryConfig(countryCode)?.activeInWeb ?? false;
+}
+
+export function listBillingCountryOptions() {
+  return (Object.entries(billingCountryCatalog) as Array<[BillingCountryCode, (typeof billingCountryCatalog)[BillingCountryCode]]>).map(([value, config]) => ({
+    value,
+    label: config.label,
+    currency: config.currency,
+    activeInWeb: config.activeInWeb,
+  }));
+}
+
+const countryCodeAliases: Record<string, BillingCountryCode> = {
   ar: 'AR',
   argentina: 'AR',
+  br: 'BR',
+  brasil: 'BR',
   uy: 'UY',
   uruguay: 'UY',
   cl: 'CL',
   chile: 'CL',
+  co: 'CO',
+  colombia: 'CO',
+  mx: 'MX',
+  mexico: 'MX',
+  méxico: 'MX',
+  pe: 'PE',
+  peru: 'PE',
+  perú: 'PE',
 };
 
-export function normalizeCountryCode(input?: string | null): 'AR' | 'UY' | 'CL' | string {
+export function normalizeCountryCode(input?: string | null): BillingCountryCode | string {
   if (!input) {
-    return 'AR';
+    return DEFAULT_BILLING_COUNTRY;
   }
 
   const trimmed = input.trim();
@@ -455,7 +562,7 @@ export const registerSchema = z.object({
   email: z.string().email(),
   telefono: z.string().trim().min(6, 'Falta completar el teléfono.'),
   businessName: z.string().trim().min(2, 'Falta completar el nombre comercial.'),
-  countryCode: registerCountryCodeSchema.default('AR'),
+  countryCode: registerCountryCodeSchema.default(DEFAULT_BILLING_COUNTRY),
   plan: registerPlanSchema,
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres.'),
   referralCode: z.union([z.string(), z.undefined()]).transform((value) => {

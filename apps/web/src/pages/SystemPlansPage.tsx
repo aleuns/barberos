@@ -1,4 +1,4 @@
-import { accountPlanFeatures, type AccountFeature, type AccountPlan } from '@barberos/shared';
+import { DEFAULT_BILLING_CURRENCY, accountPlanFeatures, type AccountFeature, type AccountPlan } from '@barberos/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
@@ -500,6 +500,10 @@ export function SystemPlansPage() {
         <div className="rounded-3xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">{loadError}</div>
       ) : null}
 
+      <div className="rounded-3xl border border-stone-200 bg-white px-5 py-4 text-sm text-stone-700 shadow-sm">
+        Pricing comercial operativo actual: Argentina / {DEFAULT_BILLING_CURRENCY} / pesos argentinos. La configuración multi-moneda de Rebill se mantiene disponible para preparación y sincronización futura.
+      </div>
+
       <div className="grid gap-6 xl:grid-cols-3">
         {items.map((item) => {
           const draft = drafts[item.code];
@@ -699,7 +703,7 @@ export function SystemPlansPage() {
                   <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Proveedor Rebill</p>
-                      <p className="mt-1 text-sm text-stone-600">Configurá los precios multi-moneda por ciclo y sincronizalos explícitamente con Rebill. Esto no cambia el pricing comercial común del sistema.</p>
+                      <p className="mt-1 text-sm text-stone-600">Configurá los precios multi-moneda por ciclo y sincronizalos explícitamente con Rebill. Esto no cambia el pricing comercial común del sistema, que hoy opera por defecto en {DEFAULT_BILLING_CURRENCY}.</p>
                     </div>
                     <div className="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-stone-700">
                       Mercado Pago sigue tomando el pricing común de este plan

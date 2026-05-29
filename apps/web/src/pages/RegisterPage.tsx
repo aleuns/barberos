@@ -1,4 +1,4 @@
-import { normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -11,15 +11,7 @@ function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-const countryOptions = [
-  { value: 'AR', label: 'Argentina' },
-  { value: 'UY', label: 'Uruguay' },
-  { value: 'CL', label: 'Chile' },
-  { value: 'MX', label: 'México' },
-  { value: 'CO', label: 'Colombia' },
-  { value: 'ES', label: 'España' },
-  { value: 'US', label: 'Estados Unidos' },
-];
+const countryOptions = listBillingCountryOptions();
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -29,7 +21,17 @@ export function RegisterPage() {
   const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
   const selectedPlan = registerEntry.plan;
   const initialReferralCode = registerEntry.referralCode;
-  const [form, setForm] = useState({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: 'AR', plan: (selectedPlan ?? 'INITIAL') as AccountPlan, password: '', referralCode: initialReferralCode });
+  const [form, setForm] = useState<{
+    nombre: string;
+    apellido: string;
+    email: string;
+    telefono: string;
+    businessName: string;
+    countryCode: string;
+    plan: AccountPlan;
+    password: string;
+    referralCode: string;
+  }>({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: DEFAULT_BILLING_COUNTRY, plan: (selectedPlan ?? 'INITIAL') as AccountPlan, password: '', referralCode: initialReferralCode });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [referralState, setReferralState] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({ status: initialReferralCode ? 'checking' : 'idle', message: '' });
@@ -176,9 +178,10 @@ export function RegisterPage() {
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.businessNamePlaceholder')} value={form.businessName} onChange={(e) => setForm((c) => ({ ...c, businessName: e.target.value }))} required minLength={2} />
           <select className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" value={form.countryCode} onChange={(e) => setForm((c) => ({ ...c, countryCode: e.target.value }))}>
             {countryOptions.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+              <option key={option.value} value={option.value} disabled={!option.activeInWeb}>{option.activeInWeb ? option.label : `${option.label} · próximamente`}</option>
             ))}
           </select>
+          <p className="-mt-1 text-xs leading-5 text-stone-500 md:col-span-2">Operación comercial actual: Argentina / {DEFAULT_BILLING_CURRENCY} / pesos argentinos. Superadmin puede seguir configurando otros países, pero en la web quedan inactivos por ahora.</p>
           <div className="md:col-span-2">
             <input
               className={`w-full rounded-2xl border px-4 py-3 ${referralState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : referralState.status === 'invalid' ? 'border-rose-400 bg-rose-50/40' : 'border-stone-300'}`}

@@ -2252,14 +2252,12 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     try {
       const runtimeMercadoPagoConfig = await resolveMercadoPagoRuntimeConfig();
-
-      if (runtimeMercadoPagoConfig.environment === 'production' && isMercadoPagoTestEmail(account.owner.email)) {
-        throw new Error('En producción no se pueden usar compradores TEST de Mercado Pago.');
-      }
-
-      if (runtimeMercadoPagoConfig.environment === 'sandbox' && !isMercadoPagoTestEmail(account.owner.email)) {
-        throw new Error('En sandbox, el comprador de Mercado Pago debe ser una cuenta TEST.');
-      }
+      const payerEmailCandidates = [account.owner.email, request.authUser?.email]
+        .map((value) => value?.trim() ?? '')
+        .filter(Boolean);
+      const resolvedPayerEmail = payerEmailCandidates.find((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))
+        ?? payerEmailCandidates[0]
+        ?? '';
 
       const recurringPayload = buildMercadoPagoRecurringSubscriptionPayload({
         plan: targetPlan,
@@ -2272,7 +2270,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           owner: {
             nombre: account.owner.nombre,
             apellido: account.owner.apellido,
-            email: account.owner.email,
+            email: resolvedPayerEmail,
           },
         },
         subscription: {
@@ -2284,6 +2282,14 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
         notificationUrl: runtimeMercadoPagoConfig.notificationUrl ?? undefined,
       });
       recurringPayloadSummary = summarizeMercadoPagoRecurringSubscriptionPayload(recurringPayload ?? {});
+
+      if (runtimeMercadoPagoConfig.environment === 'production' && isMercadoPagoTestEmail(resolvedPayerEmail)) {
+        throw new Error('En producción no se pueden usar compradores TEST de Mercado Pago.');
+      }
+
+      if (runtimeMercadoPagoConfig.environment === 'sandbox' && !isMercadoPagoTestEmail(resolvedPayerEmail)) {
+        throw new Error('En sandbox, el comprador de Mercado Pago debe ser una cuenta TEST.');
+      }
 
       if (runtimeMercadoPagoConfig.sellerUserId) {
         try {
@@ -2339,7 +2345,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           owner: {
             nombre: account.owner.nombre,
             apellido: account.owner.apellido,
-            email: account.owner.email,
+            email: resolvedPayerEmail,
           },
         },
         subscription: {
