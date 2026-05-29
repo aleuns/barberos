@@ -231,6 +231,8 @@ test('GET /api/referrals/codes/:code/public devuelve assets públicos del referi
       widgetLink: string;
       qrSvgUrl: string | null;
       shareText: string;
+      email?: unknown;
+      notes?: unknown;
     };
 
     assert.equal(body.valid, true);
@@ -239,8 +241,47 @@ test('GET /api/referrals/codes/:code/public devuelve assets públicos del referi
     assert.match(body.widgetLink, new RegExp(`/widgets/referral\\?code=${fixture.code}$`));
     assert.equal(typeof body.qrSvgUrl, 'string');
     assert.match(body.shareText, new RegExp(fixture.code));
+    assert.equal('email' in body, false);
+    assert.equal('notes' in body, false);
   } finally {
     await cleanupAccountsByIds([fixture.accountId]);
+    await app.close();
+  }
+});
+
+test('POST /api/admin/referrals/referrers rechaza a un Owner sin rol SUPERADMIN', async () => {
+  const app = await buildServer();
+  const owner = await prisma.usuario.create({
+    data: {
+      nombre: 'Owner',
+      apellido: 'NoSuperadmin',
+      email: `owner-ref-ext-${Date.now()}@example.com`,
+      passwordHash: 'secret',
+      platformRole: 'USER',
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/admin/referrals/referrers',
+      headers: authHeader(app, {
+        id: owner.id,
+        email: owner.email,
+        platformRole: 'USER',
+      }),
+      payload: {
+        type: 'EXTERNAL',
+        displayName: 'Intento owner',
+        email: 'owner-should-fail@example.com',
+        freeDays: 60,
+      },
+    });
+
+    assert.equal(response.statusCode, 403);
+    assert.match(response.body, /superadmin/i);
+  } finally {
+    await prisma.usuario.deleteMany({ where: { id: owner.id } });
     await app.close();
   }
 });

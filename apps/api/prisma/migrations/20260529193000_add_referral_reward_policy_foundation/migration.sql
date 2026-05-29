@@ -1,32 +1,40 @@
--- CreateEnum
-CREATE TYPE "ReferralReferrerType" AS ENUM ('ACCOUNT', 'EXTERNAL', 'PARTNER', 'INFLUENCER', 'EVENT', 'OTHER');
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ReferralReferrerType') THEN
+        CREATE TYPE "ReferralReferrerType" AS ENUM ('ACCOUNT', 'EXTERNAL', 'PARTNER', 'INFLUENCER', 'EVENT', 'OTHER');
+    END IF;
 
--- CreateEnum
-CREATE TYPE "ReferralRewardTriggerEvent" AS ENUM ('ACCOUNT_CREATED', 'FIRST_PAYMENT_APPROVED', 'SECOND_PAYMENT_APPROVED', 'SUBSCRIPTION_ACTIVE_60_DAYS');
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ReferralRewardTriggerEvent') THEN
+        CREATE TYPE "ReferralRewardTriggerEvent" AS ENUM ('ACCOUNT_CREATED', 'FIRST_PAYMENT_APPROVED', 'SECOND_PAYMENT_APPROVED', 'SUBSCRIPTION_ACTIVE_60_DAYS');
+    END IF;
 
--- CreateEnum
-CREATE TYPE "ReferralRewardType" AS ENUM ('POINTS', 'PLATFORM_CREDIT', 'FREE_DAYS_FOR_REFERRER', 'FREE_MONTH_FOR_REFERRER', 'MANUAL_PAYOUT', 'ADDON_CREDIT');
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ReferralRewardType') THEN
+        CREATE TYPE "ReferralRewardType" AS ENUM ('POINTS', 'PLATFORM_CREDIT', 'FREE_DAYS_FOR_REFERRER', 'FREE_MONTH_FOR_REFERRER', 'MANUAL_PAYOUT', 'ADDON_CREDIT');
+    END IF;
 
--- CreateEnum
-CREATE TYPE "ReferralRewardPolicyStatus" AS ENUM ('ACTIVE', 'PAUSED');
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ReferralRewardPolicyStatus') THEN
+        CREATE TYPE "ReferralRewardPolicyStatus" AS ENUM ('ACTIVE', 'PAUSED');
+    END IF;
 
--- CreateEnum
-CREATE TYPE "ReferralRewardLedgerStatus" AS ENUM ('PENDING', 'CONFIRMED', 'CANCELLED', 'SETTLED');
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ReferralRewardLedgerStatus') THEN
+        CREATE TYPE "ReferralRewardLedgerStatus" AS ENUM ('PENDING', 'CONFIRMED', 'CANCELLED', 'SETTLED');
+    END IF;
+END $$;
 
 -- AlterTable
 ALTER TABLE "ReferralCode"
-ADD COLUMN "referrerType" "ReferralReferrerType" NOT NULL DEFAULT 'ACCOUNT';
+ADD COLUMN IF NOT EXISTS "referrerType" "ReferralReferrerType" NOT NULL DEFAULT 'ACCOUNT';
 
 -- AlterTable
 ALTER TABLE "ReferralPointLedger"
-ADD COLUMN "referrerAccountId" TEXT,
-ADD COLUMN "event" "ReferralRewardTriggerEvent",
-ADD COLUMN "reason" TEXT,
-ADD COLUMN "status" "ReferralRewardLedgerStatus" NOT NULL DEFAULT 'CONFIRMED',
-ADD COLUMN "metadataJson" JSONB,
-ADD COLUMN "confirmedAt" TIMESTAMP(3),
-ADD COLUMN "settledAt" TIMESTAMP(3),
-ADD COLUMN "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ADD COLUMN IF NOT EXISTS "referrerAccountId" TEXT,
+ADD COLUMN IF NOT EXISTS "event" "ReferralRewardTriggerEvent",
+ADD COLUMN IF NOT EXISTS "reason" TEXT,
+ADD COLUMN IF NOT EXISTS "status" "ReferralRewardLedgerStatus" NOT NULL DEFAULT 'CONFIRMED',
+ADD COLUMN IF NOT EXISTS "metadataJson" JSONB,
+ADD COLUMN IF NOT EXISTS "confirmedAt" TIMESTAMP(3),
+ADD COLUMN IF NOT EXISTS "settledAt" TIMESTAMP(3),
+ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 -- Backfill
 UPDATE "ReferralPointLedger"
@@ -35,7 +43,7 @@ SET "referrerAccountId" = CASE WHEN "type" = 'REFERRER_REWARD' THEN "accountId" 
     "confirmedAt" = COALESCE("confirmedAt", "createdAt");
 
 -- CreateTable
-CREATE TABLE "ReferralRewardPolicy" (
+CREATE TABLE IF NOT EXISTS "ReferralRewardPolicy" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "referrerType" "ReferralReferrerType" NOT NULL DEFAULT 'ACCOUNT',
@@ -73,19 +81,26 @@ INSERT INTO "ReferralRewardPolicy" (
 ON CONFLICT ("id") DO NOTHING;
 
 -- CreateIndex
-CREATE INDEX "ReferralCode_referrerType_idx" ON "ReferralCode"("referrerType");
+CREATE INDEX IF NOT EXISTS "ReferralCode_referrerType_idx" ON "ReferralCode"("referrerType");
 
 -- CreateIndex
-CREATE INDEX "ReferralPointLedger_referrerAccountId_createdAt_idx" ON "ReferralPointLedger"("referrerAccountId", "createdAt");
+CREATE INDEX IF NOT EXISTS "ReferralPointLedger_referrerAccountId_createdAt_idx" ON "ReferralPointLedger"("referrerAccountId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "ReferralPointLedger_event_createdAt_idx" ON "ReferralPointLedger"("event", "createdAt");
+CREATE INDEX IF NOT EXISTS "ReferralPointLedger_event_createdAt_idx" ON "ReferralPointLedger"("event", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "ReferralPointLedger_status_createdAt_idx" ON "ReferralPointLedger"("status", "createdAt");
+CREATE INDEX IF NOT EXISTS "ReferralPointLedger_status_createdAt_idx" ON "ReferralPointLedger"("status", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "ReferralRewardPolicy_referrerType_triggerEvent_status_idx" ON "ReferralRewardPolicy"("referrerType", "triggerEvent", "status");
+CREATE INDEX IF NOT EXISTS "ReferralRewardPolicy_referrerType_triggerEvent_status_idx" ON "ReferralRewardPolicy"("referrerType", "triggerEvent", "status");
 
 -- AddForeignKey
-ALTER TABLE "ReferralPointLedger" ADD CONSTRAINT "ReferralPointLedger_referrerAccountId_fkey" FOREIGN KEY ("referrerAccountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ReferralPointLedger_referrerAccountId_fkey'
+    ) THEN
+        ALTER TABLE "ReferralPointLedger" ADD CONSTRAINT "ReferralPointLedger_referrerAccountId_fkey" FOREIGN KEY ("referrerAccountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+    END IF;
+END $$;

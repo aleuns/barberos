@@ -1,8 +1,12 @@
--- CreateEnum
-CREATE TYPE "ReferralReferrerStatus" AS ENUM ('ACTIVE', 'PAUSED', 'ARCHIVED');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ReferralReferrerStatus') THEN
+    CREATE TYPE "ReferralReferrerStatus" AS ENUM ('ACTIVE', 'PAUSED', 'ARCHIVED');
+  END IF;
+END $$;
 
 -- CreateTable
-CREATE TABLE "ReferralReferrer" (
+CREATE TABLE IF NOT EXISTS "ReferralReferrer" (
     "id" TEXT NOT NULL,
     "type" "ReferralReferrerType" NOT NULL DEFAULT 'ACCOUNT',
     "accountId" TEXT,
@@ -57,15 +61,15 @@ ALTER TABLE "ReferralPointLedger" DROP CONSTRAINT IF EXISTS "ReferralPointLedger
 
 -- AlterTable
 ALTER TABLE "ReferralCode"
-    ADD COLUMN "referrerId" TEXT,
+  ADD COLUMN IF NOT EXISTS "referrerId" TEXT,
     ALTER COLUMN "accountId" DROP NOT NULL;
 
 ALTER TABLE "Referral"
-    ADD COLUMN "referrerId" TEXT,
+  ADD COLUMN IF NOT EXISTS "referrerId" TEXT,
     ALTER COLUMN "referrerAccountId" DROP NOT NULL;
 
 ALTER TABLE "ReferralPointLedger"
-    ADD COLUMN "referrerId" TEXT,
+  ADD COLUMN IF NOT EXISTS "referrerId" TEXT,
     ALTER COLUMN "accountId" DROP NOT NULL;
 
 -- Backfill the new referrer linkage across referral storage.
@@ -132,20 +136,37 @@ ALTER TABLE "Referral"
 DROP INDEX IF EXISTS "ReferralCode_accountId_key";
 
 -- CreateIndex
-CREATE UNIQUE INDEX "ReferralReferrer_accountId_key" ON "ReferralReferrer"("accountId");
-CREATE INDEX "ReferralReferrer_type_status_idx" ON "ReferralReferrer"("type", "status");
-CREATE INDEX "ReferralReferrer_displayName_idx" ON "ReferralReferrer"("displayName");
-CREATE INDEX "ReferralReferrer_email_idx" ON "ReferralReferrer"("email");
-CREATE INDEX "ReferralCode_referrerId_active_idx" ON "ReferralCode"("referrerId", "active");
-CREATE INDEX "ReferralCode_accountId_idx" ON "ReferralCode"("accountId");
-CREATE INDEX "Referral_referrerId_status_idx" ON "Referral"("referrerId", "status");
-CREATE INDEX "ReferralPointLedger_referrerId_createdAt_idx" ON "ReferralPointLedger"("referrerId", "createdAt");
+CREATE UNIQUE INDEX IF NOT EXISTS "ReferralReferrer_accountId_key" ON "ReferralReferrer"("accountId");
+CREATE INDEX IF NOT EXISTS "ReferralReferrer_type_status_idx" ON "ReferralReferrer"("type", "status");
+CREATE INDEX IF NOT EXISTS "ReferralReferrer_displayName_idx" ON "ReferralReferrer"("displayName");
+CREATE INDEX IF NOT EXISTS "ReferralReferrer_email_idx" ON "ReferralReferrer"("email");
+CREATE INDEX IF NOT EXISTS "ReferralCode_referrerId_active_idx" ON "ReferralCode"("referrerId", "active");
+CREATE INDEX IF NOT EXISTS "ReferralCode_accountId_idx" ON "ReferralCode"("accountId");
+CREATE INDEX IF NOT EXISTS "Referral_referrerId_status_idx" ON "Referral"("referrerId", "status");
+CREATE INDEX IF NOT EXISTS "ReferralPointLedger_referrerId_createdAt_idx" ON "ReferralPointLedger"("referrerId", "createdAt");
 
 -- AddForeignKey
-ALTER TABLE "ReferralReferrer" ADD CONSTRAINT "ReferralReferrer_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "ReferralCode" ADD CONSTRAINT "ReferralCode_referrerId_fkey" FOREIGN KEY ("referrerId") REFERENCES "ReferralReferrer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "ReferralCode" ADD CONSTRAINT "ReferralCode_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "Referral" ADD CONSTRAINT "Referral_referrerId_fkey" FOREIGN KEY ("referrerId") REFERENCES "ReferralReferrer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "Referral" ADD CONSTRAINT "Referral_referrerAccountId_fkey" FOREIGN KEY ("referrerAccountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "ReferralPointLedger" ADD CONSTRAINT "ReferralPointLedger_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "ReferralPointLedger" ADD CONSTRAINT "ReferralPointLedger_referrerId_fkey" FOREIGN KEY ("referrerId") REFERENCES "ReferralReferrer"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ReferralReferrer_accountId_fkey') THEN
+    ALTER TABLE "ReferralReferrer" ADD CONSTRAINT "ReferralReferrer_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ReferralCode_referrerId_fkey') THEN
+    ALTER TABLE "ReferralCode" ADD CONSTRAINT "ReferralCode_referrerId_fkey" FOREIGN KEY ("referrerId") REFERENCES "ReferralReferrer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ReferralCode_accountId_fkey') THEN
+    ALTER TABLE "ReferralCode" ADD CONSTRAINT "ReferralCode_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Referral_referrerId_fkey') THEN
+    ALTER TABLE "Referral" ADD CONSTRAINT "Referral_referrerId_fkey" FOREIGN KEY ("referrerId") REFERENCES "ReferralReferrer"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Referral_referrerAccountId_fkey') THEN
+    ALTER TABLE "Referral" ADD CONSTRAINT "Referral_referrerAccountId_fkey" FOREIGN KEY ("referrerAccountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ReferralPointLedger_accountId_fkey') THEN
+    ALTER TABLE "ReferralPointLedger" ADD CONSTRAINT "ReferralPointLedger_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "Cuenta"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ReferralPointLedger_referrerId_fkey') THEN
+    ALTER TABLE "ReferralPointLedger" ADD CONSTRAINT "ReferralPointLedger_referrerId_fkey" FOREIGN KEY ("referrerId") REFERENCES "ReferralReferrer"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;

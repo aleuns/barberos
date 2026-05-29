@@ -11,9 +11,11 @@ import {
   settleReferralRewardLedgerEntry,
   validateReferralCode,
 } from './referral.service';
+import { ensurePlanCatalogSeeded } from './plan-catalog.service';
 
 async function createAccount(label: string, plan: AccountPlan = 'INITIAL') {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await ensurePlanCatalogSeeded(prisma);
   const user = await prisma.usuario.create({
     data: {
       nombre: 'Test',
