@@ -38,10 +38,6 @@ vi.mock('../lib/runtimeEnv', () => ({
   smokeLoginEnabled: false,
 }));
 
-vi.mock('../lib/marketingSite', () => ({
-  buildMarketingSiteUrl: vi.fn((path: string) => `https://barberos.fashion${path.startsWith('/') ? path : `/${path}`}`),
-}));
-
 vi.mock('../shared/i18n/i18n', () => ({
   useI18n: () => ({
     t: (key: string) => key,
@@ -59,13 +55,13 @@ describe('LoginPage', () => {
     cleanup();
   });
 
-  it('envia el CTA de registro al flujo publico de seleccion de plan', () => {
+  it('envia el CTA de registro a la pagina de registro de la app', () => {
     render(
       <MemoryRouter initialEntries={['/login']}>
         <LoginPage />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('link', { name: 'auth.login.registerLink' }).getAttribute('href')).toBe('https://barberos.fashion/#planes');
+    expect(screen.getByRole('link', { name: 'auth.login.registerLink' }).getAttribute('href')).toBe('/register');
   });
 });

@@ -1,10 +1,9 @@
-import { DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
-import { buildMarketingSiteUrl } from '../lib/marketingSite';
 import { useI18n } from '../shared/i18n/i18n';
 
 function isValidEmail(value: string) {
@@ -37,13 +36,9 @@ export function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [referralState, setReferralState] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({ status: initialReferralCode ? 'checking' : 'idle', message: '' });
 
-  useEffect(() => {
-    if (!registerEntry.redirectTo) {
-      return;
-    }
-
-    window.location.replace(buildMarketingSiteUrl(registerEntry.redirectTo));
-  }, [registerEntry.redirectTo]);
+  function choosePlan(plan: AccountPlan) {
+    navigate(buildRegisterPath({ plan, referralCode: initialReferralCode || undefined }));
+  }
 
   useEffect(() => {
     if (!selectedPlan) {
@@ -161,11 +156,41 @@ export function RegisterPage() {
 
   if (!selectedPlan) {
     return (
-      <div className="grid min-h-screen place-items-center bg-sand px-6 text-center text-stone-600">
-        <div>
-          <p className="text-sm uppercase tracking-[0.3em] text-copper">Planes</p>
-          <h1 className="mt-3 font-display text-4xl text-ink">Redirigiendo a la selección de plan</h1>
-          <p className="mt-3 max-w-md text-sm leading-6">Necesitamos que elijas un plan antes de crear la cuenta. Conservamos tu código de referido durante el redireccionamiento.</p>
+      <div className="grid min-h-screen place-items-center bg-sand px-6">
+        <div className="w-full max-w-5xl rounded-[2rem] bg-white p-8 shadow-xl">
+          <p className="text-sm uppercase tracking-[0.3em] text-copper">Alta inicial</p>
+          <h1 className="mt-3 font-display text-4xl text-ink">Elegí tu plan para continuar</h1>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
+            Primero definí el plan comercial y después completás el alta. Si llegaste con un referido, lo conservamos automáticamente durante todo el proceso.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
+              {initialReferralCode ? `Referido ${initialReferralCode}` : 'Alta sin referido'}
+            </div>
+          </div>
+          <div className="mt-8 grid gap-4 lg:grid-cols-3">
+            <button type="button" onClick={() => choosePlan('INITIAL')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
+              <p className="text-xs uppercase tracking-[0.18em] text-copper">Trial</p>
+              <h2 className="mt-3 font-display text-3xl text-ink">Inicial</h2>
+              <p className="mt-3 text-sm leading-6 text-stone-600">Probá el alta con 60 días base y activá el onboarding sin depender de una landing completa.</p>
+              <p className="mt-5 text-sm font-semibold text-ink">Continuar con Trial 60 días</p>
+            </button>
+            <button type="button" onClick={() => choosePlan('PROFESSIONAL')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
+              <p className="text-xs uppercase tracking-[0.18em] text-copper">Plan pago</p>
+              <h2 className="mt-3 font-display text-3xl text-ink">Profesional</h2>
+              <p className="mt-3 text-sm leading-6 text-stone-600">Para una barbería operativa con agenda, ventas, caja e inventario desde el primer día.</p>
+              <p className="mt-5 text-sm font-semibold text-ink">Continuar con Profesional</p>
+            </button>
+            <button type="button" onClick={() => choosePlan('MULTI_BRANCH')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
+              <p className="text-xs uppercase tracking-[0.18em] text-copper">Escala</p>
+              <h2 className="mt-3 font-display text-3xl text-ink">Multi sucursal</h2>
+              <p className="mt-3 text-sm leading-6 text-stone-600">Pensado para operación con más de una sucursal y seguimiento centralizado.</p>
+              <p className="mt-5 text-sm font-semibold text-ink">Continuar con Multi sucursal</p>
+            </button>
+          </div>
+          <p className="mt-6 text-sm text-stone-600">
+            ¿Ya tienes cuenta? <Link className="text-copper" to="/login">Ingresar</Link>
+          </p>
         </div>
       </div>
     );

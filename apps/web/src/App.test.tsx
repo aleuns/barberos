@@ -193,6 +193,35 @@ describe('App public landing routing', () => {
     expect(document.body.textContent?.includes('auth.register.selectedPlan')).toBe(true);
   });
 
+  it('renderiza registro publico sin plan explicito y usa el flujo normal de alta', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(screen.getByText('Elegí tu plan para continuar')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Continuar con Trial 60 días' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Continuar con Profesional' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Continuar con Multi sucursal' })).not.toBeNull();
+  });
+
+  it('preserva el referido cuando entra a registro sin plan explicito', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/register?ref=CODIGO60']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(document.body.textContent?.includes('Referido CODIGO60')).toBe(true);
+  });
+
   it('muestra decision de sesion en registro referido y preserva plan y ref', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
     authState.token = 'token';

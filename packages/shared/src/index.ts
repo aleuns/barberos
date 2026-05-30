@@ -124,7 +124,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   return {
     plan,
     referralCode,
-    redirectTo: plan ? null : buildReferralPlanSelectionPath(referralCode),
+    redirectTo: null,
   };
 }
 
