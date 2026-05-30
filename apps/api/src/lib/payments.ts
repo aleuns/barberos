@@ -15,7 +15,7 @@ import { env } from './env';
 import { resolveEffectiveSubscriptionStatus } from './account-access';
 import { prisma } from './prisma';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
-import { getMaskedMercadoPagoRuntimeConfig, resolveMercadoPagoRuntimeConfig } from '../services/mercadopago-config.service';
+import { getMaskedMercadoPagoRuntimeConfig, getMercadoPagoRuntimeConfigDiagnostics, resolveMercadoPagoRuntimeConfig } from '../services/mercadopago-config.service';
 
 const planLabels: Record<AccountPlan, string> = {
   INITIAL: 'Plan Inicial',
@@ -97,6 +97,13 @@ function maskEmail(value?: string | null) {
 
   const visibleLocalPart = localPart.slice(0, 2);
   return `${visibleLocalPart}***@${domain}`;
+}
+
+function sanitizeMercadoPagoRecurringPayloadForLog(payload: Record<string, unknown>) {
+  return {
+    ...payload,
+    payer_email: typeof payload.payer_email === 'string' ? maskEmail(payload.payer_email) : null,
+  };
 }
 
 function maskIdentification(value?: string | null) {
@@ -801,6 +808,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
 }) {
   billingCycleSchema.parse(input.billingCycle);
   const runtimeConfig = await resolveMercadoPagoRuntimeConfig();
+  const runtimeDiagnostics = await getMercadoPagoRuntimeConfigDiagnostics();
   const config = await getMercadoPagoConfigAsync(input.plan, normalizeCountryCode(input.countryCode));
   const payload = buildMercadoPagoRecurringSubscriptionPayload(input, {
     config,
@@ -813,24 +821,39 @@ export async function createMercadoPagoRecurringSubscription(input: {
 
   const requestSummary = summarizeMercadoPagoRecurringSubscriptionPayload(payload);
   const rawBackUrl = payload.back_url;
+  const rawNotificationUrl = payload.notification_url;
   const sellerUserIdMasked = runtimeConfig.sellerUserId ? `${runtimeConfig.sellerUserId.slice(0, 2)}***${runtimeConfig.sellerUserId.slice(-2)}` : null;
+  const sanitizedPayload = sanitizeMercadoPagoRecurringPayloadForLog(payload as Record<string, unknown>);
   input.logger?.info({
     mercadopago: {
       source: runtimeConfig.source,
+      effectiveEnvironment: runtimeConfig.environment,
       operational: runtimeConfig.operational,
       configurationSource: runtimeConfig.source,
+      configSources: runtimeDiagnostics.sources,
+      selectedConfigRecords: runtimeDiagnostics.selectedRecords,
       sellerUserIdMasked,
+      payerEmail: payload.payer_email,
+      payerEmailMasked: maskEmail(payload.payer_email),
+      transactionAmount: payload.auto_recurring.transaction_amount,
+      currencyId: payload.auto_recurring.currency_id,
       backUrl: rawBackUrl,
       backUrlJson: JSON.stringify(rawBackUrl),
       backUrlType: typeof rawBackUrl,
       backUrlLength: typeof rawBackUrl === 'string' ? rawBackUrl.length : null,
       backUrlCharCodes: typeof rawBackUrl === 'string' ? Array.from(rawBackUrl).map((char) => char.charCodeAt(0)) : null,
-      notificationUrl: requestSummary.notificationUrl,
+      notificationUrl: rawNotificationUrl ?? null,
+      notificationUrlJson: JSON.stringify(rawNotificationUrl ?? null),
+      notificationUrlType: typeof rawNotificationUrl,
+      notificationUrlLength: typeof rawNotificationUrl === 'string' ? rawNotificationUrl.length : null,
+      payloadSanitized: sanitizedPayload,
       payload: requestSummary,
       hasBackUrlsObject: Object.hasOwn(payload, 'back_urls'),
       hasAutoReturn: Object.hasOwn(payload, 'auto_return'),
       backUrlIsArray: Array.isArray(rawBackUrl),
       backUrlIsObject: typeof rawBackUrl === 'object' && rawBackUrl !== null && !Array.isArray(rawBackUrl),
+      notificationUrlIsArray: Array.isArray(rawNotificationUrl),
+      notificationUrlIsObject: typeof rawNotificationUrl === 'object' && rawNotificationUrl !== null && !Array.isArray(rawNotificationUrl),
     },
   }, 'Mercado Pago recurring preapproval payload before fetch');
 
@@ -845,6 +868,32 @@ export async function createMercadoPagoRecurringSubscription(input: {
 
   if (!response.ok) {
     const errorText = await response.text();
+    const parsedError = parseMercadoPagoApiError(errorText);
+    const requestId = response.headers.get('x-request-id');
+    input.logger?.info({
+      mercadopago: {
+        source: runtimeConfig.source,
+        effectiveEnvironment: runtimeConfig.environment,
+        configSources: runtimeDiagnostics.sources,
+        selectedConfigRecords: runtimeDiagnostics.selectedRecords,
+        sellerUserIdMasked,
+        payloadSanitized: sanitizedPayload,
+        httpStatus: response.status,
+        requestId,
+        rawBody: errorText,
+        message: parsedError?.message ?? null,
+        error: parsedError?.error ?? null,
+        cause: parsedError?.cause ?? [],
+        backUrl: rawBackUrl,
+        backUrlJson: JSON.stringify(rawBackUrl),
+        backUrlType: typeof rawBackUrl,
+        backUrlLength: typeof rawBackUrl === 'string' ? rawBackUrl.length : null,
+        notificationUrl: rawNotificationUrl ?? null,
+        notificationUrlJson: JSON.stringify(rawNotificationUrl ?? null),
+        notificationUrlType: typeof rawNotificationUrl,
+        notificationUrlLength: typeof rawNotificationUrl === 'string' ? rawNotificationUrl.length : null,
+      },
+    }, 'Mercado Pago recurring preapproval rejected by provider');
     throw buildMercadoPagoApiError(response.status, errorText, {
       payload: requestSummary,
       backUrl: rawBackUrl,
@@ -852,7 +901,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
       configurationSource: runtimeConfig.source,
       sellerUserIdMasked,
       backUrlCharCodes: typeof rawBackUrl === 'string' ? Array.from(rawBackUrl).map((char) => char.charCodeAt(0)) : null,
-    }, response.headers.get('x-request-id'));
+    }, requestId);
   }
 
   return response.json() as Promise<{

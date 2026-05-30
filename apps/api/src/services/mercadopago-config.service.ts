@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { DEFAULT_BILLING_COUNTRY } from '@barberos/shared';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
@@ -7,6 +8,21 @@ import { systemSettingsService } from './system-settings.service';
 export type MercadoPagoConfigSource = 'database' | 'environment_fallback' | 'missing';
 export type MercadoPagoWarningCode = 'ENVIRONMENT_FALLBACK' | 'DATABASE_INVALID';
 export type MercadoPagoErrorCode = 'MISSING_CONFIGURATION' | 'DATABASE_INVALID' | 'ENV_IMPORT_BLOCKED' | 'ENV_IMPORT_INVALID' | 'MISSING_ENCRYPTION_KEY';
+
+export type MercadoPagoConfigRecordRef = {
+  id: string;
+  key: string;
+  environment: string;
+  category: string | null;
+  createdAt: string;
+  updatedAt: string;
+  metadataJson?: unknown;
+};
+
+export type MercadoPagoSecretRecordRef = MercadoPagoConfigRecordRef & {
+  lastFour: string | null;
+  maskedValue: string | null;
+};
 
 type MercadoPagoSnapshot = {
   environment: string;
@@ -29,6 +45,24 @@ type MercadoPagoSnapshot = {
     clientSecret: string | null;
     webhookSecret: string | null;
     sellerUserId: string | null;
+  };
+  recordRefs?: {
+    settings: {
+      sellerUserId: MercadoPagoConfigRecordRef | null;
+      backUrl: MercadoPagoConfigRecordRef | null;
+      notificationUrl: MercadoPagoConfigRecordRef | null;
+      successUrl: MercadoPagoConfigRecordRef | null;
+      failureUrl: MercadoPagoConfigRecordRef | null;
+      pendingUrl: MercadoPagoConfigRecordRef | null;
+      enabledCountries: MercadoPagoConfigRecordRef | null;
+      lastError: MercadoPagoConfigRecordRef | null;
+    };
+    secrets: {
+      accessToken: MercadoPagoSecretRecordRef | null;
+      publicKey: MercadoPagoSecretRecordRef | null;
+      clientSecret: MercadoPagoSecretRecordRef | null;
+      webhookSecret: MercadoPagoSecretRecordRef | null;
+    };
   };
 };
 
@@ -82,6 +116,56 @@ const settingKeys = {
   enabledCountries: 'mercadopago.enabled_countries',
   lastError: 'mercadopago.last_error',
 } as const;
+
+function toSettingRecordRef(record: {
+  id: string;
+  key: string;
+  environment: string;
+  category: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  metadataJson: Prisma.JsonValue | null;
+} | null): MercadoPagoConfigRecordRef | null {
+  if (!record) {
+    return null;
+  }
+
+  return {
+    id: record.id,
+    key: record.key,
+    environment: record.environment,
+    category: record.category,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+    metadataJson: record.metadataJson,
+  };
+}
+
+function toSecretRecordRef(record: {
+  id: string;
+  key: string;
+  environment: string;
+  category: string | null;
+  lastFour: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  maskedValue: string | null;
+} | null): MercadoPagoSecretRecordRef | null {
+  if (!record) {
+    return null;
+  }
+
+  return {
+    id: record.id,
+    key: record.key,
+    environment: record.environment,
+    category: record.category,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+    lastFour: record.lastFour,
+    maskedValue: record.maskedValue,
+  };
+}
 
 function parseMercadoPagoApiError(raw: string) {
   try {
@@ -392,6 +476,24 @@ function buildEnvironmentSnapshot(): MercadoPagoSnapshot {
       webhookSecret: maskVisibleValue(env.MERCADOPAGO_WEBHOOK_SECRET),
       sellerUserId: maskSellerUserId(env.MERCADOPAGO_SELLER_USER_ID),
     },
+    recordRefs: {
+      settings: {
+        sellerUserId: null,
+        backUrl: null,
+        notificationUrl: null,
+        successUrl: null,
+        failureUrl: null,
+        pendingUrl: null,
+        enabledCountries: null,
+        lastError: null,
+      },
+      secrets: {
+        accessToken: null,
+        publicKey: null,
+        clientSecret: null,
+        webhookSecret: null,
+      },
+    },
   };
 }
 
@@ -468,6 +570,24 @@ async function buildDatabaseSnapshot(environment: string): Promise<MercadoPagoSn
       webhookSecret: webhookSecretMasked?.maskedValue ?? null,
       sellerUserId: maskSellerUserId(sellerUserId?.value ?? null),
     },
+    recordRefs: {
+      settings: {
+        sellerUserId: toSettingRecordRef(sellerUserId),
+        backUrl: toSettingRecordRef(backUrl),
+        notificationUrl: toSettingRecordRef(notificationUrl),
+        successUrl: toSettingRecordRef(successUrl),
+        failureUrl: toSettingRecordRef(failureUrl),
+        pendingUrl: toSettingRecordRef(pendingUrl),
+        enabledCountries: toSettingRecordRef(enabledCountries),
+        lastError: toSettingRecordRef(lastError),
+      },
+      secrets: {
+        accessToken: toSecretRecordRef(accessTokenMasked),
+        publicKey: toSecretRecordRef(publicKeyMasked),
+        clientSecret: toSecretRecordRef(clientSecretMasked),
+        webhookSecret: toSecretRecordRef(webhookSecretMasked),
+      },
+    },
   };
 }
 
@@ -521,6 +641,37 @@ export async function getMaskedMercadoPagoRuntimeConfig() {
       clientSecret: { maskedValue: config.masked.clientSecret, lastFour: config.clientSecret?.slice(-4) ?? null },
       webhookSecret: { maskedValue: config.masked.webhookSecret, lastFour: config.webhookSecret?.slice(-4) ?? null },
     },
+  };
+}
+
+export async function getMercadoPagoRuntimeConfigDiagnostics() {
+  const environment = await getDatabaseEnvironment();
+  const [databaseSnapshot, environmentSnapshot] = await Promise.all([
+    buildDatabaseSnapshot(environment),
+    Promise.resolve(buildEnvironmentSnapshot()),
+  ]);
+  const resolved = resolveMercadoPagoConfigFromSnapshots({
+    database: databaseSnapshot,
+    environment: environmentSnapshot,
+    strictCredentialValidation: env.MP_STRICT_CREDENTIAL_VALIDATION,
+  });
+
+  return {
+    effectiveSource: resolved.source,
+    effectiveEnvironment: resolved.environment,
+    strictCredentialValidation: resolved.strictCredentialValidation,
+    databaseConfigured: resolved.databaseConfigured,
+    environmentFallbackAvailable: resolved.environmentFallbackAvailable,
+    warningCode: resolved.warningCode,
+    warningMessage: resolved.warningMessage,
+    errorCode: resolved.errorCode,
+    errorMessage: resolved.errorMessage,
+    sources: resolved.sources,
+    databaseEnvironment: environment,
+    selectedRecords: resolved.source === 'database'
+      ? (databaseSnapshot.recordRefs ?? null)
+      : (environmentSnapshot.recordRefs ?? null),
+    availableDatabaseRecords: databaseSnapshot.recordRefs ?? null,
   };
 }
 

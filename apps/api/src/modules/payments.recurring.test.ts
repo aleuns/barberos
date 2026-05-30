@@ -338,6 +338,9 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(body.subscription.status, 'PENDING_PAYMENT');
     assert.equal(preapprovalRequestBody?.['payer_email'], fixture.email);
     assert.equal(preapprovalRequestBody?.['back_url'], 'https://app.barber.test/payment/mercadopago/return');
+    assert.equal(typeof preapprovalRequestBody?.['back_url'], 'string');
+    assert.equal(preapprovalRequestBody?.['notification_url'], 'https://api.barber.test/api/payments/mercado-pago/webhook');
+    assert.equal(typeof preapprovalRequestBody?.['notification_url'], 'string');
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });

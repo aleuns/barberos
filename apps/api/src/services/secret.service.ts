@@ -165,6 +165,7 @@ export const secretService = {
         },
       },
       select: {
+        id: true,
         key: true,
         environment: true,
         category: true,
