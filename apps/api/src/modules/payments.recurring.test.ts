@@ -340,8 +340,11 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(preapprovalRequestBody?.['payer_email'], fixture.email);
     assert.equal(preapprovalRequestBody?.['back_url'], 'https://app.barber.test/payment/mercadopago/return');
     assert.equal(typeof preapprovalRequestBody?.['back_url'], 'string');
-    assert.equal(preapprovalRequestBody?.['notification_url'], 'https://api.barber.test/api/payments/mercado-pago/webhook');
-    assert.equal(typeof preapprovalRequestBody?.['notification_url'], 'string');
+    assert.deepEqual(Object.keys(preapprovalRequestBody ?? {}).sort(), ['auto_recurring', 'back_url', 'payer_email', 'reason']);
+    assert.equal('notification_url' in (preapprovalRequestBody ?? {}), false);
+    assert.equal('metadata' in (preapprovalRequestBody ?? {}), false);
+    assert.equal('external_reference' in (preapprovalRequestBody ?? {}), false);
+    assert.equal('status' in (preapprovalRequestBody ?? {}), false);
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });
@@ -351,6 +354,73 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(subscription.recurringAmount, 60000);
     assert.equal(account.plan, 'PROFESSIONAL');
   } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions envía back_url exactamente como viene configurada', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFetch = globalThis.fetch;
+  const previousBackUrl = env.MERCADOPAGO_BACK_URL;
+  process.env.MERCADOPAGO_BACK_URL = 'https://barberos.fashion';
+  env.MERCADOPAGO_BACK_URL = 'https://barberos.fashion';
+  let preapprovalRequestBody: Record<string, unknown> | null = null;
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalRequestBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return jsonResponse({
+        id: 'pre_root_back_url',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_root_back_url',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_root_back_url',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 60000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, {
+        id: fixture.userId,
+        email: fixture.email,
+      }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'multi_branch_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(preapprovalRequestBody?.['back_url'], 'https://barberos.fashion');
+  } finally {
+    process.env.MERCADOPAGO_BACK_URL = previousBackUrl ?? '';
+    env.MERCADOPAGO_BACK_URL = previousBackUrl;
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);
     await app.close();
@@ -1091,15 +1161,15 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea payer emai
   }
 });
 
-test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea back_url sin ruta soportada', async () => {
+test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea back_url no absoluto', async () => {
   const app = await buildServer();
   const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL' });
   const originalFetch = globalThis.fetch;
   const previousBackUrl = env.MERCADOPAGO_BACK_URL;
   let preapprovalCalls = 0;
 
-  process.env.MERCADOPAGO_BACK_URL = 'https://app.barber.test/payment/no-existe';
-  env.MERCADOPAGO_BACK_URL = 'https://app.barber.test/payment/no-existe';
+  process.env.MERCADOPAGO_BACK_URL = 'app.barber.test/payment/no-existe';
+  env.MERCADOPAGO_BACK_URL = 'app.barber.test/payment/no-existe';
 
   globalThis.fetch = async (input) => {
     const url = String(input);
@@ -1132,7 +1202,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea back_url s
     assert.equal(response.statusCode, 400);
     const body = response.json();
     assert.equal(body.reason, 'INVALID_BACK_URL');
-    assert.match(body.message, /payment\/mercadopago\/return/i);
+    assert.match(body.message, /back_url absoluto/i);
     assert.equal(preapprovalCalls, 0);
   } finally {
     process.env.MERCADOPAGO_BACK_URL = previousBackUrl ?? '';
