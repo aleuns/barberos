@@ -580,6 +580,7 @@ export const createMercadoPagoSubscriptionSchema = z.object({
   accountId: z.string().min(1),
   planId: paidPlanIdSchema,
   billingCycle: billingCycleSchema,
+  deviceSessionId: z.string().trim().min(6).max(256).optional(),
   country: z.string().trim().transform((value, context) => {
     const normalized = normalizeCountryCode(value);
     const parsedCountry = countryCodeSchema.safeParse(normalized);

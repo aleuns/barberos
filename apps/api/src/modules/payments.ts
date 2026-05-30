@@ -31,6 +31,7 @@ import {
   MercadoPagoApiError,
   MercadoPagoRecurringConfigurationError,
   paidPlanIdMatchesAccountPlan,
+  resolveMercadoPagoHighRiskRetryBlock,
   resolveMercadoPagoCheckoutUrl,
   sanitizeMercadoPagoApiError,
   sanitizeMercadoPagoAuthorizedPayment,
@@ -2452,6 +2453,26 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       };
     }
 
+    const highRiskRetryBlock = resolveMercadoPagoHighRiskRetryBlock(currentSubscription);
+    if (highRiskRetryBlock && targetPlan === currentSubscription.plan) {
+      request.log.info({
+        mercadopago: {
+          accountId: account.id,
+          subscriptionId: currentSubscription.id,
+          lastPaymentStatus: currentSubscription.lastPaymentStatus ?? null,
+          lastProviderStatus: currentSubscription.lastProviderStatus ?? null,
+          retryAvailableAt: highRiskRetryBlock.retryAvailableAt,
+          cooldownHours: env.MERCADOPAGO_HIGH_RISK_RETRY_COOLDOWN_HOURS,
+        },
+      }, 'Mercado Pago recurring retry blocked by antifraud cooldown');
+
+      return reply.code(429).send({
+        checkoutUrl: null,
+        subscription: serializeSubscription(currentSubscription),
+        message: highRiskRetryBlock.message,
+      });
+    }
+
     if (hasReusableMercadoPagoCheckout(currentSubscription, targetPlan)) {
       return {
         checkoutUrl: currentSubscription.checkoutUrl ?? null,
@@ -2770,6 +2791,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           id: currentSubscription.id,
           externalReference: currentSubscription.externalReference,
         },
+        deviceSessionId: input.deviceSessionId ?? null,
         logger: request.log,
       });
 

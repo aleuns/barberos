@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentPendingPage } from './PaymentPendingPage';
 
-const { authState, apiGetMock } = vi.hoisted(() => ({
+const { authState, apiGetMock, apiPostMock } = vi.hoisted(() => ({
   authState: {
     token: 'token',
     account: {
@@ -20,6 +20,7 @@ const { authState, apiGetMock } = vi.hoisted(() => ({
     } as any,
   },
   apiGetMock: vi.fn(),
+  apiPostMock: vi.fn(),
 }));
 
 vi.mock('../components/MercadoPagoDiagnosticPanel', () => ({
@@ -33,8 +34,12 @@ vi.mock('../lib/auth', () => ({
 vi.mock('../lib/api', () => ({
   api: {
     get: apiGetMock,
-    post: vi.fn(),
+    post: apiPostMock,
   },
+}));
+
+vi.mock('../lib/mercadoPagoDevice', () => ({
+  useMercadoPagoDeviceSessionId: vi.fn(() => 'device-session-123456'),
 }));
 
 vi.mock('../lib/accountPlan', () => ({
@@ -55,6 +60,7 @@ vi.mock('../lib/mercadoPagoMessages', () => ({
 describe('PaymentPendingPage', () => {
   beforeEach(() => {
     apiGetMock.mockReset();
+    apiPostMock.mockReset();
     apiGetMock.mockResolvedValue({
       data: {
         subscription: {
@@ -94,5 +100,43 @@ describe('PaymentPendingPage', () => {
     expect(screen.getByText('Último estado de cobro:')).toBeTruthy();
     expect(screen.getByText('recycling')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pagar' })).toBeTruthy();
+  });
+
+  it('muestra el mensaje antifraude y deshabilita pagar si existe cooldown por high risk', async () => {
+    apiGetMock.mockResolvedValueOnce({
+      data: {
+        subscription: {
+          id: 'sub_1',
+          plan: 'PROFESSIONAL',
+          countryCode: 'AR',
+          status: 'PENDING_PAYMENT',
+          provider: 'MERCADO_PAGO',
+          providerReferenceType: 'PREAPPROVAL',
+          providerReferenceId: 'pre_1',
+          checkoutUrl: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_1',
+          providerPaymentId: 'pay_1',
+          lastProviderStatus: 'rejected',
+          lastPaymentStatus: 'cc_rejected_high_risk',
+          paymentRetryBlockedReason: 'cc_rejected_high_risk',
+          paymentRetryBlockedUntil: '2026-05-31T15:00:00.000Z',
+          paymentRetryBlockedMessage: 'Mercado Pago rechazó el pago por validación de seguridad. Para evitar nuevos rechazos, esperá unas horas o probá con otro medio más adelante.',
+          recurringAmount: 30000,
+          recurringCurrency: 'ARS',
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/payment/pending']}>
+        <PaymentPendingPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Mercado Pago rechazó el pago por validación de seguridad. Para evitar nuevos rechazos, esperá unas horas o probá con otro medio más adelante.')).toBeTruthy();
+    });
+
+    expect((screen.getByRole('button', { name: 'Pagar' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(apiPostMock).not.toHaveBeenCalled();
   });
 });

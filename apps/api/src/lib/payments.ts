@@ -189,12 +189,75 @@ export function resolveInitialSubscriptionState(plan: AccountPlan, countryCode: 
   return { status: 'PENDING_ACTIVATION' as const, provider: 'MANUAL' as const };
 }
 
+const mercadoPagoHighRiskStatusDetails = new Set(['cc_rejected_high_risk']);
+
+export function isMercadoPagoHighRiskStatusDetail(value?: string | null) {
+  return mercadoPagoHighRiskStatusDetails.has((value ?? '').trim().toLowerCase());
+}
+
+export function getMercadoPagoHighRiskRetryBlockedMessage() {
+  return 'Mercado Pago rechazó el pago por validación de seguridad. Para evitar nuevos rechazos, esperá unas horas o probá con otro medio más adelante.';
+}
+
+function addHours(date: Date, hours: number) {
+  return new Date(date.getTime() + (hours * 60 * 60 * 1000));
+}
+
+export function resolveMercadoPagoHighRiskRetryAvailableAt(subscription: {
+  provider?: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
+  lastPaymentStatus?: string | null;
+  lastProviderStatus?: string | null;
+  lastPaymentAt?: Date | string | null;
+  updatedAt?: Date | string | null;
+}) {
+  if (subscription.provider !== 'MERCADO_PAGO') {
+    return null;
+  }
+
+  if (!isMercadoPagoHighRiskStatusDetail(subscription.lastPaymentStatus) && !isMercadoPagoHighRiskStatusDetail(subscription.lastProviderStatus)) {
+    return null;
+  }
+
+  const sourceValue = subscription.lastPaymentAt ?? subscription.updatedAt ?? null;
+  if (!sourceValue) {
+    return null;
+  }
+
+  const sourceDate = sourceValue instanceof Date ? sourceValue : new Date(sourceValue);
+  if (Number.isNaN(sourceDate.getTime())) {
+    return null;
+  }
+
+  return addHours(sourceDate, env.MERCADOPAGO_HIGH_RISK_RETRY_COOLDOWN_HOURS);
+}
+
+export function resolveMercadoPagoHighRiskRetryBlock(subscription: {
+  provider?: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
+  lastPaymentStatus?: string | null;
+  lastProviderStatus?: string | null;
+  lastPaymentAt?: Date | string | null;
+  updatedAt?: Date | string | null;
+}) {
+  const retryAvailableAt = resolveMercadoPagoHighRiskRetryAvailableAt(subscription);
+  if (!retryAvailableAt || retryAvailableAt.getTime() <= Date.now()) {
+    return null;
+  }
+
+  return {
+    active: true,
+    reason: 'cc_rejected_high_risk',
+    retryAvailableAt,
+    message: getMercadoPagoHighRiskRetryBlockedMessage(),
+  } as const;
+}
+
 export function serializeSubscription(subscription: any) {
   if (!subscription) {
     return null;
   }
 
   const effectiveStatus = resolveEffectiveSubscriptionStatus(subscription);
+  const highRiskRetryBlock = resolveMercadoPagoHighRiskRetryBlock(subscription);
 
   return {
     id: subscription.id,
@@ -218,6 +281,9 @@ export function serializeSubscription(subscription: any) {
     lastProviderStatus: subscription.lastProviderStatus,
     lastPaymentStatus: subscription.lastPaymentStatus,
     lastPaymentAt: subscription.lastPaymentAt,
+    paymentRetryBlockedReason: highRiskRetryBlock?.reason ?? null,
+    paymentRetryBlockedUntil: highRiskRetryBlock?.retryAvailableAt ?? null,
+    paymentRetryBlockedMessage: highRiskRetryBlock?.message ?? null,
     recurringAmount: subscription.recurringAmount,
     recurringCurrency: subscription.recurringCurrency,
     recurringInterval: subscription.recurringInterval,
@@ -836,6 +902,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
   countryCode: string;
   account: { id: string; businessName: string; owner: { nombre: string; apellido: string; email: string } };
   subscription: { id: string; externalReference: string };
+  deviceSessionId?: string | null;
   logger?: { info: (payload: unknown, message?: string) => void };
 }) {
   billingCycleSchema.parse(input.billingCycle);
@@ -851,8 +918,13 @@ export async function createMercadoPagoRecurringSubscription(input: {
     return null;
   }
 
+  if (env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED) {
+    (payload as Record<string, unknown>).status = 'pending';
+  }
+
   const requestSummary = summarizeMercadoPagoRecurringSubscriptionPayload(payload);
   const rawBackUrl = payload.back_url;
+  const sanitizedDeviceSessionId = input.deviceSessionId ? `${input.deviceSessionId.slice(0, 6)}***${input.deviceSessionId.slice(-4)}` : null;
   const sellerUserIdMasked = runtimeConfig.sellerUserId ? `${runtimeConfig.sellerUserId.slice(0, 2)}***${runtimeConfig.sellerUserId.slice(-2)}` : null;
   const sanitizedPayload = sanitizeMercadoPagoRecurringPayloadForLog(payload as Record<string, unknown>);
   input.logger?.info({
@@ -877,6 +949,9 @@ export async function createMercadoPagoRecurringSubscription(input: {
       notificationUrlJson: JSON.stringify(null),
       notificationUrlType: 'undefined',
       notificationUrlLength: null,
+      hasDeviceSessionId: Boolean(input.deviceSessionId),
+      deviceSessionIdMasked: sanitizedDeviceSessionId,
+      createPendingEnabled: env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED,
       payloadSanitized: sanitizedPayload,
       payload: requestSummary,
       hasBackUrlsObject: Object.hasOwn(payload, 'back_urls'),
@@ -893,6 +968,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
     headers: {
       Authorization: `Bearer ${config.accessToken}`,
       'Content-Type': 'application/json',
+      ...(input.deviceSessionId ? { 'X-meli-session-id': input.deviceSessionId } : {}),
     },
     body: JSON.stringify(payload),
   });
@@ -925,6 +1001,9 @@ export async function createMercadoPagoRecurringSubscription(input: {
         notificationUrlJson: JSON.stringify(null),
         notificationUrlType: 'undefined',
         notificationUrlLength: null,
+        hasDeviceSessionId: Boolean(input.deviceSessionId),
+        deviceSessionIdMasked: sanitizedDeviceSessionId,
+        createPendingEnabled: env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED,
       },
     }, 'Mercado Pago recurring preapproval rejected by provider');
     throw buildMercadoPagoApiError(response.status, errorText, {

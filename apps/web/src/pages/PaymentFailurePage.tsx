@@ -6,6 +6,7 @@ import { resolveCheckoutPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { normalizeCountryCode } from '@barberos/shared';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { useMercadoPagoDeviceSessionId } from '../lib/mercadoPagoDevice';
 import { extractMercadoPagoReturnParams, humanizeMercadoPagoReturn, humanizeMercadoPagoStatusDetail, resolveMercadoPagoPaymentId, type MercadoPagoPaymentDiagnostic } from '../lib/mercadoPagoMessages';
 
 export function PaymentFailurePage() {
@@ -20,6 +21,8 @@ export function PaymentFailurePage() {
   const paymentId = resolveMercadoPagoPaymentId(searchParams);
   const merchantOrderId = searchParams.get('merchant_order_id');
   const preferenceId = searchParams.get('preference_id');
+  const deviceSessionId = useMercadoPagoDeviceSessionId(Boolean(token));
+  const highRiskRetryBlocked = account?.subscription?.paymentRetryBlockedReason === 'cc_rejected_high_risk';
   const returnMessage = humanizeMercadoPagoReturn(
     searchParams,
     'Mercado Pago no aprobó el cobro. Tu plan sigue pendiente hasta que completes un pago válido y el backend confirme la suscripción.',
@@ -72,6 +75,7 @@ export function PaymentFailurePage() {
         planId,
         billingCycle: 'monthly',
         country: normalizeCountryCode(account.countryCode),
+        deviceSessionId: deviceSessionId ?? undefined,
       });
 
       if (data.checkoutUrl) {
@@ -95,6 +99,7 @@ export function PaymentFailurePage() {
         <p className="mt-4 text-sm leading-7 text-mist">
           {returnMessage}
         </p>
+        {highRiskRetryBlocked ? <p className="mt-4 text-sm text-amber-200">{account?.subscription?.paymentRetryBlockedMessage ?? 'Mercado Pago rechazó el pago por validación de seguridad. Para evitar nuevos rechazos, esperá unas horas o probá con otro medio más adelante.'}</p> : null}
         {technicalMessage ? <p className="mt-4 text-sm text-amber-200">Motivo técnico: {technicalMessage}</p> : null}
         {(paymentId || merchantOrderId || preferenceId || paymentDiagnostic?.status) ? (
           <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] px-5 py-4 text-sm text-mist">
@@ -114,7 +119,7 @@ export function PaymentFailurePage() {
           error={diagnosticError}
         />
         <div className="mt-8 flex flex-wrap gap-3">
-          <button type="button" className="rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian disabled:opacity-60" disabled={submitting || !account} onClick={() => void handleRetry()}>
+          <button type="button" className="rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian disabled:opacity-60" disabled={submitting || !account || highRiskRetryBlocked} onClick={() => void handleRetry()}>
             {submitting ? 'Reintentando...' : 'Reintentar pago'}
           </button>
           <Link to="/login" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/85">

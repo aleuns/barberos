@@ -69,6 +69,17 @@ Notas:
 - El access token debe pertenecer al vendedor TEST o productivo correcto.
 - No importar placeholders del tipo `TEST-TU_ACCESS_TOKEN_COMPLETO`.
 
+Variables opcionales antifraude:
+
+```env
+MERCADOPAGO_HIGH_RISK_RETRY_COOLDOWN_HOURS=24
+MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED=false
+```
+
+- `MERCADOPAGO_HIGH_RISK_RETRY_COOLDOWN_HOURS` bloquea reintentos inmediatos cuando el último `status_detail` persistido es `cc_rejected_high_risk`.
+- `MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED=true` habilita un experimento controlado para enviar `status: "pending"` al crear `preapproval` recurrente.
+- El flag de `status: "pending"` es experimental y no debe quedar activo por defecto.
+
 ## Diagnostico productivo de back_url
 
 Hallazgo confirmado en produccion:

@@ -43,6 +43,9 @@ type AccountState = {
     lastProviderStatus?: string | null;
     lastPaymentStatus?: string | null;
     lastPaymentAt?: string | null;
+    paymentRetryBlockedReason?: string | null;
+    paymentRetryBlockedUntil?: string | null;
+    paymentRetryBlockedMessage?: string | null;
     recurringAmount?: number | null;
     recurringCurrency?: string | null;
     recurringInterval?: number | null;

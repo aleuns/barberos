@@ -68,6 +68,7 @@ export type PaymentGatewayCheckoutInput = {
 };
 
 export type PaymentGatewaySubscriptionInput = PaymentGatewayCheckoutInput & {
+  deviceSessionId?: string | null;
   logger?: PaymentLogger;
 };
 
@@ -435,6 +436,7 @@ const mercadoPagoGateway: PaymentGateway = {
       countryCode: input.countryCode,
       account: input.account,
       subscription: input.subscription,
+      deviceSessionId: input.deviceSessionId ?? null,
       logger: input.logger?.info ? { info: input.logger.info.bind(input.logger) } : undefined,
     });
 

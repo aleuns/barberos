@@ -57,6 +57,8 @@ test.beforeEach(async () => {
   env.MERCADOPAGO_FAILURE_URL = 'https://app.barber.test/payment/failure';
   env.MERCADOPAGO_PENDING_URL = 'https://app.barber.test/payment/pending';
   env.MERCADOPAGO_ENABLED_COUNTRIES = 'AR,UY,CL';
+  env.MERCADOPAGO_HIGH_RISK_RETRY_COOLDOWN_HOURS = 24;
+  env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED = false;
   env.REBILL_ENABLED = false;
   env.REBILL_ENV = 'sandbox';
   env.REBILL_API_BASE_URL = 'https://api.rebill.com/v3';
@@ -282,6 +284,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
   const fixture = await createFixture();
   const originalFetch = globalThis.fetch;
   let preapprovalRequestBody: Record<string, unknown> | null = null;
+  let preapprovalMeliSessionId: string | null = null;
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -296,6 +299,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
 
     if (url === 'https://api.mercadopago.com/preapproval') {
       preapprovalRequestBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      preapprovalMeliSessionId = new Headers(init?.headers).get('x-meli-session-id');
       return new Response(JSON.stringify({
         id: 'pre_123',
         status: 'pending',
@@ -327,6 +331,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
         planId: 'multi_branch_monthly',
         billingCycle: 'monthly',
         country: 'AR',
+        deviceSessionId: 'device-session-123456',
       },
     });
 
@@ -345,6 +350,7 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal('metadata' in (preapprovalRequestBody ?? {}), false);
     assert.equal('external_reference' in (preapprovalRequestBody ?? {}), false);
     assert.equal('status' in (preapprovalRequestBody ?? {}), false);
+    assert.equal(preapprovalMeliSessionId, 'device-session-123456');
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });
@@ -354,6 +360,107 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(subscription.recurringAmount, 60000);
     assert.equal(account.plan, 'PROFESSIONAL');
   } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea reintentos inmediatos por cc_rejected_high_risk', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: 'MERCADO_PAGO', providerReferenceId: 'pre_risk', status: 'PENDING_PAYMENT' });
+  const lastPaymentAt = new Date(Date.now() - (60 * 60 * 1000));
+  const expectedRetryAvailableAt = new Date(lastPaymentAt.getTime() + (24 * 60 * 60 * 1000)).toISOString();
+
+  await prisma.accountSubscription.update({
+    where: { accountId: fixture.accountId },
+    data: {
+      checkoutUrl: null,
+      lastProviderStatus: 'rejected',
+      lastPaymentStatus: 'cc_rejected_high_risk',
+      lastPaymentAt,
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 429);
+    const body = response.json();
+    assert.match(body.message, /validación de seguridad/i);
+    assert.equal(body.subscription.paymentRetryBlockedReason, 'cc_rejected_high_risk');
+    assert.equal(body.subscription.paymentRetryBlockedUntil, expectedRetryAvailableAt);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions agrega status pending al preapproval si el feature flag está activo', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFetch = globalThis.fetch;
+  let preapprovalRequestBody: Record<string, unknown> | null = null;
+  env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED = true;
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalRequestBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(JSON.stringify({
+        id: 'pre_pending_flag',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_pending_flag',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_pending_flag',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 60000,
+          currency_id: 'ARS',
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'multi_branch_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(preapprovalRequestBody?.['status'], 'pending');
+  } finally {
+    env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED = false;
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);
     await app.close();

@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { resolveCheckoutPlanId } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { useMercadoPagoDeviceSessionId } from '../lib/mercadoPagoDevice';
 import { extractMercadoPagoReturnParams, humanizeMercadoPagoReturn, humanizeMercadoPagoStatusDetail, resolveMercadoPagoPaymentId, type MercadoPagoPaymentDiagnostic, type MercadoPagoPreferenceDiagnostic } from '../lib/mercadoPagoMessages';
 
 type SubscriptionSnapshot = {
@@ -21,6 +22,9 @@ type SubscriptionSnapshot = {
   lastProviderStatus?: string | null;
   lastPaymentStatus?: string | null;
   lastPaymentAt?: string | null;
+  paymentRetryBlockedReason?: string | null;
+  paymentRetryBlockedUntil?: string | null;
+  paymentRetryBlockedMessage?: string | null;
   cancelledAt?: string | null;
   recurringAmount?: number | null;
   recurringCurrency?: string | null;
@@ -79,6 +83,7 @@ export function PaymentPendingPage() {
   const returnPreferenceId = searchParams.get('preference_id');
   const returnPreapprovalId = searchParams.get('preapproval_id');
   const statusDetailMessage = humanizeMercadoPagoStatusDetail(paymentDiagnostic?.status_detail ?? searchParams.get('status_detail'));
+  const deviceSessionId = useMercadoPagoDeviceSessionId(Boolean(token));
 
   useEffect(() => {
     if (!token && !account) {
@@ -185,6 +190,7 @@ export function PaymentPendingPage() {
         planId,
         billingCycle: 'monthly',
         country: normalizedCountryCode,
+        deviceSessionId: deviceSessionId ?? undefined,
       });
 
       setSubscription(data.subscription);
@@ -216,7 +222,8 @@ export function PaymentPendingPage() {
     isRejectedMercadoPagoCollectionStatus(subscription?.lastPaymentStatus)
     || isRejectedMercadoPagoCollectionStatus(subscription?.lastProviderStatus)
   );
-  const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage;
+  const showHighRiskRetryBlockedMessage = subscription?.paymentRetryBlockedReason === 'cc_rejected_high_risk';
+  const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage && !showHighRiskRetryBlockedMessage;
   const currentPlan = subscription?.plan ?? account?.subscription?.plan ?? account?.plan ?? null;
   const currentPlanLabel = currentPlan ? planLabels[currentPlan] : 'seleccionado';
   const effectiveRecurringAmount = subscription?.recurringAmount
@@ -251,11 +258,12 @@ export function PaymentPendingPage() {
             <p className="text-sm uppercase tracking-[0.32em] text-gold/80">Pago pendiente</p>
             <h1 className="mt-3 font-display text-4xl text-ivory">Tu cuenta ya fue creada</h1>
             <p className="mt-4 max-w-2xl text-sm leading-7 text-mist">
-              {showPaymentPrompt
-                && !showRejectedCollectionMessage
+              {showPaymentPrompt && !showHighRiskRetryBlockedMessage && !showRejectedCollectionMessage
                 ? `Para activar el plan ${currentPlanLabel}, completá el pago en ARS por Mercado Pago. Volver desde Mercado Pago no activa la cuenta por sí solo: esperamos confirmación del proveedor y del backend.`
                 : showConfigurationMessage
                 ? 'La cuenta está creada, pero Mercado Pago no pudo iniciar el checkout. Revisá el Access Token TEST del vendedor y las URLs del backend antes de reintentar.'
+                : showHighRiskRetryBlockedMessage
+                ? (subscription?.paymentRetryBlockedMessage ?? 'Mercado Pago rechazó el pago por validación de seguridad. Para evitar nuevos rechazos, esperá unas horas o probá con otro medio más adelante.')
                 : showRejectedCollectionMessage
                 ? 'Mercado Pago rechazó el cobro. Podés elegir otro medio de pago o intentar nuevamente.'
                 : showManualMessage
@@ -272,6 +280,7 @@ export function PaymentPendingPage() {
               {subscription?.providerReferenceType === 'PREAPPROVAL' && subscription.providerReferenceId ? <p className="mt-2">Suscripción MP: <span className="font-semibold text-ivory">{subscription.providerReferenceId}</span></p> : null}
               {preferenceDiagnostic?.id ? <p className="mt-2">Preferencia MP: <span className="font-semibold text-ivory">{preferenceDiagnostic.id}</span></p> : null}
               {subscription?.lastPaymentStatus ? <p className="mt-2">Último estado de cobro: <span className="font-semibold text-ivory">{subscription.lastPaymentStatus}</span></p> : null}
+              {subscription?.paymentRetryBlockedUntil ? <p className="mt-2">Reintento sugerido desde: <span className="font-semibold text-ivory">{new Date(subscription.paymentRetryBlockedUntil).toLocaleString('es-AR')}</span></p> : null}
               {subscription?.recurringAmount ? <p className="mt-2">Monto recurrente: <span className="font-semibold text-ivory">{formatCurrency(subscription.recurringAmount)}</span>{subscription.recurringCurrency ? ` ${subscription.recurringCurrency}` : ''}</p> : null}
               {statusDetailMessage ? <p className="mt-2 text-amber-200">{statusDetailMessage}</p> : null}
             </div>
@@ -321,7 +330,7 @@ export function PaymentPendingPage() {
                     type="button"
                     className="inline-flex min-w-[180px] items-center justify-center rounded-2xl bg-gold px-5 py-3 text-sm font-semibold text-obsidian disabled:cursor-not-allowed disabled:opacity-60"
                     onClick={handleContinueToPayment}
-                    disabled={loadingCheckout || selectedPaymentMethod !== 'mercado_pago'}
+                    disabled={loadingCheckout || selectedPaymentMethod !== 'mercado_pago' || showHighRiskRetryBlockedMessage}
                   >
                     {paymentButtonLabel}
                   </button>
