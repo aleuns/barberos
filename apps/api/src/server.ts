@@ -16,6 +16,19 @@ export async function buildServer() {
   const app = Fastify({ logger: true });
   const allowedOrigins = new Set(env.WEB_ORIGINS_LIST);
 
+  function isTrustedPublicLandingOrigin(origin: string) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol !== 'https:') {
+        return false;
+      }
+
+      return parsed.hostname === 'barberos.fashion' || parsed.hostname.endsWith('.barberos.fashion');
+    } catch {
+      return false;
+    }
+  }
+
   function isTrustedDevelopmentOrigin(origin: string) {
     if (env.APP_ENV !== 'development') {
       return false;
@@ -44,7 +57,7 @@ export async function buildServer() {
         return;
       }
 
-      callback(null, allowedOrigins.has(origin) || isTrustedDevelopmentOrigin(origin));
+      callback(null, allowedOrigins.has(origin) || isTrustedPublicLandingOrigin(origin) || isTrustedDevelopmentOrigin(origin));
     },
     credentials: true,
   });
