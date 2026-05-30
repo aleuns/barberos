@@ -1,9 +1,11 @@
+import { buildReferralPlanSelectionPath } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, resolveAssetUrl } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { accountHasFeature } from '../lib/accountPlan';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { buildMarketingSiteUrl } from '../lib/marketingSite';
 import { smokeLoginEnabled } from '../lib/runtimeEnv';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -101,6 +103,8 @@ export function LoginPage() {
 
   const heading = brandingEnabled ? publicAccount?.branding?.businessName || publicAccount?.businessName || t('auth.login.eyebrow') : t('auth.login.eyebrow');
   const welcomeText = brandingEnabled ? publicAccount?.branding?.welcomeText : null;
+  const publicRegisterUrl = buildMarketingSiteUrl(buildReferralPlanSelectionPath());
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
 
@@ -225,7 +229,7 @@ export function LoginPage() {
           </Link>
         ) : null}
         <p className="mt-4 text-sm text-stone-600">
-          {t('auth.login.registerPrompt')} <Link className="font-semibold" style={{ color: primaryColor }} to="/registro">{t('auth.login.registerLink')}</Link>
+          {t('auth.login.registerPrompt')} <a className="font-semibold" style={{ color: primaryColor }} href={publicRegisterUrl}>{t('auth.login.registerLink')}</a>
         </p>
       </form>
     </div>
