@@ -604,7 +604,7 @@ function buildMercadoPagoReturnStatusPayload(subscription: Awaited<ReturnType<ty
   };
 }
 
-function canReuseExistingMercadoPagoCheckout(subscription: {
+function hasReusableMercadoPagoCheckout(subscription: {
   plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
   status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
   provider?: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
@@ -625,7 +625,39 @@ function canReuseExistingMercadoPagoCheckout(subscription: {
     return false;
   }
 
-  return ['ACTIVE', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'GRACE_PERIOD', 'PAST_DUE'].includes(subscription.status);
+  if (!['ACTIVE', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'GRACE_PERIOD', 'PAST_DUE'].includes(subscription.status)) {
+    return false;
+  }
+
+  if (subscription.status === 'ACTIVE') {
+    return true;
+  }
+
+  return Boolean(subscription.providerReferenceId && subscription.checkoutUrl);
+}
+
+function isIncompleteMercadoPagoPendingSubscription(subscription: {
+  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+  status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+  provider?: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
+  providerReferenceType?: 'CHECKOUT_PREFERENCE' | 'PREAPPROVAL' | 'REBILL_SUBSCRIPTION' | null;
+  providerReferenceId?: string | null;
+  checkoutUrl?: string | null;
+  changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'PAUSE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
+}, targetPlan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH') {
+  if (subscription.changeStatus === 'UPGRADE_PENDING') {
+    return false;
+  }
+
+  if (subscription.provider !== 'MERCADO_PAGO' || subscription.providerReferenceType !== 'PREAPPROVAL') {
+    return false;
+  }
+
+  if (subscription.plan !== targetPlan || subscription.status !== 'PENDING_PAYMENT') {
+    return false;
+  }
+
+  return !subscription.providerReferenceId || !subscription.checkoutUrl;
 }
 
 async function applyAccountPlanFromSubscription(tx: Prisma.TransactionClient, subscription: { accountId: string; plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH'; status: string }) {
@@ -2393,8 +2425,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
     const countryCode = normalizeCountryCode(input.country);
     const targetPlan = planIdToAccountPlan(input.planId);
+    const hadIncompletePendingCheckout = isIncompleteMercadoPagoPendingSubscription(account.subscription, targetPlan);
 
-    if (canReuseExistingMercadoPagoCheckout(account.subscription, targetPlan) && account.subscription.providerReferenceId) {
+    if (account.subscription.providerReferenceId && (hasReusableMercadoPagoCheckout(account.subscription, targetPlan) || hadIncompletePendingCheckout)) {
       const refreshed = await syncMercadoPagoPreapprovalSubscription(account.subscription.providerReferenceId).catch(() => null);
       if (refreshed) {
         const reloadedAccount = await loadCurrentOwnedAccount(request.authUser!.id);
@@ -2419,7 +2452,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       };
     }
 
-    if (canReuseExistingMercadoPagoCheckout(currentSubscription, targetPlan)) {
+    if (hasReusableMercadoPagoCheckout(currentSubscription, targetPlan)) {
       return {
         checkoutUrl: currentSubscription.checkoutUrl ?? null,
         subscription: serializeSubscription(currentSubscription),
@@ -2428,6 +2461,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           : 'Ya existe una suscripción pendiente para este plan. Reutilizá el checkout existente.',
       };
     }
+
+    const recoveredIncompletePendingCheckout = hadIncompletePendingCheckout
+      || isIncompleteMercadoPagoPendingSubscription(currentSubscription, targetPlan);
 
     const { context: providerSelectionContext, selection: providerSelection } = await resolveSubscriptionProviderDecisionForAccount({
       accountId: account.id,
@@ -2782,7 +2818,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           providerReferenceType: 'PREAPPROVAL',
           providerReferenceId: preapproval.id,
           checkoutUrl,
-          lastProviderStatus: preapproval.status ?? null,
+          lastProviderStatus: recoveredIncompletePendingCheckout
+            ? 'Suscripción pendiente incompleta recuperada; se generó un nuevo checkout.'
+            : preapproval.status ?? null,
           nextBillingAt: parseProviderDate(preapproval.next_payment_date),
           gracePeriodEndsAt: null,
           activatedAt: mapMercadoPagoPreapprovalStatus(preapproval.status) === 'ACTIVE' ? new Date() : null,

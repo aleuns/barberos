@@ -654,6 +654,153 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions reutiliza el mismo
   }
 });
 
+test('POST /api/payments/mercado-pago/recurring-subscriptions crea un nuevo preapproval si PENDING_PAYMENT no tiene providerReferenceId ni checkoutUrl', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: 'MERCADO_PAGO', providerReferenceId: null, status: 'PENDING_PAYMENT' });
+  const originalFetch = globalThis.fetch;
+  let preapprovalPostCalls = 0;
+
+  await prisma.accountSubscription.update({
+    where: { accountId: fixture.accountId },
+    data: {
+      provider: 'MERCADO_PAGO',
+      providerReferenceType: 'PREAPPROVAL',
+      providerReferenceId: null,
+      checkoutUrl: null,
+      lastProviderStatus: 'Invalid value for back_url, must be a valid URL',
+    },
+  });
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval' && (init?.method ?? 'POST') === 'POST') {
+      preapprovalPostCalls += 1;
+      return jsonResponse({
+        id: 'pre_new_from_incomplete',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_new_from_incomplete',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_new_from_incomplete',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 30000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_new_from_incomplete');
+    assert.equal(body.subscription.providerReferenceId, 'pre_new_from_incomplete');
+    assert.equal(preapprovalPostCalls, 1);
+
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.providerReferenceId, 'pre_new_from_incomplete');
+    assert.equal(subscription.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_new_from_incomplete');
+    assert.equal(subscription.lastProviderStatus, 'Suscripción pendiente incompleta recuperada; se generó un nuevo checkout.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions recupera por sync si hay providerReferenceId pero falta checkoutUrl', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: 'MERCADO_PAGO', providerReferenceId: 'pre_recover_only_sync', status: 'PENDING_PAYMENT' });
+  const originalFetch = globalThis.fetch;
+  let preapprovalPostCalls = 0;
+
+  await prisma.accountSubscription.update({
+    where: { accountId: fixture.accountId },
+    data: {
+      provider: 'MERCADO_PAGO',
+      providerReferenceType: 'PREAPPROVAL',
+      providerReferenceId: 'pre_recover_only_sync',
+      checkoutUrl: null,
+      lastProviderStatus: 'pending',
+    },
+  });
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/preapproval/pre_recover_only_sync') {
+      return jsonResponse({
+        id: 'pre_recover_only_sync',
+        status: 'pending',
+        external_reference: fixture.externalReference,
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_recover_only_sync',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 30000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval' && (init?.method ?? 'POST') === 'POST') {
+      preapprovalPostCalls += 1;
+      return jsonResponse({ id: 'unexpected_new_preapproval' });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_recover_only_sync');
+    assert.equal(body.subscription.providerReferenceId, 'pre_recover_only_sync');
+    assert.equal(preapprovalPostCalls, 0);
+    assert.equal(body.message, 'Ya existe una suscripción pendiente para este plan. Reutilizá el checkout existente.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea montos ARS menores a 15 antes de llamar a Mercado Pago', async () => {
   const app = await buildServer();
   const fixture = await createFixture({

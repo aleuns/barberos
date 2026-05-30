@@ -187,7 +187,10 @@ export function PaymentPendingPage() {
       setCheckoutUrl(nextCheckoutUrl);
 
       if (!nextCheckoutUrl) {
-        setCheckoutError(humanizeApiError(data.message ?? 'No pudimos preparar el checkout de Mercado Pago.'));
+        const pendingWithoutCheckoutMessage = data.subscription?.status === 'PENDING_PAYMENT'
+          ? 'Hay una suscripción pendiente, pero todavía no se pudo generar el link de pago. Intentá nuevamente.'
+          : 'No pudimos preparar el checkout de Mercado Pago.';
+        setCheckoutError(humanizeApiError(data.message ?? pendingWithoutCheckoutMessage));
         return;
       }
 
