@@ -1,3 +1,13 @@
+export function resolveMarketingSiteOriginFallback(currentOrigin: string) {
+  const url = new URL(currentOrigin);
+
+  if (url.hostname.startsWith('app.')) {
+    url.hostname = url.hostname.slice(4);
+  }
+
+  return url.origin.replace(/\/+$/, '');
+}
+
 export function getMarketingSiteOrigin() {
   const configuredOrigin = (import.meta.env.VITE_MARKETING_SITE_URL as string | undefined)?.trim().replace(/\/+$/, '');
 
@@ -9,7 +19,7 @@ export function getMarketingSiteOrigin() {
     return 'http://localhost:5175';
   }
 
-  return window.location.origin.replace(/\/+$/, '');
+  return resolveMarketingSiteOriginFallback(window.location.origin);
 }
 
 export function buildMarketingSiteUrl(path: string) {
