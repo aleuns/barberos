@@ -2518,9 +2518,13 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       const errorStatusCode = error instanceof MercadoPagoApiError ? error.statusCode : null;
       const errorRequestId = error instanceof MercadoPagoApiError ? error.requestId : null;
       const errorContext = error instanceof MercadoPagoApiError ? error.context : null;
+      const clientMessageBase = providerError?.humanizedMessage ?? normalizedGatewayError.message;
+      const clientMessage = providerError?.rejectedField || !errorRequestId
+        ? clientMessageBase
+        : `${clientMessageBase} Ref MP: ${errorRequestId}.`;
       const lastErrorMessage = errorStatusCode
-        ? `${errorStatusCode}: ${providerError?.humanizedMessage ?? normalizedGatewayError.message}`
-        : providerError?.humanizedMessage ?? normalizedGatewayError.message;
+        ? `${errorStatusCode}: ${clientMessageBase}`
+        : clientMessageBase;
 
       await storeMercadoPagoLastError(lastErrorMessage, request.authUser?.id ?? null);
       const debugConfig = await getMercadoPagoDebugConfig();
@@ -2534,6 +2538,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           errorCode: providerError?.code ?? null,
           errorMessage: providerError?.message ?? normalizedGatewayError.message,
           errorRequestId,
+          rejectedField: providerError?.rejectedField ?? null,
           backUrl: errorContext?.backUrl ?? recurringPayloadSummary?.backUrl ?? null,
           transactionAmount: errorContext?.payload.transactionAmount ?? recurringPayloadSummary?.transactionAmount ?? null,
           currency: errorContext?.payload.currencyId ?? recurringPayloadSummary?.currencyId ?? null,
@@ -2553,7 +2558,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           provider,
           providerReferenceType: 'PREAPPROVAL',
           checkoutUrl: null,
-          lastProviderStatus: normalizedGatewayError.message,
+          lastProviderStatus: clientMessageBase,
           nextBillingAt: null,
           gracePeriodEndsAt: null,
         },
@@ -2562,7 +2567,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       return reply.code(202).send({
         checkoutUrl: null,
         subscription: serializeSubscription(subscription),
-        message: 'No pudimos iniciar la suscripción recurrente de Mercado Pago en este entorno. Verificá la configuración del backend para continuar con el pago.',
+        message: clientMessage,
         debug: {
           payload: recurringPayloadSummary,
           currentUser: currentMercadoPagoUserSummary,
@@ -2570,6 +2575,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           gatewayError: normalizedGatewayError,
           errorStatusCode,
           errorRequestId,
+          rejectedField: providerError?.rejectedField ?? null,
           errorMessage: normalizedGatewayError.message,
           backUrl: errorContext?.backUrl ?? recurringPayloadSummary?.backUrl ?? null,
           transactionAmount: errorContext?.payload.transactionAmount ?? recurringPayloadSummary?.transactionAmount ?? null,

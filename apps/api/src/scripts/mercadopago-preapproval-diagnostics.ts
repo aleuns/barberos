@@ -1,8 +1,8 @@
 import process from 'node:process';
-import { cancelMercadoPagoRecurringSubscription, getMercadoPagoDebugConfig, humanizeMercadoPagoApiError, summarizeMercadoPagoRecurringSubscriptionPayload, summarizeMercadoPagoUser } from '../lib/payments';
+import { cancelMercadoPagoRecurringSubscription, getMercadoPagoDebugConfig, humanizeMercadoPagoApiError, sanitizeMercadoPagoApiError, summarizeMercadoPagoRecurringSubscriptionPayload, summarizeMercadoPagoUser } from '../lib/payments';
 import { getMercadoPagoRuntimeConfigDiagnostics, resolveMercadoPagoRuntimeConfig } from '../services/mercadopago-config.service';
 
-type CliArgs = Record<string, string>;
+type CliArgs = Record<string, string | string[]>;
 
 type DiagnosticPayload = {
   reason: string;
@@ -33,6 +33,21 @@ type DiagnosticCase = {
 function parseArgs(argv: string[]) {
   const args: CliArgs = {};
 
+  function addArg(key: string, value: string) {
+    const current = args[key];
+    if (current === undefined) {
+      args[key] = value;
+      return;
+    }
+
+    if (Array.isArray(current)) {
+      current.push(value);
+      return;
+    }
+
+    args[key] = [current, value];
+  }
+
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (!token.startsWith('--')) {
@@ -44,21 +59,35 @@ function parseArgs(argv: string[]) {
     if (equalsIndex >= 0) {
       const key = trimmedToken.slice(0, equalsIndex);
       const value = trimmedToken.slice(equalsIndex + 1);
-      args[key] = value;
+      addArg(key, value);
       continue;
     }
 
     const nextToken = argv[index + 1];
     if (!nextToken || nextToken.startsWith('--')) {
-      args[trimmedToken] = 'true';
+      addArg(trimmedToken, 'true');
       continue;
     }
 
-    args[trimmedToken] = nextToken;
+    addArg(trimmedToken, nextToken);
     index += 1;
   }
 
   return args;
+}
+
+function getArgValue(args: CliArgs, key: string) {
+  const value = args[key];
+  return Array.isArray(value) ? value[value.length - 1] : value;
+}
+
+function getArgValues(args: CliArgs, key: string) {
+  const value = args[key];
+  if (value === undefined) {
+    return [] as string[];
+  }
+
+  return Array.isArray(value) ? value : [value];
 }
 
 function printUsage() {
@@ -68,6 +97,7 @@ function printUsage() {
     '  --payer-email buyer@example.com \\',
     '  [--reason "Barberos Fashion"] \\',
     '  [--amount 60] \\',
+    '  [--extra-back-url https://www.google.com] \\',
     '  [--keep-created-preapprovals] \\',
     '  [--confirm-production-diagnostic]',
     '',
@@ -81,6 +111,7 @@ function printUsage() {
     'G. sin back_url ni notification_url',
     'H. reason simple ASCII',
     'I. monto mínimo 15 ARS',
+    'Xn. payload mínimo con cada --extra-back-url',
   ].join('\n'));
 }
 
@@ -148,14 +179,29 @@ function buildBasePayload(input: { payerEmail: string; backUrl?: string; amount:
   } satisfies DiagnosticPayload;
 }
 
+function buildMinimalPayload(input: { payerEmail: string; backUrl: string; amount: number; reason: string }) {
+  return {
+    reason: input.reason,
+    payer_email: input.payerEmail,
+    back_url: input.backUrl,
+    auto_recurring: {
+      frequency: 1,
+      frequency_type: 'months' as const,
+      transaction_amount: input.amount,
+      currency_id: 'ARS' as const,
+    },
+  } satisfies DiagnosticPayload;
+}
+
 function buildDiagnosticCases(input: {
   payerEmail: string;
   backUrl: string | null;
   amount: number;
   reason: string;
   notificationUrl: string | null;
+  extraBackUrls: string[];
 }): DiagnosticCase[] {
-  return [
+  const cases: DiagnosticCase[] = [
     {
       id: 'A',
       label: 'payload actual exacto',
@@ -263,6 +309,21 @@ function buildDiagnosticCases(input: {
       }),
     },
   ];
+
+  input.extraBackUrls.forEach((url, index) => {
+    cases.push({
+      id: `X${index + 1}`,
+      label: `payload mínimo extra-back-url ${index + 1}`,
+      payload: buildMinimalPayload({
+        payerEmail: input.payerEmail,
+        backUrl: url,
+        amount: input.amount,
+        reason: input.reason,
+      }),
+    });
+  });
+
+  return cases;
 }
 
 async function callPreapproval(accessToken: string, payload: DiagnosticPayload) {
@@ -325,12 +386,12 @@ async function fetchCurrentUser(accessToken: string) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help === 'true' || args.h === 'true') {
+  if (getArgValue(args, 'help') === 'true' || getArgValue(args, 'h') === 'true') {
     printUsage();
     return;
   }
 
-  const payerEmail = args['payer-email'];
+  const payerEmail = getArgValue(args, 'payer-email');
   if (!payerEmail) {
     printUsage();
     throw new Error('Falta --payer-email');
@@ -342,14 +403,15 @@ async function main() {
     throw new Error('Mercado Pago no está configurado con access token en el runtime actual.');
   }
 
-  if (runtimeConfig.environment === 'production' && args['confirm-production-diagnostic'] !== 'true') {
+  if (runtimeConfig.environment === 'production' && getArgValue(args, 'confirm-production-diagnostic') !== 'true') {
     throw new Error('En producción debés confirmar con --confirm-production-diagnostic antes de ejecutar diagnósticos contra /preapproval.');
   }
 
-  const backUrl = args['back-url'] || runtimeConfig.backUrl || 'https://app.barberos.fashion/payment/mercadopago/return';
-  const amount = parseAmount(args.amount);
-  const reason = args.reason || 'Plan Multi Sucursal - Barber Manager';
-  const keepCreatedPreapprovals = args['keep-created-preapprovals'] === 'true';
+  const backUrl = getArgValue(args, 'back-url') || runtimeConfig.backUrl || 'https://app.barberos.fashion/payment/mercadopago/return';
+  const amount = parseAmount(getArgValue(args, 'amount'));
+  const reason = getArgValue(args, 'reason') || 'Plan Multi Sucursal - Barber Manager';
+  const keepCreatedPreapprovals = getArgValue(args, 'keep-created-preapprovals') === 'true';
+  const extraBackUrls = getArgValues(args, 'extra-back-url');
   const currentUser = await fetchCurrentUser(runtimeConfig.accessToken);
   const currentUserSummary = summarizeMercadoPagoUser(currentUser);
   const debugConfig = await getMercadoPagoDebugConfig();
@@ -363,12 +425,14 @@ async function main() {
     amount,
     reason,
     notificationUrl: runtimeConfig.notificationUrl ?? null,
+    extraBackUrls,
   });
 
   const results = [] as Array<Record<string, unknown>>;
   for (const diagnosticCase of diagnosticCases) {
     const response = await callPreapproval(runtimeConfig.accessToken, diagnosticCase.payload);
     const providerPayload = response.parsedBody;
+    const providerError = sanitizeMercadoPagoApiError(response.rawBody);
     const preapprovalId = typeof providerPayload?.id === 'string' ? providerPayload.id : null;
     const cleanup = response.ok && preapprovalId && !keepCreatedPreapprovals
       ? await cleanupPreapproval(runtimeConfig.accessToken, diagnosticCase.payload, preapprovalId)
@@ -383,6 +447,14 @@ async function main() {
         backUrl: stringSummary(diagnosticCase.payload.back_url),
         notificationUrl: stringSummary(diagnosticCase.payload.notification_url),
       },
+      diagnosticView: {
+        result: response.ok ? 'Success' : 'Error',
+        preapproval: preapprovalId ?? 'Sin datos',
+        rejectedField: providerError.rejectedField ?? null,
+        mercadoPagoMessage: providerError.message,
+        xRequestId: response.requestId,
+        backUrlSent: diagnosticCase.payload.back_url ?? null,
+      },
       httpStatus: response.status,
       xRequestId: response.requestId,
       rawBody: response.rawBody,
@@ -393,6 +465,7 @@ async function main() {
       code: typeof providerPayload?.code === 'string' ? providerPayload.code : null,
       message: typeof providerPayload?.message === 'string' ? providerPayload.message : null,
       error: typeof providerPayload?.error === 'string' ? providerPayload.error : null,
+      rejectedField: providerError.rejectedField,
       blockedBy: typeof providerPayload?.blocked_by === 'string' ? providerPayload.blocked_by : null,
       cause: Array.isArray(providerPayload?.cause) ? providerPayload.cause : [],
       humanizedMessage: humanizeMercadoPagoApiError(response.rawBody),
@@ -421,6 +494,15 @@ async function main() {
       amount,
       reason,
       accessTokenKind: runtimeConfig.accessToken.startsWith('APP_USR-') ? 'APP_USR' : 'OTHER',
+      extraBackUrls,
+    },
+    notes: {
+      webhook: {
+        requiredForSync: true,
+        explanation: 'El webhook es necesario para sincronizar pagos y suscripciones, pero este error de creación de preapproval puede ocurrir incluso sin notification_url y no debe diagnosticarse automáticamente como error de webhook.',
+        recommendedEvents: ['payment', 'subscription_preapproval', 'subscription_authorized_payment'],
+        url: 'https://api.barberos.fashion/api/payments/mercado-pago/webhook',
+      },
     },
     results,
   }, null, 2));

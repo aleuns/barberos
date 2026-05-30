@@ -654,6 +654,8 @@ type MercadoPagoApiErrorPayload = {
   }>;
 };
 
+export type MercadoPagoRejectedField = 'back_url' | 'notification_url' | null;
+
 type MercadoPagoRecurringRequestContext = {
   payload: ReturnType<typeof summarizeMercadoPagoRecurringSubscriptionPayload>;
   backUrl: string | null;
@@ -689,6 +691,32 @@ function parseMercadoPagoApiError(raw: string) {
   }
 }
 
+function inferMercadoPagoRejectedField(raw: string): MercadoPagoRejectedField {
+  const parsed = parseMercadoPagoApiError(raw);
+  const details = [parsed?.message, parsed?.error, ...(parsed?.cause ?? []).flatMap((item) => [item.code, item.description])]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (details.includes('notification_url') || details.includes('notification url')) {
+    return 'notification_url';
+  }
+
+  if (
+    details.includes('invalid value for back_url')
+    || details.includes('invalid_back_url')
+    || details.includes('invalid back_url')
+    || details.includes('back_url is required')
+    || details.includes('back_url must be valid')
+    || details.includes('back_url')
+    || details.includes('back_urls')
+  ) {
+    return 'back_url';
+  }
+
+  return null;
+}
+
 export function humanizeMercadoPagoApiError(raw: string) {
   const parsed = parseMercadoPagoApiError(raw);
   const apiCode = parsed?.code?.toLowerCase() ?? '';
@@ -713,8 +741,13 @@ export function humanizeMercadoPagoApiError(raw: string) {
     return 'Mercado Pago rechazó la credencial configurada en el backend. Revisá la credencial del vendedor configurada en .env.';
   }
 
-  if (details.includes('invalid value for back_url') || details.includes('invalid back_url') || details.includes('invalid back_urls') || details.includes('back_url') || details.includes('back_urls') || details.includes('invalid notification_url')) {
-    return 'Mercado Pago rechazó la configuración de retorno o webhook. Revisá las URLs success, pending, failure y notification_url del backend.';
+  const rejectedField = inferMercadoPagoRejectedField(raw);
+  if (rejectedField === 'back_url') {
+    return 'Mercado Pago rechazó la URL de retorno configurada. Revisá mercadopago.back_url.';
+  }
+
+  if (rejectedField === 'notification_url') {
+    return 'Mercado Pago rechazó la URL de notificación/webhook configurada.';
   }
 
   return 'Mercado Pago no pudo crear el checkout en este entorno. Revisá la configuración del vendedor de prueba y volvé a intentar.';
@@ -738,6 +771,7 @@ export function sanitizeMercadoPagoApiError(raw: string) {
     code: parsed.code ?? null,
     blockedBy: parsed.blocked_by ?? null,
     status: parsed.status ?? null,
+    rejectedField: inferMercadoPagoRejectedField(raw),
     causes: (parsed.cause ?? []).map((item) => ({
       code: item.code ?? null,
       description: item.description ?? null,
@@ -870,6 +904,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
     const errorText = await response.text();
     const parsedError = parseMercadoPagoApiError(errorText);
     const requestId = response.headers.get('x-request-id');
+    const rejectedField = inferMercadoPagoRejectedField(errorText);
     input.logger?.info({
       mercadopago: {
         source: runtimeConfig.source,
@@ -880,6 +915,7 @@ export async function createMercadoPagoRecurringSubscription(input: {
         payloadSanitized: sanitizedPayload,
         httpStatus: response.status,
         requestId,
+        rejectedField,
         rawBody: errorText,
         message: parsedError?.message ?? null,
         error: parsedError?.error ?? null,

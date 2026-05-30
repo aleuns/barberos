@@ -564,6 +564,24 @@ test('humanizeMercadoPagoApiError explains invalid seller token', () => {
   assert.match(message, /revisá la credencial del vendedor configurada en \.env/i);
 });
 
+test('humanizeMercadoPagoApiError explains back_url rejection precisely', () => {
+  const message = humanizeMercadoPagoApiError(JSON.stringify({
+    message: 'Invalid value for back_url, must be a valid URL',
+    status: 400,
+  }));
+
+  assert.equal(message, 'Mercado Pago rechazó la URL de retorno configurada. Revisá mercadopago.back_url.');
+});
+
+test('humanizeMercadoPagoApiError explains notification_url rejection precisely', () => {
+  const message = humanizeMercadoPagoApiError(JSON.stringify({
+    message: 'Invalid value for notification_url, must be a valid URL',
+    status: 400,
+  }));
+
+  assert.equal(message, 'Mercado Pago rechazó la URL de notificación/webhook configurada.');
+});
+
 test('humanizeMercadoPagoApiError explains policy-agent unauthorized preapproval failure', () => {
   const message = humanizeMercadoPagoApiError(JSON.stringify({
     message: 'At least one policy returned UNAUTHORIZED.',
@@ -595,6 +613,7 @@ test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', 
     code: null,
     blockedBy: null,
     status: null,
+    rejectedField: 'back_url',
     causes: [
       {
         code: 'invalid_back_url',
@@ -602,7 +621,7 @@ test('sanitizeMercadoPagoApiError exposes parsed fields and humanized message', 
       },
     ],
     raw,
-    humanizedMessage: 'Mercado Pago rechazó la configuración de retorno o webhook. Revisá las URLs success, pending, failure y notification_url del backend.',
+    humanizedMessage: 'Mercado Pago rechazó la URL de retorno configurada. Revisá mercadopago.back_url.',
   });
 });
 

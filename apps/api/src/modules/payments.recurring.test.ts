@@ -356,6 +356,69 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
   }
 });
 
+test('POST /api/payments/mercado-pago/recurring-subscriptions devuelve un mensaje preciso si Mercado Pago rechaza back_url', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      return new Response(JSON.stringify({
+        message: 'Invalid value for back_url, must be a valid URL',
+        status: 400,
+      }), {
+        status: 400,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-request-id': 'req_back_url_123',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, {
+        id: fixture.userId,
+        email: fixture.email,
+      }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'multi_branch_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 202);
+    const body = response.json();
+    assert.equal(body.message, 'Mercado Pago rechazó la URL de retorno configurada. Revisá mercadopago.back_url.');
+    assert.equal(body.debug.rejectedField, 'back_url');
+    assert.equal(body.debug.errorRequestId, 'req_back_url_123');
+
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.lastProviderStatus, 'Mercado Pago rechazó la URL de retorno configurada. Revisá mercadopago.back_url.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea montos ARS menores a 15 antes de llamar a Mercado Pago', async () => {
   const app = await buildServer();
   const fixture = await createFixture({
