@@ -57,6 +57,11 @@ function isLoopbackUrl(value?: string | null) {
   }
 }
 
+function isRejectedMercadoPagoCollectionStatus(value?: string | null) {
+  const normalized = value?.trim().toLowerCase() ?? '';
+  return normalized === 'recycling' || normalized === 'rejected';
+}
+
 export function PaymentPendingPage() {
   const { token, account } = useAuth();
   const [searchParams] = useSearchParams();
@@ -207,6 +212,10 @@ export function PaymentPendingPage() {
   const showConfigurationMessage = mode === 'configuration' || subscription?.lastProviderStatus === 'mercadopago_not_configured';
   const showManualMessage = (subscription?.status === 'PENDING_ACTIVATION' || provider === 'manual') && !supportsAutomaticCheckout;
   const showPastDueMessage = subscription?.status === 'PAST_DUE' || subscription?.status === 'PAYMENT_FAILED';
+  const showRejectedCollectionMessage = subscription?.status === 'PENDING_PAYMENT' && (
+    isRejectedMercadoPagoCollectionStatus(subscription?.lastPaymentStatus)
+    || isRejectedMercadoPagoCollectionStatus(subscription?.lastProviderStatus)
+  );
   const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage;
   const currentPlan = subscription?.plan ?? account?.subscription?.plan ?? account?.plan ?? null;
   const currentPlanLabel = currentPlan ? planLabels[currentPlan] : 'seleccionado';
@@ -243,9 +252,12 @@ export function PaymentPendingPage() {
             <h1 className="mt-3 font-display text-4xl text-ivory">Tu cuenta ya fue creada</h1>
             <p className="mt-4 max-w-2xl text-sm leading-7 text-mist">
               {showPaymentPrompt
+                && !showRejectedCollectionMessage
                 ? `Para activar el plan ${currentPlanLabel}, completá el pago en ARS por Mercado Pago. Volver desde Mercado Pago no activa la cuenta por sí solo: esperamos confirmación del proveedor y del backend.`
                 : showConfigurationMessage
                 ? 'La cuenta está creada, pero Mercado Pago no pudo iniciar el checkout. Revisá el Access Token TEST del vendedor y las URLs del backend antes de reintentar.'
+                : showRejectedCollectionMessage
+                ? 'Mercado Pago rechazó el cobro. Podés elegir otro medio de pago o intentar nuevamente.'
                 : showManualMessage
                 ? 'Tu país todavía no tiene pasarela automática configurada. Te vamos a contactar para activar la cuenta.'
                 : showPastDueMessage
