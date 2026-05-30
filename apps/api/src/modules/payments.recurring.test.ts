@@ -254,6 +254,7 @@ async function cleanupFixture(fixture: Fixture) {
   await prisma.appNotification.deleteMany({ where: { cuentaId: fixture.accountId } });
   await prisma.paymentWebhookEvent.deleteMany({ where: { accountId: fixture.accountId } });
   await prisma.accountSubscriptionChange.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.technicalAuditLog.deleteMany({ where: { OR: [{ entityId: fixture.subscriptionId }, { entityId: fixture.accountId }] } });
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.sucursal.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.barberia.deleteMany({ where: { id: fixture.barberiaId } });
@@ -412,6 +413,240 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions devuelve un mensaj
 
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
     assert.equal(subscription.lastProviderStatus, 'Mercado Pago rechazó la URL de retorno configurada. Revisá mercadopago.back_url.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/payments/mercado-pago/return-status parsea preapproval_id y devuelve pending sin sesion', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFetch = globalThis.fetch;
+
+  await prisma.accountSubscription.update({
+    where: { accountId: fixture.accountId },
+    data: {
+      status: 'PENDING_PAYMENT',
+      provider: 'MERCADO_PAGO',
+      providerReferenceType: 'PREAPPROVAL',
+      providerReferenceId: 'pre_return_pending',
+      checkoutUrl: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_return_pending',
+      lastProviderStatus: 'pending',
+    },
+  });
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/preapproval/pre_return_pending') {
+      return jsonResponse({
+        id: 'pre_return_pending',
+        status: 'pending',
+        external_reference: fixture.externalReference,
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_return_pending',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 30000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/payments/mercado-pago/return-status?preapproval_id=pre_return_pending&status=pending',
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.status, 'pending');
+    assert.equal(body.subscriptionStatus, 'PENDING_PAYMENT');
+    assert.equal(body.accountStatus, 'ACTIVE');
+    assert.equal(body.loginUrl, 'http://localhost:5174/login');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/payments/mercado-pago/return-status approved activa la suscripcion y la cuenta', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFetch = globalThis.fetch;
+
+  await prisma.accountSubscription.update({
+    where: { accountId: fixture.accountId },
+    data: {
+      plan: 'MULTI_BRANCH',
+      status: 'PENDING_PAYMENT',
+      provider: 'MERCADO_PAGO',
+      providerReferenceType: 'PREAPPROVAL',
+      providerReferenceId: 'pre_return_approved',
+      lastProviderStatus: 'pending',
+      recurringAmount: 60000,
+      recurringCurrency: 'ARS',
+      recurringInterval: 1,
+      recurringIntervalUnit: 'months',
+    },
+  });
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/preapproval/pre_return_approved') {
+      return jsonResponse({
+        id: 'pre_return_approved',
+        status: 'authorized',
+        external_reference: fixture.externalReference,
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        last_modified: '2026-05-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 60000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/payments/mercado-pago/return-status?preapproval_id=pre_return_approved',
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.status, 'approved');
+    assert.equal(body.subscriptionStatus, 'ACTIVE');
+
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    const account = await prisma.cuenta.findUniqueOrThrow({ where: { id: fixture.accountId } });
+    assert.equal(subscription.status, 'ACTIVE');
+    assert.equal(subscription.providerReferenceId, 'pre_return_approved');
+    assert.equal(account.plan, 'MULTI_BRANCH');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/payments/mercado-pago/return-status devuelve unknown si no encuentra una suscripcion', async () => {
+  const app = await buildServer();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/payments/mercado-pago/return-status?external_reference=no-existe',
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.status, 'unknown');
+    assert.equal(body.subscriptionStatus, null);
+    assert.equal(body.accountStatus, null);
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions reutiliza el mismo checkoutUrl si ya existe un preapproval pendiente', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({ plan: 'PROFESSIONAL', provider: null, providerReferenceId: null, status: 'TRIAL' });
+  const originalFetch = globalThis.fetch;
+  let preapprovalPostCalls = 0;
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval' && (init?.method ?? 'POST') === 'POST') {
+      preapprovalPostCalls += 1;
+      return jsonResponse({
+        id: 'pre_reused',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_reused',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_reused',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 30000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval/pre_reused') {
+      return jsonResponse({
+        id: 'pre_reused',
+        status: 'pending',
+        external_reference: fixture.externalReference,
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_reused',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 30000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(firstResponse.statusCode, 200);
+    assert.equal(firstResponse.json().checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_reused');
+
+    const secondResponse = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(secondResponse.statusCode, 200);
+    const body = secondResponse.json();
+    assert.equal(body.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_reused');
+    assert.equal(body.subscription.providerReferenceId, 'pre_reused');
+    assert.equal(preapprovalPostCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);
@@ -1544,7 +1779,7 @@ test('POST /api/payments/mercado-pago/webhook sincroniza cobro recurrente aproba
   }
 });
 
-test('POST /api/payments/mercado-pago/recurring-subscriptions rechaza una segunda suscripcion activa para el mismo plan', async () => {
+test('POST /api/payments/mercado-pago/recurring-subscriptions devuelve el estado activo y no pide pagar nuevamente', async () => {
   const app = await buildServer();
   const fixture = await createFixture({ plan: 'PROFESSIONAL', providerReferenceId: 'pre_same_plan' });
 
@@ -1561,7 +1796,10 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions rechaza una segund
       },
     });
 
-    assert.equal(response.statusCode, 409);
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.checkoutUrl, null);
+    assert.equal(body.subscription.status, 'ACTIVE');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

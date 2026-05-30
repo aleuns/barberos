@@ -53,7 +53,7 @@ MERCADOPAGO_ENV=sandbox
 MERCADOPAGO_ACCESS_TOKEN=APP_USR-... o TEST-...
 MERCADOPAGO_PUBLIC_KEY=APP_USR-... o TEST-...
 MERCADOPAGO_SELLER_USER_ID=TU_USER_ID_VENDEDOR_TEST
-MERCADOPAGO_BACK_URL=https://app.barberos.fashion/payment/mercadopago/return
+MERCADOPAGO_BACK_URL=https://barberos.fashion/payment/mercadopago/return
 MERCADOPAGO_SUCCESS_URL=https://app.barberos.fashion/payment/success
 MERCADOPAGO_PENDING_URL=https://app.barberos.fashion/payment/pending
 MERCADOPAGO_FAILURE_URL=https://app.barberos.fashion/payment/failure
@@ -68,6 +68,33 @@ Notas:
 - El frontend no necesita `ACCESS_TOKEN`.
 - El access token debe pertenecer al vendedor TEST o productivo correcto.
 - No importar placeholders del tipo `TEST-TU_ACCESS_TOKEN_COMPLETO`.
+
+## Diagnostico productivo de back_url
+
+Hallazgo confirmado en produccion:
+
+- Mercado Pago rechazo como `back_url`:
+	- `https://app.barberos.fashion/payment/mercadopago/return`
+	- `https://app.barberos.fashion/payment/success`
+- Mercado Pago acepto y creo `preapproval` con `HTTP 201` para:
+	- `https://barberos.fashion`
+	- `https://www.google.com`
+	- `https://www.mercadopago.com.ar`
+
+Conclusion operativa:
+
+- el problema no era el modelo `preapproval`
+- no era el token
+- no era el seller
+- no era el monto
+- el rechazo estaba en usar `app.barberos.fashion` como `back_url`
+
+Flujo definitivo aplicado:
+
+- `mercadopago.back_url` productiva debe apuntar a `https://barberos.fashion/payment/mercadopago/return`
+- si Mercado Pago solo aceptara la raiz, la landing publica debe detectar los parametros de retorno y canonizar internamente hacia `/payment/mercadopago/return`
+- el sitio de app sigue en `https://app.barberos.fashion`
+- el webhook productivo se mantiene en `https://api.barberos.fashion/api/payments/mercado-pago/webhook`
 
 ## Flujo recurrente actual para SaaS
 
@@ -123,8 +150,23 @@ Comportamiento esperado:
 - el backend valida que la ruta sea soportada
 - el backend rechaza `back_url` invalidas, placeholders o valores no compatibles
 - `success_url` y `return_url` no activan la cuenta por si solas
+- para produccion, el origen publico aceptado por Mercado Pago es `https://barberos.fashion`, no `https://app.barberos.fashion`
 
 La activacion depende de backend, webhook o sincronizacion segura.
+
+### Retorno publico y sincronizacion backend
+
+La vuelta desde Mercado Pago no debe depender de una sesion existente en `app.barberos.fashion`.
+
+Implementacion vigente:
+
+- landing publica: `GET https://barberos.fashion/payment/mercadopago/return`
+- sync publico backend: `GET https://api.barberos.fashion/api/payments/mercado-pago/return-status`
+- el frontend publico reenvia la query completa al backend
+- el backend intenta resolver por `preapproval_id` y luego por `external_reference`
+- si encuentra la suscripcion, sincroniza contra Mercado Pago y persiste el estado actualizado
+- si no puede confirmar la relacion, responde `unknown` con un mensaje seguro
+- al finalizar, la landing ofrece volver a `https://app.barberos.fashion/login` o abrir el panel
 
 ## Verificacion del vendedor
 
@@ -163,6 +205,11 @@ Mercado Pago no puede llamar `localhost` directamente. Para pruebas locales de w
 ```
 
 `notification_url` debe ser publica y alcanzable por Mercado Pago.
+
+Importante:
+
+- el webhook sigue siendo necesario para confirmacion confiable e idempotente
+- el webhook no era la causa del rechazo de `back_url`
 
 ## Flujo de prueba recomendado
 

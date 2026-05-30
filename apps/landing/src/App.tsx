@@ -12,7 +12,7 @@ import { TestimonialsSection } from './components/TestimonialsSection';
 import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
-import { appRegisterUrl, landingApiUrl } from './data/config';
+import { appLoginUrl, appPublicUrl, appRegisterUrl, landingApiUrl } from './data/config';
 
 type ReferralPublicPayload = {
   valid: boolean;
@@ -29,6 +29,43 @@ type ReferralPublicPayload = {
   ctaLabel: string;
 };
 
+type MercadoPagoReturnPayload = {
+  status: 'approved' | 'pending' | 'rejected' | 'cancelled' | 'unknown';
+  subscriptionStatus: string | null;
+  accountStatus: string | null;
+  message: string;
+  loginUrl: string;
+  appUrl: string;
+};
+
+type LandingRoute = {
+  mode: 'default' | 'referral' | 'widget' | 'paymentReturn';
+  referralCode: string;
+  redirectToCanonical?: boolean;
+};
+
+function hasMercadoPagoReturnParams(url: URL) {
+  return [
+    'preapproval_id',
+    'payment_id',
+    'collection_id',
+    'external_reference',
+    'status',
+    'collection_status',
+  ].some((key) => url.searchParams.has(key));
+}
+
+function getFallbackMercadoPagoReturnPayload(): MercadoPagoReturnPayload {
+  return {
+    status: 'unknown',
+    subscriptionStatus: null,
+    accountStatus: null,
+    message: 'No pudimos confirmar el estado todavía.',
+    loginUrl: appLoginUrl,
+    appUrl: `${appPublicUrl}/app`,
+  };
+}
+
 export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl) {
   const registerUrl = new URL(buildRegisterPath({
     plan: 'INITIAL',
@@ -38,7 +75,7 @@ export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl
 }
 
 function useLandingRoute() {
-  return useMemo(() => {
+  return useMemo<LandingRoute>(() => {
     if (typeof window === 'undefined') {
       return {
         mode: 'default' as const,
@@ -48,6 +85,22 @@ function useLandingRoute() {
 
     const url = new URL(window.location.href);
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    if (pathname === '/payment/mercadopago/return') {
+      return {
+        mode: 'paymentReturn' as const,
+        referralCode: '',
+        redirectToCanonical: false,
+      };
+    }
+
+    if (pathname === '/' && hasMercadoPagoReturnParams(url)) {
+      return {
+        mode: 'paymentReturn' as const,
+        referralCode: '',
+        redirectToCanonical: true,
+      };
+    }
 
     if (pathname.startsWith('/r/')) {
       return {
@@ -68,6 +121,102 @@ function useLandingRoute() {
       referralCode: normalizeReferralCode(url.searchParams.get('ref') ?? ''),
     };
   }, []);
+}
+
+function PublicMercadoPagoReturnPage({ redirectToCanonical = false }: { redirectToCanonical?: boolean }) {
+  const [payload, setPayload] = useState<MercadoPagoReturnPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    let cancelled = false;
+    const currentUrl = new URL(window.location.href);
+    const canonicalPath = '/payment/mercadopago/return';
+
+    if (redirectToCanonical && currentUrl.pathname !== canonicalPath) {
+      const canonicalUrl = `${canonicalPath}${currentUrl.search}`;
+      window.history.replaceState({}, '', canonicalUrl);
+    }
+
+    setLoading(true);
+    void fetch(`${landingApiUrl}/payments/mercado-pago/return-status${currentUrl.search || ''}`)
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error('No pudimos verificar el estado del pago.');
+        }
+
+        return response.json() as Promise<MercadoPagoReturnPayload>;
+      })
+      .then((nextPayload) => {
+        if (!cancelled) {
+          setPayload(nextPayload);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPayload(getFallbackMercadoPagoReturnPayload());
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [redirectToCanonical]);
+
+  const resolvedPayload = payload ?? getFallbackMercadoPagoReturnPayload();
+  const eyebrow = loading ? 'Mercado Pago' : resolvedPayload.status === 'approved'
+    ? 'Pago aprobado'
+    : resolvedPayload.status === 'pending'
+      ? 'Pago pendiente'
+      : resolvedPayload.status === 'rejected'
+        ? 'Pago rechazado'
+        : resolvedPayload.status === 'cancelled'
+          ? 'Pago cancelado'
+          : 'Estado no confirmado';
+
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(54,167,0,0.18),_transparent_28%),linear-gradient(180deg,#171717_0%,#090909_100%)] px-4 py-10 text-ivory sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-3xl rounded-[2rem] border border-white/10 bg-white/[0.06] p-6 shadow-[0_30px_80px_rgba(0,0,0,0.42)] backdrop-blur sm:p-8">
+        <p className="text-[11px] uppercase tracking-[0.28em] text-amber-200">{eyebrow}</p>
+        <h1 className="mt-4 text-3xl font-semibold text-ivory sm:text-5xl">
+          {loading ? 'Estamos verificando tu pago...' : resolvedPayload.message}
+        </h1>
+        <p className="mt-4 text-sm leading-7 text-stone-300 sm:text-base">
+          {loading
+            ? 'Estamos sincronizando el estado real de tu suscripción con el backend para evitar duplicados o una activación incompleta.'
+            : 'Cuando termine la validación, podés volver a ingresar a Barber Manager desde la plataforma principal.'}
+        </p>
+
+        <div className="mt-8 grid gap-4 rounded-[1.5rem] border border-white/10 bg-black/20 p-5 sm:grid-cols-2">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.22em] text-stone-400">Estado público</p>
+            <p className="mt-2 text-lg font-semibold text-ivory">{loading ? 'Verificando' : resolvedPayload.status}</p>
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.22em] text-stone-400">Suscripción</p>
+            <p className="mt-2 text-lg font-semibold text-ivory">{loading ? 'Sincronizando' : resolvedPayload.subscriptionStatus ?? 'Sin datos'}</p>
+          </div>
+        </div>
+
+        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <a href={resolvedPayload.loginUrl} className="inline-flex items-center justify-center rounded-2xl bg-[#36a700] px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.06em] text-white transition hover:bg-[#309300]">
+            Ingresar a la plataforma
+          </a>
+          <a href={resolvedPayload.appUrl} className="inline-flex items-center justify-center rounded-2xl border border-white/15 bg-white/5 px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.06em] text-ivory transition hover:bg-white/10">
+            Abrir panel
+          </a>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function ReferralHero({ payload }: { payload: ReferralPublicPayload }) {
@@ -180,7 +329,7 @@ export default function App() {
   const [loadingPayload, setLoadingPayload] = useState(route.mode !== 'default');
 
   useEffect(() => {
-    if (route.mode === 'default') {
+    if (route.mode === 'default' || route.mode === 'paymentReturn') {
       setPayload(null);
       setLoadingPayload(false);
       return;
@@ -223,6 +372,10 @@ export default function App() {
       cancelled = true;
     };
   }, [route.mode, route.referralCode]);
+
+  if (route.mode === 'paymentReturn') {
+    return <PublicMercadoPagoReturnPage redirectToCanonical={route.redirectToCanonical} />;
+  }
 
   if (route.mode === 'widget') {
     return loadingPayload ? <ReferralWidget payload={null} /> : <ReferralWidget payload={payload} />;

@@ -49,7 +49,7 @@ export function resolveLandingApiUrl(options?: {
     return 'http://localhost:4000/api';
   }
 
-  return 'https://app.barberos.fashion/api';
+  return 'https://api.barberos.fashion/api';
 }
 
 export function resolveAppPublicUrl(options?: {
@@ -75,7 +75,7 @@ export function resolveAppPublicUrl(options?: {
   return 'https://app.barberos.fashion';
 }
 
-const appPublicUrl = resolveAppPublicUrl({
+export const appPublicUrl = resolveAppPublicUrl({
   configuredUrl: import.meta.env.VITE_APP_PUBLIC_URL as string | undefined,
 });
 export const landingApiUrl = resolveLandingApiUrl({

@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveRegisterEntry } from '@barberos/shared';
 import App, { buildRegisterHref } from './App';
-import { resolveAppPublicUrl } from './data/config';
+import { resolveAppPublicUrl, resolveLandingApiUrl } from './data/config';
 
 const referralPayload = {
   valid: true,
@@ -73,10 +73,128 @@ describe('Landing referral CTA', () => {
       configuredUrl: 'https://app.barberos.fashion',
       isDev: false,
     })).toBe('https://app.barberos.fashion');
+    expect(resolveLandingApiUrl({
+      location: { protocol: 'https:', hostname: 'barberos.fashion' },
+      configuredUrl: undefined,
+      isDev: false,
+    })).toBe('https://api.barberos.fashion/api');
     expect(productionUrl.origin).toBe('https://app.barberos.fashion');
     expect(productionUrl.pathname).toBe('/register');
     expect(productionUrl.searchParams.get('ref')).toBe('ACTIVO60');
     expect(resolveRegisterEntry(productionUrl.searchParams).plan).toBe('INITIAL');
     expect(productionHref.includes('/login')).toBe(false);
+  });
+});
+
+describe('Landing Mercado Pago return', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('muestra loading mientras verifica el pago', async () => {
+    let resolveFetch!: (value: { ok: boolean; json: () => Promise<Record<string, unknown>> }) => void;
+    window.history.replaceState({}, '', '/payment/mercadopago/return?preapproval_id=pre_123');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    })));
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Estamos verificando tu pago...' })).toBeTruthy();
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({
+        status: 'pending',
+        subscriptionStatus: 'PENDING_PAYMENT',
+        accountStatus: 'ACTIVE',
+        message: 'Estamos verificando tu pago. Puede demorar unos instantes.',
+        loginUrl: 'https://app.barberos.fashion/login',
+        appUrl: 'https://app.barberos.fashion/app',
+      }),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Estamos verificando tu pago. Puede demorar unos instantes.')).toBeTruthy();
+    });
+  });
+
+  it('muestra approved con boton de login y canoniza la ruta si vuelve por la raiz', async () => {
+    window.history.replaceState({}, '', '/?preapproval_id=pre_ok&status=approved');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 'approved',
+        subscriptionStatus: 'ACTIVE',
+        accountStatus: 'ACTIVE',
+        message: 'Pago aprobado. Ya podés ingresar a tu panel.',
+        loginUrl: 'https://app.barberos.fashion/login',
+        appUrl: 'https://app.barberos.fashion/app',
+      }),
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Pago aprobado. Ya podés ingresar a tu panel.')).toBeTruthy();
+    });
+
+    expect(window.location.pathname).toBe('/payment/mercadopago/return');
+    const loginLink = screen.getByRole('link', { name: 'Ingresar a la plataforma' });
+    expect(loginLink.getAttribute('href')).toBe('https://app.barberos.fashion/login');
+  });
+
+  it('muestra pending', async () => {
+    window.history.replaceState({}, '', '/payment/mercadopago/return?preapproval_id=pre_pending');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 'pending',
+        subscriptionStatus: 'PENDING_PAYMENT',
+        accountStatus: 'ACTIVE',
+        message: 'Estamos verificando tu pago. Puede demorar unos instantes.',
+        loginUrl: 'https://app.barberos.fashion/login',
+        appUrl: 'https://app.barberos.fashion/app',
+      }),
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Estamos verificando tu pago. Puede demorar unos instantes.')).toBeTruthy();
+    });
+  });
+
+  it('muestra rejected', async () => {
+    window.history.replaceState({}, '', '/payment/mercadopago/return?preapproval_id=pre_rejected');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 'rejected',
+        subscriptionStatus: 'PAYMENT_FAILED',
+        accountStatus: 'ACTIVE',
+        message: 'No pudimos aprobar el pago.',
+        loginUrl: 'https://app.barberos.fashion/login',
+        appUrl: 'https://app.barberos.fashion/app',
+      }),
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('No pudimos aprobar el pago.')).toBeTruthy();
+    });
+  });
+
+  it('muestra unknown si el backend no responde', async () => {
+    window.history.replaceState({}, '', '/payment/mercadopago/return?preapproval_id=pre_unknown');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('No pudimos confirmar el estado todavía.')).toBeTruthy();
+    });
   });
 });

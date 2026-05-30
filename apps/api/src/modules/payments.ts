@@ -358,6 +358,276 @@ function isMercadoPagoTestEmail(email?: string | null) {
   return typeof email === 'string' && /^test_user_.*@testuser\.com$/i.test(email);
 }
 
+type MercadoPagoReturnQuery = {
+  provider: string;
+  payment_id?: string;
+  collection_id?: string;
+  merchant_order_id?: string;
+  preference_id?: string;
+  status?: string;
+  status_detail?: string;
+  external_reference?: string;
+  payment_type?: string;
+  site_id?: string;
+  processing_mode?: string;
+  merchant_account_id?: string;
+  preapproval_id?: string;
+  raw: Record<string, string | string[]>;
+};
+
+type PublicMercadoPagoReturnStatus = 'approved' | 'pending' | 'rejected' | 'cancelled' | 'unknown';
+
+function readMercadoPagoReturnQueryValue(value: unknown) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed || undefined;
+  }
+
+  if (Array.isArray(value)) {
+    const normalizedValues = value
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter(Boolean);
+
+    if (normalizedValues.length > 0) {
+      return normalizedValues[0];
+    }
+  }
+
+  return undefined;
+}
+
+function normalizeMercadoPagoReturnQuery(query: Record<string, unknown>) {
+  const raw = Object.entries(query).reduce<Record<string, string | string[]>>((accumulator, [key, value]) => {
+    if (typeof value === 'string') {
+      accumulator[key] = value;
+      return accumulator;
+    }
+
+    if (Array.isArray(value)) {
+      const items = value.filter((item): item is string => typeof item === 'string');
+      if (items.length > 0) {
+        accumulator[key] = items;
+      }
+    }
+
+    return accumulator;
+  }, {});
+
+  return {
+    provider: readMercadoPagoReturnQueryValue(query.provider) ?? 'mercado_pago',
+    payment_id: readMercadoPagoReturnQueryValue(query.payment_id),
+    collection_id: readMercadoPagoReturnQueryValue(query.collection_id),
+    merchant_order_id: readMercadoPagoReturnQueryValue(query.merchant_order_id),
+    preference_id: readMercadoPagoReturnQueryValue(query.preference_id),
+    status: readMercadoPagoReturnQueryValue(query.status) ?? readMercadoPagoReturnQueryValue(query.collection_status),
+    status_detail: readMercadoPagoReturnQueryValue(query.status_detail),
+    external_reference: readMercadoPagoReturnQueryValue(query.external_reference),
+    payment_type: readMercadoPagoReturnQueryValue(query.payment_type),
+    site_id: readMercadoPagoReturnQueryValue(query.site_id),
+    processing_mode: readMercadoPagoReturnQueryValue(query.processing_mode),
+    merchant_account_id: readMercadoPagoReturnQueryValue(query.merchant_account_id),
+    preapproval_id: readMercadoPagoReturnQueryValue(query.preapproval_id),
+    raw,
+  } satisfies MercadoPagoReturnQuery;
+}
+
+function resolvePublicMercadoPagoReturnStatus(subscriptionStatus?: string | null): PublicMercadoPagoReturnStatus {
+  switch (subscriptionStatus) {
+    case 'ACTIVE':
+    case 'TRIAL':
+    case 'GRACE_PERIOD':
+    case 'PAST_DUE':
+      return 'approved';
+    case 'PENDING_PAYMENT':
+    case 'PENDING_ACTIVATION':
+      return 'pending';
+    case 'PAYMENT_FAILED':
+      return 'rejected';
+    case 'CANCELLED':
+    case 'SUSPENDED':
+    case 'PAUSED':
+      return 'cancelled';
+    default:
+      return 'unknown';
+  }
+}
+
+function resolvePublicMercadoPagoReturnMessage(status: PublicMercadoPagoReturnStatus) {
+  switch (status) {
+    case 'approved':
+      return 'Pago aprobado. Ya podés ingresar a tu panel.';
+    case 'pending':
+      return 'Estamos verificando tu pago. Puede demorar unos instantes.';
+    case 'rejected':
+      return 'No pudimos aprobar el pago.';
+    case 'cancelled':
+      return 'El pago fue cancelado.';
+    case 'unknown':
+    default:
+      return 'No pudimos confirmar el estado todavía.';
+  }
+}
+
+function resolvePublicAccountStatus(account?: { isActive: boolean; deletedAt?: Date | null } | null) {
+  if (!account) {
+    return null;
+  }
+
+  return account.isActive && !account.deletedAt ? 'ACTIVE' : 'INACTIVE';
+}
+
+async function loadSubscriptionForMercadoPagoReturn(input: {
+  preapprovalId?: string;
+  externalReference?: string;
+}) {
+  if (input.preapprovalId) {
+    const byPreapproval = await prisma.accountSubscription.findFirst({
+      where: {
+        providerReferenceType: 'PREAPPROVAL',
+        providerReferenceId: input.preapprovalId,
+      },
+      include: { account: true },
+    });
+
+    if (byPreapproval) {
+      return byPreapproval;
+    }
+  }
+
+  if (!input.externalReference) {
+    return null;
+  }
+
+  return prisma.accountSubscription.findUnique({
+    where: { externalReference: input.externalReference },
+    include: { account: true },
+  });
+}
+
+async function syncMercadoPagoReturnSubscription(query: MercadoPagoReturnQuery) {
+  if (query.preapproval_id) {
+    const syncedByPreapproval = await syncMercadoPagoPreapprovalSubscription(query.preapproval_id).catch(() => null);
+    if (syncedByPreapproval) {
+      return prisma.accountSubscription.findUnique({
+        where: { id: syncedByPreapproval.id },
+        include: { account: true },
+      });
+    }
+  }
+
+  const paymentId = query.payment_id ?? query.collection_id;
+  if (paymentId) {
+    const syncedAuthorizedPayment = await syncMercadoPagoAuthorizedPaymentSubscription(paymentId).catch(() => null);
+    if (syncedAuthorizedPayment) {
+      return prisma.accountSubscription.findUnique({
+        where: { id: syncedAuthorizedPayment.id },
+        include: { account: true },
+      });
+    }
+
+    const syncedPayment = await syncMercadoPagoSubscription(paymentId).catch(() => null);
+    if (syncedPayment) {
+      return prisma.accountSubscription.findUnique({
+        where: { id: syncedPayment.id },
+        include: { account: true },
+      });
+    }
+  }
+
+  const current = await loadSubscriptionForMercadoPagoReturn({
+    preapprovalId: query.preapproval_id,
+    externalReference: query.external_reference,
+  });
+
+  if (!current) {
+    return null;
+  }
+
+  if (current.providerReferenceType === 'PREAPPROVAL' && current.providerReferenceId) {
+    const refreshed = await syncMercadoPagoPreapprovalSubscription(current.providerReferenceId).catch(() => null);
+    if (refreshed) {
+      return prisma.accountSubscription.findUnique({
+        where: { id: refreshed.id },
+        include: { account: true },
+      });
+    }
+  }
+
+  return current;
+}
+
+async function auditMercadoPagoReturnStatus(request: FastifyRequest, input: {
+  subscription: Awaited<ReturnType<typeof loadSubscriptionForMercadoPagoReturn>> | null;
+  query: MercadoPagoReturnQuery;
+  publicStatus: PublicMercadoPagoReturnStatus;
+  message: string;
+}) {
+  const userAgentHeader = request.headers['user-agent'];
+  const userAgent = Array.isArray(userAgentHeader) ? userAgentHeader[0] ?? null : userAgentHeader ?? null;
+
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: null,
+      action: 'MERCADOPAGO_PUBLIC_RETURN_STATUS',
+      entityType: 'AccountSubscription',
+      entityId: input.subscription?.id ?? null,
+      ip: request.ip,
+      userAgent,
+      metadataJson: {
+        provider: input.query.provider,
+        query: input.query.raw,
+        externalReference: input.subscription?.externalReference ?? input.query.external_reference ?? null,
+        preapprovalId: input.query.preapproval_id ?? input.subscription?.providerReferenceId ?? null,
+        paymentId: input.query.payment_id ?? input.query.collection_id ?? null,
+        publicStatus: input.publicStatus,
+        subscriptionStatus: input.subscription?.status ?? null,
+        accountStatus: resolvePublicAccountStatus(input.subscription?.account),
+        message: input.message,
+        providerStatus: input.subscription?.lastProviderStatus ?? null,
+        paymentStatus: input.subscription?.lastPaymentStatus ?? null,
+      },
+    },
+  });
+}
+
+function buildMercadoPagoReturnStatusPayload(subscription: Awaited<ReturnType<typeof loadSubscriptionForMercadoPagoReturn>> | null) {
+  const publicStatus = resolvePublicMercadoPagoReturnStatus(subscription?.status);
+  const message = resolvePublicMercadoPagoReturnMessage(publicStatus);
+
+  return {
+    status: publicStatus,
+    subscriptionStatus: subscription?.status ?? null,
+    accountStatus: resolvePublicAccountStatus(subscription?.account),
+    message,
+    loginUrl: `${env.WEB_ORIGIN}/login`,
+    appUrl: `${env.WEB_ORIGIN}/app`,
+  };
+}
+
+function canReuseExistingMercadoPagoCheckout(subscription: {
+  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+  status: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+  provider?: 'MERCADO_PAGO' | 'REBILL' | 'MANUAL' | null;
+  providerReferenceType?: 'CHECKOUT_PREFERENCE' | 'PREAPPROVAL' | 'REBILL_SUBSCRIPTION' | null;
+  providerReferenceId?: string | null;
+  checkoutUrl?: string | null;
+  changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'PAUSE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
+}, targetPlan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH') {
+  if (subscription.changeStatus === 'UPGRADE_PENDING') {
+    return false;
+  }
+
+  if (subscription.provider !== 'MERCADO_PAGO' || subscription.providerReferenceType !== 'PREAPPROVAL') {
+    return false;
+  }
+
+  if (subscription.plan !== targetPlan) {
+    return false;
+  }
+
+  return ['ACTIVE', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'GRACE_PERIOD', 'PAST_DUE'].includes(subscription.status);
+}
+
 async function applyAccountPlanFromSubscription(tx: Prisma.TransactionClient, subscription: { accountId: string; plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH'; status: string }) {
   if (subscription.status !== 'ACTIVE') {
     return;
@@ -1194,6 +1464,21 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
       authorizedPayment: sanitizeMercadoPagoAuthorizedPayment(authorizedPayment),
       subscription: serializeSubscription(subscription),
     };
+  });
+
+  app.get('/payments/mercado-pago/return-status', async (request) => {
+    const query = normalizeMercadoPagoReturnQuery((request.query ?? {}) as Record<string, unknown>);
+    const subscription = await syncMercadoPagoReturnSubscription(query);
+    const payload = buildMercadoPagoReturnStatusPayload(subscription);
+
+    await auditMercadoPagoReturnStatus(request, {
+      subscription,
+      query,
+      publicStatus: payload.status,
+      message: payload.message,
+    });
+
+    return payload;
   });
 
   const getCurrentSubscriptionHandler = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -2100,18 +2385,49 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
   app.post('/payments/mercado-pago/recurring-subscriptions', { preHandler: [requireAuth] }, async (request, reply) => {
     const input = createMercadoPagoSubscriptionSchema.parse(request.body);
-    const account = await loadCurrentOwnedAccount(request.authUser!.id);
+    let account = await loadCurrentOwnedAccount(request.authUser!.id);
 
     if (!account || !account.subscription || account.id !== input.accountId) {
       return reply.forbidden('No puedes iniciar pagos para esa cuenta.');
     }
 
-    if (account.subscription.status === 'ACTIVE' && account.subscription.changeStatus !== 'UPGRADE_PENDING' && planIdToAccountPlan(input.planId) === account.plan) {
-      return reply.conflict('La cuenta ya tiene una suscripción activa para ese plan.');
-    }
-
     const countryCode = normalizeCountryCode(input.country);
     const targetPlan = planIdToAccountPlan(input.planId);
+
+    if (canReuseExistingMercadoPagoCheckout(account.subscription, targetPlan) && account.subscription.providerReferenceId) {
+      const refreshed = await syncMercadoPagoPreapprovalSubscription(account.subscription.providerReferenceId).catch(() => null);
+      if (refreshed) {
+        const reloadedAccount = await loadCurrentOwnedAccount(request.authUser!.id);
+        if (!reloadedAccount || !reloadedAccount.subscription || reloadedAccount.id !== input.accountId) {
+          return reply.forbidden('No puedes iniciar pagos para esa cuenta.');
+        }
+
+        account = reloadedAccount;
+      }
+    }
+
+    const currentSubscription = account.subscription;
+    if (!currentSubscription) {
+      return reply.forbidden('No puedes iniciar pagos para esa cuenta.');
+    }
+
+    if (currentSubscription.status === 'ACTIVE' && currentSubscription.changeStatus !== 'UPGRADE_PENDING' && targetPlan === currentSubscription.plan) {
+      return {
+        checkoutUrl: null,
+        subscription: serializeSubscription(currentSubscription),
+        message: 'La cuenta ya tiene una suscripción activa para ese plan.',
+      };
+    }
+
+    if (canReuseExistingMercadoPagoCheckout(currentSubscription, targetPlan)) {
+      return {
+        checkoutUrl: currentSubscription.checkoutUrl ?? null,
+        subscription: serializeSubscription(currentSubscription),
+        message: currentSubscription.status === 'ACTIVE'
+          ? 'La cuenta ya tiene una suscripción activa para ese plan.'
+          : 'Ya existe una suscripción pendiente para este plan. Reutilizá el checkout existente.',
+      };
+    }
 
     const { context: providerSelectionContext, selection: providerSelection } = await resolveSubscriptionProviderDecisionForAccount({
       accountId: account.id,
@@ -2140,7 +2456,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     const gatewayCountryCode = resolveGatewayCountryCodeForSelectedProvider({
       provider,
       requestedCountryCode: countryCode,
-      currentSubscriptionCountryCode: account.subscription.countryCode,
+      currentSubscriptionCountryCode: currentSubscription.countryCode,
     });
 
     await prisma.cuenta.update({
@@ -2205,8 +2521,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
             },
           },
           subscription: {
-            id: account.subscription.id,
-            externalReference: account.subscription.externalReference,
+            id: currentSubscription.id,
+            externalReference: currentSubscription.externalReference,
           },
           logger: request.log,
         });
@@ -2340,8 +2656,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           },
         },
         subscription: {
-          id: account.subscription.id,
-          externalReference: account.subscription.externalReference,
+          id: currentSubscription.id,
+          externalReference: currentSubscription.externalReference,
         },
       }, {
         backUrl: runtimeMercadoPagoConfig.backUrl ?? undefined,
@@ -2415,8 +2731,8 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
           },
         },
         subscription: {
-          id: account.subscription.id,
-          externalReference: account.subscription.externalReference,
+          id: currentSubscription.id,
+          externalReference: currentSubscription.externalReference,
         },
         logger: request.log,
       });
