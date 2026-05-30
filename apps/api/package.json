@@ -16,6 +16,7 @@
     "mercadopago:whoami": "tsx src/scripts/mercadopago-whoami.ts",
     "mercadopago:diagnose-preapproval": "tsx src/scripts/mercadopago-preapproval-diagnostics.ts",
     "mercadopago:preapproval-diagnostics": "tsx src/scripts/mercadopago-preapproval-diagnostics.ts",
+    "mercadopago:payment-diagnostics": "tsx src/scripts/mercadopago-payment-diagnostics.ts",
     "rebill:reconcile-subscriptions": "tsx src/scripts/rebill-reconcile-subscriptions.ts",
     "mercadopago:import-env": "tsx src/scripts/import-mercadopago-env.ts",
     "plan-prices:import-env": "tsx src/scripts/import-plan-prices-env.ts",
