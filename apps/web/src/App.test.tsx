@@ -189,7 +189,9 @@ describe('App public landing routing', () => {
 
     expect(screen.queryByTestId('login-page')).toBeNull();
     expect(screen.getByText('auth.register.title')).not.toBeNull();
-    expect(screen.getByDisplayValue('CODIGO60')).not.toBeNull();
+    expect(screen.getByText('Invitación aplicada: CODIGO60')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Cambiar código' })).not.toBeNull();
+    expect(screen.queryByDisplayValue('CODIGO60')).toBeNull();
     expect(document.body.textContent?.includes('auth.register.selectedPlan')).toBe(true);
   });
 
@@ -219,7 +221,7 @@ describe('App public landing routing', () => {
     );
 
     expect(screen.queryByTestId('login-page')).toBeNull();
-    expect(document.body.textContent?.includes('Referido CODIGO60')).toBe(true);
+    expect(document.body.textContent?.includes('Invitación CODIGO60')).toBe(true);
   });
 
   it('preserva el benefit code cuando entra a registro sin plan explicito', () => {
@@ -232,7 +234,7 @@ describe('App public landing routing', () => {
     );
 
     expect(screen.queryByTestId('login-page')).toBeNull();
-    expect(document.body.textContent?.includes('Código EXPO2026')).toBe(true);
+    expect(document.body.textContent?.includes('Promo EXPO2026')).toBe(true);
   });
 
   it('renderiza registro público con benefit code y lo valida', async () => {
@@ -274,7 +276,7 @@ describe('App public landing routing', () => {
 
     expect(authState.logout).toHaveBeenCalledTimes(1);
     expect(screen.getByText('auth.register.title')).not.toBeNull();
-    expect(screen.getByDisplayValue('CODIGO60')).not.toBeNull();
+    expect(screen.getByText('Invitación aplicada: CODIGO60')).not.toBeNull();
   });
 
   it('muestra decision de sesion en registro con benefit code y preserva plan y campaña', () => {

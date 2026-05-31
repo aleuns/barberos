@@ -775,11 +775,11 @@ export function SystemReferralsPage() {
   }
 
   if (loading) {
-    return <div className="text-stone-500">Cargando sistema de referidos...</div>;
+    return <div className="text-stone-500">Cargando sistema de referentes...</div>;
   }
 
   if (!summary) {
-    return <div className="text-stone-500">No pudimos cargar el sistema de referidos.</div>;
+    return <div className="text-stone-500">No pudimos cargar el sistema de referentes.</div>;
   }
 
   const metricCards = [
@@ -793,8 +793,8 @@ export function SystemReferralsPage() {
 
   return (
     <div className="space-y-6">
-      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Referidos']} />
-      <SystemPageHeader title="Sistema de referidos" description="Auditoría operativa del programa de referidos: beneficio para invitados en FREE_DAYS y recompensa del referente en puntos o créditos auditables, con posibilidad de liquidación manual." />
+      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Referentes']} />
+      <SystemPageHeader title="Sistema de referentes" description="Mesa operativa para gestionar referentes externos, sus códigos y beneficios comerciales, separando con claridad las cuentas invitadas, sus conversiones y la recompensa auditada del referente." />
       <div className="flex flex-wrap gap-3">
         <Link to="/app/sistema/dashboard/referidos" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:border-stone-400 hover:bg-stone-50">
           Ver estadísticas
@@ -813,8 +813,8 @@ export function SystemReferralsPage() {
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div>
-          <h2 className="font-display text-2xl text-ink">Referentes y códigos</h2>
-          <p className="mt-2 text-sm text-stone-600">Vista compacta para operar referentes, con acciones rápidas por fila y acciones avanzadas dentro del detalle.</p>
+          <h2 className="font-display text-2xl text-ink">Gestión de referentes</h2>
+          <p className="mt-2 text-sm text-stone-600">Alta, estado, código base, assets y BenefitCodes comerciales del referente. Las cuentas invitadas y conversiones quedan separadas más abajo.</p>
             </div>
             <div className="flex flex-wrap gap-3">
               <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-black" onClick={() => setCreateModalOpen(true)}>
@@ -1134,8 +1134,14 @@ export function SystemReferralsPage() {
         </div>
       ) : null}
 
+      <div className="rounded-3xl border border-copper/20 bg-copper/5 p-6 shadow-sm">
+        <p className="text-xs uppercase tracking-[0.22em] text-copper">Cuentas invitadas</p>
+        <h2 className="mt-3 font-display text-2xl text-ink">Referidos y conversiones</h2>
+        <p className="mt-2 max-w-3xl text-sm text-stone-700">Desde este bloque ya no operás al referente sino a las cuentas invitadas por ese referente: registro, activación, beneficio recibido y recompensa generada.</p>
+      </div>
+
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-2xl text-ink">Filtros de auditoría</h2>
+        <h2 className="font-display text-2xl text-ink">Filtros de cuentas invitadas</h2>
         <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por cuenta referente" value={filters.referrer} onChange={(event) => updateParams({ referrer: event.target.value || null, referrerId: null })} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Filtrar por cuenta invitada" value={filters.referred} onChange={(event) => updateParams({ referred: event.target.value || null })} />
@@ -1169,8 +1175,8 @@ export function SystemReferralsPage() {
       </div>
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-2xl text-ink">Auditoría de referidos</h2>
-        <p className="mt-2 text-sm text-stone-600">Vista consolidada para auditar quién invitó a quién, qué FREE_DAYS recibió la cuenta invitada y cuántos puntos o créditos acumuló el referente.</p>
+        <h2 className="font-display text-2xl text-ink">Cuentas invitadas y conversiones</h2>
+        <p className="mt-2 text-sm text-stone-600">Vista consolidada para auditar quién invitó a quién, qué beneficio recibió la cuenta invitada y cuánta recompensa generó para el referente.</p>
         <div className="mt-6 overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead>
@@ -1217,7 +1223,7 @@ export function SystemReferralsPage() {
         </div>
         {auditPagination ? (
           <div className="mt-4 flex items-center justify-between text-sm text-stone-600">
-            <span>Página {auditPagination.page} de {auditPagination.totalPages}. {auditPagination.total} referidos filtrados.</span>
+            <span>Página {auditPagination.page} de {auditPagination.totalPages}. {auditPagination.total} cuentas invitadas filtradas.</span>
             <div className="flex gap-2">
               <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 disabled:opacity-50" disabled={auditPagination.page <= 1} onClick={() => setAuditPage((current) => Math.max(1, current - 1))}>Anterior</button>
               <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 disabled:opacity-50" disabled={auditPagination.page >= auditPagination.totalPages} onClick={() => setAuditPage((current) => current + 1)}>Siguiente</button>

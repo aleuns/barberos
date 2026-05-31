@@ -423,7 +423,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
               <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
               <SidebarLeafLink key="superadmin-usuarios" item={{ key: 'superadmin-usuarios', label: 'Usuarios', path: '/app/sistema/usuarios', icon: <Users size={18} />, activePaths: ['/app/sistema/usuarios'] }} collapsed={collapsed} onNavigate={handleNavigate} />
               <SidebarLeafLink key="superadmin-beneficios" item={{ key: 'superadmin-beneficios', label: 'Beneficios', path: '/app/sistema/beneficios', icon: <Gift size={18} />, activePaths: ['/app/sistema/beneficios'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-              <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referidos', path: '/app/sistema/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+              <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referentes', path: '/app/sistema/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
               <SidebarLeafLink key="superadmin-notificaciones" item={{ key: 'superadmin-notificaciones', label: 'Notificaciones', path: '/app/sistema/notificaciones', icon: <Bell size={18} />, activePaths: ['/app/sistema/notificaciones'] }} collapsed={collapsed} onNavigate={handleNavigate} />
             </div>
 

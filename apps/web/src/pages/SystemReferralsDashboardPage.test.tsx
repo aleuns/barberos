@@ -82,7 +82,7 @@ describe('SystemReferralsDashboardPage', () => {
       }),
     }));
 
-    expect(screen.queryByRole('heading', { name: 'Referidos' })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Referentes' })).not.toBeNull();
     expect(screen.queryByText('Referentes activos')).not.toBeNull();
     expect(screen.queryByText('Conversiones por mes')).not.toBeNull();
     expect(screen.queryByText('Referidos por plan')).not.toBeNull();
@@ -90,7 +90,7 @@ describe('SystemReferralsDashboardPage', () => {
     expect(screen.queryAllByText('Abrir operativo').length >= 1).toBe(true);
     expect(screen.getAllByRole('link', { name: 'Abrir operativo' }).some((link) => link.getAttribute('href')?.includes('referrerId=account-1'))).toBe(true);
     expect(screen.getByRole('link', { name: 'Invitados convertidos 3' }).getAttribute('href')?.includes('status=CONVERTED')).toBe(true);
-    expect(screen.getByRole('link', { name: 'Referidos' }).className.includes('bg-stone-950')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Referentes' }).className.includes('bg-stone-950')).toBe(true);
     expect(screen.getByRole('link', { name: 'Resumen ejecutivo' }).className.includes('bg-stone-950')).toBe(false);
   });
 });

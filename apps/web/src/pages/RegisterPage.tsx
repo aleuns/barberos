@@ -55,6 +55,9 @@ export function RegisterPage() {
     benefitName?: string;
   }>({ status: initialBenefitCode ? 'checking' : 'idle', message: '' });
   const [registerNotice, setRegisterNotice] = useState<{ tone: 'success' | 'warning'; message: string } | null>(null);
+  const [invitationEditorOpen, setInvitationEditorOpen] = useState(false);
+
+  const activeInvitationCode = normalizeReferralCode(form.referralCode);
 
   function choosePlan(plan: AccountPlan) {
     navigate(buildRegisterPath({
@@ -62,6 +65,18 @@ export function RegisterPage() {
       referralCode: initialReferralCode || undefined,
       benefitCode: initialBenefitCode || undefined,
     }));
+  }
+
+  function openInvitationEditor() {
+    setInvitationEditorOpen(true);
+  }
+
+  function closeInvitationEditor() {
+    setForm((current) => ({
+      ...current,
+      referralCode: initialReferralCode,
+    }));
+    setInvitationEditorOpen(false);
   }
 
   useEffect(() => {
@@ -271,11 +286,11 @@ export function RegisterPage() {
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-              {initialReferralCode ? `Referido ${initialReferralCode}` : 'Alta sin referido'}
+              {initialReferralCode ? `Invitación ${initialReferralCode}` : 'Alta sin invitación'}
             </div>
             {initialBenefitCode ? (
               <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-                Código {initialBenefitCode}
+                Promo {initialBenefitCode}
               </div>
             ) : null}
           </div>
@@ -314,10 +329,10 @@ export function RegisterPage() {
           <p className="text-sm uppercase tracking-[0.3em] text-copper">Registro público</p>
           <h1 className="mt-3 font-display text-4xl text-ink">Ya tenés una sesión iniciada</h1>
           <p className="mt-3 text-sm leading-6 text-stone-600">
-            Este alta pública conserva el plan {selectedPlan}, el referido {initialReferralCode || 'sin referido'} y el código comercial {initialBenefitCode || 'sin campaña'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.
+            Este alta pública conserva el plan {selectedPlan}, la invitación {initialReferralCode || 'sin invitación'} y el código comercial {initialBenefitCode || 'sin campaña'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.
           </p>
           <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-            Plan: {selectedPlan} {initialReferralCode ? `· Referido ${initialReferralCode}` : ''} {initialBenefitCode ? `· Código ${initialBenefitCode}` : ''}
+            Plan: {selectedPlan} {initialReferralCode ? `· Invitación ${initialReferralCode}` : ''} {initialBenefitCode ? `· Promo ${initialBenefitCode}` : ''}
           </div>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <button type="button" onClick={closeSessionAndContinueRegister} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-black">
@@ -343,8 +358,8 @@ export function RegisterPage() {
         </div>
         {(initialReferralCode || initialBenefitCode) ? (
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-copper">
-            {initialReferralCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Referido {initialReferralCode}</span> : null}
-            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Código {initialBenefitCode}</span> : null}
+            {initialReferralCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Invitación {initialReferralCode}</span> : null}
+            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Promo {initialBenefitCode}</span> : null}
           </div>
         ) : null}
         <div className="mt-6 grid gap-4 md:grid-cols-2">
@@ -360,27 +375,67 @@ export function RegisterPage() {
           </select>
           <p className="-mt-1 text-xs leading-5 text-stone-500 md:col-span-2">Operación comercial actual: Argentina / {DEFAULT_BILLING_CURRENCY} / pesos argentinos. Superadmin puede seguir configurando otros países, pero en la web quedan inactivos por ahora.</p>
           <div className="md:col-span-2">
-            <input
-              className={`w-full rounded-2xl border px-4 py-3 ${referralState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : referralState.status === 'invalid' ? 'border-rose-400 bg-rose-50/40' : 'border-stone-300'}`}
-              placeholder={t('auth.register.referralPlaceholder')}
-              value={form.referralCode}
-              onChange={(e) => setForm((current) => ({ ...current, referralCode: normalizeReferralCode(e.target.value) }))}
-            />
-            <p className="mt-2 text-xs leading-5 text-stone-500">{t('auth.register.referralHelp')}</p>
-            {referralState.status !== 'idle' ? (
-              <p className={`mt-2 text-sm ${referralState.status === 'valid' ? 'text-emerald-700' : referralState.status === 'invalid' ? 'text-rose-600' : 'text-stone-500'}`}>
-                {referralState.message}
-              </p>
-            ) : null}
+            {activeInvitationCode && !invitationEditorOpen ? (
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-stone-900">Invitación aplicada: {activeInvitationCode}</p>
+                    <p className="mt-1 text-xs leading-5 text-stone-500">Código de invitación. Sólo si alguien te invitó a Barberos.fashion.</p>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={openInvitationEditor}>
+                    Cambiar código
+                  </button>
+                </div>
+                {referralState.status === 'invalid' ? (
+                  <p className="mt-3 text-sm text-rose-600">{referralState.message}</p>
+                ) : null}
+              </div>
+            ) : invitationEditorOpen ? (
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-stone-900">Código de invitación</p>
+                    <p className="mt-1 text-xs leading-5 text-stone-500">Sólo si alguien te invitó a Barberos.fashion.</p>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={closeInvitationEditor}>
+                    Cancelar
+                  </button>
+                </div>
+                <input
+                  className={`mt-4 w-full rounded-2xl border px-4 py-3 ${referralState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : referralState.status === 'invalid' ? 'border-rose-400 bg-rose-50/40' : 'border-stone-300'}`}
+                  placeholder="Código de invitación"
+                  value={form.referralCode}
+                  onChange={(e) => setForm((current) => ({ ...current, referralCode: normalizeReferralCode(e.target.value) }))}
+                />
+                {referralState.status !== 'idle' ? (
+                  <p className={`mt-2 text-sm ${referralState.status === 'valid' ? 'text-emerald-700' : referralState.status === 'invalid' ? 'text-rose-600' : 'text-stone-500'}`}>
+                    {referralState.message}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-stone-900">¿Tenés un código de invitación?</p>
+                    <p className="mt-1 text-xs leading-5 text-stone-500">Sólo si alguien te invitó a Barberos.fashion.</p>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={openInvitationEditor}>
+                    Agregar código
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
           <div className="md:col-span-2">
+            <p className="text-sm font-semibold text-stone-900">Código promocional o cortesía</p>
+            <p className="mt-1 text-xs leading-5 text-stone-500">Usalo si recibiste días gratis, una campaña o una cortesía.</p>
             <input
-              className={`w-full rounded-2xl border px-4 py-3 ${benefitCodeState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : benefitCodeState.status === 'invalid' ? 'border-amber-400 bg-amber-50/50' : 'border-stone-300'}`}
-              placeholder="Código de campaña (opcional)"
+              className={`mt-3 w-full rounded-2xl border px-4 py-3 ${benefitCodeState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : benefitCodeState.status === 'invalid' ? 'border-amber-400 bg-amber-50/50' : 'border-stone-300'}`}
+              placeholder="Código promocional o cortesía"
               value={form.benefitCode}
               onChange={(e) => setForm((current) => ({ ...current, benefitCode: normalizeBenefitCode(e.target.value) }))}
             />
-            <p className="mt-2 text-xs leading-5 text-stone-500">Si llegaste desde una campaña comercial, podés validar el código antes de completar el alta.</p>
             {benefitCodeState.status !== 'idle' ? (
               <p className={`mt-2 text-sm ${benefitCodeState.status === 'valid' ? 'text-emerald-700' : benefitCodeState.status === 'invalid' ? 'text-amber-700' : 'text-stone-500'}`}>
                 {benefitCodeState.status === 'valid' && benefitCodeState.benefitName

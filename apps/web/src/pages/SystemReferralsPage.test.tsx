@@ -237,7 +237,7 @@ describe('SystemReferralsPage', () => {
 
     expect(screen.getAllByText('Referente Nuevo').length).toBeGreaterThan(0);
     expect(document.body.textContent?.includes('1 referentes filtrados.')).toBe(true);
-    expect(document.body.textContent?.includes('0 referidos filtrados.')).toBe(true);
+    expect(document.body.textContent?.includes('0 cuentas invitadas filtradas.')).toBe(true);
     expect(screen.queryByText('Cuenta Invitada Demo')).toBeNull();
     expect(screen.queryByText('Alta y kit comercial')).toBeNull();
     expect(screen.getByRole('button', { name: 'Nuevo referente' })).not.toBeNull();

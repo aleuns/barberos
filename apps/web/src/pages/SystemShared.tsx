@@ -6,7 +6,7 @@ export const systemDashboardLinks = [
   { to: '/app/sistema/dashboard/suscripciones', label: 'Suscripciones' },
   { to: '/app/sistema/dashboard/cuentas', label: 'Cuentas' },
   { to: '/app/sistema/dashboard/performance-barberias', label: 'Performance de barberías' },
-  { to: '/app/sistema/dashboard/referidos', label: 'Referidos' },
+  { to: '/app/sistema/dashboard/referidos', label: 'Referentes' },
   { to: '/app/sistema/dashboard/riesgos', label: 'Riesgos' },
 ] as const;
 

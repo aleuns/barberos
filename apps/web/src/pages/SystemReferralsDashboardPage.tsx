@@ -162,8 +162,8 @@ export function SystemReferralsDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <SystemBreadcrumb items={['Superadmin', 'Dashboard', 'Referidos']} />
-      <SystemPageHeader title="Referidos" description="Vista analítica del programa de referidos para medir activación de referentes, conversión a cuentas reales, puntos otorgados y monto SaaS generado en el período seleccionado." />
+      <SystemBreadcrumb items={['Superadmin', 'Dashboard', 'Referentes']} />
+      <SystemPageHeader title="Referentes" description="Vista analítica del programa de referentes para medir activación de referentes, registro y conversión de cuentas invitadas, puntos otorgados y monto SaaS generado en el período seleccionado." />
       <SystemSectionNav section="dashboard" />
 
       <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
