@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { SystemBreadcrumb, SystemPageHeader, formatDateTime, toneClass } from './SystemShared';
@@ -159,6 +160,7 @@ function actorLabel(actor?: BenefitActor | null, fallbackId?: string | null) {
 }
 
 export function SystemBenefitsPage() {
+  const [searchParams] = useSearchParams();
   const [templates, setTemplates] = useState<BenefitTemplate[]>([]);
   const [assignments, setAssignments] = useState<BenefitAssignment[]>([]);
   const [activeAssignments, setActiveAssignments] = useState<BenefitAssignment[]>([]);
@@ -192,6 +194,7 @@ export function SystemBenefitsPage() {
 
   const selectedTemplate = templates.find((template) => template.id === assignmentForm.templateId) ?? null;
   const activeOverlays = activeAssignments.filter((assignment) => assignment.accessOverlay?.isApplicableNow);
+  const preselectedAccountId = searchParams.get('accountId')?.trim() ?? '';
 
   async function loadAssignments(nextStatus = statusFilter) {
     const [{ data: assignmentsData }, { data: activeAssignmentsData }] = await Promise.all([
@@ -229,6 +232,37 @@ export function SystemBenefitsPage() {
   useEffect(() => {
     void loadPage();
   }, []);
+
+  useEffect(() => {
+    if (!preselectedAccountId) {
+      return;
+    }
+
+    let active = true;
+
+    void api.get<{ items: BenefitAccountSearchItem[] }>(`/system/benefits/accounts?q=${encodeURIComponent(preselectedAccountId)}`)
+      .then(({ data }) => {
+        if (!active) {
+          return;
+        }
+
+        const exactMatch = data.items.find((item) => item.id === preselectedAccountId) ?? null;
+        if (!exactMatch) {
+          return;
+        }
+
+        setAccountQuery(exactMatch.businessName);
+        setAccountResults(data.items);
+        setSelectedAccount(exactMatch);
+      })
+      .catch(() => {
+        // Ignore preselection failures and keep manual search available.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [preselectedAccountId]);
 
   useEffect(() => {
     if (accountQuery.trim().length < 2) {

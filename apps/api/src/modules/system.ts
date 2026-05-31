@@ -4,6 +4,7 @@ import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema } from '@barberos/shared';
 import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
+import { buildAccessDecision } from '../lib/account-access';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { env, envDiagnostics } from '../lib/env';
 import { createMercadoPagoRecurringSubscription, summarizeMercadoPagoPreapproval, summarizeMercadoPagoUser } from '../lib/payments';
@@ -3070,6 +3071,163 @@ export async function registerSystemRoutes(app: FastifyInstance) {
             }
           : null,
       })),
+    };
+  });
+
+  app.get('/system/accounts/:accountId', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+
+    if (!accountId) {
+      return reply.badRequest('Falta el identificador de la cuenta.');
+    }
+
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      include: {
+        owner: {
+          select: { id: true, nombre: true, apellido: true, email: true },
+        },
+        barberias: {
+          where: { activa: true },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, nombre: true, activa: true },
+        },
+        planCatalog: {
+          select: {
+            maxBranches: true,
+            maxBarbers: true,
+            maxUsers: true,
+          },
+        },
+        subscription: true,
+        barberos: {
+          where: {
+            activo: true,
+          },
+          select: { id: true },
+        },
+        accessOverlays: {
+          where: { status: 'ACTIVE' },
+          orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+          take: 5,
+        },
+      },
+    });
+
+    if (!account) {
+      return reply.notFound('Cuenta no encontrada.');
+    }
+
+    const [memberships, assignments] = await Promise.all([
+      prisma.usuarioBarberia.findMany({
+        where: {
+          activo: true,
+          barberia: {
+            cuentaId: account.id,
+          },
+          usuario: {
+            activo: true,
+            platformRole: 'USER',
+          },
+        },
+        distinct: ['usuarioId'],
+        select: {
+          usuarioId: true,
+        },
+      }),
+      prisma.benefitAssignment.findMany({
+        where: {
+          accountId: account.id,
+        },
+        orderBy: [
+          { startsAt: 'desc' },
+          { createdAt: 'desc' },
+        ],
+        take: 50,
+        include: {
+          template: true,
+          account: {
+            select: {
+              id: true,
+              businessName: true,
+              plan: true,
+              isActive: true,
+              owner: {
+                select: { id: true, nombre: true, apellido: true, email: true },
+              },
+            },
+          },
+          accessOverlay: true,
+        },
+      }),
+    ]);
+
+    const actorMap = await loadBenefitActorMap(assignments.flatMap((assignment) => {
+      const userIds = [assignment.grantedByUserId];
+      if (assignment.revokedByUserId) {
+        userIds.push(assignment.revokedByUserId);
+      }
+
+      return userIds;
+    }));
+    const now = new Date();
+    const benefitHistory = assignments.map((assignment) => serializeBenefitAssignment(assignment as never, now, actorMap));
+    const effectiveAccess = buildAccessDecision({
+      isActive: account.isActive,
+      subscription: account.subscription,
+      accessOverlays: account.accessOverlays,
+    }, now);
+    const activeBenefitAssignment = benefitHistory.find((assignment) => assignment.status === 'ACTIVE' && assignment.accessOverlay?.isApplicableNow) ?? null;
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'SYSTEM_ACCOUNT_DETAIL_VIEWED',
+      entityType: 'Cuenta',
+      entityId: account.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        accountId: account.id,
+      },
+    });
+
+    return {
+      id: account.id,
+      businessName: account.businessName,
+      realPlan: account.plan,
+      effectivePlan: effectiveAccess.accessOverlay?.effectivePlan ?? account.plan,
+      isActive: account.isActive,
+      deletedAt: account.deletedAt?.toISOString() ?? null,
+      deletionRequestedAt: account.deletionRequestedAt?.toISOString() ?? null,
+      deletionReason: account.deletionReason,
+      owner: account.owner,
+      stats: {
+        activeBarberiaCount: account.barberias.length,
+        barberCount: account.barberos.length,
+        userCount: memberships.length,
+        maxBranches: account.planCatalog?.maxBranches ?? null,
+        maxBarbers: account.planCatalog?.maxBarbers ?? null,
+        maxUsers: account.planCatalog?.maxUsers ?? null,
+      },
+      subscription: account.subscription
+        ? {
+          id: account.subscription.id,
+          status: account.subscription.status,
+          changeStatus: account.subscription.changeStatus,
+          nextBillingAt: account.subscription.nextBillingAt?.toISOString() ?? null,
+          currentPeriodEnd: account.subscription.currentPeriodEnd?.toISOString() ?? null,
+          gracePeriodEndsAt: account.subscription.gracePeriodEndsAt?.toISOString() ?? null,
+          provider: account.subscription.provider,
+          providerReferenceId: account.subscription.providerReferenceId,
+          recurringAmount: account.subscription.recurringAmount,
+          recurringCurrency: account.subscription.recurringCurrency,
+          planPriceAtSubscription: account.subscription.planPriceAtSubscription,
+          planCurrencyAtSubscription: account.subscription.planCurrencyAtSubscription,
+        }
+        : null,
+      effectiveAccess,
+      activeBenefitAssignment,
+      benefitHistory,
     };
   });
 

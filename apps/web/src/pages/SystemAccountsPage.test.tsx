@@ -99,4 +99,202 @@ describe('SystemAccountsPage', () => {
     expect(screen.queryByText('uso del plan')).toBeNull();
     expect(screen.queryByText('usuarios activos')).toBeNull();
   });
+
+  it('abre detalle seguro con beneficios y permite revocar overlay activo', async () => {
+    getMock.mockImplementation((url: string) => {
+      if (url === '/system/subscriptions') {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                accountId: 'account-1',
+                businessName: 'Barberia Centro',
+                owner: {
+                  id: 'owner-1',
+                  nombre: 'Ana',
+                  apellido: 'Perez',
+                  email: 'ana@example.com',
+                },
+                plan: 'PROFESSIONAL',
+                isActive: true,
+                deletedAt: null,
+                deletionRequestedAt: null,
+                deletionReason: null,
+                activeBarberiaCount: 1,
+                barberCount: 3,
+                userCount: 2,
+                maxBranches: 1,
+                maxBarbers: 5,
+                maxUsers: 5,
+                subscription: {
+                  id: 'sub-1',
+                  status: 'PENDING_PAYMENT',
+                  changeStatus: 'NONE',
+                  nextBillingAt: '2026-06-15T00:00:00.000Z',
+                  currentPeriodEnd: '2026-06-30T00:00:00.000Z',
+                  providerReferenceId: 'pref-1',
+                  recurringAmount: 10000,
+                  recurringCurrency: 'ARS',
+                  planPriceAtSubscription: 10000,
+                  planCurrencyAtSubscription: 'ARS',
+                },
+              },
+            ],
+          },
+        });
+      }
+
+      if (url === '/system/accounts/account-1') {
+        return Promise.resolve({
+          data: {
+            id: 'account-1',
+            businessName: 'Barberia Centro',
+            realPlan: 'PROFESSIONAL',
+            effectivePlan: 'MULTI_BRANCH',
+            isActive: true,
+            owner: {
+              id: 'owner-1',
+              nombre: 'Ana',
+              apellido: 'Perez',
+              email: 'ana@example.com',
+            },
+            subscription: {
+              id: 'sub-1',
+              status: 'PENDING_PAYMENT',
+              changeStatus: 'NONE',
+              nextBillingAt: '2026-06-15T00:00:00.000Z',
+              currentPeriodEnd: '2026-06-30T00:00:00.000Z',
+              gracePeriodEndsAt: null,
+              provider: 'MERCADO_PAGO',
+              providerReferenceId: 'pref-1',
+              recurringAmount: 10000,
+              recurringCurrency: 'ARS',
+              planPriceAtSubscription: 10000,
+              planCurrencyAtSubscription: 'ARS',
+            },
+            effectiveAccess: {
+              canAccessDashboard: true,
+              status: 'ACTIVE',
+              reason: 'ACCESS_OVERLAY',
+              redirectTo: '/app',
+              accessOverlay: {
+                status: 'ACTIVE',
+                displayName: 'Atlas Barber Club',
+                reasonCode: 'DETAIL_1',
+                effectivePlan: 'MULTI_BRANCH',
+                startsAt: '2026-06-01T00:00:00.000Z',
+                endsAt: '2026-06-10T00:00:00.000Z',
+                permanent: false,
+              },
+            },
+            activeBenefitAssignment: {
+              id: 'assignment-1',
+              status: 'ACTIVE',
+              reason: 'Cortesía comercial',
+              startsAt: '2026-06-01T00:00:00.000Z',
+              endsAt: '2026-06-10T00:00:00.000Z',
+              permanent: false,
+              grantedByUser: {
+                id: 'super-1',
+                nombre: 'Super',
+                apellido: 'Admin',
+                email: 'super@example.com',
+              },
+              revokedAt: null,
+              revokedByUser: null,
+              revokeReason: null,
+              template: {
+                id: 'template-1',
+                code: 'DETAIL_1',
+                name: 'Atlas Barber Club',
+                accessStatus: 'ACTIVE',
+                effectivePlan: 'MULTI_BRANCH',
+                allowsPermanent: true,
+              },
+              accessOverlay: {
+                id: 'overlay-1',
+                status: 'ACTIVE',
+                displayName: 'Atlas Barber Club',
+                reasonCode: 'DETAIL_1',
+                accessStatus: 'ACTIVE',
+                effectivePlan: 'MULTI_BRANCH',
+                startsAt: '2026-06-01T00:00:00.000Z',
+                endsAt: '2026-06-10T00:00:00.000Z',
+                permanent: false,
+                isApplicableNow: true,
+              },
+            },
+            benefitHistory: [
+              {
+                id: 'assignment-1',
+                status: 'ACTIVE',
+                reason: 'Cortesía comercial',
+                startsAt: '2026-06-01T00:00:00.000Z',
+                endsAt: '2026-06-10T00:00:00.000Z',
+                permanent: false,
+                grantedByUser: {
+                  id: 'super-1',
+                  nombre: 'Super',
+                  apellido: 'Admin',
+                  email: 'super@example.com',
+                },
+                revokedAt: null,
+                revokedByUser: null,
+                revokeReason: null,
+                template: {
+                  id: 'template-1',
+                  code: 'DETAIL_1',
+                  name: 'Atlas Barber Club',
+                  accessStatus: 'ACTIVE',
+                  effectivePlan: 'MULTI_BRANCH',
+                  allowsPermanent: true,
+                },
+                accessOverlay: {
+                  id: 'overlay-1',
+                  status: 'ACTIVE',
+                  displayName: 'Atlas Barber Club',
+                  reasonCode: 'DETAIL_1',
+                  accessStatus: 'ACTIVE',
+                  effectivePlan: 'MULTI_BRANCH',
+                  startsAt: '2026-06-01T00:00:00.000Z',
+                  endsAt: '2026-06-10T00:00:00.000Z',
+                  permanent: false,
+                  isApplicableNow: true,
+                },
+              },
+            ],
+          },
+        });
+      }
+
+      return Promise.reject(new Error(`Unexpected GET ${url}`));
+    });
+
+    postMock.mockResolvedValue({ data: { ok: true } });
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/cuentas']}>
+        <SystemAccountsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/subscriptions'));
+
+    screen.getAllByRole('button', { name: 'Ver detalle' })[0]?.click();
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/accounts/account-1'));
+
+    expect(screen.getByRole('heading', { name: 'Beneficios y acceso promocional' })).not.toBeNull();
+    expect(document.body.textContent?.includes('Los beneficios comerciales no modifican Mercado Pago, Rebill ni la suscripción real. Sólo afectan el acceso efectivo dentro de la plataforma.')).toBe(true);
+    expect(document.body.textContent?.includes('Plan real')).toBe(true);
+    expect(document.body.textContent?.includes('Plan efectivo calculado')).toBe(true);
+    expect(document.body.textContent?.includes('Atlas Barber Club')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Otorgar beneficio' }).getAttribute('href')).toBe('/app/sistema/beneficios?accountId=account-1');
+
+    screen.getByRole('button', { name: 'Revocar overlay activo' }).click();
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/system/benefits/assignments/assignment-1/revoke', {
+      reason: 'Revocación manual desde detalle seguro de cuenta',
+    }));
+  });
 });

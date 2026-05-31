@@ -406,6 +406,84 @@ test('SUPERADMIN permite histórico revocado o vencido sin tocar AccountSubscrip
   }
 });
 
+test('SUPERADMIN consulta detalle seguro de cuenta con acceso efectivo e historial de beneficios', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `DETAIL_${Date.now()}`,
+        name: 'Detalle cuenta',
+        accessStatus: 'ACTIVE',
+        effectivePlan: 'MULTI_BRANCH',
+        defaultDurationDays: 10,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/assignments',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        reason: 'Cortesía para detalle',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/system/accounts/${fixture.accountId}`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      id: string;
+      realPlan: string;
+      effectivePlan: string;
+      subscription: { status: string } | null;
+      effectiveAccess: {
+        canAccessDashboard: boolean;
+        status: string;
+        reason: string;
+        accessOverlay?: {
+          effectivePlan: string | null;
+          permanent: boolean;
+        };
+      };
+      activeBenefitAssignment: { id: string; reason: string | null; accessOverlay: { permanent: boolean } | null } | null;
+      benefitHistory: Array<{ template: { code: string }; account: { id: string } }>;
+    };
+
+    assert.equal(body.id, fixture.accountId);
+    assert.equal(body.realPlan, 'PROFESSIONAL');
+    assert.equal(body.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(body.subscription?.status, 'PENDING_PAYMENT');
+    assert.equal(body.effectiveAccess.canAccessDashboard, true);
+    assert.equal(body.effectiveAccess.reason, 'ACCESS_OVERLAY');
+    assert.equal(body.effectiveAccess.accessOverlay?.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(body.activeBenefitAssignment?.reason, 'Cortesía para detalle');
+    assert.equal(body.activeBenefitAssignment?.accessOverlay?.permanent, false);
+    assert.ok(body.benefitHistory.some((assignment) => assignment.account.id === fixture.accountId && assignment.template.code === template.code));
+
+    const auditEntry = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'SYSTEM_ACCOUNT_DETAIL_VIEWED',
+        entityId: fixture.accountId,
+      },
+    });
+    assert.ok(auditEntry);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('SUPERADMIN revoca una asignación activa', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

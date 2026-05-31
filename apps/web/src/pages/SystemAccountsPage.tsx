@@ -39,6 +39,86 @@ type AccountRow = {
   } | null;
 };
 
+type BenefitActor = {
+  id: string;
+  nombre: string;
+  apellido: string;
+  email: string;
+};
+
+type AccountBenefitHistoryItem = {
+  id: string;
+  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  reason?: string | null;
+  startsAt: string;
+  endsAt: string | null;
+  permanent: boolean;
+  grantedByUser?: BenefitActor | null;
+  revokedAt?: string | null;
+  revokedByUser?: BenefitActor | null;
+  revokeReason: string | null;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    accessStatus: 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD';
+    effectivePlan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' | null;
+    allowsPermanent: boolean;
+  };
+  accessOverlay: {
+    id: string;
+    status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+    displayName: string;
+    reasonCode: string;
+    accessStatus: 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD';
+    effectivePlan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' | null;
+    startsAt: string;
+    endsAt: string | null;
+    permanent: boolean;
+    isApplicableNow?: boolean;
+  } | null;
+};
+
+type AccountDetail = {
+  id: string;
+  businessName: string;
+  realPlan: AccountRow['plan'];
+  effectivePlan: AccountRow['plan'];
+  isActive: boolean;
+  owner: AccountRow['owner'];
+  subscription: {
+    id: string;
+    status: string;
+    changeStatus: string | null;
+    nextBillingAt: string | null;
+    currentPeriodEnd: string | null;
+    gracePeriodEndsAt: string | null;
+    provider: string;
+    providerReferenceId: string | null;
+    recurringAmount: number | null;
+    recurringCurrency: string | null;
+    planPriceAtSubscription: number | null;
+    planCurrencyAtSubscription: string | null;
+  } | null;
+  effectiveAccess: {
+    canAccessDashboard: boolean;
+    status: string;
+    reason: string;
+    redirectTo: string;
+    accessOverlay?: {
+      status: string;
+      displayName: string | null;
+      reasonCode: string | null;
+      effectivePlan: string | null;
+      startsAt: string | null;
+      endsAt: string | null;
+      permanent: boolean;
+    };
+  };
+  activeBenefitAssignment: AccountBenefitHistoryItem | null;
+  benefitHistory: AccountBenefitHistoryItem[];
+};
+
 function planLabel(plan: AccountRow['plan']) {
   switch (plan) {
     case 'INITIAL':
@@ -72,6 +152,57 @@ function formatPlanLimit(limit: number | null) {
   return limit === null ? '∞' : String(limit);
 }
 
+function benefitStatusLabel(status: AccountBenefitHistoryItem['status']) {
+  switch (status) {
+    case 'REVOKED':
+      return 'Revocado';
+    case 'EXPIRED':
+      return 'Vencido';
+    case 'ACTIVE':
+    default:
+      return 'Activo';
+  }
+}
+
+function effectiveAccessLabel(status: string) {
+  switch (status) {
+    case 'TRIAL':
+      return 'Trial';
+    case 'GRACE_PERIOD':
+      return 'Gracia';
+    case 'ACTIVE':
+      return 'Activo';
+    case 'PENDING_PAYMENT':
+      return 'Pago pendiente';
+    case 'PENDING_ACTIVATION':
+      return 'Activación pendiente';
+    case 'PAST_DUE':
+      return 'Vencido';
+    case 'PAYMENT_FAILED':
+      return 'Pago fallido';
+    case 'PAUSED':
+      return 'Pausado';
+    case 'SUSPENDED':
+      return 'Suspendido';
+    case 'CANCELLED':
+      return 'Cancelado';
+    default:
+      return status;
+  }
+}
+
+function actorLabel(actor?: BenefitActor | null) {
+  if (!actor) {
+    return 'Sin dato';
+  }
+
+  return `${actor.nombre} ${actor.apellido}`;
+}
+
+function yesNoLabel(value: boolean) {
+  return value ? 'Sí' : 'No';
+}
+
 export function SystemAccountsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -81,6 +212,10 @@ export function SystemAccountsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<AccountDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const search = searchParams.get('q') ?? searchParams.get('accountId') ?? '';
   const accountIdFilter = searchParams.get('accountId') ?? '';
   const planFilter = (searchParams.get('plan') as 'ALL' | AccountRow['plan'] | null) ?? 'ALL';
@@ -111,9 +246,35 @@ export function SystemAccountsPage() {
     }
   }
 
+  async function loadDetail(accountId: string) {
+    setDetailLoading(true);
+
+    try {
+      const { data } = await api.get<AccountDetail>(`/system/accounts/${accountId}`);
+      setDetail(data);
+      setDetailError(null);
+    } catch (error) {
+      setDetail(null);
+      setDetailError(humanizeApiError(error, { fallback: 'No pudimos cargar el detalle seguro de la cuenta.' }));
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (!accountIdFilter) {
+      setDetail(null);
+      setDetailError(null);
+      setDetailLoading(false);
+      return;
+    }
+
+    void loadDetail(accountIdFilter);
+  }, [accountIdFilter]);
 
   const filteredItems = useMemo(() => {
     const normalizedSearch = (searchParams.get('q') ?? search).trim().toLowerCase();
@@ -164,6 +325,31 @@ export function SystemAccountsPage() {
     } finally {
       setBusyAccountId(null);
     }
+  }
+
+  async function handleRevokeActiveBenefit() {
+    if (!detail?.activeBenefitAssignment) {
+      return;
+    }
+
+    setRevokeBusyId(detail.activeBenefitAssignment.id);
+
+    try {
+      setActionError(null);
+      await api.post(`/system/benefits/assignments/${detail.activeBenefitAssignment.id}/revoke`, {
+        reason: 'Revocación manual desde detalle seguro de cuenta',
+      });
+      await load();
+      await loadDetail(detail.id);
+    } catch (error) {
+      setActionError(humanizeApiError(error, { fallback: 'No pudimos revocar el beneficio activo.' }));
+    } finally {
+      setRevokeBusyId(null);
+    }
+  }
+
+  function openDetail(accountId: string) {
+    updateParams({ accountId, q: null });
   }
 
   return (
@@ -271,6 +457,9 @@ export function SystemAccountsPage() {
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={() => openDetail(item.accountId)} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
+                Ver detalle
+              </button>
               <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
                 Entrar
               </button>
@@ -347,6 +536,9 @@ export function SystemAccountsPage() {
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <div className="flex gap-2">
+                      <button type="button" onClick={() => openDetail(item.accountId)} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
+                        Ver detalle
+                      </button>
                       <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
                         Entrar
                       </button>
@@ -366,6 +558,201 @@ export function SystemAccountsPage() {
           </table>
         </div>
       </div>
+
+      <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Detalle seguro</p>
+            <h2 className="mt-1 font-display text-2xl text-ink">Beneficios y acceso promocional</h2>
+            <p className="mt-2 max-w-3xl text-sm text-stone-600">
+              Los beneficios comerciales no modifican Mercado Pago, Rebill ni la suscripción real. Sólo afectan el acceso efectivo dentro de la plataforma.
+            </p>
+          </div>
+          <Link
+            to={detail ? `/app/sistema/beneficios?accountId=${detail.id}` : '/app/sistema/beneficios'}
+            className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-stone-50"
+          >
+            Otorgar beneficio
+          </Link>
+        </div>
+
+        {!accountIdFilter && !detailLoading ? (
+          <div className="mt-5 rounded-3xl border border-dashed border-stone-300 bg-stone-50 p-6 text-sm text-stone-500">
+            Seleccioná una cuenta desde la grilla para abrir su detalle seguro y revisar overlays, acceso efectivo e historial de beneficios.
+          </div>
+        ) : null}
+
+        {detailError ? <div className={`mt-5 rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{detailError}</div> : null}
+
+        {detailLoading ? (
+          <div className="mt-5 rounded-3xl border border-stone-200 bg-stone-50 p-6 text-sm text-stone-500">Cargando detalle seguro de la cuenta...</div>
+        ) : null}
+
+        {detail ? (
+          <div className="mt-5 space-y-5">
+            <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+              <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <p className="font-semibold text-stone-900">{detail.businessName}</p>
+                  <p className="mt-1 break-all text-xs text-stone-500">ID {detail.id}</p>
+                </div>
+                <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(detail.effectiveAccess.canAccessDashboard ? 'ok' : 'warning')}`}>
+                  Acceso efectivo: {effectiveAccessLabel(detail.effectiveAccess.status)}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan real</p>
+                <p className="mt-2 font-semibold text-stone-900">{planLabel(detail.realPlan)}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado real de suscripción</p>
+                <p className="mt-2 font-semibold text-stone-900">{detail.subscription?.status ?? 'Sin suscripción'}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo calculado</p>
+                <p className="mt-2 font-semibold text-stone-900">{planLabel(detail.effectivePlan)}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Motivo de acceso</p>
+                <p className="mt-2 font-semibold text-stone-900">{detail.effectiveAccess.reason}</p>
+              </div>
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+              <article className="rounded-3xl border border-stone-200 bg-white p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Overlay activo</p>
+                    <h3 className="mt-1 text-lg font-semibold text-stone-900">Acceso promocional vigente</h3>
+                  </div>
+                  {detail.activeBenefitAssignment ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeActiveBenefit()}
+                      disabled={revokeBusyId === detail.activeBenefitAssignment.id}
+                      className="rounded-2xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {revokeBusyId === detail.activeBenefitAssignment.id ? 'Revocando...' : 'Revocar overlay activo'}
+                    </button>
+                  ) : null}
+                </div>
+
+                {detail.activeBenefitAssignment ? (
+                  <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                      <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio</dt>
+                      <dd className="mt-2 font-semibold text-stone-900">{detail.activeBenefitAssignment.template.name}</dd>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                      <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Access overlay</dt>
+                      <dd className="mt-2 font-semibold text-stone-900">{detail.effectiveAccess.accessOverlay?.displayName ?? 'Sin overlay visible'}</dd>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                      <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Expira</dt>
+                      <dd className="mt-2 font-semibold text-stone-900">{formatDateTime(detail.activeBenefitAssignment.accessOverlay?.endsAt ?? detail.activeBenefitAssignment.endsAt ?? null)}</dd>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                      <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Permanente</dt>
+                      <dd className="mt-2 font-semibold text-stone-900">{yesNoLabel(detail.activeBenefitAssignment.permanent)}</dd>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:col-span-2">
+                      <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Motivo</dt>
+                      <dd className="mt-2 text-sm text-stone-900">{detail.activeBenefitAssignment.reason ?? 'Sin motivo registrado'}</dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
+                    Esta cuenta no tiene un overlay promocional activo en este momento.
+                  </div>
+                )}
+              </article>
+
+              <article className="rounded-3xl border border-stone-200 bg-white p-5">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Contexto real</p>
+                <h3 className="mt-1 text-lg font-semibold text-stone-900">Suscripción y resolución efectiva</h3>
+                <dl className="mt-4 space-y-3 text-sm text-stone-700">
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
+                    <dt>Next billing</dt>
+                    <dd className="font-semibold text-stone-900">{formatDateTime(detail.subscription?.nextBillingAt ?? null)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
+                    <dt>Grace period</dt>
+                    <dd className="font-semibold text-stone-900">{formatDateTime(detail.subscription?.gracePeriodEndsAt ?? null)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
+                    <dt>Provider ref</dt>
+                    <dd className="font-semibold text-stone-900">{detail.subscription?.providerReferenceId ?? 'Sin dato'}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3">
+                    <dt>Redirect</dt>
+                    <dd className="font-semibold text-stone-900">{detail.effectiveAccess.redirectTo}</dd>
+                  </div>
+                </dl>
+              </article>
+            </div>
+
+            <article className="rounded-3xl border border-stone-200 bg-white p-5">
+              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Historial</p>
+              <h3 className="mt-1 text-lg font-semibold text-stone-900">Historial de beneficios</h3>
+
+              {detail.benefitHistory.length === 0 ? (
+                <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
+                  Esta cuenta todavía no tiene beneficios comerciales registrados.
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {detail.benefitHistory.map((assignment) => (
+                    <div key={assignment.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div>
+                          <p className="font-semibold text-stone-900">{assignment.template.name}</p>
+                          <p className="mt-1 text-xs text-stone-500">{assignment.template.code}</p>
+                        </div>
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(assignment.status === 'ACTIVE' ? 'ok' : assignment.status === 'REVOKED' ? 'critical' : 'warning')}`}>
+                          {benefitStatusLabel(assignment.status)}
+                        </span>
+                      </div>
+                      <dl className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4 text-sm text-stone-700">
+                        <div>
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Motivo</dt>
+                          <dd className="mt-1 text-stone-900">{assignment.reason ?? 'Sin motivo'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Desde</dt>
+                          <dd className="mt-1 text-stone-900">{formatDateTime(assignment.startsAt)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Hasta</dt>
+                          <dd className="mt-1 text-stone-900">{formatDateTime(assignment.endsAt)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Permanente</dt>
+                          <dd className="mt-1 text-stone-900">{yesNoLabel(assignment.permanent)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Otorgado por</dt>
+                          <dd className="mt-1 text-stone-900">{actorLabel(assignment.grantedByUser)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Revocado por</dt>
+                          <dd className="mt-1 text-stone-900">{actorLabel(assignment.revokedByUser)}</dd>
+                        </div>
+                        <div className="md:col-span-2">
+                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Razón de revocación</dt>
+                          <dd className="mt-1 text-stone-900">{assignment.revokeReason ?? 'Sin revocación'}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
