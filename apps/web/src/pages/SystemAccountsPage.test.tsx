@@ -1,16 +1,25 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemAccountsPage } from './SystemAccountsPage';
 
-const { getMock, postMock, startOwnerImpersonationMock } = vi.hoisted(() => ({
+const { getMock, postMock, startOwnerImpersonationMock, navigateMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   startOwnerImpersonationMock: vi.fn(),
+  navigateMock: vi.fn(),
 }));
+
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
+  return {
+    ...actual,
+    useNavigate: () => navigateMock,
+  };
+});
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -30,6 +39,7 @@ describe('SystemAccountsPage', () => {
     getMock.mockReset();
     postMock.mockReset();
     startOwnerImpersonationMock.mockReset();
+    navigateMock.mockReset();
     getMock.mockResolvedValue({
       data: {
         items: [
@@ -98,6 +108,21 @@ describe('SystemAccountsPage', () => {
     expect(screen.getAllByText('Estado').length).toBeGreaterThan(0);
     expect(screen.queryByText('uso del plan')).toBeNull();
     expect(screen.queryByText('usuarios activos')).toBeNull();
+  });
+
+  it('abre usuarios globales filtrados por cuenta sin impersonar', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/cuentas']}>
+        <SystemAccountsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/subscriptions'));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Usuarios' })[0]!);
+
+    expect(startOwnerImpersonationMock).not.toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith('/app/sistema/usuarios?accountId=account-1');
   });
 
   it('abre detalle seguro con beneficios y permite revocar overlay activo', async () => {

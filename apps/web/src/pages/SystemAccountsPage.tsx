@@ -320,6 +320,10 @@ export function SystemAccountsPage() {
     }
   }
 
+  function handleOpenSystemUsers(accountId: string) {
+    navigate(`/app/sistema/usuarios?accountId=${encodeURIComponent(accountId)}`);
+  }
+
   async function handleRestore(accountId: string) {
     setBusyAccountId(accountId);
     try {
@@ -469,7 +473,7 @@ export function SystemAccountsPage() {
               <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
                 Entrar
               </button>
-              <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/usuarios' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" onClick={() => handleOpenSystemUsers(item.accountId)} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
                 Usuarios
               </button>
               {item.deletedAt ? (
@@ -548,7 +552,7 @@ export function SystemAccountsPage() {
                       <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
                         Entrar
                       </button>
-                      <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/usuarios' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                      <button type="button" onClick={() => handleOpenSystemUsers(item.accountId)} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
                         Usuarios
                       </button>
                       {item.deletedAt ? (

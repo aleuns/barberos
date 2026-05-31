@@ -103,12 +103,22 @@ function AppEntry() {
   return <Navigate to="/app/dashboard" replace />;
 }
 
+function OnboardingGate({ children }: { children: JSX.Element }) {
+  const { sessionMode } = useAuth();
+
+  if (sessionMode === 'PLATFORM_SUPERADMIN') {
+    return <Navigate to="/app/sistema/dashboard/resumen-ejecutivo" replace />;
+  }
+
+  return children;
+}
+
 function OperationalGate() {
-  const { barberias, activeBarberiaId } = useAuth();
+  const { barberias, activeBarberiaId, sessionMode } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
 
-  if (!completed && !skipped && !hasOperationalSetup) {
+  if (sessionMode !== 'PLATFORM_SUPERADMIN' && !completed && !skipped && !hasOperationalSetup) {
     return <Navigate to="/app/onboarding" replace />;
   }
 
@@ -120,11 +130,11 @@ function OperationalGate() {
 }
 
 function ConfigurationGate() {
-  const { effectiveRole, barberias, activeBarberiaId, configurationView } = useAuth();
+  const { effectiveRole, barberias, activeBarberiaId, configurationView, sessionMode } = useAuth();
   const { completed, skipped } = useOnboarding();
   const hasOperationalSetup = barberias.length > 0;
 
-  if (!completed && !skipped && !hasOperationalSetup) {
+  if (sessionMode !== 'PLATFORM_SUPERADMIN' && !completed && !skipped && !hasOperationalSetup) {
     return <Navigate to="/app/onboarding" replace />;
   }
 
@@ -240,7 +250,7 @@ export default function App() {
       <Route path="/app" element={<Protected />}>
         <Route element={<SecuritySetupGate />}>
           <Route index element={<AppEntry />} />
-          <Route path="onboarding" element={<OnboardingPage />} />
+          <Route path="onboarding" element={<OnboardingGate><OnboardingPage /></OnboardingGate>} />
           <Route path="configuracion" element={<ConfigurationGate />} />
           <Route path="referidos" element={<OwnerGate><ReferralsPage /></OwnerGate>} />
           <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />

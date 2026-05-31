@@ -12,6 +12,15 @@ Esta nota documenta la separacion conceptual y tecnica del area nueva de Dashboa
 
 Dashboard no reemplaza a los modulos operativos. Los complementa con vistas agregadas y navegacion profunda.
 
+## Criterio de UI para grillas operativas
+
+Para nuevas pantallas operativas de Superadmin mantener este patron:
+
+- la grilla debe priorizar ancho util y renglones compactos
+- el detalle no debe ocupar una columna fija si puede abrirse bajo demanda
+- usar side sheet o drawer de detalle desde acciones como `Ver detalle`
+- si una accion puede resolverse dentro del contexto Superadmin, no desviar a onboarding ni a flujos operativos por impersonacion
+
 ## Menu Superadmin actual
 
 Menu visible actual:

@@ -14,6 +14,8 @@ const { authState } = vi.hoisted(() => ({
   authState: {
     canAccessSystem: false,
     platformRole: 'USER' as 'USER' | 'SUPERADMIN',
+    activeBarberiaId: 'barberia-1' as string | null,
+    logout: vi.fn(),
   },
 }));
 
@@ -31,10 +33,11 @@ vi.mock('../lib/auth', () => ({
   useAuth: () => ({
     account: { plan: 'PROFESSIONAL' },
     barberias: [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: roleState.current, activa: true }],
-    activeBarberiaId: 'barberia-1',
-    user: { platformRole: authState.canAccessSystem ? authState.platformRole : 'USER' },
+    activeBarberiaId: authState.activeBarberiaId,
+    user: { nombre: 'Administrador', apellido: 'Sistema', platformRole: authState.canAccessSystem ? authState.platformRole : 'USER' },
     effectiveRole: roleState.current,
     canAccessSystem: authState.canAccessSystem,
+    logout: authState.logout,
   }),
 }));
 
@@ -50,6 +53,8 @@ describe('AppSidebar account users item', () => {
   afterEach(() => {
     authState.canAccessSystem = false;
     authState.platformRole = 'USER';
+    authState.activeBarberiaId = 'barberia-1';
+    authState.logout.mockClear();
     roleState.current = 'OWNER';
     cleanup();
   });
@@ -87,6 +92,7 @@ describe('AppSidebar account users item', () => {
   it('muestra la navegación Superadmin limpia y mantiene Planes bajo Configuraciones', () => {
     authState.canAccessSystem = true;
     authState.platformRole = 'SUPERADMIN';
+    authState.activeBarberiaId = null;
 
     render(
       <MemoryRouter initialEntries={['/app/sistema/configuraciones/planes']}>
@@ -102,9 +108,29 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Notificaciones')).not.toBeNull();
     expect(screen.queryByText('Configuraciones')).not.toBeNull();
     expect(screen.queryByText('Planes')).not.toBeNull();
+    expect(screen.queryByText('Superadmin · Administrador Sistema')).not.toBeNull();
+    expect(screen.queryByText('Sin cuenta activa')).not.toBeNull();
+    expect(screen.queryByRole('link', { name: 'Cuenta' })?.getAttribute('href')).toBe('/app/configuracion/seguridad');
+    expect(screen.queryByRole('button', { name: 'Salir' })).not.toBeNull();
     expect(screen.queryByText('Sistema')).toBeNull();
     expect(screen.queryByText('Mercado Pago')).toBeNull();
     expect(screen.queryByText('Pagos')).toBeNull();
+  });
+
+  it('mantiene visible y funcional el boton Salir en la card compacta de Superadmin', () => {
+    authState.canAccessSystem = true;
+    authState.platformRole = 'SUPERADMIN';
+    authState.activeBarberiaId = null;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/referidos']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    screen.getByRole('button', { name: 'Salir' }).click();
+
+    expect(authState.logout).toHaveBeenCalledTimes(1);
   });
 
   it('no muestra el acceso global de usuarios para Owner, Admin y Barbero', () => {

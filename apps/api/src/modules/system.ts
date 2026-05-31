@@ -201,6 +201,10 @@ const systemUsersQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
+const systemUserStatusUpdateSchema = z.object({
+  active: z.boolean(),
+});
+
 type SystemUsersQuery = z.infer<typeof systemUsersQuerySchema>;
 
 type SystemUserMembershipRecord = {
@@ -1895,6 +1899,106 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     });
 
     return serializeSystemUserRecord(user, {});
+  });
+
+  app.patch('/system/users/:userId/status', systemAccess, async (request, reply) => {
+    const params = request.params as { userId?: string };
+    const userId = params.userId?.trim();
+
+    if (!userId) {
+      return reply.badRequest('Falta el identificador del usuario.');
+    }
+
+    if (userId === request.authUser!.id) {
+      return reply.badRequest('No podés cambiar tu propio estado desde esta pantalla.');
+    }
+
+    const input = systemUserStatusUpdateSchema.parse(request.body ?? {});
+
+    const existingUser = await prisma.usuario.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        activo: true,
+        platformRole: true,
+      },
+    });
+
+    if (!existingUser) {
+      return reply.notFound('Usuario no encontrado.');
+    }
+
+    const updatedUser = await prisma.usuario.update({
+      where: { id: userId },
+      data: { activo: input.active },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        email: true,
+        activo: true,
+        platformRole: true,
+        createdAt: true,
+        updatedAt: true,
+        barberias: {
+          orderBy: [
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
+          select: {
+            id: true,
+            rol: true,
+            activo: true,
+            barberiaId: true,
+            barberia: {
+              select: {
+                nombre: true,
+                cuentaId: true,
+                cuenta: {
+                  select: { plan: true },
+                },
+              },
+            },
+          },
+        },
+        barberoProfiles: {
+          select: {
+            id: true,
+            barberiaId: true,
+            nombre: true,
+            apellido: true,
+          },
+        },
+        authChallenges: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { createdAt: true },
+        },
+        trustedDevices: {
+          orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+          take: 1,
+          select: { lastUsedAt: true, createdAt: true },
+        },
+      },
+    });
+
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: input.active ? 'SYSTEM_USER_ACTIVATED' : 'SYSTEM_USER_DEACTIVATED',
+        entityType: 'Usuario',
+        entityId: updatedUser.id,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+        metadataJson: {
+          previousActive: existingUser.activo,
+          nextActive: updatedUser.activo,
+          platformRole: updatedUser.platformRole,
+        },
+      },
+    });
+
+    return serializeSystemUserRecord(updatedUser, {});
   });
 
   app.get('/system/benefits/templates', systemAccess, async () => {

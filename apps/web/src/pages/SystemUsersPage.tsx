@@ -132,6 +132,7 @@ export function SystemUsersPage() {
   const [selectedUser, setSelectedUser] = useState<SystemUserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [statusSaving, setStatusSaving] = useState(false);
 
   const search = searchParams.get('q') ?? '';
   const platformRole = searchParams.get('platformRole') ?? 'ALL';
@@ -179,6 +180,8 @@ export function SystemUsersPage() {
 
   async function loadDetail(userId: string) {
     setSelectedUserId(userId);
+    setSelectedUser(null);
+    setDetailError(null);
     setDetailLoading(true);
 
     try {
@@ -190,6 +193,53 @@ export function SystemUsersPage() {
       setDetailError(humanizeApiError(error, { fallback: 'No pudimos cargar el detalle del usuario.' }));
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  function closeDetail() {
+    setSelectedUserId(null);
+    setSelectedUser(null);
+    setDetailError(null);
+    setDetailLoading(false);
+  }
+
+  async function handleStatusToggle() {
+    if (!selectedUser) {
+      return;
+    }
+
+    setStatusSaving(true);
+
+    try {
+      const response = await api.patch<SystemUserDetail>(`/system/users/${selectedUser.id}/status`, {
+        active: !selectedUser.active,
+      });
+      const updatedUser = response.data;
+      setSelectedUser(updatedUser);
+      setDetailError(null);
+      setData((current) => {
+        if (!current) {
+          return current;
+        }
+
+        const previousItem = current.items.find((item) => item.id === updatedUser.id);
+        const activeDelta = previousItem && previousItem.active !== updatedUser.active
+          ? updatedUser.active ? 1 : -1
+          : 0;
+
+        return {
+          ...current,
+          items: current.items.map((item) => (item.id === updatedUser.id ? { ...item, ...updatedUser, membershipsCount: updatedUser.memberships.length } : item)),
+          summary: {
+            ...current.summary,
+            activeUsers: current.summary.activeUsers + activeDelta,
+          },
+        };
+      });
+    } catch (error) {
+      setDetailError(humanizeApiError(error, { fallback: 'No pudimos actualizar el estado del usuario.' }));
+    } finally {
+      setStatusSaving(false);
     }
   }
 
@@ -222,7 +272,7 @@ export function SystemUsersPage() {
       </div>
 
       <div className={`rounded-3xl border p-4 text-sm ${toneClass('warning')}`}>
-        Vista sólo lectura. En este sprint no se permiten cambios de platform role, contraseñas ni memberships desde esta pantalla.
+        No se permiten cambios de platform role, contraseñas ni memberships desde esta pantalla. El estado activo/inactivo se administra desde el detalle.
       </div>
 
       {loadError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{loadError}</div> : null}
@@ -300,7 +350,7 @@ export function SystemUsersPage() {
         </label>
       </div>
 
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.9fr)]">
+      <section>
         <article className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
           {loading ? <div className="rounded-3xl border border-stone-200 bg-stone-50 p-8 text-center text-sm text-stone-500">Cargando usuarios de plataforma...</div> : null}
 
@@ -315,14 +365,14 @@ export function SystemUsersPage() {
               <table className="min-w-full divide-y divide-stone-200 text-sm">
                 <thead className="bg-stone-50 text-left text-stone-500">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Usuario</th>
-                    <th className="px-4 py-3 font-semibold">Email</th>
-                    <th className="px-4 py-3 font-semibold">Rol plataforma</th>
-                    <th className="px-4 py-3 font-semibold">Cuentas asociadas</th>
-                    <th className="px-4 py-3 font-semibold">Roles</th>
-                    <th className="px-4 py-3 font-semibold">Estado</th>
-                    <th className="px-4 py-3 font-semibold">Fecha de alta</th>
-                    <th className="px-4 py-3 font-semibold">Acciones</th>
+                    <th className="px-3 py-2 font-semibold">Usuario</th>
+                    <th className="px-3 py-2 font-semibold">Email</th>
+                    <th className="px-3 py-2 font-semibold">Rol plataforma</th>
+                    <th className="px-3 py-2 font-semibold">Cuentas asociadas</th>
+                    <th className="px-3 py-2 font-semibold">Roles</th>
+                    <th className="px-3 py-2 font-semibold">Estado</th>
+                    <th className="px-3 py-2 font-semibold">Fecha de alta</th>
+                    <th className="px-3 py-2 font-semibold">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 bg-white">
@@ -331,19 +381,19 @@ export function SystemUsersPage() {
 
                     return (
                       <tr key={item.id}>
-                        <td className="px-4 py-3 font-medium text-stone-900">{item.name}</td>
-                        <td className="px-4 py-3 text-stone-600">{item.email}</td>
-                        <td className="px-4 py-3 text-stone-600">{getPlatformRoleLabel(item.platformRole)}</td>
-                        <td className="px-4 py-3 text-stone-600">{item.membershipsCount}</td>
-                        <td className="px-4 py-3 text-stone-600">{roleSummary}</td>
-                        <td className="px-4 py-3 text-stone-600">
+                        <td className="px-3 py-2.5 font-medium text-stone-900">{item.name}</td>
+                        <td className="px-3 py-2.5 text-stone-600">{item.email}</td>
+                        <td className="px-3 py-2.5 text-stone-600">{getPlatformRoleLabel(item.platformRole)}</td>
+                        <td className="px-3 py-2.5 text-stone-600">{item.membershipsCount}</td>
+                        <td className="px-3 py-2.5 text-stone-600">{roleSummary}</td>
+                        <td className="px-3 py-2.5 text-stone-600">
                           <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(getStatusTone(item.active))}`}>
                             {item.active ? 'Activo' : 'Inactivo'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-stone-600">{formatDateTime(item.createdAt)}</td>
-                        <td className="px-4 py-3">
-                          <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void loadDetail(item.id)}>
+                        <td className="px-3 py-2.5 text-stone-600">{formatDateTime(item.createdAt)}</td>
+                        <td className="px-3 py-2.5">
+                          <button type="button" className="rounded-2xl border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void loadDetail(item.id)}>
                             Ver detalle
                           </button>
                         </td>
@@ -369,100 +419,112 @@ export function SystemUsersPage() {
             </div>
           ) : null}
         </article>
-
-        <aside className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-          <div>
-            <h2 className="text-xl font-semibold text-stone-900">Detalle del usuario</h2>
-            <p className="mt-1 text-sm text-stone-500">Sólo lectura para auditoría operativa y seguridad básica disponible.</p>
-          </div>
-
-          {detailError ? <div className={`mt-4 rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{detailError}</div> : null}
-
-          {detailLoading ? <div className="mt-4 rounded-3xl border border-stone-200 bg-stone-50 p-6 text-center text-sm text-stone-500">Cargando detalle...</div> : null}
-
-          {!detailLoading && !selectedUser ? (
-            <div className="mt-4 rounded-3xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center text-sm text-stone-500">
-              Seleccioná un usuario para ver sus memberships y datos básicos.
-            </div>
-          ) : null}
-
-          {!detailLoading && selectedUser ? (
-            <div className="mt-4 space-y-4">
-              <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usuario</p>
-                <h3 className="mt-2 text-2xl font-semibold text-stone-900">{selectedUser.name}</h3>
-                <p className="mt-1 break-all text-sm text-stone-600">{selectedUser.email}</p>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Rol plataforma</p>
-                    <p className="mt-1 font-medium text-stone-900">{getPlatformRoleLabel(selectedUser.platformRole)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado</p>
-                    <p className="mt-1 font-medium text-stone-900">{selectedUser.active ? 'Activo' : 'Inactivo'}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Alta</p>
-                    <p className="mt-1 font-medium text-stone-900">{formatDateTime(selectedUser.createdAt)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Última actividad disponible</p>
-                    <p className="mt-1 font-medium text-stone-900">{formatDateTime(selectedUser.lastLoginAt)}</p>
-                  </div>
-                </div>
-              </div>
-
-              <section className="rounded-3xl border border-stone-200 p-4">
-                <h3 className="text-lg font-semibold text-stone-900">Memberships</h3>
-                <p className="mt-1 text-sm text-stone-500">Cuenta, barbería, rol operativo y vínculo explícito con barbero cuando existe.</p>
-
-                <div className="mt-4 space-y-3">
-                  {selectedUser.memberships.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
-                      Este usuario no tiene memberships operativas.
-                    </div>
-                  ) : selectedUser.memberships.map((membership) => (
-                    <article key={membership.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <p className="font-semibold text-stone-900">{membership.barberiaName}</p>
-                          <p className="mt-1 text-xs text-stone-500">Barbería ID: {membership.barberiaId}</p>
-                          <p className="mt-1 text-xs text-stone-500">Cuenta ID: {membership.accountId ?? 'Sin dato'}</p>
-                        </div>
-                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(getStatusTone(membership.active))}`}>
-                          {membership.active ? 'Activa' : 'Inactiva'}
-                        </span>
-                      </div>
-
-                      <dl className="mt-4 grid gap-3 sm:grid-cols-2 text-sm">
-                        <div>
-                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Rol</dt>
-                          <dd className="mt-1 font-medium text-stone-900">{getOperationalRoleLabel(membership.role)}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan de cuenta</dt>
-                          <dd className="mt-1 font-medium text-stone-900">{getPlanLabel(membership.accountPlan)}</dd>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Barbero vinculado</dt>
-                          <dd className="mt-1 font-medium text-stone-900">{membership.barberProfile?.name ?? 'Sin vincular'}</dd>
-                        </div>
-                      </dl>
-                    </article>
-                  ))}
-                </div>
-              </section>
-
-              {selectedSummary ? (
-                <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
-                  <p>Memberships visibles en el listado: <span className="font-semibold text-stone-900">{selectedSummary.membershipsCount}</span></p>
-                  <p className="mt-1">Última actualización del usuario: <span className="font-semibold text-stone-900">{formatDateTime(selectedUser.updatedAt)}</span></p>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </aside>
       </section>
+
+      {selectedUserId ? (
+        <div className="fixed inset-0 z-20 flex items-stretch justify-end bg-black/35">
+          <div className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Detalle diferido</p>
+                <h2 className="mt-2 text-2xl font-semibold text-stone-900">Detalle del usuario</h2>
+                <p className="mt-1 text-sm text-stone-500">Auditoría operativa, memberships y cambio de estado sin ocupar espacio fijo en la grilla.</p>
+              </div>
+              <button type="button" aria-label="Cerrar detalle" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 text-stone-600 transition hover:bg-stone-50" onClick={closeDetail}>
+                X
+              </button>
+            </div>
+
+            {detailError ? <div className={`mt-4 rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{detailError}</div> : null}
+
+            {detailLoading ? <div className="mt-4 rounded-3xl border border-stone-200 bg-stone-50 p-6 text-center text-sm text-stone-500">Cargando detalle...</div> : null}
+
+            {!detailLoading && selectedUser ? (
+              <div className="mt-6 space-y-4">
+                <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usuario</p>
+                      <h3 className="mt-2 text-2xl font-semibold text-stone-900">{selectedUser.name}</h3>
+                      <p className="mt-1 break-all text-sm text-stone-600">{selectedUser.email}</p>
+                    </div>
+                    <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:opacity-60" onClick={() => void handleStatusToggle()} disabled={statusSaving}>
+                      {statusSaving ? 'Guardando...' : selectedUser.active ? 'Desactivar usuario' : 'Activar usuario'}
+                    </button>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Rol plataforma</p>
+                      <p className="mt-1 font-medium text-stone-900">{getPlatformRoleLabel(selectedUser.platformRole)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado</p>
+                      <p className="mt-1 font-medium text-stone-900">{selectedUser.active ? 'Activo' : 'Inactivo'}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Alta</p>
+                      <p className="mt-1 font-medium text-stone-900">{formatDateTime(selectedUser.createdAt)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Última actividad disponible</p>
+                      <p className="mt-1 font-medium text-stone-900">{formatDateTime(selectedUser.lastLoginAt)}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <section className="rounded-3xl border border-stone-200 p-4">
+                  <h3 className="text-lg font-semibold text-stone-900">Memberships</h3>
+                  <p className="mt-1 text-sm text-stone-500">Cuenta, barbería, rol operativo y vínculo explícito con barbero cuando existe.</p>
+
+                  <div className="mt-4 space-y-3">
+                    {selectedUser.memberships.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
+                        Este usuario no tiene memberships operativas.
+                      </div>
+                    ) : selectedUser.memberships.map((membership) => (
+                      <article key={membership.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-stone-900">{membership.barberiaName}</p>
+                            <p className="mt-1 text-xs text-stone-500">Barbería ID: {membership.barberiaId}</p>
+                            <p className="mt-1 text-xs text-stone-500">Cuenta ID: {membership.accountId ?? 'Sin dato'}</p>
+                          </div>
+                          <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(getStatusTone(membership.active))}`}>
+                            {membership.active ? 'Activa' : 'Inactiva'}
+                          </span>
+                        </div>
+
+                        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                          <div>
+                            <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Rol</dt>
+                            <dd className="mt-1 font-medium text-stone-900">{getOperationalRoleLabel(membership.role)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan de cuenta</dt>
+                            <dd className="mt-1 font-medium text-stone-900">{getPlanLabel(membership.accountPlan)}</dd>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Barbero vinculado</dt>
+                            <dd className="mt-1 font-medium text-stone-900">{membership.barberProfile?.name ?? 'Sin vincular'}</dd>
+                          </div>
+                        </dl>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+
+                {selectedSummary ? (
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
+                    <p>Memberships visibles en el listado: <span className="font-semibold text-stone-900">{selectedSummary.membershipsCount}</span></p>
+                    <p className="mt-1">Última actualización del usuario: <span className="font-semibold text-stone-900">{formatDateTime(selectedUser.updatedAt)}</span></p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

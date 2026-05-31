@@ -25,10 +25,13 @@ const { authState, onboardingState } = vi.hoisted(() => ({
     sessionMode: 'STANDARD' as 'STANDARD' | 'PLATFORM_SUPERADMIN',
     effectiveRole: 'OWNER',
     isPlatformSuperadmin: false,
+    impersonation: null as any,
     register: vi.fn(),
     logout: vi.fn(() => {
       authState.token = null;
     }),
+    createBarberia: vi.fn(),
+    selectBarberia: vi.fn(),
   },
   onboardingState: {
     loading: false,
@@ -85,6 +88,14 @@ vi.mock('./pages/DashboardPage', () => ({
   DashboardPage: () => <div data-testid="dashboard-page">dashboard</div>,
 }));
 
+vi.mock('./pages/OnboardingPage', () => ({
+  OnboardingPage: () => <div data-testid="onboarding-page">onboarding</div>,
+}));
+
+vi.mock('./pages/SystemStatusPage', () => ({
+  SystemStatusPage: () => <div data-testid="system-status-page">resumen-ejecutivo</div>,
+}));
+
 vi.mock('./pages/SystemPlansPage', () => ({
   SystemPlansPage: () => <div data-testid="system-plans-page">planes</div>,
 }));
@@ -129,8 +140,11 @@ describe('App public landing routing', () => {
     authState.sessionMode = 'STANDARD';
     authState.effectiveRole = 'OWNER';
     authState.isPlatformSuperadmin = false;
+    authState.impersonation = null;
     authState.register.mockReset();
     authState.logout.mockClear();
+    authState.createBarberia.mockReset();
+    authState.selectBarberia.mockReset();
     onboardingState.loading = false;
     onboardingState.completed = false;
     onboardingState.skipped = false;
@@ -303,6 +317,71 @@ describe('App public landing routing', () => {
     expect(authState.logout).toHaveBeenCalledTimes(1);
     expect(screen.getByText('auth.register.title')).not.toBeNull();
     expect(screen.getByDisplayValue('EXPO2026')).not.toBeNull();
+  });
+
+  it('redirige a onboarding para un Owner real con onboarding pendiente', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [];
+    authState.activeBarberiaId = null;
+    onboardingState.completed = false;
+    onboardingState.skipped = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('onboarding-page')).not.toBeNull();
+  });
+
+  it('permite onboarding cuando Superadmin está impersonando Owner con onboarding pendiente', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'SUPERADMIN_IMPERSONATION' as any;
+    authState.isPlatformSuperadmin = false;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    authState.impersonation = { active: true, targetAccountId: 'account-1' };
+    authState.barberias = [];
+    authState.activeBarberiaId = null;
+    onboardingState.completed = false;
+    onboardingState.skipped = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/onboarding']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('onboarding-page')).not.toBeNull();
+  });
+
+  it('expulsa a Superadmin global de onboarding aunque exista estado pendiente previo', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    authState.impersonation = null;
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'ADMINISTRATOR', activa: true }];
+    authState.activeBarberiaId = null;
+    onboardingState.completed = false;
+    onboardingState.skipped = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/onboarding']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-status-page')).not.toBeNull();
+    expect(screen.queryByTestId('onboarding-page')).toBeNull();
   });
 
   it('envía benefitCode en el payload de alta pública', async () => {

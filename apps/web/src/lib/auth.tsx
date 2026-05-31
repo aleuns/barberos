@@ -145,6 +145,23 @@ function isTwoFactorChallengePayload(value: LoginResult): value is TwoFactorChal
   return 'requiresTwoFactor' in value && value.requiresTwoFactor === true;
 }
 
+function sanitizeAuthState(nextState: AuthState): AuthState {
+  if (nextState.user?.platformRole === 'SUPERADMIN' && !nextState.impersonation?.active) {
+    return {
+      ...nextState,
+      activeBarberiaId: null,
+      activeSucursalId: null,
+      allSucursales: false,
+      sucursales: [],
+      account: null,
+      accessDecision: null,
+      impersonation: null,
+    };
+  }
+
+  return nextState;
+}
+
 export type SessionMode = 'OPERATIONAL' | 'PLATFORM_SUPERADMIN' | 'SUPERADMIN_IMPERSONATION';
 
 type AuthContextValue = AuthState & {
@@ -211,7 +228,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setTrustedDeviceToken(data.trustedDeviceToken ?? null);
     }
 
-    setState({
+    setState(sanitizeAuthState({
       token: data.token,
       user: data.user,
       barberias: data.barberias,
@@ -224,7 +241,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       impersonation: data.impersonation ?? null,
       account: data.account,
       accessDecision: data.accessDecision,
-    });
+    }));
     setApiToken(data.token);
   }
 
@@ -237,7 +254,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     try {
       setApiToken(token);
       const { data } = await api.get('/auth/me');
-      setState((current) => ({ ...current, token, ...data, allSucursales: data.allSucursales ?? false, securitySetupRequired: data.securitySetupRequired ?? false, localSuperadminTwoFactorBypassEnabled: data.localSuperadminTwoFactorBypassEnabled ?? false, impersonation: data.impersonation ?? null }));
+      setState((current) => sanitizeAuthState({ ...current, token, ...data, allSucursales: data.allSucursales ?? false, securitySetupRequired: data.securitySetupRequired ?? false, localSuperadminTwoFactorBypassEnabled: data.localSuperadminTwoFactorBypassEnabled ?? false, impersonation: data.impersonation ?? null }));
     } catch {
       setState(emptyState);
       setApiToken(null);

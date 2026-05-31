@@ -38,29 +38,48 @@ function storageKey(userId?: string) {
   return `barberia-manager-onboarding:${userId ?? 'guest'}`;
 }
 
+function resolveOnboardingScope(params: {
+  sessionMode: string;
+  accountId?: string | null;
+  activeBarberiaId?: string | null;
+  impersonationTargetAccountId?: string | null;
+}) {
+  if (params.sessionMode === 'PLATFORM_SUPERADMIN') {
+    return null;
+  }
+
+  return params.impersonationTargetAccountId ?? params.accountId ?? params.activeBarberiaId ?? null;
+}
+
 export function OnboardingProvider({ children }: PropsWithChildren) {
-  const { user, barberias, activeBarberiaId } = useAuth();
+  const { user, barberias, activeBarberiaId, account, impersonation, sessionMode } = useAuth();
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<OnboardingState>(defaultState);
+  const scope = resolveOnboardingScope({
+    sessionMode,
+    accountId: account?.id ?? null,
+    activeBarberiaId,
+    impersonationTargetAccountId: impersonation?.targetAccountId ?? null,
+  });
 
   useEffect(() => {
-    if (!user?.id) {
+    if (!user?.id || !scope) {
       setState(defaultState);
       setLoading(false);
       return;
     }
 
-    const raw = localStorage.getItem(storageKey(user.id));
+    const raw = localStorage.getItem(`${storageKey(user.id)}:${scope}`);
     setState(raw ? { ...defaultState, ...JSON.parse(raw) } : defaultState);
     setLoading(false);
-  }, [user?.id]);
+  }, [scope, user?.id]);
 
   useEffect(() => {
-    if (!user?.id) {
+    if (!user?.id || !scope) {
       return;
     }
-    localStorage.setItem(storageKey(user.id), JSON.stringify(state));
-  }, [state, user?.id]);
+    localStorage.setItem(`${storageKey(user.id)}:${scope}`, JSON.stringify(state));
+  }, [scope, state, user?.id]);
 
   useEffect(() => {
     if (state.completed || state.skipped) {

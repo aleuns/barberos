@@ -17,8 +17,10 @@ import {
   Store,
   Truck,
   Users,
+  UserCircle2,
   WalletCards,
   X,
+  LogOut,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -142,7 +144,7 @@ function SidebarGroupBlock({
 
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
-  const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem } = useAuth();
+  const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem, logout } = useAuth();
   const { unreadByArea, unreadCount } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
@@ -387,6 +389,8 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
   };
   const superadminDashboardExpanded = expandedGroups[superadminDashboardGroup.key] ?? isActivePath(location.pathname, { path: superadminDashboardGroup.path, activePaths: superadminDashboardGroup.activePaths });
   const superadminConfigurationExpanded = expandedGroups[superadminConfigurationGroup.key] ?? isActivePath(location.pathname, { path: superadminConfigurationGroup.path, activePaths: superadminConfigurationGroup.activePaths });
+  const superadminName = user ? `${user.nombre} ${user.apellido}`.trim() : 'Administrador Sistema';
+  const activeSuperadminAccount = barberias.find((item) => item.id === activeBarberiaId) ?? null;
 
   if (canAccessSystem) {
     return (
@@ -448,6 +452,52 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
               />
             </div>
           </nav>
+
+          <div className="border-t border-white/10 pt-4">
+            {collapsed ? (
+              <div className="flex flex-col items-center gap-2">
+                <Link
+                  to="/app/configuracion/seguridad"
+                  title="Cuenta"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-stone-100 transition hover:bg-white/10"
+                  onClick={handleNavigate}
+                >
+                  <UserCircle2 size={16} />
+                </Link>
+                <button
+                  type="button"
+                  title="Salir"
+                  onClick={logout}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-stone-100 transition hover:bg-white/10"
+                >
+                  <LogOut size={16} />
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-3xl border border-white/10 bg-white/5 px-4 py-3 text-stone-100">
+                <p className="text-sm font-semibold leading-5">Superadmin · {superadminName}</p>
+                <p className="mt-1 text-xs text-stone-400">{activeSuperadminAccount?.nombre ?? 'Sin cuenta activa'}</p>
+                <div className="mt-3 flex gap-2">
+                  <Link
+                    to="/app/configuracion/seguridad"
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-stone-100 transition hover:bg-white/10"
+                    onClick={handleNavigate}
+                  >
+                    <UserCircle2 size={14} />
+                    Cuenta
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-stone-100 transition hover:bg-white/10"
+                  >
+                    <LogOut size={14} />
+                    Salir
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </aside>
       </>
     );
