@@ -182,10 +182,10 @@ export function ReferralsPage() {
   return (
     <div className="space-y-6">
       <div className="rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
-        <p className="text-sm uppercase tracking-[0.24em] text-copper">Referidos</p>
-        <h1 className="mt-3 font-display text-4xl text-ink">Referí cuentas y separá beneficio de recompensa</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">Beneficio para invitados: {summary.freeDays} días gratis con tu código, siempre aplicando el mayor beneficio frente al trial base.</p>
-        <p className="mt-2 max-w-3xl text-sm leading-7 text-stone-500">Recompensa del referente: puntos o créditos de referido. Se acreditan por evento y quedan disponibles para liquidación manual o canje futuro, sin descontar automáticamente el SaaS en esta fase.</p>
+        <p className="text-sm uppercase tracking-[0.24em] text-copper">Mis referidos</p>
+        <h1 className="mt-3 font-display text-4xl text-ink">Tus referidos y tus códigos asignados</h1>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">Esta vista muestra sólo tus referidos, tu `ReferralCode` y los `BenefitCodes` comerciales que Superadmin te haya asignado.</p>
+        <p className="mt-2 max-w-3xl text-sm leading-7 text-stone-500">Beneficio para invitados: {summary.freeDays} días gratis con tu código cuando no haya un beneficio comercial más conveniente. La recompensa del referente se mantiene separada como puntos o créditos auditables.</p>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
           <div className="rounded-3xl bg-stone-950 p-6 text-white shadow-sm">
@@ -304,8 +304,8 @@ export function ReferralsPage() {
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-2xl text-ink">Detalle de referidos</h2>
-            <p className="mt-2 text-sm text-stone-600">Seguí registros, conversiones y el saldo de recompensa del referente sin mezclarlo con el beneficio FREE_DAYS del invitado.</p>
+            <h2 className="font-display text-2xl text-ink">Mis referidos</h2>
+            <p className="mt-2 text-sm text-stone-600">Seguí únicamente tus registros, conversiones y saldo de recompensa, sin exponer referentes ni métricas globales.</p>
           </div>
         </div>
 

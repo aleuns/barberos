@@ -188,6 +188,16 @@ function RoleGate({ permission, children }: { permission: AppPermission; childre
   return children;
 }
 
+function OwnerGate({ children }: { children: JSX.Element }) {
+  const { effectiveRole } = useAuth();
+
+  if (effectiveRole !== 'OWNER') {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+
+  return children;
+}
+
 function ReportsGate({ children }: { children: JSX.Element }) {
   const { barberias, activeBarberiaId, user, isPlatformSuperadmin } = useAuth();
   const insightsRole = resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId });
@@ -232,7 +242,7 @@ export default function App() {
           <Route index element={<AppEntry />} />
           <Route path="onboarding" element={<OnboardingPage />} />
           <Route path="configuracion" element={<ConfigurationGate />} />
-          <Route path="referidos" element={<RoleGate permission="settings"><ReferralsPage /></RoleGate>} />
+          <Route path="referidos" element={<OwnerGate><ReferralsPage /></OwnerGate>} />
           <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
           <Route path="configuracion/barberias" element={<ConfigurationGate />} />
           <Route path="configuracion/sucursales" element={<ConfigurationGate />} />

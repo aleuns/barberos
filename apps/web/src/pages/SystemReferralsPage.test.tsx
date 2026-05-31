@@ -308,7 +308,7 @@ describe('SystemReferralsPage', () => {
     cleanup();
   });
 
-  it('mantiene visible al referente nuevo aunque haya filtros de auditoria activos', async () => {
+  it('separa la operación global en tabs de Referentes, Referidos y Recompensas', async () => {
     render(
       <MemoryRouter initialEntries={['/app/sistema/dashboard/referidos?from=2026-05-01&to=2026-05-29&status=PENDING']}>
         <SystemReferralsPage />
@@ -317,9 +317,13 @@ describe('SystemReferralsPage', () => {
 
     await waitFor(() => expect(getMock).toHaveBeenCalledTimes(6));
 
+    expect(screen.getByRole('heading', { name: 'Referentes y referidos' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Referentes' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Referidos' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Recompensas' })).not.toBeNull();
     expect(screen.getAllByText('Referente Nuevo').length).toBeGreaterThan(0);
     expect(document.body.textContent?.includes('1 referentes filtrados.')).toBe(true);
-    expect(document.body.textContent?.includes('0 cuentas invitadas filtradas.')).toBe(true);
+    expect(document.body.textContent?.includes('0 cuentas invitadas filtradas.')).toBe(false);
     expect(screen.queryByText('Cuenta Invitada Demo')).toBeNull();
     expect(screen.queryByText('Alta y kit comercial')).toBeNull();
     expect(screen.getByRole('button', { name: 'Nuevo referente' })).not.toBeNull();
@@ -333,11 +337,10 @@ describe('SystemReferralsPage', () => {
     expect(screen.getByRole('button', { name: 'Copiar link' })).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Ver' })).not.toBeNull();
     expect(screen.getAllByRole('button', { name: 'Enviar kit' }).length).toBeGreaterThan(0);
-    expect(screen.getByRole('link', { name: 'Ver estadísticas' }).getAttribute('href')).toBe('/app/sistema/dashboard/referidos');
+    expect(screen.getByRole('link', { name: 'Ver estadísticas globales' }).getAttribute('href')).toBe('/app/sistema/dashboard/referidos');
     expect(screen.queryByRole('link', { name: 'Resumen ejecutivo' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Ventas SaaS' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Suscripciones' })).toBeNull();
-
     fireEvent.click(screen.getByRole('button', { name: 'Nuevo referente' }));
 
     expect(screen.getByText('Alta y kit comercial')).not.toBeNull();
@@ -415,5 +418,19 @@ describe('SystemReferralsPage', () => {
     expect(auditRequest.includes('fromDate=2026-05-01')).toBe(true);
     expect(auditRequest.includes('toDate=2026-05-29')).toBe(true);
     expect(auditRequest.includes('status=PENDING')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Referidos' }));
+
+    await waitFor(() => expect(screen.getByText('Referidos y conversiones')).not.toBeNull());
+    expect(screen.getByText('Filtros de cuentas invitadas')).not.toBeNull();
+    expect(document.body.textContent?.includes('0 cuentas invitadas filtradas.')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Nuevo referente' })).toBeNull();
+    expect(screen.queryByText('Recompensas del referente')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recompensas' }));
+
+    await waitFor(() => expect(screen.getByText('Movimientos auditables del programa')).not.toBeNull());
+    expect(screen.getByText('Recompensas del referente')).not.toBeNull();
+    expect(screen.queryByText('Filtros de cuentas invitadas')).toBeNull();
   });
 });

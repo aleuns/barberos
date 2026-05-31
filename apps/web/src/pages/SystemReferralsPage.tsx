@@ -473,6 +473,8 @@ export function SystemReferralsPage() {
     onlyPending: searchParams.get('onlyPending') === 'true',
     onlyAwarded: searchParams.get('onlyAwarded') === 'true',
   }), [searchParams]);
+  const tabParam = searchParams.get('tab');
+  const activeTab = tabParam === 'referrals' || tabParam === 'ledger' ? tabParam : 'referrers';
 
   function updateParams(updates: Record<string, string | boolean | null>) {
     const next = new URLSearchParams(searchParams);
@@ -840,12 +842,42 @@ export function SystemReferralsPage() {
 
   return (
     <div className="space-y-6">
-      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Referentes']} />
-      <SystemPageHeader title="Sistema de referentes" description="Mesa operativa para gestionar referentes externos, sus códigos y beneficios comerciales, separando con claridad las cuentas invitadas, sus conversiones y la recompensa auditada del referente." />
+      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Referentes y referidos']} />
+      <SystemPageHeader title="Referentes y referidos" description="Mesa operativa global de Superadmin. Separá la administración de referentes y códigos de invitación de la auditoría de cuentas referidas, conversiones y recompensas." />
       <div className="flex flex-wrap gap-3">
         <Link to="/app/sistema/dashboard/referidos" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:border-stone-400 hover:bg-stone-50">
-          Ver estadísticas
+          Ver estadísticas globales
         </Link>
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={() => updateParams({ tab: 'referrers' })}
+          className={activeTab === 'referrers'
+            ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+            : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+        >
+          Referentes
+        </button>
+        <button
+          type="button"
+          onClick={() => updateParams({ tab: 'referrals' })}
+          className={activeTab === 'referrals'
+            ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+            : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+        >
+          Referidos
+        </button>
+        <button
+          type="button"
+          onClick={() => updateParams({ tab: 'ledger' })}
+          className={activeTab === 'ledger'
+            ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+            : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+        >
+          Recompensas
+        </button>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
@@ -857,11 +889,12 @@ export function SystemReferralsPage() {
         ))}
       </div>
 
+      {activeTab === 'referrers' ? (
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div>
           <h2 className="font-display text-2xl text-ink">Gestión de referentes</h2>
-          <p className="mt-2 text-sm text-stone-600">Alta, estado, código base, assets y BenefitCodes comerciales del referente. Las cuentas invitadas y conversiones quedan separadas más abajo.</p>
+          <p className="mt-2 text-sm text-stone-600">Administración global de referentes internos y externos, códigos de invitación, assets, BenefitCodes asignados y beneficio por defecto.</p>
             </div>
             <div className="flex flex-wrap gap-3">
               <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-black" onClick={() => setCreateModalOpen(true)}>
@@ -932,6 +965,7 @@ export function SystemReferralsPage() {
             </div>
           ) : null}
       </div>
+          ) : null}
 
       {createModalOpen ? (
         <div className="fixed inset-0 z-20 grid place-items-center bg-black/35 p-6">
@@ -979,7 +1013,7 @@ export function SystemReferralsPage() {
         </div>
       ) : null}
 
-      {detailReferrer ? (
+      {activeTab === 'referrers' && detailReferrer ? (
         <div className="fixed inset-0 z-20 flex items-stretch justify-end bg-black/35">
           <div className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
@@ -1216,10 +1250,12 @@ export function SystemReferralsPage() {
         </div>
       ) : null}
 
+      {activeTab === 'referrals' ? (
+      <>
       <div className="rounded-3xl border border-copper/20 bg-copper/5 p-6 shadow-sm">
         <p className="text-xs uppercase tracking-[0.22em] text-copper">Cuentas invitadas</p>
         <h2 className="mt-3 font-display text-2xl text-ink">Referidos y conversiones</h2>
-        <p className="mt-2 max-w-3xl text-sm text-stone-700">Desde este bloque ya no operás al referente sino a las cuentas invitadas por ese referente: registro, activación, beneficio recibido y recompensa generada.</p>
+        <p className="mt-2 max-w-3xl text-sm text-stone-700">Auditoría global de cuentas o personas invitadas: referente asociado, código usado, estado, conversión, fecha y recompensa generada.</p>
       </div>
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -1314,8 +1350,19 @@ export function SystemReferralsPage() {
         ) : null}
       </div>
 
+      </>
+      ) : null}
+
+      {activeTab === 'ledger' ? (
+      <>
+      <div className="rounded-3xl border border-copper/20 bg-copper/5 p-6 shadow-sm">
+        <p className="text-xs uppercase tracking-[0.22em] text-copper">Recompensas</p>
+        <h2 className="mt-3 font-display text-2xl text-ink">Movimientos auditables del programa</h2>
+        <p className="mt-2 max-w-3xl text-sm text-stone-700">Superadmin audita y liquida aquí las recompensas de referentes. Esta vista consolida puntos, eventos y estados de liquidación fuera de la operación de altas y conversiones.</p>
+      </div>
+
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-2xl text-ink">Ledger de recompensas del referente</h2>
+        <h2 className="font-display text-2xl text-ink">Recompensas del referente</h2>
         <p className="mt-2 text-sm text-stone-600">Beneficio para invitados: FREE_DAYS. Recompensa del referente: puntos o créditos auditables con estado pendiente, confirmado o liquidado manualmente.</p>
         <div className="mt-6 overflow-x-auto">
           <table className="min-w-full text-sm">
@@ -1372,6 +1419,8 @@ export function SystemReferralsPage() {
           </div>
         ) : null}
       </div>
+      </>
+      ) : null}
     </div>
   );
 }

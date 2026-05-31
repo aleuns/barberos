@@ -33,3 +33,19 @@ Guia de nomenclatura alineada con el codigo actual.
 - `Cuenta` = contenedor comercial.
 - `barberiaId` = tenant operativo actual.
 - `Sucursal` = contexto operativo parcial ya implementado, pero no capa plenamente completa todavia.
+
+## Referidos y beneficios
+
+- `Referente` = quien invita o distribuye su link/codigo.
+- `Referido` = quien llega invitado y registra una cuenta.
+- `ReferralCode` = codigo de invitacion y atribucion del referente.
+- `BenefitCode` = codigo comercial o de cortesia que otorga el beneficio.
+- `defaultBenefitCodeId` = puente opcional entre `ReferralCode` y `BenefitCode` cuando el registro llega solo con `ref` y sin `code` explicito.
+- `freeDays` en `ReferralCode` sigue existiendo como fallback legacy de compatibilidad. No debe asumirse como modelo objetivo de largo plazo.
+
+## Regla funcional vigente al 2026-05-31
+
+- `ReferralCode` atribuye.
+- `BenefitCode` beneficia.
+- `defaultBenefitCodeId` une ambos cuando no hay `code` explicito.
+- `freeDays` queda como legacy fallback.

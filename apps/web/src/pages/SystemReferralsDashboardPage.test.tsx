@@ -25,7 +25,7 @@ describe('SystemReferralsDashboardPage', () => {
     cleanup();
   });
 
-  it('renderiza cards, bloques y tabla con métricas reales de referidos', async () => {
+  it('renderiza métricas globales de referidos para Superadmin', async () => {
     getMock.mockResolvedValue({
       data: {
         generatedAt: '2026-05-29T12:00:00.000Z',
@@ -82,12 +82,13 @@ describe('SystemReferralsDashboardPage', () => {
       }),
     }));
 
-    expect(screen.queryByRole('heading', { name: 'Referentes' })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Referidos globales' })).not.toBeNull();
     expect(screen.queryByText('Referentes activos')).not.toBeNull();
     expect(screen.queryByText('Conversiones por mes')).not.toBeNull();
     expect(screen.queryByText('Referidos por plan')).not.toBeNull();
     expect(screen.queryAllByText('Barberia Centro').length >= 1).toBe(true);
-    expect(screen.queryAllByText('Abrir operativo').length >= 1).toBe(true);
+    expect(screen.queryAllByText('Abrir operación global').length >= 1).toBe(true);
+    expect(screen.getByRole('link', { name: 'Abrir operación global' }).getAttribute('href')?.includes('/app/sistema/referidos?')).toBe(true);
     expect(screen.getAllByRole('link', { name: 'Abrir operativo' }).some((link) => link.getAttribute('href')?.includes('referrerId=account-1'))).toBe(true);
     expect(screen.getByRole('link', { name: 'Invitados convertidos 3' }).getAttribute('href')?.includes('status=CONVERTED')).toBe(true);
     expect(screen.getByRole('link', { name: 'Referentes' }).className.includes('bg-stone-950')).toBe(true);

@@ -162,8 +162,8 @@ export function SystemReferralsDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <SystemBreadcrumb items={['Superadmin', 'Dashboard', 'Referentes']} />
-      <SystemPageHeader title="Referentes" description="Vista analítica del programa de referentes para medir activación de referentes, registro y conversión de cuentas invitadas, puntos otorgados y monto SaaS generado en el período seleccionado." />
+      <SystemBreadcrumb items={['Superadmin', 'Dashboard', 'Referidos']} />
+      <SystemPageHeader title="Referidos globales" description="Vista analítica global del programa de referentes y referidos para Superadmin. Mide activación de referentes, registro y conversión de cuentas invitadas, puntos otorgados y monto SaaS generado en el período seleccionado." />
       <SystemSectionNav section="dashboard" />
 
       <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
@@ -182,7 +182,7 @@ export function SystemReferralsDashboardPage() {
           </label>
           <div className="flex items-end">
             <Link to={buildOperationalReferralsLink(search ? { referrer: search } : {})} className="inline-flex w-full items-center justify-center rounded-2xl border border-stone-300 bg-stone-50 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:border-stone-400 hover:bg-stone-100">
-              Abrir operativo
+              Abrir operación global
             </Link>
           </div>
         </div>

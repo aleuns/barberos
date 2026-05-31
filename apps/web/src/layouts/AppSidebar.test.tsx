@@ -98,7 +98,7 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Cuentas')).not.toBeNull();
     expect(screen.queryByRole('link', { name: 'Usuarios' })?.getAttribute('href')).toBe('/app/sistema/usuarios');
     expect(screen.queryByRole('link', { name: 'Beneficios' })?.getAttribute('href')).toBe('/app/sistema/beneficios');
-    expect(screen.queryByText('Referidos')).not.toBeNull();
+    expect(screen.queryByText('Referentes')).not.toBeNull();
     expect(screen.queryByText('Notificaciones')).not.toBeNull();
     expect(screen.queryByText('Configuraciones')).not.toBeNull();
     expect(screen.queryByText('Planes')).not.toBeNull();
@@ -125,7 +125,7 @@ describe('AppSidebar account users item', () => {
     }
   });
 
-  it('marca Dashboard > Referidos sin activar Referidos operativo', () => {
+  it('marca Dashboard > Referentes sin activar Referentes operativo', () => {
     authState.canAccessSystem = true;
     authState.platformRole = 'SUPERADMIN';
 
@@ -136,7 +136,7 @@ describe('AppSidebar account users item', () => {
     );
 
     const dashboardButton = screen.getByRole('button', { name: 'Dashboard' });
-    const referralLinks = screen.getAllByRole('link', { name: 'Referidos' });
+    const referralLinks = screen.getAllByRole('link', { name: 'Referentes' });
     const dashboardReferralLink = referralLinks.find((link) => link.getAttribute('href') === '/app/sistema/dashboard/referidos');
     const operationalReferralLink = referralLinks.find((link) => link.getAttribute('href') === '/app/sistema/referidos');
 
@@ -145,7 +145,7 @@ describe('AppSidebar account users item', () => {
     expect(operationalReferralLink?.className.includes('sidebar-link-active')).toBe(false);
   });
 
-  it('marca Referidos operativo sin activar Dashboard > Referidos', () => {
+  it('marca Referentes operativo sin activar Dashboard > Referentes', () => {
     authState.canAccessSystem = true;
     authState.platformRole = 'SUPERADMIN';
 
@@ -156,7 +156,7 @@ describe('AppSidebar account users item', () => {
     );
 
     const dashboardButton = screen.getByRole('button', { name: 'Dashboard' });
-    const referralLinks = screen.getAllByRole('link', { name: 'Referidos' });
+    const referralLinks = screen.getAllByRole('link', { name: 'Referentes' });
     const operationalReferralLink = referralLinks.find((link) => link.getAttribute('href') === '/app/sistema/referidos');
 
     expect(dashboardButton.className.includes('sidebar-group-button-active')).toBe(false);
@@ -193,5 +193,28 @@ describe('AppSidebar account users item', () => {
     operationalAccountLink = accountLinks.find((link) => link.getAttribute('href') === '/app/sistema/cuentas');
     expect(Boolean(dashboardAccountLink)).toBe(false);
     expect(operationalAccountLink?.className.includes('sidebar-link-active')).toBe(true);
+  });
+
+  it('muestra Mis referidos para Owner y lo oculta para ADMIN', () => {
+    roleState.current = 'OWNER';
+
+    const firstRender = render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Mis referidos' })?.getAttribute('href')).toBe('/app/referidos');
+
+    firstRender.unmount();
+    roleState.current = 'ADMIN';
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Mis referidos' })).toBeNull();
   });
 });

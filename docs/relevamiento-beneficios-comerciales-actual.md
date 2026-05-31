@@ -98,12 +98,12 @@ Objetivo de este relevamiento: identificar si Barber Manager ya tiene una base r
 #### `ReferralCode`
 
 - Propósito actual: código reutilizable de referido.
-- Campos relevantes: `code`, `active`, `referrerType`, `promotionType`, `freeDays`, `accountId`, `referrerId`.
+- Campos relevantes: `code`, `active`, `referrerType`, `promotionType`, `freeDays`, `defaultBenefitCodeId`, `accountId`, `referrerId`.
 - Estado actual: `promotionType` sólo tiene `FREE_DAYS`.
-- Utilidad para beneficios: sí, pero muy acotada. Hoy sólo sirve como código de referido con días gratis para el invitado.
+- Utilidad para beneficios: sí, pero ahora en modo híbrido. Sigue pudiendo otorgar `FREE_DAYS` por compatibilidad y además puede apuntar opcionalmente a un `BenefitCode` comercial por defecto.
 - Temporal o permanente: no tiene vencimiento ni `maxUses`; el código es persistente mientras `active = true`.
 - Auditoría: indirecta mediante acciones administrativas auditadas.
-- Impacta acceso efectivo: sólo al momento del alta de cuentas `INITIAL`, aumentando trial.
+- Impacta acceso efectivo: al momento del alta. La prioridad vigente es: `benefitCode` explícito en payload, luego `defaultBenefitCodeId` del `ReferralCode`, y recién después fallback legacy por `freeDays`.
 - Mercado Pago o estado local: local.
 
 #### `Referral`
@@ -651,10 +651,54 @@ Justificación:
   - `ownerReferrerId?`, `campaignName?`, `metadataJson?`.
 - Relación con Cuenta: indirecta por aplicación/redemption.
 - Relación con referidos: opcional; puede apuntar a un referrer habilitado.
+- Relación con referidos: opcional; puede apuntar a un referrer habilitado y también puede ser elegido como `defaultBenefitCodeId` de su `ReferralCode` principal.
 - Relación con `accessDecision`: indirecta vía assignment/overlay.
 - Reglas de vencimiento: bloquea uso al vencer.
 - `permanent = true`: lo determina el template/asignación, no el code por sí solo.
-- Auditoría necesaria: create, renew, archive, apply, reject.
+- Auditoría necesaria: create, renew, archive, apply, reject, set/clear como default para referral.
+
+## 11A. Estado implementado al 2026-05-31
+
+Sprint 4F dejó implementada la selección de `BenefitCode` por defecto para `ReferralCode`.
+
+Modelo funcional vigente:
+
+- `ReferralCode` atribuye.
+- `BenefitCode` beneficia.
+- `defaultBenefitCodeId` une ambos cuando no hay `code` explícito.
+- `freeDays` queda como fallback legacy.
+
+Regla de prioridad vigente en registro público:
+
+1. Si llega `benefitCode` explícito en payload, se usa ese código.
+2. Si no llega `benefitCode` explícito pero el `ReferralCode` tiene `defaultBenefitCodeId` válido, se usa ese beneficio por defecto.
+3. Si no existe default válido, se mantiene el fallback legacy por `freeDays`.
+
+Alcance operativo implementado:
+
+- Superadmin puede setear el `BenefitCode` por defecto de un referente.
+- Superadmin puede quitar ese default.
+- Sólo se puede elegir un `BenefitCode` ya asignado al mismo referente.
+- No se permite elegir códigos inactivos, revocados o vencidos.
+- La acción no incrementa `usedCount`.
+- La acción no crea `BenefitAssignment`.
+- La acción no crea `AccountAccessOverlay`.
+- La acción sólo configura la regla futura para nuevos registros.
+- Si se desasigna un `BenefitCode` que era default, la referencia se limpia.
+- Si se renueva el `ReferralCode` principal del referente, el default se preserva.
+
+Endpoints incorporados:
+
+- `PATCH /api/system/referrals/referrers/:referrerId/default-benefit-code`
+- `DELETE /api/system/referrals/referrers/:referrerId/default-benefit-code`
+
+UI incorporada en Superadmin:
+
+- badge `Por defecto` en el código comercial seleccionado;
+- acción `Usar por defecto`;
+- acción `Quitar por defecto`;
+- bloque informativo `Beneficio por defecto del código de invitación`;
+- visibilidad explícita de `freeDays` como fallback legacy.
 
 ### `BenefitAssignment`
 
@@ -697,6 +741,37 @@ Justificación:
 - Los overlays no deben disparar rewards de referido ni webhooks de pago.
 
 ## 13. Tests recomendados
+
+### Matriz mínima a probar luego de Sprint 4F
+
+1. `ref` solo con `defaultBenefitCodeId`.
+2. `ref` solo con fallback `freeDays`.
+3. `ref` + `code` explícito.
+4. `code` solo sin `ref`.
+5. `ref` inválido.
+6. `code` inválido.
+7. `code` agotado.
+8. `defaultBenefitCodeId` desactivado o vencido.
+9. desasignar un código que estaba como default.
+10. revocar overlay ya aplicado por un `BenefitCode` previamente usado.
+
+Cobertura implementada hoy:
+
+- set y clear de `defaultBenefitCodeId` por Superadmin;
+- rechazo para no-Superadmin;
+- rechazo de `BenefitCode` de otro referente o no asignado;
+- rechazo de `BenefitCode` inactivo o vencido;
+- validación de que no se alteran `usedCount`, `BenefitAssignment` ni `AccountAccessOverlay` al configurar el default;
+- registro con default del referral;
+- prioridad de `benefitCode` explícito sobre el default del referral;
+- fallback legacy por `freeDays`.
+
+Casos todavía relevantes para QA manual o cobertura adicional:
+
+- `code` solo sin `ref` en la UI pública;
+- comportamiento de `code` agotado en el alta cuando no hay `ref`;
+- revocación posterior de overlay ya aplicado por un `BenefitCode` usado antes del alta;
+- UX pública cuando un referral tenía default configurado pero el código quedó vencido o revocado entre validación y submit.
 
 - crear beneficio temporal;
 - crear beneficio permanente;

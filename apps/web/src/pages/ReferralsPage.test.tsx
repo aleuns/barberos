@@ -132,7 +132,7 @@ describe('ReferralsPage', () => {
     cleanup();
   });
 
-  it('muestra los BenefitCodes asignados y copia el link comercial combinado', async () => {
+  it('muestra Mis referidos, sólo sus códigos asignados y copia el link comercial combinado', async () => {
     render(
       <MemoryRouter initialEntries={['/app/referidos']}>
         <ReferralsPage />
@@ -141,6 +141,8 @@ describe('ReferralsPage', () => {
 
     await waitFor(() => expect(getMock).toHaveBeenCalledTimes(3));
 
+    expect(screen.getAllByText('Mis referidos').length).toBeGreaterThan(0);
+    expect(screen.getByText('Tus referidos y tus códigos asignados')).not.toBeNull();
     expect(screen.getByText('Códigos comerciales asignados')).not.toBeNull();
     expect(screen.getByText('PROMOREFERENTE')).not.toBeNull();
     expect(screen.getByText('Promo 45 días')).not.toBeNull();
@@ -150,5 +152,6 @@ describe('ReferralsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copiar link comercial' }));
 
     expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('/register?plan=pro&ref=REFERENTE60&code=PROMOREFERENTE'));
+    expect(screen.queryByText('Nuevo referente')).toBeNull();
   });
 });

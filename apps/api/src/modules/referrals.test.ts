@@ -51,6 +51,46 @@ async function createReferrerFixture() {
   };
 }
 
+async function createAdminMemberFixture(accountId: string) {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const admin = await prisma.usuario.create({
+    data: {
+      nombre: 'Admin',
+      apellido: 'Miembro',
+      email: `admin-member-${suffix}@example.com`,
+      passwordHash: 'secret',
+    },
+  });
+
+  const barberia = await prisma.barberia.create({
+    data: {
+      cuentaId: accountId,
+      nombre: `Barberia Admin ${suffix}`,
+      pais: 'Argentina',
+      sucursales: {
+        create: {
+          nombre: 'Sucursal Principal',
+          activa: true,
+        },
+      },
+    },
+  });
+
+  await prisma.usuarioBarberia.create({
+    data: {
+      usuarioId: admin.id,
+      barberiaId: barberia.id,
+      rol: 'ADMIN',
+    },
+  });
+
+  return {
+    userId: admin.id,
+    email: admin.email,
+    barberiaId: barberia.id,
+  };
+}
+
 async function createBenefitCodeFixture(input?: { status?: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'REVOKED'; expiresAt?: Date | null; assignedReferrerId?: string | null; templateActive?: boolean }) {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const creator = await prisma.usuario.create({
@@ -454,6 +494,45 @@ test('Superadmin asigna BenefitCode a un referente y el Owner sólo ve sus códi
     await cleanupBenefitCodeFixture(benefitFixture);
     await cleanupAccountsByIds([referrer.accountId, otherReferrer.accountId]);
     await prisma.usuario.deleteMany({ where: { id: superadmin.id } });
+    await app.close();
+  }
+});
+
+test('ADMIN miembro de la cuenta no puede acceder a sus referidos ni a sus BenefitCodes de referido', async () => {
+  const app = await buildServer();
+  const referrer = await createReferrerFixture();
+  const adminMember = await createAdminMemberFixture(referrer.accountId);
+
+  try {
+    const [summaryResponse, benefitCodesResponse] = await Promise.all([
+      app.inject({
+        method: 'GET',
+        url: '/api/me/referrals/summary',
+        headers: authHeader(app, {
+          id: adminMember.userId,
+          email: adminMember.email,
+          platformRole: 'USER',
+        }),
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/me/referrals/benefit-codes',
+        headers: authHeader(app, {
+          id: adminMember.userId,
+          email: adminMember.email,
+          platformRole: 'USER',
+        }),
+      }),
+    ]);
+
+    assert.equal(summaryResponse.statusCode, 403);
+    assert.equal(benefitCodesResponse.statusCode, 403);
+  } finally {
+    await prisma.usuarioBarberia.deleteMany({ where: { usuarioId: adminMember.userId } });
+    await prisma.sucursal.deleteMany({ where: { barberiaId: adminMember.barberiaId } });
+    await prisma.barberia.deleteMany({ where: { id: adminMember.barberiaId } });
+    await prisma.usuario.deleteMany({ where: { id: adminMember.userId } });
+    await cleanupAccountsByIds([referrer.accountId]);
     await app.close();
   }
 });

@@ -278,10 +278,9 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     },
     {
       key: 'referidos',
-      label: t('sidebar.referrals'),
+      label: 'Mis referidos',
       path: '/app/referidos',
       icon: <Gift size={18} />,
-      requiredPermission: 'settings',
     },
     {
       key: 'usuarios',
@@ -315,6 +314,10 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     () => bottomItems.filter((item) => {
       if (item.key === 'reportes') {
         return canAccessReportsCenter(insightsRole);
+      }
+
+      if (item.key === 'referidos') {
+        return activeRole === 'OWNER';
       }
 
       return !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission);

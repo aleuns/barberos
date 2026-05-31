@@ -74,6 +74,43 @@ async function loadAccessibleAccountId(userId: string, barberiaId?: string | nul
   return membership?.barberia.cuentaId ?? null;
 }
 
+async function loadOwnReferralAccountContext(input: {
+  userId: string;
+  barberiaId?: string | null;
+  impersonationActive?: boolean;
+}) {
+  const ownedAccount = await prisma.cuenta.findUnique({
+    where: { ownerId: input.userId },
+    select: { id: true },
+  });
+
+  if (ownedAccount) {
+    return {
+      accountId: ownedAccount.id,
+      access: 'OWNER' as const,
+    };
+  }
+
+  if (input.impersonationActive && input.barberiaId) {
+    const barberia = await prisma.barberia.findUnique({
+      where: { id: input.barberiaId },
+      select: { cuentaId: true },
+    });
+
+    if (barberia?.cuentaId) {
+      return {
+        accountId: barberia.cuentaId,
+        access: 'IMPERSONATION' as const,
+      };
+    }
+  }
+
+  return {
+    accountId: null,
+    access: 'DENIED' as const,
+  };
+}
+
 export async function registerReferralRoutes(app: FastifyInstance) {
   app.get('/referrals/codes/:code/validate', async (request) => {
     const params = request.params as { code?: string };
@@ -148,35 +185,59 @@ export async function registerReferralRoutes(app: FastifyInstance) {
   });
 
   app.get('/me/referrals/summary', { preHandler: [requireAuth] }, async (request, reply) => {
-    const accountId = await loadAccessibleAccountId(request.authUser!.id, request.authUser?.barberiaId ?? null);
+    const referralContext = await loadOwnReferralAccountContext({
+      userId: request.authUser!.id,
+      barberiaId: request.authUser?.barberiaId ?? null,
+      impersonationActive: request.authUser?.impersonation?.active ?? false,
+    });
 
-    if (!accountId) {
+    if (!referralContext.accountId) {
+      if (referralContext.access === 'DENIED') {
+        return reply.forbidden('Solo el Owner o una impersonación de Owner puede consultar sus referidos.');
+      }
+
       return reply.notFound('No encontramos una cuenta asociada al usuario actual.');
     }
 
-    return getMyReferralSummary(accountId);
+    return getMyReferralSummary(referralContext.accountId);
   });
 
   app.get('/me/referrals', { preHandler: [requireAuth] }, async (request, reply) => {
-    const accountId = await loadAccessibleAccountId(request.authUser!.id, request.authUser?.barberiaId ?? null);
+    const referralContext = await loadOwnReferralAccountContext({
+      userId: request.authUser!.id,
+      barberiaId: request.authUser?.barberiaId ?? null,
+      impersonationActive: request.authUser?.impersonation?.active ?? false,
+    });
 
-    if (!accountId) {
+    if (!referralContext.accountId) {
+      if (referralContext.access === 'DENIED') {
+        return reply.forbidden('Solo el Owner o una impersonación de Owner puede consultar sus referidos.');
+      }
+
       return reply.notFound('No encontramos una cuenta asociada al usuario actual.');
     }
 
     return {
-      items: await getMyReferrals(accountId),
+      items: await getMyReferrals(referralContext.accountId),
     };
   });
 
   app.get('/me/referrals/benefit-codes', { preHandler: [requireAuth] }, async (request, reply) => {
-    const accountId = await loadAccessibleAccountId(request.authUser!.id, request.authUser?.barberiaId ?? null);
+    const referralContext = await loadOwnReferralAccountContext({
+      userId: request.authUser!.id,
+      barberiaId: request.authUser?.barberiaId ?? null,
+      impersonationActive: request.authUser?.impersonation?.active ?? false,
+    });
 
-    if (!accountId) {
+    if (!referralContext.accountId) {
+      if (referralContext.access === 'DENIED') {
+        return reply.forbidden('Solo el Owner o una impersonación de Owner puede consultar sus referidos.');
+      }
+
       return reply.notFound('No encontramos una cuenta asociada al usuario actual.');
     }
 
-    return getMyReferralBenefitCodes(accountId);
+    return getMyReferralBenefitCodes(referralContext.accountId);
   });
 
   const adminAccess = { preHandler: [requireAuth, requireSuperadmin] };
