@@ -5,6 +5,14 @@ export type AccessDecision = {
   redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled';
 };
 
+type AccessOverlaySnapshot = {
+  status: string;
+  startsAt?: Date | string | null;
+  endsAt?: Date | string | null;
+  permanent?: boolean | null;
+  accessStatus?: string | null;
+};
+
 type SubscriptionSnapshot = {
   status: string;
   nextBillingAt?: Date | string | null;
@@ -23,6 +31,30 @@ function isValidDate(value?: Date | string | null) {
   }
 
   return parsed;
+}
+
+function resolveActiveAccessOverlay(overlays?: AccessOverlaySnapshot[] | null, now = new Date()) {
+  for (const overlay of overlays ?? []) {
+    if (overlay.status !== 'ACTIVE') {
+      continue;
+    }
+
+    const startsAt = isValidDate(overlay.startsAt);
+    if (startsAt && now < startsAt) {
+      continue;
+    }
+
+    if (!overlay.permanent) {
+      const endsAt = isValidDate(overlay.endsAt);
+      if (endsAt && now > endsAt) {
+        continue;
+      }
+    }
+
+    return overlay;
+  }
+
+  return null;
 }
 
 export function resolveEffectiveSubscriptionStatus(subscription?: SubscriptionSnapshot | null, now = new Date()) {
@@ -62,7 +94,7 @@ export function isPreActivationCancelledSubscription(subscription?: Subscription
   return subscription?.status === 'CANCELLED' && !isValidDate(subscription.activatedAt);
 }
 
-export function buildAccessDecision(account: { isActive: boolean; subscription?: SubscriptionSnapshot | null } | null, now = new Date()): AccessDecision {
+export function buildAccessDecision(account: { isActive: boolean; subscription?: SubscriptionSnapshot | null; accessOverlays?: AccessOverlaySnapshot[] | null } | null, now = new Date()): AccessDecision {
   if (!account) {
     return {
       canAccessDashboard: true,
@@ -78,6 +110,16 @@ export function buildAccessDecision(account: { isActive: boolean; subscription?:
       status: 'SUSPENDED',
       reason: 'ACCOUNT_INACTIVE',
       redirectTo: '/payment/suspended',
+    };
+  }
+
+  const activeOverlay = resolveActiveAccessOverlay(account.accessOverlays, now);
+  if (activeOverlay && ['TRIAL', 'ACTIVE', 'GRACE_PERIOD'].includes(activeOverlay.accessStatus ?? 'ACTIVE')) {
+    return {
+      canAccessDashboard: true,
+      status: activeOverlay.accessStatus ?? 'ACTIVE',
+      reason: 'ACCESS_OVERLAY',
+      redirectTo: '/app',
     };
   }
 

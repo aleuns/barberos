@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 
-type SubscriptionStatus = 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED' | 'TRIAL';
+type SubscriptionStatus = 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED' | 'TRIAL' | 'PENDING_PAYMENT';
 
 async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { nextBillingAt?: Date | null; gracePeriodEndsAt?: Date | null; provider?: 'MERCADO_PAGO' | 'MANUAL' | null; activatedAt?: Date | null }) {
   const suffix = `${status.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -188,6 +188,66 @@ test('owner login requires payment when the trial end date is expired', async ()
     assert.equal(body.accessDecision.status, 'PENDING_PAYMENT');
     assert.equal(body.accessDecision.redirectTo, '/payment/pending');
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login allows dashboard when a Superadmin access overlay is active', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture('PENDING_PAYMENT', {
+    provider: 'MERCADO_PAGO',
+  });
+
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `ACCESS_${Date.now()}`,
+      name: 'Acceso cortesía Sprint 4A',
+      accessStatus: 'ACTIVE',
+      allowsPermanent: false,
+      defaultDurationDays: 15,
+    },
+  });
+
+  await prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: fixture.accountId,
+      startsAt: new Date(Date.now() - 60 * 1000),
+      endsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      grantedByUserId: fixture.ownerId,
+      accessOverlay: {
+        create: {
+          accountId: fixture.accountId,
+          displayName: template.name,
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          startsAt: new Date(Date.now() - 60 * 1000),
+          endsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      },
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.accessDecision.canAccessDashboard, true);
+    assert.equal(body.accessDecision.status, 'ACTIVE');
+    assert.equal(body.accessDecision.reason, 'ACCESS_OVERLAY');
+    assert.equal(body.accessDecision.redirectTo, '/app');
+  } finally {
+    await prisma.benefitTemplate.delete({ where: { id: template.id } });
     await cleanupFixture(fixture);
     await app.close();
   }

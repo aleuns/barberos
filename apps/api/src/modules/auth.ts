@@ -20,36 +20,44 @@ import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 
 let authAccountWarningLogged = false;
 
-const authAccountInclude = {
+const activeAccessOverlaysInclude: Prisma.Cuenta$accessOverlaysArgs = {
+  where: { status: 'ACTIVE' },
+  orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+  take: 5,
+};
+
+const authAccountInclude: Prisma.CuentaInclude = {
   branding: true,
   subscription: true,
-} as const;
+  accessOverlays: activeAccessOverlaysInclude,
+};
 
-const authAccountIncludeFallback = {
+const authAccountIncludeFallback: Prisma.CuentaInclude = {
   branding: true,
-} as const;
+  accessOverlays: activeAccessOverlaysInclude,
+};
 
-const authUserInclude = {
+const authUserInclude: Prisma.UsuarioInclude = {
   barberias: {
     include: {
       barberia: { include: { cuenta: { include: authAccountInclude } } },
     },
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: { createdAt: 'asc' },
   },
   ownedAccount: { include: authAccountInclude },
-} as const;
+};
 
-const authUserIncludeFallback = {
+const authUserIncludeFallback: Prisma.UsuarioInclude = {
   barberias: {
     include: {
       barberia: { include: { cuenta: { include: authAccountIncludeFallback } } },
     },
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: { createdAt: 'asc' },
   },
   ownedAccount: { include: authAccountIncludeFallback },
-} as const;
+};
 
-const authUserIncludeLegacy = {
+const authUserIncludeLegacy: Prisma.UsuarioInclude = {
   barberias: {
     include: {
       barberia: {
@@ -60,9 +68,9 @@ const authUserIncludeLegacy = {
         },
       },
     },
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: { createdAt: 'asc' },
   },
-} as const;
+};
 
 const accessSetupCompleteSchema = z.object({
   token: z.string().trim().min(16),
@@ -81,6 +89,8 @@ function isAuthAccountStorageUnavailable(error: unknown) {
   const details = `${error.message} ${JSON.stringify(error.meta ?? {})}`;
   return details.includes('AccountSubscription')
     || details.includes('changeStatus')
+    || details.includes('AccountAccessOverlay')
+    || details.includes('BenefitAssignment')
     || details.includes('Cuenta')
     || details.includes('deletedAt');
 }
@@ -330,6 +340,11 @@ async function resolveUpToDateAccessibleAccount(user: any, activeBarberiaId?: st
     include: {
       branding: true,
       subscription: true,
+      accessOverlays: {
+        where: { status: 'ACTIVE' },
+        orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+        take: 5,
+      },
     },
   });
 }

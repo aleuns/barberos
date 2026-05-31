@@ -74,6 +74,22 @@ enum AccountSubscriptionStatus {
   CANCELLED
 }
 
+enum BenefitTemplateKind {
+  ACCESS_OVERLAY
+}
+
+enum BenefitAssignmentStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AccountAccessOverlayStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
 enum ReferralStatus {
   PENDING
   ACTIVE
@@ -523,6 +539,8 @@ model Cuenta {
   referralLedger ReferralPointLedger[]
   referralRewardLedgerAsReferrer ReferralPointLedger[] @relation("ReferralRewardReferrerAccount")
   addonSubscriptions AccountAddonSubscription[]
+  benefitAssignments BenefitAssignment[]
+  accessOverlays AccountAccessOverlay[]
   barberias    Barberia[]
   clientes     Cliente[]
   barberos     Barbero[]
@@ -652,6 +670,71 @@ model AccountSubscriptionChange {
   @@index([subscriptionId])
   @@index([type])
   @@index([status])
+}
+
+model BenefitTemplate {
+  id                 String                    @id @default(cuid())
+  code               String                    @unique
+  name               String
+  description        String?
+  kind               BenefitTemplateKind       @default(ACCESS_OVERLAY)
+  active             Boolean                   @default(true)
+  accessStatus       AccountSubscriptionStatus @default(ACTIVE)
+  effectivePlan      AccountPlan?
+  allowsPermanent    Boolean                   @default(false)
+  defaultDurationDays Int?
+  createdByUserId    String?
+  updatedByUserId    String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  assignments        BenefitAssignment[]
+
+  @@index([active, kind])
+}
+
+model BenefitAssignment {
+  id               String                  @id @default(cuid())
+  templateId       String
+  accountId        String
+  status           BenefitAssignmentStatus @default(ACTIVE)
+  note             String?
+  startsAt         DateTime                @default(now())
+  endsAt           DateTime?
+  permanent        Boolean                 @default(false)
+  grantedByUserId  String
+  revokedAt        DateTime?
+  revokedByUserId  String?
+  revokeReason     String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  template         BenefitTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  account          Cuenta                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accessOverlay    AccountAccessOverlay?
+
+  @@index([accountId, status, startsAt, endsAt])
+  @@index([templateId, status])
+}
+
+model AccountAccessOverlay {
+  id                  String                    @id @default(cuid())
+  accountId           String
+  benefitAssignmentId String                    @unique
+  status              AccountAccessOverlayStatus @default(ACTIVE)
+  displayName         String
+  reasonCode          String
+  accessStatus        AccountSubscriptionStatus @default(ACTIVE)
+  effectivePlan       AccountPlan?
+  startsAt            DateTime                  @default(now())
+  endsAt              DateTime?
+  permanent           Boolean                   @default(false)
+  revokedAt           DateTime?
+  metadataJson        Json?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  account             Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  benefitAssignment   BenefitAssignment         @relation(fields: [benefitAssignmentId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, status, startsAt, endsAt])
 }
 
 model PaymentWebhookEvent {

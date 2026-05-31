@@ -97,6 +97,7 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Dashboard')).not.toBeNull();
     expect(screen.queryByText('Cuentas')).not.toBeNull();
     expect(screen.queryByRole('link', { name: 'Usuarios' })?.getAttribute('href')).toBe('/app/sistema/usuarios');
+    expect(screen.queryByRole('link', { name: 'Beneficios' })?.getAttribute('href')).toBe('/app/sistema/beneficios');
     expect(screen.queryByText('Referidos')).not.toBeNull();
     expect(screen.queryByText('Notificaciones')).not.toBeNull();
     expect(screen.queryByText('Configuraciones')).not.toBeNull();
@@ -119,6 +120,7 @@ describe('AppSidebar account users item', () => {
       );
 
       expect(screen.queryByRole('link', { name: 'Usuarios' })?.getAttribute('href')).not.toBe('/app/sistema/usuarios');
+      expect(screen.queryByRole('link', { name: 'Beneficios' })?.getAttribute('href')).not.toBe('/app/sistema/beneficios');
       unmount();
     }
   });

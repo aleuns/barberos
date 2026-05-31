@@ -39,6 +39,7 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
 import { SystemAccountsPage } from './pages/SystemAccountsPage';
 import { SystemUsersPage } from './pages/SystemUsersPage';
+import { SystemBenefitsPage } from './pages/SystemBenefitsPage';
 import { SystemAccountsDashboardPage } from './pages/SystemAccountsDashboardPage';
 import { SystemPlansPage } from './pages/SystemPlansPage';
 import { SystemProviderSelectionPage } from './pages/SystemProviderSelectionPage';
@@ -245,6 +246,7 @@ export default function App() {
           <Route path="sistema/estado" element={<Navigate to="/app/sistema/dashboard/resumen-ejecutivo" replace />} />
           <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
           <Route path="sistema/usuarios" element={<SuperadminGate><SystemUsersPage /></SuperadminGate>} />
+          <Route path="sistema/beneficios" element={<SuperadminGate><SystemBenefitsPage /></SuperadminGate>} />
           <Route path="sistema/planes" element={<Navigate to="/app/sistema/configuraciones/planes" replace />} />
           <Route path="sistema/providers-saas" element={<Navigate to="/app/sistema/configuraciones/providers-saas" replace />} />
           <Route path="sistema/versiones" element={<Navigate to="/app/sistema/configuraciones/versiones" replace />} />

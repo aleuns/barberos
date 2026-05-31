@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema } from '@barberos/shared';
-import { AccountPlan, AlertSeverity, BackupRunStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { env, envDiagnostics } from '../lib/env';
@@ -226,6 +226,216 @@ type SystemUserRecord = {
   updatedAt: string;
   lastLoginAt: string | null;
 };
+
+const benefitOverlayAccessStatusSchema = z.enum(['TRIAL', 'ACTIVE', 'GRACE_PERIOD']);
+
+const benefitTemplateCreateSchema = z.object({
+  code: z.string().trim().min(2).max(80),
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(1000).nullable().optional(),
+  accessStatus: benefitOverlayAccessStatusSchema.default('ACTIVE'),
+  effectivePlan: accountPlanSchema.nullable().optional(),
+  allowsPermanent: z.boolean().default(false),
+  defaultDurationDays: z.number().int().min(1).max(3650).nullable().optional(),
+  active: z.boolean().default(true),
+});
+
+const benefitTemplateUpdateSchema = benefitTemplateCreateSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
+});
+
+const benefitAssignmentsQuerySchema = z.object({
+  q: z.string().trim().min(1).optional(),
+  accountId: z.string().trim().min(1).optional(),
+  templateId: z.string().trim().min(1).optional(),
+  status: z.enum(['ALL', 'ACTIVE', 'REVOKED', 'EXPIRED']).default('ACTIVE'),
+});
+
+const benefitAssignmentCreateSchema = z.object({
+  templateId: z.string().trim().min(1),
+  accountId: z.string().trim().min(1),
+  note: z.string().trim().max(1000).nullable().optional(),
+  startsAt: z.string().trim().datetime().optional(),
+  endsAt: z.string().trim().datetime().nullable().optional(),
+  durationDays: z.number().int().min(1).max(3650).nullable().optional(),
+  permanent: z.boolean().default(false),
+});
+
+const benefitAssignmentRevokeSchema = z.object({
+  reason: z.string().trim().max(1000).nullable().optional(),
+});
+
+const benefitAccountsSearchQuerySchema = z.object({
+  q: z.string().trim().min(1).optional(),
+});
+
+type BenefitAssignmentListStatus = z.infer<typeof benefitAssignmentsQuerySchema>['status'];
+
+function normalizeBenefitTemplateCode(value: string) {
+  return value
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function addDays(date: Date, days: number) {
+  return new Date(date.getTime() + (days * 24 * 60 * 60 * 1000));
+}
+
+function getEffectiveBenefitLifecycleStatus(input: {
+  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  endsAt?: Date | null;
+  permanent?: boolean | null;
+}, now = new Date()) {
+  if (input.status !== 'ACTIVE') {
+    return input.status;
+  }
+
+  if (!input.permanent && input.endsAt && now > input.endsAt) {
+    return 'EXPIRED' as const;
+  }
+
+  return 'ACTIVE' as const;
+}
+
+function serializeBenefitTemplate(template: {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  kind: 'ACCESS_OVERLAY';
+  active: boolean;
+  accessStatus: AccountSubscriptionStatus;
+  effectivePlan: AccountPlan | null;
+  allowsPermanent: boolean;
+  defaultDurationDays: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}) {
+  return {
+    id: template.id,
+    code: template.code,
+    name: template.name,
+    description: template.description,
+    kind: template.kind,
+    active: template.active,
+    accessStatus: template.accessStatus,
+    effectivePlan: template.effectivePlan,
+    allowsPermanent: template.allowsPermanent,
+    defaultDurationDays: template.defaultDurationDays,
+    createdAt: template.createdAt.toISOString(),
+    updatedAt: template.updatedAt.toISOString(),
+  };
+}
+
+function serializeBenefitAssignment(assignment: {
+  id: string;
+  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  note: string | null;
+  startsAt: Date;
+  endsAt: Date | null;
+  permanent: boolean;
+  grantedByUserId: string;
+  revokedAt: Date | null;
+  revokedByUserId: string | null;
+  revokeReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    accessStatus: 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD';
+    effectivePlan: AccountPlan | null;
+    allowsPermanent: boolean;
+  };
+  account: {
+    id: string;
+    businessName: string;
+    plan: AccountPlan;
+    isActive: boolean;
+    owner: {
+      id: string;
+      nombre: string;
+      apellido: string;
+      email: string;
+    } | null;
+  };
+  accessOverlay: {
+    id: string;
+    status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+    displayName: string;
+    reasonCode: string;
+    accessStatus: 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD';
+    effectivePlan: AccountPlan | null;
+    startsAt: Date;
+    endsAt: Date | null;
+    permanent: boolean;
+    revokedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+  } | null;
+}, now = new Date()) {
+  const assignmentStatus = getEffectiveBenefitLifecycleStatus({
+    status: assignment.status,
+    endsAt: assignment.endsAt,
+    permanent: assignment.permanent,
+  }, now);
+  const overlayStatus = assignment.accessOverlay
+    ? getEffectiveBenefitLifecycleStatus({
+      status: assignment.accessOverlay.status,
+      endsAt: assignment.accessOverlay.endsAt,
+      permanent: assignment.accessOverlay.permanent,
+    }, now)
+    : null;
+
+  return {
+    id: assignment.id,
+    status: assignmentStatus,
+    note: assignment.note,
+    startsAt: assignment.startsAt.toISOString(),
+    endsAt: assignment.endsAt?.toISOString() ?? null,
+    permanent: assignment.permanent,
+    grantedByUserId: assignment.grantedByUserId,
+    revokedAt: assignment.revokedAt?.toISOString() ?? null,
+    revokedByUserId: assignment.revokedByUserId,
+    revokeReason: assignment.revokeReason,
+    createdAt: assignment.createdAt.toISOString(),
+    updatedAt: assignment.updatedAt.toISOString(),
+    template: {
+      id: assignment.template.id,
+      code: assignment.template.code,
+      name: assignment.template.name,
+      accessStatus: assignment.template.accessStatus,
+      effectivePlan: assignment.template.effectivePlan,
+      allowsPermanent: assignment.template.allowsPermanent,
+    },
+    account: {
+      id: assignment.account.id,
+      businessName: assignment.account.businessName,
+      plan: assignment.account.plan,
+      isActive: assignment.account.isActive,
+      owner: assignment.account.owner,
+    },
+    accessOverlay: assignment.accessOverlay
+      ? {
+        id: assignment.accessOverlay.id,
+        status: overlayStatus,
+        displayName: assignment.accessOverlay.displayName,
+        reasonCode: assignment.accessOverlay.reasonCode,
+        accessStatus: assignment.accessOverlay.accessStatus,
+        effectivePlan: assignment.accessOverlay.effectivePlan,
+        startsAt: assignment.accessOverlay.startsAt.toISOString(),
+        endsAt: assignment.accessOverlay.endsAt?.toISOString() ?? null,
+        permanent: assignment.accessOverlay.permanent,
+        revokedAt: assignment.accessOverlay.revokedAt?.toISOString() ?? null,
+        createdAt: assignment.accessOverlay.createdAt.toISOString(),
+        updatedAt: assignment.accessOverlay.updatedAt.toISOString(),
+      }
+      : null,
+  };
+}
 
 const providerSelectionAuditSource = 'SUPERADMIN_PROVIDER_SELECTION';
 const providerSelectionAuditActions = {
@@ -1391,6 +1601,405 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     });
 
     return serializeSystemUserRecord(user, {});
+  });
+
+  app.get('/system/benefits/templates', systemAccess, async () => {
+    const templates = await prisma.benefitTemplate.findMany({
+      orderBy: [
+        { active: 'desc' },
+        { createdAt: 'asc' },
+      ],
+    });
+
+    return {
+      items: templates.map((template) => serializeBenefitTemplate(template)),
+    };
+  });
+
+  app.post('/system/benefits/templates', systemAccess, async (request, reply) => {
+    const input = benefitTemplateCreateSchema.parse(request.body ?? {});
+    const code = normalizeBenefitTemplateCode(input.code);
+
+    if (!code) {
+      return reply.badRequest('El código del beneficio es inválido.');
+    }
+
+    const created = await prisma.benefitTemplate.create({
+      data: {
+        code,
+        name: input.name,
+        description: input.description ?? null,
+        kind: 'ACCESS_OVERLAY',
+        active: input.active,
+        accessStatus: input.accessStatus,
+        effectivePlan: input.effectivePlan ?? null,
+        allowsPermanent: input.allowsPermanent,
+        defaultDurationDays: input.defaultDurationDays ?? null,
+        createdByUserId: request.authUser!.id,
+        updatedByUserId: request.authUser!.id,
+      },
+    });
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'BENEFIT_TEMPLATE_CREATED',
+      entityType: 'BenefitTemplate',
+      entityId: created.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        code: created.code,
+        accessStatus: created.accessStatus,
+        effectivePlan: created.effectivePlan,
+        allowsPermanent: created.allowsPermanent,
+        defaultDurationDays: created.defaultDurationDays,
+      },
+    });
+
+    reply.code(201);
+    return serializeBenefitTemplate(created);
+  });
+
+  app.patch('/system/benefits/templates/:templateId', systemAccess, async (request, reply) => {
+    const params = request.params as { templateId?: string };
+    const templateId = params.templateId?.trim();
+    if (!templateId) {
+      return reply.badRequest('Falta el template a actualizar.');
+    }
+
+    const input = benefitTemplateUpdateSchema.parse(request.body ?? {});
+    const existing = await prisma.benefitTemplate.findUnique({ where: { id: templateId } });
+    if (!existing) {
+      return reply.notFound('No encontramos el beneficio solicitado.');
+    }
+
+    const updated = await prisma.benefitTemplate.update({
+      where: { id: templateId },
+      data: {
+        ...(input.code ? { code: normalizeBenefitTemplateCode(input.code) } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined ? { description: input.description ?? null } : {}),
+        ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(input.accessStatus !== undefined ? { accessStatus: input.accessStatus } : {}),
+        ...(input.effectivePlan !== undefined ? { effectivePlan: input.effectivePlan ?? null } : {}),
+        ...(input.allowsPermanent !== undefined ? { allowsPermanent: input.allowsPermanent } : {}),
+        ...(input.defaultDurationDays !== undefined ? { defaultDurationDays: input.defaultDurationDays ?? null } : {}),
+        updatedByUserId: request.authUser!.id,
+      },
+    });
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'BENEFIT_TEMPLATE_UPDATED',
+      entityType: 'BenefitTemplate',
+      entityId: updated.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        previousValue: serializeBenefitTemplate(existing as typeof updated),
+        newValue: serializeBenefitTemplate(updated),
+      },
+    });
+
+    return serializeBenefitTemplate(updated);
+  });
+
+  app.get('/system/benefits/accounts', systemAccess, async (request) => {
+    const query = benefitAccountsSearchQuerySchema.parse(request.query ?? {});
+    const search = query.q?.trim();
+    const items = await prisma.cuenta.findMany({
+      where: search
+        ? {
+          OR: [
+            { id: { contains: search, mode: 'insensitive' } },
+            { businessName: { contains: search, mode: 'insensitive' } },
+            { slug: { contains: search, mode: 'insensitive' } },
+            { owner: { email: { contains: search, mode: 'insensitive' } } },
+            { owner: { nombre: { contains: search, mode: 'insensitive' } } },
+            { owner: { apellido: { contains: search, mode: 'insensitive' } } },
+          ],
+        }
+        : {},
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: {
+        id: true,
+        businessName: true,
+        plan: true,
+        isActive: true,
+        owner: {
+          select: {
+            id: true,
+            nombre: true,
+            apellido: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    return { items };
+  });
+
+  app.get('/system/benefits/assignments', systemAccess, async (request) => {
+    const query = benefitAssignmentsQuerySchema.parse(request.query ?? {});
+    const now = new Date();
+    const search = query.q?.trim();
+    const assignments = await prisma.benefitAssignment.findMany({
+      where: {
+        ...(query.accountId ? { accountId: query.accountId } : {}),
+        ...(query.templateId ? { templateId: query.templateId } : {}),
+        ...(search
+          ? {
+            OR: [
+              { id: { contains: search, mode: 'insensitive' } },
+              { account: { id: { contains: search, mode: 'insensitive' } } },
+              { account: { businessName: { contains: search, mode: 'insensitive' } } },
+              { account: { owner: { email: { contains: search, mode: 'insensitive' } } } },
+              { template: { code: { contains: search, mode: 'insensitive' } } },
+              { template: { name: { contains: search, mode: 'insensitive' } } },
+            ],
+          }
+          : {}),
+      },
+      orderBy: [
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ],
+      take: 100,
+      include: {
+        template: true,
+        account: {
+          include: {
+            owner: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                email: true,
+              },
+            },
+          },
+        },
+        accessOverlay: true,
+      },
+    });
+
+    const items = assignments
+      .map((assignment) => serializeBenefitAssignment(assignment as never, now))
+      .filter((assignment) => query.status === 'ALL' || assignment.status === query.status);
+
+    return {
+      items,
+      summary: {
+        total: items.length,
+        active: items.filter((item) => item.status === 'ACTIVE').length,
+        revoked: items.filter((item) => item.status === 'REVOKED').length,
+        expired: items.filter((item) => item.status === 'EXPIRED').length,
+      },
+    };
+  });
+
+  app.post('/system/benefits/assignments', systemAccess, async (request, reply) => {
+    const input = benefitAssignmentCreateSchema.parse(request.body ?? {});
+    const template = await prisma.benefitTemplate.findUnique({ where: { id: input.templateId } });
+    if (!template || !template.active) {
+      return reply.notFound('No encontramos un beneficio activo para asignar.');
+    }
+
+    const account = await prisma.cuenta.findUnique({
+      where: { id: input.accountId },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            nombre: true,
+            apellido: true,
+            email: true,
+          },
+        },
+      },
+    });
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta seleccionada.');
+    }
+
+    const startsAt = input.startsAt ? new Date(input.startsAt) : new Date();
+    let endsAt: Date | null = null;
+    if (input.permanent) {
+      if (!template.allowsPermanent) {
+        return reply.conflict('Este beneficio no permite asignación permanente.');
+      }
+
+      if (input.endsAt || input.durationDays) {
+        return reply.badRequest('Una asignación permanente no puede tener vencimiento.');
+      }
+    } else if (input.endsAt) {
+      endsAt = new Date(input.endsAt);
+    } else if (input.durationDays) {
+      endsAt = addDays(startsAt, input.durationDays);
+    } else if (template.defaultDurationDays) {
+      endsAt = addDays(startsAt, template.defaultDurationDays);
+    } else {
+      return reply.badRequest('Debés informar vencimiento o usar un template con duración por defecto.');
+    }
+
+    if (endsAt && endsAt <= startsAt) {
+      return reply.badRequest('La fecha de vencimiento debe ser posterior al inicio.');
+    }
+
+    const assignment = await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: account.id,
+        note: input.note ?? null,
+        startsAt,
+        endsAt,
+        permanent: input.permanent,
+        grantedByUserId: request.authUser!.id,
+        accessOverlay: {
+          create: {
+            accountId: account.id,
+            displayName: template.name,
+            reasonCode: template.code,
+            accessStatus: template.accessStatus,
+            effectivePlan: template.effectivePlan,
+            startsAt,
+            endsAt,
+            permanent: input.permanent,
+            metadataJson: {
+              templateCode: template.code,
+              templateKind: template.kind,
+            },
+          },
+        },
+      },
+      include: {
+        template: true,
+        account: {
+          include: {
+            owner: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                email: true,
+              },
+            },
+          },
+        },
+        accessOverlay: true,
+      },
+    });
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'BENEFIT_ASSIGNMENT_CREATED',
+      entityType: 'BenefitAssignment',
+      entityId: assignment.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        accountId: assignment.accountId,
+        templateId: assignment.templateId,
+        overlayId: assignment.accessOverlay?.id ?? null,
+        permanent: assignment.permanent,
+        startsAt: assignment.startsAt.toISOString(),
+        endsAt: assignment.endsAt?.toISOString() ?? null,
+      },
+    });
+
+    reply.code(201);
+    return serializeBenefitAssignment(assignment as never);
+  });
+
+  app.post('/system/benefits/assignments/:assignmentId/revoke', systemAccess, async (request, reply) => {
+    const params = request.params as { assignmentId?: string };
+    const assignmentId = params.assignmentId?.trim();
+    if (!assignmentId) {
+      return reply.badRequest('Falta la asignación a revocar.');
+    }
+
+    const input = benefitAssignmentRevokeSchema.parse(request.body ?? {});
+    const current = await prisma.benefitAssignment.findUnique({
+      where: { id: assignmentId },
+      include: {
+        template: true,
+        account: {
+          include: {
+            owner: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                email: true,
+              },
+            },
+          },
+        },
+        accessOverlay: true,
+      },
+    });
+
+    if (!current) {
+      return reply.notFound('No encontramos la asignación solicitada.');
+    }
+
+    const effectiveStatus = getEffectiveBenefitLifecycleStatus({
+      status: current.status,
+      endsAt: current.endsAt,
+      permanent: current.permanent,
+    });
+    if (effectiveStatus !== 'ACTIVE') {
+      return reply.conflict('La asignación ya no está activa.');
+    }
+
+    const revoked = await prisma.benefitAssignment.update({
+      where: { id: assignmentId },
+      data: {
+        status: 'REVOKED',
+        revokedAt: new Date(),
+        revokedByUserId: request.authUser!.id,
+        revokeReason: input.reason ?? null,
+        accessOverlay: current.accessOverlay
+          ? {
+            update: {
+              status: 'REVOKED',
+              revokedAt: new Date(),
+            },
+          }
+          : undefined,
+      },
+      include: {
+        template: true,
+        account: {
+          include: {
+            owner: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+                email: true,
+              },
+            },
+          },
+        },
+        accessOverlay: true,
+      },
+    });
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'BENEFIT_ASSIGNMENT_REVOKED',
+      entityType: 'BenefitAssignment',
+      entityId: revoked.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        accountId: revoked.accountId,
+        templateId: revoked.templateId,
+        overlayId: revoked.accessOverlay?.id ?? null,
+        revokeReason: revoked.revokeReason,
+      },
+    });
+
+    return serializeBenefitAssignment(revoked as never);
   });
 
   app.get('/system/version', systemAccess, async () => {
