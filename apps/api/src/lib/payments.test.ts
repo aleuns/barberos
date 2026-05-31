@@ -640,6 +640,7 @@ test('sanitizeMercadoPagoApiError exposes policy-agent diagnostics', () => {
     code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
     blockedBy: 'PolicyAgent',
     status: 403,
+    rejectedField: null,
     causes: [],
     raw,
     humanizedMessage: 'Mercado Pago rechazó la creación de la suscripción por una política de autorización de la cuenta o del producto. Verificá que la cuenta vendedora tenga habilitado el uso de suscripciones/preapproval, que el pagador sea válido y, para Argentina/ARS, que transaction_amount sea al menos 15.',

@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema } from '@barberos/shared';
-import { AlertSeverity, BackupRunStatus, Prisma, SystemAlertStatus, SystemStatus } from '@prisma/client';
+import { AccountPlan, AlertSeverity, BackupRunStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { env, envDiagnostics } from '../lib/env';
@@ -177,6 +177,55 @@ const platformPerformanceQuerySchema = z.object({
   from: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
+
+const booleanQueryParamSchema = z.union([z.boolean(), z.enum(['true', 'false'])]).transform((value) => {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+
+  return value === 'true';
+});
+
+const systemUsersQuerySchema = z.object({
+  q: z.string().trim().min(1).optional(),
+  platformRole: z.nativeEnum(PlatformRole).optional(),
+  role: z.nativeEnum(UserRole).optional(),
+  active: booleanQueryParamSchema.optional(),
+  accountId: z.string().trim().min(1).optional(),
+  barberiaId: z.string().trim().min(1).optional(),
+  plan: z.nativeEnum(AccountPlan).optional(),
+  hasBarberProfile: booleanQueryParamSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+type SystemUsersQuery = z.infer<typeof systemUsersQuerySchema>;
+
+type SystemUserMembershipRecord = {
+  id: string;
+  active: boolean;
+  role: UserRole;
+  barberiaId: string;
+  barberiaName: string;
+  accountId: string | null;
+  accountPlan: AccountPlan | null;
+  barberProfile: {
+    id: string;
+    name: string;
+  } | null;
+};
+
+type SystemUserRecord = {
+  id: string;
+  name: string;
+  email: string;
+  platformRole: PlatformRole;
+  active: boolean;
+  memberships: SystemUserMembershipRecord[];
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+};
 
 const providerSelectionAuditSource = 'SUPERADMIN_PROVIDER_SELECTION';
 const providerSelectionAuditActions = {
@@ -379,6 +428,186 @@ function extractRequestMetadata(request: FastifyInstance extends never ? never :
   return {
     ip: request.ip ?? null,
     userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
+  };
+}
+
+function buildSystemUsersWhere(query: SystemUsersQuery): Prisma.UsuarioWhereInput {
+  const q = query.q?.trim();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const hasEmailQuery = q?.includes('@') ?? false;
+
+  return {
+    ...(query.platformRole ? { platformRole: query.platformRole } : {}),
+    ...(query.active !== undefined ? { activo: query.active } : {}),
+    ...(tokens.length > 0
+      ? {
+        AND: tokens.map((token) => ({
+          OR: [
+            { nombre: { contains: token, mode: 'insensitive' } },
+            { apellido: { contains: token, mode: 'insensitive' } },
+            { email: { contains: token, mode: 'insensitive' } },
+          ],
+        })),
+        ...(hasEmailQuery
+          ? {
+            OR: [
+              { email: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+          : {}),
+      }
+      : {}),
+    ...(query.hasBarberProfile === undefined
+      ? {}
+      : query.hasBarberProfile
+        ? { barberoProfiles: { some: {} } }
+        : { barberoProfiles: { none: {} } }),
+    ...((query.role || query.barberiaId || query.accountId || query.plan)
+      ? {
+        barberias: {
+          some: {
+            ...(query.role ? { rol: query.role } : {}),
+            ...(query.barberiaId ? { barberiaId: query.barberiaId } : {}),
+            ...((query.accountId || query.plan)
+              ? {
+                barberia: {
+                  ...(query.accountId ? { cuentaId: query.accountId } : {}),
+                  ...(query.plan ? { cuenta: { plan: query.plan } } : {}),
+                },
+              }
+              : {}),
+          },
+        },
+      }
+      : {}),
+  };
+}
+
+function matchMembershipFilters(membership: {
+  role: UserRole;
+  barberiaId: string;
+  accountId: string | null;
+  accountPlan: AccountPlan | null;
+}, query: Pick<SystemUsersQuery, 'role' | 'barberiaId' | 'accountId' | 'plan'>) {
+  if (query.role && membership.role !== query.role) {
+    return false;
+  }
+
+  if (query.barberiaId && membership.barberiaId !== query.barberiaId) {
+    return false;
+  }
+
+  if (query.accountId && membership.accountId !== query.accountId) {
+    return false;
+  }
+
+  if (query.plan && membership.accountPlan !== query.plan) {
+    return false;
+  }
+
+  return true;
+}
+
+function serializeSystemUserRecord(user: {
+  id: string;
+  nombre: string;
+  apellido: string;
+  email: string;
+  activo: boolean;
+  platformRole: PlatformRole;
+  createdAt: Date;
+  updatedAt: Date;
+  barberias: Array<{
+    id: string;
+    rol: UserRole;
+    activo: boolean;
+    barberiaId: string;
+    barberia: {
+      nombre: string;
+      cuentaId: string | null;
+      cuenta: {
+        plan: AccountPlan;
+      } | null;
+    };
+  }>;
+  barberoProfiles: Array<{
+    id: string;
+    barberiaId: string;
+    nombre: string;
+    apellido: string;
+  }>;
+  authChallenges: Array<{
+    createdAt: Date;
+  }>;
+  trustedDevices: Array<{
+    lastUsedAt: Date | null;
+    createdAt: Date;
+  }>;
+}, query: Pick<SystemUsersQuery, 'role' | 'barberiaId' | 'accountId' | 'plan'>): SystemUserRecord {
+  const memberships = user.barberias.map((membership) => {
+    const barberProfile = user.barberoProfiles.find((profile) => profile.barberiaId === membership.barberiaId) ?? null;
+
+    return {
+      id: membership.id,
+      active: membership.activo,
+      role: membership.rol,
+      barberiaId: membership.barberiaId,
+      barberiaName: membership.barberia.nombre,
+      accountId: membership.barberia.cuentaId,
+      accountPlan: membership.barberia.cuenta?.plan ?? null,
+      barberProfile: barberProfile
+        ? {
+          id: barberProfile.id,
+          name: `${barberProfile.nombre} ${barberProfile.apellido}`.trim(),
+        }
+        : null,
+    } satisfies SystemUserMembershipRecord;
+  }).filter((membership) => matchMembershipFilters(membership, query));
+
+  const lastActivityCandidates = [
+    ...user.authChallenges.map((challenge) => challenge.createdAt),
+    ...user.trustedDevices.map((device) => device.lastUsedAt ?? device.createdAt),
+  ];
+  const lastLoginAt = lastActivityCandidates.length > 0
+    ? new Date(Math.max(...lastActivityCandidates.map((item) => item.getTime()))).toISOString()
+    : null;
+
+  return {
+    id: user.id,
+    name: `${user.nombre} ${user.apellido}`.trim(),
+    email: user.email,
+    platformRole: user.platformRole,
+    active: user.activo,
+    memberships,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+    lastLoginAt,
+  };
+}
+
+async function buildSystemUsersSummary(where: Prisma.UsuarioWhereInput) {
+  const [totalUsers, activeUsers, superadmins, linkedBarbers, membershipCounts] = await Promise.all([
+    prisma.usuario.count({ where }),
+    prisma.usuario.count({ where: { AND: [where, { activo: true }] } }),
+    prisma.usuario.count({ where: { AND: [where, { platformRole: 'SUPERADMIN' }] } }),
+    prisma.usuario.count({ where: { AND: [where, { barberoProfiles: { some: {} } }] } }),
+    prisma.usuario.findMany({
+      where,
+      select: {
+        id: true,
+        _count: {
+          select: { barberias: true },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    totalUsers,
+    activeUsers,
+    superadmins,
+    multiAccountUsers: membershipCounts.filter((item) => item._count.barberias > 1).length,
+    linkedBarbers,
   };
 }
 
@@ -995,6 +1224,173 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       from: parsePlatformDateInput(query.from),
       to: parsePlatformDateInput(query.to),
     });
+  });
+
+  app.get('/system/users', systemAccess, async (request) => {
+    const query = systemUsersQuerySchema.parse(request.query ?? {});
+    const where = buildSystemUsersWhere(query);
+    const skip = (query.page - 1) * query.pageSize;
+
+    const [users, total, summary] = await Promise.all([
+      prisma.usuario.findMany({
+        where,
+        orderBy: [
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
+        skip,
+        take: query.pageSize,
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          email: true,
+          activo: true,
+          platformRole: true,
+          createdAt: true,
+          updatedAt: true,
+          barberias: {
+            orderBy: [
+              { createdAt: 'asc' },
+              { id: 'asc' },
+            ],
+            select: {
+              id: true,
+              rol: true,
+              activo: true,
+              barberiaId: true,
+              barberia: {
+                select: {
+                  nombre: true,
+                  cuentaId: true,
+                  cuenta: {
+                    select: { plan: true },
+                  },
+                },
+              },
+            },
+          },
+          barberoProfiles: {
+            select: {
+              id: true,
+              barberiaId: true,
+              nombre: true,
+              apellido: true,
+            },
+          },
+          authChallenges: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { createdAt: true },
+          },
+          trustedDevices: {
+            orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+            select: { lastUsedAt: true, createdAt: true },
+          },
+        },
+      }),
+      prisma.usuario.count({ where }),
+      buildSystemUsersSummary(where),
+    ]);
+
+    const items = users.map((user) => {
+      const serialized = serializeSystemUserRecord(user, query);
+
+      return {
+        ...serialized,
+        membershipsCount: serialized.memberships.length,
+      };
+    });
+
+    return {
+      items,
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      summary,
+    };
+  });
+
+  app.get('/system/users/:userId', systemAccess, async (request, reply) => {
+    const params = request.params as { userId?: string };
+    const userId = params.userId?.trim();
+
+    if (!userId) {
+      return reply.badRequest('Falta el identificador del usuario.');
+    }
+
+    const user = await prisma.usuario.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        email: true,
+        activo: true,
+        platformRole: true,
+        createdAt: true,
+        updatedAt: true,
+        barberias: {
+          orderBy: [
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
+          select: {
+            id: true,
+            rol: true,
+            activo: true,
+            barberiaId: true,
+            barberia: {
+              select: {
+                nombre: true,
+                cuentaId: true,
+                cuenta: {
+                  select: { plan: true },
+                },
+              },
+            },
+          },
+        },
+        barberoProfiles: {
+          select: {
+            id: true,
+            barberiaId: true,
+            nombre: true,
+            apellido: true,
+          },
+        },
+        authChallenges: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { createdAt: true },
+        },
+        trustedDevices: {
+          orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+          take: 1,
+          select: { lastUsedAt: true, createdAt: true },
+        },
+      },
+    });
+
+    if (!user) {
+      return reply.notFound('Usuario no encontrado.');
+    }
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'SYSTEM_USER_DETAIL_VIEWED',
+      entityType: 'Usuario',
+      entityId: user.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        platformRole: user.platformRole,
+        membershipsCount: user.barberias.length,
+      },
+      dedupeMinutes: 15,
+    });
+
+    return serializeSystemUserRecord(user, {});
   });
 
   app.get('/system/version', systemAccess, async () => {

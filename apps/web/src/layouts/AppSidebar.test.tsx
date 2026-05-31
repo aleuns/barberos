@@ -96,6 +96,7 @@ describe('AppSidebar account users item', () => {
 
     expect(screen.queryByText('Dashboard')).not.toBeNull();
     expect(screen.queryByText('Cuentas')).not.toBeNull();
+    expect(screen.queryByRole('link', { name: 'Usuarios' })?.getAttribute('href')).toBe('/app/sistema/usuarios');
     expect(screen.queryByText('Referidos')).not.toBeNull();
     expect(screen.queryByText('Notificaciones')).not.toBeNull();
     expect(screen.queryByText('Configuraciones')).not.toBeNull();
@@ -103,6 +104,23 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Sistema')).toBeNull();
     expect(screen.queryByText('Mercado Pago')).toBeNull();
     expect(screen.queryByText('Pagos')).toBeNull();
+  });
+
+  it('no muestra el acceso global de usuarios para Owner, Admin y Barbero', () => {
+    authState.canAccessSystem = false;
+
+    for (const role of ['OWNER', 'ADMIN', 'BARBERO'] as const) {
+      roleState.current = role;
+
+      const { unmount } = render(
+        <MemoryRouter initialEntries={['/app/dashboard']}>
+          <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByRole('link', { name: 'Usuarios' })?.getAttribute('href')).not.toBe('/app/sistema/usuarios');
+      unmount();
+    }
   });
 
   it('marca Dashboard > Referidos sin activar Referidos operativo', () => {
