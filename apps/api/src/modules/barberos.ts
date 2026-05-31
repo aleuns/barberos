@@ -8,7 +8,6 @@ import { barberoSchema, type AccountPlan } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { resolveAccountPlanLimit, resolveTenantAccount } from '../lib/account';
-import { findBarberoUserIdByEmail } from '../lib/barbero-user-link';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, resolveProfessionalServiceIds } from '../lib/public-booking';
 import { issueUserAccessSetupEmail } from '../lib/user-access-setup';
 import { requireAuth } from '../middlewares/auth';
@@ -255,10 +254,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      let linkedUserId = await findBarberoUserIdByEmail(tx, {
-        barberiaId: request.tenant!.barberiaId,
-        email: normalizedEmail,
-      });
+      let linkedUserId: string | null = null;
 
       let accessUser: { id: string; email: string; nombre: string } | null = null;
 
@@ -424,15 +420,10 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       return reply.notFound('Barbero no encontrado');
     }
 
-    const linkedUserId = existing.usuarioId ?? await findBarberoUserIdByEmail(prisma, {
-      barberiaId: request.tenant!.barberiaId,
-      email: input.email || null,
-    });
-
     await prisma.barbero.update({
       where: { id: existing.id },
       data: {
-        usuarioId: linkedUserId,
+        usuarioId: existing.usuarioId,
         nombre: input.nombre,
         apellido: input.apellido,
         telefono: input.telefono,

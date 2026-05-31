@@ -994,7 +994,7 @@ model Cliente {
 
 model Barbero {
   id                 String           @id @default(cuid())
-  usuarioId          String?
+  usuarioId          String?          @unique
   cuentaId           String?
   barberiaId         String
   sucursalId         String

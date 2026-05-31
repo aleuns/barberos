@@ -257,6 +257,27 @@ async function getMembershipId(usuarioId: string, barberiaId: string) {
   return membership.id;
 }
 
+async function createBarberProfile(input: {
+  barberiaId: string;
+  sucursalId: string;
+  nombre: string;
+  apellido: string;
+  email?: string | null;
+  usuarioId?: string | null;
+}) {
+  return prisma.barbero.create({
+    data: {
+      barberiaId: input.barberiaId,
+      sucursalId: input.sucursalId,
+      nombre: input.nombre,
+      apellido: input.apellido,
+      telefono: '123456789',
+      email: input.email ?? null,
+      usuarioId: input.usuarioId ?? null,
+    },
+  });
+}
+
 test('OWNER y ADMIN listan sólo usuarios de su barbería activa', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
@@ -622,6 +643,474 @@ test('no permite administrar usuarios de otra cuenta', async () => {
 
     assert.equal(response.statusCode, 403);
     assert.equal(response.json().message, 'No podés administrar usuarios de otra cuenta.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('OWNER vincula usuario BARBERO con barbero de su barbería', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Owner',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().item.barberProfile.name, 'Perfil Owner');
+
+    const updatedBarber = await prisma.barbero.findUniqueOrThrow({
+      where: { id: barber.id },
+      select: { usuarioId: true },
+    });
+    assert.equal(updatedBarber.usuarioId, fixture.primary.barberId);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('ADMIN vincula usuario BARBERO con barbero de su barbería', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const email = `barbero-link-admin-${Date.now()}@example.com`;
+  const passwordHash = await bcrypt.hash('secret123', 10);
+
+  try {
+    const linkedUser = await prisma.usuario.create({
+      data: {
+        nombre: 'Barbero',
+        apellido: 'AdminLink',
+        email,
+        passwordHash,
+      },
+    });
+
+    await prisma.usuarioBarberia.create({
+      data: {
+        usuarioId: linkedUser.id,
+        barberiaId: fixture.primary.barberiaId,
+        rol: 'BARBERO',
+        activo: true,
+      },
+    });
+
+    const membershipId = await getMembershipId(linkedUser.id, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Admin',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.adminId, fixture.primary.adminEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().item.barberProfile.name, 'Perfil Admin');
+  } finally {
+    await prisma.usuarioBarberia.deleteMany({ where: { usuario: { email } } });
+    await prisma.usuario.deleteMany({ where: { email } });
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('BARBERO no puede vincular usuarios con barberos', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Barbero',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.barberId, fixture.primary.barberEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('CAJERO no puede vincular usuarios con barberos', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Cajero',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.cashierId, fixture.primary.cashierEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('STOCK no puede vincular usuarios con barberos', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Stock',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.stockId, fixture.primary.stockEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('no permite vincular usuario de otra barbería', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const secondarySucursal = await prisma.sucursal.findFirstOrThrow({ where: { barberiaId: fixture.secondary.barberiaId } });
+
+  try {
+    const foreignMembershipId = await getMembershipId(fixture.secondary.sharedUserId, fixture.secondary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Propio',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${foreignMembershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().message, 'No podés administrar usuarios de otra cuenta.');
+    assert.ok(secondarySucursal.id);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('no permite vincular barbero de otra barbería', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const secondarySucursal = await prisma.sucursal.findFirstOrThrow({ where: { barberiaId: fixture.secondary.barberiaId } });
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const foreignBarber = await createBarberProfile({
+      barberiaId: fixture.secondary.barberiaId,
+      sucursalId: secondarySucursal.id,
+      nombre: 'Perfil',
+      apellido: 'Ajeno',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: foreignBarber.id },
+    });
+
+    assert.equal(response.statusCode, 404);
+    assert.equal(response.json().message, 'Barbero no encontrado en la barbería activa.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('no permite vincular usuario sin rol BARBERO', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.adminId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Admin',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.json().message, 'Sólo podés vincular usuarios con rol Barbero.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('no permite que un barbero tenga dos usuarios', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const email = `barbero-extra-${Date.now()}@example.com`;
+  const passwordHash = await bcrypt.hash('secret123', 10);
+
+  try {
+    const linkedUser = await prisma.usuario.create({
+      data: {
+        nombre: 'Segundo',
+        apellido: 'Barbero',
+        email,
+        passwordHash,
+      },
+    });
+
+    await prisma.usuarioBarberia.create({
+      data: {
+        usuarioId: linkedUser.id,
+        barberiaId: fixture.primary.barberiaId,
+        rol: 'BARBERO',
+        activo: true,
+      },
+    });
+
+    const firstMembershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const secondMembershipId = await getMembershipId(linkedUser.id, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Unico',
+    });
+
+    const firstLink = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${firstMembershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+    assert.equal(firstLink.statusCode, 200);
+
+    const secondLink = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${secondMembershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+
+    assert.equal(secondLink.statusCode, 409);
+    assert.equal(secondLink.json().message, 'El barbero ya tiene un usuario asociado.');
+  } finally {
+    await prisma.usuarioBarberia.deleteMany({ where: { usuario: { email } } });
+    await prisma.usuario.deleteMany({ where: { email } });
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('no permite que un usuario esté vinculado a dos barberos', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const firstBarber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Uno',
+    });
+    const secondBarber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Dos',
+    });
+
+    const firstLink = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: firstBarber.id },
+    });
+    assert.equal(firstLink.statusCode, 200);
+
+    const secondLink = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: secondBarber.id },
+    });
+
+    assert.equal(secondLink.statusCode, 409);
+    assert.equal(secondLink.json().message, 'El usuario ya está asociado a otro barbero.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('desvincular limpia usuarioId del barbero', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Delete',
+    });
+
+    const linkResponse = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+    assert.equal(linkResponse.statusCode, 200);
+
+    const unlinkResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+    });
+
+    assert.equal(unlinkResponse.statusCode, 200);
+    assert.equal(unlinkResponse.json().item.barberProfile, null);
+
+    const updatedBarber = await prisma.barbero.findUniqueOrThrow({
+      where: { id: barber.id },
+      select: { usuarioId: true },
+    });
+    assert.equal(updatedBarber.usuarioId, null);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('el listado de account users devuelve barberProfile cuando existe', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Listado',
+    });
+
+    const linkResponse = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+    assert.equal(linkResponse.statusCode, 200);
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/account/users',
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+    });
+
+    assert.equal(listResponse.statusCode, 200);
+    const body = listResponse.json() as { items: Array<{ userId: string; barberProfile: { id: string; name: string } | null }> };
+    const linkedItem = body.items.find((item) => item.userId === fixture.primary.barberId);
+    assert.ok(linkedItem);
+    assert.deepEqual(linkedItem?.barberProfile, { id: barber.id, name: 'Perfil Listado' });
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('bloquea cambiar rol de BARBERO a otro rol si sigue vinculado a un barbero', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const membershipId = await getMembershipId(fixture.primary.barberId, fixture.primary.barberiaId);
+    const barber = await createBarberProfile({
+      barberiaId: fixture.primary.barberiaId,
+      sucursalId: fixture.primary.sucursalId,
+      nombre: 'Perfil',
+      apellido: 'Rol',
+    });
+
+    const linkResponse = await app.inject({
+      method: 'POST',
+      url: `/api/account/users/${membershipId}/link-barber`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { barberId: barber.id },
+    });
+    assert.equal(linkResponse.statusCode, 200);
+
+    const roleResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/account/users/${membershipId}/role`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: { role: 'ADMIN' },
+    });
+
+    assert.equal(roleResponse.statusCode, 409);
+    assert.equal(roleResponse.json().message, 'Desvinculá el perfil de barbero antes de cambiar el rol del usuario.');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

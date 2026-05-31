@@ -745,6 +745,9 @@ export function BarberosPage() {
                         <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${getBarberAccessBadgeClasses(barbero)}`}>
                           {getBarberAccessLabel(barbero)}
                         </span>
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${barbero.usuarioId ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-stone-200 bg-stone-100 text-stone-700'}`}>
+                          {barbero.usuarioId ? 'Usuario asociado' : 'Sin usuario asociado'}
+                        </span>
                       </div>
                       <p className="mt-2">
                       {publicConfigByBarberId.get(barbero.id)

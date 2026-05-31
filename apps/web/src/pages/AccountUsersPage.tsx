@@ -17,6 +17,13 @@ type AccountUser = {
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
+  barberProfile: { id: string; name: string } | null;
+};
+
+type BarberOption = {
+  id: string;
+  name: string;
+  active: boolean;
 };
 
 type CreateFormState = {
@@ -68,12 +75,16 @@ export function AccountUsersPage() {
   const { t } = useI18n();
   const locale = typeof navigator !== 'undefined' ? navigator.language : 'es-AR';
   const [users, setUsers] = useState<AccountUser[]>([]);
+  const [barbers, setBarbers] = useState<BarberOption[]>([]);
   const [selectedUser, setSelectedUser] = useState<AccountUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [barbersLoading, setBarbersLoading] = useState(false);
   const [savingCreate, setSavingCreate] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [savingRole, setSavingRole] = useState(false);
+  const [savingBarberLink, setSavingBarberLink] = useState(false);
+  const [removingBarberLink, setRemovingBarberLink] = useState(false);
   const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
   const [error, setError] = useState<ApiErrorDescriptor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -81,6 +92,30 @@ export function AccountUsersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState<CreateFormState>(emptyCreateForm);
   const [editForm, setEditForm] = useState<EditFormState | null>(null);
+  const [selectedBarberId, setSelectedBarberId] = useState('');
+
+  function syncSelectedUser(user: AccountUser | null) {
+    setSelectedUser(user);
+    setEditForm(user ? { name: user.name, role: user.role } : null);
+    setSelectedBarberId(user?.barberProfile?.id ?? '');
+  }
+
+  async function loadBarbers() {
+    setBarbersLoading(true);
+
+    try {
+      const { data } = await api.get<Array<{ id: string; nombre: string; apellido: string; activo: boolean }>>('/barberos');
+      setBarbers(data.map((item) => ({
+        id: item.id,
+        name: `${item.nombre} ${item.apellido}`.trim(),
+        active: item.activo,
+      })));
+    } catch (loadError) {
+      setError(describeApiError(loadError, { fallback: 'No pudimos cargar los perfiles de barberos.' }));
+    } finally {
+      setBarbersLoading(false);
+    }
+  }
 
   async function loadUsers(selectedUserId?: string | null) {
     setLoading(true);
@@ -93,8 +128,9 @@ export function AccountUsersPage() {
       const preferredSelectedId = selectedUserId ?? selectedUser?.id ?? null;
       if (preferredSelectedId) {
         const freshSelected = data.items.find((item) => item.id === preferredSelectedId) ?? null;
-        setSelectedUser(freshSelected);
-        setEditForm(freshSelected ? { name: freshSelected.name, role: freshSelected.role } : null);
+        syncSelectedUser(freshSelected);
+      } else {
+        syncSelectedUser(null);
       }
     } catch (loadError) {
       setError(describeApiError(loadError, { fallback: 'No pudimos cargar los usuarios de esta cuenta.' }));
@@ -109,8 +145,7 @@ export function AccountUsersPage() {
 
     try {
       const { data } = await api.get<AccountUser>(`/account/users/${membershipId}`);
-      setSelectedUser(data);
-      setEditForm({ name: data.name, role: data.role });
+      syncSelectedUser(data);
     } catch (detailError) {
       setError(describeApiError(detailError, { fallback: 'No pudimos cargar el detalle del usuario.' }));
     } finally {
@@ -120,6 +155,7 @@ export function AccountUsersPage() {
 
   useEffect(() => {
     void loadUsers();
+    void loadBarbers();
   }, [activeBarberiaId]);
 
   const visibleUsers = useMemo(() => {
@@ -144,8 +180,7 @@ export function AccountUsersPage() {
       const { data } = await api.post<{ linkedExistingUser: boolean; item: AccountUser }>('/account/users', createForm);
       setCreateForm(emptyCreateForm);
       setCreateOpen(false);
-      setSelectedUser(data.item);
-      setEditForm({ name: data.item.name, role: data.item.role });
+      syncSelectedUser(data.item);
       setNotice(data.linkedExistingUser
         ? 'El usuario ya existía y fue incorporado a esta cuenta con el rol seleccionado.'
         : 'Usuario creado correctamente.');
@@ -171,7 +206,7 @@ export function AccountUsersPage() {
       const { data } = await api.patch<AccountUser>(`/account/users/${selectedUser.id}`, {
         name: editForm.name,
       });
-      setSelectedUser(data);
+      syncSelectedUser(data);
       setEditForm((current) => current ? { ...current, name: data.name } : current);
       setNotice('Nombre actualizado correctamente.');
       await loadUsers(data.id);
@@ -195,7 +230,7 @@ export function AccountUsersPage() {
       const { data } = await api.patch<AccountUser>(`/account/users/${selectedUser.id}/role`, {
         role: editForm.role,
       });
-      setSelectedUser(data);
+      syncSelectedUser(data);
       setEditForm((current) => current ? { ...current, role: data.role } : current);
       setNotice('Rol actualizado correctamente.');
       await loadUsers(data.id);
@@ -217,13 +252,64 @@ export function AccountUsersPage() {
       });
       setNotice(data.active ? 'Usuario reactivado en esta cuenta.' : 'Usuario desactivado en esta cuenta.');
       if (selectedUser?.id === user.id) {
-        setSelectedUser(data);
+        syncSelectedUser(data);
       }
       await loadUsers(data.id);
     } catch (statusError) {
       setError(describeApiError(statusError, { fallback: 'No pudimos actualizar el estado del usuario.' }));
     } finally {
       setTogglingStatusId(null);
+    }
+  }
+
+  async function handleLinkBarber() {
+    if (!selectedUser || selectedUser.role !== 'BARBERO') {
+      return;
+    }
+
+    if (!selectedBarberId) {
+      setError({ message: 'Seleccioná un barbero para vincular.' });
+      return;
+    }
+
+    setSavingBarberLink(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const { data } = await api.post<{ item: AccountUser }>(`/account/users/${selectedUser.id}/link-barber`, {
+        barberId: selectedBarberId,
+      });
+      syncSelectedUser(data.item);
+      setNotice('Barbero vinculado correctamente.');
+      await loadUsers(data.item.id);
+      await loadBarbers();
+    } catch (linkError) {
+      setError(describeApiError(linkError, { fallback: 'No pudimos vincular el usuario con el barbero.' }));
+    } finally {
+      setSavingBarberLink(false);
+    }
+  }
+
+  async function handleUnlinkBarber() {
+    if (!selectedUser || selectedUser.role !== 'BARBERO' || !selectedUser.barberProfile) {
+      return;
+    }
+
+    setRemovingBarberLink(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const { data } = await api.delete<{ item: AccountUser }>(`/account/users/${selectedUser.id}/link-barber`);
+      syncSelectedUser(data.item);
+      setNotice('Barbero desvinculado correctamente.');
+      await loadUsers(data.item.id);
+      await loadBarbers();
+    } catch (unlinkError) {
+      setError(describeApiError(unlinkError, { fallback: 'No pudimos desvincular el barbero del usuario.' }));
+    } finally {
+      setRemovingBarberLink(false);
     }
   }
 
@@ -361,6 +447,7 @@ export function AccountUsersPage() {
                       <th className="px-4 py-3 font-semibold">Nombre</th>
                       <th className="px-4 py-3 font-semibold">Email</th>
                       <th className="px-4 py-3 font-semibold">Rol</th>
+                      <th className="px-4 py-3 font-semibold">Barbero vinculado</th>
                       <th className="px-4 py-3 font-semibold">Estado</th>
                       <th className="px-4 py-3 font-semibold">Último acceso</th>
                       <th className="px-4 py-3 font-semibold">Acciones</th>
@@ -372,6 +459,9 @@ export function AccountUsersPage() {
                         <td className="px-4 py-3 font-medium text-stone-900">{user.name}</td>
                         <td className="px-4 py-3 text-stone-600">{user.email}</td>
                         <td className="px-4 py-3 text-stone-600">{getRoleLabel(t, user.role)}</td>
+                        <td className="px-4 py-3 text-stone-600">
+                          {user.role === 'BARBERO' ? (user.barberProfile?.name ?? 'Sin vincular') : 'No aplica'}
+                        </td>
                         <td className="px-4 py-3 text-stone-600">
                           <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${getStatusBadgeClasses(user.active)}`}>
                             {user.active ? 'Activo' : 'Desactivado'}
@@ -426,6 +516,12 @@ export function AccountUsersPage() {
                     <p className="mt-1 font-medium text-stone-900">{selectedUser.active ? 'Activo' : 'Desactivado'}</p>
                   </div>
                   <div>
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Barbero vinculado</p>
+                    <p className="mt-1 font-medium text-stone-900">
+                      {selectedUser.role === 'BARBERO' ? (selectedUser.barberProfile?.name ?? 'Sin vincular') : 'No aplica'}
+                    </p>
+                  </div>
+                  <div>
                     <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Alta en la cuenta</p>
                     <p className="mt-1 font-medium text-stone-900">{formatDateTime(selectedUser.createdAt, locale)}</p>
                   </div>
@@ -466,6 +562,42 @@ export function AccountUsersPage() {
                   <button type="button" disabled={savingRole} className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveRole()}>
                     {savingRole ? 'Actualizando...' : 'Actualizar rol'}
                   </button>
+                </section>
+              ) : null}
+
+              {selectedUser.role === 'BARBERO' ? (
+                <section className="space-y-4 rounded-3xl border border-stone-200 p-5">
+                  <div>
+                    <h3 className="text-lg font-semibold text-stone-900">Vínculo con barbero</h3>
+                    <p className="mt-1 text-sm text-stone-500">Definí qué perfil profesional usa este usuario dentro de la barbería activa.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-sm text-stone-700">
+                      <span className="mb-2 block font-medium">Perfil de barbero</span>
+                      <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={selectedBarberId} onChange={(event) => setSelectedBarberId(event.target.value)} disabled={barbersLoading || savingBarberLink || removingBarberLink}>
+                        <option value="">Seleccionar barbero</option>
+                        {barbers.map((barber) => (
+                          <option key={barber.id} value={barber.id}>{barber.name}{barber.active ? '' : ' (inactivo)'}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="text-sm text-stone-500">
+                      Estado actual: <span className="font-medium text-stone-900">{selectedUser.barberProfile?.name ?? 'Sin vincular'}</span>
+                    </p>
+                    {barbers.length === 0 && !barbersLoading ? (
+                      <p className="text-sm text-stone-500">No hay perfiles de barberos disponibles para vincular.</p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" disabled={savingBarberLink || removingBarberLink || barbers.length === 0} className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleLinkBarber()}>
+                      {savingBarberLink ? 'Guardando...' : 'Guardar vínculo'}
+                    </button>
+                    {selectedUser.barberProfile ? (
+                      <button type="button" disabled={savingBarberLink || removingBarberLink} className="rounded-2xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleUnlinkBarber()}>
+                        {removingBarberLink ? 'Procesando...' : 'Desvincular'}
+                      </button>
+                    ) : null}
+                  </div>
                 </section>
               ) : null}
 
