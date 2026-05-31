@@ -48,6 +48,16 @@ export function normalizeReferralCode(value: string) {
     .replace(/[^A-Z0-9]/g, '');
 }
 
+export function normalizeBenefitCode(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/[^A-Z0-9_-]/g, '');
+}
+
 export function resolveRegisterPlanParam(value?: string | null): z.infer<typeof accountPlanSchema> | null {
   if (!value) {
     return null;
@@ -88,13 +98,18 @@ export function buildRegisterPlanParam(plan: z.infer<typeof accountPlanSchema>) 
   }
 }
 
-export function buildRegisterPath(options: { plan: z.infer<typeof accountPlanSchema>; referralCode?: string | null }) {
+export function buildRegisterPath(options: { plan: z.infer<typeof accountPlanSchema>; referralCode?: string | null; benefitCode?: string | null }) {
   const params = new URLSearchParams();
   params.set('plan', buildRegisterPlanParam(options.plan));
 
   const referralCode = normalizeReferralCode(options.referralCode ?? '');
   if (referralCode) {
     params.set('ref', referralCode);
+  }
+
+  const benefitCode = normalizeBenefitCode(options.benefitCode ?? '');
+  if (benefitCode) {
+    params.set('code', benefitCode);
   }
 
   return `/register?${params.toString()}`;
@@ -119,11 +134,13 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
     ? new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
     : search;
   const referralCode = normalizeReferralCode(params.get('ref') ?? '');
+  const benefitCode = normalizeBenefitCode(params.get('code') ?? params.get('promo') ?? '');
   const plan = resolveRegisterPlanParam(params.get('plan'));
 
   return {
     plan,
     referralCode,
+    benefitCode,
     redirectTo: null,
   };
 }
@@ -572,6 +589,10 @@ export const registerSchema = z.object({
   password: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres.'),
   referralCode: z.union([z.string(), z.undefined()]).transform((value) => {
     const normalized = normalizeReferralCode(value ?? '');
+    return normalized.length > 0 ? normalized : undefined;
+  }).optional(),
+  benefitCode: z.union([z.string(), z.undefined()]).transform((value) => {
+    const normalized = normalizeBenefitCode(value ?? '');
     return normalized.length > 0 ? normalized : undefined;
   }).optional(),
 });

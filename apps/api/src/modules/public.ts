@@ -23,6 +23,7 @@ import {
   serializePublicLanding,
   getPublicAvailability,
 } from '../services/public-booking';
+import { previewBenefitCode } from '../services/benefit-codes.service';
 
 const contactLeadSchema = z.object({
   fullName: z.string().trim().min(2),
@@ -43,6 +44,11 @@ function getPublicClientKey(request: { headers: Record<string, string | string[]
 }
 
 export async function registerPublicRoutes(app: FastifyInstance) {
+  app.get('/public/benefit-codes/:code/preview', async (request) => {
+    const params = request.params as { code?: string };
+    return previewBenefitCode(params.code ?? '');
+  });
+
   app.get('/public/accounts/:slug', async (request, reply) => {
     const params = request.params as { slug: string };
     const account = await getPublicAccountBySlug(params.slug);

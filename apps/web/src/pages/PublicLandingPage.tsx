@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeWhatsappPhone } from '@barberos/shared';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeWhatsappPhone, resolveRegisterEntry } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
@@ -1191,6 +1191,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
 
 export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?: string | null }) {
   const { publicSlug: routePublicSlug } = useParams();
+  const location = useLocation();
   const [data, setData] = useState<PublicLandingResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1201,6 +1202,12 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
     routePublicSlug,
     hostname: typeof window !== 'undefined' ? window.location.hostname : null,
   });
+  const registerEntry = useMemo(() => resolveRegisterEntry(location.search), [location.search]);
+  const registerLink = useMemo(() => buildRegisterPath({
+    plan: 'PROFESSIONAL',
+    referralCode: registerEntry.referralCode || undefined,
+    benefitCode: registerEntry.benefitCode || undefined,
+  }), [registerEntry.benefitCode, registerEntry.referralCode]);
 
   useEffect(() => {
     if (!resolvedSlug) {
@@ -1308,7 +1315,7 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
           <p className="mt-4 text-sm leading-7 text-stone-600">{error ?? 'No encontramos una landing publicada para este slug.'}</p>
           <div className="mt-6 flex justify-center gap-3">
             <Link to="/login" className="rounded-2xl bg-stone-900 px-5 py-3 text-sm font-semibold text-white">Ir al login</Link>
-            <Link to="/register?plan=professional" className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-700">Crear cuenta</Link>
+            <Link to={registerLink} className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-700">Crear cuenta</Link>
           </div>
         </div>
       </div>

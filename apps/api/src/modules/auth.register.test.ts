@@ -4,6 +4,60 @@ import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { ensureReferralCodeForAccount } from '../services/referral.service';
 
+async function createBenefitCodeFixture(input?: { maxUses?: number | null; usedCount?: number }) {
+  const suffix = `register-benefit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const creator = await prisma.usuario.create({
+    data: {
+      nombre: 'Benefit',
+      apellido: 'Creator',
+      email: `${suffix}@example.com`,
+      passwordHash: 'secret',
+    },
+  });
+
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `REGISTER_${suffix}`.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+      name: 'Promo registro',
+      description: 'Acceso promocional en registro público.',
+      kind: 'ACCESS_OVERLAY',
+      active: true,
+      accessStatus: 'ACTIVE',
+      effectivePlan: 'PROFESSIONAL',
+      allowsPermanent: false,
+      defaultDurationDays: 21,
+      createdByUserId: creator.id,
+    },
+  });
+
+  const code = await prisma.benefitCode.create({
+    data: {
+      code: `ALTA_${Math.random().toString(36).slice(2, 8)}`.toUpperCase(),
+      scope: 'CAMPAIGN',
+      status: 'ACTIVE',
+      maxUses: input?.maxUses ?? 10,
+      usedCount: input?.usedCount ?? 0,
+      benefitTemplateId: template.id,
+      createdByUserId: creator.id,
+    },
+  });
+
+  return {
+    creatorUserId: creator.id,
+    templateId: template.id,
+    codeId: code.id,
+    code: code.code,
+  };
+}
+
+async function cleanupBenefitCodeFixture(fixture: { creatorUserId: string; templateId: string; codeId: string }) {
+  await prisma.accountAccessOverlay.deleteMany({ where: { benefitAssignment: { is: { benefitCodeId: fixture.codeId } } } });
+  await prisma.benefitAssignment.deleteMany({ where: { benefitCodeId: fixture.codeId } });
+  await prisma.benefitCode.deleteMany({ where: { id: fixture.codeId } });
+  await prisma.benefitTemplate.deleteMany({ where: { id: fixture.templateId } });
+  await prisma.usuario.deleteMany({ where: { id: fixture.creatorUserId } });
+}
+
 async function createExistingPendingAccount(email: string) {
   const user = await prisma.usuario.create({
     data: {
@@ -49,6 +103,8 @@ async function cleanupRegisterResult(ids: { userId?: string; accountId?: string 
   }
 
   if (ids.accountId) {
+    await prisma.accountAccessOverlay.deleteMany({ where: { accountId: ids.accountId } });
+    await prisma.benefitAssignment.deleteMany({ where: { accountId: ids.accountId } });
     await prisma.referralPointLedger.deleteMany({ where: { accountId: ids.accountId } });
     await prisma.referral.deleteMany({ where: { OR: [{ referrerAccountId: ids.accountId }, { referredAccountId: ids.accountId }] } });
     await prisma.referralCode.deleteMany({ where: { accountId: ids.accountId } });
@@ -322,6 +378,127 @@ test('register uses the larger FREE_DAYS referral benefit over the base trial', 
   } finally {
     await cleanupRegisterResult(createdIds);
     await cleanupRegisterResult(referrerIds);
+    await app.close();
+  }
+});
+
+test('register applies a valid benefit code without mutating the real subscription', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture();
+  const email = `register-benefit-ok-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Promo Alta',
+        countryCode: 'AR',
+        plan: 'PROFESSIONAL',
+        password: 'secret123',
+        benefitCode: benefitFixture.code.toLowerCase(),
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string; subscription: { status: string; provider: string | null } };
+      accessDecision: { canAccessDashboard: boolean; redirectTo: string } | null;
+      registerBenefitCode: { code: string; applied: boolean; message: string } | null;
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    assert.equal(body.account?.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.account?.subscription.provider, 'MERCADO_PAGO');
+    assert.equal(body.accessDecision?.canAccessDashboard, true);
+    assert.equal(body.accessDecision?.redirectTo, '/app');
+    assert.deepEqual(body.registerBenefitCode, {
+      code: benefitFixture.code,
+      applied: true,
+      message: 'Tu beneficio fue aplicado correctamente.',
+    });
+
+    const assignment = await prisma.benefitAssignment.findFirstOrThrow({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: benefitFixture.codeId,
+      },
+      select: {
+        id: true,
+        benefitCodeId: true,
+      },
+    });
+    assert.equal(assignment.benefitCodeId, benefitFixture.codeId);
+
+    const codeAfter = await prisma.benefitCode.findUniqueOrThrow({
+      where: { id: benefitFixture.codeId },
+      select: { usedCount: true },
+    });
+    assert.equal(codeAfter.usedCount, 1);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register succeeds with warning when benefit code is not available', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture({ maxUses: 1, usedCount: 1 });
+  const email = `register-benefit-warning-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Promo Warning',
+        countryCode: 'AR',
+        plan: 'PROFESSIONAL',
+        password: 'secret123',
+        benefitCode: benefitFixture.code,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string; subscription: { status: string } };
+      accessDecision: { canAccessDashboard: boolean; redirectTo: string } | null;
+      registerBenefitCode: { code: string; applied: boolean; message: string } | null;
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    assert.equal(body.account?.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.accessDecision?.canAccessDashboard, false);
+    assert.equal(body.accessDecision?.redirectTo, '/payment/pending');
+    assert.deepEqual(body.registerBenefitCode, {
+      code: benefitFixture.code,
+      applied: false,
+      message: 'Registramos tu cuenta, pero el código promocional ya no estaba disponible.',
+    });
+
+    const assignments = await prisma.benefitAssignment.count({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: benefitFixture.codeId,
+      },
+    });
+    assert.equal(assignments, 0);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupBenefitCodeFixture(benefitFixture);
     await app.close();
   }
 });

@@ -17,13 +17,17 @@ type ApplyBenefitCodeToAccountInput = {
   source: string;
 };
 
+export type BenefitCodePreviewInvalidReason = 'EXPIRED' | 'NOT_FOUND' | 'INACTIVE' | 'MAX_USES_REACHED' | 'NOT_STARTED' | 'INVALID_FORMAT';
+
 export class BenefitCodeValidationError extends Error {
   statusCode: number;
+  reason: BenefitCodePreviewInvalidReason | 'ACCOUNT_NOT_FOUND' | 'DUPLICATE_ACCOUNT_APPLICATION' | 'TEMPLATE_REQUIRES_DURATION' | 'CONFLICTING_OVERLAY' | 'MISSING_TARGET';
 
-  constructor(message: string, statusCode = 400) {
+  constructor(message: string, statusCode = 400, reason: BenefitCodeValidationError['reason'] = 'INVALID_FORMAT') {
     super(message);
     this.name = 'BenefitCodeValidationError';
     this.statusCode = statusCode;
+    this.reason = reason;
   }
 }
 
@@ -38,11 +42,11 @@ export function isBenefitCodeFormatValid(value: string) {
 export function validateBenefitCodeFormat(value: string) {
   const normalized = normalizeBenefitCode(value);
   if (!normalized) {
-    throw new BenefitCodeValidationError('El código de beneficio no puede estar vacío.');
+    throw new BenefitCodeValidationError('El código de beneficio no puede estar vacío.', 400, 'INVALID_FORMAT');
   }
 
   if (!isBenefitCodeFormatValid(normalized)) {
-    throw new BenefitCodeValidationError('El código debe tener entre 4 y 40 caracteres y usar sólo letras, números, guiones o guiones bajos.');
+    throw new BenefitCodeValidationError('El código debe tener entre 4 y 40 caracteres y usar sólo letras, números, guiones o guiones bajos.', 400, 'INVALID_FORMAT');
   }
 
   return normalized;
@@ -133,7 +137,7 @@ async function loadBenefitCode(
     });
   }
 
-  throw new BenefitCodeValidationError('Falta identificar el código de beneficio.', 400);
+  throw new BenefitCodeValidationError('Falta identificar el código de beneficio.', 400, 'MISSING_TARGET');
 }
 
 export async function validateBenefitCode(target: BenefitCodeValidationTarget, now = new Date()) {
@@ -149,30 +153,64 @@ async function validateBenefitCodeInTransaction(
 ) {
   const benefitCode = await loadBenefitCode(tx, target);
   if (!benefitCode) {
-    throw new BenefitCodeValidationError('No encontramos el código de beneficio solicitado.', 404);
+    throw new BenefitCodeValidationError('No encontramos el código de beneficio solicitado.', 404, 'NOT_FOUND');
   }
 
   if (!benefitCode.template.active) {
-    throw new BenefitCodeValidationError('El template asociado al código no está activo.', 409);
+    throw new BenefitCodeValidationError('El template asociado al código no está activo.', 409, 'INACTIVE');
   }
 
   if (benefitCode.status !== 'ACTIVE') {
-    throw new BenefitCodeValidationError('El código de beneficio no está activo.', 409);
+    throw new BenefitCodeValidationError('El código de beneficio no está activo.', 409, 'INACTIVE');
   }
 
   if (benefitCode.startsAt && now < benefitCode.startsAt) {
-    throw new BenefitCodeValidationError('El código de beneficio todavía no está vigente.', 409);
+    throw new BenefitCodeValidationError('El código de beneficio todavía no está vigente.', 409, 'NOT_STARTED');
   }
 
   if (benefitCode.expiresAt && now > benefitCode.expiresAt) {
-    throw new BenefitCodeValidationError('El código de beneficio está vencido.', 409);
+    throw new BenefitCodeValidationError('El código de beneficio está vencido.', 409, 'EXPIRED');
   }
 
   if (benefitCode.maxUses !== null && benefitCode.usedCount >= benefitCode.maxUses) {
-    throw new BenefitCodeValidationError('El código de beneficio ya agotó sus usos disponibles.', 409);
+    throw new BenefitCodeValidationError('El código de beneficio ya agotó sus usos disponibles.', 409, 'MAX_USES_REACHED');
   }
 
   return benefitCode;
+}
+
+export async function previewBenefitCode(code: string) {
+  try {
+    const benefitCode = await validateBenefitCode({ code });
+
+    return {
+      valid: true as const,
+      code: benefitCode.code,
+      benefit: {
+        name: benefitCode.template.name,
+        description: benefitCode.template.description,
+        type: benefitCode.template.kind,
+        plan: benefitCode.template.effectivePlan,
+        durationDays: benefitCode.template.defaultDurationDays,
+        durationMonths: null,
+        permanent: false,
+      },
+      message: 'Código válido',
+    };
+  } catch (error) {
+    const reason = error instanceof BenefitCodeValidationError ? error.reason : 'INVALID_FORMAT';
+    const message = reason === 'NOT_STARTED'
+      ? 'Este código todavía no está disponible.'
+      : reason === 'MAX_USES_REACHED'
+        ? 'Este código ya alcanzó el máximo de usos.'
+        : 'Este código no está disponible.';
+
+    return {
+      valid: false as const,
+      reason,
+      message,
+    };
+  }
 }
 
 async function findConflictingBenefitAssignment(
@@ -237,7 +275,7 @@ export async function applyBenefitCodeToAccount(input: ApplyBenefitCodeToAccount
       },
     });
     if (!account) {
-      throw new BenefitCodeValidationError('No encontramos la cuenta seleccionada.', 404);
+      throw new BenefitCodeValidationError('No encontramos la cuenta seleccionada.', 404, 'ACCOUNT_NOT_FOUND');
     }
 
     const duplicateApplication = await tx.benefitAssignment.findFirst({
@@ -248,11 +286,11 @@ export async function applyBenefitCodeToAccount(input: ApplyBenefitCodeToAccount
       select: { id: true },
     });
     if (duplicateApplication) {
-      throw new BenefitCodeValidationError('Este código ya fue aplicado a esta cuenta.', 409);
+      throw new BenefitCodeValidationError('Este código ya fue aplicado a esta cuenta.', 409, 'DUPLICATE_ACCOUNT_APPLICATION');
     }
 
     if (!benefitCode.template.defaultDurationDays) {
-      throw new BenefitCodeValidationError('El template asociado al código debe definir una duración por defecto para poder aplicarse.', 409);
+      throw new BenefitCodeValidationError('El template asociado al código debe definir una duración por defecto para poder aplicarse.', 409, 'TEMPLATE_REQUIRES_DURATION');
     }
 
     const startsAt = now;
@@ -265,7 +303,7 @@ export async function applyBenefitCodeToAccount(input: ApplyBenefitCodeToAccount
         permanent: false,
       });
       if (conflictingAssignment) {
-        throw new BenefitCodeValidationError('La cuenta ya tiene un overlay activo aplicable. Revocalo o esperá a que venza antes de aplicar este código.', 409);
+        throw new BenefitCodeValidationError('La cuenta ya tiene un overlay activo aplicable. Revocalo o esperá a que venza antes de aplicar este código.', 409, 'CONFLICTING_OVERLAY');
       }
     }
 
@@ -284,7 +322,7 @@ export async function applyBenefitCodeToAccount(input: ApplyBenefitCodeToAccount
         },
       });
       if (usageUpdate.count !== 1) {
-        throw new BenefitCodeValidationError('El código de beneficio ya agotó sus usos disponibles.', 409);
+        throw new BenefitCodeValidationError('El código de beneficio ya agotó sus usos disponibles.', 409, 'MAX_USES_REACHED');
       }
     } else {
       await tx.benefitCode.update({

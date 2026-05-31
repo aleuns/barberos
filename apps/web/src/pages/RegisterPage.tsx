@@ -1,4 +1,4 @@
-import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -21,6 +21,7 @@ export function RegisterPage() {
   const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
   const selectedPlan = registerEntry.plan;
   const initialReferralCode = registerEntry.referralCode;
+  const initialBenefitCode = registerEntry.benefitCode;
   const [form, setForm] = useState<{
     nombre: string;
     apellido: string;
@@ -31,14 +32,36 @@ export function RegisterPage() {
     plan: AccountPlan;
     password: string;
     referralCode: string;
-  }>({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: DEFAULT_BILLING_COUNTRY, plan: (selectedPlan ?? 'INITIAL') as AccountPlan, password: '', referralCode: initialReferralCode });
+    benefitCode: string;
+  }>({
+    nombre: '',
+    apellido: '',
+    email: '',
+    telefono: '',
+    businessName: '',
+    countryCode: DEFAULT_BILLING_COUNTRY,
+    plan: (selectedPlan ?? 'INITIAL') as AccountPlan,
+    password: '',
+    referralCode: initialReferralCode,
+    benefitCode: initialBenefitCode,
+  });
   const [error, setError] = useState('');
   const [errorAction, setErrorAction] = useState<{ to: string; label: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [referralState, setReferralState] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({ status: initialReferralCode ? 'checking' : 'idle', message: '' });
+  const [benefitCodeState, setBenefitCodeState] = useState<{
+    status: 'idle' | 'checking' | 'valid' | 'invalid';
+    message: string;
+    benefitName?: string;
+  }>({ status: initialBenefitCode ? 'checking' : 'idle', message: '' });
+  const [registerNotice, setRegisterNotice] = useState<{ tone: 'success' | 'warning'; message: string } | null>(null);
 
   function choosePlan(plan: AccountPlan) {
-    navigate(buildRegisterPath({ plan, referralCode: initialReferralCode || undefined }));
+    navigate(buildRegisterPath({
+      plan,
+      referralCode: initialReferralCode || undefined,
+      benefitCode: initialBenefitCode || undefined,
+    }));
   }
 
   useEffect(() => {
@@ -56,6 +79,14 @@ export function RegisterPage() {
 
     setForm((current) => (current.referralCode ? current : { ...current, referralCode: initialReferralCode }));
   }, [initialReferralCode]);
+
+  useEffect(() => {
+    if (!initialBenefitCode) {
+      return;
+    }
+
+    setForm((current) => (current.benefitCode ? current : { ...current, benefitCode: initialBenefitCode }));
+  }, [initialBenefitCode]);
 
   useEffect(() => {
     const normalizedCode = normalizeReferralCode(form.referralCode);
@@ -97,6 +128,88 @@ export function RegisterPage() {
     };
   }, [form.referralCode, t]);
 
+  useEffect(() => {
+    const normalizedCode = normalizeBenefitCode(form.benefitCode);
+
+    if (!normalizedCode) {
+      setBenefitCodeState({ status: 'idle', message: '' });
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setBenefitCodeState({ status: 'checking', message: 'Validando código promocional...' });
+      void api.get(`/public/benefit-codes/${encodeURIComponent(normalizedCode)}/preview`)
+        .then((response) => {
+          if (cancelled) {
+            return;
+          }
+
+          const data = response.data as {
+            valid: boolean;
+            message: string;
+            benefit?: { name?: string | null };
+          };
+          if (data.valid) {
+            setBenefitCodeState({
+              status: 'valid',
+              message: 'Beneficio comercial disponible para esta cuenta.',
+              benefitName: data.benefit?.name ?? undefined,
+            });
+            return;
+          }
+
+          setBenefitCodeState({
+            status: 'invalid',
+            message: data.message,
+          });
+        })
+        .catch(() => {
+          if (cancelled) {
+            return;
+          }
+
+          setBenefitCodeState({
+            status: 'invalid',
+            message: 'No pudimos validar el código promocional en este momento.',
+          });
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [form.benefitCode]);
+
+  function navigateAfterRegister(session: {
+    account: { subscription: { status: string } | null } | null;
+    registerBenefitCode?: { applied: boolean; message: string } | null;
+  }) {
+    const subscription = session.account?.subscription;
+    const destination = !subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE'
+      ? { to: '/app/onboarding', replace: false }
+      : subscription.status === 'PENDING_PAYMENT'
+        ? { to: '/payment/pending?provider=mercado_pago', replace: true }
+        : subscription.status === 'PENDING_ACTIVATION'
+          ? { to: '/payment/pending?provider=manual', replace: true }
+          : { to: '/payment/failure?provider=mercado_pago', replace: true };
+
+    if (session.registerBenefitCode) {
+      setRegisterNotice({
+        tone: session.registerBenefitCode.applied ? 'success' : 'warning',
+        message: session.registerBenefitCode.message,
+      });
+      window.setTimeout(() => {
+        navigate(destination.to, { replace: destination.replace });
+      }, 900);
+      return true;
+    }
+
+    navigate(destination.to, { replace: destination.replace });
+    return false;
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const trimmedEmail = form.email.trim();
@@ -111,41 +224,30 @@ export function RegisterPage() {
       return;
     }
 
+    let redirectScheduled = false;
+
     try {
       setSubmitting(true);
       setError('');
       setErrorAction(null);
+      setRegisterNotice(null);
       const normalizedCountryCode = normalizeCountryCode(form.countryCode);
       const session = await register({
         ...form,
         email: trimmedEmail,
         countryCode: normalizedCountryCode,
         referralCode: normalizeReferralCode(form.referralCode) || undefined,
+        benefitCode: normalizeBenefitCode(form.benefitCode) || undefined,
       });
-      const subscription = session.account?.subscription;
-
-      if (!subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE') {
-        navigate('/app/onboarding');
-        return;
-      }
-
-      if (subscription.status === 'PENDING_PAYMENT' && session.account) {
-        navigate('/payment/pending?provider=mercado_pago', { replace: true });
-        return;
-      }
-
-      if (subscription.status === 'PENDING_ACTIVATION') {
-        navigate('/payment/pending?provider=manual', { replace: true });
-        return;
-      }
-
-      navigate('/payment/failure?provider=mercado_pago', { replace: true });
+      redirectScheduled = navigateAfterRegister(session);
     } catch (error) {
       const descriptor = describeApiError(error, { fallback: t('auth.register.fallback') });
       setError(descriptor.message);
       setErrorAction(descriptor.action ? { to: descriptor.action.to, label: 'Ingresar para continuar el pago' } : null);
     } finally {
-      setSubmitting(false);
+      if (!redirectScheduled) {
+        setSubmitting(false);
+      }
     }
   }
 
@@ -171,6 +273,11 @@ export function RegisterPage() {
             <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
               {initialReferralCode ? `Referido ${initialReferralCode}` : 'Alta sin referido'}
             </div>
+            {initialBenefitCode ? (
+              <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
+                Código {initialBenefitCode}
+              </div>
+            ) : null}
           </div>
           <div className="mt-8 grid gap-4 lg:grid-cols-3">
             <button type="button" onClick={() => choosePlan('INITIAL')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
@@ -207,10 +314,10 @@ export function RegisterPage() {
           <p className="text-sm uppercase tracking-[0.3em] text-copper">Registro público</p>
           <h1 className="mt-3 font-display text-4xl text-ink">Ya tenés una sesión iniciada</h1>
           <p className="mt-3 text-sm leading-6 text-stone-600">
-            Este alta pública conserva el plan {selectedPlan} y el código {initialReferralCode || 'sin referido'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.
+            Este alta pública conserva el plan {selectedPlan}, el referido {initialReferralCode || 'sin referido'} y el código comercial {initialBenefitCode || 'sin campaña'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.
           </p>
           <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-            Plan: {selectedPlan} {initialReferralCode ? `· Referido ${initialReferralCode}` : ''}
+            Plan: {selectedPlan} {initialReferralCode ? `· Referido ${initialReferralCode}` : ''} {initialBenefitCode ? `· Código ${initialBenefitCode}` : ''}
           </div>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <button type="button" onClick={closeSessionAndContinueRegister} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-black">
@@ -234,6 +341,12 @@ export function RegisterPage() {
         <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
           {t('auth.register.selectedPlan')}: {t(`auth.register.plans.${form.plan}`)}
         </div>
+        {(initialReferralCode || initialBenefitCode) ? (
+          <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-copper">
+            {initialReferralCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Referido {initialReferralCode}</span> : null}
+            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Código {initialBenefitCode}</span> : null}
+          </div>
+        ) : null}
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.firstNamePlaceholder')} value={form.nombre} onChange={(e) => setForm((c) => ({ ...c, nombre: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.lastNamePlaceholder')} value={form.apellido} onChange={(e) => setForm((c) => ({ ...c, apellido: e.target.value }))} />
@@ -260,8 +373,29 @@ export function RegisterPage() {
               </p>
             ) : null}
           </div>
+          <div className="md:col-span-2">
+            <input
+              className={`w-full rounded-2xl border px-4 py-3 ${benefitCodeState.status === 'valid' ? 'border-emerald-400 bg-emerald-50/40' : benefitCodeState.status === 'invalid' ? 'border-amber-400 bg-amber-50/50' : 'border-stone-300'}`}
+              placeholder="Código de campaña (opcional)"
+              value={form.benefitCode}
+              onChange={(e) => setForm((current) => ({ ...current, benefitCode: normalizeBenefitCode(e.target.value) }))}
+            />
+            <p className="mt-2 text-xs leading-5 text-stone-500">Si llegaste desde una campaña comercial, podés validar el código antes de completar el alta.</p>
+            {benefitCodeState.status !== 'idle' ? (
+              <p className={`mt-2 text-sm ${benefitCodeState.status === 'valid' ? 'text-emerald-700' : benefitCodeState.status === 'invalid' ? 'text-amber-700' : 'text-stone-500'}`}>
+                {benefitCodeState.status === 'valid' && benefitCodeState.benefitName
+                  ? `${benefitCodeState.message} ${benefitCodeState.benefitName}.`
+                  : benefitCodeState.message}
+              </p>
+            ) : null}
+          </div>
           <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="password" placeholder={t('auth.register.passwordPlaceholder')} value={form.password} onChange={(e) => setForm((c) => ({ ...c, password: e.target.value }))} />
         </div>
+        {registerNotice ? (
+          <p className={`mt-4 text-sm ${registerNotice.tone === 'success' ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {registerNotice.message}
+          </p>
+        ) : null}
         {error ? (
           <div className="mt-4 space-y-3">
             <p className="text-sm text-red-600">{error}</p>

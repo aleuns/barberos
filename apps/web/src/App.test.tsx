@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Outlet, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -222,6 +222,34 @@ describe('App public landing routing', () => {
     expect(document.body.textContent?.includes('Referido CODIGO60')).toBe(true);
   });
 
+  it('preserva el benefit code cuando entra a registro sin plan explicito', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/register?promo=EXPO2026']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(document.body.textContent?.includes('Código EXPO2026')).toBe(true);
+  });
+
+  it('renderiza registro público con benefit code y lo valida', async () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(screen.getByDisplayValue('EXPO2026')).not.toBeNull();
+
+    await waitFor(() => expect(screen.getByText('Beneficio comercial disponible para esta cuenta.')).not.toBeNull());
+  });
+
   it('muestra decision de sesion en registro referido y preserva plan y ref', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
     authState.token = 'token';
@@ -247,6 +275,72 @@ describe('App public landing routing', () => {
     expect(authState.logout).toHaveBeenCalledTimes(1);
     expect(screen.getByText('auth.register.title')).not.toBeNull();
     expect(screen.getByDisplayValue('CODIGO60')).not.toBeNull();
+  });
+
+  it('muestra decision de sesion en registro con benefit code y preserva plan y campaña', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('login-page')).toBeNull();
+    expect(screen.getByText('Ya tenés una sesión iniciada')).not.toBeNull();
+    expect(document.body.textContent?.includes('EXPO2026')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión y continuar registro' }));
+    rerender(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(authState.logout).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('auth.register.title')).not.toBeNull();
+    expect(screen.getByDisplayValue('EXPO2026')).not.toBeNull();
+  });
+
+  it('envía benefitCode en el payload de alta pública', async () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.register.mockResolvedValue({
+      account: {
+        subscription: {
+          status: 'TRIAL',
+        },
+      },
+      registerBenefitCode: {
+        code: 'EXPO2026',
+        applied: true,
+        message: 'Tu beneficio fue aplicado correctamente.',
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('auth.register.firstNamePlaceholder'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.lastNamePlaceholder'), { target: { value: 'Owner' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.emailPlaceholder'), { target: { value: 'ana@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.phonePlaceholder'), { target: { value: '29044843' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.businessNamePlaceholder'), { target: { value: 'Barberia Norte' } });
+    fireEvent.change(screen.getByPlaceholderText('Código de campaña (opcional)'), { target: { value: 'expo2026' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.passwordPlaceholder'), { target: { value: 'secret123' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'auth.register.submit' }));
+
+    await waitFor(() => expect(authState.register).toHaveBeenCalledTimes(1));
+    expect(authState.register).toHaveBeenCalledWith(expect.objectContaining({
+      email: 'ana@example.com',
+      benefitCode: 'EXPO2026',
+      referralCode: undefined,
+    }));
+    await waitFor(() => expect(screen.getByText('Tu beneficio fue aplicado correctamente.')).not.toBeNull());
   });
 
   it('permite abrir Configuraciones > Planes para Superadmin', () => {

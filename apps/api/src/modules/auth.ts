@@ -14,6 +14,7 @@ import { buildOtpAuthUri, buildTrustedDeviceRecord, consumeRecoveryCode, decrypt
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
+import { applyBenefitCodeToAccount, BenefitCodeValidationError } from '../services/benefit-codes.service';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { awardReferralRewardForEvent, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable, resolveReferralTrialDays, validateReferralCode } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
@@ -767,9 +768,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     const passwordHash = await bcrypt.hash(input.password, 10);
   const initialPlanSnapshot = await resolvePlanCommercialSnapshot(prisma, input.plan);
     let payload;
+    let createdUserId: string | null = null;
+    let createdAccountId: string | null = null;
+    let registerBenefitCode: { code: string; applied: boolean; message: string } | null = null;
 
     try {
-      payload = await prisma.$transaction(async (tx: any) => {
+      const registrationResult = await prisma.$transaction(async (tx: any) => {
         const user = await tx.usuario.create({
           data: {
             nombre: input.nombre,
@@ -831,14 +835,57 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         });
 
         const visibleBarberias = await loadVisibleBarberiasForUser(hydratedUser);
-        return serializeSession(app, hydratedUser, null, null, visibleBarberias);
+        return {
+          payload: await serializeSession(app, hydratedUser, null, null, visibleBarberias),
+          userId: user.id,
+          accountId: account.id,
+        };
       });
+
+      payload = registrationResult.payload;
+      createdUserId = registrationResult.userId;
+      createdAccountId = registrationResult.accountId;
     } catch (error) {
       if (error instanceof Error && (error.message === INVALID_REFERRAL_CODE_MESSAGE || error.message.includes('referido'))) {
         return reply.badRequest(error.message);
       }
 
       throw error;
+    }
+
+    if (input.benefitCode && createdAccountId && createdUserId) {
+      try {
+        await applyBenefitCodeToAccount({
+          code: input.benefitCode,
+          accountId: createdAccountId,
+          createdByUserId: createdUserId,
+          reason: `Código público aplicado durante el alta: ${input.benefitCode}`,
+          source: 'PUBLIC_REGISTER_BENEFIT_CODE',
+        });
+
+        const refreshedUser = await findUserForAuth({ id: createdUserId });
+        if (!refreshedUser) {
+          throw new Error('No encontramos el usuario recién creado después de aplicar el beneficio.');
+        }
+
+        const visibleBarberias = await loadVisibleBarberiasForUser(refreshedUser);
+        payload = await serializeSession(app, refreshedUser, null, null, visibleBarberias);
+        registerBenefitCode = {
+          code: input.benefitCode,
+          applied: true,
+          message: 'Tu beneficio fue aplicado correctamente.',
+        };
+      } catch (error) {
+        if (!(error instanceof BenefitCodeValidationError)) {
+          throw error;
+        }
+
+        registerBenefitCode = {
+          code: input.benefitCode,
+          applied: false,
+          message: 'Registramos tu cuenta, pero el código promocional ya no estaba disponible.',
+        };
+      }
     }
 
     if (payload.account) {
@@ -860,7 +907,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       });
     }
 
-    return reply.code(201).send(payload);
+    return reply.code(201).send({
+      ...payload,
+      registerBenefitCode,
+    });
   });
 
   app.post('/auth/login', async (request, reply) => {
