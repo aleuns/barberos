@@ -711,6 +711,7 @@ model BenefitCode {
   id                String             @id @default(cuid())
   code              String             @unique
   benefitTemplateId String
+  assignedReferrerId String?
   scope             BenefitCodeScope   @default(SUPERADMIN)
   status            BenefitCodeStatus  @default(ACTIVE)
   maxUses           Int?
@@ -723,9 +724,11 @@ model BenefitCode {
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   template          BenefitTemplate    @relation(fields: [benefitTemplateId], references: [id], onDelete: Cascade)
+  assignedReferrer  ReferralReferrer?  @relation(fields: [assignedReferrerId], references: [id], onDelete: SetNull)
   assignments       BenefitAssignment[]
 
   @@index([benefitTemplateId, status])
+  @@index([assignedReferrerId, status])
   @@index([scope, status])
   @@index([startsAt, expiresAt])
 }
@@ -856,6 +859,7 @@ model ReferralReferrer {
   updatedAt    DateTime               @updatedAt
   account      Cuenta?                @relation(fields: [accountId], references: [id], onDelete: SetNull)
   codes        ReferralCode[]
+  assignedBenefitCodes BenefitCode[]
   referrals    Referral[]
   rewardLedger ReferralPointLedger[]
 

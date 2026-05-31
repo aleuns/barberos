@@ -498,6 +498,15 @@ function serializeBenefitCode(code: {
   metadataJson: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
+  assignedReferrer: {
+    id: string;
+    displayName: string;
+    publicName: string | null;
+    account: {
+      id: string;
+      businessName: string;
+    } | null;
+  } | null;
   template: {
     id: string;
     code: string;
@@ -534,6 +543,15 @@ function serializeBenefitCode(code: {
     createdByUserId: code.createdByUserId,
     reason: code.reason,
     metadataJson: code.metadataJson,
+    assignedReferrer: code.assignedReferrer
+      ? {
+          id: code.assignedReferrer.id,
+          displayName: code.assignedReferrer.displayName,
+          publicName: code.assignedReferrer.publicName,
+          accountId: code.assignedReferrer.account?.id ?? null,
+          accountBusinessName: code.assignedReferrer.account?.businessName ?? null,
+        }
+      : null,
     isApplicableNow: isBenefitCodeApplicableNow({
       status: code.status,
       startsAt: code.startsAt,
@@ -1955,6 +1973,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           : {}),
       },
       include: {
+        assignedReferrer: {
+          select: {
+            id: true,
+            displayName: true,
+            publicName: true,
+            account: {
+              select: {
+                id: true,
+                businessName: true,
+              },
+            },
+          },
+        },
         template: true,
       },
       orderBy: [
@@ -2008,6 +2039,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           metadataJson,
         },
         include: {
+          assignedReferrer: {
+            select: {
+              id: true,
+              displayName: true,
+              publicName: true,
+              account: {
+                select: {
+                  id: true,
+                  businessName: true,
+                },
+              },
+            },
+          },
           template: true,
         },
       });
@@ -2051,6 +2095,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     const code = await prisma.benefitCode.findUnique({
       where: { id: codeId },
       include: {
+        assignedReferrer: {
+          select: {
+            id: true,
+            displayName: true,
+            publicName: true,
+            account: {
+              select: {
+                id: true,
+                businessName: true,
+              },
+            },
+          },
+        },
         template: true,
       },
     });
@@ -2112,6 +2169,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           metadataJson,
         },
         include: {
+          assignedReferrer: {
+            select: {
+              id: true,
+              displayName: true,
+              publicName: true,
+              account: {
+                select: {
+                  id: true,
+                  businessName: true,
+                },
+              },
+            },
+          },
           template: true,
         },
       });
@@ -2158,6 +2228,19 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         status: input.status,
       },
       include: {
+        assignedReferrer: {
+          select: {
+            id: true,
+            displayName: true,
+            publicName: true,
+            account: {
+              select: {
+                id: true,
+                businessName: true,
+              },
+            },
+          },
+        },
         template: true,
       },
     }).catch((error: unknown) => {

@@ -10,6 +10,7 @@ import {
   getAdminReferralAudit,
   getAdminReferralLedger,
   getAdminReferralSummary,
+  getMyReferralBenefitCodes,
   getReferralPublicPayload,
   getMyReferralSummary,
   getMyReferrals,
@@ -160,6 +161,16 @@ export async function registerReferralRoutes(app: FastifyInstance) {
     };
   });
 
+  app.get('/me/referrals/benefit-codes', { preHandler: [requireAuth] }, async (request, reply) => {
+    const accountId = await loadAccessibleAccountId(request.authUser!.id, request.authUser?.barberiaId ?? null);
+
+    if (!accountId) {
+      return reply.notFound('No encontramos una cuenta asociada al usuario actual.');
+    }
+
+    return getMyReferralBenefitCodes(accountId);
+  });
+
   const adminAccess = { preHandler: [requireAuth, requireSuperadmin] };
 
   const parseAdminReferralQuery = (query: Record<string, unknown>) => ({
@@ -236,6 +247,85 @@ export async function registerReferralRoutes(app: FastifyInstance) {
   app.get('/admin/referrals/accounts', adminAccess, async (request) => {
     const query = request.query as Record<string, unknown>;
     return getAdminReferralAccounts(parseAdminReferralQuery(query));
+  });
+
+  app.post('/admin/referrals/referrers/:referrerId/benefit-codes', adminAccess, async (request, reply) => {
+    const params = request.params as { referrerId?: string };
+    const body = (request.body ?? {}) as { benefitCodeId?: string };
+    const referrerId = params.referrerId?.trim() ?? '';
+    const benefitCodeId = body.benefitCodeId?.trim() ?? '';
+
+    if (!referrerId || !benefitCodeId) {
+      return reply.badRequest('Hace falta indicar el referente y el BenefitCode a asignar.');
+    }
+
+    const [referrer, benefitCode] = await Promise.all([
+      prisma.referralReferrer.findUnique({
+        where: { id: referrerId },
+        select: { id: true },
+      }),
+      prisma.benefitCode.findUnique({
+        where: { id: benefitCodeId },
+        select: {
+          id: true,
+          code: true,
+          assignedReferrerId: true,
+        },
+      }),
+    ]);
+
+    if (!referrer) {
+      return reply.notFound('No encontramos el referente indicado.');
+    }
+
+    if (!benefitCode) {
+      return reply.notFound('No encontramos el BenefitCode indicado.');
+    }
+
+    if (benefitCode.assignedReferrerId && benefitCode.assignedReferrerId !== referrer.id) {
+      return reply.code(409).send({ message: 'Ese BenefitCode ya está asignado a otro referente.' });
+    }
+
+    await prisma.benefitCode.update({
+      where: { id: benefitCode.id },
+      data: { assignedReferrerId: referrer.id },
+    });
+
+    return { success: true, referrerId: referrer.id, benefitCodeId: benefitCode.id, code: benefitCode.code };
+  });
+
+  app.delete('/admin/referrals/referrers/:referrerId/benefit-codes/:benefitCodeId', adminAccess, async (request, reply) => {
+    const params = request.params as { referrerId?: string; benefitCodeId?: string };
+    const referrerId = params.referrerId?.trim() ?? '';
+    const benefitCodeId = params.benefitCodeId?.trim() ?? '';
+
+    if (!referrerId || !benefitCodeId) {
+      return reply.badRequest('Hace falta indicar el referente y el BenefitCode a desasignar.');
+    }
+
+    const benefitCode = await prisma.benefitCode.findUnique({
+      where: { id: benefitCodeId },
+      select: {
+        id: true,
+        code: true,
+        assignedReferrerId: true,
+      },
+    });
+
+    if (!benefitCode) {
+      return reply.notFound('No encontramos el BenefitCode indicado.');
+    }
+
+    if (benefitCode.assignedReferrerId !== referrerId) {
+      return reply.code(409).send({ message: 'Ese BenefitCode no está asignado a este referente.' });
+    }
+
+    await prisma.benefitCode.update({
+      where: { id: benefitCode.id },
+      data: { assignedReferrerId: null },
+    });
+
+    return { success: true, referrerId, benefitCodeId: benefitCode.id, code: benefitCode.code };
   });
 
   app.post('/admin/referrals/referrers/:referrerId/send-kit', adminAccess, async (request, reply) => {

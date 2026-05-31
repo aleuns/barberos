@@ -1,5 +1,8 @@
 import {
+  AccountSubscriptionStatus,
   AccountPlan,
+  BenefitCodeScope,
+  BenefitCodeStatus,
   Prisma,
   ReferralPointLedgerType,
   ReferralPromotionType,
@@ -14,6 +17,7 @@ import {
 import { DEFAULT_REFERRAL_FREE_DAYS, buildReferralInvitationPath, normalizeReferralCode } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { sendMail } from '../lib/mail';
+import { getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow } from './benefit-codes.service';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -189,6 +193,65 @@ function buildReferralShareText(input: { publicName: string; code: string; freeD
     `Beneficio para invitados: ${input.freeDays} días gratis.`,
     `Link: ${input.publicLink}`,
   ].join('\n');
+}
+
+function serializeAssignedBenefitCode(code: {
+  id: string;
+  code: string;
+  scope: BenefitCodeScope;
+  status: BenefitCodeStatus;
+  maxUses: number | null;
+  usedCount: number;
+  startsAt: Date | null;
+  expiresAt: Date | null;
+  reason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    accessStatus: AccountSubscriptionStatus;
+    effectivePlan: AccountPlan | null;
+    defaultDurationDays: number | null;
+  };
+}, now = new Date()) {
+  const remainingUses = code.maxUses === null ? null : Math.max(code.maxUses - code.usedCount, 0);
+
+  return {
+    id: code.id,
+    code: code.code,
+    scope: code.scope,
+    status: getEffectiveBenefitCodeStatus({
+      status: code.status,
+      startsAt: code.startsAt,
+      expiresAt: code.expiresAt,
+    }, now),
+    storedStatus: code.status,
+    maxUses: code.maxUses,
+    usedCount: code.usedCount,
+    remainingUses,
+    startsAt: code.startsAt?.toISOString() ?? null,
+    expiresAt: code.expiresAt?.toISOString() ?? null,
+    reason: code.reason,
+    isApplicableNow: isBenefitCodeApplicableNow({
+      status: code.status,
+      startsAt: code.startsAt,
+      expiresAt: code.expiresAt,
+    }, now),
+    template: {
+      id: code.template.id,
+      code: code.template.code,
+      name: code.template.name,
+      description: code.template.description,
+      accessStatus: code.template.accessStatus,
+      effectivePlan: code.template.effectivePlan,
+      defaultDurationDays: code.template.defaultDurationDays,
+    },
+    createdAt: code.createdAt.toISOString(),
+    updatedAt: code.updatedAt.toISOString(),
+  };
 }
 
 function normalizeReferralFreeDays(value?: number | null) {
@@ -873,6 +936,33 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
             createdAt: true,
           },
         },
+        assignedBenefitCodes: {
+          orderBy: [{ createdAt: 'desc' }],
+          select: {
+            id: true,
+            code: true,
+            scope: true,
+            status: true,
+            maxUses: true,
+            usedCount: true,
+            startsAt: true,
+            expiresAt: true,
+            reason: true,
+            createdAt: true,
+            updatedAt: true,
+            template: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                description: true,
+                accessStatus: true,
+                effectivePlan: true,
+                defaultDurationDays: true,
+              },
+            },
+          },
+        },
         referrals: {
           where: referralWhere,
           orderBy: [{ registeredAt: 'desc' }],
@@ -959,6 +1049,8 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
       widgetSnippet: publicAssets.widgetSnippet,
       qrSvgUrl: publicAssets.qrSvgUrl,
       qrPngUrl: publicAssets.qrPngUrl,
+      assignedBenefitCodes: item.assignedBenefitCodes.map((entry) => serializeAssignedBenefitCode(entry)),
+      assignedBenefitCodesCount: item.assignedBenefitCodes.length,
       shareText: primaryCode
         ? buildReferralShareText({
             publicName,
@@ -1531,7 +1623,7 @@ export async function getMyReferralSummary(accountId: string, db: DbClient = pri
   const referrer = await ensureReferralReferrerForAccount(accountId, db);
   const code = await ensureReferralCodeForAccount(accountId, db);
 
-  const [counts, rewardLedger, receivedReferral] = await Promise.all([
+  const [counts, rewardLedger, receivedReferral, assignedBenefitCodes] = await Promise.all([
     db.referral.groupBy({
       by: ['status'],
       where: { referrerId: referrer.id },
@@ -1579,6 +1671,34 @@ export async function getMyReferralSummary(accountId: string, db: DbClient = pri
         },
       },
     }),
+    db.benefitCode.findMany({
+      where: { assignedReferrerId: referrer.id },
+      orderBy: [{ createdAt: 'desc' }],
+      select: {
+        id: true,
+        code: true,
+        scope: true,
+        status: true,
+        maxUses: true,
+        usedCount: true,
+        startsAt: true,
+        expiresAt: true,
+        reason: true,
+        createdAt: true,
+        updatedAt: true,
+        template: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            description: true,
+            accessStatus: true,
+            effectivePlan: true,
+            defaultDurationDays: true,
+          },
+        },
+      },
+    }),
   ]);
 
   const groupedCounts = counts.reduce<Record<string, number>>((accumulator, item) => {
@@ -1621,6 +1741,45 @@ export async function getMyReferralSummary(accountId: string, db: DbClient = pri
           pointsAwardedAt: receivedReferral.referredPointsAwardedAt,
         }
       : null,
+    assignedBenefitCodes: assignedBenefitCodes.map((entry) => serializeAssignedBenefitCode(entry)),
+  };
+}
+
+export async function getMyReferralBenefitCodes(accountId: string, db: DbClient = prisma) {
+  const referrer = await ensureReferralReferrerForAccount(accountId, db);
+  const ownReferralCode = await ensureReferralCodeForAccount(accountId, db);
+  const items = await db.benefitCode.findMany({
+    where: { assignedReferrerId: referrer.id },
+    orderBy: [{ createdAt: 'desc' }],
+    select: {
+      id: true,
+      code: true,
+      scope: true,
+      status: true,
+      maxUses: true,
+      usedCount: true,
+      startsAt: true,
+      expiresAt: true,
+      reason: true,
+      createdAt: true,
+      updatedAt: true,
+      template: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          description: true,
+          accessStatus: true,
+          effectivePlan: true,
+          defaultDurationDays: true,
+        },
+      },
+    },
+  });
+
+  return {
+    referralCode: ownReferralCode.code,
+    items: items.map((entry) => serializeAssignedBenefitCode(entry)),
   };
 }
 

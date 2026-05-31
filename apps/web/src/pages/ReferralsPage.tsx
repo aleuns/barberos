@@ -1,8 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, Gift, MessageCircle, Users } from 'lucide-react';
+import { buildRegisterPath, type AccountPlan } from '@barberos/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { buildMarketingSiteUrl } from '../lib/marketingSite';
+
+type ReferralBenefitCode = {
+  id: string;
+  code: string;
+  status: string;
+  storedStatus: string;
+  maxUses: number | null;
+  usedCount: number;
+  remainingUses: number | null;
+  startsAt: string | null;
+  expiresAt: string | null;
+  reason: string | null;
+  isApplicableNow: boolean;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    accessStatus: string;
+    effectivePlan: AccountPlan | null;
+    defaultDurationDays: number | null;
+  };
+};
 
 type ReferralSummary = {
   code: string;
@@ -32,6 +56,7 @@ type ReferralSummary = {
     awardedPoints: number;
     pointsAwardedAt: string | null;
   } | null;
+  assignedBenefitCodes: ReferralBenefitCode[];
 };
 
 type ReferralItem = {
@@ -90,14 +115,16 @@ export function ReferralsPage() {
   const { account } = useAuth();
   const [summary, setSummary] = useState<ReferralSummary | null>(null);
   const [items, setItems] = useState<ReferralItem[]>([]);
+  const [benefitCodes, setBenefitCodes] = useState<ReferralBenefitCode[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
-    void Promise.all([api.get('/me/referrals/summary'), api.get('/me/referrals')])
-      .then(([summaryResponse, itemsResponse]) => {
+    void Promise.all([api.get('/me/referrals/summary'), api.get('/me/referrals'), api.get('/me/referrals/benefit-codes')])
+      .then(([summaryResponse, itemsResponse, benefitCodesResponse]) => {
         setSummary(summaryResponse.data);
         setItems(itemsResponse.data.items ?? []);
+        setBenefitCodes(benefitCodesResponse.data.items ?? summaryResponse.data.assignedBenefitCodes ?? []);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -132,6 +159,17 @@ export function ReferralsPage() {
 
   if (!summary) {
     return <div className="text-stone-500">No pudimos cargar tus referidos.</div>;
+  }
+
+  const referralCode = summary.code;
+
+  function buildAssignedBenefitLink(item: ReferralBenefitCode) {
+    const plan = item.template.effectivePlan ?? 'PROFESSIONAL';
+    return buildMarketingSiteUrl(buildRegisterPath({
+      plan,
+      referralCode,
+      benefitCode: item.code,
+    }));
   }
 
   const cards = [
@@ -196,6 +234,71 @@ export function ReferralsPage() {
             <p className="mt-4 font-display text-4xl text-ink">{card.value}</p>
           </div>
         ))}
+      </div>
+
+      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-display text-2xl text-ink">Códigos comerciales asignados</h2>
+            <p className="mt-2 max-w-3xl text-sm text-stone-600">Estos BenefitCodes los asigna Superadmin. Vos podés copiarlos y compartir un link que combine tu `ReferralCode` con el beneficio comercial, sin tocar duración, plan ni reglas.</p>
+          </div>
+          <div className="rounded-2xl border border-stone-200 bg-sand px-4 py-3 text-sm text-stone-700">
+            {benefitCodes.length} códigos disponibles
+          </div>
+        </div>
+
+        {benefitCodes.length === 0 ? (
+          <div className="mt-6 rounded-3xl border border-dashed border-stone-300 bg-sand p-8 text-center text-sm text-stone-600">
+            Superadmin todavía no te asignó BenefitCodes comerciales.
+          </div>
+        ) : (
+          <div className="mt-6 grid gap-4 xl:grid-cols-2">
+            {benefitCodes.map((item) => {
+              const shareLink = buildAssignedBenefitLink(item);
+              return (
+                <div key={item.id} className="rounded-3xl border border-stone-200 bg-sand/40 p-5 shadow-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-copper">BenefitCode</p>
+                      <p className="mt-2 font-display text-3xl text-ink">{item.code}</p>
+                      <p className="mt-2 text-sm font-semibold text-stone-800">{item.template.name}</p>
+                      <p className="mt-1 text-sm text-stone-600">{item.template.defaultDurationDays ? `${item.template.defaultDurationDays} días de duración por default.` : 'Duración definida por el template.'}</p>
+                    </div>
+                    <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${item.isApplicableNow ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                      {item.isApplicableNow ? 'Disponible ahora' : item.status}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 md:grid-cols-3">
+                    <div className="rounded-2xl border border-stone-200 bg-white p-3 text-sm text-stone-700">
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usos</p>
+                      <p className="mt-1 font-semibold text-stone-900">{item.usedCount}{item.maxUses === null ? ' / sin tope' : ` / ${item.maxUses}`}</p>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-white p-3 text-sm text-stone-700">
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Quedan</p>
+                      <p className="mt-1 font-semibold text-stone-900">{item.remainingUses === null ? 'Sin límite' : item.remainingUses}</p>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-white p-3 text-sm text-stone-700">
+                      <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</p>
+                      <p className="mt-1 font-semibold text-stone-900">{item.template.effectivePlan ?? 'Sin override'}</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Link compartible</p>
+                    <p className="mt-2 break-all text-sm text-stone-800">{shareLink}</p>
+                    <p className="mt-2 text-xs text-stone-500">Este link mantiene tu identificación de referente y agrega el beneficio comercial asignado.</p>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => copyText(item.code, 'BenefitCode copiado.')}> <Copy className="mr-2 inline-block" size={16} /> Copiar BenefitCode</button>
+                    <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => copyText(shareLink, 'Link comercial copiado.')}> <Copy className="mr-2 inline-block" size={16} /> Copiar link comercial</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">

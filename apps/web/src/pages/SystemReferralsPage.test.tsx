@@ -5,9 +5,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemReferralsPage } from './SystemReferralsPage';
 
-const { getMock, postMock, writeTextMock } = vi.hoisted(() => ({
+const { getMock, postMock, deleteMock, writeTextMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
+  deleteMock: vi.fn(),
   writeTextMock: vi.fn(),
 }));
 
@@ -15,6 +16,7 @@ vi.mock('../lib/api', () => ({
   api: {
     get: (...args: unknown[]) => getMock(...args),
     post: (...args: unknown[]) => postMock(...args),
+    delete: (...args: unknown[]) => deleteMock(...args),
   },
 }));
 
@@ -22,6 +24,7 @@ describe('SystemReferralsPage', () => {
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
+    deleteMock.mockReset();
     writeTextMock.mockReset();
 
     Object.defineProperty(window.navigator, 'clipboard', {
@@ -90,6 +93,31 @@ describe('SystemReferralsPage', () => {
                 qrSvgUrl: null,
                 qrPngUrl: null,
                 shareText: 'Probalo 60 dias',
+                assignedBenefitCodesCount: 1,
+                assignedBenefitCodes: [
+                  {
+                    id: 'benefit-1',
+                    code: 'PROMOREFERENTE',
+                    status: 'ACTIVE',
+                    storedStatus: 'ACTIVE',
+                    maxUses: 25,
+                    usedCount: 4,
+                    remainingUses: 21,
+                    startsAt: null,
+                    expiresAt: null,
+                    reason: 'Campaña de referente',
+                    isApplicableNow: true,
+                    template: {
+                      id: 'template-1',
+                      code: 'PROMO45',
+                      name: 'Promo 45 días',
+                      description: null,
+                      accessStatus: 'ACTIVE',
+                      effectivePlan: 'PROFESSIONAL',
+                      defaultDurationDays: 45,
+                    },
+                  },
+                ],
                 referrals: [],
               },
             ],
@@ -131,8 +159,67 @@ describe('SystemReferralsPage', () => {
         });
       }
 
+      if (url === '/system/benefits/templates') {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 'template-1',
+                code: 'PROMO45',
+                name: 'Promo 45 días',
+                description: null,
+                effectivePlan: 'PROFESSIONAL',
+                defaultDurationDays: 45,
+                active: true,
+              },
+            ],
+          },
+        });
+      }
+
+      if (url === '/system/benefits/codes') {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 'benefit-1',
+                code: 'PROMOREFERENTE',
+                scope: 'PARTNER',
+                status: 'ACTIVE',
+                storedStatus: 'ACTIVE',
+                maxUses: 25,
+                usedCount: 4,
+                remainingUses: 21,
+                startsAt: null,
+                expiresAt: null,
+                reason: 'Campaña de referente',
+                isApplicableNow: true,
+                assignedReferrer: {
+                  id: 'cmprg7kjb0004qI7wm2f8euxe',
+                  displayName: 'Referente Nuevo',
+                  publicName: 'Referente Nuevo',
+                  accountId: 'ref-ext-1',
+                  accountBusinessName: 'Referente Nuevo',
+                },
+                template: {
+                  id: 'template-1',
+                  code: 'PROMO45',
+                  name: 'Promo 45 días',
+                  description: null,
+                  accessStatus: 'ACTIVE',
+                  effectivePlan: 'PROFESSIONAL',
+                  defaultDurationDays: 45,
+                },
+              },
+            ],
+          },
+        });
+      }
+
       return Promise.reject(new Error(`Unexpected GET ${url}`));
     });
+
+    deleteMock.mockResolvedValue({ data: { success: true } });
   });
 
   afterEach(() => {
@@ -146,7 +233,7 @@ describe('SystemReferralsPage', () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(6));
 
     expect(screen.getAllByText('Referente Nuevo').length).toBeGreaterThan(0);
     expect(document.body.textContent?.includes('1 referentes filtrados.')).toBe(true);
@@ -208,6 +295,13 @@ describe('SystemReferralsPage', () => {
     expect(screen.getByRole('button', { name: 'Ajustar puntos' })).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Pausar' })).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Archivar' })).not.toBeNull();
+    expect(screen.getByText('Beneficios comerciales')).not.toBeNull();
+    expect(screen.getAllByText('PROMOREFERENTE').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Copiar BenefitCode' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Copiar link comercial' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Quitar' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Asignar código existente' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Crear y asignar' })).not.toBeNull();
 
     fireEvent.click(assetsScope.getByRole('button', { name: 'Copiar link público' }));
 

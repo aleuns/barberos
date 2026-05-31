@@ -1,8 +1,10 @@
 import { Copy, Link2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { buildRegisterPath, type AccountPlan } from '@barberos/shared';
 import { QRCodeSVG } from 'qrcode.react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { buildMarketingSiteUrl } from '../lib/marketingSite';
 import { SystemBreadcrumb, SystemPageHeader, formatDateTime } from './SystemShared';
 
 type Pagination = {
@@ -62,6 +64,29 @@ type AdminReferralAccount = {
   qrSvgUrl: string | null;
   qrPngUrl: string | null;
   shareText: string;
+  assignedBenefitCodesCount: number;
+  assignedBenefitCodes: Array<{
+    id: string;
+    code: string;
+    status: string;
+    storedStatus: string;
+    maxUses: number | null;
+    usedCount: number;
+    remainingUses: number | null;
+    startsAt: string | null;
+    expiresAt: string | null;
+    reason: string | null;
+    isApplicableNow: boolean;
+    template: {
+      id: string;
+      code: string;
+      name: string;
+      description: string | null;
+      accessStatus: string;
+      effectivePlan: AccountPlan | null;
+      defaultDurationDays: number | null;
+    };
+  }>;
   referrals: Array<{
     id: string;
     status: string;
@@ -80,6 +105,47 @@ type AdminReferralAccount = {
     referredBusinessName: string;
     referredPlan: string;
   }>;
+};
+
+type SystemBenefitCode = {
+  id: string;
+  code: string;
+  scope: string;
+  status: string;
+  storedStatus: string;
+  maxUses: number | null;
+  usedCount: number;
+  remainingUses: number | null;
+  startsAt: string | null;
+  expiresAt: string | null;
+  reason: string | null;
+  isApplicableNow: boolean;
+  assignedReferrer: {
+    id: string;
+    displayName: string;
+    publicName: string | null;
+    accountId: string | null;
+    accountBusinessName: string | null;
+  } | null;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    accessStatus: string;
+    effectivePlan: AccountPlan | null;
+    defaultDurationDays: number | null;
+  };
+};
+
+type SystemBenefitTemplate = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  effectivePlan: AccountPlan | null;
+  defaultDurationDays: number | null;
+  active: boolean;
 };
 
 type AuditItem = {
@@ -240,6 +306,28 @@ function getReferralWidgetSnippet(item: Pick<AdminReferralAccount, 'code'>) {
   return `<iframe src="${widgetUrl}" width="100%" height="220" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
 }
 
+function getBenefitShareUrl(referrer: Pick<AdminReferralAccount, 'code'>, benefitCode: Pick<SystemBenefitCode, 'code' | 'template'> | AdminReferralAccount['assignedBenefitCodes'][number]) {
+  const path = buildRegisterPath({
+    plan: benefitCode.template.effectivePlan ?? 'PROFESSIONAL',
+    referralCode: referrer.code ?? undefined,
+    benefitCode: benefitCode.code,
+  });
+
+  return buildMarketingSiteUrl(path);
+}
+
+async function loadBenefitCatalogData() {
+  const [templatesResponse, codesResponse] = await Promise.all([
+    api.get('/system/benefits/templates'),
+    api.get('/system/benefits/codes'),
+  ]);
+
+  return {
+    templates: templatesResponse.data.items as SystemBenefitTemplate[],
+    codes: codesResponse.data.items as SystemBenefitCode[],
+  };
+}
+
 async function loadReferralsData(args: {
   filters: {
     referrer: string;
@@ -316,6 +404,8 @@ export function SystemReferralsPage() {
   const [auditPagination, setAuditPagination] = useState<Pagination | null>(null);
   const [ledger, setLedger] = useState<LedgerItem[]>([]);
   const [ledgerPagination, setLedgerPagination] = useState<Pagination | null>(null);
+  const [benefitTemplates, setBenefitTemplates] = useState<SystemBenefitTemplate[]>([]);
+  const [benefitCodesCatalog, setBenefitCodesCatalog] = useState<SystemBenefitCode[]>([]);
   const [loading, setLoading] = useState(true);
   const [accountsPage, setAccountsPage] = useState(1);
   const [auditPage, setAuditPage] = useState(1);
@@ -323,9 +413,18 @@ export function SystemReferralsPage() {
   const [activatingAccountId, setActivatingAccountId] = useState<string | null>(null);
   const [settlingLedgerId, setSettlingLedgerId] = useState<string | null>(null);
   const [workingReferrerId, setWorkingReferrerId] = useState<string | null>(null);
+  const [assigningBenefitCodeId, setAssigningBenefitCodeId] = useState<string | null>(null);
+  const [creatingBenefitCode, setCreatingBenefitCode] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [detailReferrerId, setDetailReferrerId] = useState<string | null>(null);
   const [creatingReferrer, setCreatingReferrer] = useState(false);
+  const [selectedBenefitCodeId, setSelectedBenefitCodeId] = useState('');
+  const [createBenefitForm, setCreateBenefitForm] = useState({
+    templateId: '',
+    code: '',
+    maxUses: '',
+    reason: '',
+  });
   const [createForm, setCreateForm] = useState({
     type: 'EXTERNAL',
     displayName: '',
@@ -397,6 +496,27 @@ export function SystemReferralsPage() {
     };
   }, [accountsPage, auditPage, ledgerPage, filters]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadBenefitCatalogData().then((data) => {
+      if (cancelled) {
+        return;
+      }
+
+      setBenefitTemplates(data.templates);
+      setBenefitCodesCatalog(data.codes);
+      setCreateBenefitForm((current) => ({
+        ...current,
+        templateId: current.templateId || data.templates[0]?.id || '',
+      }));
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function refreshData() {
     const data = await loadReferralsData({ filters, accountsPage, auditPage, ledgerPage });
     setSummary(data.summary);
@@ -406,6 +526,12 @@ export function SystemReferralsPage() {
     setAuditPagination(data.auditPagination ?? null);
     setLedger(data.ledger);
     setLedgerPagination(data.ledgerPagination ?? null);
+  }
+
+  async function refreshBenefitCatalog() {
+    const data = await loadBenefitCatalogData();
+    setBenefitTemplates(data.templates);
+    setBenefitCodesCatalog(data.codes);
   }
 
   async function activateManual(accountId: string) {
@@ -485,6 +611,14 @@ export function SystemReferralsPage() {
     await navigator.clipboard.writeText(widgetSnippet);
   }
 
+  async function copyBenefitCode(value: string) {
+    await navigator.clipboard.writeText(value);
+  }
+
+  async function copyBenefitLink(item: AdminReferralAccount, benefitCode: AdminReferralAccount['assignedBenefitCodes'][number]) {
+    await navigator.clipboard.writeText(getBenefitShareUrl(item, benefitCode));
+  }
+
   async function runReferrerAction(referrerId: string, action: 'activate' | 'pause' | 'archive' | 'renew-code' | 'send-kit', payload?: Record<string, unknown>) {
     try {
       setWorkingReferrerId(referrerId);
@@ -560,6 +694,7 @@ export function SystemReferralsPage() {
   const detailReferrerPublicUrl = detailReferrer ? getReferralPublicUrl(detailReferrer) : '';
   const detailReferrerWidgetSnippet = detailReferrer ? getReferralWidgetSnippet(detailReferrer) : '';
   const detailLedger = useMemo(() => visibleLedger.filter((item) => item.referrer?.id === detailReferrerId).slice(0, 5), [detailReferrerId, visibleLedger]);
+  const assignableBenefitCodes = useMemo(() => benefitCodesCatalog.filter((item) => !item.assignedReferrer || item.assignedReferrer.id === detailReferrerId), [benefitCodesCatalog, detailReferrerId]);
 
   async function toggleReferrerStatus(item: AdminReferralAccount) {
     await runReferrerAction(item.referrerId, item.status === 'ACTIVE' ? 'pause' : 'activate');
@@ -580,6 +715,63 @@ export function SystemReferralsPage() {
     }
 
     await runReferrerAction(item.referrerId, 'send-kit');
+  }
+
+  async function assignExistingBenefitCode(item: AdminReferralAccount) {
+    if (!selectedBenefitCodeId) {
+      return;
+    }
+
+    try {
+      setAssigningBenefitCodeId(item.referrerId);
+      await api.post(`/admin/referrals/referrers/${item.referrerId}/benefit-codes`, {
+        benefitCodeId: selectedBenefitCodeId,
+      });
+      setSelectedBenefitCodeId('');
+      await Promise.all([refreshData(), refreshBenefitCatalog()]);
+    } finally {
+      setAssigningBenefitCodeId(null);
+    }
+  }
+
+  async function createAndAssignBenefitCode(item: AdminReferralAccount) {
+    if (!createBenefitForm.templateId || !createBenefitForm.code.trim()) {
+      return;
+    }
+
+    try {
+      setCreatingBenefitCode(true);
+      const created = await api.post('/system/benefits/codes', {
+        benefitTemplateId: createBenefitForm.templateId,
+        code: createBenefitForm.code.trim(),
+        scope: 'PARTNER',
+        status: 'ACTIVE',
+        maxUses: createBenefitForm.maxUses.trim() ? Number(createBenefitForm.maxUses) : null,
+        reason: createBenefitForm.reason.trim() || null,
+      });
+      await api.post(`/admin/referrals/referrers/${item.referrerId}/benefit-codes`, {
+        benefitCodeId: created.data.id,
+      });
+      setCreateBenefitForm((current) => ({
+        ...current,
+        code: '',
+        maxUses: '',
+        reason: '',
+      }));
+      await Promise.all([refreshData(), refreshBenefitCatalog()]);
+    } finally {
+      setCreatingBenefitCode(false);
+    }
+  }
+
+  async function unassignBenefitCode(item: AdminReferralAccount, benefitCodeId: string) {
+    try {
+      setAssigningBenefitCodeId(item.referrerId);
+      await api.delete(`/admin/referrals/referrers/${item.referrerId}/benefit-codes/${benefitCodeId}`);
+      await Promise.all([refreshData(), refreshBenefitCatalog()]);
+    } finally {
+      setAssigningBenefitCodeId(null);
+    }
   }
 
   if (loading) {
@@ -813,6 +1005,90 @@ export function SystemReferralsPage() {
                     ) : (
                       <div className="grid h-32 w-32 place-items-center rounded-2xl border border-dashed border-stone-300 px-3 text-center text-xs text-stone-500">No hay QR disponible para este referente.</div>
                     )}
+                  </div>
+                </div>
+              </section>
+
+              <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-ink">Beneficios comerciales</h3>
+                    <p className="mt-1 text-xs text-stone-500">Superadmin puede asociar BenefitCodes existentes o crear uno nuevo desde un template ya definido. El referente sólo ve y comparte estos códigos.</p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-sand px-3 py-2 text-sm text-stone-700">
+                    {detailReferrer.assignedBenefitCodesCount} asignados
+                  </div>
+                </div>
+
+                {detailReferrer.assignedBenefitCodes.length > 0 ? (
+                  <div className="mt-4 space-y-3">
+                    {detailReferrer.assignedBenefitCodes.map((benefitCode) => (
+                      <div key={benefitCode.id} className="rounded-2xl border border-stone-200 bg-sand/40 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-copper">BenefitCode</p>
+                            <p className="mt-1 text-lg font-semibold text-stone-900">{benefitCode.code}</p>
+                            <p className="mt-1 text-sm text-stone-700">{benefitCode.template.name}</p>
+                          </div>
+                          <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${benefitCode.isApplicableNow ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                            {benefitCode.isApplicableNow ? 'Aplicable ahora' : benefitCode.status}
+                          </span>
+                        </div>
+                        <div className="mt-3 grid gap-3 md:grid-cols-3">
+                          <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usos</p><p className="mt-1 text-sm text-stone-900">{benefitCode.usedCount}{benefitCode.maxUses === null ? ' / sin tope' : ` / ${benefitCode.maxUses}`}</p></div>
+                          <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Restantes</p><p className="mt-1 text-sm text-stone-900">{benefitCode.remainingUses === null ? 'Sin límite' : benefitCode.remainingUses}</p></div>
+                          <div><p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</p><p className="mt-1 text-sm text-stone-900">{benefitCode.template.effectivePlan ?? 'Sin override'}</p></div>
+                        </div>
+                        <div className="mt-3 rounded-2xl border border-stone-200 bg-white p-3">
+                          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Link comercial</p>
+                          <p className="mt-1 break-all text-sm text-stone-900">{getBenefitShareUrl(detailReferrer, benefitCode)}</p>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void copyBenefitCode(benefitCode.code)}>Copiar BenefitCode</button>
+                          <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void copyBenefitLink(detailReferrer, benefitCode)}>Copiar link comercial</button>
+                          <button type="button" disabled={assigningBenefitCodeId === detailReferrer.referrerId} className="rounded-2xl border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void unassignBenefitCode(detailReferrer, benefitCode.id)}>Quitar</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-sand p-4 text-sm text-stone-600">
+                    Este referente todavía no tiene BenefitCodes comerciales asignados.
+                  </div>
+                )}
+
+                <div className="mt-5 grid gap-4 xl:grid-cols-2">
+                  <div className="rounded-2xl border border-stone-200 bg-sand/50 p-4">
+                    <p className="text-sm font-semibold text-stone-900">Asignar BenefitCode existente</p>
+                    <p className="mt-1 text-xs text-stone-500">Sólo aparecen códigos libres o ya asociados a este mismo referente.</p>
+                    <select className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3" value={selectedBenefitCodeId} onChange={(event) => setSelectedBenefitCodeId(event.target.value)}>
+                      <option value="">Seleccionar BenefitCode</option>
+                      {assignableBenefitCodes.map((benefitCode) => (
+                        <option key={benefitCode.id} value={benefitCode.id}>{benefitCode.code} · {benefitCode.template.name}</option>
+                      ))}
+                    </select>
+                    <button type="button" disabled={!selectedBenefitCodeId || assigningBenefitCodeId === detailReferrer.referrerId} className="mt-3 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void assignExistingBenefitCode(detailReferrer)}>
+                      Asignar código existente
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-stone-200 bg-sand/50 p-4">
+                    <p className="text-sm font-semibold text-stone-900">Crear y asignar nuevo BenefitCode</p>
+                    <p className="mt-1 text-xs text-stone-500">Se crea sobre un template existente. El referente no puede alterar plan, duración ni reglas del beneficio.</p>
+                    <div className="mt-3 grid gap-3">
+                      <select className="rounded-2xl border border-stone-300 px-4 py-3" value={createBenefitForm.templateId} onChange={(event) => setCreateBenefitForm((current) => ({ ...current, templateId: event.target.value }))}>
+                        <option value="">Seleccionar template</option>
+                        {benefitTemplates.map((template) => (
+                          <option key={template.id} value={template.id}>{template.name} · {template.code}</option>
+                        ))}
+                      </select>
+                      <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Código comercial" value={createBenefitForm.code} onChange={(event) => setCreateBenefitForm((current) => ({ ...current, code: event.target.value.toUpperCase() }))} />
+                      <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" min="1" placeholder="Máximo de usos opcional" value={createBenefitForm.maxUses} onChange={(event) => setCreateBenefitForm((current) => ({ ...current, maxUses: event.target.value }))} />
+                      <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder="Motivo interno" value={createBenefitForm.reason} onChange={(event) => setCreateBenefitForm((current) => ({ ...current, reason: event.target.value }))} />
+                    </div>
+                    <button type="button" disabled={!createBenefitForm.templateId || !createBenefitForm.code.trim() || creatingBenefitCode} className="mt-3 rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void createAndAssignBenefitCode(detailReferrer)}>
+                      {creatingBenefitCode ? 'Creando código...' : 'Crear y asignar'}
+                    </button>
                   </div>
                 </div>
               </section>
