@@ -813,7 +813,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         const referralValidation = input.referralCode
           ? await validateReferralCode(input.referralCode, tx)
           : null;
+        const referralDefaultBenefitCode = referralValidation?.valid && referralValidation.item?.defaultBenefitCode?.isApplicableNow
+          ? referralValidation.item.defaultBenefitCode.code
+          : null;
         const trialDays = referralValidation && account.plan === 'INITIAL'
+          && !referralDefaultBenefitCode
           ? Math.max(INITIAL_TRIAL_DAYS, resolveReferralTrialDays(referralValidation))
           : undefined;
 
@@ -839,12 +843,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           payload: await serializeSession(app, hydratedUser, null, null, visibleBarberias),
           userId: user.id,
           accountId: account.id,
+          referralDefaultBenefitCode,
         };
       });
 
       payload = registrationResult.payload;
       createdUserId = registrationResult.userId;
       createdAccountId = registrationResult.accountId;
+      const effectiveBenefitCode = input.benefitCode || registrationResult.referralDefaultBenefitCode;
+      registerBenefitCode = effectiveBenefitCode
+        ? {
+            code: effectiveBenefitCode,
+            applied: false,
+            message: '',
+          }
+        : null;
     } catch (error) {
       if (error instanceof Error && (error.message === INVALID_REFERRAL_CODE_MESSAGE || error.message.includes('referido'))) {
         return reply.badRequest(error.message);
@@ -853,14 +866,16 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       throw error;
     }
 
-    if (input.benefitCode && createdAccountId && createdUserId) {
+    if (registerBenefitCode?.code && createdAccountId && createdUserId) {
       try {
         await applyBenefitCodeToAccount({
-          code: input.benefitCode,
+          code: registerBenefitCode.code,
           accountId: createdAccountId,
           createdByUserId: createdUserId,
-          reason: `Código público aplicado durante el alta: ${input.benefitCode}`,
-          source: 'PUBLIC_REGISTER_BENEFIT_CODE',
+          reason: input.benefitCode
+            ? `Código público aplicado durante el alta: ${registerBenefitCode.code}`
+            : `BenefitCode por defecto aplicado desde ReferralCode: ${registerBenefitCode.code}`,
+          source: input.benefitCode ? 'PUBLIC_REGISTER_BENEFIT_CODE' : 'PUBLIC_REGISTER_REFERRAL_DEFAULT_BENEFIT_CODE',
         });
 
         const refreshedUser = await findUserForAuth({ id: createdUserId });
@@ -871,7 +886,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         const visibleBarberias = await loadVisibleBarberiasForUser(refreshedUser);
         payload = await serializeSession(app, refreshedUser, null, null, visibleBarberias);
         registerBenefitCode = {
-          code: input.benefitCode,
+          code: registerBenefitCode.code,
           applied: true,
           message: 'Tu beneficio fue aplicado correctamente.',
         };
@@ -881,9 +896,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         }
 
         registerBenefitCode = {
-          code: input.benefitCode,
+          code: registerBenefitCode.code,
           applied: false,
-          message: 'Registramos tu cuenta, pero el código promocional ya no estaba disponible.',
+          message: input.benefitCode
+            ? 'Registramos tu cuenta, pero el código promocional ya no estaba disponible.'
+            : 'Registramos tu cuenta, pero el beneficio comercial asociado al código de invitación ya no estaba disponible.',
         };
       }
     }

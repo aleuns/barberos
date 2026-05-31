@@ -448,6 +448,204 @@ test('register applies a valid benefit code without mutating the real subscripti
   }
 });
 
+test('register uses the referral default BenefitCode before falling back to freeDays', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture();
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const registerEmail = `register-referral-default-benefit-${suffix}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+  let referrerIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const referrerUser = await prisma.usuario.create({
+      data: {
+        nombre: 'Referrer',
+        apellido: 'Benefit',
+        email: `referrer-default-benefit-${suffix}@example.com`,
+        passwordHash: 'secret',
+      },
+    });
+
+    const referrerAccount = await prisma.cuenta.create({
+      data: {
+        ownerId: referrerUser.id,
+        plan: 'PROFESSIONAL',
+        businessName: `Referrer Benefit ${suffix}`,
+        countryCode: 'AR',
+        slug: `referrer-benefit-${suffix}`,
+        branding: { create: { businessName: `Referrer Benefit ${suffix}` } },
+      },
+    });
+
+    referrerIds = { userId: referrerUser.id, accountId: referrerAccount.id };
+    const referralCode = await ensureReferralCodeForAccount(referrerAccount.id);
+    await prisma.referralCode.update({
+      where: { id: referralCode.id },
+      data: {
+        freeDays: 90,
+        defaultBenefitCodeId: benefitFixture.codeId,
+      },
+    });
+
+    const before = Date.now();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email: registerEmail,
+        telefono: '29044843',
+        businessName: 'Cuenta Trial Referral Benefit',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        referralCode: referralCode.code,
+      },
+    });
+    const after = Date.now();
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string; subscription: { nextBillingAt: string } };
+      registerBenefitCode: { code: string; applied: boolean; message: string } | null;
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    const nextBillingAt = Date.parse(body.account?.subscription.nextBillingAt ?? '');
+    const expectedMin = before + (59 * 24 * 60 * 60 * 1000);
+    const expectedMax = after + (61 * 24 * 60 * 60 * 1000);
+    const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: body.account?.id } });
+    const assignment = await prisma.benefitAssignment.findFirstOrThrow({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: benefitFixture.codeId,
+      },
+      select: {
+        benefitCodeId: true,
+      },
+    });
+
+    assert.ok(nextBillingAt >= expectedMin);
+    assert.ok(nextBillingAt <= expectedMax);
+    assert.equal(referral.status, 'ACTIVE');
+    assert.equal(assignment.benefitCodeId, benefitFixture.codeId);
+    assert.deepEqual(body.registerBenefitCode, {
+      code: benefitFixture.code,
+      applied: true,
+      message: 'Tu beneficio fue aplicado correctamente.',
+    });
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupRegisterResult(referrerIds);
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register prioriza benefitCode explícito sobre el default del ReferralCode', async () => {
+  const app = await buildServer();
+  const defaultBenefitFixture = await createBenefitCodeFixture();
+  const explicitBenefitFixture = await createBenefitCodeFixture();
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const registerEmail = `register-referral-explicit-benefit-${suffix}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+  let referrerIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const referrerUser = await prisma.usuario.create({
+      data: {
+        nombre: 'Referrer',
+        apellido: 'Explicit',
+        email: `referrer-explicit-${suffix}@example.com`,
+        passwordHash: 'secret',
+      },
+    });
+
+    const referrerAccount = await prisma.cuenta.create({
+      data: {
+        ownerId: referrerUser.id,
+        plan: 'PROFESSIONAL',
+        businessName: `Referrer Explicit ${suffix}`,
+        countryCode: 'AR',
+        slug: `referrer-explicit-${suffix}`,
+        branding: { create: { businessName: `Referrer Explicit ${suffix}` } },
+      },
+    });
+
+    referrerIds = { userId: referrerUser.id, accountId: referrerAccount.id };
+    const referralCode = await ensureReferralCodeForAccount(referrerAccount.id);
+    await prisma.referralCode.update({
+      where: { id: referralCode.id },
+      data: {
+        freeDays: 90,
+        defaultBenefitCodeId: defaultBenefitFixture.codeId,
+      },
+    });
+
+    const before = Date.now();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email: registerEmail,
+        telefono: '29044843',
+        businessName: 'Cuenta Trial Explicit Benefit',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        referralCode: referralCode.code,
+        benefitCode: explicitBenefitFixture.code,
+      },
+    });
+    const after = Date.now();
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string; subscription: { nextBillingAt: string } };
+      registerBenefitCode: { code: string; applied: boolean; message: string } | null;
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    const nextBillingAt = Date.parse(body.account?.subscription.nextBillingAt ?? '');
+    const expectedMin = before + (59 * 24 * 60 * 60 * 1000);
+    const expectedMax = after + (61 * 24 * 60 * 60 * 1000);
+    const explicitAssignment = await prisma.benefitAssignment.findFirst({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: explicitBenefitFixture.codeId,
+      },
+      select: { benefitCodeId: true },
+    });
+    const defaultAssignmentCount = await prisma.benefitAssignment.count({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: defaultBenefitFixture.codeId,
+      },
+    });
+
+    assert.ok(nextBillingAt >= expectedMin);
+    assert.ok(nextBillingAt <= expectedMax);
+    assert.equal(explicitAssignment?.benefitCodeId, explicitBenefitFixture.codeId);
+    assert.equal(defaultAssignmentCount, 0);
+    assert.deepEqual(body.registerBenefitCode, {
+      code: explicitBenefitFixture.code,
+      applied: true,
+      message: 'Tu beneficio fue aplicado correctamente.',
+    });
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupRegisterResult(referrerIds);
+    await cleanupBenefitCodeFixture(defaultBenefitFixture);
+    await cleanupBenefitCodeFixture(explicitBenefitFixture);
+    await app.close();
+  }
+});
+
 test('register succeeds with warning when benefit code is not available', async () => {
   const app = await buildServer();
   const benefitFixture = await createBenefitCodeFixture({ maxUses: 1, usedCount: 1 });

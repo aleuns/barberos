@@ -725,6 +725,7 @@ model BenefitCode {
   updatedAt         DateTime           @updatedAt
   template          BenefitTemplate    @relation(fields: [benefitTemplateId], references: [id], onDelete: Cascade)
   assignedReferrer  ReferralReferrer?  @relation(fields: [assignedReferrerId], references: [id], onDelete: SetNull)
+  defaultForReferralCodes ReferralCode[] @relation("ReferralCodeDefaultBenefit")
   assignments       BenefitAssignment[]
 
   @@index([benefitTemplateId, status])
@@ -877,16 +878,19 @@ model ReferralCode {
   referrerType  ReferralReferrerType  @default(ACCOUNT)
   promotionType ReferralPromotionType @default(FREE_DAYS)
   freeDays      Int                   @default(60)
+  defaultBenefitCodeId String?
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
   referrer      ReferralReferrer      @relation(fields: [referrerId], references: [id], onDelete: Cascade)
   account       Cuenta?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  defaultBenefitCode BenefitCode?     @relation("ReferralCodeDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
   referrals     Referral[]
 
   @@index([active])
   @@index([referrerType])
   @@index([referrerId, active])
   @@index([accountId])
+  @@index([defaultBenefitCodeId])
 }
 
 model Referral {

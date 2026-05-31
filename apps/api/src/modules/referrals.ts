@@ -4,6 +4,8 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
 import {
+  buildReferralValidationMessage,
+  clearReferralReferrerDefaultBenefitCode,
   createReferralReferrer,
   createReferralRewardAdjustment,
   getAdminReferralAccounts,
@@ -16,6 +18,7 @@ import {
   getMyReferrals,
   listReferralRewardPolicies,
   renewReferralReferrerCode,
+  setReferralReferrerDefaultBenefitCode,
   sendReferralKit,
   settleReferralRewardLedgerEntry,
   updateReferralReferrerStatus,
@@ -83,7 +86,12 @@ export async function registerReferralRoutes(app: FastifyInstance) {
           referrerBusinessName: validation.item.businessName,
           promotionType: validation.item.promotionType,
           freeDays: validation.item.freeDays,
-          message: `Codigo valido. Este referido otorga ${validation.item.freeDays} dias gratis. Siempre se aplica el mayor beneficio entre el trial base y el codigo.`,
+          benefitSource: validation.item.defaultBenefitCode?.isApplicableNow ? 'DEFAULT_BENEFIT_CODE' : 'FREE_DAYS',
+          defaultBenefitCode: validation.item.defaultBenefitCode,
+          message: buildReferralValidationMessage({
+            freeDays: validation.item.freeDays,
+            defaultBenefitCode: validation.item.defaultBenefitCode,
+          }),
         }
       : {
           valid: false,
@@ -320,12 +328,80 @@ export async function registerReferralRoutes(app: FastifyInstance) {
       return reply.code(409).send({ message: 'Ese BenefitCode no está asignado a este referente.' });
     }
 
-    await prisma.benefitCode.update({
-      where: { id: benefitCode.id },
-      data: { assignedReferrerId: null },
+    await prisma.$transaction(async (tx) => {
+      await tx.referralCode.updateMany({
+        where: {
+          referrerId,
+          defaultBenefitCodeId: benefitCode.id,
+        },
+        data: {
+          defaultBenefitCodeId: null,
+        },
+      });
+
+      await tx.benefitCode.update({
+        where: { id: benefitCode.id },
+        data: { assignedReferrerId: null },
+      });
     });
 
     return { success: true, referrerId, benefitCodeId: benefitCode.id, code: benefitCode.code };
+  });
+
+  app.patch('/system/referrals/referrers/:referrerId/default-benefit-code', adminAccess, async (request, reply) => {
+    const params = request.params as { referrerId?: string };
+    const body = (request.body ?? {}) as { benefitCodeId?: string };
+    const referrerId = params.referrerId?.trim() ?? '';
+    const benefitCodeId = body.benefitCodeId?.trim() ?? '';
+
+    if (!referrerId || !benefitCodeId) {
+      return reply.badRequest('Hace falta indicar el referente y el BenefitCode por defecto.');
+    }
+
+    try {
+      const item = await setReferralReferrerDefaultBenefitCode(referrerId, {
+        benefitCodeId,
+        performedByUserId: request.authUser?.id ?? null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+      });
+
+      return item;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos configurar el BenefitCode por defecto.';
+      if (/no encontramos el referente/i.test(message) || /no encontramos el BenefitCode/i.test(message)) {
+        return reply.notFound(message);
+      }
+      if (/no está asignado a este referente/i.test(message) || /no está disponible para configurar/i.test(message)) {
+        return reply.code(409).send({ message });
+      }
+      return reply.badRequest(message);
+    }
+  });
+
+  app.delete('/system/referrals/referrers/:referrerId/default-benefit-code', adminAccess, async (request, reply) => {
+    const params = request.params as { referrerId?: string };
+    const referrerId = params.referrerId?.trim() ?? '';
+
+    if (!referrerId) {
+      return reply.badRequest('Hace falta indicar el referente.');
+    }
+
+    try {
+      const item = await clearReferralReferrerDefaultBenefitCode(referrerId, {
+        performedByUserId: request.authUser?.id ?? null,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+      });
+
+      return item;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos quitar el BenefitCode por defecto.';
+      if (/no encontramos un código de invitación activo/i.test(message)) {
+        return reply.notFound(message);
+      }
+      return reply.badRequest(message);
+    }
   });
 
   app.post('/admin/referrals/referrers/:referrerId/send-kit', adminAccess, async (request, reply) => {

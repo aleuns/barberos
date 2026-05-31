@@ -46,6 +46,30 @@ type AdminReferralAccount = {
   active: boolean;
   promotionType: 'FREE_DAYS';
   freeDays: number;
+  defaultBenefitCodeId: string | null;
+  defaultBenefitCode: {
+    id: string;
+    code: string;
+    status: string;
+    storedStatus: string;
+    maxUses: number | null;
+    usedCount: number;
+    remainingUses: number | null;
+    startsAt: string | null;
+    expiresAt: string | null;
+    reason: string | null;
+    isApplicableNow: boolean;
+    template: {
+      id: string;
+      code: string;
+      name: string;
+      description: string | null;
+      active: boolean;
+      accessStatus: string;
+      effectivePlan: AccountPlan | null;
+      defaultDurationDays: number | null;
+    };
+  } | null;
   codeCreatedAt: string;
   totalReferrals: number;
   activeReferrals: number;
@@ -77,6 +101,7 @@ type AdminReferralAccount = {
     expiresAt: string | null;
     reason: string | null;
     isApplicableNow: boolean;
+    isDefault: boolean;
     template: {
       id: string;
       code: string;
@@ -774,6 +799,28 @@ export function SystemReferralsPage() {
     }
   }
 
+  async function setDefaultBenefitCode(item: AdminReferralAccount, benefitCodeId: string) {
+    try {
+      setAssigningBenefitCodeId(item.referrerId);
+      await api.patch(`/system/referrals/referrers/${item.referrerId}/default-benefit-code`, {
+        benefitCodeId,
+      });
+      await refreshData();
+    } finally {
+      setAssigningBenefitCodeId(null);
+    }
+  }
+
+  async function clearDefaultBenefitCode(item: AdminReferralAccount) {
+    try {
+      setAssigningBenefitCodeId(item.referrerId);
+      await api.delete(`/system/referrals/referrers/${item.referrerId}/default-benefit-code`);
+      await refreshData();
+    } finally {
+      setAssigningBenefitCodeId(null);
+    }
+  }
+
   if (loading) {
     return <div className="text-stone-500">Cargando sistema de referentes...</div>;
   }
@@ -1020,6 +1067,33 @@ export function SystemReferralsPage() {
                   </div>
                 </div>
 
+                <div className="mt-4 rounded-2xl border border-copper/20 bg-copper/5 p-4">
+                  <p className="text-xs uppercase tracking-[0.18em] text-copper">Beneficio por defecto del código de invitación</p>
+                  <p className="mt-2 text-sm text-stone-700">Si una cuenta se registra usando sólo el código de invitación de este referente, se aplicará este beneficio comercial automáticamente. Si además viene un código promocional explícito, se usará el código promocional.</p>
+                  {detailReferrer.defaultBenefitCode ? (
+                    <div className="mt-3 rounded-2xl border border-stone-200 bg-white p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-stone-900">{detailReferrer.defaultBenefitCode.template.name}</p>
+                          <p className="mt-1 text-sm text-stone-600">{detailReferrer.defaultBenefitCode.code} · {detailReferrer.defaultBenefitCode.template.defaultDurationDays ? `${detailReferrer.defaultBenefitCode.template.defaultDurationDays} días por default.` : 'Duración definida por el template.'}</p>
+                        </div>
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Por defecto</span>
+                      </div>
+                    </div>
+                  ) : detailReferrer.freeDays > 0 ? (
+                    <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      Fallback legacy activo: {detailReferrer.freeDays} días gratis.
+                    </div>
+                  ) : (
+                    <div className="mt-3 rounded-2xl border border-dashed border-stone-300 bg-white p-4 text-sm text-stone-600">
+                      Este referente no tiene beneficio automático por defecto.
+                    </div>
+                  )}
+                  {detailReferrer.defaultBenefitCode && detailReferrer.freeDays > 0 ? (
+                    <p className="mt-3 text-xs text-stone-500">Fallback legacy activo: {detailReferrer.freeDays} días gratis.</p>
+                  ) : null}
+                </div>
+
                 {detailReferrer.assignedBenefitCodes.length > 0 ? (
                   <div className="mt-4 space-y-3">
                     {detailReferrer.assignedBenefitCodes.map((benefitCode) => (
@@ -1027,7 +1101,10 @@ export function SystemReferralsPage() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
                             <p className="text-xs uppercase tracking-[0.18em] text-copper">BenefitCode</p>
-                            <p className="mt-1 text-lg font-semibold text-stone-900">{benefitCode.code}</p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              <p className="text-lg font-semibold text-stone-900">{benefitCode.code}</p>
+                              {benefitCode.isDefault ? <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Por defecto</span> : null}
+                            </div>
                             <p className="mt-1 text-sm text-stone-700">{benefitCode.template.name}</p>
                           </div>
                           <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${benefitCode.isApplicableNow ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
@@ -1046,6 +1123,11 @@ export function SystemReferralsPage() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void copyBenefitCode(benefitCode.code)}>Copiar BenefitCode</button>
                           <button type="button" className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={() => void copyBenefitLink(detailReferrer, benefitCode)}>Copiar link comercial</button>
+                          {benefitCode.isDefault ? (
+                            <button type="button" disabled={assigningBenefitCodeId === detailReferrer.referrerId} className="rounded-2xl border border-copper px-3 py-2 text-sm font-semibold text-copper transition hover:bg-copper/5 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void clearDefaultBenefitCode(detailReferrer)}>Quitar por defecto</button>
+                          ) : (
+                            <button type="button" disabled={assigningBenefitCodeId === detailReferrer.referrerId} className="rounded-2xl border border-copper px-3 py-2 text-sm font-semibold text-copper transition hover:bg-copper/5 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void setDefaultBenefitCode(detailReferrer, benefitCode.id)}>Usar por defecto</button>
+                          )}
                           <button type="button" disabled={assigningBenefitCodeId === detailReferrer.referrerId} className="rounded-2xl border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void unassignBenefitCode(detailReferrer, benefitCode.id)}>Quitar</button>
                         </div>
                       </div>

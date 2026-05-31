@@ -51,7 +51,7 @@ async function createReferrerFixture() {
   };
 }
 
-async function createBenefitCodeFixture() {
+async function createBenefitCodeFixture(input?: { status?: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'REVOKED'; expiresAt?: Date | null; assignedReferrerId?: string | null; templateActive?: boolean }) {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const creator = await prisma.usuario.create({
     data: {
@@ -73,7 +73,7 @@ async function createBenefitCodeFixture() {
       effectivePlan: 'PROFESSIONAL',
       allowsPermanent: false,
       defaultDurationDays: 45,
-      active: true,
+      active: input?.templateActive ?? true,
       createdByUserId: creator.id,
     },
   });
@@ -83,8 +83,10 @@ async function createBenefitCodeFixture() {
       code: `REFBEN-${suffix}`.toUpperCase(),
       benefitTemplateId: template.id,
       scope: 'PARTNER',
-      status: 'ACTIVE',
+      status: input?.status ?? 'ACTIVE',
       maxUses: 20,
+      expiresAt: input?.expiresAt ?? null,
+      assignedReferrerId: input?.assignedReferrerId ?? null,
       createdByUserId: creator.id,
       reason: 'Asignación comercial para referente',
     },
@@ -306,6 +308,46 @@ test('GET /api/referrals/codes/:code/public devuelve assets públicos del referi
   }
 });
 
+test('GET /api/referrals/codes/:code/validate y /public priorizan el BenefitCode por defecto cuando existe', async () => {
+  const app = await buildServer();
+  const fixture = await createReferrerFixture();
+  const benefitFixture = await createBenefitCodeFixture();
+
+  try {
+    await prisma.referralCode.update({
+      where: { id: fixture.referralCodeId },
+      data: {
+        freeDays: 75,
+        defaultBenefitCodeId: benefitFixture.codeId,
+      },
+    });
+
+    const validResponse = await app.inject({
+      method: 'GET',
+      url: `/api/referrals/codes/${fixture.code}/validate`,
+    });
+    const publicResponse = await app.inject({
+      method: 'GET',
+      url: `/api/referrals/codes/${fixture.code}/public`,
+    });
+
+    assert.equal(validResponse.statusCode, 200);
+    assert.equal(validResponse.json().benefitSource, 'DEFAULT_BENEFIT_CODE');
+    assert.equal(validResponse.json().defaultBenefitCode?.code, benefitFixture.code);
+    assert.match(validResponse.json().message, /aplica/i);
+    assert.doesNotMatch(validResponse.json().message, /75 dias gratis/i);
+
+    assert.equal(publicResponse.statusCode, 200);
+    assert.equal(publicResponse.json().benefitSource, 'DEFAULT_BENEFIT_CODE');
+    assert.equal(publicResponse.json().defaultBenefitCode?.code, benefitFixture.code);
+    assert.match(publicResponse.json().shareText, /Promo comercial/i);
+  } finally {
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await cleanupAccountsByIds([fixture.accountId]);
+    await app.close();
+  }
+});
+
 test('Superadmin asigna BenefitCode a un referente y el Owner sólo ve sus códigos comerciales asignados', async () => {
   const app = await buildServer();
   const superadmin = await prisma.usuario.create({
@@ -462,6 +504,227 @@ test('Superadmin no puede asignar un BenefitCode ya asociado a otro referente', 
   } finally {
     await cleanupBenefitCodeFixture(benefitFixture);
     await cleanupAccountsByIds([referrer.accountId, otherReferrer.accountId]);
+    await prisma.usuario.deleteMany({ where: { id: superadmin.id } });
+    await app.close();
+  }
+});
+
+test('Superadmin setea y quita el BenefitCode por defecto del ReferralCode sin side effects operativos', async () => {
+  const app = await buildServer();
+  const superadmin = await prisma.usuario.create({
+    data: {
+      nombre: 'Super',
+      apellido: 'Admin',
+      email: `superadmin-ref-default-${Date.now()}@example.com`,
+      passwordHash: 'secret',
+      platformRole: 'SUPERADMIN',
+      twoFactorEnabled: true,
+      twoFactorEnabledAt: new Date(),
+    },
+  });
+  const referrer = await createReferrerFixture();
+  const benefitFixture = await createBenefitCodeFixture({ assignedReferrerId: referrer.referrerId });
+
+  try {
+    const beforeCode = await prisma.benefitCode.findUniqueOrThrow({
+      where: { id: benefitFixture.codeId },
+      select: { usedCount: true },
+    });
+    const beforeAssignments = await prisma.benefitAssignment.count({ where: { benefitCodeId: benefitFixture.codeId } });
+    const beforeOverlays = await prisma.accountAccessOverlay.count({ where: { benefitAssignment: { is: { benefitCodeId: benefitFixture.codeId } } } });
+
+    const setResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        benefitCodeId: benefitFixture.codeId,
+      },
+    });
+
+    assert.equal(setResponse.statusCode, 200);
+    const setBody = setResponse.json() as {
+      defaultBenefitCodeId: string | null;
+      defaultBenefitCode: { code: string } | null;
+      assignedBenefitCodes: Array<{ code: string; isDefault: boolean }>;
+    };
+    assert.equal(setBody.defaultBenefitCodeId, benefitFixture.codeId);
+    assert.equal(setBody.defaultBenefitCode?.code, benefitFixture.code);
+    assert.equal(setBody.assignedBenefitCodes.find((item) => item.code === benefitFixture.code)?.isDefault, true);
+
+    const afterCode = await prisma.benefitCode.findUniqueOrThrow({
+      where: { id: benefitFixture.codeId },
+      select: { usedCount: true },
+    });
+    const afterAssignments = await prisma.benefitAssignment.count({ where: { benefitCodeId: benefitFixture.codeId } });
+    const afterOverlays = await prisma.accountAccessOverlay.count({ where: { benefitAssignment: { is: { benefitCodeId: benefitFixture.codeId } } } });
+
+    assert.equal(afterCode.usedCount, beforeCode.usedCount);
+    assert.equal(afterAssignments, beforeAssignments);
+    assert.equal(afterOverlays, beforeOverlays);
+
+    const clearResponse = await app.inject({
+      method: 'DELETE',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(clearResponse.statusCode, 200);
+    assert.equal(clearResponse.json().defaultBenefitCodeId, null);
+    assert.equal(clearResponse.json().defaultBenefitCode, null);
+  } finally {
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await cleanupAccountsByIds([referrer.accountId]);
+    await prisma.usuario.deleteMany({ where: { id: superadmin.id } });
+    await app.close();
+  }
+});
+
+test('No Superadmin no puede setear BenefitCode por defecto', async () => {
+  const app = await buildServer();
+  const owner = await prisma.usuario.create({
+    data: {
+      nombre: 'Owner',
+      apellido: 'NoSuper',
+      email: `owner-default-benefit-${Date.now()}@example.com`,
+      passwordHash: 'secret',
+      platformRole: 'USER',
+    },
+  });
+  const referrer = await createReferrerFixture();
+  const benefitFixture = await createBenefitCodeFixture({ assignedReferrerId: referrer.referrerId });
+
+  try {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: owner.id,
+        email: owner.email,
+        platformRole: 'USER',
+      }),
+      payload: {
+        benefitCodeId: benefitFixture.codeId,
+      },
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await cleanupAccountsByIds([referrer.accountId]);
+    await prisma.usuario.deleteMany({ where: { id: owner.id } });
+    await app.close();
+  }
+});
+
+test('No permite setear como default un BenefitCode de otro referente o no asignado', async () => {
+  const app = await buildServer();
+  const superadmin = await prisma.usuario.create({
+    data: {
+      nombre: 'Super',
+      apellido: 'Admin',
+      email: `superadmin-ref-default-conflicts-${Date.now()}@example.com`,
+      passwordHash: 'secret',
+      platformRole: 'SUPERADMIN',
+      twoFactorEnabled: true,
+      twoFactorEnabledAt: new Date(),
+    },
+  });
+  const referrer = await createReferrerFixture();
+  const otherReferrer = await createReferrerFixture();
+  const foreignBenefitFixture = await createBenefitCodeFixture({ assignedReferrerId: otherReferrer.referrerId });
+  const unassignedBenefitFixture = await createBenefitCodeFixture();
+
+  try {
+    const foreignResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: { benefitCodeId: foreignBenefitFixture.codeId },
+    });
+    const unassignedResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: { benefitCodeId: unassignedBenefitFixture.codeId },
+    });
+
+    assert.equal(foreignResponse.statusCode, 409);
+    assert.match(foreignResponse.body, /no está asignado a este referente/i);
+    assert.equal(unassignedResponse.statusCode, 409);
+    assert.match(unassignedResponse.body, /no está asignado a este referente/i);
+  } finally {
+    await cleanupBenefitCodeFixture(foreignBenefitFixture);
+    await cleanupBenefitCodeFixture(unassignedBenefitFixture);
+    await cleanupAccountsByIds([referrer.accountId, otherReferrer.accountId]);
+    await prisma.usuario.deleteMany({ where: { id: superadmin.id } });
+    await app.close();
+  }
+});
+
+test('No permite setear como default un BenefitCode inactivo o vencido', async () => {
+  const app = await buildServer();
+  const superadmin = await prisma.usuario.create({
+    data: {
+      nombre: 'Super',
+      apellido: 'Admin',
+      email: `superadmin-ref-default-status-${Date.now()}@example.com`,
+      passwordHash: 'secret',
+      platformRole: 'SUPERADMIN',
+      twoFactorEnabled: true,
+      twoFactorEnabledAt: new Date(),
+    },
+  });
+  const referrer = await createReferrerFixture();
+  const inactiveBenefitFixture = await createBenefitCodeFixture({ assignedReferrerId: referrer.referrerId, status: 'INACTIVE' });
+  const expiredBenefitFixture = await createBenefitCodeFixture({ assignedReferrerId: referrer.referrerId, status: 'ACTIVE', expiresAt: new Date(Date.now() - 60_000) });
+
+  try {
+    const inactiveResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: { benefitCodeId: inactiveBenefitFixture.codeId },
+    });
+    const expiredResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/referrals/referrers/${referrer.referrerId}/default-benefit-code`,
+      headers: authHeader(app, {
+        id: superadmin.id,
+        email: superadmin.email,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: { benefitCodeId: expiredBenefitFixture.codeId },
+    });
+
+    assert.equal(inactiveResponse.statusCode, 409);
+    assert.match(inactiveResponse.body, /no está disponible/i);
+    assert.equal(expiredResponse.statusCode, 409);
+    assert.match(expiredResponse.body, /no está disponible/i);
+  } finally {
+    await cleanupBenefitCodeFixture(inactiveBenefitFixture);
+    await cleanupBenefitCodeFixture(expiredBenefitFixture);
+    await cleanupAccountsByIds([referrer.accountId]);
     await prisma.usuario.deleteMany({ where: { id: superadmin.id } });
     await app.close();
   }

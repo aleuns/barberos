@@ -186,13 +186,76 @@ function escapeHtml(value: string) {
     .replace(/'/g, '&#39;');
 }
 
-function buildReferralShareText(input: { publicName: string; code: string; freeDays: number; publicLink: string }) {
+function buildReferralShareText(input: { publicName: string; code: string; benefitSummary: string; publicLink: string }) {
   return [
     `${input.publicName} te invita a probar Barberos.Fashion.`,
     `Código: ${input.code}`,
-    `Beneficio para invitados: ${input.freeDays} días gratis.`,
+    input.benefitSummary,
     `Link: ${input.publicLink}`,
   ].join('\n');
+}
+
+function serializeReferralDefaultBenefitCode(code: {
+  id: string;
+  code: string;
+  scope: BenefitCodeScope;
+  status: BenefitCodeStatus;
+  maxUses: number | null;
+  usedCount: number;
+  startsAt: Date | null;
+  expiresAt: Date | null;
+  reason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    active: boolean;
+    accessStatus: AccountSubscriptionStatus;
+    effectivePlan: AccountPlan | null;
+    defaultDurationDays: number | null;
+  };
+}, now = new Date()) {
+  const remainingUses = code.maxUses === null ? null : Math.max(code.maxUses - code.usedCount, 0);
+
+  return {
+    id: code.id,
+    code: code.code,
+    scope: code.scope,
+    status: getEffectiveBenefitCodeStatus({
+      status: code.status,
+      startsAt: code.startsAt,
+      expiresAt: code.expiresAt,
+    }, now),
+    storedStatus: code.status,
+    maxUses: code.maxUses,
+    usedCount: code.usedCount,
+    remainingUses,
+    startsAt: code.startsAt?.toISOString() ?? null,
+    expiresAt: code.expiresAt?.toISOString() ?? null,
+    reason: code.reason,
+    isApplicableNow: code.template.active
+      && isBenefitCodeApplicableNow({
+        status: code.status,
+        startsAt: code.startsAt,
+        expiresAt: code.expiresAt,
+      }, now)
+      && (remainingUses === null || remainingUses > 0),
+    template: {
+      id: code.template.id,
+      code: code.template.code,
+      name: code.template.name,
+      description: code.template.description,
+      active: code.template.active,
+      accessStatus: code.template.accessStatus,
+      effectivePlan: code.template.effectivePlan,
+      defaultDurationDays: code.template.defaultDurationDays,
+    },
+    createdAt: code.createdAt.toISOString(),
+    updatedAt: code.updatedAt.toISOString(),
+  };
 }
 
 function serializeAssignedBenefitCode(code: {
@@ -260,6 +323,38 @@ function normalizeReferralFreeDays(value?: number | null) {
   }
 
   return Math.floor(value);
+}
+
+type SerializedReferralDefaultBenefitCode = ReturnType<typeof serializeReferralDefaultBenefitCode>;
+
+function hasUsableReferralDefaultBenefitCode(defaultBenefitCode?: SerializedReferralDefaultBenefitCode | null) {
+  return Boolean(defaultBenefitCode?.isApplicableNow && (defaultBenefitCode.remainingUses === null || defaultBenefitCode.remainingUses > 0));
+}
+
+function buildReferralBenefitSummary(input: {
+  freeDays: number;
+  defaultBenefitCode?: SerializedReferralDefaultBenefitCode | null;
+}) {
+  if (hasUsableReferralDefaultBenefitCode(input.defaultBenefitCode)) {
+    const durationLabel = input.defaultBenefitCode?.template.defaultDurationDays
+      ? ` por ${input.defaultBenefitCode.template.defaultDurationDays} días`
+      : '';
+
+    return `Beneficio para invitados: ${input.defaultBenefitCode?.template.name ?? input.defaultBenefitCode?.code ?? 'beneficio comercial'}${durationLabel}.`;
+  }
+
+  return `Beneficio para invitados: ${input.freeDays} días gratis.`;
+}
+
+export function buildReferralValidationMessage(input: {
+  freeDays: number;
+  defaultBenefitCode?: SerializedReferralDefaultBenefitCode | null;
+}) {
+  if (hasUsableReferralDefaultBenefitCode(input.defaultBenefitCode)) {
+    return `Codigo valido. Este referido aplica ${buildReferralBenefitSummary(input).replace(/^Beneficio para invitados: /, '').replace(/\.$/, '')}.`;
+  }
+
+  return `Codigo valido. Este referido otorga ${input.freeDays} dias gratis. Siempre se aplica el mayor beneficio entre el trial base y el codigo.`;
 }
 
 function isUniqueConstraintError(error: unknown) {
@@ -704,6 +799,33 @@ export async function validateReferralCode(code: string, db: DbClient = prisma) 
       referrerId: true,
       promotionType: true,
       freeDays: true,
+      defaultBenefitCode: {
+        select: {
+          id: true,
+          code: true,
+          scope: true,
+          status: true,
+          maxUses: true,
+          usedCount: true,
+          startsAt: true,
+          expiresAt: true,
+          reason: true,
+          createdAt: true,
+          updatedAt: true,
+          template: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              description: true,
+              active: true,
+              accessStatus: true,
+              effectivePlan: true,
+              defaultDurationDays: true,
+            },
+          },
+        },
+      },
       accountId: true,
       referrerType: true,
       referrer: {
@@ -758,6 +880,7 @@ export async function validateReferralCode(code: string, db: DbClient = prisma) 
       }),
       promotionType: item.promotionType,
       freeDays: normalizeReferralFreeDays(item.freeDays),
+      defaultBenefitCode: item.defaultBenefitCode ? serializeReferralDefaultBenefitCode(item.defaultBenefitCode) : null,
     },
   } as const;
 }
@@ -933,6 +1056,34 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
             active: true,
             promotionType: true,
             freeDays: true,
+            defaultBenefitCodeId: true,
+            defaultBenefitCode: {
+              select: {
+                id: true,
+                code: true,
+                scope: true,
+                status: true,
+                maxUses: true,
+                usedCount: true,
+                startsAt: true,
+                expiresAt: true,
+                reason: true,
+                createdAt: true,
+                updatedAt: true,
+                template: {
+                  select: {
+                    id: true,
+                    code: true,
+                    name: true,
+                    description: true,
+                    active: true,
+                    accessStatus: true,
+                    effectivePlan: true,
+                    defaultDurationDays: true,
+                  },
+                },
+              },
+            },
             createdAt: true,
           },
         },
@@ -956,6 +1107,7 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
                 code: true,
                 name: true,
                 description: true,
+                active: true,
                 accessStatus: true,
                 effectivePlan: true,
                 defaultDurationDays: true,
@@ -1004,6 +1156,7 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
 
   const items = referrers.map((item) => {
     const primaryCode = item.codes.find((entry) => entry.active) ?? item.codes[0] ?? null;
+    const defaultBenefitCode = primaryCode?.defaultBenefitCode ? serializeReferralDefaultBenefitCode(primaryCode.defaultBenefitCode) : null;
     const totalReferrals = item.referrals.length;
     const activeReferrals = item.referrals.filter((referral) => referral.status === ReferralStatus.ACTIVE || referral.status === ReferralStatus.POINTS_AWARDED).length;
     const lastReferral = item.referrals[0] ?? null;
@@ -1037,6 +1190,8 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
       referrerType: item.type,
       promotionType: primaryCode?.promotionType ?? 'FREE_DAYS',
       freeDays: normalizeReferralFreeDays(primaryCode?.freeDays),
+      defaultBenefitCodeId: primaryCode?.defaultBenefitCodeId ?? null,
+      defaultBenefitCode,
       codeCreatedAt: primaryCode?.createdAt ?? item.createdAt,
       totalReferrals,
       activeReferrals,
@@ -1049,13 +1204,19 @@ export async function getAdminReferralAccounts(filters: AdminReferralQuery = {},
       widgetSnippet: publicAssets.widgetSnippet,
       qrSvgUrl: publicAssets.qrSvgUrl,
       qrPngUrl: publicAssets.qrPngUrl,
-      assignedBenefitCodes: item.assignedBenefitCodes.map((entry) => serializeAssignedBenefitCode(entry)),
+      assignedBenefitCodes: item.assignedBenefitCodes.map((entry) => ({
+        ...serializeAssignedBenefitCode(entry),
+        isDefault: entry.id === primaryCode?.defaultBenefitCodeId,
+      })),
       assignedBenefitCodesCount: item.assignedBenefitCodes.length,
       shareText: primaryCode
         ? buildReferralShareText({
             publicName,
             code: primaryCode.code,
-            freeDays: normalizeReferralFreeDays(primaryCode.freeDays),
+            benefitSummary: buildReferralBenefitSummary({
+              freeDays: normalizeReferralFreeDays(primaryCode.freeDays),
+              defaultBenefitCode,
+            }),
             publicLink: publicAssets.publicLink,
           })
         : '',
@@ -1903,6 +2064,8 @@ export async function getReferralPublicPayload(code: string, db: DbClient = pris
     publicName,
     promotionType: validation.item.promotionType,
     freeDays: validation.item.freeDays,
+    benefitSource: hasUsableReferralDefaultBenefitCode(validation.item.defaultBenefitCode) ? 'DEFAULT_BENEFIT_CODE' : 'FREE_DAYS',
+    defaultBenefitCode: validation.item.defaultBenefitCode,
     publicLink: publicAssets.publicLink,
     publicPath: publicAssets.publicPath,
     widgetLink: publicAssets.widgetLink,
@@ -1913,7 +2076,10 @@ export async function getReferralPublicPayload(code: string, db: DbClient = pris
     shareText: buildReferralShareText({
       publicName,
       code: validation.item.code,
-      freeDays: validation.item.freeDays,
+      benefitSummary: buildReferralBenefitSummary({
+        freeDays: validation.item.freeDays,
+        defaultBenefitCode: validation.item.defaultBenefitCode,
+      }),
       publicLink: publicAssets.publicLink,
     }),
     ctaLabel: 'Ver planes',
@@ -2075,7 +2241,7 @@ export async function renewReferralReferrerCode(referrerId: string, input: {
     const existingPrimary = await tx.referralCode.findFirst({
       where: { referrerId, active: true },
       orderBy: [{ createdAt: 'desc' }],
-      select: { id: true, freeDays: true, code: true },
+      select: { id: true, freeDays: true, code: true, defaultBenefitCodeId: true },
     });
 
     await tx.referralCode.updateMany({
@@ -2090,6 +2256,15 @@ export async function renewReferralReferrerCode(referrerId: string, input: {
       strictSuggestedCode: Boolean(input.suggestedCode),
     }, tx);
 
+    if (existingPrimary?.defaultBenefitCodeId) {
+      await tx.referralCode.update({
+        where: { id: code.id },
+        data: {
+          defaultBenefitCodeId: existingPrimary.defaultBenefitCodeId,
+        },
+      });
+    }
+
     await tx.technicalAuditLog.create({
       data: {
         actorUserId: input.performedByUserId ?? null,
@@ -2101,6 +2276,179 @@ export async function renewReferralReferrerCode(referrerId: string, input: {
         metadataJson: {
           previousCode: existingPrimary?.code ?? null,
           newCode: code.code,
+        },
+      },
+    });
+
+    const result = await getAdminReferralAccounts({ referrerId, page: 1, pageSize: 1 }, tx);
+    return result.items[0];
+  };
+
+  if ('$transaction' in db) {
+    return db.$transaction((tx) => run(tx), {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+  }
+
+  return run(db);
+}
+
+export async function setReferralReferrerDefaultBenefitCode(referrerId: string, input: {
+  benefitCodeId: string;
+  performedByUserId?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}, db: DbClient = prisma) {
+  const run = async (tx: DbClient) => {
+    const [referrer, primaryCode, benefitCode, beforeAssignmentCount, beforeOverlayCount] = await Promise.all([
+      tx.referralReferrer.findUnique({
+        where: { id: referrerId },
+        select: { id: true },
+      }),
+      tx.referralCode.findFirst({
+        where: { referrerId, active: true },
+        orderBy: [{ createdAt: 'desc' }],
+        select: { id: true, code: true, defaultBenefitCodeId: true },
+      }),
+      tx.benefitCode.findUnique({
+        where: { id: input.benefitCodeId },
+        select: {
+          id: true,
+          code: true,
+          assignedReferrerId: true,
+          status: true,
+          maxUses: true,
+          usedCount: true,
+          startsAt: true,
+          expiresAt: true,
+          template: {
+            select: {
+              active: true,
+            },
+          },
+        },
+      }),
+      tx.benefitAssignment.count({ where: { benefitCodeId: input.benefitCodeId } }),
+      tx.accountAccessOverlay.count({ where: { benefitAssignment: { is: { benefitCodeId: input.benefitCodeId } } } }),
+    ]);
+
+    if (!referrer) {
+      throw new Error('No encontramos el referente indicado.');
+    }
+
+    if (!primaryCode) {
+      throw new Error('No encontramos un código de invitación activo para este referente.');
+    }
+
+    if (!benefitCode) {
+      throw new Error('No encontramos el BenefitCode indicado.');
+    }
+
+    if (benefitCode.assignedReferrerId !== referrerId) {
+      throw new Error('Ese BenefitCode no está asignado a este referente.');
+    }
+
+    const effectiveStatus = getEffectiveBenefitCodeStatus({
+      status: benefitCode.status,
+      startsAt: benefitCode.startsAt,
+      expiresAt: benefitCode.expiresAt,
+    });
+
+    if (!benefitCode.template.active || effectiveStatus === 'INACTIVE' || effectiveStatus === 'REVOKED' || effectiveStatus === 'EXPIRED') {
+      throw new Error('Ese BenefitCode no está disponible para configurar como beneficio por defecto.');
+    }
+
+    await tx.referralCode.update({
+      where: { id: primaryCode.id },
+      data: {
+        defaultBenefitCodeId: benefitCode.id,
+      },
+    });
+
+    const [afterAssignmentCount, afterOverlayCount] = await Promise.all([
+      tx.benefitAssignment.count({ where: { benefitCodeId: input.benefitCodeId } }),
+      tx.accountAccessOverlay.count({ where: { benefitAssignment: { is: { benefitCodeId: input.benefitCodeId } } } }),
+    ]);
+
+    await tx.technicalAuditLog.create({
+      data: {
+        actorUserId: input.performedByUserId ?? null,
+        action: 'REFERRAL_DEFAULT_BENEFIT_CODE_SET',
+        entityType: 'ReferralReferrer',
+        entityId: referrerId,
+        ip: input.ip ?? null,
+        userAgent: input.userAgent ?? null,
+        metadataJson: {
+          referralCodeId: primaryCode.id,
+          referralCode: primaryCode.code,
+          defaultBenefitCodeId: benefitCode.id,
+          defaultBenefitCode: benefitCode.code,
+          beforeAssignmentCount,
+          afterAssignmentCount,
+          beforeOverlayCount,
+          afterOverlayCount,
+        },
+      },
+    });
+
+    const result = await getAdminReferralAccounts({ referrerId, page: 1, pageSize: 1 }, tx);
+    return result.items[0];
+  };
+
+  if ('$transaction' in db) {
+    return db.$transaction((tx) => run(tx), {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+  }
+
+  return run(db);
+}
+
+export async function clearReferralReferrerDefaultBenefitCode(referrerId: string, input: {
+  performedByUserId?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}, db: DbClient = prisma) {
+  const run = async (tx: DbClient) => {
+    const primaryCode = await tx.referralCode.findFirst({
+      where: { referrerId, active: true },
+      orderBy: [{ createdAt: 'desc' }],
+      select: {
+        id: true,
+        code: true,
+        defaultBenefitCodeId: true,
+        defaultBenefitCode: {
+          select: {
+            code: true,
+          },
+        },
+      },
+    });
+
+    if (!primaryCode) {
+      throw new Error('No encontramos un código de invitación activo para este referente.');
+    }
+
+    await tx.referralCode.update({
+      where: { id: primaryCode.id },
+      data: {
+        defaultBenefitCodeId: null,
+      },
+    });
+
+    await tx.technicalAuditLog.create({
+      data: {
+        actorUserId: input.performedByUserId ?? null,
+        action: 'REFERRAL_DEFAULT_BENEFIT_CODE_CLEARED',
+        entityType: 'ReferralReferrer',
+        entityId: referrerId,
+        ip: input.ip ?? null,
+        userAgent: input.userAgent ?? null,
+        metadataJson: {
+          referralCodeId: primaryCode.id,
+          referralCode: primaryCode.code,
+          previousDefaultBenefitCodeId: primaryCode.defaultBenefitCodeId,
+          previousDefaultBenefitCode: primaryCode.defaultBenefitCode?.code ?? null,
         },
       },
     });
