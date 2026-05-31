@@ -254,6 +254,7 @@ const benefitAssignmentsQuerySchema = z.object({
 const benefitAssignmentCreateSchema = z.object({
   templateId: z.string().trim().min(1),
   accountId: z.string().trim().min(1),
+  reason: z.string().trim().min(3).max(1000),
   note: z.string().trim().max(1000).nullable().optional(),
   startsAt: z.string().trim().datetime().optional(),
   endsAt: z.string().trim().datetime().nullable().optional(),
@@ -262,7 +263,7 @@ const benefitAssignmentCreateSchema = z.object({
 });
 
 const benefitAssignmentRevokeSchema = z.object({
-  reason: z.string().trim().max(1000).nullable().optional(),
+  reason: z.string().trim().min(3).max(1000),
 });
 
 const benefitAccountsSearchQuerySchema = z.object({
@@ -270,6 +271,13 @@ const benefitAccountsSearchQuerySchema = z.object({
 });
 
 type BenefitAssignmentListStatus = z.infer<typeof benefitAssignmentsQuerySchema>['status'];
+
+type BenefitActorSummary = {
+  id: string;
+  nombre: string;
+  apellido: string;
+  email: string;
+};
 
 function normalizeBenefitTemplateCode(value: string) {
   return value
@@ -285,6 +293,7 @@ function addDays(date: Date, days: number) {
 
 function getEffectiveBenefitLifecycleStatus(input: {
   status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  startsAt?: Date | null;
   endsAt?: Date | null;
   permanent?: boolean | null;
 }, now = new Date()) {
@@ -292,11 +301,118 @@ function getEffectiveBenefitLifecycleStatus(input: {
     return input.status;
   }
 
-  if (!input.permanent && input.endsAt && now > input.endsAt) {
+  if (input.startsAt && now < input.startsAt) {
+    return 'ACTIVE' as const;
+  }
+
+  if (!input.permanent && (!input.endsAt || now > input.endsAt)) {
     return 'EXPIRED' as const;
   }
 
   return 'ACTIVE' as const;
+}
+
+function isApplicableBenefitWindow(input: {
+  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  startsAt?: Date | null;
+  endsAt?: Date | null;
+  permanent?: boolean | null;
+}, now = new Date()) {
+  if (input.status !== 'ACTIVE') {
+    return false;
+  }
+
+  if (input.startsAt && now < input.startsAt) {
+    return false;
+  }
+
+  if (input.permanent) {
+    return true;
+  }
+
+  if (!input.endsAt) {
+    return false;
+  }
+
+  return now <= input.endsAt;
+}
+
+function benefitWindowsOverlap(
+  current: { startsAt: Date; endsAt?: Date | null; permanent?: boolean | null },
+  next: { startsAt: Date; endsAt?: Date | null; permanent?: boolean | null },
+) {
+  const currentEndsAt = current.permanent ? null : current.endsAt ?? null;
+  const nextEndsAt = next.permanent ? null : next.endsAt ?? null;
+
+  if (!current.permanent && !currentEndsAt) {
+    return false;
+  }
+
+  if (!next.permanent && !nextEndsAt) {
+    return false;
+  }
+
+  return (currentEndsAt === null || next.startsAt < currentEndsAt)
+    && (nextEndsAt === null || current.startsAt < nextEndsAt);
+}
+
+async function loadBenefitActorMap(userIds: string[]) {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return new Map<string, BenefitActorSummary>();
+  }
+
+  const users = await prisma.usuario.findMany({
+    where: { id: { in: uniqueIds } },
+    select: {
+      id: true,
+      nombre: true,
+      apellido: true,
+      email: true,
+    },
+  });
+
+  return new Map(users.map((user) => [user.id, user]));
+}
+
+async function findConflictingBenefitAssignment(accountId: string, nextWindow: { startsAt: Date; endsAt: Date | null; permanent: boolean }) {
+  const assignments = await prisma.benefitAssignment.findMany({
+    where: {
+      accountId,
+      status: 'ACTIVE',
+    },
+    orderBy: [
+      { startsAt: 'desc' },
+      { createdAt: 'desc' },
+    ],
+    take: 25,
+    include: {
+      template: true,
+      accessOverlay: true,
+    },
+  });
+
+  const now = new Date();
+  return assignments.find((assignment) => {
+    if (!assignment.accessOverlay) {
+      return false;
+    }
+
+    if (!isApplicableBenefitWindow({
+      status: assignment.accessOverlay.status,
+      startsAt: assignment.accessOverlay.startsAt,
+      endsAt: assignment.accessOverlay.endsAt,
+      permanent: assignment.accessOverlay.permanent,
+    }, now)) {
+      return false;
+    }
+
+    return benefitWindowsOverlap({
+      startsAt: assignment.accessOverlay.startsAt,
+      endsAt: assignment.accessOverlay.endsAt,
+      permanent: assignment.accessOverlay.permanent,
+    }, nextWindow);
+  }) ?? null;
 }
 
 function serializeBenefitTemplate(template: {
@@ -376,30 +492,52 @@ function serializeBenefitAssignment(assignment: {
     createdAt: Date;
     updatedAt: Date;
   } | null;
-}, now = new Date()) {
+}, now = new Date(), actorMap = new Map<string, BenefitActorSummary>()) {
   const assignmentStatus = getEffectiveBenefitLifecycleStatus({
     status: assignment.status,
+    startsAt: assignment.startsAt,
     endsAt: assignment.endsAt,
     permanent: assignment.permanent,
   }, now);
   const overlayStatus = assignment.accessOverlay
     ? getEffectiveBenefitLifecycleStatus({
       status: assignment.accessOverlay.status,
+      startsAt: assignment.accessOverlay.startsAt,
       endsAt: assignment.accessOverlay.endsAt,
       permanent: assignment.accessOverlay.permanent,
     }, now)
     : null;
+  const grantedByUser = actorMap.get(assignment.grantedByUserId) ?? null;
+  const revokedByUser = assignment.revokedByUserId ? actorMap.get(assignment.revokedByUserId) ?? null : null;
+  const assignmentApplicableNow = isApplicableBenefitWindow({
+    status: assignment.status,
+    startsAt: assignment.startsAt,
+    endsAt: assignment.endsAt,
+    permanent: assignment.permanent,
+  }, now);
+  const overlayApplicableNow = assignment.accessOverlay
+    ? isApplicableBenefitWindow({
+      status: assignment.accessOverlay.status,
+      startsAt: assignment.accessOverlay.startsAt,
+      endsAt: assignment.accessOverlay.endsAt,
+      permanent: assignment.accessOverlay.permanent,
+    }, now)
+    : false;
 
   return {
     id: assignment.id,
     status: assignmentStatus,
     note: assignment.note,
+    reason: assignment.note,
     startsAt: assignment.startsAt.toISOString(),
     endsAt: assignment.endsAt?.toISOString() ?? null,
     permanent: assignment.permanent,
+    isApplicableNow: assignmentApplicableNow,
     grantedByUserId: assignment.grantedByUserId,
+    grantedByUser,
     revokedAt: assignment.revokedAt?.toISOString() ?? null,
     revokedByUserId: assignment.revokedByUserId,
+    revokedByUser,
     revokeReason: assignment.revokeReason,
     createdAt: assignment.createdAt.toISOString(),
     updatedAt: assignment.updatedAt.toISOString(),
@@ -429,6 +567,7 @@ function serializeBenefitAssignment(assignment: {
         startsAt: assignment.accessOverlay.startsAt.toISOString(),
         endsAt: assignment.accessOverlay.endsAt?.toISOString() ?? null,
         permanent: assignment.accessOverlay.permanent,
+        isApplicableNow: overlayApplicableNow,
         revokedAt: assignment.accessOverlay.revokedAt?.toISOString() ?? null,
         createdAt: assignment.accessOverlay.createdAt.toISOString(),
         updatedAt: assignment.accessOverlay.updatedAt.toISOString(),
@@ -1783,8 +1922,13 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       },
     });
 
+    const actorMap = await loadBenefitActorMap(assignments.flatMap((assignment) => [
+      assignment.grantedByUserId,
+      assignment.revokedByUserId ?? '',
+    ]));
+
     const items = assignments
-      .map((assignment) => serializeBenefitAssignment(assignment as never, now))
+      .map((assignment) => serializeBenefitAssignment(assignment as never, now, actorMap))
       .filter((assignment) => query.status === 'ALL' || assignment.status === query.status);
 
     return {
@@ -1846,11 +1990,20 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       return reply.badRequest('La fecha de vencimiento debe ser posterior al inicio.');
     }
 
+    const conflictingAssignment = await findConflictingBenefitAssignment(account.id, {
+      startsAt,
+      endsAt,
+      permanent: input.permanent,
+    });
+    if (conflictingAssignment) {
+      return reply.conflict('La cuenta ya tiene un overlay activo aplicable. Revocalo o esperá a que venza antes de otorgar otro beneficio.');
+    }
+
     const assignment = await prisma.benefitAssignment.create({
       data: {
         templateId: template.id,
         accountId: account.id,
-        note: input.note ?? null,
+        note: input.reason,
         startsAt,
         endsAt,
         permanent: input.permanent,
@@ -1866,6 +2019,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
             endsAt,
             permanent: input.permanent,
             metadataJson: {
+              assignmentReason: input.reason,
               templateCode: template.code,
               templateKind: template.kind,
             },
@@ -1900,14 +2054,17 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         accountId: assignment.accountId,
         templateId: assignment.templateId,
         overlayId: assignment.accessOverlay?.id ?? null,
+        reason: assignment.note,
         permanent: assignment.permanent,
         startsAt: assignment.startsAt.toISOString(),
         endsAt: assignment.endsAt?.toISOString() ?? null,
       },
     });
 
+    const actorMap = await loadBenefitActorMap([assignment.grantedByUserId]);
+
     reply.code(201);
-    return serializeBenefitAssignment(assignment as never);
+    return serializeBenefitAssignment(assignment as never, new Date(), actorMap);
   });
 
   app.post('/system/benefits/assignments/:assignmentId/revoke', systemAccess, async (request, reply) => {
@@ -1957,7 +2114,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         status: 'REVOKED',
         revokedAt: new Date(),
         revokedByUserId: request.authUser!.id,
-        revokeReason: input.reason ?? null,
+        revokeReason: input.reason,
         accessOverlay: current.accessOverlay
           ? {
             update: {
@@ -1999,7 +2156,9 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       },
     });
 
-    return serializeBenefitAssignment(revoked as never);
+    const actorMap = await loadBenefitActorMap([revoked.grantedByUserId, revoked.revokedByUserId ?? '']);
+
+    return serializeBenefitAssignment(revoked as never, new Date(), actorMap);
   });
 
   app.get('/system/version', systemAccess, async () => {

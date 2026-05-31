@@ -156,7 +156,7 @@ test('SUPERADMIN asigna overlay temporal y lo lista como activo', async () => {
       payload: {
         templateId: template.id,
         accountId: fixture.accountId,
-        note: 'Cortesía por soporte',
+        reason: 'Cortesía por soporte',
       },
     });
 
@@ -213,6 +213,7 @@ test('SUPERADMIN asigna beneficio permanente sólo si el template lo permite', a
       payload: {
         templateId: blockedTemplate.id,
         accountId: fixture.accountId,
+        reason: 'Acuerdo comercial bloqueado',
         permanent: true,
       },
     });
@@ -237,6 +238,7 @@ test('SUPERADMIN asigna beneficio permanente sólo si el template lo permite', a
       payload: {
         templateId: allowedTemplate.id,
         accountId: fixture.accountId,
+        reason: 'Acuerdo comercial permanente',
         permanent: true,
       },
     });
@@ -246,6 +248,158 @@ test('SUPERADMIN asigna beneficio permanente sólo si el template lo permite', a
     assert.equal(body.permanent, true);
     assert.equal(body.endsAt, null);
     assert.equal(body.accessOverlay?.permanent, true);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('SUPERADMIN no permite dos overlays activos aplicables para la misma cuenta', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `CONFLICT_${Date.now()}`,
+        name: 'Conflicto activo',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 15,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/assignments',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        reason: 'Overlay vigente inicial',
+      },
+    });
+
+    assert.equal(firstResponse.statusCode, 201);
+
+    const secondResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/assignments',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        reason: 'Segundo overlay solapado',
+      },
+    });
+
+    assert.equal(secondResponse.statusCode, 409);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('SUPERADMIN permite histórico revocado o vencido sin tocar AccountSubscription', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const subscriptionBefore = await prisma.accountSubscription.findUniqueOrThrow({
+      where: { accountId: fixture.accountId },
+      select: {
+        id: true,
+        status: true,
+        providerReferenceId: true,
+        updatedAt: true,
+      },
+    });
+
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `HISTORY_${Date.now()}`,
+        name: 'Histórico permitido',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 7,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        note: 'Histórico vencido',
+        grantedByUserId: fixture.superadminId,
+        startsAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+        endsAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+        accessOverlay: {
+          create: {
+            accountId: fixture.accountId,
+            displayName: template.name,
+            reasonCode: template.code,
+            accessStatus: 'ACTIVE',
+            startsAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+            endsAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+          },
+        },
+      },
+    });
+
+    await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        note: 'Histórico revocado',
+        grantedByUserId: fixture.superadminId,
+        startsAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
+        endsAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000),
+        status: 'REVOKED',
+        revokedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        revokedByUserId: fixture.superadminId,
+        revokeReason: 'Revocado antes de nuevo acuerdo',
+        accessOverlay: {
+          create: {
+            accountId: fixture.accountId,
+            displayName: template.name,
+            reasonCode: template.code,
+            accessStatus: 'ACTIVE',
+            status: 'REVOKED',
+            startsAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
+            endsAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000),
+            revokedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+          },
+        },
+      },
+    });
+
+    const assignResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/assignments',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        reason: 'Nuevo acuerdo comercial vigente',
+      },
+    });
+
+    assert.equal(assignResponse.statusCode, 201);
+
+    const subscriptionAfter = await prisma.accountSubscription.findUniqueOrThrow({
+      where: { accountId: fixture.accountId },
+      select: {
+        id: true,
+        status: true,
+        providerReferenceId: true,
+      },
+    });
+
+    assert.equal(subscriptionAfter.id, subscriptionBefore.id);
+    assert.equal(subscriptionAfter.status, subscriptionBefore.status);
+    assert.equal(subscriptionAfter.providerReferenceId, subscriptionBefore.providerReferenceId);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -302,6 +456,69 @@ test('SUPERADMIN revoca una asignación activa', async () => {
     assert.equal(body.status, 'REVOKED');
     assert.equal(body.revokeReason, 'Finalizó la cortesía');
     assert.equal(body.accessOverlay?.status, 'REVOKED');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('revocar requiere reason y asignar requiere reason', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `REASON_${Date.now()}`,
+        name: 'Motivo obligatorio',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 5,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    const missingAssignReason = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/assignments',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+      },
+    });
+
+    assert.equal(missingAssignReason.statusCode, 422);
+
+    const assignment = await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: fixture.accountId,
+        note: 'Asignado para probar revocación',
+        grantedByUserId: fixture.superadminId,
+        startsAt: new Date(Date.now() - 60 * 1000),
+        endsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        accessOverlay: {
+          create: {
+            accountId: fixture.accountId,
+            displayName: template.name,
+            reasonCode: template.code,
+            accessStatus: 'ACTIVE',
+            startsAt: new Date(Date.now() - 60 * 1000),
+            endsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          },
+        },
+      },
+    });
+
+    const missingRevokeReason = await app.inject({
+      method: 'POST',
+      url: `/api/system/benefits/assignments/${assignment.id}/revoke`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {},
+    });
+
+    assert.equal(missingRevokeReason.statusCode, 422);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

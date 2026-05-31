@@ -3,14 +3,27 @@ export type AccessDecision = {
   status: string;
   reason: string;
   redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled';
+  accessOverlay?: {
+    status: string;
+    displayName: string | null;
+    reasonCode: string | null;
+    effectivePlan: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    permanent: boolean;
+  };
 };
 
 type AccessOverlaySnapshot = {
   status: string;
+  id?: string | null;
+  displayName?: string | null;
+  reasonCode?: string | null;
   startsAt?: Date | string | null;
   endsAt?: Date | string | null;
   permanent?: boolean | null;
   accessStatus?: string | null;
+  effectivePlan?: string | null;
 };
 
 type SubscriptionSnapshot = {
@@ -46,7 +59,7 @@ function resolveActiveAccessOverlay(overlays?: AccessOverlaySnapshot[] | null, n
 
     if (!overlay.permanent) {
       const endsAt = isValidDate(overlay.endsAt);
-      if (endsAt && now > endsAt) {
+      if (!endsAt || now > endsAt) {
         continue;
       }
     }
@@ -120,6 +133,15 @@ export function buildAccessDecision(account: { isActive: boolean; subscription?:
       status: activeOverlay.accessStatus ?? 'ACTIVE',
       reason: 'ACCESS_OVERLAY',
       redirectTo: '/app',
+      accessOverlay: {
+        status: activeOverlay.accessStatus ?? 'ACTIVE',
+        displayName: activeOverlay.displayName ?? null,
+        reasonCode: activeOverlay.reasonCode ?? null,
+        effectivePlan: activeOverlay.effectivePlan ?? null,
+        startsAt: isValidDate(activeOverlay.startsAt)?.toISOString() ?? null,
+        endsAt: isValidDate(activeOverlay.endsAt)?.toISOString() ?? null,
+        permanent: activeOverlay.permanent === true,
+      },
     };
   }
 

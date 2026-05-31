@@ -343,6 +343,9 @@ Objetivo de este relevamiento: identificar si Barber Manager ya tiene una base r
   - extender trial;
   - revocar beneficio;
   - activar manualmente desde esta pantalla.
+- Nota Sprint 4A.1:
+  - la página sigue siendo una grilla operativa/listado y no ofrece un detalle de cuenta estable para montar un bloque de "Beneficios y acceso promocional" sin mezclarlo con restauración, impersonation o estado de suscripción;
+  - el detalle de beneficios por cuenta queda diferido a Sprint 4B, idealmente sobre una vista de detalle dedicada o una expansión aislada por cuenta con auditoría y estado de overlay aplicable.
 
 ### `SystemReferralsPage`
 

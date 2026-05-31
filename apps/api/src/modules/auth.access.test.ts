@@ -195,6 +195,8 @@ test('owner login requires payment when the trial end date is expired', async ()
 
 test('owner login allows dashboard when a Superadmin access overlay is active', async () => {
   const app = await buildServer();
+  const startsAt = new Date(Date.now() - 60 * 1000);
+  const endsAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const fixture = await createFixture('PENDING_PAYMENT', {
     provider: 'MERCADO_PAGO',
   });
@@ -213,8 +215,8 @@ test('owner login allows dashboard when a Superadmin access overlay is active', 
     data: {
       templateId: template.id,
       accountId: fixture.accountId,
-      startsAt: new Date(Date.now() - 60 * 1000),
-      endsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      startsAt,
+      endsAt,
       grantedByUserId: fixture.ownerId,
       accessOverlay: {
         create: {
@@ -222,8 +224,8 @@ test('owner login allows dashboard when a Superadmin access overlay is active', 
           displayName: template.name,
           reasonCode: template.code,
           accessStatus: 'ACTIVE',
-          startsAt: new Date(Date.now() - 60 * 1000),
-          endsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          startsAt,
+          endsAt,
         },
       },
     },
@@ -246,6 +248,78 @@ test('owner login allows dashboard when a Superadmin access overlay is active', 
     assert.equal(body.accessDecision.status, 'ACTIVE');
     assert.equal(body.accessDecision.reason, 'ACCESS_OVERLAY');
     assert.equal(body.accessDecision.redirectTo, '/app');
+    assert.deepEqual(body.accessDecision.accessOverlay, {
+      status: 'ACTIVE',
+      displayName: template.name,
+      reasonCode: template.code,
+      effectivePlan: null,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      permanent: false,
+    });
+  } finally {
+    await prisma.benefitTemplate.delete({ where: { id: template.id } });
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login ignores expired access overlays and keeps payment pending redirect', async () => {
+  const app = await buildServer();
+  const startsAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  const endsAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const fixture = await createFixture('PENDING_PAYMENT', {
+    provider: 'MERCADO_PAGO',
+  });
+
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `ACCESS_EXPIRED_${Date.now()}`,
+      name: 'Acceso vencido Sprint 4A.1',
+      accessStatus: 'ACTIVE',
+      allowsPermanent: false,
+      defaultDurationDays: 7,
+    },
+  });
+
+  await prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: fixture.accountId,
+      startsAt,
+      endsAt,
+      grantedByUserId: fixture.ownerId,
+      accessOverlay: {
+        create: {
+          accountId: fixture.accountId,
+          displayName: template.name,
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          startsAt,
+          endsAt,
+        },
+      },
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.status, 'PENDING_PAYMENT');
+    assert.equal(body.accessDecision.reason, 'PAYMENT_REQUIRED');
+    assert.equal(body.accessDecision.redirectTo, '/payment/pending');
+    assert.equal(body.accessDecision.accessOverlay, undefined);
   } finally {
     await prisma.benefitTemplate.delete({ where: { id: template.id } });
     await cleanupFixture(fixture);
