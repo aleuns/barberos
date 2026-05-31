@@ -74,7 +74,7 @@ function Protected() {
     ? null
     : accessDecision?.canAccessDashboard === false
       ? accessDecision.redirectTo
-      : getSubscriptionRedirectPath(account?.subscription?.status);
+      : getSubscriptionRedirectPath(account?.subscription?.status, account?.subscription?.activatedAt ?? null);
   if (paymentRedirect && paymentRedirect !== '/app') {
     return <Navigate to={paymentRedirect} replace />;
   }

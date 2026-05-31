@@ -31,12 +31,12 @@ function buildTargetUrl(pathname: string, searchParams: URLSearchParams) {
   return search ? `${pathname}?${search}` : pathname;
 }
 
-function resolveReturnTarget(subscriptionStatus: FrontendSubscriptionStatus | null | undefined, searchParams: URLSearchParams) {
+function resolveReturnTarget(subscriptionStatus: FrontendSubscriptionStatus | null | undefined, activatedAt: string | null | undefined, searchParams: URLSearchParams) {
   if (subscriptionStatus === 'ACTIVE' || subscriptionStatus === 'TRIAL') {
     return '/payment/success';
   }
 
-  const subscriptionRedirect = getSubscriptionRedirectPath(subscriptionStatus);
+  const subscriptionRedirect = getSubscriptionRedirectPath(subscriptionStatus, activatedAt ?? null);
   if (subscriptionRedirect) {
     return subscriptionRedirect;
   }
@@ -78,7 +78,7 @@ export function PaymentMercadoPagoReturnPage() {
         }
 
         const subscriptionStatus = (data.subscription?.status ?? null) as FrontendSubscriptionStatus | null;
-        const target = resolveReturnTarget(subscriptionStatus, searchParams);
+        const target = resolveReturnTarget(subscriptionStatus, data.subscription?.activatedAt ?? null, searchParams);
         navigate(buildTargetUrl(target, searchParams), { replace: true });
       } catch {
         if (!cancelled) {

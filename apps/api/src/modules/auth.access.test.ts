@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 
 type SubscriptionStatus = 'PAST_DUE' | 'SUSPENDED' | 'CANCELLED' | 'TRIAL';
 
-async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { nextBillingAt?: Date | null; gracePeriodEndsAt?: Date | null; provider?: 'MERCADO_PAGO' | 'MANUAL' | null }) {
+async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { nextBillingAt?: Date | null; gracePeriodEndsAt?: Date | null; provider?: 'MERCADO_PAGO' | 'MANUAL' | null; activatedAt?: Date | null }) {
   const suffix = `${status.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const password = 'secret123';
   const passwordHash = await bcrypt.hash(password, 10);
@@ -36,6 +36,7 @@ async function createFixture(status: SubscriptionStatus | 'ACTIVE', options?: { 
           status,
           provider: options?.provider ?? 'MERCADO_PAGO',
           externalReference: `ext-${suffix}`,
+          activatedAt: options?.activatedAt ?? null,
           nextBillingAt: options?.nextBillingAt ?? null,
           gracePeriodEndsAt: options?.gracePeriodEndsAt ?? null,
         },
@@ -192,6 +193,56 @@ test('owner login requires payment when the trial end date is expired', async ()
   }
 });
 
+test('owner login redirects to payment pending when subscription was cancelled before activation', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture('CANCELLED', { activatedAt: null });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'CANCELLED');
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.redirectTo, '/payment/pending');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login redirects to payment cancelled when subscription was cancelled after activation', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture('CANCELLED', { activatedAt: new Date('2026-05-01T10:00:00.000Z') });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'CANCELLED');
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.redirectTo, '/payment/cancelled');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('owner login degrades safely when subscription columns are missing', async () => {
   const app = await buildServer();
   const fixture = await createFixture('ACTIVE');
@@ -297,7 +348,7 @@ for (const status of ['PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const) {
       assert.equal(body.account.subscription.status, status);
       assert.equal(body.accessDecision.canAccessDashboard, false);
       assert.equal(body.accessDecision.status, status);
-      assert.equal(body.accessDecision.redirectTo, status === 'SUSPENDED' ? '/payment/suspended' : status === 'CANCELLED' ? '/payment/cancelled' : '/payment/pending');
+      assert.equal(body.accessDecision.redirectTo, status === 'SUSPENDED' ? '/payment/suspended' : status === 'CANCELLED' ? '/payment/pending' : '/payment/pending');
     } finally {
       await cleanupFixture(fixture);
       await app.close();
@@ -323,7 +374,7 @@ for (const status of ['PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const) {
       assert.equal(body.account.subscription.status, status);
       assert.equal(body.accessDecision.canAccessDashboard, false);
       assert.equal(body.accessDecision.status, status);
-      assert.equal(body.accessDecision.redirectTo, status === 'SUSPENDED' ? '/payment/suspended' : status === 'CANCELLED' ? '/payment/cancelled' : '/payment/pending');
+      assert.equal(body.accessDecision.redirectTo, status === 'SUSPENDED' ? '/payment/suspended' : status === 'CANCELLED' ? '/payment/pending' : '/payment/pending');
     } finally {
       await cleanupFixture(fixture);
       await app.close();

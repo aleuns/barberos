@@ -9,6 +9,7 @@ type SubscriptionSnapshot = {
   status: string;
   nextBillingAt?: Date | string | null;
   gracePeriodEndsAt?: Date | string | null;
+  activatedAt?: Date | string | null;
 };
 
 function isValidDate(value?: Date | string | null) {
@@ -55,6 +56,10 @@ export function resolveEffectiveSubscriptionStatus(subscription?: SubscriptionSn
   }
 
   return 'PAST_DUE';
+}
+
+export function isPreActivationCancelledSubscription(subscription?: SubscriptionSnapshot | null) {
+  return subscription?.status === 'CANCELLED' && !isValidDate(subscription.activatedAt);
 }
 
 export function buildAccessDecision(account: { isActive: boolean; subscription?: SubscriptionSnapshot | null } | null, now = new Date()): AccessDecision {
@@ -107,6 +112,15 @@ export function buildAccessDecision(account: { isActive: boolean; subscription?:
         redirectTo: '/payment/suspended',
       };
     case 'CANCELLED':
+      if (isPreActivationCancelledSubscription(account.subscription)) {
+        return {
+          canAccessDashboard: false,
+          status: subscriptionStatus,
+          reason: 'PAYMENT_REQUIRED',
+          redirectTo: '/payment/pending',
+        };
+      }
+
       return {
         canAccessDashboard: false,
         status: subscriptionStatus,

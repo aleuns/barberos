@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { humanizeApiError } from '../lib/humanizeApiError';
+import { describeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
 
 function isValidEmail(value: string) {
@@ -33,6 +33,7 @@ export function RegisterPage() {
     referralCode: string;
   }>({ nombre: '', apellido: '', email: '', telefono: '', businessName: '', countryCode: DEFAULT_BILLING_COUNTRY, plan: (selectedPlan ?? 'INITIAL') as AccountPlan, password: '', referralCode: initialReferralCode });
   const [error, setError] = useState('');
+  const [errorAction, setErrorAction] = useState<{ to: string; label: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [referralState, setReferralState] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({ status: initialReferralCode ? 'checking' : 'idle', message: '' });
 
@@ -113,6 +114,7 @@ export function RegisterPage() {
     try {
       setSubmitting(true);
       setError('');
+      setErrorAction(null);
       const normalizedCountryCode = normalizeCountryCode(form.countryCode);
       const session = await register({
         ...form,
@@ -139,7 +141,9 @@ export function RegisterPage() {
 
       navigate('/payment/failure?provider=mercado_pago', { replace: true });
     } catch (error) {
-      setError(humanizeApiError(error, { fallback: t('auth.register.fallback') }));
+      const descriptor = describeApiError(error, { fallback: t('auth.register.fallback') });
+      setError(descriptor.message);
+      setErrorAction(descriptor.action ? { to: descriptor.action.to, label: 'Ingresar para continuar el pago' } : null);
     } finally {
       setSubmitting(false);
     }
@@ -258,7 +262,16 @@ export function RegisterPage() {
           </div>
           <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="password" placeholder={t('auth.register.passwordPlaceholder')} value={form.password} onChange={(e) => setForm((c) => ({ ...c, password: e.target.value }))} />
         </div>
-        {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
+        {error ? (
+          <div className="mt-4 space-y-3">
+            <p className="text-sm text-red-600">{error}</p>
+            {errorAction ? (
+              <Link to={errorAction.to} className="inline-flex rounded-2xl border border-copper px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/5">
+                {errorAction.label}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
         <button className="mt-6 w-full rounded-2xl bg-copper px-4 py-3 font-semibold text-white disabled:opacity-60" disabled={submitting}>{submitting ? 'Preparando cuenta...' : t('auth.register.submit')}</button>
         <p className="mt-4 text-sm text-stone-600">
           {t('auth.register.loginPrompt')} <Link className="text-copper" to="/login">{t('auth.register.loginLink')}</Link>

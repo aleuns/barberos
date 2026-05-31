@@ -205,6 +205,19 @@ function serializeAccount(account: any) {
   };
 }
 
+function isPendingPaymentAccount(account: any) {
+  const subscription = account?.subscription;
+  if (!subscription) {
+    return false;
+  }
+
+  if (subscription.status === 'CANCELLED') {
+    return !subscription.activatedAt;
+  }
+
+  return ['PENDING_PAYMENT', 'PENDING_ACTIVATION', 'PAYMENT_FAILED', 'PAST_DUE', 'GRACE_PERIOD'].includes(subscription.status);
+}
+
 async function loadActiveSucursales(activeBarberiaId?: string | null) {
   if (!activeBarberiaId) {
     return [] as Array<{ id: string; nombre: string; activa: boolean }>;
@@ -713,8 +726,26 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
     const input = parsedInput.data;
 
-    const existing = await prisma.usuario.findUnique({ where: { email: input.email } });
+    const existing = await prisma.usuario.findUnique({
+      where: { email: input.email },
+      include: {
+        ownedAccount: {
+          include: {
+            subscription: true,
+          },
+        },
+      },
+    });
     if (existing) {
+      if (isPendingPaymentAccount(existing.ownedAccount)) {
+        return reply.code(409).send({
+          code: 'EXISTING_PENDING_PAYMENT_ACCOUNT',
+          message: 'Ya tenés una cuenta creada con este email. Ingresá para continuar con el pago.',
+          loginUrl: '/login',
+          loginEmail: input.email,
+        });
+      }
+
       return reply.conflict('Ya existe un usuario con ese email');
     }
 

@@ -49,7 +49,7 @@ export function resolveCheckoutPlanId(plan: AccountPlan | null | undefined, subs
   return 'professional_monthly';
 }
 
-export function getSubscriptionRedirectPath(status: FrontendSubscriptionStatus | null | undefined) {
+export function getSubscriptionRedirectPath(status: FrontendSubscriptionStatus | null | undefined, activatedAt?: string | null) {
   switch (status) {
     case 'PENDING_PAYMENT':
     case 'PENDING_ACTIVATION':
@@ -60,7 +60,7 @@ export function getSubscriptionRedirectPath(status: FrontendSubscriptionStatus |
     case 'PAUSED':
       return '/payment/suspended';
     case 'CANCELLED':
-      return '/payment/cancelled';
+      return activatedAt ? '/payment/cancelled' : '/payment/pending';
     default:
       return null;
   }

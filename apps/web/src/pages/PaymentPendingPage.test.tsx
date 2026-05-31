@@ -139,4 +139,38 @@ describe('PaymentPendingPage', () => {
     expect((screen.getByRole('button', { name: 'Pagar' }) as HTMLButtonElement).disabled).toBe(true);
     expect(apiPostMock).not.toHaveBeenCalled();
   });
+
+  it('permite reintentar cuando la suscripción inicial quedó cancelada antes de activarse', async () => {
+    apiGetMock.mockResolvedValueOnce({
+      data: {
+        subscription: {
+          id: 'sub_1',
+          plan: 'PROFESSIONAL',
+          countryCode: 'AR',
+          status: 'CANCELLED',
+          provider: 'MERCADO_PAGO',
+          providerReferenceType: 'PREAPPROVAL',
+          providerReferenceId: null,
+          checkoutUrl: null,
+          activatedAt: null,
+          lastProviderStatus: 'cancelled',
+          lastPaymentStatus: 'cancelled',
+          recurringAmount: 30000,
+          recurringCurrency: 'ARS',
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/payment/pending']}>
+        <PaymentPendingPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('No pudimos activar tu suscripción. Podés reintentar el pago o elegir otro medio.')).toBeTruthy();
+    });
+
+    expect((screen.getByRole('button', { name: 'Pagar' }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

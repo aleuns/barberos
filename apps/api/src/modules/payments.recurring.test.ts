@@ -158,6 +158,8 @@ async function createFixture(input?: {
   providerReferenceId?: string | null;
   countryCode?: string;
   status?: 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
+  checkoutUrl?: string | null;
+  activatedAt?: Date | null;
 }): Promise<Fixture> {
   const suffix = `recurring-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('Segura1234!Aa', 10);
@@ -207,6 +209,8 @@ async function createFixture(input?: {
                 : null
             : null,
           providerReferenceId,
+          checkoutUrl: input?.checkoutUrl,
+          activatedAt: input?.activatedAt ?? null,
         },
       },
     },
@@ -401,6 +405,78 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions bloquea reintentos
     assert.equal(body.subscription.paymentRetryBlockedReason, 'cc_rejected_high_risk');
     assert.equal(body.subscription.paymentRetryBlockedUntil, expectedRetryAvailableAt);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions crea un nuevo preapproval si la suscripción inicial quedó cancelada antes de activarse y no hay cooldown', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture({
+    plan: 'PROFESSIONAL',
+    provider: 'MERCADO_PAGO',
+    providerReferenceId: null,
+    checkoutUrl: null,
+    status: 'CANCELLED',
+    activatedAt: null,
+  });
+  const originalFetch = globalThis.fetch;
+  let preapprovalCalls = 0;
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalCalls += 1;
+      return jsonResponse({
+        id: 'pre_retry_cancelled',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_retry_cancelled',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_retry_cancelled',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 40000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'professional_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(preapprovalCalls, 1);
+    const body = response.json();
+    assert.equal(body.checkoutUrl, 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_retry_cancelled');
+
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.accountId } });
+    assert.equal(subscription.providerReferenceId, 'pre_retry_cancelled');
+    assert.equal(subscription.activatedAt, null);
+  } finally {
+    globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);
     await app.close();
   }

@@ -4,6 +4,45 @@ import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { ensureReferralCodeForAccount } from '../services/referral.service';
 
+async function createExistingPendingAccount(email: string) {
+  const user = await prisma.usuario.create({
+    data: {
+      nombre: 'Pending',
+      apellido: 'Owner',
+      email,
+      passwordHash: 'secret',
+    },
+  });
+
+  const account = await prisma.cuenta.create({
+    data: {
+      ownerId: user.id,
+      plan: 'PROFESSIONAL',
+      businessName: 'Cuenta pendiente',
+      phone: '29044843',
+      countryCode: 'AR',
+      slug: `cuenta-pendiente-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      branding: {
+        create: {
+          businessName: 'Cuenta pendiente',
+        },
+      },
+      subscription: {
+        create: {
+          plan: 'PROFESSIONAL',
+          countryCode: 'AR',
+          status: 'CANCELLED',
+          provider: 'MERCADO_PAGO',
+          externalReference: `ext-pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          activatedAt: null,
+        },
+      },
+    },
+  });
+
+  return { userId: user.id, accountId: account.id };
+}
+
 async function cleanupRegisterResult(ids: { userId?: string; accountId?: string } | null) {
   if (!ids) {
     return;
@@ -84,6 +123,39 @@ test('register returns a controlled validation error when business name is missi
     assert.equal(response.statusCode, 422);
     assert.match(response.body, /Falta completar el nombre comercial/);
   } finally {
+    await app.close();
+  }
+});
+
+test('register returns semantic error when email belongs to a pending payment account', async () => {
+  const app = await buildServer();
+  const email = `register-existing-pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  const existingIds = await createExistingPendingAccount(email);
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Nueva',
+        countryCode: 'AR',
+        plan: 'multi_branch_monthly',
+        password: 'secret123',
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    const body = response.json();
+    assert.equal(body.code, 'EXISTING_PENDING_PAYMENT_ACCOUNT');
+    assert.equal(body.message, 'Ya tenés una cuenta creada con este email. Ingresá para continuar con el pago.');
+    assert.equal(body.loginUrl, '/login');
+    assert.equal(body.loginEmail, email);
+  } finally {
+    await cleanupRegisterResult(existingIds);
     await app.close();
   }
 });

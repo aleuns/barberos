@@ -645,6 +645,7 @@ function isIncompleteMercadoPagoPendingSubscription(subscription: {
   providerReferenceId?: string | null;
   checkoutUrl?: string | null;
   changeStatus?: 'NONE' | 'UPGRADE_PENDING' | 'DOWNGRADE_SCHEDULED' | 'PAUSE_SCHEDULED' | 'CANCELLATION_SCHEDULED' | 'CANCELLED' | 'REACTIVATION_PENDING' | null;
+  activatedAt?: Date | string | null;
 }, targetPlan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH') {
   if (subscription.changeStatus === 'UPGRADE_PENDING') {
     return false;
@@ -654,7 +655,11 @@ function isIncompleteMercadoPagoPendingSubscription(subscription: {
     return false;
   }
 
-  if (subscription.plan !== targetPlan || subscription.status !== 'PENDING_PAYMENT') {
+  const retryablePendingStatus = subscription.status === 'PENDING_PAYMENT'
+    || subscription.status === 'PAYMENT_FAILED'
+    || (subscription.status === 'CANCELLED' && !subscription.activatedAt);
+
+  if (subscription.plan !== targetPlan || !retryablePendingStatus) {
     return false;
   }
 

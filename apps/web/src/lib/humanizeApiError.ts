@@ -6,8 +6,11 @@ type ErrorOptions = {
 };
 
 type ApiValidationPayload = {
+  code?: string;
   error?: string;
   message?: unknown;
+  loginUrl?: string;
+  loginEmail?: string;
   fields?: Record<string, string>;
 };
 
@@ -200,6 +203,22 @@ export function describeApiError(error: unknown, options: ErrorOptions = {}): Ap
     }
 
     if (status === 409) {
+      if (payload?.code === 'EXISTING_PENDING_PAYMENT_ACCOUNT') {
+        const loginParams = new URLSearchParams();
+        if (payload.loginEmail) {
+          loginParams.set('email', payload.loginEmail);
+        }
+
+        return {
+          message: backendMessage || 'Ya tenés una cuenta creada con este email. Ingresá para continuar con el pago.',
+          action: {
+            type: 'link',
+            to: `${payload.loginUrl ?? '/login'}${loginParams.toString() ? `?${loginParams.toString()}` : ''}`,
+            labelKey: 'auth.login.submit',
+          },
+        };
+      }
+
       return { message: backendMessage || 'Ese dato ya está en uso. Revisalo e intentá nuevamente.' };
     }
 

@@ -25,6 +25,7 @@ type SubscriptionSnapshot = {
   paymentRetryBlockedReason?: string | null;
   paymentRetryBlockedUntil?: string | null;
   paymentRetryBlockedMessage?: string | null;
+  activatedAt?: string | null;
   cancelledAt?: string | null;
   recurringAmount?: number | null;
   recurringCurrency?: string | null;
@@ -64,6 +65,22 @@ function isLoopbackUrl(value?: string | null) {
 function isRejectedMercadoPagoCollectionStatus(value?: string | null) {
   const normalized = value?.trim().toLowerCase() ?? '';
   return normalized === 'recycling' || normalized === 'rejected';
+}
+
+function isInitialPaymentRetryState(subscription?: SubscriptionSnapshot | null) {
+  if (!subscription) {
+    return false;
+  }
+
+  if (subscription.status === 'PENDING_PAYMENT') {
+    return true;
+  }
+
+  if (subscription.activatedAt) {
+    return false;
+  }
+
+  return subscription.status === 'PAYMENT_FAILED' || subscription.status === 'CANCELLED';
 }
 
 export function PaymentPendingPage() {
@@ -174,8 +191,8 @@ export function PaymentPendingPage() {
   const normalizedCountryCode = normalizeCountryCode(subscription?.countryCode ?? account?.countryCode ?? '');
   const supportsAutomaticCheckout = supportsMercadoPagoCountry(normalizedCountryCode);
   const planId = resolveCheckoutPlanId(account?.plan, subscription?.plan ?? account?.subscription?.plan);
-  const isPendingPayment = subscription?.status === 'PENDING_PAYMENT';
-  const canContinueToPayment = Boolean(account?.id && planId && isPendingPayment && supportsAutomaticCheckout);
+  const isRetryableInitialPayment = isInitialPaymentRetryState(subscription);
+  const canContinueToPayment = Boolean(account?.id && planId && isRetryableInitialPayment && supportsAutomaticCheckout);
 
   async function handleContinueToPayment() {
     if (!canContinueToPayment || !account?.id || !planId) {
@@ -218,12 +235,13 @@ export function PaymentPendingPage() {
   const showConfigurationMessage = mode === 'configuration' || subscription?.lastProviderStatus === 'mercadopago_not_configured';
   const showManualMessage = (subscription?.status === 'PENDING_ACTIVATION' || provider === 'manual') && !supportsAutomaticCheckout;
   const showPastDueMessage = subscription?.status === 'PAST_DUE' || subscription?.status === 'PAYMENT_FAILED';
+  const showInitialActivationRetryMessage = !subscription?.activatedAt && (subscription?.status === 'CANCELLED' || subscription?.status === 'PAYMENT_FAILED');
   const showRejectedCollectionMessage = subscription?.status === 'PENDING_PAYMENT' && (
     isRejectedMercadoPagoCollectionStatus(subscription?.lastPaymentStatus)
     || isRejectedMercadoPagoCollectionStatus(subscription?.lastProviderStatus)
   );
   const showHighRiskRetryBlockedMessage = subscription?.paymentRetryBlockedReason === 'cc_rejected_high_risk';
-  const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage && !showHighRiskRetryBlockedMessage;
+  const showPaymentPrompt = canContinueToPayment && !showConfigurationMessage && !showPastDueMessage && !showHighRiskRetryBlockedMessage && !showInitialActivationRetryMessage;
   const currentPlan = subscription?.plan ?? account?.subscription?.plan ?? account?.plan ?? null;
   const currentPlanLabel = currentPlan ? planLabels[currentPlan] : 'seleccionado';
   const effectiveRecurringAmount = subscription?.recurringAmount
@@ -264,6 +282,8 @@ export function PaymentPendingPage() {
                 ? 'La cuenta está creada, pero Mercado Pago no pudo iniciar el checkout. Revisá el Access Token TEST del vendedor y las URLs del backend antes de reintentar.'
                 : showHighRiskRetryBlockedMessage
                 ? (subscription?.paymentRetryBlockedMessage ?? 'Mercado Pago rechazó el pago por validación de seguridad. Para evitar nuevos rechazos, esperá unas horas o probá con otro medio más adelante.')
+                : showInitialActivationRetryMessage
+                ? 'No pudimos activar tu suscripción. Podés reintentar el pago o elegir otro medio.'
                 : showRejectedCollectionMessage
                 ? 'Mercado Pago rechazó el cobro. Podés elegir otro medio de pago o intentar nuevamente.'
                 : showManualMessage

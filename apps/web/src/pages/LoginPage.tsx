@@ -60,6 +60,15 @@ export function LoginPage() {
   const [publicAccount, setPublicAccount] = useState<PublicAccount | null>(null);
 
   useEffect(() => {
+    const prefilledEmail = searchParams.get('email')?.trim() ?? '';
+    if (!prefilledEmail || !isValidEmail(prefilledEmail)) {
+      return;
+    }
+
+    setEmail((current) => (current ? current : prefilledEmail));
+  }, [searchParams]);
+
+  useEffect(() => {
     const accountSlug = searchParams.get('account');
     if (!accountSlug) {
       setPublicAccount(null);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPage } from './LoginPage';
@@ -63,5 +63,37 @@ describe('LoginPage', () => {
     );
 
     expect(screen.getByRole('link', { name: 'auth.login.registerLink' }).getAttribute('href')).toBe('/register');
+  });
+
+  it('precarga el email desde query params', () => {
+    render(
+      <MemoryRouter initialEntries={['/login?email=owner%40example.com']}>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    expect((screen.getByPlaceholderText('auth.login.emailPlaceholder') as HTMLInputElement).value).toBe('owner@example.com');
+  });
+
+  it('usa el email precargado al intentar login', async () => {
+    loginMock.mockResolvedValueOnce({
+      user: { platformRole: 'USER' },
+      impersonation: null,
+      securitySetupRequired: false,
+      accessDecision: { canAccessDashboard: false, redirectTo: '/payment/pending' },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login?email=owner%40example.com']}>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('auth.login.passwordPlaceholder'), { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'auth.login.submit' }));
+
+    await waitFor(() => {
+      expect(loginMock).toHaveBeenCalledWith('owner@example.com', 'secret123');
+    });
   });
 });
