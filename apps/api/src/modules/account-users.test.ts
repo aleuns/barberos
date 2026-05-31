@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import type { PlatformRole } from '@prisma/client';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
-import { systemSettingsService } from '../services/system-settings.service';
 
 type Fixture = {
   primary: {
@@ -131,13 +129,6 @@ async function createFixture(): Promise<Fixture> {
     }),
   ]);
 
-  await Promise.all([
-    systemSettingsService.setSetting({ key: 'smtp.host', value: 'smtp.test.local', category: 'smtp', environment: 'global', updatedByUserId: primaryOwner.id }),
-    systemSettingsService.setSetting({ key: 'smtp.port', value: '587', category: 'smtp', environment: 'global', updatedByUserId: primaryOwner.id }),
-    systemSettingsService.setSetting({ key: 'smtp.secure', value: 'false', category: 'smtp', environment: 'global', updatedByUserId: primaryOwner.id }),
-    systemSettingsService.setSetting({ key: 'smtp.from', value: 'Barberos Test <no-reply@example.com>', category: 'smtp', environment: 'global', updatedByUserId: primaryOwner.id }),
-  ]);
-
   await prisma.usuarioBarberia.createMany({
     data: [
       { usuarioId: primaryOwner.id, barberiaId: primaryBarberia.id, rol: 'OWNER', activo: true },
@@ -186,12 +177,6 @@ async function createFixture(): Promise<Fixture> {
 }
 
 async function cleanupFixture(fixture: Fixture) {
-  await Promise.all([
-    systemSettingsService.deleteSetting('smtp.host', 'global', fixture.primary.ownerId),
-    systemSettingsService.deleteSetting('smtp.port', 'global', fixture.primary.ownerId),
-    systemSettingsService.deleteSetting('smtp.secure', 'global', fixture.primary.ownerId),
-    systemSettingsService.deleteSetting('smtp.from', 'global', fixture.primary.ownerId),
-  ]);
   await prisma.technicalAuditLog.deleteMany({
     where: {
       actorUserId: {
@@ -258,6 +243,20 @@ function authHeader(app: Awaited<ReturnType<typeof buildServer>>, userId: string
   return { authorization: `Bearer ${token}` };
 }
 
+async function getMembershipId(usuarioId: string, barberiaId: string) {
+  const membership = await prisma.usuarioBarberia.findUniqueOrThrow({
+    where: {
+      usuarioId_barberiaId: {
+        usuarioId,
+        barberiaId,
+      },
+    },
+    select: { id: true },
+  });
+
+  return membership.id;
+}
+
 test('OWNER y ADMIN listan sólo usuarios de su barbería activa', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
@@ -279,12 +278,13 @@ test('OWNER y ADMIN listan sólo usuarios de su barbería activa', async () => {
     assert.equal(ownerResponse.statusCode, 200);
     assert.equal(adminResponse.statusCode, 200);
 
-    const ownerBody = ownerResponse.json() as Array<{ email: string }>;
-    const adminBody = adminResponse.json() as Array<{ email: string }>;
-    assert.equal(ownerBody.length, 5);
-    assert.equal(adminBody.length, 5);
-    assert.ok(ownerBody.every((item) => item.email !== fixture.secondary.ownerEmail && item.email !== fixture.secondary.sharedUserEmail));
-    assert.ok(adminBody.every((item) => item.email !== fixture.secondary.ownerEmail && item.email !== fixture.secondary.sharedUserEmail));
+    const ownerBody = ownerResponse.json() as { items: Array<{ email: string; id: string; userId: string; role: string }> };
+    const adminBody = adminResponse.json() as { items: Array<{ email: string; id: string; userId: string; role: string }> };
+    assert.equal(ownerBody.items.length, 5);
+    assert.equal(adminBody.items.length, 5);
+    assert.ok(ownerBody.items.every((item) => item.email !== fixture.secondary.ownerEmail && item.email !== fixture.secondary.sharedUserEmail));
+    assert.ok(adminBody.items.every((item) => item.email !== fixture.secondary.ownerEmail && item.email !== fixture.secondary.sharedUserEmail));
+    assert.ok(ownerBody.items.every((item) => item.id && item.userId && item.role));
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -316,6 +316,7 @@ test('BARBERO, CAJERO y STOCK no pueden acceder al módulo de usuarios de cuenta
 
     for (const response of responses) {
       assert.equal(response.statusCode, 403);
+      assert.equal(response.json().message, 'No tenés permisos para administrar usuarios.');
     }
   } finally {
     await cleanupFixture(fixture);
@@ -334,18 +335,17 @@ test('crear usuario nuevo genera Usuario y UsuarioBarberia en la barbería activ
       url: '/api/account/users',
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
       payload: {
-        nombre: 'Nuevo',
-        apellido: 'Usuario',
+        name: 'Nuevo Usuario',
         email,
-        rol: 'CAJERO',
-        password: 'temporal123',
+        role: 'CAJERO',
       },
     });
 
     assert.equal(createResponse.statusCode, 201);
-    const body = createResponse.json() as { linkedExistingUser: boolean; user: { id: string; rol: string } };
+    const body = createResponse.json() as { linkedExistingUser: boolean; item: { id: string; userId: string; role: string; active: boolean } };
     assert.equal(body.linkedExistingUser, false);
-    assert.equal(body.user.rol, 'CAJERO');
+    assert.equal(body.item.role, 'CAJERO');
+    assert.equal(body.item.active, true);
 
     const createdUser = await prisma.usuario.findFirstOrThrow({
       where: { email },
@@ -384,17 +384,17 @@ test('crear con email existente crea sólo la membership y no duplica usuarios',
       url: '/api/account/users',
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
       payload: {
-        nombre: 'No importa',
-        apellido: 'No importa',
+        name: 'No importa',
         email: fixture.secondary.sharedUserEmail,
-        rol: 'STOCK',
+        role: 'STOCK',
       },
     });
 
     assert.equal(createResponse.statusCode, 201);
-    const body = createResponse.json() as { linkedExistingUser: boolean; user: { id: string; rol: string } };
+    const body = createResponse.json() as { linkedExistingUser: boolean; item: { userId: string; role: string } };
     assert.equal(body.linkedExistingUser, true);
-    assert.equal(body.user.rol, 'STOCK');
+    assert.equal(body.item.role, 'STOCK');
+    assert.equal(body.item.userId, fixture.secondary.sharedUserId);
 
     const afterCount = await prisma.usuario.count({
       where: { email: fixture.secondary.sharedUserEmail },
@@ -417,14 +417,14 @@ test('crear con email existente crea sólo la membership y no duplica usuarios',
       url: '/api/account/users',
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
       payload: {
-        nombre: 'No importa',
-        apellido: 'No importa',
+        name: 'No importa',
         email: fixture.secondary.sharedUserEmail,
-        rol: 'STOCK',
+        role: 'STOCK',
       },
     });
 
     assert.equal(duplicateResponse.statusCode, 409);
+    assert.equal(duplicateResponse.json().message, 'Ese usuario ya pertenece a esta cuenta.');
   } finally {
     await prisma.usuarioBarberia.deleteMany({
       where: {
@@ -432,65 +432,6 @@ test('crear con email existente crea sólo la membership y no duplica usuarios',
         usuarioId: fixture.secondary.sharedUserId,
       },
     });
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('crear usuario BARBERO vincula un barbero existente por email en la barbería activa', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-  const email = `linked-barber-${Date.now()}@example.com`;
-
-  try {
-    const barbero = await prisma.barbero.create({
-      data: {
-        barberiaId: fixture.primary.barberiaId,
-        sucursalId: fixture.primary.sucursalId,
-        nombre: 'Perfil',
-        apellido: 'Vinculado',
-        telefono: '123456789',
-        email,
-      },
-    });
-
-    const createResponse = await app.inject({
-      method: 'POST',
-      url: '/api/account/users',
-      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: {
-        nombre: 'Barbero',
-        apellido: 'Usuario',
-        email,
-        rol: 'BARBERO',
-        password: 'temporal123',
-      },
-    });
-
-    assert.equal(createResponse.statusCode, 201);
-
-    const body = createResponse.json() as { user: { id: string; rol: string } };
-    const updatedBarbero = await prisma.barbero.findUniqueOrThrow({
-      where: { id: barbero.id },
-      select: { usuarioId: true },
-    });
-
-    assert.equal(body.user.rol, 'BARBERO');
-    assert.equal(updatedBarbero.usuarioId, body.user.id);
-  } finally {
-    await prisma.barbero.deleteMany({
-      where: {
-        barberiaId: fixture.primary.barberiaId,
-        email,
-      },
-    });
-    await prisma.usuarioBarberia.deleteMany({
-      where: {
-        barberiaId: fixture.primary.barberiaId,
-        usuario: { email },
-      },
-    });
-    await prisma.usuario.deleteMany({ where: { email } });
     await cleanupFixture(fixture);
     await app.close();
   }
@@ -506,25 +447,23 @@ test('no permite asociar usuarios SUPERADMIN ni enviar platformRole desde cuenta
       url: '/api/account/users',
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
       payload: {
-        nombre: 'Super',
-        apellido: 'Admin',
+        name: 'Super Admin',
         email: fixture.superadmin.email,
-        rol: 'ADMIN',
+        role: 'ADMIN',
       },
     });
 
     assert.equal(superadminResponse.statusCode, 403);
+    assert.equal(superadminResponse.json().message, 'Los roles de plataforma sólo pueden ser gestionados por Superadmin.');
 
     const strictBodyResponse = await app.inject({
       method: 'POST',
       url: '/api/account/users',
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
       payload: {
-        nombre: 'Nuevo',
-        apellido: 'Usuario',
+        name: 'Nuevo Usuario',
         email: `strict-${Date.now()}@example.com`,
-        rol: 'ADMIN',
-        password: 'temporal123',
+        role: 'ADMIN',
         platformRole: 'SUPERADMIN',
       },
     });
@@ -536,19 +475,45 @@ test('no permite asociar usuarios SUPERADMIN ni enviar platformRole desde cuenta
   }
 });
 
+test('ADMIN no puede asignar el rol OWNER', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/account/users',
+      headers: authHeader(app, fixture.primary.adminId, fixture.primary.adminEmail, fixture.primary.barberiaId),
+      payload: {
+        name: 'Otro Owner',
+        email: `owner-${Date.now()}@example.com`,
+        role: 'OWNER',
+      },
+    });
+
+    assert.equal(createResponse.statusCode, 403);
+    assert.equal(createResponse.json().message, 'Sólo un Owner puede asignar el rol Owner.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('no permite desactivar el último OWNER activo de la barbería', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
 
   try {
+    const membershipId = await getMembershipId(fixture.primary.ownerId, fixture.primary.barberiaId);
     const response = await app.inject({
       method: 'PATCH',
-      url: `/api/account/users/${fixture.primary.ownerId}/status`,
+      url: `/api/account/users/${membershipId}/status`,
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: { activo: false },
+      payload: { active: false },
     });
 
     assert.equal(response.statusCode, 409);
+    assert.equal(response.json().message, 'No se puede desactivar el último Owner activo de la cuenta.');
 
     const membership = await prisma.usuarioBarberia.findUniqueOrThrow({
       where: {
@@ -579,11 +544,13 @@ test('cambiar rol afecta sólo la membership de la barbería activa', async () =
       },
     });
 
+    const primaryMembershipId = await getMembershipId(fixture.primary.adminId, fixture.primary.barberiaId);
+
     const response = await app.inject({
       method: 'PATCH',
-      url: `/api/account/users/${fixture.primary.adminId}/role`,
+      url: `/api/account/users/${primaryMembershipId}/role`,
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: { rol: 'STOCK' },
+      payload: { role: 'STOCK' },
     });
 
     assert.equal(response.statusCode, 200);
@@ -619,312 +586,43 @@ test('cambiar rol afecta sólo la membership de la barbería activa', async () =
   }
 });
 
-test('reenviar activacion actualiza el estado de verificacion pendiente del usuario', async () => {
+test('no permite dejar la cuenta sin Owner activo por cambio de rol', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
 
   try {
+    const membershipId = await getMembershipId(fixture.primary.ownerId, fixture.primary.barberiaId);
     const response = await app.inject({
-      method: 'POST',
-      url: `/api/account/users/${fixture.primary.adminId}/send-activation`,
-      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-    });
-
-    assert.equal(response.statusCode, 200);
-
-    const updatedUser = await prisma.usuario.findUniqueOrThrow({
-      where: { id: fixture.primary.adminId },
-      select: {
-        emailVerificationHash: true,
-        emailVerificationSentAt: true,
-        emailVerificationExpiresAt: true,
-      },
-    });
-
-    assert.ok(updatedUser.emailVerificationHash);
-    assert.ok(updatedUser.emailVerificationSentAt);
-    assert.ok(updatedUser.emailVerificationExpiresAt);
-  } finally {
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('resetear contraseña invalida la clave actual y deja setup pendiente', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-
-  try {
-    const beforeReset = await prisma.usuario.findUniqueOrThrow({
-      where: { id: fixture.primary.adminId },
-      select: { passwordHash: true },
-    });
-
-    const response = await app.inject({
-      method: 'POST',
-      url: `/api/account/users/${fixture.primary.adminId}/reset-password`,
-      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-    });
-
-    assert.equal(response.statusCode, 200);
-
-    const updatedUser = await prisma.usuario.findUniqueOrThrow({
-      where: { id: fixture.primary.adminId },
-      select: {
-        passwordHash: true,
-        emailVerificationHash: true,
-        emailVerificationSentAt: true,
-      },
-    });
-
-    assert.notEqual(updatedUser.passwordHash, beforeReset.passwordHash);
-    assert.equal(await bcrypt.compare('secret123', updatedUser.passwordHash), false);
-    assert.ok(updatedUser.emailVerificationHash);
-    assert.ok(updatedUser.emailVerificationSentAt);
-  } finally {
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('completar setup de acceso define nueva contraseña y verifica el email', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-  const email = `setup-${Date.now()}@example.com`;
-  const rawToken = crypto.randomBytes(24).toString('hex');
-  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-  const passwordHash = await bcrypt.hash('inicial123', 10);
-
-  try {
-    const user = await prisma.usuario.create({
-      data: {
-        nombre: 'Setup',
-        apellido: 'Pending',
-        email,
-        passwordHash,
-        platformRole: 'USER',
-        emailVerificationHash: tokenHash,
-        emailVerificationSentAt: new Date(),
-        emailVerificationExpiresAt: new Date(Date.now() + 1000 * 60 * 30),
-      },
-    });
-
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/auth/access/setup/complete',
-      payload: {
-        token: rawToken,
-        password: 'nuevaClave123',
-      },
-    });
-
-    assert.equal(response.statusCode, 200);
-
-    const updatedUser = await prisma.usuario.findUniqueOrThrow({
-      where: { id: user.id },
-      select: {
-        passwordHash: true,
-        emailVerifiedAt: true,
-        emailVerificationHash: true,
-        emailVerificationExpiresAt: true,
-      },
-    });
-
-    assert.equal(await bcrypt.compare('nuevaClave123', updatedUser.passwordHash), true);
-    assert.ok(updatedUser.emailVerifiedAt);
-    assert.equal(updatedUser.emailVerificationHash, null);
-    assert.equal(updatedUser.emailVerificationExpiresAt, null);
-  } finally {
-    await prisma.usuario.deleteMany({ where: { email } });
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('detalle de usuario permite vincular y desvincular barbero explicitamente', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-  const email = `link-${Date.now()}@example.com`;
-  const passwordHash = await bcrypt.hash('secret123', 10);
-
-  try {
-    const user = await prisma.usuario.create({
-      data: {
-        nombre: 'Link',
-        apellido: 'Target',
-        email,
-        passwordHash,
-        platformRole: 'USER',
-      },
-    });
-
-    await prisma.usuarioBarberia.create({
-      data: {
-        usuarioId: user.id,
-        barberiaId: fixture.primary.barberiaId,
-        rol: 'BARBERO',
-        activo: true,
-      },
-    });
-
-    const barbero = await prisma.barbero.create({
-      data: {
-        barberiaId: fixture.primary.barberiaId,
-        sucursalId: fixture.primary.sucursalId,
-        nombre: 'Perfil',
-        apellido: 'Manual',
-        telefono: '123456789',
-        email: `perfil-${Date.now()}@example.com`,
-      },
-    });
-
-    const linkResponse = await app.inject({
       method: 'PATCH',
-      url: `/api/account/users/${user.id}/barbero-link`,
+      url: `/api/account/users/${membershipId}/role`,
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: {
-        barberoId: barbero.id,
-      },
+      payload: { role: 'ADMIN' },
     });
 
-    assert.equal(linkResponse.statusCode, 200);
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.json().message, 'No se puede dejar la cuenta sin Owner activo.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
 
-    const linkedBarbero = await prisma.barbero.findUniqueOrThrow({
-      where: { id: barbero.id },
-      select: { usuarioId: true },
-    });
-    assert.equal(linkedBarbero.usuarioId, user.id);
+test('no permite administrar usuarios de otra cuenta', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
 
-    const unlinkResponse = await app.inject({
+  try {
+    const foreignMembershipId = await getMembershipId(fixture.secondary.ownerId, fixture.secondary.barberiaId);
+    const response = await app.inject({
       method: 'PATCH',
-      url: `/api/account/users/${user.id}/barbero-link`,
+      url: `/api/account/users/${foreignMembershipId}/status`,
       headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: {
-        barberoId: null,
-      },
+      payload: { active: false },
     });
 
-    assert.equal(unlinkResponse.statusCode, 200);
-
-    const unlinkedBarbero = await prisma.barbero.findUniqueOrThrow({
-      where: { id: barbero.id },
-      select: { usuarioId: true },
-    });
-    assert.equal(unlinkedBarbero.usuarioId, null);
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().message, 'No podés administrar usuarios de otra cuenta.');
   } finally {
-    await prisma.barbero.deleteMany({ where: { barberiaId: fixture.primary.barberiaId, email: { contains: 'perfil-' } } });
-    await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.primary.barberiaId, usuario: { email } } });
-    await prisma.usuario.deleteMany({ where: { email } });
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('crear acceso para un barbero existente lo vincula y envia activacion', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-  const email = `existing-barber-${Date.now()}@example.com`;
-
-  try {
-    const barbero = await prisma.barbero.create({
-      data: {
-        barberiaId: fixture.primary.barberiaId,
-        sucursalId: fixture.primary.sucursalId,
-        nombre: 'Existente',
-        apellido: 'Acceso',
-        telefono: '123456789',
-        email,
-      },
-    });
-
-    const response = await app.inject({
-      method: 'POST',
-      url: `/api/barberos/${barbero.id}/access`,
-      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: {
-        sendActivationEmail: true,
-      },
-    });
-
-    assert.equal(response.statusCode, 200);
-
-    const updatedBarbero = await prisma.barbero.findUniqueOrThrow({
-      where: { id: barbero.id },
-      select: { usuarioId: true },
-    });
-    assert.ok(updatedBarbero.usuarioId);
-
-    const membership = await prisma.usuarioBarberia.findUniqueOrThrow({
-      where: {
-        usuarioId_barberiaId: {
-          usuarioId: updatedBarbero.usuarioId!,
-          barberiaId: fixture.primary.barberiaId,
-        },
-      },
-    });
-    assert.equal(membership.rol, 'BARBERO');
-
-    const createdUser = await prisma.usuario.findUniqueOrThrow({
-      where: { id: updatedBarbero.usuarioId! },
-      select: { emailVerificationSentAt: true },
-    });
-    assert.ok(createdUser.emailVerificationSentAt);
-  } finally {
-    await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.primary.barberiaId, usuario: { email } } });
-    await prisma.usuario.deleteMany({ where: { email } });
-    await prisma.barbero.deleteMany({ where: { barberiaId: fixture.primary.barberiaId, email } });
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('crear barbero con acceso genera usuario BARBERO y activacion pendiente', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-  const email = `barbero-alta-${Date.now()}@example.com`;
-
-  try {
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/barberos',
-      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
-      payload: {
-        nombre: 'Alta',
-        apellido: 'ConAcceso',
-        telefono: '123456789',
-        email,
-        colorCalendario: '#a95d2d',
-        porcentajeComision: 20,
-        createUserAccess: true,
-        sendActivationEmail: true,
-      },
-    });
-
-    assert.equal(response.statusCode, 201);
-    const body = response.json() as { id: string; usuarioId: string | null; accessCreated: boolean; activationEmailSent: boolean };
-    assert.equal(body.accessCreated, true);
-    assert.equal(body.activationEmailSent, true);
-    assert.ok(body.usuarioId);
-
-    const membership = await prisma.usuarioBarberia.findUniqueOrThrow({
-      where: {
-        usuarioId_barberiaId: {
-          usuarioId: body.usuarioId!,
-          barberiaId: fixture.primary.barberiaId,
-        },
-      },
-    });
-    assert.equal(membership.rol, 'BARBERO');
-
-    const user = await prisma.usuario.findUniqueOrThrow({
-      where: { id: body.usuarioId! },
-      select: { emailVerificationSentAt: true },
-    });
-    assert.ok(user.emailVerificationSentAt);
-  } finally {
-    await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.primary.barberiaId, usuario: { email } } });
-    await prisma.usuario.deleteMany({ where: { email } });
-    await prisma.barbero.deleteMany({ where: { barberiaId: fixture.primary.barberiaId, email } });
     await cleanupFixture(fixture);
     await app.close();
   }

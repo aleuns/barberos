@@ -40,7 +40,7 @@ describe('AccountUsersPage', () => {
   });
 
   it('renderiza el estado vacío cuando no hay usuarios', async () => {
-    getMock.mockResolvedValue({ data: [] });
+    getMock.mockResolvedValue({ data: { items: [] } });
 
     render(
       <MemoryRouter initialEntries={['/app/usuarios']}>
@@ -54,22 +54,20 @@ describe('AccountUsersPage', () => {
 
   it('carga y muestra el listado de usuarios', async () => {
     getMock.mockResolvedValue({
-      data: [{
-        id: 'usuario-1',
-        membershipId: 'membership-1',
-        nombre: 'Lucia',
-        apellido: 'Martinez',
-        email: 'lucia@example.com',
-        rol: 'ADMIN',
-        activo: true,
-        usuarioActivo: true,
-        platformRole: 'USER',
-        createdAt: '2026-05-27T12:00:00.000Z',
-        updatedAt: '2026-05-27T12:00:00.000Z',
-        userCreatedAt: '2026-05-27T12:00:00.000Z',
-        userUpdatedAt: '2026-05-27T12:00:00.000Z',
-        lastAccessAt: '2026-05-27T13:00:00.000Z',
-      }],
+      data: {
+        items: [{
+          id: 'membership-1',
+          userId: 'usuario-1',
+          name: 'Lucia Martinez',
+          email: 'lucia@example.com',
+          role: 'ADMIN',
+          active: true,
+          platformRole: 'USER',
+          createdAt: '2026-05-27T12:00:00.000Z',
+          updatedAt: '2026-05-27T12:00:00.000Z',
+          lastLoginAt: '2026-05-27T13:00:00.000Z',
+        }],
+      },
     });
 
     render(
@@ -80,6 +78,6 @@ describe('AccountUsersPage', () => {
 
     await waitFor(() => expect(screen.queryByText('Lucia Martinez')).not.toBeNull());
     expect(screen.queryByText('lucia@example.com')).not.toBeNull();
-    expect(screen.queryByText('Usuarios')).not.toBeNull();
+    expect(screen.queryByText('Usuarios de la cuenta')).not.toBeNull();
   });
 });
