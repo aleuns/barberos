@@ -6,6 +6,8 @@ import { SystemBreadcrumb, SystemPageHeader, formatDateTime, toneClass } from '.
 
 type AccessStatus = 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD';
 type AccountPlan = 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+type BenefitCodeScope = 'SUPERADMIN' | 'CAMPAIGN' | 'PARTNER' | 'INTERNAL';
+type BenefitCodeStatus = 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'REVOKED';
 
 type BenefitTemplate = {
   id: string;
@@ -65,6 +67,20 @@ type BenefitAssignment = {
     effectivePlan: AccountPlan | null;
     allowsPermanent: boolean;
   };
+  benefitCode?: {
+    id: string;
+    code: string;
+    scope: BenefitCodeScope;
+    status: BenefitCodeStatus;
+    maxUses: number | null;
+    usedCount: number;
+    startsAt: string | null;
+    expiresAt: string | null;
+    reason: string | null;
+    isApplicableNow?: boolean;
+    createdAt: string;
+    updatedAt: string;
+  } | null;
   account: {
     id: string;
     businessName: string;
@@ -99,6 +115,37 @@ type AssignmentsResponse = {
     active: number;
     revoked: number;
     expired: number;
+  };
+};
+
+type BenefitCode = {
+  id: string;
+  code: string;
+  scope: BenefitCodeScope;
+  status: BenefitCodeStatus;
+  storedStatus?: BenefitCodeStatus;
+  maxUses: number | null;
+  usedCount: number;
+  remainingUses: number | null;
+  startsAt: string | null;
+  expiresAt: string | null;
+  createdByUserId: string | null;
+  reason: string | null;
+  metadataJson: unknown;
+  isApplicableNow: boolean;
+  template: BenefitTemplate;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type BenefitCodesResponse = {
+  items: BenefitCode[];
+  summary: {
+    total: number;
+    active: number;
+    inactive: number;
+    expired: number;
+    revoked: number;
   };
 };
 
@@ -159,11 +206,85 @@ function actorLabel(actor?: BenefitActor | null, fallbackId?: string | null) {
   return fallbackId ? `Usuario ${fallbackId}` : 'Sin dato';
 }
 
+function benefitCodeScopeLabel(scope: BenefitCodeScope) {
+  switch (scope) {
+    case 'CAMPAIGN':
+      return 'Campaña';
+    case 'PARTNER':
+      return 'Partner';
+    case 'INTERNAL':
+      return 'Interno';
+    case 'SUPERADMIN':
+    default:
+      return 'Superadmin';
+  }
+}
+
+function benefitCodeStatusLabel(status: BenefitCodeStatus) {
+  switch (status) {
+    case 'INACTIVE':
+      return 'Inactivo';
+    case 'EXPIRED':
+      return 'Vencido';
+    case 'REVOKED':
+      return 'Revocado';
+    case 'ACTIVE':
+    default:
+      return 'Activo';
+  }
+}
+
+function benefitCodeTone(status: BenefitCodeStatus) {
+  switch (status) {
+    case 'REVOKED':
+      return 'critical';
+    case 'INACTIVE':
+    case 'EXPIRED':
+      return 'warning';
+    case 'ACTIVE':
+    default:
+      return 'ok';
+  }
+}
+
+function normalizeBenefitCodeInput(value: string) {
+  return value.toUpperCase().replace(/\s+/g, '');
+}
+
+function benefitCodeFormatError(value: string) {
+  if (!value) {
+    return null;
+  }
+
+  if (!/^[A-Z0-9_-]{4,40}$/.test(value)) {
+    return 'El código debe tener entre 4 y 40 caracteres y usar sólo letras, números, guiones o guiones bajos.';
+  }
+
+  return null;
+}
+
+function dateTimeLocalValue(value: string | null) {
+  if (!value) {
+    return '';
+  }
+
+  const date = new Date(value);
+  const pad = (input: number) => String(input).padStart(2, '0');
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function toIsoDateTime(value: string) {
+  return value ? new Date(value).toISOString() : null;
+}
+
 export function SystemBenefitsPage() {
   const [searchParams] = useSearchParams();
   const [templates, setTemplates] = useState<BenefitTemplate[]>([]);
   const [assignments, setAssignments] = useState<BenefitAssignment[]>([]);
   const [activeAssignments, setActiveAssignments] = useState<BenefitAssignment[]>([]);
+  const [codes, setCodes] = useState<BenefitCode[]>([]);
+  const [codesSummary, setCodesSummary] = useState<BenefitCodesResponse['summary']>({ total: 0, active: 0, inactive: 0, expired: 0, revoked: 0 });
   const [summary, setSummary] = useState<AssignmentsResponse['summary']>({ total: 0, active: 0, revoked: 0, expired: 0 });
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | 'REVOKED' | 'EXPIRED'>('ACTIVE');
   const [loading, setLoading] = useState(true);
@@ -171,11 +292,19 @@ export function SystemBenefitsPage() {
   const [accountQuery, setAccountQuery] = useState('');
   const [accountResults, setAccountResults] = useState<BenefitAccountSearchItem[]>([]);
   const [selectedAccount, setSelectedAccount] = useState<BenefitAccountSearchItem | null>(null);
+  const [codeAccountQuery, setCodeAccountQuery] = useState('');
+  const [codeAccountResults, setCodeAccountResults] = useState<BenefitAccountSearchItem[]>([]);
+  const [selectedCodeAccount, setSelectedCodeAccount] = useState<BenefitAccountSearchItem | null>(null);
   const [assignBusy, setAssignBusy] = useState(false);
   const [templateBusy, setTemplateBusy] = useState(false);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeActionBusyId, setCodeActionBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [revokeDraft, setRevokeDraft] = useState<{ assignmentId: string; reason: string } | null>(null);
+  const [editingCodeId, setEditingCodeId] = useState<string | null>(null);
+  const [codeApplyDraft, setCodeApplyDraft] = useState<{ codeId: string; reason: string } | null>(null);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [templateForm, setTemplateForm] = useState({
     code: '',
     name: '',
@@ -191,36 +320,56 @@ export function SystemBenefitsPage() {
     durationDays: '',
     reason: '',
   });
+  const [codeForm, setCodeForm] = useState({
+    code: '',
+    benefitTemplateId: '',
+    scope: 'CAMPAIGN' as BenefitCodeScope,
+    status: 'ACTIVE' as BenefitCodeStatus,
+    maxUses: '',
+    startsAt: '',
+    expiresAt: '',
+    reason: '',
+  });
 
   const selectedTemplate = templates.find((template) => template.id === assignmentForm.templateId) ?? null;
   const activeOverlays = activeAssignments.filter((assignment) => assignment.accessOverlay?.isApplicableNow);
   const preselectedAccountId = searchParams.get('accountId')?.trim() ?? '';
+  const codeFormError = benefitCodeFormatError(codeForm.code);
 
   async function loadAssignments(nextStatus = statusFilter) {
-    const [{ data: assignmentsData }, { data: activeAssignmentsData }] = await Promise.all([
+    const [{ data: assignmentsData }, { data: activeAssignmentsData }, { data: codesData }] = await Promise.all([
       api.get<AssignmentsResponse>(`/system/benefits/assignments?status=${nextStatus}`),
       api.get<AssignmentsResponse>('/system/benefits/assignments?status=ACTIVE'),
+      api.get<BenefitCodesResponse>('/system/benefits/codes'),
     ]);
     setAssignments(assignmentsData.items);
     setSummary(assignmentsData.summary);
     setActiveAssignments(activeAssignmentsData.items);
+    setCodes(codesData.items);
+    setCodesSummary(codesData.summary);
   }
 
   async function loadPage(nextStatus = statusFilter) {
     setLoading(true);
     try {
-      const [{ data: templatesData }, { data: assignmentsData }, { data: activeAssignmentsData }] = await Promise.all([
+      const [{ data: templatesData }, { data: assignmentsData }, { data: activeAssignmentsData }, { data: codesData }] = await Promise.all([
         api.get<{ items: BenefitTemplate[] }>('/system/benefits/templates'),
         api.get<AssignmentsResponse>(`/system/benefits/assignments?status=${nextStatus}`),
         api.get<AssignmentsResponse>('/system/benefits/assignments?status=ACTIVE'),
+        api.get<BenefitCodesResponse>('/system/benefits/codes'),
       ]);
       setTemplates(templatesData.items);
       setAssignments(assignmentsData.items);
       setSummary(assignmentsData.summary);
       setActiveAssignments(activeAssignmentsData.items);
+      setCodes(codesData.items);
+      setCodesSummary(codesData.summary);
       setError(null);
       if (!assignmentForm.templateId && templatesData.items[0]) {
         setAssignmentForm((current) => ({ ...current, templateId: templatesData.items[0].id }));
+      }
+      if (!codeForm.benefitTemplateId && templatesData.items[0]) {
+        setCodeForm((current) => ({ ...current, benefitTemplateId: templatesData.items[0].id }));
       }
     } catch (loadFailure) {
       setError(humanizeApiError(loadFailure, { fallback: 'No pudimos cargar la base de beneficios.' }));
@@ -254,6 +403,9 @@ export function SystemBenefitsPage() {
         setAccountQuery(exactMatch.businessName);
         setAccountResults(data.items);
         setSelectedAccount(exactMatch);
+        setCodeAccountQuery(exactMatch.businessName);
+        setCodeAccountResults(data.items);
+        setSelectedCodeAccount(exactMatch);
       })
       .catch(() => {
         // Ignore preselection failures and keep manual search available.
@@ -288,6 +440,30 @@ export function SystemBenefitsPage() {
     };
   }, [accountQuery]);
 
+  useEffect(() => {
+    if (codeAccountQuery.trim().length < 2) {
+      setCodeAccountResults([]);
+      return;
+    }
+
+    let cancelled = false;
+    void api.get<{ items: BenefitAccountSearchItem[] }>(`/system/benefits/accounts?q=${encodeURIComponent(codeAccountQuery.trim())}`)
+      .then(({ data }) => {
+        if (!cancelled) {
+          setCodeAccountResults(data.items);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCodeAccountResults([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [codeAccountQuery]);
+
   async function handleTemplateSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTemplateBusy(true);
@@ -316,6 +492,145 @@ export function SystemBenefitsPage() {
       setActionError(humanizeApiError(submitError, { fallback: 'No pudimos crear el template de beneficio.' }));
     } finally {
       setTemplateBusy(false);
+    }
+  }
+
+  async function handleCodeSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!codeForm.benefitTemplateId) {
+      setActionError('Seleccioná un beneficio asociado para el código.');
+      return;
+    }
+
+    if (codeFormError) {
+      setActionError(codeFormError);
+      return;
+    }
+
+    setCodeBusy(true);
+    setActionError(null);
+    try {
+      const payload = {
+        code: codeForm.code,
+        benefitTemplateId: codeForm.benefitTemplateId,
+        scope: codeForm.scope,
+        status: codeForm.status,
+        maxUses: codeForm.maxUses ? Number(codeForm.maxUses) : null,
+        startsAt: toIsoDateTime(codeForm.startsAt),
+        expiresAt: toIsoDateTime(codeForm.expiresAt),
+        reason: codeForm.reason.trim() || null,
+      };
+
+      if (editingCodeId) {
+        await api.patch(`/system/benefits/codes/${editingCodeId}`, payload);
+      } else {
+        await api.post('/system/benefits/codes', payload);
+      }
+
+      setEditingCodeId(null);
+      setCodeForm({
+        code: '',
+        benefitTemplateId: templates[0]?.id ?? '',
+        scope: 'CAMPAIGN',
+        status: 'ACTIVE',
+        maxUses: '',
+        startsAt: '',
+        expiresAt: '',
+        reason: '',
+      });
+      await loadAssignments(statusFilter);
+    } catch (submitError) {
+      setActionError(humanizeApiError(submitError, { fallback: 'No pudimos guardar el código de beneficio.' }));
+    } finally {
+      setCodeBusy(false);
+    }
+  }
+
+  function handleEditCode(code: BenefitCode) {
+    setEditingCodeId(code.id);
+    setCodeForm({
+      code: code.code,
+      benefitTemplateId: code.template.id,
+      scope: code.scope,
+      status: code.storedStatus ?? code.status,
+      maxUses: code.maxUses === null ? '' : String(code.maxUses),
+      startsAt: dateTimeLocalValue(code.startsAt),
+      expiresAt: dateTimeLocalValue(code.expiresAt),
+      reason: code.reason ?? '',
+    });
+  }
+
+  function handleCancelCodeEdit() {
+    setEditingCodeId(null);
+    setCodeForm({
+      code: '',
+      benefitTemplateId: templates[0]?.id ?? '',
+      scope: 'CAMPAIGN',
+      status: 'ACTIVE',
+      maxUses: '',
+      startsAt: '',
+      expiresAt: '',
+      reason: '',
+    });
+  }
+
+  async function handleToggleCodeStatus(code: BenefitCode) {
+    const nextStatus = code.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+
+    try {
+      setCodeActionBusyId(code.id);
+      setActionError(null);
+      await api.patch(`/system/benefits/codes/${code.id}/status`, { status: nextStatus });
+      await loadAssignments(statusFilter);
+    } catch (updateError) {
+      setActionError(humanizeApiError(updateError, { fallback: 'No pudimos actualizar el estado del código.' }));
+    } finally {
+      setCodeActionBusyId(null);
+    }
+  }
+
+  async function handleCopyCode(code: string, codeId: string) {
+    try {
+      await navigator.clipboard?.writeText(code);
+      setCopiedCodeId(codeId);
+      window.setTimeout(() => setCopiedCodeId((current) => (current === codeId ? null : current)), 1200);
+    } catch {
+      setActionError('No pudimos copiar el código al portapapeles.');
+    }
+  }
+
+  async function handleApplyCode() {
+    if (!codeApplyDraft) {
+      return;
+    }
+
+    if (!selectedCodeAccount) {
+      setActionError('Seleccioná una cuenta para aplicar el código.');
+      return;
+    }
+
+    if (!codeApplyDraft.reason.trim()) {
+      setActionError('Indicá el motivo operativo antes de aplicar el código.');
+      return;
+    }
+
+    try {
+      setCodeActionBusyId(codeApplyDraft.codeId);
+      setActionError(null);
+      await api.post(`/system/benefits/codes/${codeApplyDraft.codeId}/apply`, {
+        accountId: selectedCodeAccount.id,
+        reason: codeApplyDraft.reason.trim(),
+      });
+      setCodeApplyDraft(null);
+      setSelectedCodeAccount(null);
+      setCodeAccountQuery('');
+      setCodeAccountResults([]);
+      await loadAssignments(statusFilter);
+    } catch (applyError) {
+      setActionError(humanizeApiError(applyError, { fallback: 'No pudimos aplicar el código seleccionado.' }));
+    } finally {
+      setCodeActionBusyId(null);
     }
   }
 
@@ -403,6 +718,10 @@ export function SystemBenefitsPage() {
         <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Templates</p>
           <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{templates.length}</p>
+        </div>
+        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
+          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Códigos</p>
+          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{codesSummary.total}</p>
         </div>
         <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
           <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Overlays activos</p>
@@ -575,6 +894,195 @@ export function SystemBenefitsPage() {
       </section>
 
       <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+          <form onSubmit={handleCodeSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
+            <div>
+              <h2 className="font-display text-2xl text-ink">Códigos</h2>
+              <p className="mt-1 text-sm text-stone-600">Creá códigos de campaña asociados a un template existente. No modifican Mercado Pago, Rebill ni la suscripción real.</p>
+            </div>
+            <div className={`rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>
+              Aplicar un código crea una asignación de beneficio. Si el beneficio otorga acceso, también crea un overlay. No modifica Mercado Pago, Rebill ni la suscripción real.
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Código</span>
+                <input aria-label="Código de beneficio" value={codeForm.code} onChange={(event) => setCodeForm((current) => ({ ...current, code: normalizeBenefitCodeInput(event.target.value) }))} placeholder="EXPO2026" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+              </label>
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio asociado</span>
+                <select value={codeForm.benefitTemplateId} onChange={(event) => setCodeForm((current) => ({ ...current, benefitTemplateId: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                  <option value="">Seleccionar</option>
+                  {templates.map((template) => (
+                    <option key={template.id} value={template.id}>{template.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Alcance</span>
+                <select value={codeForm.scope} onChange={(event) => setCodeForm((current) => ({ ...current, scope: event.target.value as BenefitCodeScope }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                  <option value="SUPERADMIN">Superadmin</option>
+                  <option value="CAMPAIGN">Campaña</option>
+                  <option value="PARTNER">Partner</option>
+                  <option value="INTERNAL">Interno</option>
+                </select>
+              </label>
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
+                <select value={codeForm.status} onChange={(event) => setCodeForm((current) => ({ ...current, status: event.target.value as BenefitCodeStatus }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                  <option value="ACTIVE">Activo</option>
+                  <option value="INACTIVE">Inactivo</option>
+                  <option value="REVOKED">Revocado</option>
+                </select>
+              </label>
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Máximo de usos</span>
+                <input aria-label="Máximo de usos" value={codeForm.maxUses} onChange={(event) => setCodeForm((current) => ({ ...current, maxUses: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+              </label>
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Inicio</span>
+                <input aria-label="Inicio del código" type="datetime-local" value={codeForm.startsAt} onChange={(event) => setCodeForm((current) => ({ ...current, startsAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+              </label>
+              <label className="text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Vencimiento</span>
+                <input aria-label="Vencimiento del código" type="datetime-local" value={codeForm.expiresAt} onChange={(event) => setCodeForm((current) => ({ ...current, expiresAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+              </label>
+              <label className="md:col-span-2 text-sm text-stone-700">
+                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo / descripción</span>
+                <textarea aria-label="Motivo del código" value={codeForm.reason} onChange={(event) => setCodeForm((current) => ({ ...current, reason: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+              </label>
+            </div>
+            {codeFormError ? <div className={`rounded-2xl border p-4 text-sm ${toneClass('critical')}`}>{codeFormError}</div> : null}
+            {!codeForm.maxUses ? <p className="text-sm text-stone-500">Sin límite de usos.</p> : null}
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={codeBusy} className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+                {codeBusy ? 'Guardando...' : editingCodeId ? 'Guardar código' : 'Crear código'}
+              </button>
+              {editingCodeId ? (
+                <button type="button" onClick={handleCancelCodeEdit} className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-white">
+                  Cancelar edición
+                </button>
+              ) : null}
+            </div>
+          </form>
+
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Activos</p>
+                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.active}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Inactivos</p>
+                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.inactive}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vencidos</p>
+                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.expired}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Revocados</p>
+                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.revoked}</p>
+              </div>
+            </div>
+            {codes.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-stone-500">Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.</div>
+            ) : (
+              <div className="space-y-3">
+                {codes.map((code) => {
+                  const isApplyOpen = codeApplyDraft?.codeId === code.id;
+                  return (
+                    <article key={code.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                        <div className="grid flex-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Código</p>
+                            <p className="mt-1 font-semibold text-stone-900">{code.code}</p>
+                            <p className="mt-1 text-xs text-stone-500">{code.template.name}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Alcance</p>
+                            <p className="mt-1 text-sm font-medium text-stone-900">{benefitCodeScopeLabel(code.scope)}</p>
+                            <p className="mt-1 text-xs text-stone-500">Template {code.template.code}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usos</p>
+                            <p className="mt-1 text-sm font-medium text-stone-900">{code.usedCount}/{code.maxUses ?? '∞'}</p>
+                            <p className="mt-1 text-xs text-stone-500">Restantes {code.remainingUses ?? 'Sin límite'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Ventana</p>
+                            <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(code.startsAt)}</p>
+                            <p className="mt-1 text-xs text-stone-500">Vencimiento {formatDateTime(code.expiresAt)}</p>
+                          </div>
+                        </div>
+                        <div className="w-full max-w-sm space-y-3 xl:w-80">
+                          <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(benefitCodeTone(code.status))}`}>
+                            {benefitCodeStatusLabel(code.status)}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => handleEditCode(code)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-white">
+                              Editar
+                            </button>
+                            <button type="button" onClick={() => { void handleToggleCodeStatus(code); }} disabled={codeActionBusyId === code.id || code.status === 'REVOKED'} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-white disabled:opacity-60">
+                              {code.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
+                            </button>
+                            <button type="button" onClick={() => { setCodeApplyDraft({ codeId: code.id, reason: '' }); setActionError(null); }} className="rounded-2xl border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50">
+                              Aplicar a cuenta
+                            </button>
+                            <button type="button" onClick={() => { void handleCopyCode(code.code, code.id); }} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-white">
+                              {copiedCodeId === code.id ? 'Copiado' : 'Copiar código'}
+                            </button>
+                          </div>
+                          {isApplyOpen ? (
+                            <div className="rounded-2xl border border-emerald-200 bg-white p-3">
+                              <p className="text-sm font-semibold text-stone-900">Aplicar código</p>
+                              <p className="mt-1 text-xs text-stone-500">Seleccioná la cuenta destino y dejá motivo obligatorio de auditoría.</p>
+                              <label className="mt-3 block text-sm text-stone-700">
+                                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta</span>
+                                <input aria-label="Buscar cuenta para código" value={codeAccountQuery} onChange={(event) => setCodeAccountQuery(event.target.value)} placeholder="Cuenta, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                              </label>
+                              {selectedCodeAccount ? (
+                                <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                                  <p className="font-semibold">{selectedCodeAccount.businessName}</p>
+                                  <p className="mt-1 text-xs">{selectedCodeAccount.owner ? `${selectedCodeAccount.owner.nombre} ${selectedCodeAccount.owner.apellido} · ${selectedCodeAccount.owner.email}` : 'Sin owner visible'} · {planLabel(selectedCodeAccount.plan)}</p>
+                                </div>
+                              ) : null}
+                              {!selectedCodeAccount && codeAccountResults.length > 0 ? (
+                                <div className="mt-3 space-y-2 rounded-2xl border border-stone-200 bg-stone-50 p-3">
+                                  {codeAccountResults.map((item) => (
+                                    <button key={item.id} type="button" onClick={() => setSelectedCodeAccount(item)} className="block w-full rounded-2xl border border-stone-200 bg-white px-3 py-2 text-left text-sm text-stone-800 transition hover:border-stone-300">
+                                      <span className="block font-semibold">{item.businessName}</span>
+                                      <span className="mt-1 block text-xs text-stone-500">{item.owner?.email ?? 'Sin owner'} · {planLabel(item.plan)} · ID {item.id}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : null}
+                              <label className="mt-3 block text-sm text-stone-700">
+                                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo obligatorio</span>
+                                <textarea aria-label="Motivo para aplicar código" value={codeApplyDraft.reason} onChange={(event) => setCodeApplyDraft({ codeId: code.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                              </label>
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                <button type="button" onClick={() => { void handleApplyCode(); }} disabled={codeActionBusyId === code.id} className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">
+                                  {codeActionBusyId === code.id ? 'Aplicando...' : 'Confirmar aplicación'}
+                                </button>
+                                <button type="button" onClick={() => setCodeApplyDraft(null)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
+                                  Cancelar
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
         <div>
           <h2 className="font-display text-2xl text-ink">Overlays activos</h2>
           <p className="mt-1 text-sm text-stone-600">Mostramos sólo overlays que hoy aplican para acceso efectivo. Si existe uno nuevo solapado, el backend lo bloquea.</p>
@@ -666,6 +1174,7 @@ export function SystemBenefitsPage() {
                         <p className="mt-1 font-semibold text-stone-900">{assignment.template.name}</p>
                         <p className="mt-1 text-xs text-stone-500">{assignment.template.code} · {accessStatusLabel(assignment.accessOverlay?.accessStatus ?? assignment.template.accessStatus)}</p>
                         <p className="mt-1 text-xs text-stone-500">Plan efectivo {planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</p>
+                        {assignment.benefitCode?.code ? <p className="mt-1 text-xs text-stone-500">Código aplicado {assignment.benefitCode.code}</p> : null}
                       </div>
                       <div>
                         <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vigencia</p>

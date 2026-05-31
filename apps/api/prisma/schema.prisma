@@ -84,6 +84,20 @@ enum BenefitAssignmentStatus {
   EXPIRED
 }
 
+enum BenefitCodeScope {
+  SUPERADMIN
+  CAMPAIGN
+  PARTNER
+  INTERNAL
+}
+
+enum BenefitCodeStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  REVOKED
+}
+
 enum AccountAccessOverlayStatus {
   ACTIVE
   REVOKED
@@ -687,14 +701,39 @@ model BenefitTemplate {
   updatedByUserId    String?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
+  benefitCodes       BenefitCode[]
   assignments        BenefitAssignment[]
 
   @@index([active, kind])
 }
 
+model BenefitCode {
+  id                String             @id @default(cuid())
+  code              String             @unique
+  benefitTemplateId String
+  scope             BenefitCodeScope   @default(SUPERADMIN)
+  status            BenefitCodeStatus  @default(ACTIVE)
+  maxUses           Int?
+  usedCount         Int                @default(0)
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  createdByUserId   String?
+  reason            String?
+  metadataJson      Json?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  template          BenefitTemplate    @relation(fields: [benefitTemplateId], references: [id], onDelete: Cascade)
+  assignments       BenefitAssignment[]
+
+  @@index([benefitTemplateId, status])
+  @@index([scope, status])
+  @@index([startsAt, expiresAt])
+}
+
 model BenefitAssignment {
   id               String                  @id @default(cuid())
   templateId       String
+  benefitCodeId    String?
   accountId        String
   status           BenefitAssignmentStatus @default(ACTIVE)
   note             String?
@@ -708,11 +747,13 @@ model BenefitAssignment {
   createdAt        DateTime                @default(now())
   updatedAt        DateTime                @updatedAt
   template         BenefitTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  benefitCode      BenefitCode?            @relation(fields: [benefitCodeId], references: [id], onDelete: SetNull)
   account          Cuenta                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   accessOverlay    AccountAccessOverlay?
 
   @@index([accountId, status, startsAt, endsAt])
   @@index([templateId, status])
+  @@index([benefitCodeId, accountId])
 }
 
 model AccountAccessOverlay {

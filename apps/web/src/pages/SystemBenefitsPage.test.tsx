@@ -6,15 +6,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemBenefitsPage } from './SystemBenefitsPage';
 
-const { getMock, postMock } = vi.hoisted(() => ({
+const { getMock, postMock, patchMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
+  patchMock: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
   api: {
     get: (...args: unknown[]) => getMock(...args),
     post: (...args: unknown[]) => postMock(...args),
+    patch: (...args: unknown[]) => patchMock(...args),
   },
 }));
 
@@ -110,9 +112,39 @@ const emptyAssignmentsResponse = {
   },
 };
 
+const codesResponse = {
+  items: [{
+    id: 'code-1',
+    code: 'EXPO2026',
+    scope: 'CAMPAIGN',
+    status: 'ACTIVE',
+    storedStatus: 'ACTIVE',
+    maxUses: 30,
+    usedCount: 5,
+    remainingUses: 25,
+    startsAt: '2026-05-31T12:00:00.000Z',
+    expiresAt: '2026-06-30T12:00:00.000Z',
+    createdByUserId: 'super-1',
+    reason: 'Campaña Expo 2026',
+    metadataJson: null,
+    isApplicableNow: true,
+    template: templatesResponse.items[0],
+    createdAt: '2026-05-31T12:00:00.000Z',
+    updatedAt: '2026-05-31T12:00:00.000Z',
+  }],
+  summary: {
+    total: 1,
+    active: 1,
+    inactive: 0,
+    expired: 0,
+    revoked: 0,
+  },
+};
+
 function setupDefaultGet(overrides?: {
   templates?: typeof templatesResponse;
   active?: typeof activeAssignmentsResponse;
+  codes?: typeof codesResponse;
   byStatus?: Record<string, unknown>;
 }) {
   getMock.mockImplementation(async (url: string) => {
@@ -122,6 +154,10 @@ function setupDefaultGet(overrides?: {
 
     if (url === '/system/benefits/assignments?status=ACTIVE') {
       return { data: overrides?.active ?? activeAssignmentsResponse };
+    }
+
+    if (url === '/system/benefits/codes') {
+      return { data: overrides?.codes ?? codesResponse };
     }
 
     if (overrides?.byStatus?.[url]) {
@@ -144,6 +180,7 @@ describe('SystemBenefitsPage', () => {
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
+    patchMock.mockReset();
   });
 
   afterEach(() => {
@@ -157,12 +194,15 @@ describe('SystemBenefitsPage', () => {
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Beneficios y overlays' })).not.toBeNull());
     expect(screen.getByRole('heading', { name: 'Plantillas' })).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Overlays activos' })).not.toBeNull();
     expect(screen.getAllByRole('heading', { name: 'Asignaciones' }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0);
     expect(screen.getByText('Overlay aplicando ahora')).not.toBeNull();
     expect(screen.getAllByText('Acceso Profesional').length).toBeGreaterThan(0);
     expect(screen.getByText(/Creado por Sofi Superadmin/i)).not.toBeNull();
+    expect(screen.getByText('EXPO2026')).not.toBeNull();
+    expect(screen.getByText('5/30')).not.toBeNull();
   });
 
   it('muestra advertencia para beneficio permanente', async () => {
@@ -180,6 +220,10 @@ describe('SystemBenefitsPage', () => {
     setupDefaultGet({
       templates: { items: [] },
       active: emptyAssignmentsResponse,
+      codes: {
+        items: [],
+        summary: { total: 0, active: 0, inactive: 0, expired: 0, revoked: 0 },
+      },
       byStatus: {
         '/system/benefits/assignments?status=ACTIVE': emptyAssignmentsResponse,
       },
@@ -189,8 +233,80 @@ describe('SystemBenefitsPage', () => {
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Beneficios y overlays' })).not.toBeNull());
     expect(screen.getByText('Todavía no hay plantillas. Creá la primera para empezar a otorgar beneficios auditables.')).not.toBeNull();
+    expect(screen.getByText('Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.')).not.toBeNull();
     expect(screen.getByText('No hay overlays activos aplicables en este momento.')).not.toBeNull();
     expect(screen.getByText('No hay asignaciones para este filtro. Probá con otro estado o creá un beneficio nuevo.')).not.toBeNull();
+  });
+
+  it('crea código, lo normaliza a uppercase y muestra ayuda de no modificar pagos', async () => {
+    setupDefaultGet();
+    postMock.mockResolvedValue({ data: { id: 'code-2' } });
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull());
+    fireEvent.change(screen.getByLabelText('Código de beneficio'), { target: { value: 'pro30' } });
+    fireEvent.change(screen.getByLabelText('Máximo de usos'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Motivo del código'), { target: { value: 'Campaña Pro 30 días' } });
+    fireEvent.click(screen.getByText('Crear código'));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/system/benefits/codes', expect.objectContaining({
+      code: 'PRO30',
+      benefitTemplateId: 'template-1',
+      maxUses: 12,
+      reason: 'Campaña Pro 30 días',
+    })));
+    expect(screen.getByText('Aplicar un código crea una asignación de beneficio. Si el beneficio otorga acceso, también crea un overlay. No modifica Mercado Pago, Rebill ni la suscripción real.')).not.toBeNull();
+  });
+
+  it('muestra error de código inválido antes de enviar', async () => {
+    setupDefaultGet();
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull());
+    fireEvent.change(screen.getByLabelText('Código de beneficio'), { target: { value: 'ab' } });
+    fireEvent.click(screen.getByText('Crear código'));
+
+    expect(screen.getAllByText('El código debe tener entre 4 y 40 caracteres y usar sólo letras, números, guiones o guiones bajos.').length).toBeGreaterThan(0);
+    expect(postMock).not.toHaveBeenCalledWith('/system/benefits/codes', expect.anything());
+  });
+
+  it('permite aplicar código a cuenta con motivo obligatorio', async () => {
+    setupDefaultGet({
+      byStatus: {
+        '/system/benefits/accounts?q=Atlas': {
+          items: [{
+            id: 'account-1',
+            businessName: 'Atlas Barber Club',
+            plan: 'PROFESSIONAL',
+            isActive: true,
+            owner: {
+              id: 'owner-1',
+              nombre: 'Lucia',
+              apellido: 'Owner',
+              email: 'lucia@example.com',
+            },
+          }],
+        },
+      },
+    });
+    postMock.mockResolvedValue({ data: { id: 'assignment-code-1' } });
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('EXPO2026')).not.toBeNull());
+    fireEvent.click(screen.getByText('Aplicar a cuenta'));
+    fireEvent.change(screen.getByLabelText('Buscar cuenta para código'), { target: { value: 'Atlas' } });
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/benefits/accounts?q=Atlas'));
+    fireEvent.click(screen.getAllByRole('button', { name: /Atlas Barber Club/i })[0]!);
+    fireEvent.change(screen.getByLabelText('Motivo para aplicar código'), { target: { value: 'Aplicación manual por campaña Expo 2026' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar aplicación' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/system/benefits/codes/code-1/apply', {
+      accountId: 'account-1',
+      reason: 'Aplicación manual por campaña Expo 2026',
+    }));
   });
 
   it('busca una cuenta y asigna un beneficio con motivo obligatorio', async () => {

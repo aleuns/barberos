@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema } from '@barberos/shared';
-import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { buildAccessDecision } from '../lib/account-access';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
@@ -35,6 +35,7 @@ import {
 import { getPlatformAccountsSummary, getPlatformBarbershopsPerformance, getPlatformDashboardSummary, getPlatformReferralsSummary, getPlatformRevenueMonthly, getPlatformRisksSummary, getPlatformSubscriptionsSummary, resolvePlatformDashboardDefaultMonths } from '../services/platform-dashboard.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
+import { applyBenefitCodeToAccount, getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow, normalizeBenefitCode, validateBenefitCodeFormat, type BenefitCodeValidationError } from '../services/benefit-codes.service';
 
 const updatePlanCatalogSchema = z.object({
   name: z.string().trim().min(2).optional(),
@@ -271,6 +272,43 @@ const benefitAccountsSearchQuerySchema = z.object({
   q: z.string().trim().min(1).optional(),
 });
 
+const benefitCodesQuerySchema = z.object({
+  q: z.string().trim().min(1).optional(),
+  templateId: z.string().trim().min(1).optional(),
+  status: z.nativeEnum(BenefitCodeStatus).optional(),
+  scope: z.nativeEnum(BenefitCodeScope).optional(),
+});
+
+const benefitCodeCreateSchema = z.object({
+  code: z.string().trim().min(1).max(40),
+  benefitTemplateId: z.string().trim().min(1),
+  scope: z.nativeEnum(BenefitCodeScope).default(BenefitCodeScope.SUPERADMIN),
+  status: z.nativeEnum(BenefitCodeStatus).default(BenefitCodeStatus.ACTIVE),
+  maxUses: z.number().int().min(1).max(1000000).nullable().optional(),
+  startsAt: z.string().trim().datetime().nullable().optional(),
+  expiresAt: z.string().trim().datetime().nullable().optional(),
+  reason: z.string().trim().min(3).max(1000).nullable().optional(),
+  metadataJson: z.unknown().nullable().optional(),
+});
+
+const benefitCodeUpdateSchema = benefitCodeCreateSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
+});
+
+const benefitCodeStatusSchema = z.object({
+  status: z.enum(['ACTIVE', 'INACTIVE', 'REVOKED']),
+});
+
+const benefitCodeApplySchema = z.object({
+  accountId: z.string().trim().min(1),
+  reason: z.string().trim().min(3).max(1000),
+  source: z.string().trim().min(2).max(120).default('SYSTEM_SUPERADMIN_MANUAL'),
+});
+
+const benefitCodeApplyByCodeSchema = benefitCodeApplySchema.extend({
+  code: z.string().trim().min(1).max(40),
+});
+
 type BenefitAssignmentListStatus = z.infer<typeof benefitAssignmentsQuerySchema>['status'];
 
 type BenefitActorSummary = {
@@ -446,6 +484,67 @@ function serializeBenefitTemplate(template: {
   };
 }
 
+function serializeBenefitCode(code: {
+  id: string;
+  code: string;
+  scope: BenefitCodeScope;
+  status: BenefitCodeStatus;
+  maxUses: number | null;
+  usedCount: number;
+  startsAt: Date | null;
+  expiresAt: Date | null;
+  createdByUserId: string | null;
+  reason: string | null;
+  metadataJson: Prisma.JsonValue | null;
+  createdAt: Date;
+  updatedAt: Date;
+  template: {
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    kind: 'ACCESS_OVERLAY';
+    active: boolean;
+    accessStatus: AccountSubscriptionStatus;
+    effectivePlan: AccountPlan | null;
+    allowsPermanent: boolean;
+    defaultDurationDays: number | null;
+    createdAt: Date;
+    updatedAt: Date;
+  };
+}, now = new Date()) {
+  const effectiveStatus = getEffectiveBenefitCodeStatus({
+    status: code.status,
+    startsAt: code.startsAt,
+    expiresAt: code.expiresAt,
+  }, now);
+  const remainingUses = code.maxUses === null ? null : Math.max(code.maxUses - code.usedCount, 0);
+
+  return {
+    id: code.id,
+    code: code.code,
+    scope: code.scope,
+    status: effectiveStatus,
+    storedStatus: code.status,
+    maxUses: code.maxUses,
+    usedCount: code.usedCount,
+    remainingUses,
+    startsAt: code.startsAt?.toISOString() ?? null,
+    expiresAt: code.expiresAt?.toISOString() ?? null,
+    createdByUserId: code.createdByUserId,
+    reason: code.reason,
+    metadataJson: code.metadataJson,
+    isApplicableNow: isBenefitCodeApplicableNow({
+      status: code.status,
+      startsAt: code.startsAt,
+      expiresAt: code.expiresAt,
+    }, now),
+    template: serializeBenefitTemplate(code.template),
+    createdAt: code.createdAt.toISOString(),
+    updatedAt: code.updatedAt.toISOString(),
+  };
+}
+
 function serializeBenefitAssignment(assignment: {
   id: string;
   status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
@@ -467,6 +566,19 @@ function serializeBenefitAssignment(assignment: {
     effectivePlan: AccountPlan | null;
     allowsPermanent: boolean;
   };
+  benefitCode: {
+    id: string;
+    code: string;
+    scope: BenefitCodeScope;
+    status: BenefitCodeStatus;
+    maxUses: number | null;
+    usedCount: number;
+    startsAt: Date | null;
+    expiresAt: Date | null;
+    reason: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  } | null;
   account: {
     id: string;
     businessName: string;
@@ -550,6 +662,30 @@ function serializeBenefitAssignment(assignment: {
       effectivePlan: assignment.template.effectivePlan,
       allowsPermanent: assignment.template.allowsPermanent,
     },
+    benefitCode: assignment.benefitCode
+      ? {
+        id: assignment.benefitCode.id,
+        code: assignment.benefitCode.code,
+        scope: assignment.benefitCode.scope,
+        status: getEffectiveBenefitCodeStatus({
+          status: assignment.benefitCode.status,
+          startsAt: assignment.benefitCode.startsAt,
+          expiresAt: assignment.benefitCode.expiresAt,
+        }, now),
+        maxUses: assignment.benefitCode.maxUses,
+        usedCount: assignment.benefitCode.usedCount,
+        startsAt: assignment.benefitCode.startsAt?.toISOString() ?? null,
+        expiresAt: assignment.benefitCode.expiresAt?.toISOString() ?? null,
+        reason: assignment.benefitCode.reason,
+        isApplicableNow: isBenefitCodeApplicableNow({
+          status: assignment.benefitCode.status,
+          startsAt: assignment.benefitCode.startsAt,
+          expiresAt: assignment.benefitCode.expiresAt,
+        }, now),
+        createdAt: assignment.benefitCode.createdAt.toISOString(),
+        updatedAt: assignment.benefitCode.updatedAt.toISOString(),
+      }
+      : null,
     account: {
       id: assignment.account.id,
       businessName: assignment.account.businessName,
@@ -1763,7 +1899,6 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     if (!code) {
       return reply.badRequest('El código del beneficio es inválido.');
     }
-
     const created = await prisma.benefitTemplate.create({
       data: {
         code,
@@ -1797,6 +1932,259 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
     reply.code(201);
     return serializeBenefitTemplate(created);
+  });
+
+  app.get('/system/benefits/codes', systemAccess, async (request) => {
+    const query = benefitCodesQuerySchema.parse(request.query ?? {});
+    const search = query.q?.trim();
+    const now = new Date();
+    const codes = await prisma.benefitCode.findMany({
+      where: {
+        ...(query.templateId ? { benefitTemplateId: query.templateId } : {}),
+        ...(query.scope ? { scope: query.scope } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(search
+          ? {
+            OR: [
+              { code: { contains: search, mode: 'insensitive' } },
+              { reason: { contains: search, mode: 'insensitive' } },
+              { template: { code: { contains: search, mode: 'insensitive' } } },
+              { template: { name: { contains: search, mode: 'insensitive' } } },
+            ],
+          }
+          : {}),
+      },
+      include: {
+        template: true,
+      },
+      orderBy: [
+        { createdAt: 'desc' },
+        { code: 'asc' },
+      ],
+      take: 100,
+    });
+
+    const items = codes.map((code) => serializeBenefitCode(code, now));
+
+    return {
+      items,
+      summary: {
+        total: items.length,
+        active: items.filter((item) => item.status === 'ACTIVE').length,
+        inactive: items.filter((item) => item.status === 'INACTIVE').length,
+        expired: items.filter((item) => item.status === 'EXPIRED').length,
+        revoked: items.filter((item) => item.status === 'REVOKED').length,
+      },
+    };
+  });
+
+  app.post('/system/benefits/codes', systemAccess, async (request, reply) => {
+    const input = benefitCodeCreateSchema.parse(request.body ?? {});
+    const template = await prisma.benefitTemplate.findUnique({ where: { id: input.benefitTemplateId } });
+    if (!template) {
+      return reply.notFound('No encontramos el template seleccionado para el código.');
+    }
+
+    const normalizedCode = validateBenefitCodeFormat(input.code);
+    const startsAt = input.startsAt ? new Date(input.startsAt) : null;
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    const metadataJson = input.metadataJson === undefined ? undefined : input.metadataJson ?? Prisma.JsonNull;
+    if (expiresAt && startsAt && expiresAt <= startsAt) {
+      return reply.badRequest('La fecha de vencimiento debe ser posterior al inicio.');
+    }
+
+    try {
+      const created = await prisma.benefitCode.create({
+        data: {
+          code: normalizedCode,
+          benefitTemplateId: template.id,
+          scope: input.scope,
+          status: input.status,
+          maxUses: input.maxUses ?? null,
+          startsAt,
+          expiresAt,
+          createdByUserId: request.authUser!.id,
+          reason: input.reason ?? null,
+          metadataJson,
+        },
+        include: {
+          template: true,
+        },
+      });
+
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BENEFIT_CODE_CREATED',
+        entityType: 'BenefitCode',
+        entityId: created.id,
+        ...extractRequestMetadata(request),
+        metadataJson: {
+          code: created.code,
+          benefitTemplateId: created.benefitTemplateId,
+          scope: created.scope,
+          status: created.status,
+          maxUses: created.maxUses,
+          startsAt: created.startsAt?.toISOString() ?? null,
+          expiresAt: created.expiresAt?.toISOString() ?? null,
+          reason: created.reason,
+        },
+      });
+
+      reply.code(201);
+      return serializeBenefitCode(created);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return reply.conflict('Ya existe un código de beneficio con ese valor.');
+      }
+
+      throw error;
+    }
+  });
+
+  app.get('/system/benefits/codes/:codeId', systemAccess, async (request, reply) => {
+    const params = request.params as { codeId?: string };
+    const codeId = params.codeId?.trim();
+    if (!codeId) {
+      return reply.badRequest('Falta el código de beneficio.');
+    }
+
+    const code = await prisma.benefitCode.findUnique({
+      where: { id: codeId },
+      include: {
+        template: true,
+      },
+    });
+    if (!code) {
+      return reply.notFound('No encontramos el código solicitado.');
+    }
+
+    return serializeBenefitCode(code);
+  });
+
+  app.patch('/system/benefits/codes/:codeId', systemAccess, async (request, reply) => {
+    const params = request.params as { codeId?: string };
+    const codeId = params.codeId?.trim();
+    if (!codeId) {
+      return reply.badRequest('Falta el código de beneficio.');
+    }
+
+    const input = benefitCodeUpdateSchema.parse(request.body ?? {});
+    const current = await prisma.benefitCode.findUnique({
+      where: { id: codeId },
+      include: { template: true },
+    });
+    if (!current) {
+      return reply.notFound('No encontramos el código solicitado.');
+    }
+
+    const nextTemplateId = input.benefitTemplateId ?? current.benefitTemplateId;
+    if (nextTemplateId !== current.benefitTemplateId) {
+      const nextTemplate = await prisma.benefitTemplate.findUnique({ where: { id: nextTemplateId } });
+      if (!nextTemplate) {
+        return reply.notFound('No encontramos el template seleccionado para el código.');
+      }
+    }
+
+    const startsAt = input.startsAt === undefined ? current.startsAt : (input.startsAt ? new Date(input.startsAt) : null);
+    const expiresAt = input.expiresAt === undefined ? current.expiresAt : (input.expiresAt ? new Date(input.expiresAt) : null);
+    const metadataJson = input.metadataJson === undefined ? undefined : input.metadataJson ?? Prisma.JsonNull;
+    if (expiresAt && startsAt && expiresAt <= startsAt) {
+      return reply.badRequest('La fecha de vencimiento debe ser posterior al inicio.');
+    }
+
+    const maxUses = input.maxUses === undefined ? current.maxUses : input.maxUses;
+    if (maxUses !== null && maxUses < current.usedCount) {
+      return reply.conflict('El máximo de usos no puede quedar por debajo del contador actual.');
+    }
+
+    try {
+      const updated = await prisma.benefitCode.update({
+        where: { id: codeId },
+        data: {
+          code: input.code === undefined ? undefined : validateBenefitCodeFormat(input.code),
+          benefitTemplateId: input.benefitTemplateId,
+          scope: input.scope,
+          status: input.status,
+          maxUses,
+          startsAt,
+          expiresAt,
+          reason: input.reason === undefined ? undefined : input.reason,
+          metadataJson,
+        },
+        include: {
+          template: true,
+        },
+      });
+
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BENEFIT_CODE_UPDATED',
+        entityType: 'BenefitCode',
+        entityId: updated.id,
+        ...extractRequestMetadata(request),
+        metadataJson: {
+          code: updated.code,
+          benefitTemplateId: updated.benefitTemplateId,
+          scope: updated.scope,
+          status: updated.status,
+          maxUses: updated.maxUses,
+          startsAt: updated.startsAt?.toISOString() ?? null,
+          expiresAt: updated.expiresAt?.toISOString() ?? null,
+          reason: updated.reason,
+        },
+      });
+
+      return serializeBenefitCode(updated);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return reply.conflict('Ya existe un código de beneficio con ese valor.');
+      }
+
+      throw error;
+    }
+  });
+
+  app.patch('/system/benefits/codes/:codeId/status', systemAccess, async (request, reply) => {
+    const params = request.params as { codeId?: string };
+    const codeId = params.codeId?.trim();
+    if (!codeId) {
+      return reply.badRequest('Falta el código de beneficio.');
+    }
+
+    const input = benefitCodeStatusSchema.parse(request.body ?? {});
+    const updated = await prisma.benefitCode.update({
+      where: { id: codeId },
+      data: {
+        status: input.status,
+      },
+      include: {
+        template: true,
+      },
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+
+      throw error;
+    });
+
+    if (!updated) {
+      return reply.notFound('No encontramos el código solicitado.');
+    }
+
+    await createAuditEntryIfNeeded({
+      actorUserId: request.authUser!.id,
+      action: 'BENEFIT_CODE_STATUS_UPDATED',
+      entityType: 'BenefitCode',
+      entityId: updated.id,
+      ...extractRequestMetadata(request),
+      metadataJson: {
+        code: updated.code,
+        status: updated.status,
+      },
+    });
+
+    return serializeBenefitCode(updated);
   });
 
   app.patch('/system/benefits/templates/:templateId', systemAccess, async (request, reply) => {
@@ -1907,6 +2295,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       take: 100,
       include: {
         template: true,
+        benefitCode: true,
         account: {
           include: {
             owner: {
@@ -2029,6 +2418,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       },
       include: {
         template: true,
+        benefitCode: true,
         account: {
           include: {
             owner: {
@@ -2068,6 +2458,94 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return serializeBenefitAssignment(assignment as never, new Date(), actorMap);
   });
 
+  app.post('/system/benefits/codes/:codeId/apply', systemAccess, async (request, reply) => {
+    const params = request.params as { codeId?: string };
+    const codeId = params.codeId?.trim();
+    if (!codeId) {
+      return reply.badRequest('Falta el código de beneficio.');
+    }
+
+    const input = benefitCodeApplySchema.parse(request.body ?? {});
+
+    try {
+      const applied = await applyBenefitCodeToAccount({
+        codeId,
+        accountId: input.accountId,
+        createdByUserId: request.authUser!.id,
+        reason: input.reason,
+        source: input.source,
+      });
+
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BENEFIT_CODE_APPLIED',
+        entityType: 'BenefitCode',
+        entityId: applied.benefitCode.id,
+        ...extractRequestMetadata(request),
+        metadataJson: {
+          code: applied.benefitCode.code,
+          accountId: applied.assignment.accountId,
+          assignmentId: applied.assignment.id,
+          templateId: applied.assignment.templateId,
+          overlayId: applied.assignment.accessOverlay?.id ?? null,
+          reason: input.reason,
+          source: input.source,
+        },
+      });
+
+      const actorMap = await loadBenefitActorMap([applied.assignment.grantedByUserId]);
+      reply.code(201);
+      return serializeBenefitAssignment(applied.assignment as never, new Date(), actorMap);
+    } catch (error) {
+      if (error instanceof Error && 'statusCode' in error) {
+        return reply.code((error as BenefitCodeValidationError).statusCode).send({ message: error.message });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/system/benefits/codes/apply', systemAccess, async (request, reply) => {
+    const input = benefitCodeApplyByCodeSchema.parse(request.body ?? {});
+
+    try {
+      const applied = await applyBenefitCodeToAccount({
+        code: normalizeBenefitCode(input.code),
+        accountId: input.accountId,
+        createdByUserId: request.authUser!.id,
+        reason: input.reason,
+        source: input.source,
+      });
+
+      await createAuditEntryIfNeeded({
+        actorUserId: request.authUser!.id,
+        action: 'BENEFIT_CODE_APPLIED',
+        entityType: 'BenefitCode',
+        entityId: applied.benefitCode.id,
+        ...extractRequestMetadata(request),
+        metadataJson: {
+          code: applied.benefitCode.code,
+          accountId: applied.assignment.accountId,
+          assignmentId: applied.assignment.id,
+          templateId: applied.assignment.templateId,
+          overlayId: applied.assignment.accessOverlay?.id ?? null,
+          reason: input.reason,
+          source: input.source,
+        },
+      });
+
+      const actorMap = await loadBenefitActorMap([applied.assignment.grantedByUserId]);
+      reply.code(201);
+      return serializeBenefitAssignment(applied.assignment as never, new Date(), actorMap);
+    } catch (error) {
+      if (error instanceof Error && 'statusCode' in error) {
+        return reply.code((error as BenefitCodeValidationError).statusCode).send({ message: error.message });
+      }
+
+      throw error;
+    }
+  });
+
   app.post('/system/benefits/assignments/:assignmentId/revoke', systemAccess, async (request, reply) => {
     const params = request.params as { assignmentId?: string };
     const assignmentId = params.assignmentId?.trim();
@@ -2080,6 +2558,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       where: { id: assignmentId },
       include: {
         template: true,
+        benefitCode: true,
         account: {
           include: {
             owner: {
@@ -2127,6 +2606,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       },
       include: {
         template: true,
+        benefitCode: true,
         account: {
           include: {
             owner: {
@@ -3147,6 +3627,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         take: 50,
         include: {
           template: true,
+          benefitCode: true,
           account: {
             select: {
               id: true,

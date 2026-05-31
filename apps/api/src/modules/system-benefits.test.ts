@@ -540,6 +540,497 @@ test('SUPERADMIN revoca una asignación activa', async () => {
   }
 });
 
+test('SUPERADMIN crea, actualiza y lista benefit codes', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `CODE_${Date.now()}`,
+        name: 'Codigo campaña',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 30,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: 'expo2026',
+        benefitTemplateId: template.id,
+        scope: 'CAMPAIGN',
+        maxUses: 30,
+        reason: 'Campaña Expo 2026',
+      },
+    });
+
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as {
+      id: string;
+      code: string;
+      status: string;
+      usedCount: number;
+      maxUses: number | null;
+      template: { id: string; code: string };
+    };
+    assert.equal(created.code, 'EXPO2026');
+    assert.equal(created.status, 'ACTIVE');
+    assert.equal(created.usedCount, 0);
+    assert.equal(created.maxUses, 30);
+    assert.equal(created.template.id, template.id);
+
+    const updateResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/benefits/codes/${created.id}`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: 'expo2026_plus',
+        maxUses: 40,
+        reason: 'Campaña Expo 2026 actualizada',
+      },
+    });
+
+    assert.equal(updateResponse.statusCode, 200);
+    const updated = updateResponse.json() as { code: string; maxUses: number | null; reason: string | null };
+    assert.equal(updated.code, 'EXPO2026_PLUS');
+    assert.equal(updated.maxUses, 40);
+    assert.equal(updated.reason, 'Campaña Expo 2026 actualizada');
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/system/benefits/codes/${created.id}`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+    });
+
+    assert.equal(detailResponse.statusCode, 200);
+    const detail = detailResponse.json() as { code: string; usedCount: number; maxUses: number | null; template: { id: string } };
+    assert.equal(detail.code, 'EXPO2026_PLUS');
+    assert.equal(detail.usedCount, 0);
+    assert.equal(detail.maxUses, 40);
+    assert.equal(detail.template.id, template.id);
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+    });
+
+    assert.equal(listResponse.statusCode, 200);
+    const listBody = listResponse.json() as { items: Array<{ id: string; code: string; usedCount: number; maxUses: number | null; template: { id: string } }> };
+    assert.ok(listBody.items.some((item) => item.id === created.id && item.code === 'EXPO2026_PLUS' && item.usedCount === 0 && item.maxUses === 40 && item.template.id === template.id));
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('BenefitCode valida formato, duplicados y template inexistente', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `VALID_${Date.now()}`,
+        name: 'Validaciones code',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 15,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    const invalidResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: 'ab',
+        benefitTemplateId: template.id,
+      },
+    });
+    assert.equal(invalidResponse.statusCode, 400);
+
+    const missingTemplateResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: 'BIENVENIDA',
+        benefitTemplateId: 'missing-template',
+      },
+    });
+    assert.equal(missingTemplateResponse.statusCode, 404);
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: 'BIENVENIDA',
+        benefitTemplateId: template.id,
+      },
+    });
+    assert.equal(firstResponse.statusCode, 201);
+
+    const duplicateResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: 'bienvenida',
+        benefitTemplateId: template.id,
+      },
+    });
+    assert.equal(duplicateResponse.statusCode, 409);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('BenefitCode rechaza aplicación por template inactivo, estado, fechas y usos agotados', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const inactiveTemplate = await prisma.benefitTemplate.create({
+      data: {
+        code: `TPL_OFF_${Date.now()}`,
+        name: 'Template inactivo',
+        active: false,
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 7,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+    const activeTemplate = await prisma.benefitTemplate.create({
+      data: {
+        code: `TPL_ON_${Date.now()}`,
+        name: 'Template activo',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 7,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    const [inactiveTemplateCode, inactiveCode, expiredCode, futureCode, exhaustedCode] = await Promise.all([
+      prisma.benefitCode.create({
+        data: {
+          code: `TPLINACTIVE_${Date.now()}`,
+          benefitTemplateId: inactiveTemplate.id,
+          createdByUserId: fixture.superadminId,
+        },
+      }),
+      prisma.benefitCode.create({
+        data: {
+          code: `INACTIVE_${Date.now()}`,
+          benefitTemplateId: activeTemplate.id,
+          status: 'INACTIVE',
+          createdByUserId: fixture.superadminId,
+        },
+      }),
+      prisma.benefitCode.create({
+        data: {
+          code: `EXPIRED_${Date.now()}`,
+          benefitTemplateId: activeTemplate.id,
+          expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          createdByUserId: fixture.superadminId,
+        },
+      }),
+      prisma.benefitCode.create({
+        data: {
+          code: `FUTURE_${Date.now()}`,
+          benefitTemplateId: activeTemplate.id,
+          startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          createdByUserId: fixture.superadminId,
+        },
+      }),
+      prisma.benefitCode.create({
+        data: {
+          code: `AGOTADO_${Date.now()}`,
+          benefitTemplateId: activeTemplate.id,
+          maxUses: 1,
+          usedCount: 1,
+          createdByUserId: fixture.superadminId,
+        },
+      }),
+    ]);
+
+    for (const codeId of [inactiveTemplateCode.id, inactiveCode.id, expiredCode.id, futureCode.id, exhaustedCode.id]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/system/benefits/codes/${codeId}/apply`,
+        headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+        payload: {
+          accountId: fixture.accountId,
+          reason: 'Validación operativa de código',
+        },
+      });
+
+      assert.equal(response.statusCode, 409);
+    }
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('SUPERADMIN aplica BenefitCode, crea assignment y overlay, incrementa usos y no toca la suscripción real', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `CAMPAIGN_${Date.now()}`,
+        name: 'Campaña 30 días',
+        accessStatus: 'ACTIVE',
+        effectivePlan: 'MULTI_BRANCH',
+        defaultDurationDays: 30,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+    const code = await prisma.benefitCode.create({
+      data: {
+        code: `PRO30_${Date.now()}`,
+        benefitTemplateId: template.id,
+        maxUses: 5,
+        createdByUserId: fixture.superadminId,
+        reason: 'Campaña Pro 30',
+      },
+    });
+
+    const subscriptionBefore = await prisma.accountSubscription.findUniqueOrThrow({
+      where: { accountId: fixture.accountId },
+      select: {
+        id: true,
+        status: true,
+        providerReferenceId: true,
+      },
+    });
+
+    const applyResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes/apply',
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        code: code.code.toLowerCase(),
+        accountId: fixture.accountId,
+        reason: 'Aplicación manual por campaña Expo 2026',
+      },
+    });
+
+    assert.equal(applyResponse.statusCode, 201);
+    const applied = applyResponse.json() as {
+      id: string;
+      benefitCode: { id: string; code: string } | null;
+      accessOverlay: { status: string; reasonCode: string } | null;
+    };
+    assert.equal(applied.benefitCode?.id, code.id);
+    assert.equal(applied.benefitCode?.code, code.code);
+    assert.equal(applied.accessOverlay?.status, 'ACTIVE');
+    assert.equal(applied.accessOverlay?.reasonCode, code.code);
+
+    const storedAssignment = await prisma.benefitAssignment.findUniqueOrThrow({
+      where: { id: applied.id },
+      select: {
+        benefitCodeId: true,
+        accessOverlay: {
+          select: {
+            id: true,
+            reasonCode: true,
+          },
+        },
+      },
+    });
+    assert.equal(storedAssignment.benefitCodeId, code.id);
+    assert.equal(storedAssignment.accessOverlay?.reasonCode, code.code);
+
+    const codeAfter = await prisma.benefitCode.findUniqueOrThrow({
+      where: { id: code.id },
+      select: { usedCount: true },
+    });
+    assert.equal(codeAfter.usedCount, 1);
+
+    const subscriptionAfter = await prisma.accountSubscription.findUniqueOrThrow({
+      where: { accountId: fixture.accountId },
+      select: {
+        id: true,
+        status: true,
+        providerReferenceId: true,
+      },
+    });
+    assert.deepEqual(subscriptionAfter, subscriptionBefore);
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/system/accounts/${fixture.accountId}`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+    });
+
+    assert.equal(detailResponse.statusCode, 200);
+    const detail = detailResponse.json() as {
+      effectiveAccess: { reason: string; accessOverlay?: { effectivePlan: string | null } };
+      activeBenefitAssignment: { benefitCode?: { code: string } | null } | null;
+      benefitHistory: Array<{ benefitCode?: { code: string } | null }>;
+    };
+    assert.equal(detail.effectiveAccess.reason, 'ACCESS_OVERLAY');
+    assert.equal(detail.effectiveAccess.accessOverlay?.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(detail.activeBenefitAssignment?.benefitCode?.code, code.code);
+    assert.ok(detail.benefitHistory.some((item) => item.benefitCode?.code === code.code));
+
+    const auditEntry = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'BENEFIT_CODE_APPLIED',
+        entityId: code.id,
+      },
+    });
+    assert.ok(auditEntry);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('BenefitCode no incrementa usos si falla y no permite duplicar la misma cuenta', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `DUP_${Date.now()}`,
+        name: 'Duplicado controlado',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 10,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+    const code = await prisma.benefitCode.create({
+      data: {
+        code: `BIENVENIDA_${Date.now()}`,
+        benefitTemplateId: template.id,
+        maxUses: 2,
+        createdByUserId: fixture.superadminId,
+      },
+    });
+
+    const failedResponse = await app.inject({
+      method: 'POST',
+      url: `/api/system/benefits/codes/${code.id}/apply`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        accountId: 'missing-account',
+        reason: 'Intento fallido',
+      },
+    });
+    assert.equal(failedResponse.statusCode, 404);
+
+    let codeAfter = await prisma.benefitCode.findUniqueOrThrow({ where: { id: code.id }, select: { usedCount: true } });
+    assert.equal(codeAfter.usedCount, 0);
+
+    const firstApply = await app.inject({
+      method: 'POST',
+      url: `/api/system/benefits/codes/${code.id}/apply`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        accountId: fixture.accountId,
+        reason: 'Primera aplicación',
+      },
+    });
+    assert.equal(firstApply.statusCode, 201);
+
+    const secondApply = await app.inject({
+      method: 'POST',
+      url: `/api/system/benefits/codes/${code.id}/apply`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        accountId: fixture.accountId,
+        reason: 'Segunda aplicación duplicada',
+      },
+    });
+    assert.equal(secondApply.statusCode, 409);
+
+    codeAfter = await prisma.benefitCode.findUniqueOrThrow({ where: { id: code.id }, select: { usedCount: true } });
+    assert.equal(codeAfter.usedCount, 1);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('Desactivar BenefitCode evita nuevas aplicaciones y usuario no superadmin no puede crearlo', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `STATUS_${Date.now()}`,
+        name: 'Estado código',
+        accessStatus: 'ACTIVE',
+        defaultDurationDays: 12,
+        createdByUserId: fixture.superadminId,
+        updatedByUserId: fixture.superadminId,
+      },
+    });
+
+    const forbiddenCreate = await app.inject({
+      method: 'POST',
+      url: '/api/system/benefits/codes',
+      headers: authHeader(app, { id: fixture.ownerId, email: fixture.ownerEmail }),
+      payload: {
+        code: 'NOPE2026',
+        benefitTemplateId: template.id,
+      },
+    });
+    assert.equal(forbiddenCreate.statusCode, 403);
+
+    const code = await prisma.benefitCode.create({
+      data: {
+        code: `OFF_${Date.now()}`,
+        benefitTemplateId: template.id,
+        createdByUserId: fixture.superadminId,
+      },
+    });
+
+    const statusResponse = await app.inject({
+      method: 'PATCH',
+      url: `/api/system/benefits/codes/${code.id}/status`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        status: 'INACTIVE',
+      },
+    });
+    assert.equal(statusResponse.statusCode, 200);
+
+    const applyResponse = await app.inject({
+      method: 'POST',
+      url: `/api/system/benefits/codes/${code.id}/apply`,
+      headers: authHeader(app, { id: fixture.superadminId, email: fixture.superadminEmail, platformRole: 'SUPERADMIN' }),
+      payload: {
+        accountId: fixture.accountId,
+        reason: 'No debería aplicar',
+      },
+    });
+    assert.equal(applyResponse.statusCode, 409);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('revocar requiere reason y asignar requiere reason', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

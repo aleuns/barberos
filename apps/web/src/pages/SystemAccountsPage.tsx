@@ -65,6 +65,12 @@ type AccountBenefitHistoryItem = {
     effectivePlan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' | null;
     allowsPermanent: boolean;
   };
+  benefitCode?: {
+    id: string;
+    code: string;
+    scope: 'SUPERADMIN' | 'CAMPAIGN' | 'PARTNER' | 'INTERNAL';
+    status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'REVOKED';
+  } | null;
   accessOverlay: {
     id: string;
     status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
@@ -662,6 +668,12 @@ export function SystemAccountsPage() {
                       <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Motivo</dt>
                       <dd className="mt-2 text-sm text-stone-900">{detail.activeBenefitAssignment.reason ?? 'Sin motivo registrado'}</dd>
                     </div>
+                    {detail.activeBenefitAssignment.benefitCode?.code ? (
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:col-span-2">
+                        <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Código de campaña</dt>
+                        <dd className="mt-2 text-sm font-semibold text-stone-900">{detail.activeBenefitAssignment.benefitCode.code}</dd>
+                      </div>
+                    ) : null}
                   </dl>
                 ) : (
                   <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
@@ -710,6 +722,7 @@ export function SystemAccountsPage() {
                         <div>
                           <p className="font-semibold text-stone-900">{assignment.template.name}</p>
                           <p className="mt-1 text-xs text-stone-500">{assignment.template.code}</p>
+                          {assignment.benefitCode?.code ? <p className="mt-1 text-xs text-stone-500">Código {assignment.benefitCode.code}</p> : null}
                         </div>
                         <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(assignment.status === 'ACTIVE' ? 'ok' : assignment.status === 'REVOKED' ? 'critical' : 'warning')}`}>
                           {benefitStatusLabel(assignment.status)}
