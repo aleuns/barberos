@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConfiguracionPage } from './ConfiguracionPage';
+
+const { apiGetMock, authState, onboardingState, i18nState } = vi.hoisted(() => ({
+  apiGetMock: vi.fn(),
+  authState: {
+    barberias: [{ id: 'barberia_1', rol: 'OWNER', activa: true }],
+    activeBarberiaId: 'barberia_1',
+    account: {
+      id: 'account_1',
+      slug: 'moreno',
+      plan: 'PROFESSIONAL',
+      subscription: { status: 'ACTIVE' },
+    },
+    refresh: vi.fn(),
+    user: { email: 'owner@example.com', platformRole: 'USER' },
+    configurationView: 'FULL',
+  },
+  onboardingState: {
+    skipped: false,
+    completed: true,
+    checklistHidden: true,
+    setChecklistHidden: vi.fn(),
+  },
+  i18nState: {
+    locale: 'es-AR',
+    setLocale: vi.fn(),
+    t: (key: string) => key,
+  },
+}));
+
+vi.mock('../lib/api', () => ({
+  api: {
+    get: (...args: unknown[]) => apiGetMock(...args),
+  },
+}));
+
+vi.mock('../lib/auth', () => ({
+  useAuth: () => authState,
+}));
+
+vi.mock('../lib/onboarding', () => ({
+  useOnboarding: () => onboardingState,
+}));
+
+vi.mock('../shared/i18n/i18n', () => ({
+  useI18n: () => i18nState,
+}));
+
+vi.mock('../components/DismissibleErrorNotice', () => ({
+  DismissibleErrorNotice: () => null,
+}));
+
+vi.mock('../components/UpgradePlanCard', () => ({
+  UpgradePlanCard: () => <div>Upgrade plan</div>,
+}));
+
+vi.mock('./configuration/BranchOrBarberiaSettings', () => ({
+  BranchOrBarberiaSettings: () => <div>Branch settings</div>,
+}));
+
+vi.mock('./configuration/NotificationsSettingsSection', () => ({
+  NotificationsSettingsSection: () => <div>Notifications settings</div>,
+}));
+
+vi.mock('./configuration/PlanSubscriptionSettings', () => ({
+  PlanSubscriptionSettings: () => <div>Plan settings</div>,
+}));
+
+vi.mock('./configuration/PublicLandingSettings', () => ({
+  PublicLandingSettings: () => <div>Landing settings</div>,
+}));
+
+vi.mock('./configuration/SecuritySettings', () => ({
+  SecuritySettings: () => <div>Security settings</div>,
+}));
+
+describe('ConfiguracionPage', () => {
+  beforeEach(() => {
+    apiGetMock.mockReset();
+    onboardingState.setChecklistHidden.mockReset();
+    onboardingState.checklistHidden = true;
+    onboardingState.completed = true;
+    onboardingState.skipped = false;
+
+    apiGetMock.mockImplementation((url: string) => {
+      switch (url) {
+        case '/barberias':
+          return Promise.resolve({ data: [] });
+        case '/barberias/actual':
+          return Promise.resolve({ data: { barberia: null } });
+        default:
+          return Promise.resolve({ data: {} });
+      }
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('permite reabrir el checklist oculto desde configuración', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/preferences']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Volver a mostrar checklist')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar checklist de primeros pasos' }));
+    expect(onboardingState.setChecklistHidden).toHaveBeenCalledWith(false);
+  });
+
+  it('no muestra la tarjeta si el checklist ya está visible', async () => {
+    onboardingState.checklistHidden = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/preferences']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/barberias'));
+    expect(screen.queryByText('Volver a mostrar checklist')).toBeNull();
+   });
+ });

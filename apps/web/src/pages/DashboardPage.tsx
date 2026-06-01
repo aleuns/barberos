@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCard } from '../components/AlertCard';
 import { EmptyState } from '../components/EmptyState';
+import { GettingStartedChecklist } from '../components/GettingStartedChecklist';
 import { MetricCard } from '../components/MetricCard';
 import { PermissionGate } from '../components/PermissionGate';
 import { api } from '../lib/api';
@@ -90,6 +91,8 @@ export function DashboardPage() {
             <MetricCard key={metric.id} title={metric.title} value={metric.value} helper={metric.helper} tone={metric.tone} loading={loading} badge={metric.mock ? 'Inicial' : undefined} />
           ))}
         </div>
+
+        <GettingStartedChecklist dashboard={dashboard} />
 
         {viewModel?.alerts.length ? (
           <div className="space-y-4">

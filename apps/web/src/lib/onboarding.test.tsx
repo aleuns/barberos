@@ -28,6 +28,10 @@ function OnboardingProbe() {
       <span data-testid="step">{String(onboarding.currentStep)}</span>
       <span data-testid="completed">{String(onboarding.completed)}</span>
       <span data-testid="active-barberia">{onboarding.activeBarberiaId ?? 'none'}</span>
+      <span data-testid="checklist-hidden">{String(onboarding.checklistHidden)}</span>
+      <span data-testid="checklist-manual">{onboarding.manualCompletedChecklistIds.join(',') || 'none'}</span>
+      <button type="button" onClick={() => onboarding.setChecklistHidden(true)}>hide-checklist</button>
+      <button type="button" onClick={() => onboarding.toggleChecklistItemCompleted('users')}>complete-users</button>
     </div>
   );
 }
@@ -69,5 +73,26 @@ describe('OnboardingProvider scope', () => {
     await waitFor(() => expect(screen.getByTestId('step').textContent).toBe('1'));
     expect(screen.getByTestId('completed').textContent).toBe('false');
     expect(localStorage.getItem('barberia-manager-onboarding:superadmin-1')).toBeNull();
+  });
+
+  it('persiste el estado del checklist por scope de cuenta', async () => {
+    authState.sessionMode = 'SUPERADMIN_IMPERSONATION';
+    authState.impersonation = { active: true, targetAccountId: 'account-1' };
+
+    render(
+      <OnboardingProvider>
+        <OnboardingProbe />
+      </OnboardingProvider>,
+    );
+
+    screen.getByRole('button', { name: 'hide-checklist' }).click();
+    screen.getByRole('button', { name: 'complete-users' }).click();
+
+    await waitFor(() => expect(screen.getByTestId('checklist-hidden').textContent).toBe('true'));
+    expect(screen.getByTestId('checklist-manual').textContent).toBe('users');
+
+    const persisted = localStorage.getItem('barberia-manager-onboarding:superadmin-1:account-1');
+    expect(persisted).toContain('"checklistHidden":true');
+    expect(persisted).toContain('"manualCompletedChecklistIds":["users"]');
   });
 });

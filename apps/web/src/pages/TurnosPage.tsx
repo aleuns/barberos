@@ -6,6 +6,7 @@ import { AppointmentColorLegendDialog } from '../features/appointments/component
 import { AppointmentDialog } from '../features/appointments/components/AppointmentDialog';
 import { DayNavigator } from '../features/appointments/components/DayNavigator';
 import { type AppointmentRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
+import { appointmentLegendItems } from '../features/appointments/utils/appointmentStatusStyles';
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots } from '../features/appointments/utils/timeSlots';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
@@ -33,6 +34,7 @@ export function TurnosPage() {
   const slotCount = createTimeSlots().length;
   const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
   const activeBranch = allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
+  const canShowFirstUseBanner = agenda.barberos.length > 0 && agenda.turnos.length === 0;
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {
@@ -77,6 +79,22 @@ export function TurnosPage() {
     );
   }
 
+  function openFirstTurno() {
+    const firstBarber = agenda.barberos[0];
+    if (!firstBarber) {
+      return;
+    }
+
+    setDialogState({
+      preset: {
+        fecha: agenda.selectedDate,
+        horaInicio: '09:00',
+        horaFin: '09:30',
+        barberoId: firstBarber.id,
+      },
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm">
@@ -100,6 +118,57 @@ export function TurnosPage() {
       />
 
       {agenda.error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{agenda.error}</div> : null}
+
+      <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Referencia visual</p>
+            <p className="mt-2 text-sm text-stone-600">Disponible / Ocupado / Pendiente / No disponible. Los horarios libres se pueden usar para crear turnos.</p>
+          </div>
+          <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setLegendOpen(true)}>
+            Ver leyenda completa
+          </button>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+            Disponible
+          </span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-500" />
+            Ocupado
+          </span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+            Pendiente
+          </span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-stone-100 px-3 py-2 text-xs font-semibold text-stone-700">
+            <span className="h-2.5 w-2.5 rounded-full bg-stone-500" />
+            No disponible
+          </span>
+          {appointmentLegendItems.filter((item) => item.key !== 'pendiente' && item.key !== 'bloqueado').slice(0, 2).map((item) => (
+            <span key={item.key} className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700">
+              <span className={`h-2.5 w-2.5 rounded-full ${item.dotClassName}`} />
+              {item.label}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {canShowFirstUseBanner ? (
+        <div className="rounded-[1.75rem] border border-emerald-200 bg-emerald-50 px-5 py-4 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em] text-emerald-700">Primer uso</p>
+              <h2 className="mt-2 font-display text-2xl text-emerald-950">Hacé click en un horario libre para crear tu primer turno.</h2>
+              <p className="mt-2 text-sm text-emerald-900/80">La agenda ya te muestra qué espacios están disponibles, ocupados o bloqueados.</p>
+            </div>
+            <button type="button" className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" onClick={openFirstTurno}>
+              Crear turno
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <AppointmentsBoard
         barberos={agenda.barberos}

@@ -1,6 +1,15 @@
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from './auth';
 
+export type OnboardingChecklistItemId =
+  | 'first-turno'
+  | 'first-sale'
+  | 'opening-cash'
+  | 'products'
+  | 'public-booking'
+  | 'landing'
+  | 'users';
+
 type OnboardingState = {
   currentStep: number;
   completed: boolean;
@@ -9,6 +18,8 @@ type OnboardingState = {
   createdBarberoName: string | null;
   createdServicioName: string | null;
   openingBalance: number | null;
+  checklistHidden: boolean;
+  manualCompletedChecklistIds: OnboardingChecklistItemId[];
 };
 
 type OnboardingContextValue = OnboardingState & {
@@ -19,6 +30,8 @@ type OnboardingContextValue = OnboardingState & {
   updateDraft: (patch: Partial<OnboardingState>) => void;
   markCompleted: () => void;
   markSkipped: () => void;
+  setChecklistHidden: (hidden: boolean) => void;
+  toggleChecklistItemCompleted: (itemId: OnboardingChecklistItemId) => void;
   resetOnboarding: () => void;
 };
 
@@ -30,6 +43,8 @@ const defaultState: OnboardingState = {
   createdBarberoName: null,
   createdServicioName: null,
   openingBalance: null,
+  checklistHidden: false,
+  manualCompletedChecklistIds: [],
 };
 
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
@@ -101,8 +116,15 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
       activeBarberiaId,
       setCurrentStep: (step) => setState((current) => ({ ...current, currentStep: step })),
       updateDraft: (patch) => setState((current) => ({ ...current, ...patch })),
-      markCompleted: () => setState((current) => ({ ...current, completed: true, skipped: false, currentStep: 5 })),
+      markCompleted: () => setState((current) => ({ ...current, completed: true, skipped: false, currentStep: 4 })),
       markSkipped: () => setState((current) => ({ ...current, skipped: true })),
+      setChecklistHidden: (hidden) => setState((current) => ({ ...current, checklistHidden: hidden })),
+      toggleChecklistItemCompleted: (itemId) => setState((current) => ({
+        ...current,
+        manualCompletedChecklistIds: current.manualCompletedChecklistIds.includes(itemId)
+          ? current.manualCompletedChecklistIds.filter((currentItemId) => currentItemId !== itemId)
+          : [...current.manualCompletedChecklistIds, itemId],
+      })),
       resetOnboarding: () => setState(defaultState),
     }),
     [state, loading, barberias.length, activeBarberiaId],

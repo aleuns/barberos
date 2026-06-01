@@ -69,7 +69,23 @@ export function AppointmentsBoard({ barberos, turnos, date, loading, containerRe
             <div className="grid" style={{ gridTemplateColumns }}>
               <CalendarTimeColumn slots={slots} />
               {barberos.map((barbero) => (
-                <BarberScheduleColumn key={barbero.id} barbero={barbero} slots={slots} turnos={groupedAppointments.get(barbero.id) ?? []} disabledSlotIndices={disabledSlotIndicesByBarber.get(barbero.id) ?? []} selection={dragSelection.selection} onStartSelection={dragSelection.startSelection} onUpdateSelection={dragSelection.updateSelection} onAppointmentClick={onOpenEdit} />
+                <BarberScheduleColumn
+                  key={barbero.id}
+                  barbero={barbero}
+                  date={date}
+                  slots={slots}
+                  turnos={groupedAppointments.get(barbero.id) ?? []}
+                  disabledSlotIndices={disabledSlotIndicesByBarber.get(barbero.id) ?? []}
+                  selection={dragSelection.selection}
+                  onStartSelection={dragSelection.startSelection}
+                  onUpdateSelection={dragSelection.updateSelection}
+                  onAppointmentClick={onOpenEdit}
+                  onCreateSlot={(barberoId, slotIndex) => {
+                    const horaInicio = slotIndexToTime(slotIndex);
+                    const horaFin = slotIndexToTime(slotIndex + 2);
+                    onOpenCreate({ fecha: date, horaInicio, horaFin, barberoId });
+                  }}
+                />
               ))}
             </div>
           ) : (

@@ -24,6 +24,10 @@ export function useDragTimeSelection(onComplete: (selection: { barberoId: string
       });
     }
 
+    function handleTouchEnd() {
+      handleMouseUp();
+    }
+
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setSelection(null);
@@ -31,10 +35,12 @@ export function useDragTimeSelection(onComplete: (selection: { barberoId: string
     }
 
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('touchend', handleTouchEnd);
     window.addEventListener('keydown', handleEscape);
 
     return () => {
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('touchend', handleTouchEnd);
       window.removeEventListener('keydown', handleEscape);
     };
   }, [onComplete]);

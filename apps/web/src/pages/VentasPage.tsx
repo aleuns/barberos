@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatLocalDateInputValue } from '@barberos/shared';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { InvoiceHeaderStep } from '../features/invoicer/InvoiceHeaderStep';
 import { InvoiceItemsStep } from '../features/invoicer/InvoiceItemsStep';
@@ -36,6 +36,22 @@ function formatCurrency(value: number) {
 
 function formatDateInputValue(date: Date) {
   return formatLocalDateInputValue(date);
+}
+
+function hasOpeningCashSignal(payload: unknown) {
+  if (!payload || typeof payload !== 'object') {
+    return false;
+  }
+
+  const data = payload as { movimientos?: Array<{ descripcion?: string | null }> };
+  if (!Array.isArray(data.movimientos)) {
+    return false;
+  }
+
+  return data.movimientos.some((movement) => {
+    const description = movement.descripcion?.trim().toLowerCase() ?? '';
+    return description.includes('saldo inicial') || description.includes('apertura de caja');
+  });
 }
 
 function resolveDefaultHistoryRange() {
@@ -79,6 +95,45 @@ function resolveBarberLabel(venta: Venta) {
 }
 
 type HistorySearchTarget = 'all' | 'cliente' | 'profesional' | 'sucursal' | 'estado' | 'medioPago';
+type MobileSalesMode = 'list' | 'editor';
+type MobileInvoiceStep = InvoiceStep | 'summary';
+
+const mobileStepLabels: Record<MobileInvoiceStep, string> = {
+  header: 'Encabezado',
+  items: 'Items',
+  payments: 'Cobros',
+  summary: 'Resumen',
+};
+
+function useIsMobileLayout() {
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+
+    return window.matchMedia('(max-width: 1023px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+
+    const mediaQuery = window.matchMedia('(max-width: 1023px)');
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+
+    setIsMobile(mediaQuery.matches);
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', onChange);
+      return () => mediaQuery.removeEventListener('change', onChange);
+    }
+
+    mediaQuery.addListener(onChange);
+    return () => mediaQuery.removeListener(onChange);
+  }, []);
+
+  return isMobile;
+}
 
 function resolveVentaSearchValue(venta: Venta, target: HistorySearchTarget, sucursales: Array<{ id: string; nombre: string }>) {
   if (target === 'cliente') {
@@ -125,6 +180,8 @@ const historySearchPlaceholderByTarget: Record<HistorySearchTarget, string> = {
 export function VentasPage() {
   const defaultHistoryRange = useMemo(resolveDefaultHistoryRange, []);
   const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
+  const navigate = useNavigate();
+  const isMobileLayout = useIsMobileLayout();
   const [searchParams, setSearchParams] = useSearchParams();
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [clientes, setClientes] = useState<any[]>([]);
@@ -145,8 +202,11 @@ export function VentasPage() {
   const [error, setError] = useState<ApiErrorDescriptor | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [turnoSummary, setTurnoSummary] = useState<any>(null);
+  const [openingCashConfigured, setOpeningCashConfigured] = useState<boolean | null>(null);
   const [scope, setScope] = useState<'active' | 'account'>('active');
   const [editorVisible, setEditorVisible] = useState(() => Boolean(searchParams.get('turnoId')) || searchParams.get('new') === '1');
+  const [mobileMode, setMobileMode] = useState<MobileSalesMode>(() => Boolean(searchParams.get('turnoId')) || searchParams.get('new') === '1' ? 'editor' : 'list');
+  const [mobileStep, setMobileStep] = useState<MobileInvoiceStep>('header');
   const [historySearch, setHistorySearch] = useState('');
   const [historySearchTarget, setHistorySearchTarget] = useState<HistorySearchTarget>('all');
   const [historyDateFrom] = useState(defaultHistoryRange.from);
@@ -154,6 +214,7 @@ export function VentasPage() {
   const [historySort, setHistorySort] = useState<DataGridSortState>({ columnId: 'fecha', direction: 'desc' });
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
+  const hasMountedSucursalState = useRef(false);
   const canUseInventoryProducts = accountHasFeature(account?.plan, 'ADVANCED_INVENTORY');
   const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
@@ -169,6 +230,8 @@ export function VentasPage() {
   const isReadOnlySale = Boolean(currentSale && currentSale.estado !== 'BORRADOR');
   const isTurnoFlow = Boolean(searchParams.get('turnoId')) || Boolean(turnoSummary);
   const isEditorMode = editorVisible || isTurnoFlow;
+  const isMobileEditor = isMobileLayout && mobileMode === 'editor';
+  const mobileStepIndex = (['header', 'items', 'payments', 'summary'] as MobileInvoiceStep[]).findIndex((step) => step === mobileStep);
   const customerName = useMemo(() => {
     const customer = clientes.find((item) => item.id === ventaForm.clienteId);
     if (customer) {
@@ -316,14 +379,14 @@ export function VentasPage() {
     {
       id: 'abrir',
       label: 'Abrir',
-      onClick: (venta) => hydrateSale(venta, 'header'),
+      onClick: (venta) => openSaleEditor(venta, 'header', 'header'),
       disabled: (venta) => Boolean(venta.sucursalId && venta.sucursalId !== activeSucursalId),
       variant: 'primary',
     },
     {
       id: 'cobrar',
       label: 'Cobrar',
-      onClick: (venta) => hydrateSale(venta, venta.saldoPendiente > 0 ? 'payments' : 'header'),
+      onClick: (venta) => openSaleEditor(venta, venta.saldoPendiente > 0 ? 'payments' : 'header', venta.saldoPendiente > 0 ? 'payments' : 'header'),
       hidden: (venta) => venta.saldoPendiente <= 0 || venta.estado === 'ANULADA',
       disabled: (venta) => Boolean(venta.sucursalId && venta.sucursalId !== activeSucursalId),
       variant: 'secondary',
@@ -340,111 +403,90 @@ export function VentasPage() {
   const historyToolbarActions = useMemo<DataGridToolbarAction[]>(() => [
     {
       id: 'new-sale',
-      label: 'Nueva factura',
-      onClick: resetFacturador,
+      label: isMobileLayout ? 'Nueva venta' : 'Registrar venta',
+      onClick: openNewSale,
       variant: 'primary',
     },
-  ], [resetFacturador]);
+  ], [isMobileLayout, searchParams]);
   const proceedDisabledReason = activeStep === 'payments'
     ? validatePayments(subtotal, allPayments)
     : activeStep === 'items'
       ? validateItems(items, subtotal)
       : validateHeader(ventaForm);
   const proceedLabel = activeStep === 'payments' ? 'Confirmar venta' : 'Siguiente';
-  const editorSection = (
-    <>
-      <InvoiceStepper activeStep={activeStep} maxUnlockedStepIndex={maxUnlockedStepIndex} onSelectStep={goToStep} />
+  const editorStepContent = (
+    <div className="space-y-6">
+      {activeStep === 'header' ? (
+        <InvoiceHeaderStep form={ventaForm} clientes={clientes} barberos={barberos} turnoSummary={turnoSummary} onChange={setFormPatch} disabled={submitting || isReadOnlySale || loadingFacturador} />
+      ) : null}
 
-      <div className="xl:hidden">
-        <InvoiceSummaryPanel
-          form={ventaForm}
-          customerName={customerName}
-          barberName={barberName}
-          turnoSummary={turnoSummary}
+      {activeStep === 'items' ? (
+        <InvoiceItemsStep
+          draftItem={draftItem}
           items={items}
+          services={servicios}
+          products={productos}
+          canUseInventoryProducts={canUseInventoryProducts}
+          editingIndex={itemEditingIndex}
+          onChangeDraft={setDraftItemPatch}
+          onSubmitDraft={handleSubmitItem}
+          onEditItem={handleEditItem}
+          onRemoveItem={handleRemoveItem}
+          disabled={submitting || isReadOnlySale || loadingFacturador}
+        />
+      ) : null}
+
+      {activeStep === 'payments' ? (
+        <InvoicePaymentsStep
+          paymentDraft={paymentDraft}
           payments={allPayments}
-          subtotal={subtotal}
           total={subtotal}
           totalPaid={paymentState.paid}
           pending={paymentState.pending}
           change={paymentState.change}
-          canGoBack={activeStep !== 'header'}
-          canProceed={!proceedDisabledReason}
-          activeStep={activeStep}
-          currentSale={currentSale}
-          proceedLabel={proceedLabel}
-          proceedDisabledReason={proceedDisabledReason}
-          onBack={handleBackStep}
-          onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
-          onSaveDraft={() => void handleSaveDraft()}
-          disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
-          disableDraft={submitting || isReadOnlySale}
+          onChangeDraft={setPaymentDraftPatch}
+          onAddPayment={handleAddPayment}
+          onRemovePayment={handleRemovePayment}
+          disabled={submitting || isReadOnlySale || loadingFacturador}
         />
-      </div>
+      ) : null}
+    </div>
+  );
+  const desktopSummaryPanel = (
+    <InvoiceSummaryPanel
+      form={ventaForm}
+      customerName={customerName}
+      barberName={barberName}
+      turnoSummary={turnoSummary}
+      items={items}
+      payments={allPayments}
+      subtotal={subtotal}
+      total={subtotal}
+      totalPaid={paymentState.paid}
+      pending={paymentState.pending}
+      change={paymentState.change}
+      canGoBack={activeStep !== 'header'}
+      canProceed={!proceedDisabledReason}
+      activeStep={activeStep}
+      currentSale={currentSale}
+      proceedLabel={proceedLabel}
+      proceedDisabledReason={proceedDisabledReason}
+      onBack={handleBackStep}
+      onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
+      onSaveDraft={() => void handleSaveDraft()}
+      disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
+      disableDraft={submitting || isReadOnlySale}
+    />
+  );
+  const editorSection = (
+    <>
+      <InvoiceStepper activeStep={activeStep} maxUnlockedStepIndex={maxUnlockedStepIndex} onSelectStep={goToStep} />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr),360px] xl:items-start">
-        <div className="space-y-6">
-          {activeStep === 'header' ? (
-            <InvoiceHeaderStep form={ventaForm} clientes={clientes} barberos={barberos} turnoSummary={turnoSummary} onChange={setFormPatch} disabled={submitting || isReadOnlySale || loadingFacturador} />
-          ) : null}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr),360px] lg:items-start">
+        <div className="space-y-6">{editorStepContent}</div>
 
-          {activeStep === 'items' ? (
-            <InvoiceItemsStep
-              draftItem={draftItem}
-              items={items}
-              services={servicios}
-              products={productos}
-              canUseInventoryProducts={canUseInventoryProducts}
-              editingIndex={itemEditingIndex}
-              onChangeDraft={setDraftItemPatch}
-              onSubmitDraft={handleSubmitItem}
-              onEditItem={handleEditItem}
-              onRemoveItem={handleRemoveItem}
-              disabled={submitting || isReadOnlySale || loadingFacturador}
-            />
-          ) : null}
-
-          {activeStep === 'payments' ? (
-            <InvoicePaymentsStep
-              paymentDraft={paymentDraft}
-              payments={allPayments}
-              total={subtotal}
-              totalPaid={paymentState.paid}
-              pending={paymentState.pending}
-              change={paymentState.change}
-              onChangeDraft={setPaymentDraftPatch}
-              onAddPayment={handleAddPayment}
-              onRemovePayment={handleRemovePayment}
-              disabled={submitting || isReadOnlySale || loadingFacturador}
-            />
-          ) : null}
-        </div>
-
-        <div className="hidden xl:block">
-          <InvoiceSummaryPanel
-            form={ventaForm}
-            customerName={customerName}
-            barberName={barberName}
-            turnoSummary={turnoSummary}
-            items={items}
-            payments={allPayments}
-            subtotal={subtotal}
-            total={subtotal}
-            totalPaid={paymentState.paid}
-            pending={paymentState.pending}
-            change={paymentState.change}
-            canGoBack={activeStep !== 'header'}
-            canProceed={!proceedDisabledReason}
-            activeStep={activeStep}
-            currentSale={currentSale}
-            proceedLabel={proceedLabel}
-            proceedDisabledReason={proceedDisabledReason}
-            onBack={handleBackStep}
-            onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
-            onSaveDraft={() => void handleSaveDraft()}
-            disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
-            disableDraft={submitting || isReadOnlySale}
-          />
+        <div className="hidden lg:block">
+          {desktopSummaryPanel}
         </div>
       </div>
     </>
@@ -457,8 +499,8 @@ export function VentasPage() {
       loading={loadingFacturador && isTurnoFlow}
       error={historyError}
       loadingLabel="Cargando historial de ventas..."
-      emptyTitle={scope === 'account' ? 'No hay facturas registradas todavía.' : 'No hay facturas registradas en esta sucursal.'}
-      emptyDescription={scope === 'account' ? 'Todavía no se generaron ventas para esta cuenta.' : 'Todavía no se generaron ventas para esta sucursal.'}
+      emptyTitle="Todavía no registraste ventas"
+      emptyDescription="Cuando atiendas un turno o cobres un servicio, la operación aparecerá acá. Podés empezar registrando una venta manual."
       noResultsTitle="No encontramos resultados con esos filtros."
       noResultsDescription={`Probá con otro seeker o ampliamos el rango. Por ahora se muestran los ultimos 45 dias hasta ${historyDateTo}.`}
       searchValue={historySearch}
@@ -485,6 +527,75 @@ export function VentasPage() {
       mobileCardTitle={(venta) => resolveCustomerLabel(venta)}
       mobileCardDescription={(venta) => `${formatSaleDate(venta.fecha)} · ${venta.estado}`}
     />
+  );
+  const mobileEditorSection = (
+    <section className="space-y-4" aria-label="Editor de venta móvil">
+      <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm uppercase tracking-[0.18em] text-copper">Facturador móvil</p>
+            <h2 className="mt-2 font-display text-3xl text-ink">Paso {mobileStepIndex + 1}: {mobileStepLabels[mobileStep]}</h2>
+          </div>
+          <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={returnToSalesList}>
+            Volver a ventas
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-stone-600">{mobileStep === 'summary' ? 'Revisá el ticket antes de confirmar.' : 'Completá los pasos para registrar el cobro.'}</p>
+        <ol className="mt-4 grid grid-cols-4 gap-2" aria-label="Pasos del facturador móvil">
+          {(['header', 'items', 'payments', 'summary'] as MobileInvoiceStep[]).map((step, index) => (
+            <li key={step}>
+              <div
+                aria-current={mobileStep === step ? 'step' : undefined}
+                className={`rounded-2xl border px-3 py-3 text-center text-xs font-semibold ${mobileStep === step ? 'border-ink bg-ink text-white' : index < mobileStepIndex ? 'border-copper/30 bg-copper/10 text-copper' : 'border-stone-200 bg-stone-50 text-stone-500'}`}
+              >
+                <span className="block text-[11px] uppercase tracking-[0.16em]">Paso {index + 1}</span>
+                <span className="mt-1 block">{mobileStepLabels[step]}</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {mobileStep === 'summary' ? (
+        <InvoiceSummaryPanel
+          form={ventaForm}
+          customerName={customerName}
+          barberName={barberName}
+          turnoSummary={turnoSummary}
+          items={items}
+          payments={allPayments}
+          subtotal={subtotal}
+          total={subtotal}
+          totalPaid={paymentState.paid}
+          pending={paymentState.pending}
+          change={paymentState.change}
+          canGoBack
+          canProceed={!proceedDisabledReason}
+          activeStep="payments"
+          currentSale={currentSale}
+          proceedLabel={proceedLabel}
+          proceedDisabledReason={proceedDisabledReason}
+          onBack={handleMobileBack}
+          onProceed={() => void handleConfirmSale()}
+          onSaveDraft={() => void handleSaveDraft()}
+          footerSecondaryAction={{ label: 'Volver a ventas', onClick: returnToSalesList }}
+          disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
+          disableDraft={submitting || isReadOnlySale}
+        />
+      ) : (
+        <>
+          <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm">{editorStepContent}</div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={mobileStep === 'header' ? returnToSalesList : handleMobileBack}>
+              {mobileStep === 'header' ? 'Volver a ventas' : 'Atrás'}
+            </button>
+            <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={handleMobileNext}>
+              Siguiente
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 
   async function load() {
@@ -515,6 +626,24 @@ export function VentasPage() {
   }, [activeSucursalId, canUseInventoryProducts, scope]);
 
   useEffect(() => {
+    let cancelled = false;
+
+    void api.get('/caja/diaria', { params: { fecha: formatDateInputValue(new Date()), scope: 'active' } }).then((response) => {
+      if (!cancelled) {
+        setOpeningCashConfigured(hasOpeningCashSignal(response.data));
+      }
+    }).catch(() => {
+      if (!cancelled) {
+        setOpeningCashConfigured(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSucursalId]);
+
+  useEffect(() => {
     if (!canUseAccountScope && scope !== 'active') {
       setScope('active');
     }
@@ -523,6 +652,8 @@ export function VentasPage() {
   useEffect(() => {
     if (searchParams.get('turnoId') || searchParams.get('new') === '1') {
       setEditorVisible(true);
+      setMobileMode('editor');
+      setMobileStep('header');
     }
   }, [searchParams]);
 
@@ -531,6 +662,11 @@ export function VentasPage() {
   }, [historyDateFrom, historyDateTo, historyPageSize, historySearch, historySearchTarget, scope]);
 
   useEffect(() => {
+    if (!hasMountedSucursalState.current) {
+      hasMountedSucursalState.current = true;
+      return;
+    }
+
     setVentaForm(createEmptyVentaForm());
     setItems([]);
     setDraftItem(createEmptyDraftItem());
@@ -543,6 +679,8 @@ export function VentasPage() {
     setMaxUnlockedStepIndex(0);
     setError(null);
     setEditorVisible(false);
+    setMobileMode('list');
+    setMobileStep('header');
 
     const nextParams = new URLSearchParams(searchParams);
     if (nextParams.has('turnoId')) {
@@ -584,8 +722,20 @@ export function VentasPage() {
     setMaxUnlockedStepIndex(invoiceSteps.length - 1);
   }
 
-  function resetFacturador() {
+  function syncEditorSearchParams(nextMode: 'clear' | 'new') {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('turnoId');
+    nextParams.delete('new');
+    if (nextMode === 'new') {
+      nextParams.set('new', '1');
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
+
+  function openNewSale() {
     setEditorVisible(true);
+    setMobileMode('editor');
+    setMobileStep('header');
     setVentaForm(createEmptyVentaForm());
     setItems([]);
     setDraftItem(createEmptyDraftItem());
@@ -597,10 +747,90 @@ export function VentasPage() {
     setActiveStep('header');
     setMaxUnlockedStepIndex(0);
     setError(null);
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('turnoId');
-    nextParams.set('new', '1');
-    setSearchParams(nextParams, { replace: true });
+    syncEditorSearchParams('new');
+  }
+
+  function returnToSalesList() {
+    setEditorVisible(false);
+    setMobileMode('list');
+    setMobileStep('header');
+    syncEditorSearchParams('clear');
+  }
+
+  function openSaleEditor(venta: Venta, nextStep: InvoiceStep, nextMobileStep: MobileInvoiceStep) {
+    hydrateSale(venta, nextStep);
+    setMobileMode('editor');
+    setMobileStep(nextMobileStep);
+  }
+
+  function resetFacturador() {
+    openNewSale();
+  }
+
+  function goToMobileStep(nextStep: MobileInvoiceStep) {
+    setMobileStep(nextStep);
+    if (nextStep !== 'summary') {
+      setActiveStep(nextStep);
+      setMaxUnlockedStepIndex((current) => Math.max(current, invoiceSteps.findIndex((item) => item.id === nextStep)));
+    }
+  }
+
+  function handleMobileNext() {
+    if (mobileStep === 'summary') {
+      return;
+    }
+
+    if (mobileStep === 'header') {
+      const validationError = validateHeader(ventaForm);
+      if (validationError) {
+        setError({ message: validationError });
+        return;
+      }
+
+      setError(null);
+      goToMobileStep('items');
+      return;
+    }
+
+    if (mobileStep === 'items') {
+      const validationError = validateItems(items, subtotal);
+      if (validationError) {
+        setError({ message: validationError });
+        return;
+      }
+
+      setError(null);
+      goToMobileStep('payments');
+      return;
+    }
+
+    const validationError = validatePayments(subtotal, allPayments);
+    if (validationError) {
+      setError({ message: validationError });
+      return;
+    }
+
+    setError(null);
+    setMobileStep('summary');
+  }
+
+  function handleMobileBack() {
+    if (mobileStep === 'summary') {
+      goToMobileStep('payments');
+      return;
+    }
+
+    if (mobileStep === 'payments') {
+      goToMobileStep('items');
+      return;
+    }
+
+    if (mobileStep === 'items') {
+      goToMobileStep('header');
+      return;
+    }
+
+    returnToSalesList();
   }
 
   function setFormPatch(patch: Partial<typeof ventaForm>) {
@@ -796,6 +1026,9 @@ export function VentasPage() {
       setError(null);
       await upsertDraft();
       await load();
+      if (isMobileLayout) {
+        returnToSalesList();
+      }
     } catch (saveError) {
       setError(describeApiError(saveError, { fallback: 'No pudimos guardar el borrador de venta.' }));
     } finally {
@@ -852,7 +1085,11 @@ export function VentasPage() {
         return [latestVenta, ...current];
       });
 
-      resetFacturador();
+      if (isMobileLayout) {
+        returnToSalesList();
+      } else {
+        resetFacturador();
+      }
 
       try {
         await load();
@@ -884,9 +1121,11 @@ export function VentasPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Ventas</p>
-          <h1 className="font-display text-4xl text-ink">{isEditorMode ? 'Facturador' : 'Ventas registradas'}</h1>
+          <h1 className="font-display text-4xl text-ink">{isMobileEditor || (!isMobileLayout && isEditorMode) ? 'Facturador' : 'Ventas registradas'}</h1>
           <p className="mt-2 max-w-3xl text-sm text-stone-600">
-            {!isEditorMode
+            {isMobileLayout && mobileMode === 'list'
+              ? 'Elegí una venta para abrirla o registrá una nueva.'
+              : !isEditorMode
               ? 'Entrando desde el menú, el historial pasa al frente. Desde acá podés filtrar, ordenar, abrir una venta existente o iniciar una nueva cuando haga falta.'
               : scope === 'account'
               ? 'Estás facturando en la sucursal activa, pero el historial muestra ventas de toda la cuenta. Las acciones operativas siguen limitadas a esta sucursal.'
@@ -902,13 +1141,35 @@ export function VentasPage() {
               <option value="account">Historial de toda la cuenta</option>
             </select>
           ) : null}
-          {isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setEditorVisible(false)}>Ver historial</button> : null}
+          {!isMobileLayout && isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setEditorVisible(false)}>Ver historial</button> : null}
         </div>
       </div>
 
+      {!isMobileEditor ? (
+        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+        <p className="text-sm uppercase tracking-[0.18em] text-copper">Facturador</p>
+        <h2 className="mt-2 font-display text-3xl text-ink">Cobro de servicios y productos</h2>
+        <p className="mt-2 max-w-3xl text-sm text-stone-600">Desde acá cobrás servicios y productos. Si el cliente vino con turno, podés cerrar la atención registrando la venta.</p>
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={openNewSale}>
+            {isMobileLayout ? 'Nueva venta' : 'Registrar venta'}
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-700" onClick={() => navigate('/app/turnos')}>
+            Ver turnos
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-stone-600">Usá el facturador para cobrar un servicio, vender productos o cerrar una atención.</p>
+        {openingCashConfigured === false ? (
+          <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Podés empezar a vender ahora. La caja inicial se puede configurar después desde Caja.</p>
+        ) : null}
+        </div>
+      ) : null}
+
       {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
 
-      {isEditorMode ? (
+      {isMobileLayout ? (
+        mobileMode === 'editor' ? mobileEditorSection : historySection
+      ) : isEditorMode ? (
         <>
           {editorSection}
           <div className="space-y-3">

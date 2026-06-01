@@ -439,7 +439,7 @@ function BarberiaDialog({ open, title, submitLabel, form, submitting, onClose, o
 
 export function ConfiguracionPage() {
   const { barberias, activeBarberiaId, account, refresh, user } = useAuth();
-  const { skipped, completed } = useOnboarding();
+  const { skipped, completed, checklistHidden, setChecklistHidden } = useOnboarding();
   const { locale, setLocale, t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -533,6 +533,10 @@ export function ConfiguracionPage() {
       : { localOrigin: typeof window !== 'undefined' ? window.location.origin : null })
     : null;
   const canPreviewLanding = Boolean(landingPreviewUrl) && landingForm.landingEnabled;
+  const canShowGettingStartedCard = !isSecurityOnlyConfigurationMode
+    && checklistHidden
+    && (completed || skipped)
+    && (availableRoles.has('OWNER') || availableRoles.has('ADMIN'));
 
   useEffect(() => {
     async function loadBarberias() {
@@ -1294,6 +1298,23 @@ export function ConfiguracionPage() {
           ))}
         </div>
       </div>
+
+      {canShowGettingStartedCard ? (
+        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <p className="text-sm uppercase tracking-[0.18em] text-copper">Guía de primeros pasos</p>
+          <h2 className="mt-2 font-display text-3xl text-ink">Volver a mostrar checklist</h2>
+          <p className="mt-2 max-w-3xl text-sm text-stone-600">Podés volver a mostrar el checklist inicial en el dashboard.</p>
+          <div className="mt-5">
+            <button
+              type="button"
+              className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white"
+              onClick={() => setChecklistHidden(false)}
+            >
+              Mostrar checklist de primeros pasos
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {visibleSection === 'plan' && canViewPlan ? (
         <PlanSubscriptionSettings

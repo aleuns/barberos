@@ -22,16 +22,17 @@ type InvoiceSummaryPanelProps = {
   onBack: () => void;
   onProceed: () => void;
   onSaveDraft: () => void;
+  footerSecondaryAction?: { label: string; onClick: () => void };
   disableProceed?: boolean;
   disableDraft?: boolean;
 };
 
-export function InvoiceSummaryPanel({ form, customerName, barberName, turnoSummary, items, payments, subtotal, total, totalPaid, pending, change, canGoBack, canProceed, activeStep, currentSale, proceedLabel, proceedDisabledReason, onBack, onProceed, onSaveDraft, disableProceed = false, disableDraft = false }: InvoiceSummaryPanelProps) {
+export function InvoiceSummaryPanel({ form, customerName, barberName, turnoSummary, items, payments, subtotal, total, totalPaid, pending, change, canGoBack, canProceed, activeStep, currentSale, proceedLabel, proceedDisabledReason, onBack, onProceed, onSaveDraft, footerSecondaryAction, disableProceed = false, disableDraft = false }: InvoiceSummaryPanelProps) {
   const discountTotal = calculateDiscountTotal(items);
   const status = getWorkflowStatus(activeStep, turnoSummary, total, canProceed, currentSale?.estado ?? null);
 
   return (
-    <aside className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm xl:sticky xl:top-6">
+    <aside className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm lg:sticky lg:top-6">
       <div className="border-b border-dashed border-stone-200 pb-4">
         <p className="text-sm uppercase tracking-[0.18em] text-copper">Resumen de venta</p>
         <h2 className="mt-2 font-display text-3xl text-ink">Ticket</h2>
@@ -90,6 +91,7 @@ export function InvoiceSummaryPanel({ form, customerName, barberName, turnoSumma
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!canGoBack} className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:cursor-not-allowed disabled:opacity-50" onClick={onBack}>Atrás</button>
           <button type="button" disabled={disableDraft} className="rounded-2xl border border-copper/30 bg-copper/10 px-4 py-3 text-sm font-semibold text-copper disabled:opacity-50" onClick={onSaveDraft}>Guardar borrador</button>
+          {footerSecondaryAction ? <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={footerSecondaryAction.onClick}>{footerSecondaryAction.label}</button> : null}
         </div>
         <button type="button" disabled={disableProceed} className="w-full rounded-2xl bg-ink px-5 py-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={onProceed}>{proceedLabel}</button>
       </div>

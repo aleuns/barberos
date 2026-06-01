@@ -1,5 +1,4 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { formatLocalDateInputValue } from '@barberos/shared';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -7,11 +6,11 @@ import { humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { useI18n } from '../shared/i18n/i18n';
 
-const totalSteps = 5;
+const totalSteps = 4;
 
 export function OnboardingPage() {
   const navigate = useNavigate();
-  const { account, activeBarberiaId, barberias, createBarberia, selectBarberia } = useAuth();
+  const { account, activeBarberiaId, barberias, createBarberia } = useAuth();
   const { t } = useI18n();
   const {
     currentStep,
@@ -20,7 +19,6 @@ export function OnboardingPage() {
     createdBarberiaName,
     createdBarberoName,
     createdServicioName,
-    openingBalance,
     setCurrentStep,
     updateDraft,
     markCompleted,
@@ -31,7 +29,6 @@ export function OnboardingPage() {
   const [barberiaForm, setBarberiaForm] = useState({ nombre: '', telefono: '', direccion: '', email: '' });
   const [barberoForm, setBarberoForm] = useState({ nombre: '', apellido: '', telefono: '', email: '' });
   const [servicioForm, setServicioForm] = useState({ nombre: '', categoria: '', duracionMinutos: '30', precio: '0' });
-  const [cajaForm, setCajaForm] = useState({ fecha: formatLocalDateInputValue(new Date()), monto: '', observacion: 'Saldo inicial de caja' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -58,9 +55,9 @@ export function OnboardingPage() {
       { label: t('onboarding.summary.branchCreated'), value: createdBarberiaName || barberias.find((item) => item.id === activeBarberiaId)?.nombre || t('common.pending') },
       { label: t('onboarding.summary.firstBarber'), value: createdBarberoName || t('common.notLoaded') },
       { label: t('onboarding.summary.firstService'), value: createdServicioName || t('common.notLoaded') },
-      { label: t('onboarding.summary.openingBalance'), value: openingBalance ? `$ ${openingBalance}` : t('common.notLoaded') },
+      { label: 'Primer destino recomendado', value: 'Agenda diaria / Turnos' },
     ],
-    [activeBarberiaId, barberias, createdBarberiaName, createdBarberoName, createdServicioName, openingBalance, t],
+    [activeBarberiaId, barberias, createdBarberiaName, createdBarberoName, createdServicioName, t],
   );
 
   async function handleSkip() {
@@ -119,35 +116,9 @@ export function OnboardingPage() {
     }
   }
 
-  async function handleCajaInicial(event: FormEvent) {
-    event.preventDefault();
-    setSubmitting(true);
-    setError('');
-    try {
-      const amount = Number(cajaForm.monto || 0);
-      if (amount > 0) {
-        await api.post('/movimientos-caja', {
-          fecha: cajaForm.fecha,
-          tipo: 'INGRESO',
-          categoria: 'OTRO',
-          descripcion: cajaForm.observacion || 'Saldo inicial de caja',
-          importe: amount,
-          medioPago: 'EFECTIVO',
-          estado: 'CONFIRMADO',
-        });
-        updateDraft({ openingBalance: amount });
-      }
-      setCurrentStep(5);
-    } catch (cashError) {
-      setError(humanizeApiError(cashError, { fallback: t('onboarding.cashFallback') }));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function finish() {
+  function finish(destination: '/app/dashboard' | '/app/turnos' | '/app/ventas' = '/app/turnos') {
     markCompleted();
-    navigate('/app/dashboard', { replace: true });
+    navigate(destination, { replace: true });
   }
 
   return (
@@ -168,7 +139,7 @@ export function OnboardingPage() {
           <div className="space-y-6">
             <div>
               <h2 className="font-display text-3xl text-ink">{t('onboarding.welcomeTitle')}</h2>
-              <p className="mt-3 max-w-2xl text-stone-600">{t('onboarding.welcomeDescription')}</p>
+              <p className="mt-3 max-w-2xl text-stone-600">Dejá lista la estructura mínima para empezar a operar sin configurar todo ahora. En pocos pasos vas a poder usar la agenda y pasar al facturador cuando lo necesites.</p>
             </div>
             <label className="flex items-center gap-3 rounded-2xl bg-sand px-4 py-4 text-sm text-stone-700">
               <input type="checkbox" checked={skipTour} onChange={(event) => setSkipTour(event.target.checked)} />
@@ -176,7 +147,7 @@ export function OnboardingPage() {
             </label>
             <div className="flex gap-3">
               <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" onClick={() => setCurrentStep(activeBarberiaId ? 3 : 2)}>
-                {t('common.actions.start')}
+                Empezar
               </button>
               <button
                 className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -192,8 +163,8 @@ export function OnboardingPage() {
         {currentStep === 2 ? (
           <form className="space-y-5" onSubmit={handleCreateBarberia}>
             <div>
-              <h2 className="font-display text-3xl text-ink">{t('onboarding.createBranchTitle')}</h2>
-              <p className="mt-2 text-stone-600">{t('onboarding.createBranchDescription')}</p>
+              <h2 className="font-display text-3xl text-ink">Creá tu espacio de trabajo</h2>
+              <p className="mt-2 text-stone-600">Primero dejá lista la barbería para que el sistema pueda abrir el contexto operativo correcto.</p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder={t('onboarding.branchNamePlaceholder')} value={barberiaForm.nombre} onChange={(e) => setBarberiaForm((c) => ({ ...c, nombre: e.target.value }))} required />
@@ -207,7 +178,7 @@ export function OnboardingPage() {
                 {t('common.actions.back')}
               </button>
               <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
-                {submitting ? t('common.status.saving') : t('onboarding.createBranchCta')}
+                {submitting ? t('common.status.saving') : 'Guardar y seguir'}
               </button>
             </div>
           </form>
@@ -216,8 +187,8 @@ export function OnboardingPage() {
         {currentStep === 3 ? (
           <form className="space-y-5" onSubmit={handleCreateBasics}>
             <div>
-              <h2 className="font-display text-3xl text-ink">{t('onboarding.basicDataTitle')}</h2>
-              <p className="mt-2 text-stone-600">{t('onboarding.basicDataDescription')}</p>
+              <h2 className="font-display text-3xl text-ink">Cargá lo mínimo para atender</h2>
+              <p className="mt-2 text-stone-600">Para usar la agenda necesitás al menos un barbero y un servicio. El resto lo podés completar más adelante.</p>
             </div>
             <div className="grid gap-6 xl:grid-cols-2">
               <div className="space-y-3 rounded-3xl bg-sand p-5">
@@ -241,7 +212,7 @@ export function OnboardingPage() {
                 {t('common.actions.back')}
               </button>
               <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
-                {t('common.actions.saveAndContinue')}
+                Guardar y seguir
               </button>
               <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(4)}>
                 {t('common.actions.skipForNow')}
@@ -251,36 +222,10 @@ export function OnboardingPage() {
         ) : null}
 
         {currentStep === 4 ? (
-          <form className="space-y-5" onSubmit={handleCajaInicial}>
-            <div>
-              <h2 className="font-display text-3xl text-ink">{t('onboarding.cashTitle')}</h2>
-              <p className="mt-2 text-stone-600">{t('onboarding.cashDescription')}</p>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <input className="rounded-2xl border border-stone-300 px-4 py-3" type="date" value={cajaForm.fecha} onChange={(e) => setCajaForm((c) => ({ ...c, fecha: e.target.value }))} />
-              <input className="rounded-2xl border border-stone-300 px-4 py-3" type="number" placeholder={t('onboarding.fields.openingAmount')} value={cajaForm.monto} onChange={(e) => setCajaForm((c) => ({ ...c, monto: e.target.value }))} />
-              <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder={t('onboarding.fields.note')} value={cajaForm.observacion} onChange={(e) => setCajaForm((c) => ({ ...c, observacion: e.target.value }))} />
-            </div>
-            {error ? <p className="text-sm text-red-600">{error}</p> : null}
-            <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(3)}>
-                {t('common.actions.back')}
-              </button>
-              <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
-                {t('common.actions.saveAndContinue')}
-              </button>
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(5)}>
-                {t('common.actions.skipForNow')}
-              </button>
-            </div>
-          </form>
-        ) : null}
-
-        {currentStep === 5 ? (
           <div className="space-y-6">
             <div>
-              <h2 className="font-display text-3xl text-ink">{t('onboarding.completeTitle')}</h2>
-              <p className="mt-2 text-stone-600">{t('onboarding.completeDescription')}</p>
+              <h2 className="font-display text-3xl text-ink">Ya podés empezar a operar</h2>
+              <p className="mt-2 text-stone-600">La estructura mínima ya quedó lista. Lo mejor ahora es hacer una primera acción real dentro del sistema y dejar el resto para más tarde.</p>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               {summary.map((item) => (
@@ -290,12 +235,31 @@ export function OnboardingPage() {
                 </div>
               ))}
             </div>
+            <div className="rounded-3xl border border-stone-200 bg-stone-50 p-5">
+              <p className="text-xs uppercase tracking-[0.22em] text-copper">Qué sigue</p>
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                  <p className="font-semibold text-ink">Primera acción recomendada</p>
+                  <p className="mt-2 text-sm text-stone-600">Abrí Turnos para crear tu primer turno y empezar a usar la agenda real.</p>
+                </div>
+                <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                  <p className="font-semibold text-ink">Más tarde podés completar</p>
+                  <p className="mt-2 text-sm text-stone-600">Caja inicial, productos, proveedores, reservas públicas y usuarios adicionales.</p>
+                </div>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(4)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(3)}>
                 {t('common.actions.back')}
               </button>
-              <button className="rounded-2xl bg-copper px-5 py-3 font-semibold text-white" onClick={finish}>
-                {t('common.actions.goToDashboard')}
+              <button className="rounded-2xl bg-copper px-5 py-3 font-semibold text-white" onClick={() => finish('/app/turnos')}>
+                Ir a Turnos
+              </button>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => finish('/app/ventas')}>
+                Ir al facturador
+              </button>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => finish('/app/dashboard')}>
+                Ir al dashboard
               </button>
             </div>
           </div>

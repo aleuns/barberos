@@ -19,8 +19,8 @@ export const appointmentVisualStyles: Record<AppointmentVisualState, { label: st
   pendiente: {
     label: 'Pendiente',
     description: 'Turno reservado pendiente de confirmación.',
-    cardClassName: 'border-sky-300 bg-sky-100 text-sky-950',
-    dotClassName: 'bg-sky-500',
+    cardClassName: 'border-amber-300 bg-amber-100 text-amber-950',
+    dotClassName: 'bg-amber-500',
   },
   confirmado: {
     label: 'Confirmado',
