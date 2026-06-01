@@ -25,12 +25,12 @@ export function AppointmentCard({ turno, layout: providedLayout, onClick }: Appo
   return (
     <button
       type="button"
-      className={`absolute overflow-hidden rounded-[1.1rem] border p-3 text-left shadow-sm transition hover:shadow-md ${styles.cardClassName}`}
+      className={`absolute overflow-hidden rounded-[1.1rem] border px-2 py-2.5 text-left shadow-sm transition hover:shadow-md sm:p-3 ${styles.cardClassName}`}
       style={{
         top: layout.top + 2,
         height: layout.height - 4,
-        left: `calc(${layout.leftPercent}% + 8px)`,
-        width: `calc(${layout.widthPercent}% - 12px)`,
+        left: `calc(${layout.leftPercent}% + 4px)`,
+        width: `calc(${layout.widthPercent}% - 8px)`,
       }}
       onClick={(event) => {
         event.stopPropagation();
@@ -43,7 +43,7 @@ export function AppointmentCard({ turno, layout: providedLayout, onClick }: Appo
           <p className={`truncate font-semibold ${compact ? 'text-xs' : 'text-sm'}`}>{clientName}</p>
           <p className={`truncate opacity-85 ${compact ? 'text-[11px]' : 'text-xs'}`}>{turno.servicio.nombre}</p>
         </div>
-        <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">{styles.label}</span>
+        <span className={`rounded-full bg-white/70 font-semibold uppercase tracking-wide ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}>{styles.label}</span>
       </div>
 
       <div className={`mt-1 grid gap-1 ${compact ? 'text-[11px]' : 'text-xs'}`}>

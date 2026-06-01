@@ -4,7 +4,7 @@ import { BarberScheduleColumn } from './BarberScheduleColumn';
 import { CalendarTimeColumn } from './CalendarTimeColumn';
 import { useDragTimeSelection } from '../hooks/useDragTimeSelection';
 import type { AppointmentRecord, BarberRecord } from '../hooks/useAppointmentsBoard';
-import { BARBER_COLUMN_WIDTH, createTimeSlots, parseTimeToMinutes, SLOT_MINUTES, slotIndexToTime, TIME_COLUMN_WIDTH } from '../utils/timeSlots';
+import { createTimeSlots, parseTimeToMinutes, SLOT_MINUTES, slotIndexToTime } from '../utils/timeSlots';
 
 type AppointmentsBoardProps = {
   barberos: BarberRecord[];
@@ -17,6 +17,8 @@ type AppointmentsBoardProps = {
 };
 
 export function AppointmentsBoard({ barberos, turnos, date, loading, containerRef, onOpenCreate, onOpenEdit }: AppointmentsBoardProps) {
+  const timeColumnWidth = 64;
+  const barberColumnWidth = 220;
   const slots = useMemo(() => createTimeSlots(), []);
   const disabledSlotIndicesByBarber = useMemo(() => new Map(barberos.map((barbero) => {
     const dayOfWeek = new Date(`${date}T12:00:00`).getDay();
@@ -48,14 +50,14 @@ export function AppointmentsBoard({ barberos, turnos, date, loading, containerRe
     onOpenCreate({ fecha: date, horaInicio, horaFin: finalEnd, barberoId });
   });
 
-  const gridTemplateColumns = `${TIME_COLUMN_WIDTH}px repeat(${Math.max(barberos.length, 1)}, minmax(${BARBER_COLUMN_WIDTH}px, 1fr))`;
+  const gridTemplateColumns = `${timeColumnWidth}px repeat(${Math.max(barberos.length, 1)}, minmax(${barberColumnWidth}px, 1fr))`;
 
   return (
     <div className="rounded-[2rem] border border-stone-200 bg-white shadow-sm">
       <div ref={containerRef} className="max-h-[72vh] overflow-auto rounded-[2rem]">
-        <div className="min-w-full" style={{ minWidth: TIME_COLUMN_WIDTH + barberos.length * BARBER_COLUMN_WIDTH }}>
+        <div className="min-w-full" style={{ minWidth: timeColumnWidth + barberos.length * barberColumnWidth }}>
           <div className="sticky top-0 z-30 grid border-b border-stone-200 bg-white" style={{ gridTemplateColumns }}>
-            <div className="sticky left-0 z-40 flex min-h-24 items-center border-r border-stone-200 bg-white px-4 py-4">
+            <div className="sticky left-0 z-40 flex min-h-24 items-center border-r border-stone-200 bg-white px-2 py-4 sm:px-4">
               <div>
                 <p className="text-xs uppercase tracking-[0.18em] text-copper">Horas</p>
               </div>
