@@ -14,6 +14,7 @@ export function AppLayout() {
   const userName = user ? `${user.nombre} ${user.apellido}` : t('common.guest');
   const isAdministrator = canAccessSystem;
   const showSuperadminGlobalChrome = canAccessSystem && !showOperationalContextSelectors;
+  const compactOperationalChrome = isAdministrator || Boolean(impersonation?.active);
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
   const activeBranch = allSucursales
     ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }
@@ -41,10 +42,10 @@ export function AppLayout() {
             </div>
           ) : null}
           {impersonation?.active ? (
-            <div className="flex flex-col gap-3 border-b border-amber-300 bg-amber-50 px-6 py-4 text-sm text-amber-950 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col gap-2 border-b border-amber-300 bg-amber-50 px-6 py-3 text-sm text-amber-950 md:flex-row md:items-center md:justify-between">
               <div>
-                <p className="font-semibold uppercase tracking-[0.18em]">Ver como Owner</p>
-                <p className="mt-1">Estás operando como Owner de {impersonation.targetBusinessName ?? activeAccount?.nombre ?? 'la cuenta seleccionada'}.</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em]">Ver como Owner</p>
+                <p className="mt-0.5 font-medium">{impersonation.targetBusinessName ?? activeAccount?.nombre ?? 'Cuenta seleccionada'}</p>
               </div>
               <button type="button" onClick={() => void handleStopOwnerImpersonation()} className="rounded-2xl border border-amber-700 px-4 py-2 font-semibold text-amber-900 transition hover:bg-amber-100">
                 Volver a Superadmin
@@ -63,7 +64,7 @@ export function AppLayout() {
               </button>
             </div>
           ) : (
-            <header className="flex flex-col gap-4 border-b border-stone-200/70 bg-white/85 px-6 py-5 backdrop-blur md:flex-row md:items-center md:justify-between">
+            <header className={`flex flex-col gap-3 border-b border-stone-200/70 bg-white/85 px-6 backdrop-blur md:flex-row md:items-center md:justify-between ${compactOperationalChrome ? 'py-3' : 'py-5'}`}>
               <div>
                 <button
                   type="button"
@@ -74,14 +75,14 @@ export function AppLayout() {
                   <Menu size={18} />
                 </button>
                 <p className="text-sm uppercase tracking-[0.25em] text-copper">{t('layout.adminPanel')}</p>
-                <h2 className="font-display text-3xl font-semibold">{userName}</h2>
-                <p className="mt-1 text-sm text-stone-500">{t('layout.operationsSummary')}</p>
+                <h2 className={`font-display font-semibold ${compactOperationalChrome ? 'text-2xl' : 'text-3xl'}`}>{userName}</h2>
+                {!compactOperationalChrome ? <p className="mt-1 text-sm text-stone-500">{t('layout.operationsSummary')}</p> : null}
               </div>
-              <div className="flex flex-col gap-3 md:flex-row md:items-center">
+              <div className={`flex flex-col md:flex-row md:items-center ${compactOperationalChrome ? 'gap-2' : 'gap-3'}`}>
                 {showOperationalContextSelectors ? (
                   <>
                     {isAdministrator ? (
-                      <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
+                      <label className={`rounded-2xl border border-stone-300 bg-white px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
                         <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
                         <select
                           value={activeBarberiaId ?? ''}
@@ -97,14 +98,13 @@ export function AppLayout() {
                         </select>
                       </label>
                     ) : (
-                      <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
+                      <div className={`rounded-2xl border border-stone-200 bg-stone-50 px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
                         <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
                         <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Cuenta no disponible'}</span>
-                        <span className="mt-1 block text-xs text-stone-500">La cuenta queda determinada por tu sesión.</span>
                       </div>
                     )}
                     {sucursales.length > 1 || canUseAllSucursales ? (
-                      <label className="min-w-[260px] rounded-2xl border border-stone-300 bg-white px-4 py-3 shadow-sm">
+                      <label className={`rounded-2xl border border-stone-300 bg-white px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
                         <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
                         <select
                           value={allSucursales ? '__all__' : activeSucursalId ?? ''}
@@ -120,15 +120,14 @@ export function AppLayout() {
                         </select>
                       </label>
                     ) : (
-                      <div className="min-w-[260px] rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 shadow-sm">
+                      <div className={`rounded-2xl border border-stone-200 bg-stone-50 px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
                         <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Sucursal activa</span>
                         <span className="mt-2 block text-sm font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</span>
-                        <span className="mt-1 block text-xs text-stone-500">Toda la operación diaria usa esta sucursal como contexto.</span>
                       </div>
                     )}
                   </>
                 ) : null}
-                <button onClick={logout} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-black">
+                <button onClick={logout} className={`rounded-2xl bg-stone-950 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-black ${compactOperationalChrome ? 'py-2.5' : 'py-3'}`}>
                   {t('common.actions.logout')}
                 </button>
               </div>

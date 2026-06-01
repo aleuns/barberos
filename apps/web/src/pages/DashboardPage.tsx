@@ -11,7 +11,7 @@ import { buildDashboardViewModel, resolveInsightsRole, type DashboardApiSnapshot
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 export function DashboardPage() {
-  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
+  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin, impersonation } = useAuth();
   const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const activeBranch = useMemo(
     () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
@@ -58,6 +58,7 @@ export function DashboardPage() {
   }, [activeSucursalId, role]);
 
   const viewModel = role ? buildDashboardViewModel(role, dashboard) : null;
+  const compactDashboardChrome = isPlatformSuperadmin || Boolean(impersonation?.active);
 
   if (!role) {
     return <EmptyState title="Sin perfil operativo activo" description="Seleccioná una barbería activa para ver indicadores y accesos rápidos del dashboard." />;
@@ -68,7 +69,7 @@ export function DashboardPage() {
       allowed={Boolean(viewModel)}
       fallback={<EmptyState title="Sin dashboard disponible" description="Este perfil todavía no tiene una vista inicial configurada." />}
     >
-      <div className="space-y-6">
+      <div className={compactDashboardChrome ? 'space-y-4' : 'space-y-6'}>
         {account?.subscription?.status === 'GRACE_PERIOD' ? (
           <div className="rounded-3xl border border-amber-300 bg-amber-50 px-6 py-5 text-sm text-amber-900 shadow-sm">
             <p className="font-semibold uppercase tracking-[0.2em] text-amber-800">Periodo de gracia</p>
@@ -76,14 +77,21 @@ export function DashboardPage() {
           </div>
         ) : null}
 
-        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-          <p className="text-sm uppercase tracking-[0.2em] text-copper">Dashboard {viewModel?.roleLabel}</p>
-          <h1 className="mt-2 font-display text-4xl text-ink">{viewModel?.title}</h1>
-          <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">
-            {activeBranch ? `${viewModel?.subtitle} Contexto activo: ${activeBranch.nombre}.` : viewModel?.subtitle}
-          </p>
-          {viewModel?.note ? <p className="mt-4 rounded-2xl bg-sand px-4 py-3 text-sm text-stone-700">{viewModel.note}</p> : null}
-          {error ? <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
+        <div className={`rounded-3xl border border-stone-200 bg-white shadow-sm ${compactDashboardChrome ? 'p-4' : 'p-6'}`}>
+          <div className={`flex flex-col ${compactDashboardChrome ? 'gap-2 md:flex-row md:items-center md:justify-between' : ''}`}>
+            <div>
+              <p className="text-sm uppercase tracking-[0.2em] text-copper">Dashboard {viewModel?.roleLabel}</p>
+              <h1 className={`mt-1 font-display text-ink ${compactDashboardChrome ? 'text-3xl' : 'text-4xl'}`}>{viewModel?.title}</h1>
+            </div>
+            {activeBranch ? (
+              <div className="rounded-2xl bg-sand px-3 py-2 text-xs font-medium text-stone-700 md:text-sm">
+                Contexto activo: {activeBranch.nombre}
+              </div>
+            ) : null}
+          </div>
+          {!compactDashboardChrome ? <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">{viewModel?.subtitle}</p> : null}
+          {!compactDashboardChrome && viewModel?.note ? <p className="mt-4 rounded-2xl bg-sand px-4 py-3 text-sm text-stone-700">{viewModel.note}</p> : null}
+          {error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -95,10 +103,10 @@ export function DashboardPage() {
         <GettingStartedChecklist dashboard={dashboard} />
 
         {viewModel?.alerts.length ? (
-          <div className="space-y-4">
+          <div className={compactDashboardChrome ? 'space-y-3' : 'space-y-4'}>
             <div>
               <p className="text-sm uppercase tracking-[0.2em] text-copper">Alertas</p>
-              <h2 className="font-display text-3xl text-ink">Seguimiento inmediato</h2>
+              <h2 className={`font-display text-ink ${compactDashboardChrome ? 'text-2xl' : 'text-3xl'}`}>Seguimiento inmediato</h2>
             </div>
             <div className="grid gap-4 lg:grid-cols-3">
               {viewModel.alerts.map((alert) => (
@@ -108,19 +116,19 @@ export function DashboardPage() {
           </div>
         ) : null}
 
-        <div className="grid gap-6 xl:grid-cols-[1.3fr,1fr]">
-          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+        <div className={`grid ${compactDashboardChrome ? 'gap-4' : 'gap-6'} xl:grid-cols-[1.3fr,1fr]`}>
+          <div className={`rounded-3xl border border-stone-200 bg-white shadow-sm ${compactDashboardChrome ? 'p-4' : 'p-6'}`}>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm uppercase tracking-[0.2em] text-copper">Detalle</p>
-                <h2 className="font-display text-3xl text-ink">Lecturas clave del perfil</h2>
+                <h2 className={`font-display text-ink ${compactDashboardChrome ? 'text-2xl' : 'text-3xl'}`}>Lecturas clave del perfil</h2>
               </div>
             </div>
-            <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <div className={`grid gap-4 lg:grid-cols-2 ${compactDashboardChrome ? 'mt-4' : 'mt-5'}`}>
               {viewModel?.panels.map((panel) => (
-                <section key={panel.id} className="rounded-3xl border border-stone-200 bg-stone-50 p-5">
-                  <h3 className="font-display text-2xl text-ink">{panel.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-stone-600">{panel.description}</p>
+                <section key={panel.id} className={`rounded-3xl border border-stone-200 bg-stone-50 ${compactDashboardChrome ? 'p-4' : 'p-5'}`}>
+                  <h3 className={`font-display text-ink ${compactDashboardChrome ? 'text-xl' : 'text-2xl'}`}>{panel.title}</h3>
+                  {!compactDashboardChrome ? <p className="mt-2 text-sm leading-6 text-stone-600">{panel.description}</p> : null}
                   <div className="mt-4 space-y-3">
                     {panel.items.map((item) => (
                       <div key={`${panel.id}-${item.label}`} className="rounded-2xl bg-white px-4 py-3 shadow-sm">
@@ -140,14 +148,14 @@ export function DashboardPage() {
             {!viewModel?.panels.length ? <EmptyState title="Sin detalle adicional" description="Este perfil tendrá paneles complementarios cuando se conecten más endpoints específicos." /> : null}
           </div>
 
-          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div className={`rounded-3xl border border-stone-200 bg-white shadow-sm ${compactDashboardChrome ? 'p-4' : 'p-6'}`}>
             <p className="text-sm uppercase tracking-[0.2em] text-copper">Accesos rápidos</p>
-            <h2 className="font-display text-3xl text-ink">Qué hacer ahora</h2>
-            <div className="mt-5 space-y-3">
+            <h2 className={`font-display text-ink ${compactDashboardChrome ? 'text-2xl' : 'text-3xl'}`}>Qué hacer ahora</h2>
+            <div className={`space-y-3 ${compactDashboardChrome ? 'mt-4' : 'mt-5'}`}>
               {viewModel?.quickActions.map((action) => (
-                <Link key={action.id} to={action.href} className="block rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 transition hover:border-copper hover:bg-white">
+                <Link key={action.id} to={action.href} className={`block rounded-2xl border border-stone-200 bg-stone-50 px-4 transition hover:border-copper hover:bg-white ${compactDashboardChrome ? 'py-3' : 'py-4'}`}>
                   <p className="font-semibold text-ink">{action.title}</p>
-                  <p className="mt-1 text-sm leading-6 text-stone-600">{action.description}</p>
+                  {!compactDashboardChrome ? <p className="mt-1 text-sm leading-6 text-stone-600">{action.description}</p> : null}
                 </Link>
               ))}
             </div>
