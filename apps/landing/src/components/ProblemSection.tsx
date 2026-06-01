@@ -4,7 +4,7 @@ import { SectionHeading } from './SectionHeading';
 
 export function ProblemSection() {
   return (
-    <section className="border-t border-white/5 bg-charcoal py-20 sm:py-24">
+    <section className="border-t border-white/5 bg-charcoal pb-20 pt-12 sm:pb-24 sm:pt-16">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-[0.95fr,1.05fr] lg:items-start">
           <SectionHeading

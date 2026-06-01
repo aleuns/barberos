@@ -50,7 +50,7 @@ const statusStyles = {
 
 export function HeroSection() {
   return (
-    <section id="inicio" className="relative overflow-hidden pb-20 pt-28 sm:pb-28 sm:pt-36">
+    <section id="inicio" className="relative overflow-hidden pb-12 pt-28 sm:pb-16 sm:pt-36">
       <div className="absolute inset-0 bg-grain opacity-80" />
       <div className="absolute left-1/2 top-20 h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-gold/10 blur-3xl" />
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
