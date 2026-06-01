@@ -53,7 +53,7 @@ export function HeroSection() {
     <section id="inicio" className="relative overflow-hidden pb-20 pt-28 sm:pb-28 sm:pt-36">
       <div className="absolute inset-0 bg-grain opacity-80" />
       <div className="absolute left-1/2 top-20 h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-gold/10 blur-3xl" />
-      <div className="mx-auto grid max-w-7xl gap-14 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
         <div className="relative z-10">
           <span className="inline-flex items-center rounded-full border border-gold/30 bg-gold/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em] text-gold">
             Sistema online para barberias
@@ -237,7 +237,10 @@ export function HeroSection() {
             </div>
           </div>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        </div>
+
+        <div className="lg:col-span-2">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {metrics.map((item) => {
               const Icon = item.icon;
               return (
