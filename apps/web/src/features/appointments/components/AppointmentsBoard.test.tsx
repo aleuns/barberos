@@ -86,7 +86,8 @@ describe('AppointmentsBoard', () => {
     );
 
     const availableCell = screen.getByRole('button', { name: 'Horario disponible a las 18:00. Click para crear turno.' });
-    fireEvent.click(availableCell);
+    fireEvent.mouseDown(availableCell);
+    fireEvent.mouseUp(window);
 
     await waitFor(() => expect(onOpenCreate).toHaveBeenCalledWith({
       fecha: nextAvailableDate,

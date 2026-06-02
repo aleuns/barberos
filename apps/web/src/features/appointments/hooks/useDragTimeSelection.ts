@@ -13,7 +13,7 @@ export function useDragTimeSelection(onComplete: (selection: { barberoId: string
   useEffect(() => {
     function handleMouseUp() {
       setSelection((current) => {
-        if (current && current.valid && current.startSlot !== current.endSlot) {
+        if (current && current.valid) {
           onComplete({
             barberoId: current.barberoId,
             startSlot: Math.min(current.startSlot, current.endSlot),
