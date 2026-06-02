@@ -5,9 +5,9 @@ import { AppointmentsBoard } from '../features/appointments/components/Appointme
 import { AppointmentColorLegendDialog } from '../features/appointments/components/AppointmentColorLegendDialog';
 import { AppointmentDialog } from '../features/appointments/components/AppointmentDialog';
 import { DayNavigator } from '../features/appointments/components/DayNavigator';
-import { type AppointmentRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
+import { type AppointmentRecord, type BarberRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
 import { appointmentLegendItems } from '../features/appointments/utils/appointmentStatusStyles';
-import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots } from '../features/appointments/utils/timeSlots';
+import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots, parseTimeToMinutes } from '../features/appointments/utils/timeSlots';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -26,6 +26,51 @@ function todayDateString() {
   return formatLocalDateInputValue(new Date());
 }
 
+function getDayOfWeek(date: string) {
+  return new Date(`${date}T12:00:00`).getDay();
+}
+
+function hasAvailableSlotsForDate(barberos: BarberRecord[], date: string, options?: { respectCurrentTime?: boolean }) {
+  const slots = createTimeSlots();
+  const dayOfWeek = getDayOfWeek(date);
+  const todayDate = todayDateString();
+  const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+
+  return barberos.some((barbero) => {
+    const dayRanges = barbero.availability.filter((range) => range.dayOfWeek === dayOfWeek);
+    if (!dayRanges.length) {
+      return false;
+    }
+
+    return slots.some((slot) => {
+      const slotStart = slot.minutes;
+      const slotEnd = slot.minutes + SLOT_MINUTES;
+      const withinAvailability = dayRanges.some((range) => slotStart >= parseTimeToMinutes(range.startTime) && slotEnd <= parseTimeToMinutes(range.endTime));
+      if (!withinAvailability) {
+        return false;
+      }
+
+      if (!options?.respectCurrentTime || date !== todayDate) {
+        return true;
+      }
+
+      return slotStart >= nowMinutes;
+    });
+  });
+}
+
+function findNextDateWithAvailability(barberos: BarberRecord[], startDate: string, options?: { respectCurrentTime?: boolean; maxDaysAhead?: number }) {
+  const maxDaysAhead = options?.maxDaysAhead ?? 14;
+  for (let offset = 0; offset < maxDaysAhead; offset += 1) {
+    const candidateDate = shiftDate(startDate, offset);
+    if (hasAvailableSlotsForDate(barberos, candidateDate, { respectCurrentTime: options?.respectCurrentTime && offset === 0 })) {
+      return candidateDate;
+    }
+  }
+
+  return null;
+}
+
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
   const { sucursales, activeSucursalId, allSucursales } = useAuth();
@@ -40,7 +85,19 @@ export function TurnosPage() {
   const todayDate = todayDateString();
   const activeBranch = allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
   const canShowFirstUseBanner = agenda.barberos.length > 0 && agenda.turnos.length === 0;
+  const nextAvailableFromToday = canShowFirstUseBanner
+    ? findNextDateWithAvailability(agenda.barberos, todayDate, { respectCurrentTime: true })
+    : null;
   const firstUseOnPastDate = canShowFirstUseBanner && agenda.selectedDate < todayDate;
+  const firstUseNeedsNextAvailableDate = canShowFirstUseBanner
+    && agenda.selectedDate === todayDate
+    && nextAvailableFromToday !== null
+    && nextAvailableFromToday !== todayDate;
+  const onboardingTargetDate = firstUseOnPastDate
+    ? nextAvailableFromToday ?? todayDate
+    : firstUseNeedsNextAvailableDate
+      ? nextAvailableFromToday
+      : null;
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {
@@ -50,10 +107,10 @@ export function TurnosPage() {
   }, [agenda.selectedDate, pendingScrollTop]);
 
   useEffect(() => {
-    if (firstUseOnPastDate) {
-      agenda.setSelectedDate(todayDate);
+    if (onboardingTargetDate && onboardingTargetDate !== agenda.selectedDate) {
+      agenda.setSelectedDate(onboardingTargetDate);
     }
-  }, [agenda, firstUseOnPastDate, todayDate]);
+  }, [agenda, onboardingTargetDate]);
 
   function scrollByMinutes(minutes: number) {
     scrollContainerRef.current?.scrollBy({ top: minutes * pixelsPerMinute, behavior: 'smooth' });
@@ -97,7 +154,7 @@ export function TurnosPage() {
       return;
     }
 
-    const targetDate = firstUseOnPastDate ? todayDate : agenda.selectedDate;
+    const targetDate = onboardingTargetDate ?? agenda.selectedDate;
 
     setDialogState({
       preset: {
@@ -175,14 +232,22 @@ export function TurnosPage() {
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-emerald-700">Primer uso</p>
               <h2 className="mt-2 font-display text-2xl text-emerald-950">
-                {firstUseOnPastDate ? 'Estás viendo un día pasado. Te llevamos a hoy para crear tu primer turno.' : 'Hacé click en un horario libre para crear tu primer turno.'}
+                {firstUseOnPastDate
+                  ? 'Estás viendo un día pasado. Te llevamos al próximo día disponible para crear tu primer turno.'
+                  : firstUseNeedsNextAvailableDate
+                    ? 'La agenda de hoy ya cerró. Te mostramos el próximo día disponible para crear tu primer turno.'
+                    : 'Hacé click en un horario libre para crear tu primer turno.'}
               </h2>
               <p className="mt-2 text-sm text-emerald-900/80">
-                {firstUseOnPastDate ? 'Los horarios de días anteriores quedan bloqueados. Volvé a hoy y vas a poder usar click o arrastre sobre la grilla.' : 'La agenda ya te muestra qué espacios están disponibles, ocupados o bloqueados.'}
+                {firstUseOnPastDate
+                  ? 'Los horarios de días anteriores quedan bloqueados. Te mostramos el próximo día con espacios utilizables para que puedas usar click o arrastre sobre la grilla.'
+                  : firstUseNeedsNextAvailableDate
+                    ? 'Como ya no quedan horarios futuros hoy, avanzamos automáticamente al próximo día con disponibilidad para que no quedes bloqueado.'
+                    : 'La agenda ya te muestra qué espacios están disponibles, ocupados o bloqueados.'}
               </p>
             </div>
-            <button type="button" className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" onClick={firstUseOnPastDate ? () => agenda.setSelectedDate(todayDate) : openFirstTurno}>
-              {firstUseOnPastDate ? 'Ir a hoy' : 'Crear turno'}
+            <button type="button" className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" onClick={onboardingTargetDate ? () => agenda.setSelectedDate(onboardingTargetDate) : openFirstTurno}>
+              {onboardingTargetDate ? 'Ir al próximo disponible' : 'Crear turno'}
             </button>
           </div>
         </div>

@@ -7,13 +7,35 @@ import { TurnosPage } from './TurnosPage';
 
 const realDate = Date;
 
+function createBarberoFixture() {
+  return {
+    id: 'barbero_1',
+    nombre: 'Josefina',
+    apellido: 'Moreno',
+    telefono: '2914239603',
+    email: null,
+    fotoUrl: null,
+    colorCalendario: '#000000',
+    porcentajeComision: 50,
+    serviceIds: ['servicio_1'],
+    availability: [{ dayOfWeek: 1, startTime: '08:00', endTime: '20:00' }],
+  };
+}
+
+function createDailyAvailabilityBarberoFixture() {
+  return {
+    ...createBarberoFixture(),
+    availability: Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, startTime: '08:00', endTime: '20:00' })),
+  };
+}
+
 const { agendaState } = vi.hoisted(() => ({
   agendaState: {
     activeBarberiaId: 'barberia_1',
     selectedDate: '2026-06-01',
     setSelectedDate: vi.fn(),
     turnos: [] as Array<unknown>,
-    barberos: [{ id: 'barbero_1', nombre: 'Josefina', apellido: 'Moreno' }],
+    barberos: [createBarberoFixture()],
     clientes: [],
     servicios: [],
     loading: false,
@@ -64,6 +86,8 @@ describe('TurnosPage', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(mockedNow);
+    agendaState.selectedDate = '2026-06-01';
+    agendaState.barberos = [createBarberoFixture()];
   });
 
   afterEach(() => {
@@ -72,7 +96,7 @@ describe('TurnosPage', () => {
     vi.useRealTimers();
   });
 
-  it('muestra la leyenda y el banner de primer uso cuando no hay turnos', () => {
+  it('muestra la leyenda y redirige al próximo día disponible cuando la fecha quedó en el pasado', () => {
     render(
       <MemoryRouter>
         <TurnosPage />
@@ -83,18 +107,34 @@ describe('TurnosPage', () => {
     expect(screen.getByText('Ocupado')).toBeTruthy();
     expect(screen.getByText('Pendiente')).toBeTruthy();
     expect(screen.getByText('No disponible')).toBeTruthy();
-    expect(screen.getByText('Estás viendo un día pasado. Te llevamos a hoy para crear tu primer turno.')).toBeTruthy();
-    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-02');
+    expect(screen.getByText('Estás viendo un día pasado. Te llevamos al próximo día disponible para crear tu primer turno.')).toBeTruthy();
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-08');
   });
 
-  it('abre la creación sugerida desde el CTA del banner', () => {
+  it('redirecciona desde el CTA al próximo día disponible', () => {
     render(
       <MemoryRouter>
         <TurnosPage />
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ir a hoy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ir al próximo disponible' }));
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-08');
+  });
+
+  it('salta al próximo día disponible cuando hoy ya no tiene horarios futuros', () => {
+    const lateNight = new realDate('2026-06-01T23:32:00.000Z');
+    vi.setSystemTime(lateNight);
+    agendaState.selectedDate = '2026-06-01';
+    agendaState.barberos = [createDailyAvailabilityBarberoFixture()];
+
+    render(
+      <MemoryRouter>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('La agenda de hoy ya cerró. Te mostramos el próximo día disponible para crear tu primer turno.')).toBeTruthy();
     expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-02');
   });
 });
