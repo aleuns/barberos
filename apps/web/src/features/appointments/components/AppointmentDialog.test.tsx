@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppointmentDialog } from './AppointmentDialog';
 import type { AppointmentRecord } from '../hooks/useAppointmentsBoard';
+
+const { postMock } = vi.hoisted(() => ({
+  postMock: vi.fn(),
+}));
+
+vi.mock('../../../lib/api', () => ({
+  api: {
+    post: (...args: unknown[]) => postMock(...args),
+  },
+}));
 
 vi.mock('../../barbers/components/BarberAvatar', () => ({
   BarberAvatar: () => <div data-testid="barber-avatar" />,
@@ -48,6 +58,10 @@ const turnoFixture: AppointmentRecord = {
 };
 
 describe('AppointmentDialog', () => {
+  beforeEach(() => {
+    postMock.mockReset();
+  });
+
   afterEach(() => {
     cleanup();
   });
@@ -73,5 +87,165 @@ describe('AppointmentDialog', () => {
     expect((screen.getByLabelText('Servicio') as HTMLSelectElement).value).toBe('servicio_1');
     expect(screen.getByRole('option', { name: 'Josefina Moreno Bolo' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Corte y lavado' })).toBeTruthy();
+  });
+
+  it('muestra alta rápida de cliente cuando no hay clientes y selecciona el creado preservando el resto del formulario', async () => {
+    postMock.mockResolvedValueOnce({
+      data: {
+        id: 'cliente_2',
+        nombre: 'Ana',
+        apellido: 'Gomez',
+        telefono: '2914001122',
+        email: 'ana@example.com',
+      },
+    });
+
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-02', horaInicio: '09:00', horaFin: '09:30', barberoId: 'barbero_1' }}
+        clientes={[]}
+        servicios={[turnoFixture.servicio]}
+        barberos={[{ ...turnoFixture.barbero, serviceIds: ['servicio_1'] }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Todavía no tenés clientes cargados.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente rápido' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByLabelText('Apellido'), { target: { value: 'Gomez' } });
+    fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '2914001122' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ana@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cliente' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/clientes', {
+      nombre: 'Ana',
+      apellido: 'Gomez',
+      telefono: '2914001122',
+      email: 'ana@example.com',
+    }));
+
+    await waitFor(() => expect((screen.getByLabelText('Cliente') as HTMLSelectElement).value).toBe('cliente_2'));
+    expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-02');
+    expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('09:00');
+    expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('09:30');
+    expect((screen.getByLabelText('Servicio') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('muestra error al fallar cliente rápido y conserva los datos del turno', async () => {
+    postMock.mockRejectedValueOnce(new Error('fallo cliente'));
+
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-02', horaInicio: '10:00', horaFin: '10:30', barberoId: 'barbero_1' }}
+        clientes={[]}
+        servicios={[turnoFixture.servicio]}
+        barberos={[{ ...turnoFixture.barbero, serviceIds: ['servicio_1'] }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente rápido' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByLabelText('Apellido'), { target: { value: 'Gomez' } });
+    fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '2914001122' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cliente' }));
+
+    await waitFor(() => expect(screen.getByText('fallo cliente')).toBeTruthy());
+    expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-02');
+    expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('10:00');
+    expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('10:30');
+  });
+
+  it('muestra alta rápida de servicio cuando no hay servicios y selecciona el creado recalculando duración', async () => {
+    postMock.mockResolvedValueOnce({
+      data: {
+        id: 'servicio_2',
+        nombre: 'Corte premium',
+        categoria: 'Cabello',
+        duracionMinutos: 60,
+        precio: 30000,
+      },
+    });
+
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-02', horaInicio: '09:00', horaFin: '09:30', barberoId: 'barbero_1' }}
+        clientes={[turnoFixture.cliente]}
+        servicios={[]}
+        barberos={[{ ...turnoFixture.barbero, serviceIds: [] }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Todavía no tenés servicios cargados.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio rápido' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Corte premium' } });
+    fireEvent.change(screen.getByLabelText('Categoría'), { target: { value: 'Cabello' } });
+    fireEvent.change(screen.getByLabelText('Duración (min)'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Precio'), { target: { value: '30000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar servicio' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/servicios', {
+      nombre: 'Corte premium',
+      categoria: 'Cabello',
+      duracionMinutos: 60,
+      precio: 30000,
+    }));
+
+    await waitFor(() => expect((screen.getByLabelText('Servicio') as HTMLSelectElement).value).toBe('servicio_2'));
+    expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('09:00');
+    expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('10:00');
+    expect(screen.getByText('$ 30000')).toBeTruthy();
+  });
+
+  it('muestra error al fallar servicio rápido y conserva los datos del turno', async () => {
+    postMock.mockRejectedValueOnce(new Error('fallo servicio'));
+
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-02', horaInicio: '11:00', horaFin: '11:30', barberoId: 'barbero_1' }}
+        clientes={[turnoFixture.cliente]}
+        servicios={[]}
+        barberos={[{ ...turnoFixture.barbero, serviceIds: [] }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio rápido' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Corte premium' } });
+    fireEvent.change(screen.getByLabelText('Categoría'), { target: { value: 'Cabello' } });
+    fireEvent.change(screen.getByLabelText('Duración (min)'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Precio'), { target: { value: '30000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar servicio' }));
+
+    await waitFor(() => expect(screen.getByText('fallo servicio')).toBeTruthy());
+    expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-02');
+    expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('11:00');
+    expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('11:30');
   });
 });
