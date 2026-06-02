@@ -1,4 +1,4 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   landingSlugSchema,
@@ -60,7 +60,7 @@ function getPublicClientKey(request: { headers: Record<string, string | string[]
   return `${scope}:${rawIp}`;
 }
 
-function sendPublicBookingPortalError(reply: Parameters<FastifyInstance['get']>[2] extends (...args: infer A) => any ? never : never, error: unknown) {
+function sendPublicBookingPortalError(reply: FastifyReply, error: unknown) {
   if (error instanceof PublicBookingCustomerPortalError) {
     return reply.code(error.statusCode).send({
       message: error.message,

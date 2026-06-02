@@ -156,7 +156,7 @@ function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
   return {
     canConfirm: !isClosed && !record.publicBookingRequest.customerConfirmedAt,
     canRequestChange: !isClosed,
-    canCancel: !isClosed && !(isPending && status === 'CANCELLED'),
+    canCancel: !isClosed && status !== 'CANCELLED',
     confirmLabel: 'Confirmar que me sirve',
     cancelLabel,
   };
@@ -306,7 +306,7 @@ async function notifyCustomerAction(
       action: input.auditAction,
       entityType: 'PublicBookingRequest',
       entityId: record.publicBookingRequest.id,
-      metadataJson: input.metadata ?? null,
+      metadataJson: input.metadata === undefined ? undefined : input.metadata,
     },
   });
 }
@@ -338,7 +338,7 @@ export async function issuePublicBookingCustomerPortalToken(
       purpose: 'CUSTOMER_PORTAL',
       tokenHash,
       expiresAt: input.expiresAt ?? null,
-      metadataJson: input.metadata ?? null,
+      metadataJson: input.metadata === undefined ? undefined : input.metadata,
     },
   });
 
