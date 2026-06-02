@@ -179,6 +179,52 @@ Implementacion vigente:
 - si no puede confirmar la relacion, responde `unknown` con un mensaje seguro
 - al finalizar, la landing ofrece volver a `https://app.barberos.fashion/login` o abrir el panel
 
+## Trazabilidad MP recurrente
+
+Decision vigente:
+
+- no se implementa payer enrichment real por ahora
+- no se agregan `identification`, `address` ni `phone` al payload de `POST /preapproval` directo
+- no se usan datos de `Barberia` como si fueran datos del titular pagador
+
+Motivo:
+
+- no existe todavia un buyer profile consistente con documento, direccion y telefono normalizado del pagador
+- el relevamiento no encontro evidencia suficiente para enviar `identification`, `address` o `phone` en `POST /preapproval` directo sin aumentar riesgo tecnico u operativo
+
+Implementacion vigente de trazabilidad tecnica:
+
+- `external_reference`: referencia tecnica local de la suscripcion SaaS
+- `metadata`: solo claves tecnicas minimas para conciliacion y debugging
+
+Metadata permitida:
+
+- `accountId`
+- `subscriptionId`
+- `planId`
+- `billingCycle`
+- `provider = MERCADO_PAGO`
+- `source = saas_subscription`
+- `environment`
+
+Metadata prohibida:
+
+- no usar DNI
+- no usar CUIT
+- no usar direccion
+- no usar telefono
+- no usar nombre completo
+- no usar email completo si no hace falta
+
+Politica de logs:
+
+- registrar si se envio `external_reference`
+- registrar solo `metadataKeys`
+- registrar `hasDeviceSessionId: true|false`
+- no loguear `deviceSessionId` completo
+- no loguear tokens
+- no loguear PII
+
 ## Verificacion del vendedor
 
 Ejecutar:
@@ -235,6 +281,16 @@ Importante:
 9. Completar el checkout con un comprador TEST.
 10. Esperar webhook o consulta backend para confirmar el estado real.
 11. Habilitar el acceso solo cuando backend confirme la activacion.
+
+## Criterios operativos de aprobacion segun soporte MP
+
+- no hacer self-payment
+- no usar tarjeta del seller
+- no usar emails internos de la plataforma para compradores productivos
+- usar compradores reales en produccion
+- usar `test_users` para validacion tecnica en sandbox
+- evitar importes repetidos en pocas horas
+- contemplar warm-up de los primeros cobros reales
 
 ## Troubleshooting
 

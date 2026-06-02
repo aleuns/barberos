@@ -63,7 +63,7 @@ test('buildMercadoPagoSubscriptionPreferencePayload includes back_urls and omits
   assert.equal('payer' in (payload ?? {}), false);
 });
 
-test('buildMercadoPagoRecurringSubscriptionPayload keeps only the minimal Mercado Pago preapproval fields', () => {
+test('buildMercadoPagoRecurringSubscriptionPayload includes only recurring trace fields that are safe for Mercado Pago preapproval', () => {
   const expectedAmount = getMercadoPagoConfig('PROFESSIONAL', 'AR')?.price;
   const payload = buildMercadoPagoRecurringSubscriptionPayload({
     plan: 'PROFESSIONAL',
@@ -89,14 +89,26 @@ test('buildMercadoPagoRecurringSubscriptionPayload keeps only the minimal Mercad
 
   assert.ok(payload);
   assert.equal(typeof expectedAmount, 'number');
-  assert.deepEqual(Object.keys(payload ?? {}).sort(), ['auto_recurring', 'back_url', 'payer_email', 'reason']);
+  assert.deepEqual(Object.keys(payload ?? {}).sort(), ['auto_recurring', 'back_url', 'external_reference', 'metadata', 'payer_email', 'reason']);
   assert.equal(payload?.back_url, 'https://barberos.fashion');
   assert.equal(payload?.payer_email, 'owner@example.com');
+  assert.equal(payload?.external_reference, 'acct_acct_123_external');
   assert.equal(typeof payload?.back_url, 'string');
   assert.equal('notification_url' in (payload ?? {}), false);
-  assert.equal('external_reference' in (payload ?? {}), false);
-  assert.equal('metadata' in (payload ?? {}), false);
   assert.equal('status' in (payload ?? {}), false);
+  assert.deepEqual(payload?.metadata, {
+    accountId: 'acct_123',
+    subscriptionId: 'sub_123',
+    planId: 'professional_monthly',
+    billingCycle: 'monthly',
+    provider: 'MERCADO_PAGO',
+    source: 'saas_subscription',
+    environment: env.MERCADOPAGO_ENV,
+  });
+  assert.equal('email' in ((payload?.metadata as Record<string, unknown>) ?? {}), false);
+  assert.equal('phone' in ((payload?.metadata as Record<string, unknown>) ?? {}), false);
+  assert.equal('address' in ((payload?.metadata as Record<string, unknown>) ?? {}), false);
+  assert.equal('cuit' in ((payload?.metadata as Record<string, unknown>) ?? {}), false);
   assert.deepEqual(payload?.auto_recurring, {
     frequency: 1,
     frequency_type: 'months',
@@ -464,29 +476,23 @@ test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troublesh
       transaction_amount: 40000,
       currency_id: 'ARS',
     },
-    metadata: { planId: 'professional_monthly' },
+    metadata: {
+      accountId: 'acct_123',
+      subscriptionId: 'sub_123',
+      planId: 'professional_monthly',
+      billingCycle: 'monthly',
+      provider: 'MERCADO_PAGO',
+      source: 'saas_subscription',
+      environment: 'sandbox',
+    },
   });
 
   assert.deepEqual(payload, {
     reason: 'Plan Profesional - Barber Manager',
     externalReference: 'acct_123',
-    payerEmailMasked: 'bu***@example.com',
+    hasExternalReference: true,
+    hasPayerEmail: true,
     backUrl: 'https://example.test/',
-    payloadJson: JSON.stringify({
-      reason: 'Plan Profesional - Barber Manager',
-      external_reference: 'acct_123',
-      payer_email: 'buyer@example.com',
-      back_url: 'https://example.test/',
-      notification_url: 'https://example.test/api/payments/mercado-pago/webhook',
-      status: 'pending',
-      auto_recurring: {
-        frequency: 1,
-        frequency_type: 'months',
-        transaction_amount: 40000,
-        currency_id: 'ARS',
-      },
-      metadata: { planId: 'professional_monthly' },
-    }),
     backUrlJson: '"https://example.test/"',
     backUrlType: 'string',
     backUrlLength: 'https://example.test/'.length,
@@ -501,7 +507,7 @@ test('summarizeMercadoPagoRecurringSubscriptionPayload keeps recurring troublesh
     frequencyType: 'months',
     transactionAmount: 40000,
     currencyId: 'ARS',
-    metadata: { planId: 'professional_monthly' },
+    metadataKeys: ['accountId', 'billingCycle', 'environment', 'planId', 'provider', 'source', 'subscriptionId'],
   });
 });
 

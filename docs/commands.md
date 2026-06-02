@@ -119,6 +119,66 @@ El comando:
 - promociona solo usuarios existentes y activos
 - registra la accion en `TechnicalAuditLog`
 
+### Baja manual de usuario en produccion por `docker compose` + `psql`
+
+Usar solo para casos puntuales y sabiendo que borrar un `Usuario` owner puede arrastrar su `Cuenta` por cascada.
+
+Antes de borrar, conviene verificar si el usuario es owner de alguna cuenta:
+
+```bash
+docker compose -f docker-compose.prod.yml \
+  --env-file .env.production \
+  exec -T postgres \
+  psql -U barberia -d barberia_manager \
+  -c "
+SELECT
+  u.id,
+  u.email,
+  u.activo,
+  u.\"platformRole\",
+  c.id AS cuenta_id,
+  c.\"businessName\",
+  c.\"isActive\" AS cuenta_activa
+FROM \"Usuario\" u
+LEFT JOIN \"Cuenta\" c ON c.\"ownerId\" = u.id
+WHERE u.email = 'loreleybolo@gmail.com';
+"
+```
+
+Si el usuario no es owner y la baja fisica es intencional, el comando usado fue:
+
+```bash
+docker compose -f docker-compose.prod.yml \
+  --env-file .env.production \
+  exec -T postgres \
+  psql -U barberia -d barberia_manager \
+  -c "
+BEGIN;
+DELETE FROM \"TrustedDevice\"
+WHERE \"userId\" = (SELECT id FROM \"Usuario\" WHERE email = 'loreleybolo@gmail.com');
+DELETE FROM \"AuthChallenge\"
+WHERE \"userId\" = (SELECT id FROM \"Usuario\" WHERE email = 'loreleybolo@gmail.com');
+DELETE FROM \"UsuarioBarberia\"
+WHERE \"usuarioId\" = (SELECT id FROM \"Usuario\" WHERE email = 'loreleybolo@gmail.com');
+DELETE FROM \"Usuario\"
+WHERE email = 'loreleybolo@gmail.com';
+COMMIT;
+"
+```
+
+Resultado observado en ese caso:
+
+```text
+BEGIN
+DELETE 0
+DELETE 0
+DELETE 0
+DELETE 1
+COMMIT
+```
+
+Si la intencion es solo bloquear acceso y no eliminar historial, preferir desactivar el usuario y sus memberships en lugar de `DELETE`.
+
 ## Base de datos
 
 Levantar PostgreSQL:

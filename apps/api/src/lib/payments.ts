@@ -100,9 +100,16 @@ function maskEmail(value?: string | null) {
 }
 
 function sanitizeMercadoPagoRecurringPayloadForLog(payload: Record<string, unknown>) {
+  const metadata = payload.metadata as Record<string, unknown> | null | undefined;
+
   return {
-    ...payload,
-    payer_email: typeof payload.payer_email === 'string' ? maskEmail(payload.payer_email) : null,
+    reason: payload.reason ?? null,
+    external_reference: payload.external_reference ?? null,
+    payer_email_masked: typeof payload.payer_email === 'string' ? maskEmail(payload.payer_email) : null,
+    back_url: payload.back_url ?? null,
+    auto_recurring: payload.auto_recurring ?? null,
+    metadata_keys: metadata ? Object.keys(metadata).sort() : [],
+    status: payload.status ?? null,
   };
 }
 
@@ -549,6 +556,15 @@ export function buildMercadoPagoSubscriptionPreferencePayload(input: {
 
   const backUrls = getPaymentReturnUrls();
 
+  const metadata = buildMercadoPagoSaasTraceMetadata({
+    accountId: input.account.id,
+    subscriptionId: input.subscription.id,
+    planId: input.planId,
+    billingCycle: input.billingCycle,
+    provider: 'MERCADO_PAGO',
+    environment: env.MERCADOPAGO_ENV,
+  });
+
   const payload: Record<string, unknown> = {
     items: [
       {
@@ -561,13 +577,7 @@ export function buildMercadoPagoSubscriptionPreferencePayload(input: {
     external_reference: input.subscription.externalReference,
     back_urls: backUrls,
     notification_url: env.MERCADOPAGO_NOTIFICATION_URL,
-    metadata: {
-      accountId: input.account.id,
-      subscriptionId: input.subscription.id,
-      planId: input.planId,
-      billingCycle: input.billingCycle,
-      countryCode,
-    },
+    metadata,
   };
 
   if (supportsMercadoPagoAutoReturn(backUrls.success)) {
@@ -618,10 +628,21 @@ export function buildMercadoPagoRecurringSubscriptionPayload(input: {
     });
   }
 
+  const metadata = buildMercadoPagoSaasTraceMetadata({
+    accountId: input.account.id,
+    subscriptionId: input.subscription.id,
+    planId: input.planId,
+    billingCycle: input.billingCycle,
+    provider: 'MERCADO_PAGO',
+    environment: env.MERCADOPAGO_ENV,
+  });
+
   return {
     reason: `${planLabels[input.plan]} - ${input.account.businessName}`,
     payer_email: input.account.owner.email,
+    external_reference: input.subscription.externalReference,
     back_url: backUrlValidation.value,
+    metadata,
     auto_recurring: {
       frequency: recurring.frequency,
       frequency_type: recurring.frequencyType,
@@ -672,13 +693,14 @@ export function summarizeMercadoPagoRecurringSubscriptionPayload(payload: Record
   const backUrl = payload.back_url;
   const backUrlString = typeof backUrl === 'string' ? backUrl : null;
   const notificationUrl = typeof payload.notification_url === 'string' ? payload.notification_url : null;
+  const metadata = payload.metadata as Record<string, unknown> | null | undefined;
 
   return {
     reason: payload.reason ?? null,
     externalReference: payload.external_reference ?? null,
-    payerEmailMasked: typeof payload.payer_email === 'string' ? maskEmail(payload.payer_email) : null,
+    hasExternalReference: typeof payload.external_reference === 'string' && payload.external_reference.length > 0,
+    hasPayerEmail: typeof payload.payer_email === 'string' && payload.payer_email.length > 0,
     backUrl: backUrlString,
-    payloadJson: JSON.stringify(payload),
     backUrlJson: JSON.stringify(backUrl),
     backUrlType: typeof backUrl,
     backUrlLength: backUrlString?.length ?? null,
@@ -693,8 +715,27 @@ export function summarizeMercadoPagoRecurringSubscriptionPayload(payload: Record
     frequencyType: autoRecurring?.frequency_type ?? null,
     transactionAmount: autoRecurring?.transaction_amount ?? null,
     currencyId: autoRecurring?.currency_id ?? null,
-    metadata: payload.metadata ?? null,
+    metadataKeys: metadata ? Object.keys(metadata).sort() : [],
   };
+}
+
+function buildMercadoPagoSaasTraceMetadata(input: {
+  accountId: string;
+  subscriptionId: string;
+  planId: ReturnType<typeof accountPlanToPaidPlanId>;
+  billingCycle: BillingCycle;
+  provider: 'MERCADO_PAGO';
+  environment: string;
+}) {
+  return {
+    accountId: input.accountId,
+    subscriptionId: input.subscriptionId,
+    planId: input.planId,
+    billingCycle: input.billingCycle,
+    provider: input.provider,
+    source: 'saas_subscription',
+    environment: input.environment,
+  } satisfies Record<string, unknown>;
 }
 
 function supportsMercadoPagoAutoReturn(url: string) {
@@ -924,7 +965,6 @@ export async function createMercadoPagoRecurringSubscription(input: {
 
   const requestSummary = summarizeMercadoPagoRecurringSubscriptionPayload(payload);
   const rawBackUrl = payload.back_url;
-  const sanitizedDeviceSessionId = input.deviceSessionId ? `${input.deviceSessionId.slice(0, 6)}***${input.deviceSessionId.slice(-4)}` : null;
   const sellerUserIdMasked = runtimeConfig.sellerUserId ? `${runtimeConfig.sellerUserId.slice(0, 2)}***${runtimeConfig.sellerUserId.slice(-2)}` : null;
   const sanitizedPayload = sanitizeMercadoPagoRecurringPayloadForLog(payload as Record<string, unknown>);
   input.logger?.info({
@@ -950,7 +990,6 @@ export async function createMercadoPagoRecurringSubscription(input: {
       notificationUrlType: 'undefined',
       notificationUrlLength: null,
       hasDeviceSessionId: Boolean(input.deviceSessionId),
-      deviceSessionIdMasked: sanitizedDeviceSessionId,
       createPendingEnabled: env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED,
       payloadSanitized: sanitizedPayload,
       payload: requestSummary,
@@ -1002,7 +1041,6 @@ export async function createMercadoPagoRecurringSubscription(input: {
         notificationUrlType: 'undefined',
         notificationUrlLength: null,
         hasDeviceSessionId: Boolean(input.deviceSessionId),
-        deviceSessionIdMasked: sanitizedDeviceSessionId,
         createPendingEnabled: env.MERCADOPAGO_RECURRING_CREATE_PENDING_ENABLED,
       },
     }, 'Mercado Pago recurring preapproval rejected by provider');

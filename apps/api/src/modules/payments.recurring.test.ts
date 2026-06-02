@@ -349,10 +349,22 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(preapprovalRequestBody?.['payer_email'], fixture.email);
     assert.equal(preapprovalRequestBody?.['back_url'], 'https://app.barber.test/payment/mercadopago/return');
     assert.equal(typeof preapprovalRequestBody?.['back_url'], 'string');
-    assert.deepEqual(Object.keys(preapprovalRequestBody ?? {}).sort(), ['auto_recurring', 'back_url', 'payer_email', 'reason']);
+    assert.deepEqual(Object.keys(preapprovalRequestBody ?? {}).sort(), ['auto_recurring', 'back_url', 'external_reference', 'metadata', 'payer_email', 'reason']);
     assert.equal('notification_url' in (preapprovalRequestBody ?? {}), false);
-    assert.equal('metadata' in (preapprovalRequestBody ?? {}), false);
-    assert.equal('external_reference' in (preapprovalRequestBody ?? {}), false);
+    assert.equal(preapprovalRequestBody?.['external_reference'], fixture.externalReference);
+    assert.deepEqual(preapprovalRequestBody?.['metadata'], {
+      accountId: fixture.accountId,
+      subscriptionId: fixture.subscriptionId,
+      planId: 'multi_branch_monthly',
+      billingCycle: 'monthly',
+      provider: 'MERCADO_PAGO',
+      source: 'saas_subscription',
+      environment: 'sandbox',
+    });
+    assert.equal('email' in ((preapprovalRequestBody?.['metadata'] as Record<string, unknown>) ?? {}), false);
+    assert.equal('phone' in ((preapprovalRequestBody?.['metadata'] as Record<string, unknown>) ?? {}), false);
+    assert.equal('address' in ((preapprovalRequestBody?.['metadata'] as Record<string, unknown>) ?? {}), false);
+    assert.equal('cuit' in ((preapprovalRequestBody?.['metadata'] as Record<string, unknown>) ?? {}), false);
     assert.equal('status' in (preapprovalRequestBody ?? {}), false);
     assert.equal(preapprovalMeliSessionId, 'device-session-123456');
 
@@ -363,6 +375,80 @@ test('POST /api/payments/mercado-pago/recurring-subscriptions crea una suscripci
     assert.equal(subscription.providerReferenceId, 'pre_123');
     assert.equal(subscription.recurringAmount, 60000);
     assert.equal(account.plan, 'PROFESSIONAL');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/payments/mercado-pago/recurring-subscriptions mantiene deviceSessionId opcional', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFetch = globalThis.fetch;
+  let preapprovalRequestBody: Record<string, unknown> | null = null;
+  let preapprovalMeliSessionId: string | null = null;
+
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.mercadopago.com/users/me') {
+      return jsonResponse({
+        id: 123456,
+        nickname: 'TESTSELLER',
+        email: 'seller@testuser.com',
+        country_id: 'AR',
+      });
+    }
+
+    if (url === 'https://api.mercadopago.com/preapproval') {
+      preapprovalRequestBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      preapprovalMeliSessionId = new Headers(init?.headers).get('x-meli-session-id');
+      return jsonResponse({
+        id: 'pre_without_device',
+        status: 'pending',
+        init_point: 'https://www.mercadopago.com/subscriptions/checkout?preapproval_id=pre_without_device',
+        sandbox_init_point: 'https://sandbox.mercadopago.com/subscriptions/checkout?preapproval_id=pre_without_device',
+        next_payment_date: '2026-06-22T10:00:00.000-03:00',
+        auto_recurring: {
+          frequency: 1,
+          frequency_type: 'months',
+          transaction_amount: 60000,
+          currency_id: 'ARS',
+        },
+      });
+    }
+
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/payments/mercado-pago/recurring-subscriptions',
+      headers: authHeader(app, {
+        id: fixture.userId,
+        email: fixture.email,
+      }),
+      payload: {
+        accountId: fixture.accountId,
+        planId: 'multi_branch_monthly',
+        billingCycle: 'monthly',
+        country: 'AR',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(preapprovalMeliSessionId, null);
+    assert.equal(preapprovalRequestBody?.['external_reference'], fixture.externalReference);
+    assert.deepEqual(preapprovalRequestBody?.['metadata'], {
+      accountId: fixture.accountId,
+      subscriptionId: fixture.subscriptionId,
+      planId: 'multi_branch_monthly',
+      billingCycle: 'monthly',
+      provider: 'MERCADO_PAGO',
+      source: 'saas_subscription',
+      environment: 'sandbox',
+    });
   } finally {
     globalThis.fetch = originalFetch;
     await cleanupFixture(fixture);

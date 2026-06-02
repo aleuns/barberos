@@ -125,6 +125,46 @@ Comportamiento resumido:
 5. persiste referencias del provider, checkout y datos recurrentes
 6. activa o mantiene el estado segun confirmacion backend segura
 
+## Trazabilidad MP recurrente
+
+Para `POST /preapproval` directo, la implementacion vigente agrega solo trazabilidad tecnica segura.
+
+Decision de alcance:
+
+- no se implementa payer enrichment real en esta etapa
+- no se agregan `identification`, `address` ni `phone` al payload recurrente
+- no se usan datos de `Barberia` como si fueran datos del pagador
+
+Motivo:
+
+- el sistema no tiene todavia un buyer profile consistente del titular pagador
+- el relevamiento no encontro evidencia suficiente para enriquecer `POST /preapproval` directo con esos campos sin aumentar riesgo
+
+Campos de trazabilidad permitidos:
+
+- `external_reference`: referencia tecnica de la suscripcion local
+- `metadata.accountId`
+- `metadata.subscriptionId`
+- `metadata.planId`
+- `metadata.billingCycle`
+- `metadata.provider = MERCADO_PAGO`
+- `metadata.source = saas_subscription`
+- `metadata.environment`
+
+Restricciones:
+
+- `metadata` no debe transportar DNI, CUIT, direccion, telefono, nombre completo ni email completo
+- la trazabilidad no cambia el modelo `preapproval` directo
+- no modifica provider selection
+- no toca Rebill
+- no guarda `deviceId` en base
+
+Objetivo:
+
+- mejorar conciliacion tecnica
+- mejorar debugging operativo
+- mantener correlacion segura entre suscripcion local, `preapproval`, webhook y sincronizaciones posteriores
+
 ## Webhooks y sincronizacion
 
 Recursos soportados:
@@ -140,6 +180,18 @@ Rol de cada uno:
 - `authorized_payment`: cobro del ciclo recurrente
 
 La activacion y conciliacion dependen de backend, webhook o sincronizacion segura. No dependen solo del retorno visual del checkout.
+
+## Criterios operativos de aprobacion
+
+Segun el relevamiento operativo con soporte de Mercado Pago:
+
+- evitar self-payment
+- no usar tarjeta del seller
+- no usar emails internos como comprador productivo
+- usar compradores reales en produccion
+- reservar `test_users` para validacion tecnica
+- evitar series de cobros con importes repetidos en pocas horas
+- contemplar warm-up de los primeros cobros reales aprobados
 
 ## Cambios de plan
 
