@@ -7,28 +7,28 @@ export const problemPoints = [
 
 export const benefitCards = [
   {
-    title: 'Turnos claros por barbero',
-    description: 'La agenda ordena horarios, estados y atenciones para que el dia no dependa de mensajes cruzados.',
+    title: 'Agenda clara por profesional',
+    description: 'Organizá los turnos por profesional, horario y estado de atención para que el día fluya sin depender de mensajes cruzados, papeles o recordatorios sueltos.',
   },
   {
-    title: 'Menos desorden operativo',
-    description: 'Turnos, clientes, servicios y cobros quedan en un mismo flujo para evitar doble carga.',
+    title: 'Sin doble carga',
+    description: 'Conectá cliente, servicio, profesional, venta y caja en un mismo flujo. Así evitás cargar la misma información más de una vez.',
   },
   {
-    title: 'Caja más clara',
-    description: 'Ves ingresos, egresos y ventas del dia sin depender de cuentas manuales al cierre.',
+    title: 'Caja más ordenada por sucursal',
+    description: 'Consultá ingresos, egresos, ventas cobradas y movimientos del día con mayor claridad, sin depender de cuentas manuales al cierre.',
   },
   {
     title: 'Mejor seguimiento comercial',
-    description: 'Sabes quien vuelve, cuanto compra y que servicios sostienen mejor la facturacion.',
+    description: 'Conocé qué clientes vuelven, cuánto consumen y qué servicios o productos sostienen mejor la facturación de tu negocio.',
   },
   {
-    title: 'Stock bajo control',
-    description: 'Detectas productos criticos antes de quedarte sin insumos o mercaderia para vender.',
+    title: 'Inventario bajo control',
+    description: 'Detectá productos con stock bajo, insumos críticos y mercadería disponible para vender antes de quedarte sin lo necesario para trabajar.',
   },
   {
     title: 'Acceso desde cualquier lugar',
-    description: 'Al ser online, podes revisar la barberia sin instalar nada y sin servidor propio.',
+    description: 'Revisá tu negocio desde la compu, tablet o celular, sin instalar programas, sin servidor propio y con la información disponible cuando la necesitás.',
   },
 ] as const;
 

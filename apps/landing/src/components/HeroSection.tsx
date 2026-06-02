@@ -56,13 +56,13 @@ export function HeroSection() {
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
         <div className="relative z-10">
           <span className="inline-flex items-center rounded-full border border-gold/30 bg-gold/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em] text-gold">
-            Sistema online para barberias
+            Sistema online para Peluquerías, barberías y centros de estética.
           </span>
           <h1 className="mt-8 max-w-3xl font-display text-5xl leading-[0.96] text-ivory sm:text-6xl lg:text-7xl">
-            Tu barberia ordenada, siempre bajo control
+            Tu salón siempre ordenado, siempre bajo control.
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-8 text-mist sm:text-xl">
-            Turnos, barberos, clientes, ventas, caja, inventario y reportes en un solo sistema online. Sin servidores, sin instalaciones complicadas y con nuevas funciones todos los meses.
+            Turnos, profesionales, clientes, ventas, caja, inventario y reportes en un solo sistema online. Sin servidores, sin instalaciones complicadas y con nuevas funciones todos los meses.
           </p>
 
           <div className="mt-10 flex flex-col gap-4 sm:flex-row">
@@ -92,7 +92,7 @@ export function HeroSection() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-copper">Agenda diaria</p>
-                    <h4 className="mt-1 text-xl font-semibold text-stone-900 sm:text-[2rem]">Turnos por barbero</h4>
+                    <h4 className="mt-1 text-xl font-semibold text-stone-900 sm:text-[2rem]">Turnos por profesional</h4>
                     <p className="mt-1 text-xs text-stone-500">Domingo 17 de mayo de 2026</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-[10px] font-medium text-stone-600 sm:text-[11px]">
@@ -182,7 +182,7 @@ export function HeroSection() {
                           </div>
                         </div>
                         <div>
-                          <p className="mb-1.5 text-[10px] font-medium text-stone-700">Barbero</p>
+                          <p className="mb-1.5 text-[10px] font-medium text-stone-700">Profesional</p>
                           <div className="grid grid-cols-3 gap-2">
                             {agendaColumns.map((column, index) => (
                               <div key={`dialog-${column.barber}`} className={`rounded-xl border px-2 py-2 text-[10px] ${index === 0 ? 'border-copper bg-copper/10 text-stone-900' : 'border-stone-200 bg-stone-50 text-stone-500'}`}>

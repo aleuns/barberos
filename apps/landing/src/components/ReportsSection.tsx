@@ -17,8 +17,8 @@ export function ReportsSection() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Indicadores y reportes"
-          title="Indicadores que te ayudan a ganar mas"
-          description="Datos concretos para ver ingresos, rendimiento del equipo y stock sin depender de planillas paralelas."
+          title="Para la toma de decisiones"
+          description="Gráficos para ver ingresos, rendimiento e inventario sin depender de planillas paralelas."
           align="center"
         />
 

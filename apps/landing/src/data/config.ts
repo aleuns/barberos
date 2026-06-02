@@ -1,4 +1,4 @@
-export const productName = 'Barber Manager';
+export const productName = 'BarberOS Fashion';
 
 type BrowserLocationLike = {
   protocol: string;

@@ -102,8 +102,8 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
           <div className="relative">
             <div className="mx-auto max-w-3xl text-center">
               <h2 className="mt-1 text-[1.78rem] font-semibold leading-[1.02] text-slate-900 sm:mt-4 sm:text-5xl">
-                <span className="sm:hidden">Elegí el plan para tu barbería</span>
-                <span className="hidden sm:inline">Elegí el plan comercial que acompaña la etapa de tu barbería</span>
+                <span className="sm:hidden">Elegí el plan para tu Salón</span>
+                <span className="hidden sm:inline">Elegí el plan comercial que acompaña la etapa de tu Salón</span>
               </h2>
               <p className="mx-auto mt-2 max-w-2xl text-[13px] leading-5 text-slate-600 sm:mt-4 sm:text-base sm:leading-7">
                 <span>Compará precio, alcance y beneficios clave de cada plan.</span>

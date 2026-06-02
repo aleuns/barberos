@@ -7,7 +7,7 @@ export function HowItWorksSection() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Como funciona"
-          title="Un recorrido simple para ordenar la barberia"
+          title="Un recorrido simple"
           description="Empezas rapido, sin instalar nada y sin depender de un servidor propio."
         />
 

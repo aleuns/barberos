@@ -719,27 +719,19 @@ export function SystemBenefitsPage() {
       <SystemPageHeader title="Beneficios y overlays" description="Base operativa para templates comerciales, asignaciones manuales y overlays de acceso compatibles con accessDecision sin tocar la suscripción real." />
       {error ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{error}</div> : null}
       {actionError ? <div className={`rounded-3xl border p-4 text-sm ${toneClass('critical')}`}>{actionError}</div> : null}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
-          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Templates</p>
-          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{templates.length}</p>
-        </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
-          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Códigos</p>
-          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{codesSummary.total}</p>
-        </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
-          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Overlays activos</p>
-          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{activeOverlays.length}</p>
-        </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
-          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Revocadas</p>
-          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{summary.revoked}</p>
-        </div>
-        <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm lg:p-5">
-          <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vencidas</p>
-          <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{summary.expired}</p>
-        </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {[
+          { label: 'Templates', value: templates.length },
+          { label: 'Códigos', value: codesSummary.total },
+          { label: 'Overlays activos', value: activeOverlays.length },
+          { label: 'Revocadas', value: summary.revoked },
+          { label: 'Vencidas', value: summary.expired },
+        ].map((item) => (
+          <div key={item.label} className="min-w-[8.5rem] shrink-0 rounded-[1.6rem] border border-stone-200 bg-white px-4 py-3 shadow-sm md:min-w-[9.5rem]">
+            <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">{item.label}</p>
+            <p className="mt-1.5 font-display text-[1.9rem] leading-none text-ink">{item.value}</p>
+          </div>
+        ))}
       </div>
       <section className="rounded-3xl border border-stone-200 bg-white p-3 shadow-sm sm:p-4 lg:p-5">
         <div role="tablist" aria-label="Dominios de beneficios" className="grid gap-2 sm:grid-cols-3">
@@ -793,37 +785,41 @@ export function SystemBenefitsPage() {
                     {templateEditorVisible ? 'Cerrar formulario' : 'Nuevo template'}
                   </button>
                 </div>
-                <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                <div className="mt-4 space-y-3">
                   {templates.length === 0 ? <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">Todavía no hay plantillas. Creá la primera para empezar a otorgar beneficios auditables.</div> : templates.map((template) => (
-                    <article key={template.id} className="rounded-2xl border border-stone-200 bg-white p-3.5 sm:p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-semibold text-stone-900">{template.name}</p>
-                          <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">{template.code}</p>
+                    <article key={template.id} className="rounded-2xl border border-stone-200 bg-white p-3.5">
+                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                          <div className="xl:col-span-2">
+                            <p className="font-semibold text-stone-900">{template.name}</p>
+                            <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-stone-500">{template.code}</p>
+                            <p className="mt-2 text-sm text-stone-600">{template.description || 'Sin descripción cargada.'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Status aplicado</p>
+                            <p className="mt-1 text-sm font-medium text-stone-900">{accessStatusLabel(template.accessStatus)}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</p>
+                            <p className="mt-1 text-sm font-medium text-stone-900">{planLabel(template.effectivePlan)}</p>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                            <div>
+                              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Duración</p>
+                              <p className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin default'}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Permanente</p>
+                              <p className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Permitido' : 'No'}</p>
+                            </div>
+                          </div>
                         </div>
-                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
-                          {template.active ? 'Activo' : 'Pausado'}
-                        </span>
+                        <div className="lg:w-36 lg:shrink-0">
+                          <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
+                            {template.active ? 'Activo' : 'Pausado'}
+                          </span>
+                        </div>
                       </div>
-                      <p className="mt-3 text-sm text-stone-600">{template.description || 'Sin descripción cargada.'}</p>
-                      <dl className="mt-4 grid gap-2 text-xs text-stone-500 sm:grid-cols-2">
-                        <div>
-                          <dt>Status aplicado</dt>
-                          <dd className="mt-1 text-sm font-medium text-stone-900">{accessStatusLabel(template.accessStatus)}</dd>
-                        </div>
-                        <div>
-                          <dt>Plan efectivo</dt>
-                          <dd className="mt-1 text-sm font-medium text-stone-900">{planLabel(template.effectivePlan)}</dd>
-                        </div>
-                        <div>
-                          <dt>Duración por defecto</dt>
-                          <dd className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin default'}</dd>
-                        </div>
-                        <div>
-                          <dt>Permanente</dt>
-                          <dd className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Permitido' : 'No'}</dd>
-                        </div>
-                      </dl>
                     </article>
                   ))}
                 </div>
@@ -1180,22 +1176,22 @@ export function SystemBenefitsPage() {
                   </button>
                 </div>
 
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
                     <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Activos</p>
-                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.active}</p>
+                    <p className="mt-1.5 font-display text-xl text-ink">{codesSummary.active}</p>
                   </div>
                   <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
                     <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Inactivos</p>
-                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.inactive}</p>
+                    <p className="mt-1.5 font-display text-xl text-ink">{codesSummary.inactive}</p>
                   </div>
                   <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
                     <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vencidos</p>
-                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.expired}</p>
+                    <p className="mt-1.5 font-display text-xl text-ink">{codesSummary.expired}</p>
                   </div>
                   <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
                     <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Revocados</p>
-                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.revoked}</p>
+                    <p className="mt-1.5 font-display text-xl text-ink">{codesSummary.revoked}</p>
                   </div>
                 </div>
 
@@ -1206,14 +1202,14 @@ export function SystemBenefitsPage() {
                 {codes.length === 0 ? (
                   <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.</div>
                 ) : (
-                  <div className="mt-4 space-y-3">
+                  <div className="mt-4 space-y-2.5">
                     {codes.map((code) => {
                       const isApplyOpen = codeApplyDraft?.codeId === code.id;
 
                       return (
                         <article key={code.id} className="rounded-2xl border border-stone-200 bg-white p-3.5">
                           <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                            <div className="grid flex-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                            <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
                               <div>
                                 <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Código</p>
                                 <p className="mt-1 font-semibold text-stone-900">{code.code}</p>
@@ -1234,16 +1230,19 @@ export function SystemBenefitsPage() {
                                 <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(code.startsAt)}</p>
                                 <p className="mt-1 text-xs text-stone-500">Vencimiento {formatDateTime(code.expiresAt)}</p>
                               </div>
+                              <div>
+                                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado</p>
+                                <span className={`mt-1 inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(benefitCodeTone(code.status))}`}>
+                                  {benefitCodeStatusLabel(code.status)}
+                                </span>
+                              </div>
                             </div>
-                            <div className="w-full max-w-sm space-y-3 xl:w-80">
-                              <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(benefitCodeTone(code.status))}`}>
-                                {benefitCodeStatusLabel(code.status)}
-                              </span>
+                            <div className="w-full space-y-3 xl:w-[20rem] xl:shrink-0">
                               <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => handleEditCode(code)} className={ghostButtonClassName}>
                                   Editar
                                 </button>
-                                <button type="button" onClick={() => { void handleToggleCodeStatus(code); }} disabled={codeActionBusyId === code.id || code.status === 'REVOKED'} className={`${ghostButtonClassName} disabled:opacity-60`}>
+                                  <button type="button" onClick={() => { void handleToggleCodeStatus(code); }} disabled={codeActionBusyId === code.id || code.status === 'REVOKED'} className={`${ghostButtonClassName} disabled:opacity-60`}>
                                   {code.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
                                 </button>
                                 <button type="button" onClick={() => { setCodeApplyDraft({ codeId: code.id, reason: '' }); setActionError(null); }} className="rounded-2xl border border-emerald-300 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50">
