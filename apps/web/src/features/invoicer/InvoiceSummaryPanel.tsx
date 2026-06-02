@@ -1,4 +1,5 @@
 import type { InvoiceStep, PaymentEntry, TurnoDraftSummary, Venta, VentaFormState, VentaItem } from './types';
+import { StepActionBar } from './StepActionBar';
 import { calculateDiscountTotal, getOriginLabel, getWorkflowStatus, paymentMethodLabel } from './utils';
 
 type InvoiceSummaryPanelProps = {
@@ -22,12 +23,12 @@ type InvoiceSummaryPanelProps = {
   onBack: () => void;
   onProceed: () => void;
   onSaveDraft: () => void;
-  footerSecondaryAction?: { label: string; onClick: () => void };
+  backActionLabel?: string;
   disableProceed?: boolean;
   disableDraft?: boolean;
 };
 
-export function InvoiceSummaryPanel({ form, customerName, barberName, turnoSummary, items, payments, subtotal, total, totalPaid, pending, change, canGoBack, canProceed, activeStep, currentSale, proceedLabel, proceedDisabledReason, onBack, onProceed, onSaveDraft, footerSecondaryAction, disableProceed = false, disableDraft = false }: InvoiceSummaryPanelProps) {
+export function InvoiceSummaryPanel({ form, customerName, barberName, turnoSummary, items, payments, subtotal, total, totalPaid, pending, change, canGoBack, canProceed, activeStep, currentSale, proceedLabel, proceedDisabledReason, onBack, onProceed, onSaveDraft, backActionLabel = 'Atrás', disableProceed = false, disableDraft = false }: InvoiceSummaryPanelProps) {
   const discountTotal = calculateDiscountTotal(items);
   const status = getWorkflowStatus(activeStep, turnoSummary, total, canProceed, currentSale?.estado ?? null);
 
@@ -88,12 +89,11 @@ export function InvoiceSummaryPanel({ form, customerName, barberName, turnoSumma
 
       <div className="mt-6 space-y-3">
         {proceedDisabledReason ? <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{proceedDisabledReason}</p> : null}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!canGoBack} className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:cursor-not-allowed disabled:opacity-50" onClick={onBack}>Atrás</button>
-          <button type="button" disabled={disableDraft} className="rounded-2xl border border-copper/30 bg-copper/10 px-4 py-3 text-sm font-semibold text-copper disabled:opacity-50" onClick={onSaveDraft}>Guardar borrador</button>
-          {footerSecondaryAction ? <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={footerSecondaryAction.onClick}>{footerSecondaryAction.label}</button> : null}
-        </div>
-        <button type="button" disabled={disableProceed} className="w-full rounded-2xl bg-ink px-5 py-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={onProceed}>{proceedLabel}</button>
+        <StepActionBar
+          leftAction={canGoBack ? { label: backActionLabel, onClick: onBack, disabled: !canGoBack } : undefined}
+          secondaryAction={{ label: 'Guardar borrador', onClick: onSaveDraft, disabled: disableDraft, tone: 'accent' }}
+          primaryAction={{ label: proceedLabel, onClick: onProceed, disabled: disableProceed }}
+        />
       </div>
     </aside>
   );

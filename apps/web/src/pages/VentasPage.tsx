@@ -5,6 +5,7 @@ import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { InvoiceHeaderStep } from '../features/invoicer/InvoiceHeaderStep';
 import { InvoiceItemsStep } from '../features/invoicer/InvoiceItemsStep';
 import { InvoicePaymentsStep } from '../features/invoicer/InvoicePaymentsStep';
+import { StepActionBar } from '../features/invoicer/StepActionBar';
 import { InvoiceStepper } from '../features/invoicer/InvoiceStepper';
 import { InvoiceSummaryPanel } from '../features/invoicer/InvoiceSummaryPanel';
 import type { DraftItemState, InvoiceStep, PaymentEntry, Producto, Venta, VentaItem } from '../features/invoicer/types';
@@ -414,6 +415,7 @@ export function VentasPage() {
       ? validateItems(items, subtotal)
       : validateHeader(ventaForm);
   const proceedLabel = activeStep === 'payments' ? 'Confirmar venta' : 'Siguiente';
+  const exitEditorLabel = isTurnoFlow ? 'Cancelar facturación' : 'Volver a ventas';
   const editorStepContent = (
     <div className="space-y-6">
       {activeStep === 'header' ? (
@@ -432,6 +434,7 @@ export function VentasPage() {
           onSubmitDraft={handleSubmitItem}
           onEditItem={handleEditItem}
           onRemoveItem={handleRemoveItem}
+          onCreateProduct={() => navigate('/app/productos?new=1&returnTo=ventas')}
           disabled={submitting || isReadOnlySale || loadingFacturador}
         />
       ) : null}
@@ -471,9 +474,10 @@ export function VentasPage() {
       currentSale={currentSale}
       proceedLabel={proceedLabel}
       proceedDisabledReason={proceedDisabledReason}
-      onBack={handleBackStep}
+      onBack={activeStep === 'header' ? exitEditor : handleBackStep}
       onProceed={() => activeStep === 'payments' ? void handleConfirmSale() : handleNextStep()}
       onSaveDraft={() => void handleSaveDraft()}
+      backActionLabel={activeStep === 'header' ? exitEditorLabel : 'Atrás'}
       disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
       disableDraft={submitting || isReadOnlySale}
     />
@@ -536,8 +540,8 @@ export function VentasPage() {
             <p className="text-sm uppercase tracking-[0.18em] text-copper">Facturador móvil</p>
             <h2 className="mt-2 font-display text-3xl text-ink">Paso {mobileStepIndex + 1}: {mobileStepLabels[mobileStep]}</h2>
           </div>
-          <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={returnToSalesList}>
-            Volver a ventas
+          <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={exitEditor}>
+            {exitEditorLabel}
           </button>
         </div>
         <p className="mt-3 text-sm text-stone-600">{mobileStep === 'summary' ? 'Revisá el ticket antes de confirmar.' : 'Completá los pasos para registrar el cobro.'}</p>
@@ -578,21 +582,18 @@ export function VentasPage() {
           onBack={handleMobileBack}
           onProceed={() => void handleConfirmSale()}
           onSaveDraft={() => void handleSaveDraft()}
-          footerSecondaryAction={{ label: 'Volver a ventas', onClick: returnToSalesList }}
+          backActionLabel="Atrás"
           disableProceed={submitting || Boolean(proceedDisabledReason) || isReadOnlySale}
           disableDraft={submitting || isReadOnlySale}
         />
       ) : (
         <>
           <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm">{editorStepContent}</div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={mobileStep === 'header' ? returnToSalesList : handleMobileBack}>
-              {mobileStep === 'header' ? 'Volver a ventas' : 'Atrás'}
-            </button>
-            <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={handleMobileNext}>
-              Siguiente
-            </button>
-          </div>
+          <StepActionBar
+            leftAction={{ label: mobileStep === 'header' ? exitEditorLabel : 'Atrás', onClick: mobileStep === 'header' ? exitEditor : handleMobileBack }}
+            secondaryAction={{ label: 'Guardar borrador', onClick: () => void handleSaveDraft(), disabled: submitting || isReadOnlySale, tone: 'accent' }}
+            primaryAction={{ label: 'Siguiente', onClick: handleMobileNext, disabled: submitting }}
+          />
         </>
       )}
     </section>
@@ -750,6 +751,16 @@ export function VentasPage() {
     syncEditorSearchParams('new');
   }
 
+  function exitEditor() {
+    if (isTurnoFlow) {
+      const turnoId = turnoSummary?.id || searchParams.get('turnoId');
+      navigate(turnoId ? `/app/turnos?selectedTurnoId=${turnoId}` : '/app/turnos');
+      return;
+    }
+
+    returnToSalesList();
+  }
+
   function returnToSalesList() {
     setEditorVisible(false);
     setMobileMode('list');
@@ -856,13 +867,18 @@ export function VentasPage() {
       return;
     }
 
+    if (draftItem.tipoItem === 'PRODUCTO' && !draftItem.productoId) {
+      setError({ message: 'Seleccioná un producto válido o usá Manual para cargar un concepto libre.' });
+      return;
+    }
+
     if (draftItem.cantidad <= 0) {
       setError({ message: 'La cantidad del item debe ser mayor a cero.' });
       return;
     }
 
     const nextItem: VentaItem = {
-      tipoItem: draftItem.tipoItem,
+      tipoItem: draftItem.tipoItem === 'MANUAL' ? 'PRODUCTO' : draftItem.tipoItem,
       servicioId: draftItem.tipoItem === 'SERVICIO' ? draftItem.servicioId || null : null,
       productoId: draftItem.tipoItem === 'PRODUCTO' ? draftItem.productoId || null : null,
       barberoId: ventaForm.barberoId || null,
@@ -887,7 +903,7 @@ export function VentasPage() {
     const item = items[index];
     setItemEditingIndex(index);
     setDraftItem({
-      tipoItem: item.tipoItem === 'PRODUCTO' ? 'PRODUCTO' : 'SERVICIO',
+      tipoItem: item.tipoItem === 'SERVICIO' ? 'SERVICIO' : item.productoId ? 'PRODUCTO' : 'MANUAL',
       servicioId: item.servicioId || '',
       productoId: item.productoId || '',
       barberoId: item.barberoId || ventaForm.barberoId || '',
@@ -1126,7 +1142,7 @@ export function VentasPage() {
             {isMobileLayout && mobileMode === 'list'
               ? 'Elegí una venta para abrirla o registrá una nueva.'
               : !isEditorMode
-              ? 'Entrando desde el menú, el historial pasa al frente. Desde acá podés filtrar, ordenar, abrir una venta existente o iniciar una nueva cuando haga falta.'
+              ? 'Registrá ventas manuales o cobrá atenciones iniciadas desde Turnos.'
               : scope === 'account'
               ? 'Estás facturando en la sucursal activa, pero el historial muestra ventas de toda la cuenta. Las acciones operativas siguen limitadas a esta sucursal.'
               : activeBranch
@@ -1141,45 +1157,22 @@ export function VentasPage() {
               <option value="account">Historial de toda la cuenta</option>
             </select>
           ) : null}
-          {!isMobileLayout && isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setEditorVisible(false)}>Ver historial</button> : null}
+          {!isMobileLayout && isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={exitEditor}>{exitEditorLabel}</button> : null}
         </div>
       </div>
 
-      {!isMobileEditor ? (
-        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-        <p className="text-sm uppercase tracking-[0.18em] text-copper">Facturador</p>
-        <h2 className="mt-2 font-display text-3xl text-ink">Cobro de servicios y productos</h2>
-        <p className="mt-2 max-w-3xl text-sm text-stone-600">Desde acá cobrás servicios y productos. Si el cliente vino con turno, podés cerrar la atención registrando la venta.</p>
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={openNewSale}>
-            {isMobileLayout ? 'Nueva venta' : 'Registrar venta'}
-          </button>
-          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-700" onClick={() => navigate('/app/turnos')}>
-            Ver turnos
-          </button>
-        </div>
-        <p className="mt-3 text-sm text-stone-600">Usá el facturador para cobrar un servicio, vender productos o cerrar una atención.</p>
-        {openingCashConfigured === false ? (
-          <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Podés empezar a vender ahora. La caja inicial se puede configurar después desde Caja.</p>
-        ) : null}
+      {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
+
+      {!isEditorMode && openingCashConfigured === false ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Podés empezar a vender ahora. La caja inicial se puede configurar después desde Caja.
         </div>
       ) : null}
-
-      {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
 
       {isMobileLayout ? (
         mobileMode === 'editor' ? mobileEditorSection : historySection
       ) : isEditorMode ? (
-        <>
-          {editorSection}
-          <div className="space-y-3">
-            <div>
-              <p className="text-sm uppercase tracking-[0.18em] text-copper">Historial</p>
-              <h2 className="font-display text-3xl text-ink">Ventas registradas</h2>
-            </div>
-            {historySection}
-          </div>
-        </>
+        editorSection
       ) : historySection}
     </div>
   );

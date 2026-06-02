@@ -84,23 +84,18 @@ vi.mock('../features/invoicer/InvoiceHeaderStep', () => ({
   InvoiceHeaderStep: () => <section><h3>Paso Encabezado</h3></section>,
 }));
 
-vi.mock('../features/invoicer/InvoiceItemsStep', () => ({
-  InvoiceItemsStep: () => <section><h3>Paso Ítems</h3></section>,
-}));
-
 vi.mock('../features/invoicer/InvoicePaymentsStep', () => ({
   InvoicePaymentsStep: () => <section><h3>Paso Cobros</h3></section>,
 }));
 
 vi.mock('../features/invoicer/InvoiceSummaryPanel', () => ({
-  InvoiceSummaryPanel: ({ customerName, barberName, proceedLabel, onBack, onProceed, onSaveDraft, footerSecondaryAction }: any) => (
+  InvoiceSummaryPanel: ({ customerName, barberName, proceedLabel, onBack, onProceed, onSaveDraft, backActionLabel }: any) => (
     <section>
       <h3>Summary panel</h3>
       <div>Cliente: {customerName}</div>
       <div>Barbero: {barberName}</div>
-      <button type="button" onClick={onBack}>Atrás</button>
+      <button type="button" onClick={onBack}>{backActionLabel ?? 'Atrás'}</button>
       <button type="button" onClick={onSaveDraft}>Guardar borrador</button>
-      {footerSecondaryAction ? <button type="button" onClick={footerSecondaryAction.onClick}>{footerSecondaryAction.label}</button> : null}
       <button type="button" onClick={onProceed}>{proceedLabel}</button>
     </section>
   ),
@@ -179,6 +174,7 @@ function renderVentasPage(initialPath = '/app/ventas') {
       <Routes>
         <Route path="/app/ventas" element={<VentasPage />} />
         <Route path="/app/turnos" element={<div>Pantalla de turnos</div>} />
+        <Route path="/app/productos" element={<div>Pantalla de productos</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -217,30 +213,32 @@ describe('VentasPage responsive UX', () => {
     cleanup();
   });
 
-  it('en mobile muestra lista inicial, CTA Nueva venta y no muestra formulario ni resumen lateral', async () => {
-    setViewport(true);
+  it('en acceso directo a ventas muestra modo lista, CTA Registrar venta y no muestra el banner grande del facturador', async () => {
+    setViewport(false);
     renderVentasPage();
 
     await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/ventas', { params: { scope: 'active' } }));
 
     expect(screen.getByRole('heading', { name: 'Ventas registradas' })).toBeTruthy();
-    expect(screen.getByText('Elegí una venta para abrirla o registrá una nueva.')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Nueva venta' }).length).toBeGreaterThan(0);
+    expect(screen.getByText('Registrá ventas manuales o cobrá atenciones iniciadas desde Turnos.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Registrar venta' })).toBeTruthy();
     expect(screen.queryByText('Paso Encabezado')).toBeNull();
     expect(screen.queryByText('Summary panel')).toBeNull();
+    expect(screen.queryByText('Cobro de servicios y productos')).toBeNull();
   });
 
-  it('en mobile Nueva venta abre el editor en Encabezado y oculta la lista', async () => {
-    setViewport(true);
+  it('al tocar Registrar venta entra en modo facturación y oculta el historial', async () => {
+    setViewport(false);
     renderVentasPage();
 
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Nueva venta' }).length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Nueva venta' })[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Registrar venta' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar venta' }));
 
     expect(screen.getByRole('heading', { name: 'Facturador' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Paso 1: Encabezado' })).toBeTruthy();
+    expect(screen.getByText('Stepper desktop header')).toBeTruthy();
     expect(screen.getByText('Paso Encabezado')).toBeTruthy();
     expect(screen.queryByText('Rows: 0')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Ventas registradas' })).toBeNull();
   });
 
   it('en mobile navega Encabezado -> Ítems -> Cobros -> Resumen, vuelve atrás y puede volver a ventas', async () => {
@@ -251,7 +249,7 @@ describe('VentasPage responsive UX', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Nueva venta' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect(screen.getByRole('heading', { name: 'Paso 2: Items' })).toBeTruthy();
-    expect(screen.getByText('Paso Ítems')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Items' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect(screen.getByRole('heading', { name: 'Paso 3: Cobros' })).toBeTruthy();
@@ -269,6 +267,42 @@ describe('VentasPage responsive UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Volver a ventas' }));
     expect(screen.getByRole('heading', { name: 'Ventas registradas' })).toBeTruthy();
     expect(screen.getByText('Rows: 0')).toBeTruthy();
+  });
+
+  it('si viene desde Turnos entra en modo facturación, oculta historial y muestra Cancelar facturación', async () => {
+    setViewport(false);
+    apiPostMock.mockImplementation((url: string) => {
+      if (url === '/ventas/desde-turno/turno_1') {
+        return Promise.resolve({ data: createVenta({ turnoId: 'turno_1' }) });
+      }
+
+      return Promise.resolve({ data: createVenta() });
+    });
+
+    renderVentasPage('/app/ventas?turnoId=turno_1');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Facturador' })).toBeTruthy());
+    expect(screen.getAllByRole('button', { name: 'Cancelar facturación' }).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Rows: 0')).toBeNull();
+  });
+
+  it('cancelar facturación desde Turnos vuelve a la pantalla de turnos sin confirmar la venta', async () => {
+    setViewport(false);
+    apiPostMock.mockImplementation((url: string) => {
+      if (url === '/ventas/desde-turno/turno_1') {
+        return Promise.resolve({ data: createVenta({ turnoId: 'turno_1' }) });
+      }
+
+      return Promise.resolve({ data: createVenta() });
+    });
+
+    renderVentasPage('/app/ventas?turnoId=turno_1');
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Cancelar facturación' }).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancelar facturación' })[0]);
+
+    expect(screen.getByText('Pantalla de turnos')).toBeTruthy();
+    expect(apiPostMock).not.toHaveBeenCalledWith('/ventas/venta_1/confirmar');
   });
 
   it('en mobile abrir una fila entra al editor y carga la venta desde Encabezado', async () => {
@@ -328,8 +362,50 @@ describe('VentasPage responsive UX', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Facturador' })).toBeTruthy());
     expect(screen.getByText('Stepper desktop header')).toBeTruthy();
     expect(screen.getByText('Summary panel')).toBeTruthy();
-    expect(screen.getByText('Rows: 1')).toBeTruthy();
+    expect(screen.queryByText('Rows: 1')).toBeNull();
     expect(screen.queryByText('Paso 1: Encabezado')).toBeNull();
+  });
+
+  it('en el paso Ítems muestra Servicio, Producto y Manual con labels claros y acción + Nuevo para producto', async () => {
+    setViewport(true);
+    apiGetMock.mockImplementation((url: string) => {
+      switch (url) {
+        case '/ventas':
+          return Promise.resolve({ data: [] });
+        case '/clientes':
+          return Promise.resolve({ data: [] });
+        case '/barberos':
+          return Promise.resolve({ data: [] });
+        case '/servicios':
+          return Promise.resolve({ data: [{ id: 'servicio_1', nombre: 'Coloracion', precio: 15000 }] });
+        case '/productos':
+          return Promise.resolve({ data: [{ id: 'producto_1', nombre: 'Shampoo Repair', precioVenta: 9000, stockActual: 6, permiteVenta: true }] });
+        case '/caja/diaria':
+          return Promise.resolve({ data: { movimientos: [] } });
+        default:
+          return Promise.resolve({ data: {} });
+      }
+    });
+
+    renderVentasPage('/app/ventas?new=1');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Siguiente' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+
+    expect(screen.getByRole('button', { name: 'Servicio' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Producto' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Manual' })).toBeTruthy();
+    expect(screen.queryByText('Producto de inventario (opcional)')).toBeNull();
+    expect(screen.getByRole('spinbutton', { name: /Cantidad/ })).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: /Precio unitario/ })).toBeTruthy();
+    expect(screen.getByText('Subtotal')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Producto' }));
+    expect(screen.getByRole('combobox', { name: /Producto/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Nuevo' }));
+    expect(screen.getByText('Pantalla de productos')).toBeTruthy();
   });
 
   it('no reintroduce texto de caja inicial obligatoria', async () => {

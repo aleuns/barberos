@@ -93,7 +93,7 @@ export type VentaFormState = {
 };
 
 export type DraftItemState = {
-  tipoItem: 'SERVICIO' | 'PRODUCTO';
+  tipoItem: 'SERVICIO' | 'PRODUCTO' | 'MANUAL';
   servicioId: string;
   productoId: string;
   barberoId: string;
