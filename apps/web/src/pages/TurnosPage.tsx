@@ -233,17 +233,14 @@ export function TurnosPage() {
 
       {agenda.error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{agenda.error}</div> : null}
 
-      <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-copper">Referencia visual</p>
-            <p className="mt-2 text-sm text-stone-600">Disponible / Ocupado / Pendiente / No disponible. Los horarios libres se pueden usar para crear turnos.</p>
-          </div>
+      <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-3 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <p className="text-xs uppercase tracking-[0.18em] text-copper">Referencia visual</p>
           <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setLegendOpen(true)}>
             Ver leyenda completa
           </button>
         </div>
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
             Disponible
