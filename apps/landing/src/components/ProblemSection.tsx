@@ -9,7 +9,7 @@ export function ProblemSection() {
         <div className="grid gap-10 lg:grid-cols-[0.95fr,1.05fr] lg:items-start">
           <SectionHeading
             eyebrow="Problema actual"
-            title="Cuando la barberia crece, la libreta y el Excel empiezan a fallar"
+            title="Cuando tu Salón crece, la libreta y el Excel fallan"
             description="La operacion se vuelve mas pesada, aparecen errores, se mezclan cobros y se hace dificil tomar decisiones con datos confiables."
           />
 

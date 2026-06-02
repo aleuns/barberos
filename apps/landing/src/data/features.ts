@@ -1,8 +1,8 @@
 export const problemPoints = [
-  'Se mezclan mensajes, turnos y cambios de horario entre WhatsApp, papel y memoria.',
-  'La caja del dia no cierra facil y cuesta saber que se cobro en efectivo, transferencia o cuenta corriente.',
-  'No hay una vista clara de clientes frecuentes, ausencias y barberos con mejor rendimiento.',
-  'El stock se controla tarde y recien notas faltantes cuando el producto ya no esta.',
+  'Cuando el salón crece, WhatsApp y papel ya no alcanzan.',
+  'La caja se complica si los cobros no quedan claros.',
+  'Sin datos, cuesta ver clientes frecuentes y rendimiento.',
+  'El stock se controla tarde, cuando ya falta producto.',
 ] as const;
 
 export const benefitCards = [
