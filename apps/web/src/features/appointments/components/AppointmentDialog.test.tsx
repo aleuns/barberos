@@ -5,14 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppointmentDialog } from './AppointmentDialog';
 import type { AppointmentRecord } from '../hooks/useAppointmentsBoard';
 
-const { postMock } = vi.hoisted(() => ({
+const { postMock, pushToastMock } = vi.hoisted(() => ({
   postMock: vi.fn(),
+  pushToastMock: vi.fn(),
 }));
 
 vi.mock('../../../lib/api', () => ({
   api: {
     post: (...args: unknown[]) => postMock(...args),
   },
+}));
+
+vi.mock('../../../lib/notifications', () => ({
+  useNotifications: () => ({
+    pushToast: (...args: unknown[]) => pushToastMock(...args),
+  }),
 }));
 
 vi.mock('../../barbers/components/BarberAvatar', () => ({
@@ -60,6 +67,7 @@ const turnoFixture: AppointmentRecord = {
 describe('AppointmentDialog', () => {
   beforeEach(() => {
     postMock.mockReset();
+    pushToastMock.mockReset();
   });
 
   afterEach(() => {
@@ -116,8 +124,8 @@ describe('AppointmentDialog', () => {
       />,
     );
 
-    expect(screen.getByText('Todavía no tenés clientes cargados.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente rápido' }));
+    expect(screen.getByText('Sin clientes todavía. Creá uno para agendar este turno.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente' }));
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } });
     fireEvent.change(screen.getByLabelText('Apellido'), { target: { value: 'Gomez' } });
     fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '2914001122' } });
@@ -132,6 +140,11 @@ describe('AppointmentDialog', () => {
     }));
 
     await waitFor(() => expect((screen.getByLabelText('Cliente') as HTMLSelectElement).value).toBe('cliente_2'));
+    expect(pushToastMock).toHaveBeenCalledWith({
+      severity: 'success',
+      title: 'Cliente creado',
+      message: 'Ana Gomez quedó seleccionado para el turno.',
+    });
     expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-02');
     expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('09:00');
     expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('09:30');
@@ -157,13 +170,14 @@ describe('AppointmentDialog', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente rápido' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente' }));
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } });
     fireEvent.change(screen.getByLabelText('Apellido'), { target: { value: 'Gomez' } });
     fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '2914001122' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cliente' }));
 
     await waitFor(() => expect(screen.getByText('fallo cliente')).toBeTruthy());
+    expect(pushToastMock).toHaveBeenCalledWith({ severity: 'error', title: 'No se pudo crear el cliente', message: 'fallo cliente' });
     expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-02');
     expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('10:00');
     expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('10:30');
@@ -196,8 +210,8 @@ describe('AppointmentDialog', () => {
       />,
     );
 
-    expect(screen.getByText('Todavía no tenés servicios cargados.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio rápido' }));
+    expect(screen.getByText('Sin servicios todavía. Creá uno para usarlo en este turno.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio' }));
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Corte premium' } });
     fireEvent.change(screen.getByLabelText('Categoría'), { target: { value: 'Cabello' } });
     fireEvent.change(screen.getByLabelText('Duración (min)'), { target: { value: '60' } });
@@ -212,6 +226,11 @@ describe('AppointmentDialog', () => {
     }));
 
     await waitFor(() => expect((screen.getByLabelText('Servicio') as HTMLSelectElement).value).toBe('servicio_2'));
+    expect(pushToastMock).toHaveBeenCalledWith({
+      severity: 'success',
+      title: 'Servicio creado',
+      message: 'Corte premium quedó seleccionado y actualizó la duración del turno.',
+    });
     expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('09:00');
     expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('10:00');
     expect(screen.getByText('$ 30000')).toBeTruthy();
@@ -236,7 +255,7 @@ describe('AppointmentDialog', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio rápido' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear servicio' }));
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Corte premium' } });
     fireEvent.change(screen.getByLabelText('Categoría'), { target: { value: 'Cabello' } });
     fireEvent.change(screen.getByLabelText('Duración (min)'), { target: { value: '60' } });
@@ -244,8 +263,55 @@ describe('AppointmentDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar servicio' }));
 
     await waitFor(() => expect(screen.getByText('fallo servicio')).toBeTruthy());
+    expect(pushToastMock).toHaveBeenCalledWith({ severity: 'error', title: 'No se pudo crear el servicio', message: 'fallo servicio' });
     expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-02');
     expect((screen.getByLabelText('Hora desde') as HTMLInputElement).value).toBe('11:00');
     expect((screen.getByLabelText('Hora hasta') as HTMLInputElement).value).toBe('11:30');
+  });
+
+  it('muestra errores inline si intenta guardar sin cliente y sin servicio', async () => {
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-02', horaInicio: '11:00', horaFin: '11:30', barberoId: 'barbero_1' }}
+        clientes={[]}
+        servicios={[]}
+        barberos={[{ ...turnoFixture.barbero, serviceIds: [] }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    expect(screen.getByText('Seleccioná un cliente.')).toBeTruthy();
+    expect(screen.getByText('Seleccioná un servicio.')).toBeTruthy();
+  });
+
+  it('no muestra el texto rápido en los CTA de creación', () => {
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-02', horaInicio: '09:00', horaFin: '09:30', barberoId: 'barbero_1' }}
+        clientes={[]}
+        servicios={[]}
+        barberos={[{ ...turnoFixture.barbero, serviceIds: [] }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText('Crear cliente rápido')).toBeNull();
+    expect(screen.queryByText('Crear servicio rápido')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Crear cliente' }).textContent).toBe('+ Nuevo');
+    expect(screen.getByRole('button', { name: 'Crear servicio' }).textContent).toBe('+ Nuevo');
   });
 });

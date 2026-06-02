@@ -60,13 +60,14 @@ function createNotification(id: string, input?: Partial<AppNotificationDto>): Ap
 }
 
 function Harness() {
-  const { refreshNotifications, updatePreferences } = useNotifications();
+  const { refreshNotifications, updatePreferences, pushToast } = useNotifications();
   const location = useLocation();
 
   return (
     <div>
       <button type="button" onClick={() => void refreshNotifications()}>refresh</button>
       <button type="button" onClick={() => updatePreferences({ soundEnabled: false })}>mute</button>
+      <button type="button" onClick={() => pushToast({ severity: 'success', title: 'Guardado local', message: 'La acción se completó.' })}>local-toast</button>
       <div data-testid="location">{location.pathname}{location.search}</div>
     </div>
   );
@@ -216,5 +217,17 @@ describe('NotificationsProvider', () => {
 
     await waitFor(() => expect(screen.queryByText('Silenciosa')).not.toBeNull());
     expect(audioContextSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows local action toasts without duplicating the notifications system', async () => {
+    queueNotificationCycle(0, []);
+
+    renderProvider();
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'local-toast' }));
+
+    await waitFor(() => expect(screen.queryByText('Guardado local')).not.toBeNull());
+    expect(screen.getByText('La acción se completó.')).toBeTruthy();
   });
 });

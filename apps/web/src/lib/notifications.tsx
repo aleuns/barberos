@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { AppNotificationDto, NotificationPreferences, NotificationUnreadCountDto } from '@barberos/shared';
+import type { AppNotificationDto, NotificationPreferences, NotificationSeverity, NotificationUnreadCountDto } from '@barberos/shared';
 import { api } from './api';
 import { useAuth } from './auth';
 import {
@@ -29,7 +29,24 @@ import {
 
 type NotificationAreaCounts = NotificationUnreadCountDto['byArea'];
 type AppNotification = AppNotificationDto;
-type ToastItem = NotificationToastItem;
+type ActionToastInput = {
+  title: string;
+  message: string;
+  severity?: NotificationSeverity;
+  durationMs?: number | null;
+};
+
+type ActionToastItem = {
+  id: string;
+  kind: 'action';
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  createdAt: string;
+  durationMs: number | null;
+};
+
+type ToastItem = NotificationToastItem | ActionToastItem;
 
 type NotificationsContextValue = {
   notifications: AppNotification[];
@@ -40,6 +57,7 @@ type NotificationsContextValue = {
   markNotificationAsRead: (notificationId: string) => Promise<void>;
   markEntityAsRead: (entityType: string, entityId: string) => Promise<void>;
   updatePreferences: (patch: NotificationPreferencesPatch) => void;
+  pushToast: (input: ActionToastInput) => void;
 };
 
 const NOTIFICATION_POLL_MS = 30000;
@@ -118,6 +136,10 @@ function severityMeta(severity: AppNotification['severity']): {
 }
 
 function getToastDuration(item: ToastItem, preferences: NotificationPreferences) {
+  if (item.kind === 'action') {
+    return item.durationMs ?? resolveNotificationToastDuration(item.severity, preferences);
+  }
+
   if (!preferences.autoDismissEnabled) {
     return null;
   }
@@ -127,6 +149,19 @@ function getToastDuration(item: ToastItem, preferences: NotificationPreferences)
   }
 
   return resolveNotificationToastDuration(item.severity, preferences);
+}
+
+function stackMixedToasts(current: ToastItem[], incoming: AppNotificationDto[], maxVisibleToasts: number) {
+  const safeLimit = Math.max(1, maxVisibleToasts);
+  const actionToasts = current.filter((item): item is ActionToastItem => item.kind === 'action').slice(0, safeLimit);
+  const remainingSlots = safeLimit - actionToasts.length;
+
+  if (remainingSlots <= 0) {
+    return actionToasts;
+  }
+
+  const notificationToasts = current.filter((item): item is NotificationToastItem => item.kind !== 'action');
+  return [...actionToasts, ...buildToastStack(notificationToasts, incoming, remainingSlots)];
 }
 
 function NotificationViewport({
@@ -214,6 +249,20 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
       return next;
     });
   }, []);
+
+  const pushToast = useCallback((input: ActionToastInput) => {
+    const toast: ActionToastItem = {
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `action-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      kind: 'action',
+      severity: input.severity ?? 'info',
+      title: input.title,
+      message: input.message,
+      createdAt: new Date().toISOString(),
+      durationMs: input.durationMs ?? null,
+    };
+
+    setToasts((current) => stackMixedToasts([toast, ...current], [], preferences.maxVisibleToasts));
+  }, [preferences.maxVisibleToasts]);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
     const response = await api.post<{ ok: boolean; updated?: number }>(`/notifications/${notificationId}/read`);
@@ -356,7 +405,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    setToasts((current) => buildToastStack(current, toastableNotifications, preferences.maxVisibleToasts));
+    setToasts((current) => stackMixedToasts(current, toastableNotifications, preferences.maxVisibleToasts));
     playSoftChime();
   }, [canPollNotifications, playSoftChime, preferences]);
 
@@ -393,7 +442,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   }, [canPollNotifications, refreshNotifications]);
 
   useEffect(() => {
-    setToasts((current) => buildToastStack(current, [], preferences.maxVisibleToasts));
+    setToasts((current) => stackMixedToasts(current, [], preferences.maxVisibleToasts));
   }, [preferences.maxVisibleToasts]);
 
   useEffect(() => {
@@ -453,7 +502,8 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     markNotificationAsRead,
     markEntityAsRead,
     updatePreferences,
-  }), [markEntityAsRead, markNotificationAsRead, notifications, preferences, refreshNotifications, unreadByArea, unreadCount, updatePreferences]);
+    pushToast,
+  }), [markEntityAsRead, markNotificationAsRead, notifications, preferences, pushToast, refreshNotifications, unreadByArea, unreadCount, updatePreferences]);
 
   return (
     <NotificationsContext.Provider value={value}>
