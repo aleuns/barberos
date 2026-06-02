@@ -22,13 +22,13 @@ function secondaryButtonClass(tone: StepAction['tone'] = 'default') {
 
 export function StepActionBar({ leftAction, secondaryAction, primaryAction, className = '' }: StepActionBarProps) {
   return (
-    <div className={`flex flex-col gap-3 border-t border-stone-200 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between ${className}`.trim()}>
-      <div className="flex flex-wrap gap-2">
+    <div className={`flex flex-col gap-3 border-t border-stone-200 pt-4 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-between ${className}`.trim()}>
+      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
         {leftAction ? (
           <button
             type="button"
             disabled={leftAction.disabled}
-            className={`rounded-2xl border px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${secondaryButtonClass(leftAction.tone)}`}
+            className={`whitespace-nowrap rounded-2xl border px-3 py-2.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 sm:text-[13px] ${secondaryButtonClass(leftAction.tone)}`}
             onClick={leftAction.onClick}
           >
             {leftAction.label}
@@ -38,7 +38,7 @@ export function StepActionBar({ leftAction, secondaryAction, primaryAction, clas
           <button
             type="button"
             disabled={secondaryAction.disabled}
-            className={`rounded-2xl border px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${secondaryButtonClass(secondaryAction.tone)}`}
+            className={`whitespace-nowrap rounded-2xl border px-3 py-2.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 sm:text-[13px] ${secondaryButtonClass(secondaryAction.tone)}`}
             onClick={secondaryAction.onClick}
           >
             {secondaryAction.label}
@@ -48,7 +48,7 @@ export function StepActionBar({ leftAction, secondaryAction, primaryAction, clas
       <button
         type="button"
         disabled={primaryAction.disabled}
-        className="w-full rounded-2xl bg-ink px-5 py-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[180px]"
+        className="w-full whitespace-nowrap rounded-2xl bg-ink px-4 py-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-0 sm:text-[13px]"
         onClick={primaryAction.onClick}
       >
         {primaryAction.label}

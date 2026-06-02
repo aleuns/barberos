@@ -69,6 +69,8 @@ export type DataGridProps<T> = {
   rows: T[];
   columns: DataGridColumn<T>[];
   getRowId: (row: T) => string;
+  density?: 'default' | 'compact';
+  rowActionsWrap?: boolean;
   loading?: boolean;
   error?: string | null;
   loadingLabel?: string;

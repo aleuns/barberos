@@ -415,7 +415,8 @@ export function VentasPage() {
       ? validateItems(items, subtotal)
       : validateHeader(ventaForm);
   const proceedLabel = activeStep === 'payments' ? 'Confirmar venta' : 'Siguiente';
-  const exitEditorLabel = isTurnoFlow ? 'Cancelar facturación' : 'Volver a ventas';
+  const startedFromTurnos = Boolean(searchParams.get('turnoId'));
+  const exitEditorLabel = startedFromTurnos ? 'Cancelar facturación' : 'Volver a ventas';
   const editorStepContent = (
     <div className="space-y-6">
       {activeStep === 'header' ? (
@@ -527,6 +528,8 @@ export function VentasPage() {
           setHistoryPage(1);
         },
       }}
+      density="compact"
+      rowActionsWrap={false}
       hasActiveFilters={hasActiveHistoryFilters}
       mobileCardTitle={(venta) => resolveCustomerLabel(venta)}
       mobileCardDescription={(venta) => `${formatSaleDate(venta.fecha)} · ${venta.estado}`}
@@ -752,7 +755,7 @@ export function VentasPage() {
   }
 
   function exitEditor() {
-    if (isTurnoFlow) {
+    if (startedFromTurnos) {
       const turnoId = turnoSummary?.id || searchParams.get('turnoId');
       navigate(turnoId ? `/app/turnos?selectedTurnoId=${turnoId}` : '/app/turnos');
       return;
@@ -765,6 +768,8 @@ export function VentasPage() {
     setEditorVisible(false);
     setMobileMode('list');
     setMobileStep('header');
+    setTurnoSummary(null);
+    setItemEditingIndex(null);
     syncEditorSearchParams('clear');
   }
 

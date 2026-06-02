@@ -336,6 +336,39 @@ describe('VentasPage responsive UX', () => {
     expect(screen.queryByText('Ana')).toBeNull();
   });
 
+  it('si abro desde historial una venta nacida en turno, volver sale al historial y no a turnos', async () => {
+    setViewport(false);
+    apiGetMock.mockImplementation((url: string) => {
+      switch (url) {
+        case '/ventas':
+          return Promise.resolve({ data: [createVenta({ turnoId: 'turno_9' })] });
+        case '/clientes':
+          return Promise.resolve({ data: [] });
+        case '/barberos':
+          return Promise.resolve({ data: [] });
+        case '/servicios':
+          return Promise.resolve({ data: [] });
+        case '/productos':
+          return Promise.resolve({ data: [] });
+        case '/caja/diaria':
+          return Promise.resolve({ data: { movimientos: [] } });
+        default:
+          return Promise.resolve({ data: {} });
+      }
+    });
+
+    renderVentasPage();
+
+    await waitFor(() => expect(screen.getByText('Ana')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }));
+
+    expect(screen.getAllByRole('button', { name: 'Volver a ventas' }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Volver a ventas' })[0]);
+
+    expect(screen.getByRole('heading', { name: 'Ventas registradas' })).toBeTruthy();
+    expect(screen.queryByText('Pantalla de turnos')).toBeNull();
+  });
+
   it('en desktop mantiene editor con resumen visible e historial accesible', async () => {
     setViewport(false);
     apiGetMock.mockImplementation((url: string) => {
