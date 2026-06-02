@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatLocalDateInputValue } from '@barberos/shared';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
 import { AppointmentColorLegendDialog } from '../features/appointments/components/AppointmentColorLegendDialog';
 import { AppointmentDialog } from '../features/appointments/components/AppointmentDialog';
@@ -9,11 +9,14 @@ import { type AppointmentRecord, type BarberRecord, useAppointmentsBoard } from 
 import { appointmentLegendItems } from '../features/appointments/utils/appointmentStatusStyles';
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots, parseTimeToMinutes } from '../features/appointments/utils/timeSlots';
 import { useAuth } from '../lib/auth';
+import { buildTurnosCreateResourceUrl } from '../lib/turnosReturn';
 import { useI18n } from '../shared/i18n/i18n';
 
 type DialogState = {
   turno?: AppointmentRecord | null;
   preset?: { fecha: string; horaInicio: string; horaFin: string; barberoId: string } | null;
+  initialClienteId?: string | null;
+  initialServicioId?: string | null;
 };
 
 function shiftDate(date: string, deltaDays: number) {
@@ -75,6 +78,7 @@ export function TurnosPage() {
   const agenda = useAppointmentsBoard();
   const { sucursales, activeSucursalId, allSucursales } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useI18n();
   const [dialogState, setDialogState] = useState<DialogState | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -111,6 +115,45 @@ export function TurnosPage() {
       agenda.setSelectedDate(onboardingTargetDate);
     }
   }, [agenda, onboardingTargetDate]);
+
+  useEffect(() => {
+    const openNewAppointment = searchParams.get('openNewAppointment') === '1';
+    const createdClientId = searchParams.get('createdClientId');
+    const createdServiceId = searchParams.get('createdServiceId');
+    const appointmentDate = searchParams.get('appointmentDate');
+    const appointmentStart = searchParams.get('appointmentStart');
+    const appointmentEnd = searchParams.get('appointmentEnd');
+    const appointmentBarberId = searchParams.get('appointmentBarberId');
+    const selectedClientId = searchParams.get('selectedClientId');
+    const selectedServiceId = searchParams.get('selectedServiceId');
+
+    if (!openNewAppointment && !createdClientId && !createdServiceId && !appointmentDate && !appointmentStart && !appointmentEnd && !appointmentBarberId && !selectedClientId && !selectedServiceId) {
+      return;
+    }
+
+    const fallbackBarber = agenda.barberos[0]?.id ?? '';
+    const targetDate = appointmentDate ?? agenda.selectedDate;
+    if (appointmentDate && appointmentDate !== agenda.selectedDate) {
+      agenda.setSelectedDate(appointmentDate);
+    }
+
+    if (openNewAppointment) {
+      setDialogState({
+        preset: {
+          fecha: targetDate,
+          horaInicio: appointmentStart ?? '09:00',
+          horaFin: appointmentEnd ?? '09:30',
+          barberoId: appointmentBarberId ?? fallbackBarber,
+        },
+        initialClienteId: createdClientId ?? selectedClientId,
+        initialServicioId: createdServiceId ?? selectedServiceId,
+      });
+    }
+
+    const nextParams = new URLSearchParams(searchParams);
+    ['openNewAppointment', 'createdClientId', 'createdServiceId', 'appointmentDate', 'appointmentStart', 'appointmentEnd', 'appointmentBarberId', 'selectedClientId', 'selectedServiceId'].forEach((key) => nextParams.delete(key));
+    setSearchParams(nextParams, { replace: true });
+  }, [agenda, searchParams, setSearchParams]);
 
   function scrollByMinutes(minutes: number) {
     scrollContainerRef.current?.scrollBy({ top: minutes * pixelsPerMinute, behavior: 'smooth' });
@@ -267,6 +310,8 @@ export function TurnosPage() {
         open={Boolean(dialogState)}
         turno={dialogState?.turno || null}
         preset={dialogState?.preset || null}
+        initialClienteId={dialogState?.initialClienteId || null}
+        initialServicioId={dialogState?.initialServicioId || null}
         clientes={agenda.clientes}
         servicios={agenda.servicios}
         barberos={agenda.barberos}
@@ -275,6 +320,20 @@ export function TurnosPage() {
         onMarkAtendido={agenda.markAtendido}
         onOpenFacturador={(turnoId) => navigate(`/app/ventas?turnoId=${turnoId}`)}
         onChangeEstado={agenda.changeTurnoEstado}
+        onCreateCliente={(context) => navigate(buildTurnosCreateResourceUrl('/app/clientes', {
+          fecha: context.fecha || agenda.selectedDate,
+          horaInicio: context.horaInicio,
+          horaFin: context.horaFin,
+          barberoId: context.barberoId,
+          selectedServiceId: context.servicioId || dialogState?.initialServicioId || null,
+        }))}
+        onCreateServicio={(context) => navigate(buildTurnosCreateResourceUrl('/app/servicios', {
+          fecha: context.fecha || agenda.selectedDate,
+          horaInicio: context.horaInicio,
+          horaFin: context.horaFin,
+          barberoId: context.barberoId,
+          selectedClientId: context.clienteId || dialogState?.initialClienteId || null,
+        }))}
       />
 
       <AppointmentColorLegendDialog open={legendOpen} onClose={() => setLegendOpen(false)} />

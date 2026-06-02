@@ -5,6 +5,7 @@ export function ServiciosPage() {
     <ResourcePage
       title="Servicios"
       endpoint="/servicios"
+      turnosCreatedEntityQueryKey="createdServiceId"
       fields={[
         { name: 'nombre', label: 'Nombre' },
         { name: 'categoria', label: 'Categoría' },

@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { buildTurnosReturnUrl } from '../lib/turnosReturn';
 import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
 
 type ClienteRecord = {
@@ -49,6 +51,8 @@ function formatShortDate(value: string) {
 
 export function ClientesPage() {
   const { sucursales, activeSucursalId, allSucursales } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [items, setItems] = useState<ClienteRecord[]>([]);
   const [commercialItems, setCommercialItems] = useState<ClienteComercialRecord[]>([]);
   const [search, setSearch] = useState('');
@@ -59,6 +63,8 @@ export function ClientesPage() {
   const [gridPage, setGridPage] = useState(1);
   const [gridPageSize, setGridPageSize] = useState(10);
   const [abmFormVisible, setAbmFormVisible] = useState(false);
+  const shouldReturnToTurnos = searchParams.get('returnTo') === 'turnos';
+  const shouldOpenForm = searchParams.get('openForm') === '1';
   const activeBranch = useMemo(
     () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
     [activeSucursalId, allSucursales, sucursales],
@@ -86,6 +92,26 @@ export function ClientesPage() {
     void load();
   }, [activeSucursalId, search]);
 
+  useEffect(() => {
+    if (shouldOpenForm && shouldReturnToTurnos) {
+      setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
+      setAbmFormVisible(true);
+    }
+  }, [shouldOpenForm, shouldReturnToTurnos]);
+
+  function navigateBackToTurnos(createdClientId?: string | null) {
+    navigate(buildTurnosReturnUrl({
+      createdClientId,
+      context: {
+        fecha: searchParams.get('appointmentDate'),
+        horaInicio: searchParams.get('appointmentStart'),
+        horaFin: searchParams.get('appointmentEnd'),
+        barberoId: searchParams.get('appointmentBarberId'),
+        selectedServiceId: searchParams.get('selectedServiceId'),
+      },
+    }));
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -93,8 +119,16 @@ export function ClientesPage() {
       const payload = { nombre: form.nombre, apellido: form.apellido, telefono: form.telefono, email: form.email };
       if (form.id) {
         await api.put(`/clientes/${form.id}`, payload);
+        if (shouldReturnToTurnos) {
+          navigateBackToTurnos();
+          return;
+        }
       } else {
-        await api.post('/clientes', payload);
+        const response = await api.post<ClienteRecord>('/clientes', payload);
+        if (shouldReturnToTurnos) {
+          navigateBackToTurnos(response.data.id);
+          return;
+        }
       }
       setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
       setAbmFormVisible(false);
@@ -345,7 +379,7 @@ export function ClientesPage() {
         <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-2xl text-ink">{form.id ? 'Editar cliente' : 'Nuevo cliente'}</h2>
-            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { if (shouldReturnToTurnos) { navigateBackToTurnos(); return; } setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
               Volver al padrón
             </button>
           </div>
@@ -369,7 +403,7 @@ export function ClientesPage() {
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">{form.id ? 'Guardar cambios' : 'Guardar'}</button>
-            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { if (shouldReturnToTurnos) { navigateBackToTurnos(); return; } setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
               Cancelar
             </button>
           </div>

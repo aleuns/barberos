@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TurnosPage } from './TurnosPage';
+import { buildTurnosCreateResourceUrl } from '../lib/turnosReturn';
 
 const realDate = Date;
 
@@ -29,7 +30,7 @@ function createDailyAvailabilityBarberoFixture() {
   };
 }
 
-const { agendaState } = vi.hoisted(() => ({
+const { agendaState, navigateMock } = vi.hoisted(() => ({
   agendaState: {
     activeBarberiaId: 'barberia_1',
     selectedDate: '2026-06-01',
@@ -44,7 +45,16 @@ const { agendaState } = vi.hoisted(() => ({
     markAtendido: vi.fn(),
     changeTurnoEstado: vi.fn(),
   },
+  navigateMock: vi.fn(),
 }));
+
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
+  return {
+    ...actual,
+    useNavigate: () => navigateMock,
+  };
+});
 
 vi.mock('../features/appointments/hooks/useAppointmentsBoard', () => ({
   useAppointmentsBoard: () => agendaState,
@@ -73,12 +83,61 @@ vi.mock('../features/appointments/components/AppointmentsBoard', () => ({
 }));
 
 vi.mock('../features/appointments/components/AppointmentDialog', () => ({
-  AppointmentDialog: ({ open, preset }: { open: boolean; preset?: { horaInicio: string } | null }) => open ? <div data-testid="appointment-dialog">dialog:{preset?.horaInicio ?? 'none'}</div> : null,
+  AppointmentDialog: ({
+    open,
+    preset,
+    initialClienteId,
+    initialServicioId,
+    onCreateCliente,
+    onCreateServicio,
+  }: {
+    open: boolean;
+    preset?: { fecha: string; horaInicio: string; horaFin: string; barberoId: string } | null;
+    initialClienteId?: string | null;
+    initialServicioId?: string | null;
+    onCreateCliente: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
+    onCreateServicio: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
+  }) => open ? (
+    <div data-testid="appointment-dialog">
+      <div>inicio:{preset?.horaInicio ?? 'none'}</div>
+      <div>cliente:{initialClienteId ?? 'none'}</div>
+      <div>servicio:{initialServicioId ?? 'none'}</div>
+      <button
+        type="button"
+        onClick={() => onCreateCliente({
+          fecha: preset?.fecha ?? '',
+          horaInicio: preset?.horaInicio ?? '',
+          horaFin: preset?.horaFin ?? '',
+          barberoId: preset?.barberoId ?? '',
+          servicioId: initialServicioId ?? '',
+        })}
+      >
+        nuevo cliente desde turno
+      </button>
+      <button
+        type="button"
+        onClick={() => onCreateServicio({
+          fecha: preset?.fecha ?? '',
+          horaInicio: preset?.horaInicio ?? '',
+          horaFin: preset?.horaFin ?? '',
+          barberoId: preset?.barberoId ?? '',
+          clienteId: initialClienteId ?? '',
+        })}
+      >
+        nuevo servicio desde turno
+      </button>
+    </div>
+  ) : null,
 }));
 
 vi.mock('../features/appointments/components/AppointmentColorLegendDialog', () => ({
   AppointmentColorLegendDialog: () => null,
 }));
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location-search">{location.search || 'empty'}</div>;
+}
 
 describe('TurnosPage', () => {
   const mockedNow = new realDate('2026-06-02T10:00:00.000Z');
@@ -88,11 +147,12 @@ describe('TurnosPage', () => {
     vi.setSystemTime(mockedNow);
     agendaState.selectedDate = '2026-06-01';
     agendaState.barberos = [createBarberoFixture()];
+    agendaState.setSelectedDate.mockReset();
+    navigateMock.mockReset();
   });
 
   afterEach(() => {
     cleanup();
-    agendaState.setSelectedDate.mockReset();
     vi.useRealTimers();
   });
 
@@ -136,5 +196,68 @@ describe('TurnosPage', () => {
 
     expect(screen.getByText('La agenda de hoy ya cerró. Te mostramos el próximo día disponible para crear tu primer turno.')).toBeTruthy();
     expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-02');
+  });
+
+  it('reabre el modal desde query params, preselecciona entidades y limpia la URL', async () => {
+    vi.useRealTimers();
+    agendaState.selectedDate = '2026-06-03';
+
+    render(
+      <MemoryRouter initialEntries={['/app/turnos?openNewAppointment=1&createdClientId=cliente_9&createdServiceId=servicio_9&appointmentDate=2026-06-04&appointmentStart=10:00&appointmentEnd=11:00&appointmentBarberId=barbero_1']}>
+        <TurnosPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('appointment-dialog')).toBeTruthy();
+    expect(screen.getByText('inicio:10:00')).toBeTruthy();
+    expect(screen.getByText('cliente:cliente_9')).toBeTruthy();
+    expect(screen.getByText('servicio:servicio_9')).toBeTruthy();
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-04');
+    await waitFor(() => expect(screen.getByTestId('location-search').textContent).toBe('empty'));
+  });
+
+  it('navega a Clientes preservando el contexto minimo del turno', async () => {
+    vi.useRealTimers();
+    agendaState.selectedDate = '2026-06-04';
+
+    render(
+      <MemoryRouter initialEntries={['/app/turnos?openNewAppointment=1&appointmentDate=2026-06-04&appointmentStart=10:00&appointmentEnd=10:30&appointmentBarberId=barbero_1&selectedServiceId=servicio_1']}>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId('appointment-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'nuevo cliente desde turno' }));
+
+    expect(navigateMock).toHaveBeenCalledWith(buildTurnosCreateResourceUrl('/app/clientes', {
+      fecha: '2026-06-04',
+      horaInicio: '10:00',
+      horaFin: '10:30',
+      barberoId: 'barbero_1',
+      selectedServiceId: 'servicio_1',
+    }));
+  });
+
+  it('navega a Servicios preservando el cliente ya elegido', async () => {
+    vi.useRealTimers();
+    agendaState.selectedDate = '2026-06-04';
+
+    render(
+      <MemoryRouter initialEntries={['/app/turnos?openNewAppointment=1&appointmentDate=2026-06-04&appointmentStart=12:00&appointmentEnd=12:30&appointmentBarberId=barbero_1&selectedClientId=cliente_1']}>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId('appointment-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'nuevo servicio desde turno' }));
+
+    expect(navigateMock).toHaveBeenCalledWith(buildTurnosCreateResourceUrl('/app/servicios', {
+      fecha: '2026-06-04',
+      horaInicio: '12:00',
+      horaFin: '12:30',
+      barberoId: 'barbero_1',
+      selectedClientId: 'cliente_1',
+    }));
   });
 });

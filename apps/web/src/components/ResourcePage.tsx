@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { buildTurnosReturnUrl } from '../lib/turnosReturn';
 import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
 
 type Field = {
@@ -13,6 +15,7 @@ type ResourcePageProps = {
   title: string;
   endpoint: string;
   fields: Field[];
+  turnosCreatedEntityQueryKey?: 'createdServiceId';
 };
 
 function createEmptyForm(fields: Field[]) {
@@ -25,7 +28,9 @@ function toPayload(form: Record<string, string>, fields: Field[]) {
   );
 }
 
-export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
+export function ResourcePage({ title, endpoint, fields, turnosCreatedEntityQueryKey }: ResourcePageProps) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [search, setSearch] = useState('');
   const [form, setForm] = useState<Record<string, string>>(() => createEmptyForm(fields));
@@ -36,6 +41,8 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
   const [pageSize, setPageSize] = useState(10);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formVisible, setFormVisible] = useState(false);
+  const shouldReturnToTurnos = searchParams.get('returnTo') === 'turnos';
+  const shouldOpenForm = searchParams.get('openForm') === '1';
 
   const columns = useMemo<DataGridColumn<Record<string, unknown>>[]>(() => fields.map((field) => ({
     id: field.name,
@@ -122,6 +129,14 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
   }, [search]);
 
   useEffect(() => {
+    if (shouldOpenForm && shouldReturnToTurnos) {
+      setEditingId(null);
+      setForm(createEmptyForm(fields));
+      setFormVisible(true);
+    }
+  }, [fields, shouldOpenForm, shouldReturnToTurnos]);
+
+  useEffect(() => {
     setPage(1);
   }, [pageSize, search]);
 
@@ -132,8 +147,33 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
       const payload = toPayload(form, fields);
       if (editingId) {
         await api.put(`${endpoint}/${editingId}`, payload);
+        if (shouldReturnToTurnos) {
+          navigate(buildTurnosReturnUrl({
+            context: {
+              fecha: searchParams.get('appointmentDate'),
+              horaInicio: searchParams.get('appointmentStart'),
+              horaFin: searchParams.get('appointmentEnd'),
+              barberoId: searchParams.get('appointmentBarberId'),
+              selectedClientId: searchParams.get('selectedClientId'),
+            },
+          }));
+          return;
+        }
       } else {
-        await api.post(endpoint, payload);
+        const response = await api.post<Record<string, unknown>>(endpoint, payload);
+        if (shouldReturnToTurnos && turnosCreatedEntityQueryKey) {
+          navigate(buildTurnosReturnUrl({
+            createdServiceId: turnosCreatedEntityQueryKey === 'createdServiceId' ? String(response.data.id ?? '') : null,
+            context: {
+              fecha: searchParams.get('appointmentDate'),
+              horaInicio: searchParams.get('appointmentStart'),
+              horaFin: searchParams.get('appointmentEnd'),
+              barberoId: searchParams.get('appointmentBarberId'),
+              selectedClientId: searchParams.get('selectedClientId'),
+            },
+          }));
+          return;
+        }
       }
       setEditingId(null);
       setForm(createEmptyForm(fields));
@@ -160,6 +200,19 @@ export function ResourcePage({ title, endpoint, fields }: ResourcePageProps) {
   }
 
   function closeForm() {
+    if (shouldReturnToTurnos) {
+      navigate(buildTurnosReturnUrl({
+        context: {
+          fecha: searchParams.get('appointmentDate'),
+          horaInicio: searchParams.get('appointmentStart'),
+          horaFin: searchParams.get('appointmentEnd'),
+          barberoId: searchParams.get('appointmentBarberId'),
+          selectedClientId: searchParams.get('selectedClientId'),
+        },
+      }));
+      return;
+    }
+
     setEditingId(null);
     setForm(createEmptyForm(fields));
     setFormVisible(false);

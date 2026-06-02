@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BarberAvatar } from '../../barbers/components/BarberAvatar';
-import { api } from '../../../lib/api';
-import { humanizeApiError } from '../../../lib/humanizeApiError';
 import { useNotifications } from '../../../lib/notifications';
 import { FieldMessage } from '../../../shared/components/FieldMessage';
 import { SelectWithCreateAction } from '../../../shared/components/SelectWithCreateAction';
@@ -12,6 +10,8 @@ type AppointmentDialogProps = {
   open: boolean;
   turno?: AppointmentRecord | null;
   preset?: { fecha: string; horaInicio: string; horaFin: string; barberoId: string } | null;
+  initialClienteId?: string | null;
+  initialServicioId?: string | null;
   clientes: ClienteRecord[];
   servicios: ServicioRecord[];
   barberos: BarberRecord[];
@@ -20,6 +20,8 @@ type AppointmentDialogProps = {
   onMarkAtendido: (turnoId: string) => Promise<void>;
   onOpenFacturador: (turnoId: string) => void;
   onChangeEstado: (turnoId: string, payload: Record<string, unknown>) => Promise<void>;
+  onCreateCliente: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
+  onCreateServicio: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
 };
 
 type FormState = {
@@ -53,34 +55,6 @@ const emptyForm: FormState = {
   medioPago: 'EFECTIVO',
 };
 
-type QuickClienteFormState = {
-  nombre: string;
-  apellido: string;
-  telefono: string;
-  email: string;
-};
-
-type QuickServicioFormState = {
-  nombre: string;
-  categoria: string;
-  duracionMinutos: string;
-  precio: string;
-};
-
-const emptyQuickClienteForm: QuickClienteFormState = {
-  nombre: '',
-  apellido: '',
-  telefono: '',
-  email: '',
-};
-
-const emptyQuickServicioForm: QuickServicioFormState = {
-  nombre: '',
-  categoria: '',
-  duracionMinutos: '30',
-  precio: '0',
-};
-
 function mergeById<T extends { id: string }>(...collections: T[][]) {
   const merged = new Map<string, T>();
   for (const collection of collections) {
@@ -92,22 +66,14 @@ function mergeById<T extends { id: string }>(...collections: T[][]) {
   return Array.from(merged.values());
 }
 
-export function AppointmentDialog({ open, turno, preset, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado }: AppointmentDialogProps) {
+export function AppointmentDialog({ open, turno, preset, initialClienteId = null, initialServicioId = null, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado, onCreateCliente, onCreateServicio }: AppointmentDialogProps) {
   const { pushToast } = useNotifications();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState<AppointmentOverlapError | null>(null);
   const [customerFollowUp, setCustomerFollowUp] = useState<AppointmentSaveNotification | null>(null);
-  const [quickClienteOpen, setQuickClienteOpen] = useState(false);
-  const [quickServicioOpen, setQuickServicioOpen] = useState(false);
-  const [quickClienteForm, setQuickClienteForm] = useState<QuickClienteFormState>(emptyQuickClienteForm);
-  const [quickServicioForm, setQuickServicioForm] = useState<QuickServicioFormState>(emptyQuickServicioForm);
-  const [quickClienteError, setQuickClienteError] = useState<string | null>(null);
-  const [quickServicioError, setQuickServicioError] = useState<string | null>(null);
   const [selectorErrors, setSelectorErrors] = useState<SelectorErrors>({ clienteId: null, servicioId: null });
-  const [quickClienteSubmitting, setQuickClienteSubmitting] = useState(false);
-  const [quickServicioSubmitting, setQuickServicioSubmitting] = useState(false);
   const [inlineClientes, setInlineClientes] = useState<ClienteRecord[]>([]);
   const [inlineServicios, setInlineServicios] = useState<ServicioRecord[]>([]);
 
@@ -117,12 +83,6 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
     setFormError(null);
     setOverlapWarning(null);
     setCustomerFollowUp(null);
-    setQuickClienteOpen(false);
-    setQuickServicioOpen(false);
-    setQuickClienteForm(emptyQuickClienteForm);
-    setQuickServicioForm(emptyQuickServicioForm);
-    setQuickClienteError(null);
-    setQuickServicioError(null);
     setSelectorErrors({ clienteId: null, servicioId: null });
     setInlineClientes([]);
     setInlineServicios([]);
@@ -149,8 +109,10 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
       horaInicio: preset?.horaInicio || '08:00',
       horaFin: preset?.horaFin || '08:30',
       barberoId: preset?.barberoId || '',
+      clienteId: initialClienteId ?? '',
+      servicioId: initialServicioId ?? '',
     });
-  }, [open, preset, turno]);
+  }, [initialClienteId, initialServicioId, open, preset, turno]);
 
   const mergedClientes = useMemo(() => {
     const baseClientes = turno
@@ -198,13 +160,17 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
         return true;
       }
 
+      if (initialServicioId === item.id && form.servicioId === item.id) {
+        return true;
+      }
+
       if (selectedBarber.serviceIds.includes(item.id)) {
         return true;
       }
 
       return turno?.barbero.id === selectedBarber.id && turno.servicio.id === item.id;
     });
-  }, [availableCatalogServices, form.servicioId, inlineServicios, selectedBarber, turno]);
+  }, [availableCatalogServices, form.servicioId, initialServicioId, inlineServicios, selectedBarber, turno]);
   const selectedService = useMemo(() => availableCatalogServices.find((item) => item.id === form.servicioId) ?? null, [availableCatalogServices, form.servicioId]);
   const duration = Math.max(parseTimeToMinutes(form.horaFin) - parseTimeToMinutes(form.horaInicio), 0);
   const clienteOptions = useMemo(() => availableClientes.map((cliente) => ({ value: cliente.id, label: `${cliente.nombre} ${cliente.apellido}` })), [availableClientes]);
@@ -229,6 +195,27 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
     }
   }, [availableServices, form.servicioId, selectedBarber, turno]);
 
+  useEffect(() => {
+    if (!open || turno || !initialClienteId) {
+      return;
+    }
+
+    if (availableClientes.some((item) => item.id === initialClienteId)) {
+      setForm((current) => current.clienteId === initialClienteId ? current : { ...current, clienteId: initialClienteId });
+      setSelectorErrors((current) => ({ ...current, clienteId: null }));
+    }
+  }, [availableClientes, initialClienteId, open, turno]);
+
+  useEffect(() => {
+    if (!open || turno || !initialServicioId) {
+      return;
+    }
+
+    if (availableCatalogServices.some((item) => item.id === initialServicioId) && form.servicioId !== initialServicioId) {
+      applyServiceSelection(initialServicioId);
+    }
+  }, [availableCatalogServices, form.servicioId, initialServicioId, open, turno]);
+
   if (!open) {
     return null;
   }
@@ -241,100 +228,6 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
       servicioId: serviceId,
       horaFin: service ? minutesToTime(parseTimeToMinutes(current.horaInicio) + service.duracionMinutos) : current.horaFin,
     }));
-  }
-
-  async function handleQuickClienteSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (quickClienteSubmitting) {
-      return;
-    }
-
-    if (!quickClienteForm.nombre.trim()) {
-      setQuickClienteError('Ingresá al menos el nombre del cliente.');
-      return;
-    }
-
-    if (!quickClienteForm.apellido.trim()) {
-      setQuickClienteError('Ingresá el apellido para crear el cliente rápido.');
-      return;
-    }
-
-    if (!quickClienteForm.telefono.trim()) {
-      setQuickClienteError('Ingresá un teléfono para crear el cliente rápido.');
-      return;
-    }
-
-    setQuickClienteSubmitting(true);
-    setQuickClienteError(null);
-    try {
-      const response = await api.post<ClienteRecord>('/clientes', {
-        nombre: quickClienteForm.nombre.trim(),
-        apellido: quickClienteForm.apellido.trim(),
-        telefono: quickClienteForm.telefono.trim(),
-        email: quickClienteForm.email.trim(),
-      });
-      const createdCliente = response.data;
-      setInlineClientes((current) => [createdCliente, ...current.filter((item) => item.id !== createdCliente.id)]);
-      setForm((current) => ({ ...current, clienteId: createdCliente.id }));
-      setSelectorErrors((current) => ({ ...current, clienteId: null }));
-      setQuickClienteForm(emptyQuickClienteForm);
-      setQuickClienteOpen(false);
-      pushToast({
-        severity: 'success',
-        title: 'Cliente creado',
-        message: `${createdCliente.nombre} ${createdCliente.apellido} quedó seleccionado para el turno.`,
-      });
-    } catch (error) {
-      const message = humanizeApiError(error, { fallback: 'No pudimos crear el cliente. Revisá los datos e intentá nuevamente.' });
-      setQuickClienteError(message);
-      pushToast({ severity: 'error', title: 'No se pudo crear el cliente', message });
-    } finally {
-      setQuickClienteSubmitting(false);
-    }
-  }
-
-  async function handleQuickServicioSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (quickServicioSubmitting) {
-      return;
-    }
-
-    if (!quickServicioForm.nombre.trim()) {
-      setQuickServicioError('Ingresá el nombre del servicio.');
-      return;
-    }
-
-    if (!quickServicioForm.categoria.trim()) {
-      setQuickServicioError('Ingresá una categoría para el servicio.');
-      return;
-    }
-
-    setQuickServicioSubmitting(true);
-    setQuickServicioError(null);
-    try {
-      const response = await api.post<ServicioRecord>('/servicios', {
-        nombre: quickServicioForm.nombre.trim(),
-        categoria: quickServicioForm.categoria.trim(),
-        duracionMinutos: Number(quickServicioForm.duracionMinutos),
-        precio: Number(quickServicioForm.precio),
-      });
-      const createdServicio = response.data;
-      setInlineServicios((current) => [createdServicio, ...current.filter((item) => item.id !== createdServicio.id)]);
-      applyServiceSelection(createdServicio.id, createdServicio);
-      setQuickServicioForm(emptyQuickServicioForm);
-      setQuickServicioOpen(false);
-      pushToast({
-        severity: 'success',
-        title: 'Servicio creado',
-        message: `${createdServicio.nombre} quedó seleccionado y actualizó la duración del turno.`,
-      });
-    } catch (error) {
-      const message = humanizeApiError(error, { fallback: 'No pudimos crear el servicio. Revisá los datos e intentá nuevamente.' });
-      setQuickServicioError(message);
-      pushToast({ severity: 'error', title: 'No se pudo crear el servicio', message });
-    } finally {
-      setQuickServicioSubmitting(false);
-    }
   }
 
   async function handleSave(forceOverlap = false) {
@@ -512,7 +405,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-4">
               <div className="space-y-3">
                 <SelectWithCreateAction
                   label="Cliente"
@@ -523,10 +416,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
                   }}
                   options={clienteOptions}
                   placeholder="Seleccioná un cliente"
-                  onCreate={() => {
-                    setQuickClienteOpen((current) => !current);
-                    setQuickClienteError(null);
-                  }}
+                  onCreate={() => onCreateCliente({ fecha: form.fecha, horaInicio: form.horaInicio, horaFin: form.horaFin, barberoId: form.barberoId, servicioId: form.servicioId })}
                   createLabel="+ Nuevo"
                   createAriaLabel="Crear cliente"
                   selectId="appointment-cliente"
@@ -535,21 +425,8 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
                   emptyText={availableClientes.length === 0 ? 'Sin clientes todavía. Creá uno para agendar este turno.' : null}
                   errorText={selectorErrors.clienteId}
                 />
-                {quickClienteOpen ? (
-                  <form className="space-y-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4" onSubmit={(event) => void handleQuickClienteSubmit(event)}>
-                    <p className="text-sm font-semibold text-ink">Nuevo cliente</p>
-                    {quickClienteError ? <FieldMessage tone="error">{quickClienteError}</FieldMessage> : <FieldMessage tone="muted">Completá los datos mínimos y el cliente quedará seleccionado automáticamente.</FieldMessage>}
-                    <label className="block text-sm text-stone-700"><span className="mb-2 block">Nombre</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickClienteForm.nombre} onChange={(event) => setQuickClienteForm((current) => ({ ...current, nombre: event.target.value }))} /></label>
-                    <label className="block text-sm text-stone-700"><span className="mb-2 block">Apellido</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickClienteForm.apellido} onChange={(event) => setQuickClienteForm((current) => ({ ...current, apellido: event.target.value }))} /></label>
-                    <label className="block text-sm text-stone-700"><span className="mb-2 block">Teléfono</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickClienteForm.telefono} onChange={(event) => setQuickClienteForm((current) => ({ ...current, telefono: event.target.value }))} /></label>
-                    <label className="block text-sm text-stone-700"><span className="mb-2 block">Email</span><input type="email" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickClienteForm.email} onChange={(event) => setQuickClienteForm((current) => ({ ...current, email: event.target.value }))} /></label>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setQuickClienteOpen(false)} disabled={quickClienteSubmitting}>Cancelar</button>
-                      <button type="submit" className="rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" disabled={quickClienteSubmitting}>{quickClienteSubmitting ? 'Guardando...' : 'Guardar cliente'}</button>
-                    </div>
-                  </form>
-                ) : null}
               </div>
+
               <div className="space-y-3">
                 <SelectWithCreateAction
                   label="Servicio"
@@ -557,10 +434,7 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
                   onChange={(value) => applyServiceSelection(value)}
                   options={servicioOptions}
                   placeholder="Seleccioná un servicio"
-                  onCreate={() => {
-                    setQuickServicioOpen((current) => !current);
-                    setQuickServicioError(null);
-                  }}
+                  onCreate={() => onCreateServicio({ fecha: form.fecha, horaInicio: form.horaInicio, horaFin: form.horaFin, barberoId: form.barberoId, clienteId: form.clienteId })}
                   createLabel="+ Nuevo"
                   createAriaLabel="Crear servicio"
                   disabled={!selectedBarber}
@@ -576,22 +450,6 @@ export function AppointmentDialog({ open, turno, preset, clientes, servicios, ba
                   emptyText={availableCatalogServices.length === 0 ? 'Sin servicios todavía. Creá uno para usarlo en este turno.' : null}
                   errorText={selectorErrors.servicioId}
                 />
-                {quickServicioOpen ? (
-                  <form className="space-y-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4" onSubmit={(event) => void handleQuickServicioSubmit(event)}>
-                    <p className="text-sm font-semibold text-ink">Nuevo servicio</p>
-                    {quickServicioError ? <FieldMessage tone="error">{quickServicioError}</FieldMessage> : <FieldMessage tone="muted">Al guardarlo se selecciona automáticamente y ajusta la duración del turno.</FieldMessage>}
-                    <label className="block text-sm text-stone-700"><span className="mb-2 block">Nombre</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickServicioForm.nombre} onChange={(event) => setQuickServicioForm((current) => ({ ...current, nombre: event.target.value }))} /></label>
-                    <label className="block text-sm text-stone-700"><span className="mb-2 block">Categoría</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickServicioForm.categoria} onChange={(event) => setQuickServicioForm((current) => ({ ...current, categoria: event.target.value }))} /></label>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="block text-sm text-stone-700"><span className="mb-2 block">Duración (min)</span><input type="number" min={15} step={15} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickServicioForm.duracionMinutos} onChange={(event) => setQuickServicioForm((current) => ({ ...current, duracionMinutos: event.target.value }))} /></label>
-                      <label className="block text-sm text-stone-700"><span className="mb-2 block">Precio</span><input type="number" min={0} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={quickServicioForm.precio} onChange={(event) => setQuickServicioForm((current) => ({ ...current, precio: event.target.value }))} /></label>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setQuickServicioOpen(false)} disabled={quickServicioSubmitting}>Cancelar</button>
-                      <button type="submit" className="rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" disabled={quickServicioSubmitting}>{quickServicioSubmitting ? 'Guardando...' : 'Guardar servicio'}</button>
-                    </div>
-                  </form>
-                ) : null}
               </div>
             </div>
             <label className="block text-sm text-stone-700"><span className="mb-2 block">Observación</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.observaciones} onChange={(event) => setForm((current) => ({ ...current, observaciones: event.target.value }))} /></label>
