@@ -177,6 +177,72 @@ test('PUT /api/landing-config acepta slug válido y lo normaliza a lowercase', a
   }
 });
 
+test('PUT /api/landing-config acepta campos URL opcionales con espacios en blanco y los limpia', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-url-whitespace'),
+        landingInstagram: '   ',
+        landingFacebook: '   ',
+        landingTiktok: '   ',
+        landingWebsite: '   ',
+        landingEmail: '   ',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(saved.instagramUrl, null);
+    assert.equal(saved.facebookUrl, null);
+    assert.equal(saved.tiktokUrl, null);
+    assert.equal(saved.websiteUrl, null);
+    assert.equal(saved.publicEmail, null);
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PUT /api/landing-config normaliza URLs públicas sin protocolo', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-url-normalized'),
+        landingInstagram: 'instagram.com/barberosfashion',
+        landingWebsite: 'josefina.barberos.fashion',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(saved.instagramUrl, 'https://instagram.com/barberosfashion');
+    assert.equal(saved.websiteUrl, 'https://josefina.barberos.fashion');
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('PUT /api/public-booking-settings acepta payload legacy y no reexpone el flag removido', async () => {
   const app = await buildServer();
   const fixture = await createLandingFixture();

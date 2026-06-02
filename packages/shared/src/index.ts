@@ -790,6 +790,56 @@ export const landingGalleryItemSchema = z.object({
   subtitle: z.string().trim().max(180).optional().nullable(),
 });
 
+function optionalTrimmedUrlSchema() {
+  return z.union([z.string(), z.null(), z.undefined()]).transform((value, context) => {
+    if (value == null) {
+      return null;
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const normalized = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+    const parsed = z.string().url().safeParse(normalized);
+    if (!parsed.success) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Invalid url',
+      });
+      return z.NEVER;
+    }
+
+    return normalized;
+  });
+}
+
+function optionalTrimmedEmailSchema() {
+  return z.union([z.string(), z.null(), z.undefined()]).transform((value, context) => {
+    if (value == null) {
+      return null;
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const parsed = z.string().email().safeParse(trimmed);
+    if (!parsed.success) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Invalid email',
+      });
+      return z.NEVER;
+    }
+
+    return trimmed;
+  });
+}
+
 export const landingConfigSchema = z.object({
   landingEnabled: z.boolean(),
   bookingEnabled: z.boolean().default(false),
@@ -817,11 +867,11 @@ export const landingConfigSchema = z.object({
   landingAboutTurnos: z.string().trim().max(160).optional().nullable(),
   landingPrimaryColor: z.string().trim().max(20).optional().nullable(),
   landingWhatsapp: z.string().trim().max(40).optional().nullable(),
-  landingInstagram: z.string().trim().url().optional().or(z.literal('')).nullable(),
-  landingFacebook: z.string().trim().url().optional().or(z.literal('')).nullable(),
-  landingTiktok: z.string().trim().url().optional().or(z.literal('')).nullable(),
-  landingWebsite: z.string().trim().url().optional().or(z.literal('')).nullable(),
-  landingEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  landingInstagram: optionalTrimmedUrlSchema(),
+  landingFacebook: optionalTrimmedUrlSchema(),
+  landingTiktok: optionalTrimmedUrlSchema(),
+  landingWebsite: optionalTrimmedUrlSchema(),
+  landingEmail: optionalTrimmedEmailSchema(),
   landingPhone: z.string().trim().max(40).optional().nullable(),
   landingAddress: z.string().trim().max(160).optional().nullable(),
   landingCity: z.string().trim().max(80).optional().nullable(),
