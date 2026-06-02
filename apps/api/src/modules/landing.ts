@@ -10,6 +10,7 @@ import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
 import { prisma } from '../lib/prisma';
 import { ensureBarberiaSettings } from '../services/public-booking';
+import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
@@ -172,10 +173,12 @@ function buildPublicBookingNotificationPayload(input: {
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
+  replyToEmail?: string | null;
   branchName: string;
   serviceName: string;
   barberName?: string | null;
   startsAt: Date;
+  portalUrl?: string | null;
 }) {
   const formattedDate = input.startsAt.toLocaleString('es-AR', {
     day: '2-digit',
@@ -187,13 +190,33 @@ function buildPublicBookingNotificationPayload(input: {
   const businessName = input.businessName ?? 'la barbería';
   const whatsapp = normalizeWhatsappPhone(input.customerPhone);
   const subject = `Actualización de solicitud en ${businessName}`;
-  const text = `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.\n\nSucursal: ${input.branchName}\nServicio: ${input.serviceName}\nProfesional: ${input.barberName ?? 'A confirmar'}\nHorario propuesto: ${formattedDate}\n\nSi necesitás cambios, respondé este mensaje.`;
+  const textSections = [
+    `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.`,
+    `Sucursal: ${input.branchName}`,
+    `Servicio: ${input.serviceName}`,
+    `Profesional: ${input.barberName ?? 'A confirmar'}`,
+    `Horario propuesto: ${formattedDate}`,
+  ];
+
+  if (input.portalUrl) {
+    textSections.push('', `Gestioná tu solicitud desde este enlace seguro: ${input.portalUrl}`);
+  }
+
+  if (input.replyToEmail) {
+    textSections.push('', `Si respondés este mensaje, llegará al salón en ${input.replyToEmail}.`);
+  }
+
+  textSections.push('', 'Si necesitás cambios, también podés responder este mensaje o usar el enlace seguro.');
+  const text = textSections.join('\n');
 
   return {
     whatsappUrl: whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}` : null,
     emailUrl: input.customerEmail ? `mailto:${encodeURIComponent(input.customerEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` : null,
     subject,
     messageText: text,
+    portalUrl: input.portalUrl ?? null,
+    replyToEmail: input.replyToEmail ?? null,
+    replyToConfigured: Boolean(input.replyToEmail),
   };
 }
 
@@ -201,6 +224,7 @@ async function deliverPublicBookingEmail(params: {
   to: string | null | undefined;
   subject: string;
   messageText: string;
+  replyTo?: string | null;
 }) {
   if (!params.to) {
     return {
@@ -209,6 +233,7 @@ async function deliverPublicBookingEmail(params: {
       messageId: null as string | null,
       error: 'La solicitud no tiene email del cliente.',
       from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+      replyTo: params.replyTo ?? null,
     };
   }
 
@@ -219,6 +244,7 @@ async function deliverPublicBookingEmail(params: {
       text: params.messageText,
       html: `<pre style="font-family:inherit;white-space:pre-wrap">${params.messageText}</pre>`,
       from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+      replyTo: params.replyTo ?? undefined,
     });
 
     return {
@@ -227,6 +253,7 @@ async function deliverPublicBookingEmail(params: {
       messageId: null as string | null,
       error: null as string | null,
       from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+      replyTo: params.replyTo ?? null,
     };
   } catch (error) {
     return {
@@ -235,6 +262,7 @@ async function deliverPublicBookingEmail(params: {
       messageId: null as string | null,
       error: error instanceof Error ? error.message : 'No se pudo enviar el email por SMTP.',
       from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
+      replyTo: params.replyTo ?? null,
     };
   }
 }
@@ -1086,7 +1114,14 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       include: {
-        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barberia: {
+          select: {
+            id: true,
+            nombre: true,
+            cuenta: { select: { businessName: true } },
+            landingConfig: { select: { publicEmail: true } },
+          },
+        },
         barber: { select: { id: true, nombre: true, apellido: true } },
         service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
         sucursal: { select: { id: true, nombre: true } },
@@ -1105,6 +1140,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         customerName: bookingRequest.customerName,
         customerPhone: bookingRequest.customerPhone,
         customerEmail: bookingRequest.customerEmail,
+        replyToEmail: bookingRequest.barberia.landingConfig?.publicEmail ?? null,
         branchName: bookingRequest.sucursal.nombre,
         serviceName: bookingRequest.service.nombre,
         barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
@@ -1180,7 +1216,14 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         requestedEndsAt,
       },
       include: {
-        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barberia: {
+          select: {
+            id: true,
+            nombre: true,
+            cuenta: { select: { businessName: true } },
+            landingConfig: { select: { publicEmail: true } },
+          },
+        },
         barber: { select: { id: true, nombre: true, apellido: true } },
         service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
         sucursal: { select: { id: true, nombre: true } },
@@ -1195,6 +1238,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         customerName: updated.customerName,
         customerPhone: updated.customerPhone,
         customerEmail: updated.customerEmail,
+        replyToEmail: updated.barberia.landingConfig?.publicEmail ?? null,
         branchName: updated.sucursal.nombre,
         serviceName: updated.service.nombre,
         barberName: updated.barber ? `${updated.barber.nombre} ${updated.barber.apellido}` : null,
@@ -1218,7 +1262,14 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       include: {
-        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barberia: {
+          select: {
+            id: true,
+            nombre: true,
+            cuenta: { select: { businessName: true } },
+            landingConfig: { select: { publicEmail: true } },
+          },
+        },
         barber: { select: { id: true, nombre: true, apellido: true } },
         service: { select: { id: true, nombre: true } },
         sucursal: { select: { id: true, nombre: true } },
@@ -1229,15 +1280,26 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return reply.notFound('Solicitud pública no encontrada.');
     }
 
+    const issuedPortalToken = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: bookingRequest.barberiaId,
+      publicBookingRequestId: bookingRequest.id,
+      metadata: {
+        issuedFrom: 'INTERNAL_NOTIFY',
+      },
+    }));
+
+    const replyToEmail = bookingRequest.barberia.landingConfig?.publicEmail ?? null;
     const notificationPayload = buildPublicBookingNotificationPayload({
       businessName: bookingRequest.barberia.cuenta?.businessName,
       customerName: bookingRequest.customerName,
       customerPhone: bookingRequest.customerPhone,
       customerEmail: bookingRequest.customerEmail,
+      replyToEmail,
       branchName: bookingRequest.sucursal.nombre,
       serviceName: bookingRequest.service.nombre,
       barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
       startsAt: bookingRequest.requestedStartsAt,
+      portalUrl: issuedPortalToken.portalUrl,
     });
 
     if (input.channel === 'whatsapp') {
@@ -1249,6 +1311,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           entityId: bookingRequest.id,
           metadataJson: {
             hasWhatsappTarget: Boolean(notificationPayload.whatsappUrl),
+            customerPortalIncluded: Boolean(notificationPayload.portalUrl),
           },
         },
       });
@@ -1264,11 +1327,25 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       };
     }
 
+    const replyTo = resolvePublicBookingReplyTo({
+      publicEmail: replyToEmail,
+      businessName: bookingRequest.barberia.cuenta?.businessName ?? bookingRequest.barberia.nombre,
+    });
     const emailDelivery = await deliverPublicBookingEmail({
       to: bookingRequest.customerEmail,
       subject: notificationPayload.subject,
       messageText: notificationPayload.messageText,
+      replyTo,
     });
+
+    if (emailDelivery.sent) {
+      await prisma.publicBookingRequest.update({
+        where: { id: bookingRequest.id },
+        data: {
+          publicLastEmailSentAt: new Date(),
+        },
+      });
+    }
 
     await prisma.technicalAuditLog.create({
       data: {
@@ -1282,6 +1359,8 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           messageId: emailDelivery.messageId,
           error: emailDelivery.error,
           from: emailDelivery.from,
+          replyTo: emailDelivery.replyTo,
+          customerPortalIncluded: Boolean(notificationPayload.portalUrl),
         },
       },
     });
@@ -1293,6 +1372,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       messageId: emailDelivery.messageId,
       error: emailDelivery.error,
       from: emailDelivery.from,
+      replyTo: emailDelivery.replyTo,
       notification: notificationPayload,
     };
   });
@@ -1419,6 +1499,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           status: 'APPROVED',
           approvedAt: new Date(),
           approvedByUserId: request.authUser!.id,
+          approvedTurnoId: createdTurno.id,
         },
       });
 

@@ -468,6 +468,10 @@ enum PublicBookingLeadStatus {
   DISCARDED
 }
 
+enum PublicBookingAccessTokenPurpose {
+  CUSTOMER_PORTAL
+}
+
 enum PublicBookingSource {
   PUBLIC_LANDING
 }
@@ -1032,6 +1036,7 @@ model Barberia {
   publicBookingRequests      PublicBookingRequest[]
   publicBookingHolds         PublicBookingHold[]
   publicBookingLeads         PublicBookingLead[]
+  publicBookingAccessTokens  PublicBookingAccessToken[]
   appNotifications           AppNotification[]
 
   @@index([cuentaId])
@@ -1288,6 +1293,7 @@ model Turno {
   servicio         Servicio        @relation(fields: [servicioId], references: [id], onDelete: Restrict)
   movimientoCaja   MovimientoCaja? @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
   venta            Venta?
+  approvedPublicBookingRequest PublicBookingRequest? @relation("ApprovedPublicBookingTurno")
 
   @@index([barberiaId, fecha])
   @@index([barberoId, fecha])
@@ -1756,19 +1762,49 @@ model PublicBookingRequest {
   updatedAt         DateTime                   @updatedAt
   approvedAt        DateTime?
   approvedByUserId  String?
+  approvedTurnoId   String?                    @unique
   rejectedAt        DateTime?
   rejectionReason   String?
+  customerConfirmedAt DateTime?
+  customerCancelledAt DateTime?
+  customerChangeRequestedAt DateTime?
+  customerChangeRequestMessage String?
+  customerChangeRequestedDatePreference String?
+  customerChangeRequestedTimePreference String?
+  publicLastEmailSentAt DateTime?
   barberia          Barberia                   @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   sucursal          Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
   barber            Barbero?                   @relation(fields: [barberId], references: [id], onDelete: SetNull)
   service           Servicio                   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   customer          Cliente?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
   approvedByUser    Usuario?                   @relation("ApprovedPublicBookingRequests", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  approvedTurno     Turno?                     @relation("ApprovedPublicBookingTurno", fields: [approvedTurnoId], references: [id], onDelete: SetNull)
+  accessTokens      PublicBookingAccessToken[]
 
   @@index([barberiaId, status, requestedStartsAt])
   @@index([sucursalId, requestedStartsAt])
   @@index([barberId, requestedStartsAt])
   @@index([customerId])
+}
+
+model PublicBookingAccessToken {
+  id                     String                         @id @default(cuid())
+  barberiaId             String
+  publicBookingRequestId String
+  purpose                PublicBookingAccessTokenPurpose @default(CUSTOMER_PORTAL)
+  tokenHash              String                         @unique
+  expiresAt              DateTime?
+  revokedAt              DateTime?
+  lastUsedAt             DateTime?
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @updatedAt
+  metadataJson           Json?
+  barberia               Barberia                       @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  publicBookingRequest   PublicBookingRequest           @relation(fields: [publicBookingRequestId], references: [id], onDelete: Cascade)
+
+  @@index([barberiaId, purpose, revokedAt])
+  @@index([publicBookingRequestId, purpose, revokedAt])
+  @@index([expiresAt])
 }
 
 model PublicBookingHold {

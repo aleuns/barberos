@@ -136,6 +136,58 @@ export async function createAppointmentRequestNotifications(
   return result.count;
 }
 
+export async function createAppointmentRequestUpdatedNotifications(
+  tx: Prisma.TransactionClient,
+  input: {
+    barberiaId: string;
+    cuentaId: string | null;
+    requestId: string;
+    title: string;
+    message: string;
+    severity?: AppNotificationSeverity;
+  },
+) {
+  const recipients = await tx.usuarioBarberia.findMany({
+    where: {
+      barberiaId: input.barberiaId,
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'appointments')),
+      },
+      usuario: { activo: true },
+    },
+    select: { usuarioId: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const targetUrl = `/app/solicitudes-publicas?requestId=${encodeURIComponent(input.requestId)}`;
+  const result = await tx.appNotification.createMany({
+    data: recipients.map((recipient) => ({
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      userId: recipient.usuarioId,
+      type: 'APPOINTMENT_REQUEST_UPDATED',
+      severity: input.severity ?? 'ACTION_REQUIRED',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'APPOINTMENT_REQUESTS',
+      title: input.title,
+      message: input.message,
+      targetUrl,
+      entityType: 'PUBLIC_BOOKING_REQUEST',
+      entityId: input.requestId,
+      metadata: {
+        source: 'PUBLIC_LANDING',
+        requestId: input.requestId,
+      },
+    })),
+  });
+
+  return result.count;
+}
+
 export async function createAccountBillingNotifications(
   tx: Prisma.TransactionClient,
   input: {

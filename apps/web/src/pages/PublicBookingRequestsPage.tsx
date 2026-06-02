@@ -33,6 +33,9 @@ type PublicBookingRequestDetail = PublicBookingRequestRow & {
     emailUrl: string | null;
     subject?: string;
     messageText: string;
+    portalUrl?: string | null;
+    replyToEmail?: string | null;
+    replyToConfigured?: boolean;
   } | null;
 };
 
@@ -44,11 +47,15 @@ type PublicBookingNotifyResponse = {
   messageId?: string | null;
   error?: string | null;
   from?: string | null;
+  replyTo?: string | null;
   notification: {
     whatsappUrl: string | null;
     emailUrl: string | null;
     subject?: string;
     messageText: string;
+    portalUrl?: string | null;
+    replyToEmail?: string | null;
+    replyToConfigured?: boolean;
   };
 };
 
@@ -531,7 +538,10 @@ export function PublicBookingRequestsPage() {
       }
 
       if (response.data.sent) {
-        setSuccessMessage(`Email reenviado por SMTP desde ${response.data.from ?? 'la cuenta configurada'}.`);
+        const replyToMessage = response.data.replyTo
+          ? ` Reply-To activo: ${response.data.replyTo}.`
+          : ' Sin Reply-To público del salón configurado.';
+        setSuccessMessage(`Email reenviado por SMTP desde ${response.data.from ?? 'la cuenta configurada'}.${replyToMessage}`);
       } else {
         setError(response.data.error ?? 'No se pudo reenviar el email por SMTP.');
       }
@@ -780,6 +790,10 @@ export function PublicBookingRequestsPage() {
                 <p>Duración solicitada: <span className="font-semibold text-ink">{Math.max(toMinutes(requestForm.horaFin) - toMinutes(requestForm.horaInicio), 0)} min</span></p>
                 <p className="mt-1">Cliente vinculado: <span className="font-semibold text-ink">{selectedRequest.customer ? `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}` : 'Sin cliente interno asociado'}</span></p>
                 {selectedRequest.notification?.messageText ? <p className="mt-2 text-xs text-stone-500">La re-notificación usa un mensaje prearmado con la última versión del turno.</p> : null}
+                {selectedRequest.notification?.replyToConfigured
+                  ? <p className="mt-1 text-xs text-stone-500">Si el cliente responde el email, llega al salón configurado en la landing.</p>
+                  : <p className="mt-1 text-xs text-amber-700">Configurá un email público en la landing si querés que las respuestas vayan directo al salón.</p>}
+                {selectedRequest.notification?.portalUrl ? <p className="mt-1 text-xs text-stone-500">El mensaje incluye un enlace seguro para que el cliente confirme, pida cambio o avise cancelación sin login.</p> : null}
               </div>
 
               <div className="flex flex-wrap gap-2">

@@ -2,16 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
+import { env } from '../lib/env';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
+import { secretService } from '../services/secret.service';
+import { systemSettingsService } from '../services/system-settings.service';
+import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
 
 type BookingFixture = {
   accountId: string;
+  accountBusinessName: string;
   barberiaId: string;
   sucursalId: string;
   secondSucursalId?: string;
   ownerId: string;
   ownerEmail: string;
+  publicReplyToEmail: string;
   barberoId: string;
   secondBarberoId?: string;
   serviceAId: string;
@@ -93,6 +99,7 @@ async function createPublicBookingFixture(
           bookingWhatsappText: 'Quiero reservar desde la landing.',
           slug: `landing-${suffix}`,
           title: `Landing ${suffix}`,
+          publicEmail: `turnos-${suffix}@example.com`,
         },
       },
     },
@@ -156,11 +163,13 @@ async function createPublicBookingFixture(
 
   return {
     accountId: account.id,
+    accountBusinessName: account.businessName,
     barberiaId: barberia.id,
     sucursalId: barberia.sucursales[0].id,
     secondSucursalId: barberia.sucursales[1]?.id,
     ownerId: owner.id,
     ownerEmail: owner.email,
+    publicReplyToEmail: barberia.landingConfig!.publicEmail!,
     barberoId: barbero.id,
     secondBarberoId: secondBarbero?.id ?? undefined,
     serviceAId: serviceA.id,
@@ -290,6 +299,65 @@ async function cleanupPublicBookingFixture(fixture: BookingFixture) {
   await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
   await prisma.cuenta.delete({ where: { id: fixture.accountId } });
   await prisma.usuario.deleteMany({ where: { id: fixture.ownerId } });
+}
+
+async function cleanupSmtpConfig() {
+  await prisma.systemSecret.deleteMany({ where: { key: { in: ['smtp.user', 'smtp.pass'] } } });
+  await prisma.systemSetting.deleteMany({ where: { key: { in: ['smtp.host', 'smtp.port', 'smtp.secure', 'smtp.from', 'smtp.reply_to', 'smtp.last_error'] } } });
+}
+
+async function configureSmtpForTest(actorUserId: string) {
+  await cleanupSmtpConfig();
+
+  await systemSettingsService.setSetting({
+    key: 'smtp.host',
+    value: 'smtp.test.local',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+  await systemSettingsService.setSetting({
+    key: 'smtp.port',
+    value: '587',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+  await systemSettingsService.setSetting({
+    key: 'smtp.secure',
+    value: 'false',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+  await systemSettingsService.setSetting({
+    key: 'smtp.from',
+    value: 'Barberos Test <no-reply@example.com>',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+  await systemSettingsService.setSetting({
+    key: 'smtp.reply_to',
+    value: 'support@example.com',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+  await secretService.setSecret({
+    key: 'smtp.user',
+    value: 'tester@example.com',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+  await secretService.setSecret({
+    key: 'smtp.pass',
+    value: 'smtp-test-password',
+    category: 'communications',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
 }
 
 test.afterEach(() => {
@@ -1015,6 +1083,188 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds exige y respeta la Su
     const body = response.json();
     assert.equal(body.branch.sucursalId, fixture.secondSucursalId);
     assert.equal(body.professional.professionalId, fixture.secondBarberoId);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/notify reenvia email con Reply-To del salón y link seguro de portal', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const previousAppBaseUrl = process.env.APP_BASE_URL;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousEncryptionKey = env.SYSTEM_SECRET_ENCRYPTION_KEY;
+  process.env.APP_BASE_URL = 'https://app.barberos.test';
+
+  try {
+    process.env.NODE_ENV = 'test';
+    env.SYSTEM_SECRET_ENCRYPTION_KEY = 'test-public-booking-smtp-key-123456';
+    await configureSmtpForTest(fixture.ownerId);
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/notify`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: { channel: 'email' },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      sent: boolean;
+      replyTo?: string | null;
+      notification: { portalUrl?: string | null; replyToConfigured?: boolean; messageText: string };
+    };
+
+    assert.equal(body.sent, true);
+    assert.equal(body.replyTo, resolvePublicBookingReplyTo({
+      publicEmail: fixture.publicReplyToEmail,
+      businessName: fixture.accountBusinessName,
+    }));
+    assert.equal(body.notification.replyToConfigured, true);
+    assert.ok(body.notification.portalUrl?.startsWith('https://app.barberos.test/booking/'));
+    assert.match(body.notification.messageText, /Gestioná tu solicitud desde este enlace seguro:/);
+
+    const persistedToken = await prisma.publicBookingAccessToken.findFirst({
+      where: { publicBookingRequestId: requestId },
+    });
+    assert.ok(persistedToken);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.ok(updatedRequest.publicLastEmailSentAt);
+  } finally {
+    process.env.APP_BASE_URL = previousAppBaseUrl;
+    process.env.NODE_ENV = previousNodeEnv;
+    env.SYSTEM_SECRET_ENCRYPTION_KEY = previousEncryptionKey;
+    await cleanupSmtpConfig();
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve guarda el approvedTurnoId en la solicitud pública', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T11:00:00.000Z');
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { turnoId: string };
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(request.approvedTurnoId, body.turnoId);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/booking-access/:token/confirm registra confirmación del cliente y crea notificación interna', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const getResponse = await app.inject({
+      method: 'GET',
+      url: `/api/public/booking-access/${issued.rawToken}`,
+    });
+
+    assert.equal(getResponse.statusCode, 200);
+    const getBody = getResponse.json() as { actions: { canConfirm: boolean } };
+    assert.equal(getBody.actions.canConfirm, true);
+
+    const confirmResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/confirm`,
+    });
+
+    assert.equal(confirmResponse.statusCode, 200);
+    const confirmBody = confirmResponse.json() as { booking: { customerActions: { confirmedAt?: string | null } } };
+    assert.ok(confirmBody.booking.customerActions.confirmedAt);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.ok(updatedRequest.customerConfirmedAt);
+
+    const notificationCount = await prisma.appNotification.count({
+      where: {
+        barberiaId: fixture.barberiaId,
+        entityId: requestId,
+        type: 'APPOINTMENT_REQUEST_UPDATED',
+      },
+    });
+    assert.ok(notificationCount > 0);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

@@ -31,6 +31,7 @@ import { ReportesPage } from './pages/ReportesPage';
 import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
+import { PublicBookingCustomerPortalPage } from './pages/PublicBookingCustomerPortalPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
 import { PublicBookingRequestsPage } from './pages/PublicBookingRequestsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -247,6 +248,7 @@ export default function App() {
       <Route path="verify-email" element={<VerifyEmailPage />} />
       <Route path="/landing/:publicSlug" element={<PublicLandingPage />} />
       <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
+      <Route path="/booking/:token" element={<PublicBookingCustomerPortalPage />} />
       <Route path="/app" element={<Protected />}>
         <Route element={<SecuritySetupGate />}>
           <Route index element={<AppEntry />} />

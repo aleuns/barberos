@@ -16,6 +16,10 @@ export const PUBLIC_RATE_LIMITS = {
   bookings: { limit: 5, windowMs: 15 * 60 * 1000 },
   'booking-holds': { limit: 8, windowMs: 15 * 60 * 1000 },
   'booking-requests': { limit: 8, windowMs: 15 * 60 * 1000 },
+  'booking-access:get': { limit: 20, windowMs: 15 * 60 * 1000 },
+  'booking-access:confirm': { limit: 8, windowMs: 15 * 60 * 1000 },
+  'booking-access:request-change': { limit: 8, windowMs: 15 * 60 * 1000 },
+  'booking-access:cancel': { limit: 8, windowMs: 15 * 60 * 1000 },
   'whatsapp-leads': { limit: 10, windowMs: 15 * 60 * 1000 },
 } satisfies Record<string, PublicRateLimitBucket>;
 

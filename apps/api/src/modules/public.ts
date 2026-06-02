@@ -16,13 +16,20 @@ import {
   createPublicBookingRequest,
   createPublicWhatsappLead,
   confirmPublicAutoBooking,
+  getPublicAvailability,
   hasPublishedLandingAccess,
   isPublishedLanding,
   isPublicBookingEnabled,
   loadPublicLandingContext,
   serializePublicLanding,
-  getPublicAvailability,
 } from '../services/public-booking';
+import {
+  cancelPublicBookingFromCustomerPortal,
+  confirmPublicBookingCustomerPortal,
+  getPublicBookingCustomerPortal,
+  PublicBookingCustomerPortalError,
+  requestPublicBookingCustomerChange,
+} from '../services/public-booking-access';
 import { previewBenefitCode } from '../services/benefit-codes.service';
 
 const contactLeadSchema = z.object({
@@ -36,11 +43,33 @@ const contactLeadSchema = z.object({
   message: z.string().trim().optional().default(''),
 });
 
+const publicBookingAccessTokenParamsSchema = z.object({
+  token: z.string().trim().min(20).max(512),
+});
+
+const publicBookingCustomerChangeRequestSchema = z.object({
+  message: z.string().trim().min(3).max(1000),
+  requestedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')).nullable(),
+  requestedTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal('')).nullable(),
+});
+
 function getPublicClientKey(request: { headers: Record<string, string | string[] | undefined>; ip: string }, scope: string) {
   const forwarded = request.headers['x-forwarded-for'];
   const forwardedValue = Array.isArray(forwarded) ? forwarded[0] : forwarded;
   const rawIp = forwardedValue?.split(',')[0]?.trim() || request.ip || 'unknown';
   return `${scope}:${rawIp}`;
+}
+
+function sendPublicBookingPortalError(reply: Parameters<FastifyInstance['get']>[2] extends (...args: infer A) => any ? never : never, error: unknown) {
+  if (error instanceof PublicBookingCustomerPortalError) {
+    return reply.code(error.statusCode).send({
+      message: error.message,
+    });
+  }
+
+  return reply.code(400).send({
+    message: error instanceof Error ? error.message : 'No pudimos procesar la acción pública.',
+  });
 }
 
 export async function registerPublicRoutes(app: FastifyInstance) {
@@ -380,6 +409,87 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       });
     } catch (error) {
       return reply.conflict(error instanceof Error ? error.message : 'No pudimos registrar la solicitud de turno.');
+    }
+  });
+
+  app.get('/public/booking-access/:token', async (request, reply) => {
+    const rateLimit = consumePublicRateLimit('booking-access:get', getPublicClientKey(request, 'booking-access:get'));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados accesos recientes desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const params = publicBookingAccessTokenParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await getPublicBookingCustomerPortal(params.token);
+    } catch (error) {
+      return sendPublicBookingPortalError(reply, error);
+    }
+  });
+
+  app.post('/public/booking-access/:token/confirm', async (request, reply) => {
+    const rateLimit = consumePublicRateLimit('booking-access:confirm', getPublicClientKey(request, 'booking-access:confirm'));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados intentos recientes desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const params = publicBookingAccessTokenParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await confirmPublicBookingCustomerPortal(params.token);
+    } catch (error) {
+      return sendPublicBookingPortalError(reply, error);
+    }
+  });
+
+  app.post('/public/booking-access/:token/request-change', async (request, reply) => {
+    const rateLimit = consumePublicRateLimit('booking-access:request-change', getPublicClientKey(request, 'booking-access:request-change'));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados intentos recientes desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const params = publicBookingAccessTokenParamsSchema.parse(request.params ?? {});
+    const input = publicBookingCustomerChangeRequestSchema.parse(request.body ?? {});
+
+    try {
+      return await requestPublicBookingCustomerChange(params.token, {
+        message: input.message,
+        requestedDate: input.requestedDate?.trim() || null,
+        requestedTime: input.requestedTime?.trim() || null,
+      });
+    } catch (error) {
+      return sendPublicBookingPortalError(reply, error);
+    }
+  });
+
+  app.post('/public/booking-access/:token/cancel', async (request, reply) => {
+    const rateLimit = consumePublicRateLimit('booking-access:cancel', getPublicClientKey(request, 'booking-access:cancel'));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados intentos recientes desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const params = publicBookingAccessTokenParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await cancelPublicBookingFromCustomerPortal(params.token);
+    } catch (error) {
+      return sendPublicBookingPortalError(reply, error);
     }
   });
 
