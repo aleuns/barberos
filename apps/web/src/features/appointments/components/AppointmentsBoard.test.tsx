@@ -50,6 +50,21 @@ function createTurnoFixture(partial?: Partial<AppointmentRecord>): AppointmentRe
   };
 }
 
+function getNextDateForDay(dayOfWeek: number) {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  do {
+    date.setDate(date.getDate() + 1);
+  } while (date.getDay() !== dayOfWeek);
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+const nextAvailableDate = getNextDateForDay(1);
+
 describe('AppointmentsBoard', () => {
   afterEach(() => {
     cleanup();
@@ -62,7 +77,7 @@ describe('AppointmentsBoard', () => {
       <AppointmentsBoard
         barberos={[barberoFixture]}
         turnos={[]}
-        date="2026-06-01"
+        date={nextAvailableDate}
         loading={false}
         containerRef={{ current: null }}
         onOpenCreate={onOpenCreate}
@@ -71,11 +86,40 @@ describe('AppointmentsBoard', () => {
     );
 
     const availableCell = screen.getByRole('button', { name: 'Horario disponible a las 18:00. Click para crear turno.' });
-    fireEvent.mouseDown(availableCell);
+    fireEvent.click(availableCell);
+
+    await waitFor(() => expect(onOpenCreate).toHaveBeenCalledWith({
+      fecha: nextAvailableDate,
+      horaInicio: '18:00',
+      horaFin: '18:30',
+      barberoId: 'barbero_1',
+    }));
+  });
+
+  it('mantiene la creación por arrastre cuando se selecciona más de un slot', async () => {
+    const onOpenCreate = vi.fn();
+
+    render(
+      <AppointmentsBoard
+        barberos={[barberoFixture]}
+        turnos={[]}
+        date={nextAvailableDate}
+        loading={false}
+        containerRef={{ current: null }}
+        onOpenCreate={onOpenCreate}
+        onOpenEdit={vi.fn()}
+      />,
+    );
+
+    const startCell = screen.getByRole('button', { name: 'Horario disponible a las 18:00. Click para crear turno.' });
+    const endCell = screen.getByRole('button', { name: 'Horario disponible a las 18:15. Click para crear turno.' });
+
+    fireEvent.mouseDown(startCell);
+    fireEvent.mouseMove(endCell, { buttons: 1 });
     fireEvent.mouseUp(window);
 
     await waitFor(() => expect(onOpenCreate).toHaveBeenCalledWith({
-      fecha: '2026-06-01',
+      fecha: nextAvailableDate,
       horaInicio: '18:00',
       horaFin: '18:30',
       barberoId: 'barbero_1',
@@ -87,7 +131,7 @@ describe('AppointmentsBoard', () => {
       <AppointmentsBoard
         barberos={[barberoFixture]}
         turnos={[createTurnoFixture({ estado: 'PENDIENTE' })]}
-        date="2026-06-01"
+        date={nextAvailableDate}
         loading={false}
         containerRef={{ current: null }}
         onOpenCreate={vi.fn()}

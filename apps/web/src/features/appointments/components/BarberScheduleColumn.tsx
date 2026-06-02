@@ -136,6 +136,13 @@ export function BarberScheduleColumn({ barbero, date, slots, turnos, disabledSlo
               }
               onStartSelection(barbero.id, slotState.slot.index, true);
             }}
+            onClick={() => {
+              if (!slotState.isAvailable) {
+                return;
+              }
+
+              createSingleSlot(slotState.slot.index);
+            }}
             onKeyDown={(event) => {
               if (!slotState.isAvailable || (event.key !== 'Enter' && event.key !== ' ')) {
                 return;
