@@ -23,8 +23,8 @@ const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
 
 function planPillClass(plan: LandingPlan) {
   return plan.featured
-    ? 'border-[#7f83ff] bg-[linear-gradient(180deg,#ffffff_0%,#f4f2ff_100%)] shadow-[0_18px_44px_rgba(94,92,240,0.14)]'
-    : 'border-[#dce8fb] bg-white shadow-[0_18px_44px_rgba(77,124,255,0.08)]';
+    ? 'border-gold/35 bg-[linear-gradient(180deg,rgba(39,31,24,0.98)_0%,rgba(18,18,18,0.98)_100%)] shadow-[0_18px_44px_rgba(176,122,70,0.18)]'
+    : 'border-white/10 bg-[linear-gradient(180deg,rgba(28,24,22,0.96)_0%,rgba(12,12,12,0.98)_100%)] shadow-[0_18px_44px_rgba(0,0,0,0.22)]';
 }
 
 function renderPriceBlock(
@@ -96,38 +96,38 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
   return (
     <section id="planes" className="py-7 sm:py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-[linear-gradient(180deg,#f9fcff_0%,#eef5ff_100%)] px-2 py-4 text-slate-900 shadow-[0_40px_120px_rgba(18,37,74,0.3)] sm:rounded-[2.75rem] sm:px-5 sm:py-6 lg:px-6">
-          <div className="absolute inset-x-0 top-0 h-40 bg-[radial-gradient(circle_at_top,_rgba(71,145,255,0.18),_transparent_58%)]" />
+        <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-[linear-gradient(180deg,rgba(26,23,20,0.98)_0%,rgba(10,10,10,1)_100%)] px-2 py-4 text-ivory shadow-[0_40px_120px_rgba(0,0,0,0.38)] sm:rounded-[2.75rem] sm:px-5 sm:py-6 lg:px-6">
+          <div className="absolute inset-x-0 top-0 h-40 bg-[radial-gradient(circle_at_top,_rgba(215,176,113,0.18),_transparent_58%)]" />
 
           <div className="relative">
             <div className="mx-auto max-w-3xl text-center">
-              <h2 className="mt-1 text-[1.78rem] font-semibold leading-[1.02] text-slate-900 sm:mt-4 sm:text-5xl">
+              <h2 className="mt-1 text-[1.78rem] font-semibold leading-[1.02] text-ivory sm:mt-4 sm:text-5xl">
                 <span className="sm:hidden">Elegí el plan para tu Salón</span>
                 <span className="hidden sm:inline">Elegí el plan comercial que acompaña la etapa de tu Salón</span>
               </h2>
-              <p className="mx-auto mt-2 max-w-2xl text-[13px] leading-5 text-slate-600 sm:mt-4 sm:text-base sm:leading-7">
+              <p className="mx-auto mt-2 max-w-2xl text-[13px] leading-5 text-mist sm:mt-4 sm:text-base sm:leading-7">
                 <span>Compará precio, alcance y beneficios clave de cada plan.</span>
               </p>
             </div>
 
             <div className="mt-5 flex flex-col items-center gap-3 sm:mt-10">
-              <div className="relative inline-flex w-full max-w-[21rem] rounded-[1.3rem] bg-white p-1.5 shadow-[0_16px_40px_rgba(64,123,255,0.18)] ring-1 ring-[#d9e6ff] sm:w-auto sm:max-w-none sm:rounded-full">
-                <div className="absolute -top-3 right-3 rounded-md bg-[#ff6b2c] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-lg sm:-top-4 sm:right-4 sm:px-3 sm:text-[11px]">
+              <div className="relative inline-flex w-full max-w-[21rem] rounded-[1.3rem] bg-white/[0.04] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.22)] ring-1 ring-white/10 sm:w-auto sm:max-w-none sm:rounded-full">
+                <div className="absolute -top-3 right-3 rounded-md bg-copper px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-obsidian shadow-lg sm:-top-4 sm:right-4 sm:px-3 sm:text-[11px]">
                   Ahorra hasta {maxSavings}%
                 </div>
                 <div
-                  className={`absolute bottom-1.5 top-1.5 w-[calc(50%-0.375rem)] rounded-full bg-[linear-gradient(135deg,#5b5df0,#6f47e6)] shadow-[0_16px_36px_rgba(92,93,240,0.34)] transition-transform duration-300 ${billingCycle === 'monthly' ? 'translate-x-0' : 'translate-x-full'}`}
+                  className={`absolute bottom-1.5 top-1.5 w-[calc(50%-0.375rem)] rounded-full bg-[linear-gradient(135deg,#d7b071,#b07a46)] shadow-[0_16px_36px_rgba(176,122,70,0.28)] transition-transform duration-300 ${billingCycle === 'monthly' ? 'translate-x-0' : 'translate-x-full'}`}
                 />
                 <button
                   type="button"
-                  className={`relative min-w-0 flex-1 rounded-full px-4 py-3 text-sm font-semibold transition sm:min-w-[160px] sm:px-6 ${billingCycle === 'monthly' ? 'text-white' : 'text-slate-600'}`}
+                  className={`relative min-w-0 flex-1 rounded-full px-4 py-3 text-sm font-semibold transition sm:min-w-[160px] sm:px-6 ${billingCycle === 'monthly' ? 'text-obsidian' : 'text-mist'}`}
                   onClick={() => setBillingCycle('monthly')}
                 >
                   Pago mensual
                 </button>
                 <button
                   type="button"
-                  className={`relative min-w-0 flex-1 rounded-full px-4 py-3 text-sm font-semibold transition sm:min-w-[160px] sm:px-6 ${billingCycle === 'annual' ? 'text-white' : 'text-slate-600'}`}
+                  className={`relative min-w-0 flex-1 rounded-full px-4 py-3 text-sm font-semibold transition sm:min-w-[160px] sm:px-6 ${billingCycle === 'annual' ? 'text-obsidian' : 'text-mist'}`}
                   onClick={() => setBillingCycle('annual')}
                 >
                   Pago anual
@@ -155,49 +155,49 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">{plan.eyebrow}</p>
-                        <h3 className="mt-1 text-[2rem] font-semibold leading-none tracking-tight text-slate-900 sm:text-[2.35rem]">{plan.name}</h3>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-copper/90">{plan.eyebrow}</p>
+                        <h3 className="mt-1 text-[2rem] font-semibold leading-none tracking-tight text-ivory sm:text-[2.35rem]">{plan.name}</h3>
                       </div>
                       {plan.badge ? (
-                        <span className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] ${plan.featured ? 'bg-[#4739d1] text-white' : 'bg-[#edf3ff] text-slate-700'}`}>
+                        <span className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] ${plan.featured ? 'bg-gold text-obsidian' : 'bg-white/8 text-mist'}`}>
                           {plan.badge}
                         </span>
                       ) : null}
                     </div>
 
-                    <p className="mt-3 text-sm leading-6 text-slate-600 sm:min-h-[3rem]">{plan.compactDescription}</p>
+                    <p className="mt-3 text-sm leading-6 text-mist sm:min-h-[3rem]">{plan.compactDescription}</p>
 
-                    <div className="mt-4 rounded-[1.25rem] bg-[#f8fbff] px-4 py-4 ring-1 ring-[#e5eefc] sm:min-h-[10.5rem] sm:px-5">
+                    <div className="mt-4 rounded-[1.25rem] bg-white/[0.04] px-4 py-4 ring-1 ring-white/8 sm:min-h-[10.5rem] sm:px-5">
                       {billingCycle === 'annual' && !pricing.isFreePlan ? (
-                        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-mist/70">
                           <span className="line-through">{formatPlanCurrency(pricing.monthlyReferenceTotal)}</span>
-                          <span className="rounded-sm bg-[#eef2f8] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-700">
+                          <span className="rounded-sm bg-copper/15 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-gold">
                             Ahorra {pricing.savings}%
                           </span>
                         </div>
                       ) : null}
 
-                      <div className="mt-2 flex items-end gap-1 text-slate-900">
+                      <div className="mt-2 flex items-end gap-1 text-ivory">
                         <span className={`${pricing.priceSize} font-semibold leading-none tracking-tight`}>
                           {pricing.isFreePlan ? 'Gratis' : formatPlanCurrency(pricing.monthlyDisplay)}
                         </span>
-                        {!pricing.isFreePlan ? <span className="pb-1 text-xl text-slate-700">/mes</span> : null}
+                        {!pricing.isFreePlan ? <span className="pb-1 text-xl text-mist">/mes</span> : null}
                       </div>
 
-                      <p className="mt-2 text-sm font-semibold text-slate-800">{pricing.cycleText}</p>
+                      <p className="mt-2 text-sm font-semibold text-mist">{pricing.cycleText}</p>
                     </div>
 
                     <a
                       href={registerHref}
-                      className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-[#36a700] px-5 py-3.5 text-sm font-semibold uppercase tracking-[0.05em] text-white transition hover:bg-[#309300] sm:text-base"
+                      className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-gold px-5 py-3.5 text-sm font-semibold uppercase tracking-[0.05em] text-obsidian transition hover:bg-sand sm:text-base"
                     >
                       {plan.cta}
                     </a>
 
-                    <ul className="mt-4 space-y-2.5 text-sm leading-6 text-slate-700 sm:min-h-[10rem]">
+                    <ul className="mt-4 space-y-2.5 text-sm leading-6 text-mist sm:min-h-[10rem]">
                       {plan.compactHighlights.map((item) => (
                         <li key={item} className="flex gap-2.5">
-                          <span className={`mt-2 h-2 w-2 shrink-0 rounded-full ${plan.featured ? 'bg-[#4739d1]' : 'bg-[#4d7cff]'}`} />
+                          <span className={`mt-2 h-2 w-2 shrink-0 rounded-full ${plan.featured ? 'bg-gold' : 'bg-copper'}`} />
                           <span>{item}</span>
                         </li>
                       ))}
@@ -205,7 +205,7 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
 
                     <button
                       type="button"
-                      className="mt-4 inline-flex items-center justify-between rounded-xl border border-[#d7e2f7] bg-white/70 px-4 py-3 text-sm font-semibold text-slate-700"
+                      className="mt-4 inline-flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-ivory"
                       aria-expanded={isExpanded}
                       onClick={() => setExpandedPlanId(isExpanded ? null : plan.id)}
                     >
@@ -214,24 +214,24 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
                     </button>
 
                     {isExpanded ? (
-                      <div className="mt-4 space-y-4 border-t border-[#dde7f9] pt-4">
+                      <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
                         <section>
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">Límites sugeridos</p>
-                          <ul className="mt-3 space-y-2.5 text-sm leading-6 text-slate-700">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-copper/90">Límites sugeridos</p>
+                          <ul className="mt-3 space-y-2.5 text-sm leading-6 text-mist">
                             {plan.limits.map((item) => (
                               <li key={item} className="flex gap-2.5">
-                                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[#4d7cff]" />
+                                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-copper" />
                                 <span>{item}</span>
                               </li>
                             ))}
                           </ul>
                         </section>
                         <section>
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">Incluye</p>
-                          <ul className="mt-3 space-y-2.5 text-sm leading-6 text-slate-700">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-copper/90">Incluye</p>
+                          <ul className="mt-3 space-y-2.5 text-sm leading-6 text-mist">
                             {plan.includes.map((item) => (
                               <li key={item} className="flex gap-2.5">
-                                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[#6f47e6]" />
+                                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-gold" />
                                 <span>{item}</span>
                               </li>
                             ))}
