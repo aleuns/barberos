@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TurnosPage } from './TurnosPage';
 
 const realDate = Date;
@@ -62,12 +62,14 @@ describe('TurnosPage', () => {
   const mockedNow = new realDate('2026-06-02T10:00:00.000Z');
 
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.setSystemTime(mockedNow);
   });
 
   afterEach(() => {
     cleanup();
     agendaState.setSelectedDate.mockReset();
+    vi.useRealTimers();
   });
 
   it('muestra la leyenda y el banner de primer uso cuando no hay turnos', () => {
