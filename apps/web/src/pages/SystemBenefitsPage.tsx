@@ -278,8 +278,49 @@ function toIsoDateTime(value: string) {
   return value ? new Date(value).toISOString() : null;
 }
 
+type BenefitWorkbenchTab = 'templates' | 'assignments' | 'codes';
+
+function createEmptyTemplateForm() {
+  return {
+    code: '',
+    name: '',
+    description: '',
+    accessStatus: 'ACTIVE' as AccessStatus,
+    effectivePlan: 'PROFESSIONAL' as AccountPlan | '',
+    allowsPermanent: false,
+    defaultDurationDays: '',
+  };
+}
+
+function createEmptyAssignmentForm(templateId = '') {
+  return {
+    templateId,
+    permanent: false,
+    durationDays: '',
+    reason: '',
+  };
+}
+
+function createEmptyCodeForm(templateId = '') {
+  return {
+    code: '',
+    benefitTemplateId: templateId,
+    scope: 'CAMPAIGN' as BenefitCodeScope,
+    status: 'ACTIVE' as BenefitCodeStatus,
+    maxUses: '',
+    startsAt: '',
+    expiresAt: '',
+    reason: '',
+  };
+}
+
+const primaryButtonClassName = 'rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60';
+const secondaryButtonClassName = 'rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-white';
+const ghostButtonClassName = 'rounded-2xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-white';
+
 export function SystemBenefitsPage() {
   const [searchParams] = useSearchParams();
+  const preselectedAccountId = searchParams.get('accountId')?.trim() ?? '';
   const [templates, setTemplates] = useState<BenefitTemplate[]>([]);
   const [assignments, setAssignments] = useState<BenefitAssignment[]>([]);
   const [activeAssignments, setActiveAssignments] = useState<BenefitAssignment[]>([]);
@@ -287,6 +328,10 @@ export function SystemBenefitsPage() {
   const [codesSummary, setCodesSummary] = useState<BenefitCodesResponse['summary']>({ total: 0, active: 0, inactive: 0, expired: 0, revoked: 0 });
   const [summary, setSummary] = useState<AssignmentsResponse['summary']>({ total: 0, active: 0, revoked: 0, expired: 0 });
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | 'REVOKED' | 'EXPIRED'>('ACTIVE');
+  const [activeTab, setActiveTab] = useState<BenefitWorkbenchTab>(preselectedAccountId ? 'assignments' : 'templates');
+  const [templateEditorVisible, setTemplateEditorVisible] = useState(false);
+  const [assignmentEditorVisible, setAssignmentEditorVisible] = useState(Boolean(preselectedAccountId));
+  const [codeEditorVisible, setCodeEditorVisible] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accountQuery, setAccountQuery] = useState('');
@@ -305,35 +350,12 @@ export function SystemBenefitsPage() {
   const [editingCodeId, setEditingCodeId] = useState<string | null>(null);
   const [codeApplyDraft, setCodeApplyDraft] = useState<{ codeId: string; reason: string } | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
-  const [templateForm, setTemplateForm] = useState({
-    code: '',
-    name: '',
-    description: '',
-    accessStatus: 'ACTIVE' as AccessStatus,
-    effectivePlan: 'PROFESSIONAL' as AccountPlan | '',
-    allowsPermanent: false,
-    defaultDurationDays: '',
-  });
-  const [assignmentForm, setAssignmentForm] = useState({
-    templateId: '',
-    permanent: false,
-    durationDays: '',
-    reason: '',
-  });
-  const [codeForm, setCodeForm] = useState({
-    code: '',
-    benefitTemplateId: '',
-    scope: 'CAMPAIGN' as BenefitCodeScope,
-    status: 'ACTIVE' as BenefitCodeStatus,
-    maxUses: '',
-    startsAt: '',
-    expiresAt: '',
-    reason: '',
-  });
+  const [templateForm, setTemplateForm] = useState(createEmptyTemplateForm);
+  const [assignmentForm, setAssignmentForm] = useState(() => createEmptyAssignmentForm());
+  const [codeForm, setCodeForm] = useState(() => createEmptyCodeForm());
 
   const selectedTemplate = templates.find((template) => template.id === assignmentForm.templateId) ?? null;
   const activeOverlays = activeAssignments.filter((assignment) => assignment.accessOverlay?.isApplicableNow);
-  const preselectedAccountId = searchParams.get('accountId')?.trim() ?? '';
   const codeFormError = benefitCodeFormatError(codeForm.code);
 
   async function loadAssignments(nextStatus = statusFilter) {
@@ -403,6 +425,8 @@ export function SystemBenefitsPage() {
         setAccountQuery(exactMatch.businessName);
         setAccountResults(data.items);
         setSelectedAccount(exactMatch);
+        setActiveTab('assignments');
+        setAssignmentEditorVisible(true);
         setCodeAccountQuery(exactMatch.businessName);
         setCodeAccountResults(data.items);
         setSelectedCodeAccount(exactMatch);
@@ -478,15 +502,8 @@ export function SystemBenefitsPage() {
         allowsPermanent: templateForm.allowsPermanent,
         defaultDurationDays: templateForm.defaultDurationDays ? Number(templateForm.defaultDurationDays) : null,
       });
-      setTemplateForm({
-        code: '',
-        name: '',
-        description: '',
-        accessStatus: 'ACTIVE',
-        effectivePlan: 'PROFESSIONAL',
-        allowsPermanent: false,
-        defaultDurationDays: '',
-      });
+      setTemplateForm(createEmptyTemplateForm());
+      setTemplateEditorVisible(false);
       await loadPage(statusFilter);
     } catch (submitError) {
       setActionError(humanizeApiError(submitError, { fallback: 'No pudimos crear el template de beneficio.' }));
@@ -529,16 +546,8 @@ export function SystemBenefitsPage() {
       }
 
       setEditingCodeId(null);
-      setCodeForm({
-        code: '',
-        benefitTemplateId: templates[0]?.id ?? '',
-        scope: 'CAMPAIGN',
-        status: 'ACTIVE',
-        maxUses: '',
-        startsAt: '',
-        expiresAt: '',
-        reason: '',
-      });
+      setCodeForm(createEmptyCodeForm(templates[0]?.id ?? ''));
+      setCodeEditorVisible(false);
       await loadAssignments(statusFilter);
     } catch (submitError) {
       setActionError(humanizeApiError(submitError, { fallback: 'No pudimos guardar el código de beneficio.' }));
@@ -548,6 +557,9 @@ export function SystemBenefitsPage() {
   }
 
   function handleEditCode(code: BenefitCode) {
+    setActiveTab('codes');
+    setCodeEditorVisible(true);
+    setActionError(null);
     setEditingCodeId(code.id);
     setCodeForm({
       code: code.code,
@@ -563,16 +575,8 @@ export function SystemBenefitsPage() {
 
   function handleCancelCodeEdit() {
     setEditingCodeId(null);
-    setCodeForm({
-      code: '',
-      benefitTemplateId: templates[0]?.id ?? '',
-      scope: 'CAMPAIGN',
-      status: 'ACTIVE',
-      maxUses: '',
-      startsAt: '',
-      expiresAt: '',
-      reason: '',
-    });
+    setCodeEditorVisible(false);
+    setCodeForm(createEmptyCodeForm(templates[0]?.id ?? ''));
   }
 
   async function handleToggleCodeStatus(code: BenefitCode) {
@@ -661,10 +665,11 @@ export function SystemBenefitsPage() {
         durationDays: assignmentForm.permanent || !assignmentForm.durationDays ? null : Number(assignmentForm.durationDays),
         reason: assignmentForm.reason.trim(),
       });
-      setAssignmentForm((current) => ({ ...current, permanent: false, durationDays: '', reason: '' }));
+      setAssignmentForm(createEmptyAssignmentForm(assignmentForm.templateId));
       setSelectedAccount(null);
       setAccountQuery('');
       setAccountResults([]);
+      setAssignmentEditorVisible(false);
       await loadAssignments(statusFilter);
     } catch (submitError) {
       setActionError(humanizeApiError(submitError, { fallback: 'No pudimos asignar el beneficio seleccionado.' }));
@@ -736,497 +741,639 @@ export function SystemBenefitsPage() {
           <p className="mt-2 font-display text-3xl text-ink lg:mt-3">{summary.expired}</p>
         </div>
       </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)]">
-        <form onSubmit={handleTemplateSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-          <div>
-            <h2 className="font-display text-2xl text-ink">Nuevo template</h2>
-            <p className="mt-1 text-sm text-stone-600">Definí el beneficio reutilizable que luego vas a asignar manualmente desde Superadmin.</p>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Código</span>
-              <input value={templateForm.code} onChange={(event) => setTemplateForm((current) => ({ ...current, code: event.target.value }))} placeholder="overlay_cortesia" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-            </label>
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Nombre</span>
-              <input value={templateForm.name} onChange={(event) => setTemplateForm((current) => ({ ...current, name: event.target.value }))} placeholder="Acceso cortesía" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-            </label>
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Status de acceso</span>
-              <select value={templateForm.accessStatus} onChange={(event) => setTemplateForm((current) => ({ ...current, accessStatus: event.target.value as AccessStatus }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-                <option value="ACTIVE">Activo</option>
-                <option value="TRIAL">Trial</option>
-                <option value="GRACE_PERIOD">Gracia</option>
-              </select>
-            </label>
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</span>
-              <select value={templateForm.effectivePlan} onChange={(event) => setTemplateForm((current) => ({ ...current, effectivePlan: event.target.value as AccountPlan | '' }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-                <option value="">Sin cambio</option>
-                <option value="INITIAL">Inicial</option>
-                <option value="PROFESSIONAL">Profesional</option>
-                <option value="MULTI_BRANCH">Multi Sucursal</option>
-              </select>
-            </label>
-            <label className="text-sm text-stone-700 md:col-span-2">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Descripción</span>
-              <textarea value={templateForm.description} onChange={(event) => setTemplateForm((current) => ({ ...current, description: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
-            </label>
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Duración por defecto (días)</span>
-              <input value={templateForm.defaultDurationDays} onChange={(event) => setTemplateForm((current) => ({ ...current, defaultDurationDays: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-            </label>
-            <label className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
-              <input type="checkbox" checked={templateForm.allowsPermanent} onChange={(event) => setTemplateForm((current) => ({ ...current, allowsPermanent: event.target.checked }))} />
-              Permite asignación permanente
-            </label>
-          </div>
-          <button type="submit" disabled={templateBusy} className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-            {templateBusy ? 'Guardando...' : 'Crear template'}
-          </button>
-        </form>
+      <section className="rounded-3xl border border-stone-200 bg-white p-3 shadow-sm sm:p-4 lg:p-5">
+        <div role="tablist" aria-label="Dominios de beneficios" className="grid gap-2 sm:grid-cols-3">
+          {[
+            { id: 'templates', label: 'Templates', helper: `${templates.length} cargados` },
+            { id: 'assignments', label: 'Asignaciones', helper: `${summary.total} en historial` },
+            { id: 'codes', label: 'Códigos', helper: `${codesSummary.total} creados` },
+          ].map((tab) => {
+            const isActive = activeTab === tab.id;
 
-        <form onSubmit={handleAssignmentSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-          <div>
-            <h2 className="font-display text-2xl text-ink">Asignaciones</h2>
-            <p className="mt-1 text-sm text-stone-600">Otorgá overlays auditables. Sólo puede existir un overlay activo aplicable por cuenta al mismo tiempo.</p>
-          </div>
-          <label className="text-sm text-stone-700">
-            <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta</span>
-            <input aria-label="Buscar cuenta" value={accountQuery} onChange={(event) => setAccountQuery(event.target.value)} placeholder="Cuenta, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-          </label>
-          {selectedAccount ? (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-              <p className="font-semibold">{selectedAccount.businessName}</p>
-              <p className="mt-1 text-xs">{selectedAccount.owner ? `${selectedAccount.owner.nombre} ${selectedAccount.owner.apellido} · ${selectedAccount.owner.email}` : 'Sin owner visible'} · {planLabel(selectedAccount.plan)}</p>
-            </div>
-          ) : null}
-          {!selectedAccount && accountResults.length > 0 ? (
-            <div className="space-y-2 rounded-2xl border border-stone-200 bg-stone-50 p-3">
-              {accountResults.map((item) => (
-                <button key={item.id} type="button" onClick={() => setSelectedAccount(item)} className="block w-full rounded-2xl border border-stone-200 bg-white px-3 py-2 text-left text-sm text-stone-800 transition hover:border-stone-300">
-                  <span className="block font-semibold">{item.businessName}</span>
-                  <span className="mt-1 block text-xs text-stone-500">{item.owner?.email ?? 'Sin owner'} · {planLabel(item.plan)} · ID {item.id}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {!selectedAccount && accountQuery.trim().length >= 2 && accountResults.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
-              No encontramos cuentas para esa búsqueda. Probá con nombre comercial, owner o email.
-            </div>
-          ) : null}
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Template</span>
-              <select value={assignmentForm.templateId} onChange={(event) => setAssignmentForm((current) => ({ ...current, templateId: event.target.value, permanent: false }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-                <option value="">Seleccionar</option>
-                {templates.filter((template) => template.active).map((template) => (
-                  <option key={template.id} value={template.id}>{template.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Duración manual (días)</span>
-              <input aria-label="Duración manual" value={assignmentForm.durationDays} onChange={(event) => setAssignmentForm((current) => ({ ...current, durationDays: event.target.value }))} disabled={assignmentForm.permanent} inputMode="numeric" placeholder={selectedTemplate?.defaultDurationDays ? String(selectedTemplate.defaultDurationDays) : 'Ej. 14'} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none disabled:bg-stone-100" />
-            </label>
-            <label className="md:col-span-2 flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
-              <input type="checkbox" checked={assignmentForm.permanent} disabled={!selectedTemplate?.allowsPermanent} onChange={(event) => setAssignmentForm((current) => ({ ...current, permanent: event.target.checked, durationDays: '' }))} />
-              Permanente sólo para acuerdos comerciales especiales
-            </label>
-            {assignmentForm.permanent ? (
-              <div className={`md:col-span-2 rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>
-                Este beneficio no tiene vencimiento. Usalo sólo para acuerdos comerciales especiales. La acción quedará auditada.
-              </div>
-            ) : null}
-            <label className="md:col-span-2 text-sm text-stone-700">
-              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo operativo</span>
-              <textarea aria-label="Motivo de asignación" value={assignmentForm.reason} onChange={(event) => setAssignmentForm((current) => ({ ...current, reason: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
-            </label>
-          </div>
-          <button type="submit" disabled={assignBusy} className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-            {assignBusy ? 'Asignando...' : 'Asignar beneficio'}
-          </button>
-        </form>
-      </div>
-
-      <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 className="font-display text-2xl text-ink">Plantillas</h2>
-            <p className="mt-1 text-sm text-stone-600">Catálogo base para beneficios manuales. No modifica providers, webhooks ni cobros.</p>
-          </div>
-        </div>
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          {templates.length === 0 ? <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-stone-500">Todavía no hay plantillas. Creá la primera para empezar a otorgar beneficios auditables.</div> : templates.map((template) => (
-            <article key={template.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-stone-900">{template.name}</p>
-                  <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">{template.code}</p>
-                </div>
-                <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
-                  {template.active ? 'Activo' : 'Pausado'}
-                </span>
-              </div>
-              <p className="mt-3 text-sm text-stone-600">{template.description || 'Sin descripción cargada.'}</p>
-              <dl className="mt-4 grid gap-2 text-xs text-stone-500 sm:grid-cols-2">
-                <div>
-                  <dt>Status aplicado</dt>
-                  <dd className="mt-1 text-sm font-medium text-stone-900">{accessStatusLabel(template.accessStatus)}</dd>
-                </div>
-                <div>
-                  <dt>Plan efectivo</dt>
-                  <dd className="mt-1 text-sm font-medium text-stone-900">{planLabel(template.effectivePlan)}</dd>
-                </div>
-                <div>
-                  <dt>Duración por defecto</dt>
-                  <dd className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin default'}</dd>
-                </div>
-                <div>
-                  <dt>Permanente</dt>
-                  <dd className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Permitido' : 'No'}</dd>
-                </div>
-              </dl>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <form onSubmit={handleCodeSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
-            <div>
-              <h2 className="font-display text-2xl text-ink">Códigos</h2>
-              <p className="mt-1 text-sm text-stone-600">Creá códigos de campaña asociados a un template existente. No modifican Mercado Pago, Rebill ni la suscripción real.</p>
-            </div>
-            <div className={`rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>
-              Aplicar un código crea una asignación de beneficio. Si el beneficio otorga acceso, también crea un overlay. No modifica Mercado Pago, Rebill ni la suscripción real.
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Código</span>
-                <input aria-label="Código de beneficio" value={codeForm.code} onChange={(event) => setCodeForm((current) => ({ ...current, code: normalizeBenefitCodeInput(event.target.value) }))} placeholder="EXPO2026" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-              </label>
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio asociado</span>
-                <select value={codeForm.benefitTemplateId} onChange={(event) => setCodeForm((current) => ({ ...current, benefitTemplateId: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-                  <option value="">Seleccionar</option>
-                  {templates.map((template) => (
-                    <option key={template.id} value={template.id}>{template.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Alcance</span>
-                <select value={codeForm.scope} onChange={(event) => setCodeForm((current) => ({ ...current, scope: event.target.value as BenefitCodeScope }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-                  <option value="SUPERADMIN">Superadmin</option>
-                  <option value="CAMPAIGN">Campaña</option>
-                  <option value="PARTNER">Partner</option>
-                  <option value="INTERNAL">Interno</option>
-                </select>
-              </label>
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
-                <select value={codeForm.status} onChange={(event) => setCodeForm((current) => ({ ...current, status: event.target.value as BenefitCodeStatus }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-                  <option value="ACTIVE">Activo</option>
-                  <option value="INACTIVE">Inactivo</option>
-                  <option value="REVOKED">Revocado</option>
-                </select>
-              </label>
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Máximo de usos</span>
-                <input aria-label="Máximo de usos" value={codeForm.maxUses} onChange={(event) => setCodeForm((current) => ({ ...current, maxUses: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-              </label>
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Inicio</span>
-                <input aria-label="Inicio del código" type="datetime-local" value={codeForm.startsAt} onChange={(event) => setCodeForm((current) => ({ ...current, startsAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-              </label>
-              <label className="text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Vencimiento</span>
-                <input aria-label="Vencimiento del código" type="datetime-local" value={codeForm.expiresAt} onChange={(event) => setCodeForm((current) => ({ ...current, expiresAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-              </label>
-              <label className="md:col-span-2 text-sm text-stone-700">
-                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo / descripción</span>
-                <textarea aria-label="Motivo del código" value={codeForm.reason} onChange={(event) => setCodeForm((current) => ({ ...current, reason: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
-              </label>
-            </div>
-            {codeFormError ? <div className={`rounded-2xl border p-4 text-sm ${toneClass('critical')}`}>{codeFormError}</div> : null}
-            {!codeForm.maxUses ? <p className="text-sm text-stone-500">Sin límite de usos.</p> : null}
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={codeBusy} className="rounded-2xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-                {codeBusy ? 'Guardando...' : editingCodeId ? 'Guardar código' : 'Crear código'}
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id as BenefitWorkbenchTab)}
+                className={`rounded-2xl border px-4 py-3 text-left transition ${isActive ? 'border-copper bg-copper/10 text-ink' : 'border-stone-200 bg-stone-50 text-stone-600 hover:border-stone-300 hover:bg-white'}`}
+              >
+                <span className="block text-[11px] uppercase tracking-[0.18em] text-current/70">Dominio</span>
+                <span className="mt-1 block text-sm font-semibold text-current">{tab.label}</span>
+                <span className="mt-1 block text-xs text-current/70">{tab.helper}</span>
               </button>
-              {editingCodeId ? (
-                <button type="button" onClick={handleCancelCodeEdit} className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-white">
-                  Cancelar edición
-                </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 space-y-4">
+          {activeTab === 'templates' ? (
+            <div className="space-y-4" role="tabpanel" aria-label="Templates">
+              <section className="rounded-3xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="font-display text-2xl text-ink">Templates</h2>
+                    <p className="mt-1 text-sm text-stone-600">Catálogo base para beneficios manuales. No modifica providers, webhooks ni cobros.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null);
+                      setTemplateEditorVisible((current) => {
+                        if (current) {
+                          setTemplateForm(createEmptyTemplateForm());
+                        }
+
+                        return !current;
+                      });
+                    }}
+                    className={templateEditorVisible ? secondaryButtonClassName : primaryButtonClassName}
+                  >
+                    {templateEditorVisible ? 'Cerrar formulario' : 'Nuevo template'}
+                  </button>
+                </div>
+                <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                  {templates.length === 0 ? <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">Todavía no hay plantillas. Creá la primera para empezar a otorgar beneficios auditables.</div> : templates.map((template) => (
+                    <article key={template.id} className="rounded-2xl border border-stone-200 bg-white p-3.5 sm:p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-stone-900">{template.name}</p>
+                          <p className="mt-1 text-xs uppercase tracking-[0.18em] text-stone-500">{template.code}</p>
+                        </div>
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
+                          {template.active ? 'Activo' : 'Pausado'}
+                        </span>
+                      </div>
+                      <p className="mt-3 text-sm text-stone-600">{template.description || 'Sin descripción cargada.'}</p>
+                      <dl className="mt-4 grid gap-2 text-xs text-stone-500 sm:grid-cols-2">
+                        <div>
+                          <dt>Status aplicado</dt>
+                          <dd className="mt-1 text-sm font-medium text-stone-900">{accessStatusLabel(template.accessStatus)}</dd>
+                        </div>
+                        <div>
+                          <dt>Plan efectivo</dt>
+                          <dd className="mt-1 text-sm font-medium text-stone-900">{planLabel(template.effectivePlan)}</dd>
+                        </div>
+                        <div>
+                          <dt>Duración por defecto</dt>
+                          <dd className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin default'}</dd>
+                        </div>
+                        <div>
+                          <dt>Permanente</dt>
+                          <dd className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Permitido' : 'No'}</dd>
+                        </div>
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              {templateEditorVisible ? (
+                <form onSubmit={handleTemplateSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-display text-2xl text-ink">Nuevo template</h3>
+                      <p className="mt-1 text-sm text-stone-600">Definí el beneficio reutilizable que luego vas a asignar manualmente desde Superadmin.</p>
+                    </div>
+                    <button type="button" onClick={() => { setTemplateEditorVisible(false); setTemplateForm(createEmptyTemplateForm()); }} className={secondaryButtonClassName}>
+                      Cancelar
+                    </button>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Código</span>
+                      <input value={templateForm.code} onChange={(event) => setTemplateForm((current) => ({ ...current, code: event.target.value }))} placeholder="overlay_cortesia" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Nombre</span>
+                      <input value={templateForm.name} onChange={(event) => setTemplateForm((current) => ({ ...current, name: event.target.value }))} placeholder="Acceso cortesía" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Status de acceso</span>
+                      <select value={templateForm.accessStatus} onChange={(event) => setTemplateForm((current) => ({ ...current, accessStatus: event.target.value as AccessStatus }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="ACTIVE">Activo</option>
+                        <option value="TRIAL">Trial</option>
+                        <option value="GRACE_PERIOD">Gracia</option>
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</span>
+                      <select value={templateForm.effectivePlan} onChange={(event) => setTemplateForm((current) => ({ ...current, effectivePlan: event.target.value as AccountPlan | '' }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="">Sin cambio</option>
+                        <option value="INITIAL">Inicial</option>
+                        <option value="PROFESSIONAL">Profesional</option>
+                        <option value="MULTI_BRANCH">Multi Sucursal</option>
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700 md:col-span-2">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Descripción</span>
+                      <textarea value={templateForm.description} onChange={(event) => setTemplateForm((current) => ({ ...current, description: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Duración por defecto (días)</span>
+                      <input value={templateForm.defaultDurationDays} onChange={(event) => setTemplateForm((current) => ({ ...current, defaultDurationDays: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                      <input type="checkbox" checked={templateForm.allowsPermanent} onChange={(event) => setTemplateForm((current) => ({ ...current, allowsPermanent: event.target.checked }))} />
+                      Permite asignación permanente
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" disabled={templateBusy} className={primaryButtonClassName}>
+                      {templateBusy ? 'Guardando...' : 'Crear template'}
+                    </button>
+                    <button type="button" onClick={() => { setTemplateEditorVisible(false); setTemplateForm(createEmptyTemplateForm()); }} className={secondaryButtonClassName}>
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
               ) : null}
             </div>
-          </form>
+          ) : null}
 
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Activos</p>
-                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.active}</p>
-              </div>
-              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Inactivos</p>
-                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.inactive}</p>
-              </div>
-              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vencidos</p>
-                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.expired}</p>
-              </div>
-              <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Revocados</p>
-                <p className="mt-2 font-display text-2xl text-ink">{codesSummary.revoked}</p>
-              </div>
-            </div>
-            {codes.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-stone-500">Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.</div>
-            ) : (
-              <div className="space-y-3">
-                {codes.map((code) => {
-                  const isApplyOpen = codeApplyDraft?.codeId === code.id;
-                  return (
-                    <article key={code.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                        <div className="grid flex-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                          <div>
-                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Código</p>
-                            <p className="mt-1 font-semibold text-stone-900">{code.code}</p>
-                            <p className="mt-1 text-xs text-stone-500">{code.template.name}</p>
+          {activeTab === 'assignments' ? (
+            <div className="space-y-4" role="tabpanel" aria-label="Asignaciones">
+              <section className="rounded-3xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="font-display text-2xl text-ink">Asignaciones</h2>
+                    <p className="mt-1 text-sm text-stone-600">Lista operativa con overlays vigentes e histórico auditado. Sólo puede existir un overlay activo aplicable por cuenta al mismo tiempo.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null);
+                      setAssignmentEditorVisible((current) => !current);
+                    }}
+                    className={assignmentEditorVisible ? secondaryButtonClassName : primaryButtonClassName}
+                  >
+                    {assignmentEditorVisible ? 'Cerrar formulario' : 'Nueva asignación'}
+                  </button>
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
+                  <div>
+                    <h3 className="font-semibold text-ink">Overlays activos</h3>
+                    <p className="mt-1 text-sm text-stone-600">Mostramos sólo overlays que hoy aplican para acceso efectivo. Si existe uno nuevo solapado, el backend lo bloquea.</p>
+                  </div>
+                  {loading ? (
+                    <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-5 text-center text-sm text-stone-500">Cargando overlays activos...</div>
+                  ) : activeOverlays.length === 0 ? (
+                    <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-5 text-center text-sm text-stone-500">No hay overlays activos aplicables en este momento.</div>
+                  ) : (
+                    <div className="mt-4 grid gap-3 xl:grid-cols-2">
+                      {activeOverlays.map((assignment) => (
+                        <article key={assignment.id} className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="font-semibold text-emerald-950">{assignment.account.businessName}</p>
+                              <p className="mt-1 text-xs text-emerald-800">{assignment.account.owner?.email ?? 'Sin owner'} · Plan real {planLabel(assignment.account.plan)}</p>
+                            </div>
+                            <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass('ok')}`}>
+                              Overlay aplicando ahora
+                            </span>
                           </div>
-                          <div>
-                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Alcance</p>
-                            <p className="mt-1 text-sm font-medium text-stone-900">{benefitCodeScopeLabel(code.scope)}</p>
-                            <p className="mt-1 text-xs text-stone-500">Template {code.template.code}</p>
-                          </div>
-                          <div>
-                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usos</p>
-                            <p className="mt-1 text-sm font-medium text-stone-900">{code.usedCount}/{code.maxUses ?? '∞'}</p>
-                            <p className="mt-1 text-xs text-stone-500">Restantes {code.remainingUses ?? 'Sin límite'}</p>
-                          </div>
-                          <div>
-                            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Ventana</p>
-                            <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(code.startsAt)}</p>
-                            <p className="mt-1 text-xs text-stone-500">Vencimiento {formatDateTime(code.expiresAt)}</p>
-                          </div>
-                        </div>
-                        <div className="w-full max-w-sm space-y-3 xl:w-80">
-                          <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(benefitCodeTone(code.status))}`}>
-                            {benefitCodeStatusLabel(code.status)}
-                          </span>
-                          <div className="flex flex-wrap gap-2">
-                            <button type="button" onClick={() => handleEditCode(code)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-white">
-                              Editar
-                            </button>
-                            <button type="button" onClick={() => { void handleToggleCodeStatus(code); }} disabled={codeActionBusyId === code.id || code.status === 'REVOKED'} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-white disabled:opacity-60">
-                              {code.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
-                            </button>
-                            <button type="button" onClick={() => { setCodeApplyDraft({ codeId: code.id, reason: '' }); setActionError(null); }} className="rounded-2xl border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50">
-                              Aplicar a cuenta
-                            </button>
-                            <button type="button" onClick={() => { void handleCopyCode(code.code, code.id); }} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-white">
-                              {copiedCodeId === code.id ? 'Copiado' : 'Copiar código'}
-                            </button>
-                          </div>
-                          {isApplyOpen ? (
-                            <div className="rounded-2xl border border-emerald-200 bg-white p-3">
-                              <p className="text-sm font-semibold text-stone-900">Aplicar código</p>
-                              <p className="mt-1 text-xs text-stone-500">Seleccioná la cuenta destino y dejá motivo obligatorio de auditoría.</p>
-                              <label className="mt-3 block text-sm text-stone-700">
-                                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta</span>
-                                <input aria-label="Buscar cuenta para código" value={codeAccountQuery} onChange={(event) => setCodeAccountQuery(event.target.value)} placeholder="Cuenta, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
-                              </label>
-                              {selectedCodeAccount ? (
-                                <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-                                  <p className="font-semibold">{selectedCodeAccount.businessName}</p>
-                                  <p className="mt-1 text-xs">{selectedCodeAccount.owner ? `${selectedCodeAccount.owner.nombre} ${selectedCodeAccount.owner.apellido} · ${selectedCodeAccount.owner.email}` : 'Sin owner visible'} · {planLabel(selectedCodeAccount.plan)}</p>
+                          <dl className="mt-4 grid gap-3 text-sm text-emerald-950 sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Beneficio</dt>
+                              <dd className="mt-1 font-medium">{assignment.template.name}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Plan efectivo</dt>
+                              <dd className="mt-1 font-medium">{planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Inicio</dt>
+                              <dd className="mt-1 font-medium">{formatDateTime(assignment.accessOverlay?.startsAt ?? assignment.startsAt)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Vencimiento</dt>
+                              <dd className="mt-1 font-medium">{assignment.permanent ? 'Permanente' : formatDateTime(assignment.accessOverlay?.endsAt ?? assignment.endsAt)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Motivo</dt>
+                              <dd className="mt-1 font-medium">{assignment.reason ?? assignment.note ?? 'Sin motivo cargado'}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Creado por</dt>
+                              <dd className="mt-1 font-medium">{actorLabel(assignment.grantedByUser, assignment.grantedByUserId)}</dd>
+                            </div>
+                          </dl>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
+                  <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <h3 className="font-semibold text-ink">Historial de asignaciones</h3>
+                      <p className="mt-1 text-sm text-stone-600">Motivo, auditoría y vigencia real del overlay.</p>
+                    </div>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Filtro</span>
+                      <select value={statusFilter} onChange={(event) => { void handleStatusFilterChange(event.target.value as 'ACTIVE' | 'ALL' | 'REVOKED' | 'EXPIRED'); }} className="mt-2 rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="ACTIVE">Activas</option>
+                        <option value="ALL">Todas</option>
+                        <option value="REVOKED">Revocadas</option>
+                        <option value="EXPIRED">Vencidas</option>
+                      </select>
+                    </label>
+                  </div>
+                  {loading ? (
+                    <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-5 text-center text-sm text-stone-500">Cargando asignaciones...</div>
+                  ) : assignments.length === 0 ? (
+                    <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-5 text-center text-sm text-stone-500">No hay asignaciones para este filtro. Probá con otro estado o creá un beneficio nuevo.</div>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {assignments.map((assignment) => {
+                        const isRevokeOpen = revokeDraft?.assignmentId === assignment.id;
+
+                        return (
+                          <article key={assignment.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5">
+                            <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                              <div className="grid flex-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                                <div>
+                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Cuenta</p>
+                                  <p className="mt-1 font-semibold text-stone-900">{assignment.account.businessName}</p>
+                                  <p className="mt-1 text-xs text-stone-500">{assignment.account.owner?.email ?? 'Sin owner'} · Plan real {planLabel(assignment.account.plan)}</p>
                                 </div>
-                              ) : null}
-                              {!selectedCodeAccount && codeAccountResults.length > 0 ? (
-                                <div className="mt-3 space-y-2 rounded-2xl border border-stone-200 bg-stone-50 p-3">
-                                  {codeAccountResults.map((item) => (
-                                    <button key={item.id} type="button" onClick={() => setSelectedCodeAccount(item)} className="block w-full rounded-2xl border border-stone-200 bg-white px-3 py-2 text-left text-sm text-stone-800 transition hover:border-stone-300">
-                                      <span className="block font-semibold">{item.businessName}</span>
-                                      <span className="mt-1 block text-xs text-stone-500">{item.owner?.email ?? 'Sin owner'} · {planLabel(item.plan)} · ID {item.id}</span>
+                                <div>
+                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio</p>
+                                  <p className="mt-1 font-semibold text-stone-900">{assignment.template.name}</p>
+                                  <p className="mt-1 text-xs text-stone-500">{assignment.template.code} · {accessStatusLabel(assignment.accessOverlay?.accessStatus ?? assignment.template.accessStatus)}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Plan efectivo {planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</p>
+                                  {assignment.benefitCode?.code ? <p className="mt-1 text-xs text-stone-500">Código aplicado {assignment.benefitCode.code}</p> : null}
+                                </div>
+                                <div>
+                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vigencia</p>
+                                  <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(assignment.startsAt)}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Vencimiento {assignment.permanent ? 'Permanente' : formatDateTime(assignment.endsAt)}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Aplica ahora {assignment.accessOverlay?.isApplicableNow ? 'Sí' : 'No'}</p>
+                                </div>
+                                <div>
+                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Auditoría</p>
+                                  <p className="mt-1 text-sm text-stone-900">Motivo {assignment.reason ?? assignment.note ?? 'Sin motivo cargado'}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Creado por {actorLabel(assignment.grantedByUser, assignment.grantedByUserId)}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Revocado por {assignment.revokedByUserId ? actorLabel(assignment.revokedByUser, assignment.revokedByUserId) : 'No aplica'}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Motivo revocación {assignment.revokeReason ?? 'No aplica'}</p>
+                                </div>
+                              </div>
+                              <div className="w-full max-w-sm space-y-3 xl:w-72">
+                                <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(assignmentTone(assignment.status))}`}>
+                                  {assignmentStatusLabel(assignment.status)}
+                                </span>
+                                {assignment.status === 'ACTIVE' ? (
+                                  isRevokeOpen ? (
+                                    <div className="rounded-2xl border border-rose-200 bg-white p-3">
+                                      <p className="text-sm font-semibold text-stone-900">Confirmar revocación</p>
+                                      <p className="mt-1 text-xs text-stone-500">La revocación corta el acceso promocional y quedará auditada.</p>
+                                      <label className="mt-3 block text-sm text-stone-700">
+                                        <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo de revocación</span>
+                                        <textarea aria-label="Motivo de revocación" value={revokeDraft.reason} onChange={(event) => setRevokeDraft({ assignmentId: assignment.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                                      </label>
+                                      <div className="mt-3 flex flex-wrap gap-2">
+                                        <button type="button" onClick={() => { void handleRevoke(); }} disabled={revokeBusyId === assignment.id} className="rounded-2xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60">
+                                          {revokeBusyId === assignment.id ? 'Revocando...' : 'Confirmar revocación'}
+                                        </button>
+                                        <button type="button" onClick={() => setRevokeDraft(null)} className={ghostButtonClassName}>
+                                          Cancelar
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <button type="button" onClick={() => setRevokeDraft({ assignmentId: assignment.id, reason: '' })} className="rounded-2xl border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50">
+                                      Revocar
                                     </button>
-                                  ))}
-                                </div>
-                              ) : null}
-                              <label className="mt-3 block text-sm text-stone-700">
-                                <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo obligatorio</span>
-                                <textarea aria-label="Motivo para aplicar código" value={codeApplyDraft.reason} onChange={(event) => setCodeApplyDraft({ codeId: code.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
-                              </label>
-                              <div className="mt-3 flex flex-wrap gap-2">
-                                <button type="button" onClick={() => { void handleApplyCode(); }} disabled={codeActionBusyId === code.id} className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">
-                                  {codeActionBusyId === code.id ? 'Aplicando...' : 'Confirmar aplicación'}
-                                </button>
-                                <button type="button" onClick={() => setCodeApplyDraft(null)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
-                                  Cancelar
-                                </button>
+                                  )
+                                ) : (
+                                  <span className="text-xs text-stone-400">Sin acción disponible</span>
+                                )}
                               </div>
                             </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-        <div>
-          <h2 className="font-display text-2xl text-ink">Overlays activos</h2>
-          <p className="mt-1 text-sm text-stone-600">Mostramos sólo overlays que hoy aplican para acceso efectivo. Si existe uno nuevo solapado, el backend lo bloquea.</p>
-        </div>
-        {loading ? (
-          <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-6 text-center text-sm text-stone-500">Cargando overlays activos...</div>
-        ) : activeOverlays.length === 0 ? (
-          <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-stone-500">No hay overlays activos aplicables en este momento.</div>
-        ) : (
-          <div className="mt-4 grid gap-3 xl:grid-cols-2">
-            {activeOverlays.map((assignment) => (
-              <article key={assignment.id} className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-emerald-950">{assignment.account.businessName}</p>
-                    <p className="mt-1 text-xs text-emerald-800">{assignment.account.owner?.email ?? 'Sin owner'} · Plan real {planLabel(assignment.account.plan)}</p>
-                  </div>
-                  <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass('ok')}`}>
-                    Overlay aplicando ahora
-                  </span>
-                </div>
-                <dl className="mt-4 grid gap-3 text-sm text-emerald-950 sm:grid-cols-2">
-                  <div>
-                    <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Beneficio</dt>
-                    <dd className="mt-1 font-medium">{assignment.template.name}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Plan efectivo</dt>
-                    <dd className="mt-1 font-medium">{planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Inicio</dt>
-                    <dd className="mt-1 font-medium">{formatDateTime(assignment.accessOverlay?.startsAt ?? assignment.startsAt)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Vencimiento</dt>
-                    <dd className="mt-1 font-medium">{assignment.permanent ? 'Permanente' : formatDateTime(assignment.accessOverlay?.endsAt ?? assignment.endsAt)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Motivo</dt>
-                    <dd className="mt-1 font-medium">{assignment.reason ?? assignment.note ?? 'Sin motivo cargado'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Creado por</dt>
-                    <dd className="mt-1 font-medium">{actorLabel(assignment.grantedByUser, assignment.grantedByUserId)}</dd>
-                  </div>
-                </dl>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 className="font-display text-2xl text-ink">Asignaciones</h2>
-            <p className="mt-1 text-sm text-stone-600">Histórico operativo con motivo, auditoría y vigencia real del overlay.</p>
-          </div>
-          <label className="text-sm text-stone-700">
-            <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Filtro</span>
-            <select value={statusFilter} onChange={(event) => { void handleStatusFilterChange(event.target.value as 'ACTIVE' | 'ALL' | 'REVOKED' | 'EXPIRED'); }} className="mt-2 rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-              <option value="ACTIVE">Activas</option>
-              <option value="ALL">Todas</option>
-              <option value="REVOKED">Revocadas</option>
-              <option value="EXPIRED">Vencidas</option>
-            </select>
-          </label>
-        </div>
-        {loading ? (
-          <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-6 text-center text-sm text-stone-500">Cargando asignaciones...</div>
-        ) : assignments.length === 0 ? (
-          <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-stone-500">No hay asignaciones para este filtro. Probá con otro estado o creá un beneficio nuevo.</div>
-        ) : (
-          <div className="mt-4 space-y-3">
-            {assignments.map((assignment) => {
-              const isRevokeOpen = revokeDraft?.assignmentId === assignment.id;
-              return (
-                <article key={assignment.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-                  <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                    <div className="grid flex-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Cuenta</p>
-                        <p className="mt-1 font-semibold text-stone-900">{assignment.account.businessName}</p>
-                        <p className="mt-1 text-xs text-stone-500">{assignment.account.owner?.email ?? 'Sin owner'} · Plan real {planLabel(assignment.account.plan)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio</p>
-                        <p className="mt-1 font-semibold text-stone-900">{assignment.template.name}</p>
-                        <p className="mt-1 text-xs text-stone-500">{assignment.template.code} · {accessStatusLabel(assignment.accessOverlay?.accessStatus ?? assignment.template.accessStatus)}</p>
-                        <p className="mt-1 text-xs text-stone-500">Plan efectivo {planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</p>
-                        {assignment.benefitCode?.code ? <p className="mt-1 text-xs text-stone-500">Código aplicado {assignment.benefitCode.code}</p> : null}
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vigencia</p>
-                        <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(assignment.startsAt)}</p>
-                        <p className="mt-1 text-xs text-stone-500">Vencimiento {assignment.permanent ? 'Permanente' : formatDateTime(assignment.endsAt)}</p>
-                        <p className="mt-1 text-xs text-stone-500">Aplica ahora {assignment.accessOverlay?.isApplicableNow ? 'Sí' : 'No'}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Auditoría</p>
-                        <p className="mt-1 text-sm text-stone-900">Motivo {assignment.reason ?? assignment.note ?? 'Sin motivo cargado'}</p>
-                        <p className="mt-1 text-xs text-stone-500">Creado por {actorLabel(assignment.grantedByUser, assignment.grantedByUserId)}</p>
-                        <p className="mt-1 text-xs text-stone-500">Revocado por {assignment.revokedByUserId ? actorLabel(assignment.revokedByUser, assignment.revokedByUserId) : 'No aplica'}</p>
-                        <p className="mt-1 text-xs text-stone-500">Motivo revocación {assignment.revokeReason ?? 'No aplica'}</p>
-                      </div>
+                          </article>
+                        );
+                      })}
                     </div>
-                    <div className="w-full max-w-sm space-y-3 xl:w-80">
-                      <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(assignmentTone(assignment.status))}`}>
-                        {assignmentStatusLabel(assignment.status)}
-                      </span>
-                      {assignment.status === 'ACTIVE' ? (
-                        isRevokeOpen ? (
-                          <div className="rounded-2xl border border-rose-200 bg-white p-3">
-                            <p className="text-sm font-semibold text-stone-900">Confirmar revocación</p>
-                            <p className="mt-1 text-xs text-stone-500">La revocación corta el acceso promocional y quedará auditada.</p>
-                            <label className="mt-3 block text-sm text-stone-700">
-                              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo de revocación</span>
-                              <textarea aria-label="Motivo de revocación" value={revokeDraft.reason} onChange={(event) => setRevokeDraft({ assignmentId: assignment.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
-                            </label>
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              <button type="button" onClick={() => { void handleRevoke(); }} disabled={revokeBusyId === assignment.id} className="rounded-2xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60">
-                                {revokeBusyId === assignment.id ? 'Revocando...' : 'Confirmar revocación'}
-                              </button>
-                              <button type="button" onClick={() => setRevokeDraft(null)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
-                                Cancelar
-                              </button>
+                  )}
+                </div>
+              </section>
+
+              {assignmentEditorVisible ? (
+                <form onSubmit={handleAssignmentSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-display text-2xl text-ink">Nueva asignación</h3>
+                      <p className="mt-1 text-sm text-stone-600">Otorgá overlays auditables sin mezclar el flujo con la grilla principal.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssignmentEditorVisible(false);
+                        setAssignmentForm(createEmptyAssignmentForm(assignmentForm.templateId));
+                        setSelectedAccount(null);
+                        setAccountQuery('');
+                        setAccountResults([]);
+                      }}
+                      className={secondaryButtonClassName}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                  <label className="text-sm text-stone-700">
+                    <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta</span>
+                    <input aria-label="Buscar cuenta" value={accountQuery} onChange={(event) => setAccountQuery(event.target.value)} placeholder="Cuenta, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                  </label>
+                  {selectedAccount ? (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                      <p className="font-semibold">{selectedAccount.businessName}</p>
+                      <p className="mt-1 text-xs">{selectedAccount.owner ? `${selectedAccount.owner.nombre} ${selectedAccount.owner.apellido} · ${selectedAccount.owner.email}` : 'Sin owner visible'} · {planLabel(selectedAccount.plan)}</p>
+                    </div>
+                  ) : null}
+                  {!selectedAccount && accountResults.length > 0 ? (
+                    <div className="space-y-2 rounded-2xl border border-stone-200 bg-stone-50 p-3">
+                      {accountResults.map((item) => (
+                        <button key={item.id} type="button" onClick={() => setSelectedAccount(item)} className="block w-full rounded-2xl border border-stone-200 bg-white px-3 py-2 text-left text-sm text-stone-800 transition hover:border-stone-300">
+                          <span className="block font-semibold">{item.businessName}</span>
+                          <span className="mt-1 block text-xs text-stone-500">{item.owner?.email ?? 'Sin owner'} · {planLabel(item.plan)} · ID {item.id}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {!selectedAccount && accountQuery.trim().length >= 2 && accountResults.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-500">
+                      No encontramos cuentas para esa búsqueda. Probá con nombre comercial, owner o email.
+                    </div>
+                  ) : null}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Template</span>
+                      <select value={assignmentForm.templateId} onChange={(event) => setAssignmentForm((current) => ({ ...current, templateId: event.target.value, permanent: false }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="">Seleccionar</option>
+                        {templates.filter((template) => template.active).map((template) => (
+                          <option key={template.id} value={template.id}>{template.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Duración manual (días)</span>
+                      <input aria-label="Duración manual" value={assignmentForm.durationDays} onChange={(event) => setAssignmentForm((current) => ({ ...current, durationDays: event.target.value }))} disabled={assignmentForm.permanent} inputMode="numeric" placeholder={selectedTemplate?.defaultDurationDays ? String(selectedTemplate.defaultDurationDays) : 'Ej. 14'} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none disabled:bg-stone-100" />
+                    </label>
+                    <label className="md:col-span-2 flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                      <input type="checkbox" checked={assignmentForm.permanent} disabled={!selectedTemplate?.allowsPermanent} onChange={(event) => setAssignmentForm((current) => ({ ...current, permanent: event.target.checked, durationDays: '' }))} />
+                      Permanente sólo para acuerdos comerciales especiales
+                    </label>
+                    {assignmentForm.permanent ? (
+                      <div className={`md:col-span-2 rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>
+                        Este beneficio no tiene vencimiento. Usalo sólo para acuerdos comerciales especiales. La acción quedará auditada.
+                      </div>
+                    ) : null}
+                    <label className="md:col-span-2 text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo operativo</span>
+                      <textarea aria-label="Motivo de asignación" value={assignmentForm.reason} onChange={(event) => setAssignmentForm((current) => ({ ...current, reason: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" disabled={assignBusy} className={primaryButtonClassName}>
+                      {assignBusy ? 'Asignando...' : 'Asignar beneficio'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssignmentEditorVisible(false);
+                        setAssignmentForm(createEmptyAssignmentForm(assignmentForm.templateId));
+                        setSelectedAccount(null);
+                        setAccountQuery('');
+                        setAccountResults([]);
+                      }}
+                      className={secondaryButtonClassName}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+
+          {activeTab === 'codes' ? (
+            <div className="space-y-4" role="tabpanel" aria-label="Códigos">
+              <section className="rounded-3xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="font-display text-2xl text-ink">Códigos</h2>
+                    <p className="mt-1 text-sm text-stone-600">Campañas y códigos manuales conectados a templates ya definidos, sin tocar pagos ni suscripción real.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null);
+                      setEditingCodeId(null);
+                      setCodeForm(createEmptyCodeForm(templates[0]?.id ?? ''));
+                      setCodeEditorVisible((current) => !current || Boolean(editingCodeId));
+                    }}
+                    className={codeEditorVisible ? secondaryButtonClassName : primaryButtonClassName}
+                  >
+                    {codeEditorVisible ? 'Cerrar formulario' : 'Nuevo código'}
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Activos</p>
+                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.active}</p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Inactivos</p>
+                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.inactive}</p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vencidos</p>
+                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.expired}</p>
+                  </div>
+                  <div className="rounded-2xl border border-stone-200 bg-white p-3.5">
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Revocados</p>
+                    <p className="mt-2 font-display text-2xl text-ink">{codesSummary.revoked}</p>
+                  </div>
+                </div>
+
+                <div className={`mt-4 rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>
+                  Aplicar un código crea una asignación de beneficio. Si el beneficio otorga acceso, también crea un overlay. No modifica Mercado Pago, Rebill ni la suscripción real.
+                </div>
+
+                {codes.length === 0 ? (
+                  <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.</div>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {codes.map((code) => {
+                      const isApplyOpen = codeApplyDraft?.codeId === code.id;
+
+                      return (
+                        <article key={code.id} className="rounded-2xl border border-stone-200 bg-white p-3.5">
+                          <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                            <div className="grid flex-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                              <div>
+                                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Código</p>
+                                <p className="mt-1 font-semibold text-stone-900">{code.code}</p>
+                                <p className="mt-1 text-xs text-stone-500">{code.template.name}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Alcance</p>
+                                <p className="mt-1 text-sm font-medium text-stone-900">{benefitCodeScopeLabel(code.scope)}</p>
+                                <p className="mt-1 text-xs text-stone-500">Template {code.template.code}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Usos</p>
+                                <p className="mt-1 text-sm font-medium text-stone-900">{code.usedCount}/{code.maxUses ?? '∞'}</p>
+                                <p className="mt-1 text-xs text-stone-500">Restantes {code.remainingUses ?? 'Sin límite'}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Ventana</p>
+                                <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(code.startsAt)}</p>
+                                <p className="mt-1 text-xs text-stone-500">Vencimiento {formatDateTime(code.expiresAt)}</p>
+                              </div>
+                            </div>
+                            <div className="w-full max-w-sm space-y-3 xl:w-80">
+                              <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(benefitCodeTone(code.status))}`}>
+                                {benefitCodeStatusLabel(code.status)}
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                <button type="button" onClick={() => handleEditCode(code)} className={ghostButtonClassName}>
+                                  Editar
+                                </button>
+                                <button type="button" onClick={() => { void handleToggleCodeStatus(code); }} disabled={codeActionBusyId === code.id || code.status === 'REVOKED'} className={`${ghostButtonClassName} disabled:opacity-60`}>
+                                  {code.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}
+                                </button>
+                                <button type="button" onClick={() => { setCodeApplyDraft({ codeId: code.id, reason: '' }); setActionError(null); }} className="rounded-2xl border border-emerald-300 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50">
+                                  Aplicar a cuenta
+                                </button>
+                                <button type="button" onClick={() => { void handleCopyCode(code.code, code.id); }} className={ghostButtonClassName}>
+                                  {copiedCodeId === code.id ? 'Copiado' : 'Copiar código'}
+                                </button>
+                              </div>
+                              {isApplyOpen ? (
+                                <div className="rounded-2xl border border-emerald-200 bg-stone-50 p-3">
+                                  <p className="text-sm font-semibold text-stone-900">Aplicar código</p>
+                                  <p className="mt-1 text-xs text-stone-500">Seleccioná la cuenta destino y dejá motivo obligatorio de auditoría.</p>
+                                  <label className="mt-3 block text-sm text-stone-700">
+                                    <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Buscar cuenta</span>
+                                    <input aria-label="Buscar cuenta para código" value={codeAccountQuery} onChange={(event) => setCodeAccountQuery(event.target.value)} placeholder="Cuenta, owner o email" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                                  </label>
+                                  {selectedCodeAccount ? (
+                                    <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                                      <p className="font-semibold">{selectedCodeAccount.businessName}</p>
+                                      <p className="mt-1 text-xs">{selectedCodeAccount.owner ? `${selectedCodeAccount.owner.nombre} ${selectedCodeAccount.owner.apellido} · ${selectedCodeAccount.owner.email}` : 'Sin owner visible'} · {planLabel(selectedCodeAccount.plan)}</p>
+                                    </div>
+                                  ) : null}
+                                  {!selectedCodeAccount && codeAccountResults.length > 0 ? (
+                                    <div className="mt-3 space-y-2 rounded-2xl border border-stone-200 bg-white p-3">
+                                      {codeAccountResults.map((item) => (
+                                        <button key={item.id} type="button" onClick={() => setSelectedCodeAccount(item)} className="block w-full rounded-2xl border border-stone-200 bg-white px-3 py-2 text-left text-sm text-stone-800 transition hover:border-stone-300">
+                                          <span className="block font-semibold">{item.businessName}</span>
+                                          <span className="mt-1 block text-xs text-stone-500">{item.owner?.email ?? 'Sin owner'} · {planLabel(item.plan)} · ID {item.id}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                  <label className="mt-3 block text-sm text-stone-700">
+                                    <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo obligatorio</span>
+                                    <textarea aria-label="Motivo para aplicar código" value={codeApplyDraft.reason} onChange={(event) => setCodeApplyDraft({ codeId: code.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                                  </label>
+                                  <div className="mt-3 flex flex-wrap gap-2">
+                                    <button type="button" onClick={() => { void handleApplyCode(); }} disabled={codeActionBusyId === code.id} className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">
+                                      {codeActionBusyId === code.id ? 'Aplicando...' : 'Confirmar aplicación'}
+                                    </button>
+                                    <button type="button" onClick={() => setCodeApplyDraft(null)} className={ghostButtonClassName}>
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : null}
                             </div>
                           </div>
-                        ) : (
-                          <button type="button" onClick={() => setRevokeDraft({ assignmentId: assignment.id, reason: '' })} className="rounded-2xl border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50">
-                            Revocar
-                          </button>
-                        )
-                      ) : (
-                        <span className="text-xs text-stone-400">Sin acción disponible</span>
-                      )}
-                    </div>
+                        </article>
+                      );
+                    })}
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
+                )}
+              </section>
+
+              {codeEditorVisible ? (
+                <form onSubmit={handleCodeSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-display text-2xl text-ink">{editingCodeId ? 'Editar código' : 'Nuevo código'}</h3>
+                      <p className="mt-1 text-sm text-stone-600">Formulario dedicado para alta o edición, separado de la lista operativa.</p>
+                    </div>
+                    <button type="button" onClick={handleCancelCodeEdit} className={secondaryButtonClassName}>
+                      Cancelar
+                    </button>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Código</span>
+                      <input aria-label="Código de beneficio" value={codeForm.code} onChange={(event) => setCodeForm((current) => ({ ...current, code: normalizeBenefitCodeInput(event.target.value) }))} placeholder="EXPO2026" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio asociado</span>
+                      <select value={codeForm.benefitTemplateId} onChange={(event) => setCodeForm((current) => ({ ...current, benefitTemplateId: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="">Seleccionar</option>
+                        {templates.map((template) => (
+                          <option key={template.id} value={template.id}>{template.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Alcance</span>
+                      <select value={codeForm.scope} onChange={(event) => setCodeForm((current) => ({ ...current, scope: event.target.value as BenefitCodeScope }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="SUPERADMIN">Superadmin</option>
+                        <option value="CAMPAIGN">Campaña</option>
+                        <option value="PARTNER">Partner</option>
+                        <option value="INTERNAL">Interno</option>
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
+                      <select value={codeForm.status} onChange={(event) => setCodeForm((current) => ({ ...current, status: event.target.value as BenefitCodeStatus }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="ACTIVE">Activo</option>
+                        <option value="INACTIVE">Inactivo</option>
+                        <option value="REVOKED">Revocado</option>
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Máximo de usos</span>
+                      <input aria-label="Máximo de usos" value={codeForm.maxUses} onChange={(event) => setCodeForm((current) => ({ ...current, maxUses: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Inicio</span>
+                      <input aria-label="Inicio del código" type="datetime-local" value={codeForm.startsAt} onChange={(event) => setCodeForm((current) => ({ ...current, startsAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Vencimiento</span>
+                      <input aria-label="Vencimiento del código" type="datetime-local" value={codeForm.expiresAt} onChange={(event) => setCodeForm((current) => ({ ...current, expiresAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                    </label>
+                    <label className="md:col-span-2 text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo / descripción</span>
+                      <textarea aria-label="Motivo del código" value={codeForm.reason} onChange={(event) => setCodeForm((current) => ({ ...current, reason: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                    </label>
+                  </div>
+                  {codeFormError ? <div className={`rounded-2xl border p-4 text-sm ${toneClass('critical')}`}>{codeFormError}</div> : null}
+                  {!codeForm.maxUses ? <p className="text-sm text-stone-500">Sin límite de usos.</p> : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" disabled={codeBusy} className={primaryButtonClassName}>
+                      {codeBusy ? 'Guardando...' : editingCodeId ? 'Guardar código' : 'Crear código'}
+                    </button>
+                    <button type="button" onClick={handleCancelCodeEdit} className={secondaryButtonClassName}>
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </section>
     </div>
   );

@@ -187,20 +187,29 @@ describe('SystemBenefitsPage', () => {
     cleanup();
   });
 
-  it('muestra overlay activo y secciones separadas', async () => {
+  it('muestra tabs por dominio y deja los formularios cerrados hasta abrir Nuevo', async () => {
     setupDefaultGet();
 
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Beneficios y overlays' })).not.toBeNull());
-    expect(screen.getByRole('heading', { name: 'Plantillas' })).not.toBeNull();
-    expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull();
-    expect(screen.getByRole('heading', { name: 'Overlays activos' })).not.toBeNull();
-    expect(screen.getAllByRole('heading', { name: 'Asignaciones' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0);
-    expect(screen.getByText('Overlay aplicando ahora')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: /Templates/i }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Templates' })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Nuevo template' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Nueva asignación' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Nuevo código' })).toBeNull();
     expect(screen.getAllByText('Acceso Profesional').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+
+    expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Overlays activos' })).not.toBeNull();
+    expect(screen.getByText('Overlay aplicando ahora')).not.toBeNull();
     expect(screen.getByText(/Creado por Sofi Superadmin/i)).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
+
+    expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull();
     expect(screen.getByText('EXPO2026')).not.toBeNull();
     expect(screen.getByText('5/30')).not.toBeNull();
   });
@@ -210,7 +219,9 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getAllByRole('heading', { name: 'Asignaciones' }).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva asignación' }));
     fireEvent.click(screen.getByLabelText(/Permanente sólo para acuerdos comerciales especiales/i));
 
     expect(screen.getByText('Este beneficio no tiene vencimiento. Usalo sólo para acuerdos comerciales especiales. La acción quedará auditada.')).not.toBeNull();
@@ -233,7 +244,11 @@ describe('SystemBenefitsPage', () => {
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Beneficios y overlays' })).not.toBeNull());
     expect(screen.getByText('Todavía no hay plantillas. Creá la primera para empezar a otorgar beneficios auditables.')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
     expect(screen.getByText('Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
     expect(screen.getByText('No hay overlays activos aplicables en este momento.')).not.toBeNull();
     expect(screen.getByText('No hay asignaciones para este filtro. Probá con otro estado o creá un beneficio nuevo.')).not.toBeNull();
   });
@@ -244,7 +259,9 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Códigos/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo código' }));
     fireEvent.change(screen.getByLabelText('Código de beneficio'), { target: { value: 'pro30' } });
     fireEvent.change(screen.getByLabelText('Máximo de usos'), { target: { value: '12' } });
     fireEvent.change(screen.getByLabelText('Motivo del código'), { target: { value: 'Campaña Pro 30 días' } });
@@ -264,7 +281,9 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Códigos/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo código' }));
     fireEvent.change(screen.getByLabelText('Código de beneficio'), { target: { value: 'ab' } });
     fireEvent.click(screen.getByText('Crear código'));
 
@@ -295,7 +314,9 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('EXPO2026')).not.toBeNull());
+  await waitFor(() => expect(screen.getByRole('tab', { name: /Códigos/i })).not.toBeNull());
+  fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
+  await waitFor(() => expect(screen.getByText('EXPO2026')).not.toBeNull());
     fireEvent.click(screen.getByText('Aplicar a cuenta'));
     fireEvent.change(screen.getByLabelText('Buscar cuenta para código'), { target: { value: 'Atlas' } });
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/benefits/accounts?q=Atlas'));
@@ -332,7 +353,9 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getAllByRole('heading', { name: 'Asignaciones' }).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+  fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nueva asignación' }));
 
     fireEvent.change(screen.getByLabelText('Buscar cuenta'), { target: { value: 'Atlas' } });
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/benefits/accounts?q=Atlas'));
@@ -355,6 +378,7 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
     await waitFor(() => expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByText('Revocar'));
 
@@ -372,7 +396,9 @@ describe('SystemBenefitsPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getAllByRole('heading', { name: 'Asignaciones' }).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+  fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nueva asignación' }));
     fireEvent.click(screen.getByText('Asignar beneficio'));
 
     expect(screen.getByText('Seleccioná una cuenta y un template para asignar el beneficio.')).not.toBeNull();
