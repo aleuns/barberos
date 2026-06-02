@@ -22,6 +22,10 @@ function shiftDate(date: string, deltaDays: number) {
   return formatLocalDateInputValue(value);
 }
 
+function todayDateString() {
+  return formatLocalDateInputValue(new Date());
+}
+
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
   const { sucursales, activeSucursalId, allSucursales } = useAuth();
@@ -33,8 +37,10 @@ export function TurnosPage() {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const slotCount = createTimeSlots().length;
   const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
+  const todayDate = todayDateString();
   const activeBranch = allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
   const canShowFirstUseBanner = agenda.barberos.length > 0 && agenda.turnos.length === 0;
+  const firstUseOnPastDate = canShowFirstUseBanner && agenda.selectedDate < todayDate;
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {
@@ -42,6 +48,12 @@ export function TurnosPage() {
       setPendingScrollTop(null);
     }
   }, [agenda.selectedDate, pendingScrollTop]);
+
+  useEffect(() => {
+    if (firstUseOnPastDate) {
+      agenda.setSelectedDate(todayDate);
+    }
+  }, [agenda, firstUseOnPastDate, todayDate]);
 
   function scrollByMinutes(minutes: number) {
     scrollContainerRef.current?.scrollBy({ top: minutes * pixelsPerMinute, behavior: 'smooth' });
@@ -85,9 +97,11 @@ export function TurnosPage() {
       return;
     }
 
+    const targetDate = firstUseOnPastDate ? todayDate : agenda.selectedDate;
+
     setDialogState({
       preset: {
-        fecha: agenda.selectedDate,
+        fecha: targetDate,
         horaInicio: '09:00',
         horaFin: '09:30',
         barberoId: firstBarber.id,
@@ -160,11 +174,15 @@ export function TurnosPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-emerald-700">Primer uso</p>
-              <h2 className="mt-2 font-display text-2xl text-emerald-950">Hacé click en un horario libre para crear tu primer turno.</h2>
-              <p className="mt-2 text-sm text-emerald-900/80">La agenda ya te muestra qué espacios están disponibles, ocupados o bloqueados.</p>
+              <h2 className="mt-2 font-display text-2xl text-emerald-950">
+                {firstUseOnPastDate ? 'Estás viendo un día pasado. Te llevamos a hoy para crear tu primer turno.' : 'Hacé click en un horario libre para crear tu primer turno.'}
+              </h2>
+              <p className="mt-2 text-sm text-emerald-900/80">
+                {firstUseOnPastDate ? 'Los horarios de días anteriores quedan bloqueados. Volvé a hoy y vas a poder usar click o arrastre sobre la grilla.' : 'La agenda ya te muestra qué espacios están disponibles, ocupados o bloqueados.'}
+              </p>
             </div>
-            <button type="button" className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" onClick={openFirstTurno}>
-              Crear turno
+            <button type="button" className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" onClick={firstUseOnPastDate ? () => agenda.setSelectedDate(todayDate) : openFirstTurno}>
+              {firstUseOnPastDate ? 'Ir a hoy' : 'Crear turno'}
             </button>
           </div>
         </div>

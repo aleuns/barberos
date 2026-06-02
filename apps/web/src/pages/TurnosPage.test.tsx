@@ -5,6 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TurnosPage } from './TurnosPage';
 
+const realDate = Date;
+
 const { agendaState } = vi.hoisted(() => ({
   agendaState: {
     activeBarberiaId: 'barberia_1',
@@ -57,6 +59,12 @@ vi.mock('../features/appointments/components/AppointmentColorLegendDialog', () =
 }));
 
 describe('TurnosPage', () => {
+  const mockedNow = new realDate('2026-06-02T10:00:00.000Z');
+
+  beforeEach(() => {
+    vi.setSystemTime(mockedNow);
+  });
+
   afterEach(() => {
     cleanup();
     agendaState.setSelectedDate.mockReset();
@@ -73,7 +81,8 @@ describe('TurnosPage', () => {
     expect(screen.getByText('Ocupado')).toBeTruthy();
     expect(screen.getByText('Pendiente')).toBeTruthy();
     expect(screen.getByText('No disponible')).toBeTruthy();
-    expect(screen.getByText('Hacé click en un horario libre para crear tu primer turno.')).toBeTruthy();
+    expect(screen.getByText('Estás viendo un día pasado. Te llevamos a hoy para crear tu primer turno.')).toBeTruthy();
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-02');
   });
 
   it('abre la creación sugerida desde el CTA del banner', () => {
@@ -83,7 +92,7 @@ describe('TurnosPage', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Crear turno' }));
-    expect(screen.getByTestId('appointment-dialog').textContent).toContain('09:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Ir a hoy' }));
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-02');
   });
 });
