@@ -1133,7 +1133,7 @@ export function SystemBenefitsPage() {
                                   <td className="px-4 py-3">
                                     <div className="flex flex-wrap gap-2">
                                       <button type="button" onClick={() => setDetailAssignmentId(assignment.id)} className={ghostButtonClassName}>
-                                        Ver detalle
+                                        Ver
                                       </button>
                                       {assignment.status === 'ACTIVE' ? (
                                         isRevokeOpen ? (
@@ -1207,7 +1207,7 @@ export function SystemBenefitsPage() {
                               </div>
                               <div className="space-y-3">
                                 <button type="button" onClick={() => setDetailAssignmentId(assignment.id)} className={ghostButtonClassName}>
-                                  Ver detalle
+                                  Ver
                                 </button>
                                 {assignment.status === 'ACTIVE' ? (
                                   isRevokeOpen ? (
