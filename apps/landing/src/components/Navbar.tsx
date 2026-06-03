@@ -1,12 +1,12 @@
 import { Menu, Scissors, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { appLoginUrl, navigationLinks, productName } from '../data/config';
+import { buildCommercialRegisterHref } from '../data/register';
 
-const primaryCta = '#planes';
-
-export function Navbar() {
+export function Navbar({ referralCode = '' }: { referralCode?: string }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const primaryCta = buildCommercialRegisterHref({ referralCode });
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 14);

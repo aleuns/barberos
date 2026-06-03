@@ -40,6 +40,12 @@ const { authState, onboardingState } = vi.hoisted(() => ({
   },
 }));
 
+const { i18nState } = vi.hoisted(() => ({
+  i18nState: {
+    t: (key: string) => key,
+  },
+}));
+
 vi.mock('./lib/publicLandingRouting', () => ({
   resolveHostLandingSlug: vi_resolveHostLandingSlugMock,
   resolvePublicLandingSlug: vi.fn(),
@@ -57,7 +63,7 @@ vi.mock('./lib/api', () => ({
 
 vi.mock('./shared/i18n/i18n', () => ({
   useI18n: () => ({
-    t: (key: string) => key,
+    t: i18nState.t,
   }),
 }));
 
@@ -220,9 +226,9 @@ describe('App public landing routing', () => {
 
     expect(screen.queryByTestId('login-page')).toBeNull();
     expect(screen.getByText('Elegí tu plan para continuar')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Continuar con Trial 60 días' })).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Continuar con Profesional' })).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Continuar con Multi sucursal' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Continuar con Trial 60 días/i })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Continuar con Profesional/i })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Continuar con Multi sucursal/i })).not.toBeNull();
   });
 
   it('preserva el referido cuando entra a registro sin plan explicito', () => {
@@ -410,7 +416,7 @@ describe('App public landing routing', () => {
     fireEvent.change(screen.getByPlaceholderText('auth.register.emailPlaceholder'), { target: { value: 'ana@example.com' } });
     fireEvent.change(screen.getByPlaceholderText('auth.register.phonePlaceholder'), { target: { value: '29044843' } });
     fireEvent.change(screen.getByPlaceholderText('auth.register.businessNamePlaceholder'), { target: { value: 'Barberia Norte' } });
-    fireEvent.change(screen.getByPlaceholderText('Código de campaña (opcional)'), { target: { value: 'expo2026' } });
+    fireEvent.change(screen.getByPlaceholderText('Código promocional o cortesía'), { target: { value: 'expo2026' } });
     fireEvent.change(screen.getByPlaceholderText('auth.register.passwordPlaceholder'), { target: { value: 'secret123' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'auth.register.submit' }));
@@ -422,6 +428,51 @@ describe('App public landing routing', () => {
       referralCode: undefined,
     }));
     await waitFor(() => expect(screen.getByText('Tu beneficio fue aplicado correctamente.')).not.toBeNull());
+  });
+
+  it('prioriza accessDecision del backend después del alta con benefitCode', async () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.register.mockImplementation(async () => {
+      authState.token = 'token';
+      authState.barberias = [];
+      authState.activeBarberiaId = null;
+
+      return {
+        account: {
+          subscription: {
+            status: 'PENDING_PAYMENT',
+            provider: null,
+          },
+        },
+        accessDecision: {
+          canAccessDashboard: true,
+          redirectTo: '/app',
+        },
+        registerBenefitCode: {
+          code: 'LANDING30',
+          applied: true,
+          message: 'Tu beneficio fue aplicado correctamente.',
+        },
+      };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=LANDING30']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('auth.register.firstNamePlaceholder'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.lastNamePlaceholder'), { target: { value: 'Owner' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.emailPlaceholder'), { target: { value: 'ana2@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.phonePlaceholder'), { target: { value: '29044843' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.businessNamePlaceholder'), { target: { value: 'Barberia Sur' } });
+    fireEvent.change(screen.getByPlaceholderText('auth.register.passwordPlaceholder'), { target: { value: 'secret123' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'auth.register.submit' }));
+
+    await waitFor(() => expect(authState.register).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId('onboarding-page')).not.toBeNull());
   });
 
   it('permite abrir Configuraciones > Planes para Superadmin', () => {

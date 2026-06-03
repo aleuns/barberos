@@ -113,10 +113,12 @@ test('SUPERADMIN crea y lista benefit templates', async () => {
     });
 
     assert.equal(createResponse.statusCode, 201);
-    const created = createResponse.json() as { id: string; code: string; allowsPermanent: boolean; defaultDurationDays: number | null };
+    const created = createResponse.json() as { id: string; code: string; allowsPermanent: boolean; defaultDurationDays: number | null; activeCodesCount: number; appliedAssignmentsCount: number };
     assert.equal(created.code, 'OVERLAY_CORTESIA');
     assert.equal(created.allowsPermanent, true);
     assert.equal(created.defaultDurationDays, 14);
+    assert.equal(created.activeCodesCount, 0);
+    assert.equal(created.appliedAssignmentsCount, 0);
 
     const listResponse = await app.inject({
       method: 'GET',
@@ -125,8 +127,12 @@ test('SUPERADMIN crea y lista benefit templates', async () => {
     });
 
     assert.equal(listResponse.statusCode, 200);
-    const body = listResponse.json() as { items: Array<{ id: string }> };
-    assert.ok(body.items.some((item) => item.id === created.id));
+    const body = listResponse.json() as { items: Array<{ id: string; defaultDurationDays: number | null; activeCodesCount: number; appliedAssignmentsCount: number }> };
+    const listed = body.items.find((item) => item.id === created.id);
+    assert.ok(listed);
+    assert.equal(listed?.defaultDurationDays, 14);
+    assert.equal(listed?.activeCodesCount, 0);
+    assert.equal(listed?.appliedAssignmentsCount, 0);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

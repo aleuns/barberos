@@ -14,6 +14,7 @@ import {
   type LandingPlanId,
 } from '../data/plans';
 import { landingApiUrl } from '../data/config';
+import { buildCommercialRegisterHref } from '../data/register';
 
 const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
   initial: 'INITIAL',
@@ -140,13 +141,17 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
                 const pricing = renderPriceBlock(pricingCatalog, plan, billingCycle, true);
                 const isExpanded = expandedPlanId === plan.id;
                 const normalizedReferralCode = normalizeReferralCode(referralCode);
-                const registerUrl = new URL(plan.href);
+                const registerHref = plan.id === 'initial'
+                  ? buildCommercialRegisterHref({ referralCode: normalizedReferralCode, plan: 'INITIAL' })
+                  : (() => {
+                    const registerUrl = new URL(plan.href);
 
-                if (normalizedReferralCode) {
-                  registerUrl.searchParams.set('ref', normalizedReferralCode);
-                }
+                    if (normalizedReferralCode) {
+                      registerUrl.searchParams.set('ref', normalizedReferralCode);
+                    }
 
-                const registerHref = registerUrl.toString();
+                    return registerUrl.toString();
+                  })();
 
                 return (
                   <article

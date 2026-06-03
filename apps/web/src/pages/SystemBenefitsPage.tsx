@@ -20,6 +20,8 @@ type BenefitTemplate = {
   effectivePlan: AccountPlan | null;
   allowsPermanent: boolean;
   defaultDurationDays: number | null;
+  activeCodesCount: number;
+  appliedAssignmentsCount: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -287,6 +289,7 @@ function createEmptyTemplateForm() {
     description: '',
     accessStatus: 'ACTIVE' as AccessStatus,
     effectivePlan: 'PROFESSIONAL' as AccountPlan | '',
+    active: true,
     allowsPermanent: false,
     defaultDurationDays: '',
   };
@@ -330,6 +333,7 @@ export function SystemBenefitsPage() {
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | 'REVOKED' | 'EXPIRED'>('ACTIVE');
   const [activeTab, setActiveTab] = useState<BenefitWorkbenchTab>(preselectedAccountId ? 'assignments' : 'templates');
   const [templateEditorVisible, setTemplateEditorVisible] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [assignmentEditorVisible, setAssignmentEditorVisible] = useState(Boolean(preselectedAccountId));
   const [codeEditorVisible, setCodeEditorVisible] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -493,20 +497,76 @@ export function SystemBenefitsPage() {
     setTemplateBusy(true);
     setActionError(null);
     try {
-      await api.post('/system/benefits/templates', {
+      const payload = {
         code: templateForm.code,
         name: templateForm.name,
         description: templateForm.description || null,
+        active: templateForm.active,
         accessStatus: templateForm.accessStatus,
         effectivePlan: templateForm.effectivePlan || null,
         allowsPermanent: templateForm.allowsPermanent,
         defaultDurationDays: templateForm.defaultDurationDays ? Number(templateForm.defaultDurationDays) : null,
-      });
+      };
+
+      if (editingTemplateId) {
+        await api.patch(`/system/benefits/templates/${editingTemplateId}`, payload);
+      } else {
+        await api.post('/system/benefits/templates', payload);
+      }
+
+      setEditingTemplateId(null);
       setTemplateForm(createEmptyTemplateForm());
       setTemplateEditorVisible(false);
       await loadPage(statusFilter);
     } catch (submitError) {
-      setActionError(humanizeApiError(submitError, { fallback: 'No pudimos crear el template de beneficio.' }));
+      setActionError(humanizeApiError(submitError, { fallback: editingTemplateId ? 'No pudimos actualizar el template de beneficio.' : 'No pudimos crear el template de beneficio.' }));
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
+
+  function handleEditTemplate(template: BenefitTemplate) {
+    setEditingTemplateId(template.id);
+    setTemplateEditorVisible(true);
+    setActionError(null);
+    setTemplateForm({
+      code: template.code,
+      name: template.name,
+      description: template.description ?? '',
+      accessStatus: template.accessStatus,
+      effectivePlan: template.effectivePlan ?? '',
+      active: template.active,
+      allowsPermanent: template.allowsPermanent,
+      defaultDurationDays: template.defaultDurationDays === null ? '' : String(template.defaultDurationDays),
+    });
+  }
+
+  function handleDuplicateTemplate(template: BenefitTemplate) {
+    setEditingTemplateId(null);
+    setTemplateEditorVisible(true);
+    setActionError(null);
+    setTemplateForm({
+      code: `${template.code}_COPY`,
+      name: `${template.name} copia`,
+      description: template.description ?? '',
+      accessStatus: template.accessStatus,
+      effectivePlan: template.effectivePlan ?? '',
+      active: template.active,
+      allowsPermanent: template.allowsPermanent,
+      defaultDurationDays: template.defaultDurationDays === null ? '' : String(template.defaultDurationDays),
+    });
+  }
+
+  async function handleToggleTemplateActive(template: BenefitTemplate) {
+    try {
+      setTemplateBusy(true);
+      setActionError(null);
+      await api.patch(`/system/benefits/templates/${template.id}`, {
+        active: !template.active,
+      });
+      await loadPage(statusFilter);
+    } catch (updateError) {
+      setActionError(humanizeApiError(updateError, { fallback: 'No pudimos actualizar el estado del template.' }));
     } finally {
       setTemplateBusy(false);
     }
@@ -772,6 +832,7 @@ export function SystemBenefitsPage() {
                     type="button"
                     onClick={() => {
                       setActionError(null);
+                      setEditingTemplateId(null);
                       setTemplateEditorVisible((current) => {
                         if (current) {
                           setTemplateForm(createEmptyTemplateForm());
@@ -806,18 +867,28 @@ export function SystemBenefitsPage() {
                           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
                             <div>
                               <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Duración</p>
-                              <p className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin default'}</p>
+                              <p className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin duración'}</p>
                             </div>
                             <div>
                               <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Permanente</p>
-                              <p className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Permitido' : 'No'}</p>
+                              <p className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Sí' : 'No'}</p>
+                            </div>
+                            <div>
+                              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Códigos activos</p>
+                              <p className="mt-1 text-sm font-medium text-stone-900">{template.activeCodesCount}</p>
                             </div>
                           </div>
                         </div>
-                        <div className="lg:w-36 lg:shrink-0">
+                        <div className="space-y-2 lg:w-52 lg:shrink-0">
                           <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
                             {template.active ? 'Activo' : 'Pausado'}
                           </span>
+                          <p className="text-xs text-stone-500">Beneficios ya aplicados: {template.appliedAssignmentsCount}</p>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => handleEditTemplate(template)} className={ghostButtonClassName}>Editar</button>
+                            <button type="button" onClick={() => handleDuplicateTemplate(template)} className={ghostButtonClassName}>Duplicar</button>
+                            <button type="button" onClick={() => { void handleToggleTemplateActive(template); }} className={ghostButtonClassName}>{template.active ? 'Desactivar' : 'Activar'}</button>
+                          </div>
                         </div>
                       </div>
                     </article>
@@ -829,13 +900,28 @@ export function SystemBenefitsPage() {
                 <form onSubmit={handleTemplateSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div>
-                      <h3 className="font-display text-2xl text-ink">Nuevo template</h3>
+                      <h3 className="font-display text-2xl text-ink">{editingTemplateId ? 'Editar template' : 'Nuevo template'}</h3>
                       <p className="mt-1 text-sm text-stone-600">Definí el beneficio reutilizable que luego vas a asignar manualmente desde Superadmin.</p>
                     </div>
-                    <button type="button" onClick={() => { setTemplateEditorVisible(false); setTemplateForm(createEmptyTemplateForm()); }} className={secondaryButtonClassName}>
+                    <button type="button" onClick={() => { setTemplateEditorVisible(false); setEditingTemplateId(null); setTemplateForm(createEmptyTemplateForm()); }} className={secondaryButtonClassName}>
                       Cancelar
                     </button>
                   </div>
+                  {templateForm.active && templateForm.defaultDurationDays ? <p className="text-sm text-stone-500">Duración del beneficio: cantidad de días desde que se aplica a una cuenta.</p> : null}
+                  {editingTemplateId && templateForm.active ? <p className="text-sm text-stone-500">Editar un template afecta futuros canjes. No recalcula overlays ni beneficios ya aplicados.</p> : null}
+                  {editingTemplateId ? (() => {
+                    const currentTemplate = templates.find((template) => template.id === editingTemplateId) ?? null;
+                    if (!currentTemplate) {
+                      return null;
+                    }
+
+                    return (
+                      <div className="space-y-2">
+                        {currentTemplate.activeCodesCount > 0 ? <div className={`rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>Este template tiene {currentTemplate.activeCodesCount} códigos activos asociados. Los cambios afectarán nuevos canjes, no beneficios ya aplicados.</div> : null}
+                        {currentTemplate.appliedAssignmentsCount > 0 ? <div className={`rounded-2xl border p-4 text-sm ${toneClass('warning')}`}>Este template tiene {currentTemplate.appliedAssignmentsCount} beneficios ya aplicados. Los cambios no modifican beneficios ya otorgados.</div> : null}
+                      </div>
+                    );
+                  })() : null}
                   <div className="grid gap-3 md:grid-cols-2">
                     <label className="text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Código</span>
@@ -867,19 +953,27 @@ export function SystemBenefitsPage() {
                       <textarea value={templateForm.description} onChange={(event) => setTemplateForm((current) => ({ ...current, description: event.target.value }))} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
                     </label>
                     <label className="text-sm text-stone-700">
+                      <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
+                      <select value={templateForm.active ? 'ACTIVE' : 'INACTIVE'} onChange={(event) => setTemplateForm((current) => ({ ...current, active: event.target.value === 'ACTIVE' }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
+                        <option value="ACTIVE">Activo</option>
+                        <option value="INACTIVE">Inactivo</option>
+                      </select>
+                    </label>
+                    <label className="text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Duración por defecto (días)</span>
                       <input value={templateForm.defaultDurationDays} onChange={(event) => setTemplateForm((current) => ({ ...current, defaultDurationDays: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                      <span className="mt-2 block text-xs text-stone-500">Duración del beneficio: cantidad de días desde que se aplica a una cuenta.</span>
                     </label>
                     <label className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
                       <input type="checkbox" checked={templateForm.allowsPermanent} onChange={(event) => setTemplateForm((current) => ({ ...current, allowsPermanent: event.target.checked }))} />
-                      Permite asignación permanente
+                      Permanente
                     </label>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button type="submit" disabled={templateBusy} className={primaryButtonClassName}>
-                      {templateBusy ? 'Guardando...' : 'Crear template'}
+                      {templateBusy ? 'Guardando...' : editingTemplateId ? 'Guardar template' : 'Crear template'}
                     </button>
-                    <button type="button" onClick={() => { setTemplateEditorVisible(false); setTemplateForm(createEmptyTemplateForm()); }} className={secondaryButtonClassName}>
+                    <button type="button" onClick={() => { setTemplateEditorVisible(false); setEditingTemplateId(null); setTemplateForm(createEmptyTemplateForm()); }} className={secondaryButtonClassName}>
                       Cancelar
                     </button>
                   </div>
@@ -1344,6 +1438,7 @@ export function SystemBenefitsPage() {
                     <label className="text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Máximo de usos</span>
                       <input aria-label="Máximo de usos" value={codeForm.maxUses} onChange={(event) => setCodeForm((current) => ({ ...current, maxUses: event.target.value }))} inputMode="numeric" placeholder="30" className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                      <span className="mt-2 block text-xs text-stone-500">Cantidad máxima de cuentas que pueden canjear este código. No define duración.</span>
                     </label>
                     <label className="text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Inicio</span>
@@ -1352,6 +1447,7 @@ export function SystemBenefitsPage() {
                     <label className="text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Vencimiento</span>
                       <input aria-label="Vencimiento del código" type="datetime-local" value={codeForm.expiresAt} onChange={(event) => setCodeForm((current) => ({ ...current, expiresAt: event.target.value }))} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none" />
+                      <span className="mt-2 block text-xs text-stone-500">Fecha límite para poder canjear este código. No define la duración del beneficio.</span>
                     </label>
                     <label className="md:col-span-2 text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo / descripción</span>

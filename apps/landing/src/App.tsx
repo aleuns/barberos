@@ -13,6 +13,7 @@ import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
 import { appLoginUrl, appPublicUrl, appRegisterUrl, landingApiUrl } from './data/config';
+import { buildCommercialRegisterHref } from './data/register';
 
 type ReferralPublicPayload = {
   valid: boolean;
@@ -73,6 +74,8 @@ export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl
   }), baseUrl);
   return registerUrl.toString();
 }
+
+export { buildCommercialRegisterHref };
 
 function useLandingRoute() {
   return useMemo<LandingRoute>(() => {
@@ -385,7 +388,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-obsidian text-ivory">
-      <Navbar />
+      <Navbar referralCode={referralCode} />
       <main>
         {route.mode === 'referral' ? (payload ? <ReferralHero payload={payload} /> : loadingPayload ? (
           <section className="border-b border-white/10 bg-[linear-gradient(180deg,#171717_0%,#090909_100%)]">
@@ -405,7 +408,7 @@ export default function App() {
             </div>
           </section>
         )) : null}
-        <HeroSection />
+        <HeroSection referralCode={referralCode} />
         <ProblemSection />
         <BenefitsSection />
         <ReportsSection />

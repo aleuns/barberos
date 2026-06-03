@@ -471,7 +471,29 @@ function serializeBenefitTemplate(template: {
   defaultDurationDays: number | null;
   createdAt: Date;
   updatedAt: Date;
-}) {
+  benefitCodes?: Array<{
+    status: BenefitCodeStatus;
+    startsAt: Date | null;
+    expiresAt: Date | null;
+  }>;
+  assignments?: Array<{ id: string }>;
+}, now = new Date()) {
+  const activeCodesCount = (template.benefitCodes ?? []).filter((code) => {
+    if (code.status !== 'ACTIVE') {
+      return false;
+    }
+
+    if (code.startsAt && now < code.startsAt) {
+      return false;
+    }
+
+    if (code.expiresAt && now > code.expiresAt) {
+      return false;
+    }
+
+    return true;
+  }).length;
+
   return {
     id: template.id,
     code: template.code,
@@ -483,6 +505,8 @@ function serializeBenefitTemplate(template: {
     effectivePlan: template.effectivePlan,
     allowsPermanent: template.allowsPermanent,
     defaultDurationDays: template.defaultDurationDays,
+    activeCodesCount,
+    appliedAssignmentsCount: template.assignments?.length ?? 0,
     createdAt: template.createdAt.toISOString(),
     updatedAt: template.updatedAt.toISOString(),
   };
@@ -2007,6 +2031,18 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         { active: 'desc' },
         { createdAt: 'asc' },
       ],
+      include: {
+        benefitCodes: {
+          select: {
+            status: true,
+            startsAt: true,
+            expiresAt: true,
+          },
+        },
+        assignments: {
+          select: { id: true },
+        },
+      },
     });
 
     return {

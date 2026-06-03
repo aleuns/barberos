@@ -878,6 +878,19 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           source: input.benefitCode ? 'PUBLIC_REGISTER_BENEFIT_CODE' : 'PUBLIC_REGISTER_REFERRAL_DEFAULT_BENEFIT_CODE',
         });
 
+        if (input.plan === 'INITIAL') {
+          await prisma.accountSubscription.updateMany({
+            where: {
+              accountId: createdAccountId,
+              status: 'TRIAL',
+            },
+            data: {
+              nextBillingAt: new Date(),
+              gracePeriodEndsAt: null,
+            },
+          });
+        }
+
         const refreshedUser = await findUserForAuth({ id: createdUserId });
         if (!refreshedUser) {
           throw new Error('No encontramos el usuario recién creado después de aplicar el beneficio.');

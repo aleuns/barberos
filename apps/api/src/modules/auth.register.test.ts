@@ -4,7 +4,16 @@ import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { ensureReferralCodeForAccount } from '../services/referral.service';
 
-async function createBenefitCodeFixture(input?: { maxUses?: number | null; usedCount?: number }) {
+async function createBenefitCodeFixture(input?: {
+  maxUses?: number | null;
+  usedCount?: number;
+  code?: string;
+  durationDays?: number;
+  effectivePlan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+  scope?: 'SUPERADMIN' | 'CAMPAIGN' | 'PARTNER' | 'INTERNAL';
+  templateName?: string;
+  templateCode?: string;
+}) {
   const suffix = `register-benefit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const creator = await prisma.usuario.create({
     data: {
@@ -17,23 +26,23 @@ async function createBenefitCodeFixture(input?: { maxUses?: number | null; usedC
 
   const template = await prisma.benefitTemplate.create({
     data: {
-      code: `REGISTER_${suffix}`.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
-      name: 'Promo registro',
+      code: (input?.templateCode ?? `REGISTER_${suffix}`).toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+      name: input?.templateName ?? 'Promo registro',
       description: 'Acceso promocional en registro público.',
       kind: 'ACCESS_OVERLAY',
       active: true,
       accessStatus: 'ACTIVE',
-      effectivePlan: 'PROFESSIONAL',
+      effectivePlan: input?.effectivePlan ?? 'PROFESSIONAL',
       allowsPermanent: false,
-      defaultDurationDays: 21,
+      defaultDurationDays: input?.durationDays ?? 21,
       createdByUserId: creator.id,
     },
   });
 
   const code = await prisma.benefitCode.create({
     data: {
-      code: `ALTA_${Math.random().toString(36).slice(2, 8)}`.toUpperCase(),
-      scope: 'CAMPAIGN',
+      code: input?.code ?? `ALTA_${Math.random().toString(36).slice(2, 8)}`.toUpperCase(),
+      scope: input?.scope ?? 'CAMPAIGN',
       status: 'ACTIVE',
       maxUses: input?.maxUses ?? 10,
       usedCount: input?.usedCount ?? 0,
@@ -448,6 +457,96 @@ test('register applies a valid benefit code without mutating the real subscripti
   }
 });
 
+test('register with LANDING30 grants 30-day Professional access without keeping the 60-day base trial', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture({
+    code: 'LANDING30',
+    scope: 'SUPERADMIN',
+    durationDays: 30,
+    effectivePlan: 'PROFESSIONAL',
+    templateName: 'Landing 30 días Free Pro',
+    templateCode: 'LANDING_30',
+  });
+  const email = `register-landing30-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const before = Date.now();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Landing 30',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        benefitCode: 'landing30',
+      },
+    });
+    const after = Date.now();
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string; plan: string; subscription: { status: string; provider: string | null; nextBillingAt: string | null } };
+      accessDecision: { canAccessDashboard: boolean; redirectTo: string; reason: string; accessOverlay?: { effectivePlan: string | null } } | null;
+      registerBenefitCode: { code: string; applied: boolean; message: string } | null;
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    assert.equal(body.account?.plan, 'INITIAL');
+    assert.equal(body.account?.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.account?.subscription.provider, null);
+    assert.equal(body.accessDecision?.canAccessDashboard, true);
+    assert.equal(body.accessDecision?.redirectTo, '/app');
+    assert.equal(body.accessDecision?.reason, 'ACCESS_OVERLAY');
+    assert.equal(body.accessDecision?.accessOverlay?.effectivePlan, 'PROFESSIONAL');
+    assert.deepEqual(body.registerBenefitCode, {
+      code: 'LANDING30',
+      applied: true,
+      message: 'Tu beneficio fue aplicado correctamente.',
+    });
+
+    const nextBillingAt = Date.parse(body.account?.subscription.nextBillingAt ?? '');
+    assert.equal(Number.isNaN(nextBillingAt), false);
+    assert.ok(nextBillingAt >= before);
+    assert.ok(nextBillingAt <= after + 5_000);
+
+    const assignment = await prisma.benefitAssignment.findFirstOrThrow({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: benefitFixture.codeId,
+      },
+      include: {
+        accessOverlay: true,
+        template: true,
+        benefitCode: true,
+      },
+    });
+    const overlayEndsAt = assignment.accessOverlay?.endsAt?.getTime() ?? Number.NaN;
+    const expectedOverlayMin = before + (29 * 24 * 60 * 60 * 1000);
+    const expectedOverlayMax = after + (31 * 24 * 60 * 60 * 1000);
+
+    assert.equal(assignment.template.code, 'LANDING_30');
+    assert.equal(assignment.template.name, 'Landing 30 días Free Pro');
+    assert.equal(assignment.template.defaultDurationDays, 30);
+    assert.equal(assignment.template.effectivePlan, 'PROFESSIONAL');
+    assert.equal(assignment.benefitCode?.code, 'LANDING30');
+    assert.equal(assignment.benefitCode?.scope, 'SUPERADMIN');
+    assert.equal(Number.isNaN(overlayEndsAt), false);
+    assert.ok(overlayEndsAt >= expectedOverlayMin);
+    assert.ok(overlayEndsAt <= expectedOverlayMax);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
 test('register uses the referral default BenefitCode before falling back to freeDays', async () => {
   const app = await buildServer();
   const benefitFixture = await createBenefitCodeFixture();
@@ -514,8 +613,8 @@ test('register uses the referral default BenefitCode before falling back to free
     createdIds = { userId: body.user?.id, accountId: body.account?.id };
 
     const nextBillingAt = Date.parse(body.account?.subscription.nextBillingAt ?? '');
-    const expectedMin = before + (59 * 24 * 60 * 60 * 1000);
-    const expectedMax = after + (61 * 24 * 60 * 60 * 1000);
+    const expectedMin = before;
+    const expectedMax = after + 5_000;
     const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: body.account?.id } });
     const assignment = await prisma.benefitAssignment.findFirstOrThrow({
       where: {
@@ -612,8 +711,8 @@ test('register prioriza benefitCode explícito sobre el default del ReferralCode
     createdIds = { userId: body.user?.id, accountId: body.account?.id };
 
     const nextBillingAt = Date.parse(body.account?.subscription.nextBillingAt ?? '');
-    const expectedMin = before + (59 * 24 * 60 * 60 * 1000);
-    const expectedMax = after + (61 * 24 * 60 * 60 * 1000);
+    const expectedMin = before;
+    const expectedMax = after + 5_000;
     const explicitAssignment = await prisma.benefitAssignment.findFirst({
       where: {
         accountId: body.account?.id,

@@ -198,17 +198,29 @@ export function RegisterPage() {
   }, [form.benefitCode]);
 
   function navigateAfterRegister(session: {
-    account: { subscription: { status: string } | null } | null;
+    account: { subscription: { status: string; provider?: string | null } | null } | null;
+    accessDecision?: { canAccessDashboard: boolean; redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled' } | null;
     registerBenefitCode?: { applied: boolean; message: string } | null;
   }) {
+    const accessDecision = session.accessDecision;
     const subscription = session.account?.subscription;
-    const destination = !subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE'
-      ? { to: '/app/onboarding', replace: false }
-      : subscription.status === 'PENDING_PAYMENT'
-        ? { to: '/payment/pending?provider=mercado_pago', replace: true }
-        : subscription.status === 'PENDING_ACTIVATION'
-          ? { to: '/payment/pending?provider=manual', replace: true }
-          : { to: '/payment/failure?provider=mercado_pago', replace: true };
+    const destination = accessDecision
+      ? accessDecision.canAccessDashboard
+        ? { to: '/app/onboarding', replace: false }
+        : accessDecision.redirectTo === '/payment/pending'
+          ? { to: subscription?.provider === 'MANUAL' ? '/payment/pending?provider=manual' : '/payment/pending?provider=mercado_pago', replace: true }
+          : accessDecision.redirectTo === '/payment/suspended'
+            ? { to: '/payment/suspended', replace: true }
+            : accessDecision.redirectTo === '/payment/cancelled'
+              ? { to: '/payment/cancelled', replace: true }
+              : { to: '/app/onboarding', replace: false }
+      : !subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE'
+        ? { to: '/app/onboarding', replace: false }
+        : subscription.status === 'PENDING_PAYMENT'
+          ? { to: '/payment/pending?provider=mercado_pago', replace: true }
+          : subscription.status === 'PENDING_ACTIVATION'
+            ? { to: '/payment/pending?provider=manual', replace: true }
+            : { to: '/payment/failure?provider=mercado_pago', replace: true };
 
     if (session.registerBenefitCode) {
       setRegisterNotice({

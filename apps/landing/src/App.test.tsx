@@ -3,7 +3,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveRegisterEntry } from '@barberos/shared';
-import App, { buildRegisterHref } from './App';
+import App, { buildCommercialRegisterHref, buildRegisterHref } from './App';
 import { resolveAppPublicUrl, resolveLandingApiUrl } from './data/config';
 
 const referralPayload = {
@@ -83,6 +83,17 @@ describe('Landing referral CTA', () => {
     expect(productionUrl.searchParams.get('ref')).toBe('ACTIVO60');
     expect(resolveRegisterEntry(productionUrl.searchParams).plan).toBe('INITIAL');
     expect(productionHref.includes('/login')).toBe(false);
+  });
+
+  it('arma el CTA comercial con LANDING30 y conserva el referido cuando existe', () => {
+    const href = buildCommercialRegisterHref({ referralCode: 'ACTIVO60', baseUrl: 'https://app.barberos.fashion/register' });
+    const url = new URL(href);
+
+    expect(url.origin).toBe('https://app.barberos.fashion');
+    expect(url.pathname).toBe('/register');
+    expect(resolveRegisterEntry(url.searchParams).plan).toBe('INITIAL');
+    expect(resolveRegisterEntry(url.searchParams).referralCode).toBe('ACTIVO60');
+    expect(resolveRegisterEntry(url.searchParams).benefitCode).toBe('LANDING30');
   });
 });
 

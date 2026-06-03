@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarCheck2, CircleDollarSign, Clock3, PackageSearch, Search, Settings2, TrendingUp } from 'lucide-react';
-import { appLoginUrl } from '../data/config';
+import { buildCommercialRegisterHref } from '../data/register';
 
 const metrics = [
   { icon: CalendarCheck2, label: 'Turnos de hoy', value: '42', hint: '4 barberos con agenda completa' },
@@ -50,7 +50,9 @@ const statusStyles = {
   ausente: 'border-rose-400/35 bg-rose-500/14 text-rose-100',
 } as const;
 
-export function HeroSection() {
+export function HeroSection({ referralCode = '' }: { referralCode?: string }) {
+  const registerHref = buildCommercialRegisterHref({ referralCode });
+
   return (
     <section id="inicio" className="relative overflow-hidden pb-12 pt-28 sm:pb-16 sm:pt-36">
       <div className="absolute inset-0 bg-grain opacity-80" />
@@ -68,7 +70,7 @@ export function HeroSection() {
           </p>
 
           <div className="mt-10 flex flex-col gap-4 sm:flex-row">
-            <a href="#planes" className="inline-flex items-center justify-center gap-2 rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
+            <a href={registerHref} className="inline-flex items-center justify-center gap-2 rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
               Probar gratis <ArrowRight size={18} />
             </a>
             <a href="#planes" className="inline-flex items-center justify-center rounded-full border border-white/15 px-7 py-4 text-sm font-semibold text-ivory transition hover:border-gold/40 hover:bg-white/5">

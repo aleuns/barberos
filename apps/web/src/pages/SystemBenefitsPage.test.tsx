@@ -32,6 +32,8 @@ const templatesResponse = {
     effectivePlan: 'PROFESSIONAL',
     allowsPermanent: true,
     defaultDurationDays: 14,
+    activeCodesCount: 1,
+    appliedAssignmentsCount: 2,
     createdAt: '2026-05-31T12:00:00.000Z',
     updatedAt: '2026-05-31T12:00:00.000Z',
   }],
@@ -199,6 +201,8 @@ describe('SystemBenefitsPage', () => {
     expect(screen.queryByRole('heading', { name: 'Nueva asignación' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Nuevo código' })).toBeNull();
     expect(screen.getAllByText('Acceso Profesional').length).toBeGreaterThan(0);
+    expect(screen.getByText('Códigos activos')).not.toBeNull();
+    expect(screen.getAllByText('1').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
 
@@ -265,6 +269,7 @@ describe('SystemBenefitsPage', () => {
     fireEvent.change(screen.getByLabelText('Código de beneficio'), { target: { value: 'pro30' } });
     fireEvent.change(screen.getByLabelText('Máximo de usos'), { target: { value: '12' } });
     fireEvent.change(screen.getByLabelText('Motivo del código'), { target: { value: 'Campaña Pro 30 días' } });
+    expect(screen.getByText('Cantidad máxima de cuentas que pueden canjear este código. No define duración.')).not.toBeNull();
     fireEvent.click(screen.getByText('Crear código'));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledWith('/system/benefits/codes', expect.objectContaining({
@@ -274,6 +279,26 @@ describe('SystemBenefitsPage', () => {
       reason: 'Campaña Pro 30 días',
     })));
     expect(screen.getByText('Aplicar un código crea una asignación de beneficio. Si el beneficio otorga acceso, también crea un overlay. No modifica Mercado Pago, Rebill ni la suscripción real.')).not.toBeNull();
+  });
+
+  it('permite editar template y muestra advertencias operativas', async () => {
+    setupDefaultGet();
+    patchMock.mockResolvedValue({ data: { id: 'template-1' } });
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Beneficios y overlays' })).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+
+    expect(screen.getByText('Este template tiene 1 códigos activos asociados. Los cambios afectarán nuevos canjes, no beneficios ya aplicados.')).not.toBeNull();
+    expect(screen.getByText('Este template tiene 2 beneficios ya aplicados. Los cambios no modifican beneficios ya otorgados.')).not.toBeNull();
+
+    fireEvent.change(screen.getByDisplayValue('14'), { target: { value: '30' } });
+    fireEvent.click(screen.getByText('Guardar template'));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalledWith('/system/benefits/templates/template-1', expect.objectContaining({
+      defaultDurationDays: 30,
+    })));
   });
 
   it('muestra error de código inválido antes de enviar', async () => {
