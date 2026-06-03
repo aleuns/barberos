@@ -8,7 +8,7 @@ async function createBenefitCodeFixture(input?: {
   maxUses?: number | null;
   usedCount?: number;
   code?: string;
-  durationDays?: number;
+  durationDays?: number | null;
   effectivePlan?: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
   scope?: 'SUPERADMIN' | 'CAMPAIGN' | 'PARTNER' | 'INTERNAL';
   templateName?: string;
@@ -34,7 +34,7 @@ async function createBenefitCodeFixture(input?: {
       accessStatus: 'ACTIVE',
       effectivePlan: input?.effectivePlan ?? 'PROFESSIONAL',
       allowsPermanent: false,
-      defaultDurationDays: input?.durationDays ?? 21,
+      defaultDurationDays: input?.durationDays === undefined ? 21 : input.durationDays,
       createdByUserId: creator.id,
     },
   });
@@ -540,6 +540,77 @@ test('register with LANDING30 grants 30-day Professional access without keeping 
     assert.equal(Number.isNaN(overlayEndsAt), false);
     assert.ok(overlayEndsAt >= expectedOverlayMin);
     assert.ok(overlayEndsAt <= expectedOverlayMax);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register does not hardcode LANDING30 when the DB template is missing default duration', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture({
+    code: 'LANDING30',
+    scope: 'SUPERADMIN',
+    durationDays: null,
+    effectivePlan: 'PROFESSIONAL',
+    templateName: 'Landing 30 días Free Pro',
+    templateCode: 'LANDING_30',
+  });
+  const email = `register-landing30-no-duration-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Landing 30 Sin Duración',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        benefitCode: 'LANDING30',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string; plan: string; subscription: { status: string; nextBillingAt: string | null } };
+      accessDecision: { canAccessDashboard: boolean; reason: string; accessOverlay?: { effectivePlan: string | null } } | null;
+      registerBenefitCode: { code: string; applied: boolean; message: string } | null;
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    assert.equal(body.account?.plan, 'INITIAL');
+    assert.equal(body.account?.subscription.status, 'TRIAL');
+    assert.equal(body.accessDecision?.canAccessDashboard, true);
+    assert.equal(body.accessDecision?.reason, 'SUBSCRIPTION_OK');
+    assert.equal(body.accessDecision?.accessOverlay, undefined);
+    assert.deepEqual(body.registerBenefitCode, {
+      code: 'LANDING30',
+      applied: false,
+      message: 'Registramos tu cuenta, pero el código promocional ya no estaba disponible.',
+    });
+
+    const assignments = await prisma.benefitAssignment.count({
+      where: {
+        accountId: body.account?.id,
+        benefitCodeId: benefitFixture.codeId,
+      },
+    });
+    const overlays = await prisma.accountAccessOverlay.count({
+      where: {
+        accountId: body.account?.id,
+      },
+    });
+
+    assert.equal(assignments, 0);
+    assert.equal(overlays, 0);
   } finally {
     await cleanupRegisterResult(createdIds);
     await cleanupBenefitCodeFixture(benefitFixture);
