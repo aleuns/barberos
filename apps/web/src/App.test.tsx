@@ -367,6 +367,39 @@ describe('App public landing routing', () => {
     expect(screen.queryByTestId('onboarding-page')).not.toBeNull();
   });
 
+  it('permite abrir onboarding cuando accessDecision habilita dashboard aunque la suscripción real esté pending payment', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.account = {
+      subscription: {
+        status: 'PENDING_PAYMENT',
+        activatedAt: null,
+      },
+    } as any;
+    authState.accessDecision = {
+      canAccessDashboard: true,
+      status: 'ACTIVE',
+      reason: 'ACCESS_OVERLAY',
+      redirectTo: '/app',
+    };
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [];
+    authState.activeBarberiaId = null;
+    onboardingState.completed = false;
+    onboardingState.skipped = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/onboarding']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('onboarding-page')).not.toBeNull();
+    expect(screen.queryByTestId('login-page')).toBeNull();
+  });
+
   it('expulsa a Superadmin global de onboarding aunque exista estado pendiente previo', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
     authState.token = 'token';

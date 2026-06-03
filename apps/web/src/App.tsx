@@ -75,8 +75,10 @@ function Protected() {
   }
   const paymentRedirect = bypassAccountStatusRedirect
     ? null
-    : accessDecision?.canAccessDashboard === false
-      ? accessDecision.redirectTo
+    : accessDecision
+      ? accessDecision.canAccessDashboard
+        ? accessDecision.redirectTo
+        : accessDecision.redirectTo
       : getSubscriptionRedirectPath(account?.subscription?.status, account?.subscription?.activatedAt ?? null);
   if (paymentRedirect && paymentRedirect !== '/app') {
     return <Navigate to={paymentRedirect} replace />;

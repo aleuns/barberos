@@ -858,7 +858,11 @@ export function SystemBenefitsPage() {
                           </div>
                           <div>
                             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Status aplicado</p>
-                            <p className="mt-1 text-sm font-medium text-stone-900">{accessStatusLabel(template.accessStatus)}</p>
+                            <p className="mt-1">
+                              <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
+                                {accessStatusLabel(template.accessStatus)}
+                              </span>
+                            </p>
                           </div>
                           <div>
                             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</p>
@@ -870,19 +874,20 @@ export function SystemBenefitsPage() {
                               <p className="mt-1 text-sm font-medium text-stone-900">{template.defaultDurationDays ? `${template.defaultDurationDays} días` : 'Sin duración'}</p>
                             </div>
                             <div>
-                              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Permanente</p>
-                              <p className="mt-1 text-sm font-medium text-stone-900">{template.allowsPermanent ? 'Sí' : 'No'}</p>
+                              <p className="text-sm font-medium text-stone-900">
+                                <span className="text-xs uppercase tracking-[0.18em] text-stone-500">Permanente</span>{' '}
+                                {template.allowsPermanent ? 'Sí' : 'No'}
+                              </p>
                             </div>
                             <div>
-                              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Códigos activos</p>
-                              <p className="mt-1 text-sm font-medium text-stone-900">{template.activeCodesCount}</p>
+                              <p className="text-sm font-medium text-stone-900">
+                                <span className="text-xs uppercase tracking-[0.18em] text-stone-500">Códigos activos</span>{' '}
+                                {template.activeCodesCount}
+                              </p>
                             </div>
                           </div>
                         </div>
                         <div className="space-y-2 lg:w-52 lg:shrink-0">
-                          <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(template.active ? 'ok' : 'warning')}`}>
-                            {template.active ? 'Activo' : 'Pausado'}
-                          </span>
                           <p className="text-xs text-stone-500">Beneficios ya aplicados: {template.appliedAssignmentsCount}</p>
                           <div className="flex flex-wrap gap-2">
                             <button type="button" onClick={() => handleEditTemplate(template)} className={ghostButtonClassName}>Editar</button>
