@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { appLoginUrl, navigationLinks, productName } from '../data/config';
 import { buildCommercialRegisterHref } from '../data/register';
 
-export function Navbar({ referralCode = '' }: { referralCode?: string }) {
+export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?: string; benefitCode?: string }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const primaryCta = buildCommercialRegisterHref({ referralCode });
+  const primaryCta = buildCommercialRegisterHref({ referralCode, benefitCode: benefitCode || undefined });
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 14);

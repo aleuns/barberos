@@ -50,8 +50,8 @@ const statusStyles = {
   ausente: 'border-rose-400/35 bg-rose-500/14 text-rose-100',
 } as const;
 
-export function HeroSection({ referralCode = '' }: { referralCode?: string }) {
-  const registerHref = buildCommercialRegisterHref({ referralCode });
+export function HeroSection({ referralCode = '', benefitCode = '' }: { referralCode?: string; benefitCode?: string }) {
+  const registerHref = buildCommercialRegisterHref({ referralCode, benefitCode: benefitCode || undefined });
 
   return (
     <section id="inicio" className="relative overflow-hidden pb-12 pt-28 sm:pb-16 sm:pt-36">

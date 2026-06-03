@@ -92,6 +92,14 @@ const restoreAccountSchema = z.object({
   restoreSubscription: z.boolean().default(false),
 });
 
+const deactivateAccountSchema = z.object({
+  reason: z.string().trim().min(3, 'Indicá un motivo breve para desactivar la cuenta.').max(500),
+});
+
+const softDeleteAccountSchema = z.object({
+  reason: z.string().trim().min(3, 'Indicá un motivo breve para eliminar la cuenta.').max(500),
+});
+
 const updateMercadoPagoConfigSchema = z.object({
   environment: z.enum(['sandbox', 'production']).optional(),
   sellerUserId: z.string().trim().min(1).nullable().optional(),
@@ -4061,6 +4069,148 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return session;
   });
 
+  app.post('/system/accounts/:accountId/deactivate', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a desactivar.');
+    }
+
+    const input = deactivateAccountSchema.parse(request.body ?? {});
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      select: {
+        id: true,
+        isActive: true,
+        deletedAt: true,
+        deletionReason: true,
+      },
+    });
+
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta a desactivar.');
+    }
+
+    if (account.deletedAt) {
+      return reply.badRequest('La cuenta ya fue eliminada y primero debe restaurarse.');
+    }
+
+    if (!account.isActive) {
+      return reply.badRequest('La cuenta ya está desactivada.');
+    }
+
+    const updated = await prisma.cuenta.update({
+      where: { id: accountId },
+      data: {
+        isActive: false,
+        deletionReason: input.reason,
+      },
+      select: {
+        id: true,
+        isActive: true,
+        deletedAt: true,
+        deletionReason: true,
+      },
+    });
+
+    const meta = extractRequestMetadata(request);
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'SYSTEM_ACCOUNT_DEACTIVATED',
+        entityType: 'Cuenta',
+        entityId: updated.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          accountId: updated.id,
+          reason: input.reason,
+        },
+      },
+    });
+
+    return {
+      accountId: updated.id,
+      isActive: updated.isActive,
+      deletedAt: updated.deletedAt?.toISOString() ?? null,
+      deletionReason: updated.deletionReason,
+    };
+  });
+
+  app.post('/system/accounts/:accountId/soft-delete', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a eliminar.');
+    }
+
+    const input = softDeleteAccountSchema.parse(request.body ?? {});
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      select: {
+        id: true,
+        isActive: true,
+        deletedAt: true,
+      },
+    });
+
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta a eliminar.');
+    }
+
+    if (account.deletedAt) {
+      return reply.badRequest('La cuenta ya fue eliminada.');
+    }
+
+    if (account.isActive) {
+      return reply.badRequest('Primero desactivá la cuenta antes de eliminarla.');
+    }
+
+    const deletedAt = new Date();
+    const updated = await prisma.cuenta.update({
+      where: { id: accountId },
+      data: {
+        isActive: false,
+        deletedAt,
+        deletedBy: request.authUser!.id,
+        deletionReason: input.reason,
+        deletionRequestedAt: deletedAt,
+        deletionSource: 'SUPERADMIN',
+        canBeRestored: true,
+      },
+      select: {
+        id: true,
+        isActive: true,
+        deletedAt: true,
+        deletionReason: true,
+      },
+    });
+
+    const meta = extractRequestMetadata(request);
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'SYSTEM_ACCOUNT_SOFT_DELETED',
+        entityType: 'Cuenta',
+        entityId: updated.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          accountId: updated.id,
+          reason: input.reason,
+          deletedAt: updated.deletedAt?.toISOString() ?? null,
+        },
+      },
+    });
+
+    return {
+      accountId: updated.id,
+      isActive: updated.isActive,
+      deletedAt: updated.deletedAt?.toISOString() ?? null,
+      deletionReason: updated.deletionReason,
+    };
+  });
+
   app.post('/system/accounts/:accountId/restore', systemAccess, async (request, reply) => {
     const params = request.params as { accountId?: string };
     const accountId = params.accountId?.trim();
@@ -4124,6 +4274,23 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       }
 
       return updatedAccount;
+    });
+
+    const meta = extractRequestMetadata(request);
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'SYSTEM_ACCOUNT_RESTORED',
+        entityType: 'Cuenta',
+        entityId: restored.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          accountId: restored.id,
+          targetPlan,
+          restoreSubscription: input.restoreSubscription,
+        },
+      },
     });
 
     return {

@@ -107,13 +107,22 @@ export function isPreActivationCancelledSubscription(subscription?: Subscription
   return subscription?.status === 'CANCELLED' && !isValidDate(subscription.activatedAt);
 }
 
-export function buildAccessDecision(account: { isActive: boolean; subscription?: SubscriptionSnapshot | null; accessOverlays?: AccessOverlaySnapshot[] | null } | null, now = new Date()): AccessDecision {
+export function buildAccessDecision(account: { isActive: boolean; deletedAt?: Date | string | null; subscription?: SubscriptionSnapshot | null; accessOverlays?: AccessOverlaySnapshot[] | null } | null, now = new Date()): AccessDecision {
   if (!account) {
     return {
       canAccessDashboard: true,
       status: 'LEGACY',
       reason: 'LEGACY_NO_ACCOUNT',
       redirectTo: '/app',
+    };
+  }
+
+  if (isValidDate(account.deletedAt)) {
+    return {
+      canAccessDashboard: false,
+      status: 'SUSPENDED',
+      reason: 'ACCOUNT_DELETED',
+      redirectTo: '/payment/suspended',
     };
   }
 

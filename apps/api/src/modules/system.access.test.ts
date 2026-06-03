@@ -36,6 +36,7 @@ async function createFixture(): Promise<Fixture> {
         email: `superadmin-${suffix}@example.com`,
         passwordHash,
         platformRole: 'SUPERADMIN',
+        twoFactorEnabled: true,
       },
     }),
     prisma.usuario.create({ data: { nombre: 'Owner', apellido: suffix, email: `owner-${suffix}@example.com`, passwordHash } }),
@@ -285,7 +286,7 @@ test('superadmin subscriptions list includes barber and user counts per account'
 
     assert.ok(targetAccount);
     assert.equal(targetAccount.barberCount, 1);
-    assert.equal(targetAccount.userCount, 2);
+    assert.equal(targetAccount.userCount, 3);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -419,6 +420,165 @@ test('superadmin start and stop impersonation writes audit events and restores c
     });
 
     assert.ok(endedAudit);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('superadmin can deactivate, soft-delete and restore an account without touching provider flows', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const deactivateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/system/accounts/${fixture.accountId}/deactivate`,
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.sourceBarberiaId,
+        sucursalId: fixture.sourceSucursalId,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        reason: 'Incumplimiento operativo validado por soporte.',
+      },
+    });
+
+    assert.equal(deactivateResponse.statusCode, 200);
+    assert.equal(deactivateResponse.json().isActive, false);
+
+    const deactivatedAccount = await prisma.cuenta.findUniqueOrThrow({
+      where: { id: fixture.accountId },
+      include: { subscription: true },
+    });
+
+    assert.equal(deactivatedAccount.isActive, false);
+    assert.equal(deactivatedAccount.deletedAt, null);
+    assert.equal(deactivatedAccount.deletionReason, 'Incumplimiento operativo validado por soporte.');
+    assert.equal(deactivatedAccount.subscription?.status, 'ACTIVE');
+
+    const deactivatedAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'SYSTEM_ACCOUNT_DEACTIVATED',
+        entityId: fixture.accountId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(deactivatedAudit);
+
+    const deleteResponse = await app.inject({
+      method: 'POST',
+      url: `/api/system/accounts/${fixture.accountId}/soft-delete`,
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.sourceBarberiaId,
+        sucursalId: fixture.sourceSucursalId,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        reason: 'Cuenta archivada por cierre confirmado del negocio.',
+      },
+    });
+
+    assert.equal(deleteResponse.statusCode, 200);
+
+    const deletedAccount = await prisma.cuenta.findUniqueOrThrow({
+      where: { id: fixture.accountId },
+      include: { subscription: true },
+    });
+
+    assert.equal(deletedAccount.isActive, false);
+    assert.ok(deletedAccount.deletedAt instanceof Date);
+    assert.equal(deletedAccount.deletedBy, fixture.superadminId);
+    assert.equal(deletedAccount.deletionSource, 'SUPERADMIN');
+    assert.equal(deletedAccount.deletionReason, 'Cuenta archivada por cierre confirmado del negocio.');
+    assert.equal(deletedAccount.subscription?.status, 'ACTIVE');
+
+    const deletedAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'SYSTEM_ACCOUNT_SOFT_DELETED',
+        entityId: fixture.accountId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(deletedAudit);
+
+    const restoreResponse = await app.inject({
+      method: 'POST',
+      url: `/api/system/accounts/${fixture.accountId}/restore`,
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.sourceBarberiaId,
+        sucursalId: fixture.sourceSucursalId,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        restoreSubscription: false,
+      },
+    });
+
+    assert.equal(restoreResponse.statusCode, 200);
+    assert.equal(restoreResponse.json().isActive, true);
+
+    const restoredAccount = await prisma.cuenta.findUniqueOrThrow({
+      where: { id: fixture.accountId },
+      include: { subscription: true },
+    });
+
+    assert.equal(restoredAccount.isActive, true);
+    assert.equal(restoredAccount.deletedAt, null);
+    assert.equal(restoredAccount.deletedBy, null);
+    assert.equal(restoredAccount.deletionReason, null);
+    assert.equal(restoredAccount.deletionRequestedAt, null);
+    assert.equal(restoredAccount.deletionSource, null);
+    assert.equal(restoredAccount.subscription?.status, 'ACTIVE');
+
+    const restoredAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        actorUserId: fixture.superadminId,
+        action: 'SYSTEM_ACCOUNT_RESTORED',
+        entityId: fixture.accountId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(restoredAudit);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('superadmin cannot soft-delete an active account before deactivating it', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/system/accounts/${fixture.accountId}/soft-delete`,
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        barberiaId: fixture.sourceBarberiaId,
+        sucursalId: fixture.sourceSucursalId,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        reason: 'No debería eliminarse sin desactivar primero.',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.match(response.body, /Primero desactivá la cuenta/i);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

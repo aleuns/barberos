@@ -379,14 +379,14 @@ export function RegisterPage() {
       <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-[2rem] bg-white p-8 shadow-xl">
         <p className="text-sm uppercase tracking-[0.3em] text-copper">{t('auth.register.eyebrow')}</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.register.title')}</h1>
-        <p className="mt-3 text-sm leading-6 text-stone-600">{isPublicProfessionalTrial ? 'Probás Professional gratis por 30 días. Luego seguís con el plan Professional mensual según la regla comercial vigente.' : t('auth.register.subtitle')}</p>
+        <p className="mt-3 text-sm leading-6 text-stone-600">{isPublicProfessionalTrial ? 'Probás Professional gratis por 30 días.' : t('auth.register.subtitle')}</p>
         <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-          {isPublicProfessionalTrial ? 'Acceso inicial: Professional por 30 días' : `${t('auth.register.selectedPlan')}: ${t(`auth.register.plans.${form.plan}`)}`}
+          {isPublicProfessionalTrial ? 'Acceso inicial: Professional' : `${t('auth.register.selectedPlan')}: ${t(`auth.register.plans.${form.plan}`)}`}
         </div>
         {(initialReferralCode || initialBenefitCode) ? (
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-copper">
             {initialReferralCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Invitación {initialReferralCode}</span> : null}
-            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">{isPublicProfessionalTrial ? 'Promoción LANDING30 · 30 días gratis' : `Promo ${initialBenefitCode}`}</span> : null}
+            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">{isPublicProfessionalTrial ? 'Promoción de 30 días gratis' : `Promo ${initialBenefitCode}`}</span> : null}
           </div>
         ) : null}
         <div className="mt-6 grid gap-4 md:grid-cols-2">

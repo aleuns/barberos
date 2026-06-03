@@ -1,4 +1,4 @@
-import { buildRegisterPath, normalizeReferralCode } from '@barberos/shared';
+import { buildRegisterPath, normalizeBenefitCode, normalizeReferralCode } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
@@ -42,6 +42,7 @@ type MercadoPagoReturnPayload = {
 type LandingRoute = {
   mode: 'default' | 'referral' | 'widget' | 'paymentReturn';
   referralCode: string;
+  benefitCode: string;
   redirectToCanonical?: boolean;
 };
 
@@ -83,6 +84,7 @@ function useLandingRoute() {
       return {
         mode: 'default' as const,
         referralCode: '',
+        benefitCode: '',
       };
     }
 
@@ -93,6 +95,7 @@ function useLandingRoute() {
       return {
         mode: 'paymentReturn' as const,
         referralCode: '',
+        benefitCode: '',
         redirectToCanonical: false,
       };
     }
@@ -101,6 +104,7 @@ function useLandingRoute() {
       return {
         mode: 'paymentReturn' as const,
         referralCode: '',
+        benefitCode: '',
         redirectToCanonical: true,
       };
     }
@@ -109,6 +113,7 @@ function useLandingRoute() {
       return {
         mode: 'referral' as const,
         referralCode: normalizeReferralCode(decodeURIComponent(pathname.slice(3))),
+        benefitCode: '',
       };
     }
 
@@ -116,12 +121,14 @@ function useLandingRoute() {
       return {
         mode: 'widget' as const,
         referralCode: normalizeReferralCode(url.searchParams.get('code') ?? url.searchParams.get('ref') ?? ''),
+        benefitCode: '',
       };
     }
 
     return {
       mode: 'default' as const,
       referralCode: normalizeReferralCode(url.searchParams.get('ref') ?? ''),
+      benefitCode: normalizeBenefitCode(url.searchParams.get('code') ?? url.searchParams.get('promo') ?? ''),
     };
   }, []);
 }
@@ -385,10 +392,11 @@ export default function App() {
   }
 
   const referralCode = payload?.code ?? route.referralCode;
+  const benefitCode = route.benefitCode;
 
   return (
     <div className="min-h-screen bg-obsidian text-ivory">
-      <Navbar referralCode={referralCode} />
+      <Navbar referralCode={referralCode} benefitCode={benefitCode} />
       <main>
         {route.mode === 'referral' ? (payload ? <ReferralHero payload={payload} /> : loadingPayload ? (
           <section className="border-b border-white/10 bg-[linear-gradient(180deg,#171717_0%,#090909_100%)]">
@@ -408,12 +416,12 @@ export default function App() {
             </div>
           </section>
         )) : null}
-        <HeroSection referralCode={referralCode} />
+        <HeroSection referralCode={referralCode} benefitCode={benefitCode} />
         <ProblemSection />
         <BenefitsSection />
         <ReportsSection />
         <HowItWorksSection />
-        <PlansSection referralCode={referralCode} />
+        <PlansSection referralCode={referralCode} benefitCode={benefitCode} />
         <TestimonialsSection />
         <RoadmapSection />
         <ContactSection />

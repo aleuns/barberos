@@ -1,7 +1,9 @@
+import { normalizeBenefitCode } from '@barberos/shared';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { buildMarketingSiteUrl } from '../lib/marketingSite';
 import { SystemBreadcrumb, SystemPageHeader, formatDateTime, toneClass } from './SystemShared';
 
 type AccessStatus = 'TRIAL' | 'ACTIVE' | 'GRACE_PERIOD';
@@ -200,6 +202,60 @@ function assignmentStatusLabel(status: BenefitAssignment['status']) {
   }
 }
 
+function compactDateTimeLabel(value: string | null) {
+  if (!value) {
+    return 'Sin dato';
+  }
+
+  return new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function shortEmail(value: string | null | undefined) {
+  if (!value) {
+    return 'Sin owner';
+  }
+
+  if (value.length <= 28) {
+    return value;
+  }
+
+  const [localPart, domain] = value.split('@');
+  if (!localPart || !domain) {
+    return value;
+  }
+
+  return `${localPart}@${domain}`;
+}
+
+function shortActorLabel(actor?: BenefitActor | null) {
+  if (!actor) {
+    return null;
+  }
+
+  const fullName = `${actor.nombre} ${actor.apellido}`.trim();
+  return fullName || shortEmail(actor.email);
+}
+
+function createdBySummary(assignment: BenefitAssignment) {
+  const actor = shortActorLabel(assignment.grantedByUser);
+  if (actor) {
+    return actor;
+  }
+
+  const sourceText = `${assignment.reason ?? assignment.note ?? ''} ${assignment.benefitCode?.reason ?? ''}`.toLowerCase();
+  if (sourceText.includes('alta')) {
+    return 'Alta publica';
+  }
+
+  return assignment.benefitCode ? 'Sistema' : 'Sin dato';
+}
+
 function actorLabel(actor?: BenefitActor | null, fallbackId?: string | null) {
   if (actor) {
     return `${actor.nombre} ${actor.apellido} · ${actor.email}`;
@@ -247,6 +303,13 @@ function benefitCodeTone(status: BenefitCodeStatus) {
     default:
       return 'ok';
   }
+}
+
+function buildBenefitCodeShareUrl(code: Pick<BenefitCode, 'code'>) {
+  const normalizedCode = normalizeBenefitCode(code.code);
+  const params = new URLSearchParams();
+  params.set('code', normalizedCode);
+  return buildMarketingSiteUrl(`/?${params.toString()}`);
 }
 
 function normalizeBenefitCodeInput(value: string) {
@@ -351,6 +414,7 @@ export function SystemBenefitsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [revokeDraft, setRevokeDraft] = useState<{ assignmentId: string; reason: string } | null>(null);
+  const [detailAssignmentId, setDetailAssignmentId] = useState<string | null>(null);
   const [editingCodeId, setEditingCodeId] = useState<string | null>(null);
   const [codeApplyDraft, setCodeApplyDraft] = useState<{ codeId: string; reason: string } | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
@@ -359,7 +423,7 @@ export function SystemBenefitsPage() {
   const [codeForm, setCodeForm] = useState(() => createEmptyCodeForm());
 
   const selectedTemplate = templates.find((template) => template.id === assignmentForm.templateId) ?? null;
-  const activeOverlays = activeAssignments.filter((assignment) => assignment.accessOverlay?.isApplicableNow);
+  const detailAssignment = assignments.find((assignment) => assignment.id === detailAssignmentId) ?? null;
   const codeFormError = benefitCodeFormatError(codeForm.code);
 
   async function loadAssignments(nextStatus = statusFilter) {
@@ -654,13 +718,13 @@ export function SystemBenefitsPage() {
     }
   }
 
-  async function handleCopyCode(code: string, codeId: string) {
+  async function handleCopyCode(code: BenefitCode) {
     try {
-      await navigator.clipboard?.writeText(code);
-      setCopiedCodeId(codeId);
-      window.setTimeout(() => setCopiedCodeId((current) => (current === codeId ? null : current)), 1200);
+      await navigator.clipboard?.writeText(buildBenefitCodeShareUrl(code));
+      setCopiedCodeId(code.id);
+      window.setTimeout(() => setCopiedCodeId((current) => (current === code.id ? null : current)), 1200);
     } catch {
-      setActionError('No pudimos copiar el código al portapapeles.');
+      setActionError('No pudimos copiar el link al portapapeles.');
     }
   }
 
@@ -783,7 +847,7 @@ export function SystemBenefitsPage() {
         {[
           { label: 'Templates', value: templates.length },
           { label: 'Códigos', value: codesSummary.total },
-          { label: 'Overlays activos', value: activeOverlays.length },
+          { label: 'Activas', value: summary.active },
           { label: 'Revocadas', value: summary.revoked },
           { label: 'Vencidas', value: summary.expired },
         ].map((item) => (
@@ -993,7 +1057,7 @@ export function SystemBenefitsPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h2 className="font-display text-2xl text-ink">Asignaciones</h2>
-                    <p className="mt-1 text-sm text-stone-600">Lista operativa con overlays vigentes e histórico auditado. Sólo puede existir un overlay activo aplicable por cuenta al mismo tiempo.</p>
+                    <p className="mt-1 text-sm text-stone-600">Beneficios aplicados a cuentas. Pueden otorgar acceso temporal o permanente sin modificar la suscripción real.</p>
                   </div>
                   <button
                     type="button"
@@ -1008,64 +1072,10 @@ export function SystemBenefitsPage() {
                 </div>
 
                 <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
-                  <div>
-                    <h3 className="font-semibold text-ink">Overlays activos</h3>
-                    <p className="mt-1 text-sm text-stone-600">Mostramos sólo overlays que hoy aplican para acceso efectivo. Si existe uno nuevo solapado, el backend lo bloquea.</p>
-                  </div>
-                  {loading ? (
-                    <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-5 text-center text-sm text-stone-500">Cargando overlays activos...</div>
-                  ) : activeOverlays.length === 0 ? (
-                    <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-5 text-center text-sm text-stone-500">No hay overlays activos aplicables en este momento.</div>
-                  ) : (
-                    <div className="mt-4 grid gap-3 xl:grid-cols-2">
-                      {activeOverlays.map((assignment) => (
-                        <article key={assignment.id} className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <p className="font-semibold text-emerald-950">{assignment.account.businessName}</p>
-                              <p className="mt-1 text-xs text-emerald-800">{assignment.account.owner?.email ?? 'Sin owner'} · Plan real {planLabel(assignment.account.plan)}</p>
-                            </div>
-                            <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass('ok')}`}>
-                              Overlay aplicando ahora
-                            </span>
-                          </div>
-                          <dl className="mt-4 grid gap-3 text-sm text-emerald-950 sm:grid-cols-2">
-                            <div>
-                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Beneficio</dt>
-                              <dd className="mt-1 font-medium">{assignment.template.name}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Plan efectivo</dt>
-                              <dd className="mt-1 font-medium">{planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Inicio</dt>
-                              <dd className="mt-1 font-medium">{formatDateTime(assignment.accessOverlay?.startsAt ?? assignment.startsAt)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Vencimiento</dt>
-                              <dd className="mt-1 font-medium">{assignment.permanent ? 'Permanente' : formatDateTime(assignment.accessOverlay?.endsAt ?? assignment.endsAt)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Motivo</dt>
-                              <dd className="mt-1 font-medium">{assignment.reason ?? assignment.note ?? 'Sin motivo cargado'}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-xs uppercase tracking-[0.18em] text-emerald-800">Creado por</dt>
-                              <dd className="mt-1 font-medium">{actorLabel(assignment.grantedByUser, assignment.grantedByUserId)}</dd>
-                            </div>
-                          </dl>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
                   <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div>
-                      <h3 className="font-semibold text-ink">Historial de asignaciones</h3>
-                      <p className="mt-1 text-sm text-stone-600">Motivo, auditoría y vigencia real del overlay.</p>
+                      <h3 className="font-semibold text-ink">Beneficios aplicados</h3>
+                      <p className="mt-1 text-sm text-stone-600">Vista compacta por cuenta, beneficio y vigencia.</p>
                     </div>
                     <label className="text-sm text-stone-700">
                       <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Filtro</span>
@@ -1083,48 +1093,128 @@ export function SystemBenefitsPage() {
                     <div className="mt-4 rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-5 text-center text-sm text-stone-500">No hay asignaciones para este filtro. Probá con otro estado o creá un beneficio nuevo.</div>
                   ) : (
                     <div className="mt-4 space-y-3">
+                      <div className="hidden overflow-hidden rounded-2xl border border-stone-200 md:block">
+                        <table className="min-w-full divide-y divide-stone-200 text-sm">
+                          <thead className="bg-stone-50 text-left text-xs uppercase tracking-[0.18em] text-stone-500">
+                            <tr>
+                              <th className="px-4 py-3 font-medium">Cuenta</th>
+                              <th className="px-4 py-3 font-medium">Beneficio</th>
+                              <th className="px-4 py-3 font-medium">Plan efectivo</th>
+                              <th className="px-4 py-3 font-medium">Inicio</th>
+                              <th className="px-4 py-3 font-medium">Vencimiento</th>
+                              <th className="px-4 py-3 font-medium">Creado por</th>
+                              <th className="px-4 py-3 font-medium">Estado</th>
+                              <th className="px-4 py-3 font-medium">Acciones</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-200 bg-white align-top">
+                            {assignments.map((assignment) => {
+                              const isRevokeOpen = revokeDraft?.assignmentId === assignment.id;
+
+                              return (
+                                <tr key={assignment.id}>
+                                  <td className="px-4 py-3">
+                                    <p className="font-semibold text-stone-900">{assignment.account.businessName}</p>
+                                    <p className="mt-1 text-xs text-stone-500">{shortEmail(assignment.account.owner?.email)}</p>
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <p className="font-semibold text-stone-900">{assignment.template.name}</p>
+                                    <p className="mt-1 text-xs text-stone-500">{assignment.benefitCode?.code ?? assignment.template.code}</p>
+                                  </td>
+                                  <td className="px-4 py-3 text-stone-700">{planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</td>
+                                  <td className="px-4 py-3 text-stone-700">{compactDateTimeLabel(assignment.startsAt)}</td>
+                                  <td className="px-4 py-3 text-stone-700">{assignment.permanent ? 'Permanente' : compactDateTimeLabel(assignment.endsAt)}</td>
+                                  <td className="px-4 py-3 text-stone-700">{createdBySummary(assignment)}</td>
+                                  <td className="px-4 py-3">
+                                    <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(assignmentTone(assignment.status))}`}>
+                                      {assignmentStatusLabel(assignment.status)}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <div className="flex flex-wrap gap-2">
+                                      <button type="button" onClick={() => setDetailAssignmentId(assignment.id)} className={ghostButtonClassName}>
+                                        Ver detalle
+                                      </button>
+                                      {assignment.status === 'ACTIVE' ? (
+                                        isRevokeOpen ? (
+                                          <div className="w-full rounded-2xl border border-rose-200 bg-stone-50 p-3">
+                                            <p className="text-xs font-semibold text-stone-900">Esta acción quitará el beneficio activo de esta cuenta. El código seguirá existiendo para nuevos canjes si continúa activo.</p>
+                                            {assignment.permanent ? <p className="mt-2 text-xs text-stone-500">Este beneficio es permanente. Si lo revocás, la cuenta perderá el acceso otorgado por esta asignación.</p> : null}
+                                            <label className="mt-3 block text-sm text-stone-700">
+                                              <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo de revocación</span>
+                                              <textarea aria-label="Motivo de revocación" value={revokeDraft.reason} onChange={(event) => setRevokeDraft({ assignmentId: assignment.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
+                                            </label>
+                                            <div className="mt-3 flex flex-wrap gap-2">
+                                              <button type="button" onClick={() => { void handleRevoke(); }} disabled={revokeBusyId === assignment.id} className="rounded-2xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60">
+                                                {revokeBusyId === assignment.id ? 'Revocando...' : 'Confirmar revocación'}
+                                              </button>
+                                              <button type="button" onClick={() => setRevokeDraft(null)} className={ghostButtonClassName}>
+                                                Cancelar
+                                              </button>
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <button type="button" onClick={() => setRevokeDraft({ assignmentId: assignment.id, reason: '' })} className="rounded-2xl border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50">
+                                            Revocar
+                                          </button>
+                                        )
+                                      ) : null}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="space-y-3 md:hidden">
                       {assignments.map((assignment) => {
                         const isRevokeOpen = revokeDraft?.assignmentId === assignment.id;
 
                         return (
-                          <article key={assignment.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5">
-                            <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                              <div className="grid flex-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                          <article key={assignment.id} data-testid="assignment-compact-item" className="rounded-2xl border border-stone-200 bg-stone-50 p-3.5">
+                            <div className="flex flex-col gap-4">
+                              <div className="grid gap-3 sm:grid-cols-2">
                                 <div>
                                   <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Cuenta</p>
                                   <p className="mt-1 font-semibold text-stone-900">{assignment.account.businessName}</p>
-                                  <p className="mt-1 text-xs text-stone-500">{assignment.account.owner?.email ?? 'Sin owner'} · Plan real {planLabel(assignment.account.plan)}</p>
+                                  <p className="mt-1 text-xs text-stone-500">{shortEmail(assignment.account.owner?.email)}</p>
                                 </div>
                                 <div>
                                   <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio</p>
                                   <p className="mt-1 font-semibold text-stone-900">{assignment.template.name}</p>
-                                  <p className="mt-1 text-xs text-stone-500">{assignment.template.code} · {accessStatusLabel(assignment.accessOverlay?.accessStatus ?? assignment.template.accessStatus)}</p>
-                                  <p className="mt-1 text-xs text-stone-500">Plan efectivo {planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</p>
-                                  {assignment.benefitCode?.code ? <p className="mt-1 text-xs text-stone-500">Código aplicado {assignment.benefitCode.code}</p> : null}
+                                  <p className="mt-1 text-xs text-stone-500">{assignment.benefitCode?.code ?? assignment.template.code}</p>
+                                </div>
+                                <div>
+                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Plan efectivo</p>
+                                  <p className="mt-1 text-sm text-stone-900">{planLabel(assignment.accessOverlay?.effectivePlan ?? assignment.template.effectivePlan)}</p>
                                 </div>
                                 <div>
                                   <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Vigencia</p>
-                                  <p className="mt-1 text-sm text-stone-900">Inicio {formatDateTime(assignment.startsAt)}</p>
-                                  <p className="mt-1 text-xs text-stone-500">Vencimiento {assignment.permanent ? 'Permanente' : formatDateTime(assignment.endsAt)}</p>
-                                  <p className="mt-1 text-xs text-stone-500">Aplica ahora {assignment.accessOverlay?.isApplicableNow ? 'Sí' : 'No'}</p>
-                                </div>
-                                <div>
-                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Auditoría</p>
-                                  <p className="mt-1 text-sm text-stone-900">Motivo {assignment.reason ?? assignment.note ?? 'Sin motivo cargado'}</p>
-                                  <p className="mt-1 text-xs text-stone-500">Creado por {actorLabel(assignment.grantedByUser, assignment.grantedByUserId)}</p>
-                                  <p className="mt-1 text-xs text-stone-500">Revocado por {assignment.revokedByUserId ? actorLabel(assignment.revokedByUser, assignment.revokedByUserId) : 'No aplica'}</p>
-                                  <p className="mt-1 text-xs text-stone-500">Motivo revocación {assignment.revokeReason ?? 'No aplica'}</p>
+                                  <p className="mt-1 text-sm text-stone-900">Inicio {compactDateTimeLabel(assignment.startsAt)}</p>
+                                  <p className="mt-1 text-xs text-stone-500">Vencimiento {assignment.permanent ? 'Permanente' : compactDateTimeLabel(assignment.endsAt)}</p>
                                 </div>
                               </div>
-                              <div className="w-full max-w-sm space-y-3 xl:w-72">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Creado por</p>
+                                  <p className="mt-1 text-sm text-stone-900">{createdBySummary(assignment)}</p>
+                                </div>
                                 <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${toneClass(assignmentTone(assignment.status))}`}>
                                   {assignmentStatusLabel(assignment.status)}
                                 </span>
+                              </div>
+                              <div className="space-y-3">
+                                <button type="button" onClick={() => setDetailAssignmentId(assignment.id)} className={ghostButtonClassName}>
+                                  Ver detalle
+                                </button>
                                 {assignment.status === 'ACTIVE' ? (
                                   isRevokeOpen ? (
                                     <div className="rounded-2xl border border-rose-200 bg-white p-3">
                                       <p className="text-sm font-semibold text-stone-900">Confirmar revocación</p>
-                                      <p className="mt-1 text-xs text-stone-500">La revocación corta el acceso promocional y quedará auditada.</p>
+                                      <p className="mt-1 text-xs text-stone-500">Esta acción quitará el beneficio activo de esta cuenta. El código seguirá existiendo para nuevos canjes si continúa activo.</p>
+                                      {assignment.permanent ? <p className="mt-2 text-xs text-stone-500">Este beneficio es permanente. Si lo revocás, la cuenta perderá el acceso otorgado por esta asignación.</p> : null}
                                       <label className="mt-3 block text-sm text-stone-700">
                                         <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Motivo de revocación</span>
                                         <textarea aria-label="Motivo de revocación" value={revokeDraft.reason} onChange={(event) => setRevokeDraft({ assignmentId: assignment.id, reason: event.target.value })} rows={3} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-3 outline-none" />
@@ -1151,10 +1241,58 @@ export function SystemBenefitsPage() {
                           </article>
                         );
                       })}
+                      </div>
                     </div>
                   )}
                 </div>
               </section>
+
+              {detailAssignment ? (
+                <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/40 p-3 sm:items-center">
+                  <div role="dialog" aria-modal="true" aria-label="Detalle de asignación" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-stone-200 bg-white p-5 shadow-2xl">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-display text-2xl text-ink">Detalle de asignación</h3>
+                        <p className="mt-1 text-sm text-stone-600">Auditoría completa y datos técnicos del overlay.</p>
+                      </div>
+                      <button type="button" onClick={() => setDetailAssignmentId(null)} className={secondaryButtonClassName}>
+                        Cerrar
+                      </button>
+                    </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Cuenta</p>
+                        <p className="mt-1 font-semibold text-stone-900">{detailAssignment.account.businessName}</p>
+                        <p className="mt-1 text-sm text-stone-600">{detailAssignment.account.owner?.email ?? 'Sin owner'}</p>
+                      </div>
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Beneficio</p>
+                        <p className="mt-1 font-semibold text-stone-900">{detailAssignment.template.name}</p>
+                        <p className="mt-1 text-sm text-stone-600">Template {detailAssignment.template.code}</p>
+                        <p className="mt-1 text-sm text-stone-600">Codigo {detailAssignment.benefitCode?.code ?? 'No aplica'}</p>
+                      </div>
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Auditoría</p>
+                        <p className="mt-1 text-sm text-stone-900">Motivo: {detailAssignment.reason ?? detailAssignment.note ?? 'Sin motivo cargado'}</p>
+                        <p className="mt-1 text-sm text-stone-600">Creado por: {actorLabel(detailAssignment.grantedByUser, detailAssignment.grantedByUserId)}</p>
+                        <p className="mt-1 text-sm text-stone-600">Creado en: {formatDateTime(detailAssignment.startsAt)}</p>
+                        <p className="mt-1 text-sm text-stone-600">Revocado por: {detailAssignment.revokedByUserId ? actorLabel(detailAssignment.revokedByUser, detailAssignment.revokedByUserId) : 'No aplica'}</p>
+                        <p className="mt-1 text-sm text-stone-600">Motivo de revocación: {detailAssignment.revokeReason ?? 'No aplica'}</p>
+                      </div>
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Overlay técnico</p>
+                        <p className="mt-1 text-sm text-stone-900">Estado: {detailAssignment.accessOverlay?.status ?? detailAssignment.status}</p>
+                        <p className="mt-1 text-sm text-stone-600">Plan efectivo: {planLabel(detailAssignment.accessOverlay?.effectivePlan ?? detailAssignment.template.effectivePlan)}</p>
+                        <p className="mt-1 text-sm text-stone-600">Status de acceso: {accessStatusLabel(detailAssignment.accessOverlay?.accessStatus ?? detailAssignment.template.accessStatus)}</p>
+                        <p className="mt-1 text-sm text-stone-600">Overlay ID: {detailAssignment.accessOverlay?.id ?? 'No aplica'}</p>
+                        <p className="mt-1 text-sm text-stone-600">Reason code: {detailAssignment.accessOverlay?.reasonCode ?? 'No aplica'}</p>
+                        <p className="mt-1 text-sm text-stone-600">Inicio: {formatDateTime(detailAssignment.accessOverlay?.startsAt ?? detailAssignment.startsAt)}</p>
+                        <p className="mt-1 text-sm text-stone-600">Vencimiento: {detailAssignment.permanent ? 'Permanente' : formatDateTime(detailAssignment.accessOverlay?.endsAt ?? detailAssignment.endsAt)}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
 
               {assignmentEditorVisible ? (
                 <form onSubmit={handleAssignmentSubmit} className="space-y-4 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
@@ -1347,8 +1485,8 @@ export function SystemBenefitsPage() {
                                 <button type="button" onClick={() => { setCodeApplyDraft({ codeId: code.id, reason: '' }); setActionError(null); }} className="rounded-2xl border border-emerald-300 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50">
                                   Aplicar a cuenta
                                 </button>
-                                <button type="button" onClick={() => { void handleCopyCode(code.code, code.id); }} className={ghostButtonClassName}>
-                                  {copiedCodeId === code.id ? 'Copiado' : 'Copiar código'}
+                                <button type="button" title="Copia el link público para compartir este beneficio" onClick={() => { void handleCopyCode(code); }} className={ghostButtonClassName}>
+                                  {copiedCodeId === code.id ? 'Link copiado' : 'Copiar link'}
                                 </button>
                               </div>
                               {isApplyOpen ? (

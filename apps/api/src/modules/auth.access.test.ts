@@ -327,6 +327,150 @@ test('owner login ignores expired access overlays and keeps payment pending redi
   }
 });
 
+test('owner login blocks dashboard when account is inactive even if an access overlay is active', async () => {
+  const app = await buildServer();
+  const startsAt = new Date(Date.now() - 60 * 1000);
+  const endsAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const fixture = await createFixture('PENDING_PAYMENT', {
+    provider: 'MERCADO_PAGO',
+  });
+
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `ACCESS_INACTIVE_${Date.now()}`,
+      name: 'Acceso bloqueado por estado administrativo',
+      accessStatus: 'ACTIVE',
+      allowsPermanent: false,
+      defaultDurationDays: 15,
+    },
+  });
+
+  await prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: fixture.accountId,
+      startsAt,
+      endsAt,
+      grantedByUserId: fixture.ownerId,
+      accessOverlay: {
+        create: {
+          accountId: fixture.accountId,
+          displayName: template.name,
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          startsAt,
+          endsAt,
+        },
+      },
+    },
+  });
+
+  await prisma.cuenta.update({
+    where: { id: fixture.accountId },
+    data: {
+      isActive: false,
+      deletionReason: 'Desactivada por Superadmin para limpieza operativa',
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.status, 'SUSPENDED');
+    assert.equal(body.accessDecision.reason, 'ACCOUNT_INACTIVE');
+    assert.equal(body.accessDecision.redirectTo, '/payment/suspended');
+    assert.equal(body.accessDecision.accessOverlay, undefined);
+  } finally {
+    await prisma.benefitTemplate.delete({ where: { id: template.id } });
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login blocks dashboard when account is soft deleted even if an access overlay is active', async () => {
+  const app = await buildServer();
+  const startsAt = new Date(Date.now() - 60 * 1000);
+  const endsAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const fixture = await createFixture('PENDING_PAYMENT', {
+    provider: 'MERCADO_PAGO',
+  });
+
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `ACCESS_DELETED_${Date.now()}`,
+      name: 'Acceso bloqueado por cuenta eliminada',
+      accessStatus: 'ACTIVE',
+      allowsPermanent: false,
+      defaultDurationDays: 15,
+    },
+  });
+
+  await prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: fixture.accountId,
+      startsAt,
+      endsAt,
+      grantedByUserId: fixture.ownerId,
+      accessOverlay: {
+        create: {
+          accountId: fixture.accountId,
+          displayName: template.name,
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          startsAt,
+          endsAt,
+        },
+      },
+    },
+  });
+
+  await prisma.cuenta.update({
+    where: { id: fixture.accountId },
+    data: {
+      isActive: false,
+      deletedAt: new Date(),
+      deletedBy: fixture.ownerId,
+      deletionReason: 'Eliminada por Superadmin para limpieza operativa',
+      deletionRequestedAt: new Date(),
+      deletionSource: 'SUPERADMIN',
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.accessDecision.canAccessDashboard, false);
+    assert.equal(body.accessDecision.status, 'SUSPENDED');
+    assert.equal(body.accessDecision.reason, 'ACCOUNT_DELETED');
+    assert.equal(body.accessDecision.redirectTo, '/payment/suspended');
+    assert.equal(body.accessDecision.accessOverlay, undefined);
+  } finally {
+    await prisma.benefitTemplate.delete({ where: { id: template.id } });
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('owner login redirects to payment pending when subscription was cancelled before activation', async () => {
   const app = await buildServer();
   const fixture = await createFixture('CANCELLED', { activatedAt: null });

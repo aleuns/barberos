@@ -91,6 +91,9 @@ type AccountDetail = {
   realPlan: AccountRow['plan'];
   effectivePlan: AccountRow['plan'];
   isActive: boolean;
+  deletedAt: string | null;
+  deletionRequestedAt: string | null;
+  deletionReason: string | null;
   owner: AccountRow['owner'];
   subscription: {
     id: string;
@@ -125,6 +128,8 @@ type AccountDetail = {
   benefitHistory: AccountBenefitHistoryItem[];
 };
 
+type StatusFilter = 'VISIBLE' | 'ALL' | 'ACTIVE' | 'INACTIVE' | 'DELETED' | 'PAYMENT_ISSUE';
+
 function planLabel(plan: AccountRow['plan']) {
   switch (plan) {
     case 'INITIAL':
@@ -152,6 +157,18 @@ function subscriptionTone(item: AccountRow) {
   }
 
   return 'ok';
+}
+
+function administrativeStateLabel(input: Pick<AccountRow, 'isActive' | 'deletedAt'> | Pick<AccountDetail, 'isActive' | 'deletedAt'>) {
+  if (input.deletedAt) {
+    return 'Eliminada';
+  }
+
+  if (!input.isActive) {
+    return 'Desactivada';
+  }
+
+  return 'Activa';
 }
 
 function formatPlanLimit(limit: number | null) {
@@ -225,12 +242,16 @@ export function SystemAccountsPage() {
   const search = searchParams.get('q') ?? searchParams.get('accountId') ?? '';
   const accountIdFilter = searchParams.get('accountId') ?? '';
   const planFilter = (searchParams.get('plan') as 'ALL' | AccountRow['plan'] | null) ?? 'ALL';
-  const statusFilter = (searchParams.get('status') as 'ALL' | 'ACTIVE' | 'DELETED' | 'PAYMENT_ISSUE' | null) ?? 'ALL';
+  const statusFilter = (searchParams.get('status') as StatusFilter | null) ?? 'VISIBLE';
 
   function updateParams(updates: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams);
     Object.entries(updates).forEach(([key, value]) => {
-      if (!value || value === 'ALL') {
+      const shouldDelete = !value
+        || (key === 'status' && value === 'VISIBLE')
+        || (key !== 'status' && value === 'ALL');
+
+      if (shouldDelete) {
         next.delete(key);
       } else {
         next.set(key, value);
@@ -249,6 +270,14 @@ export function SystemAccountsPage() {
       setLoadError('No pudimos cargar las cuentas operativas.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function reloadAccountState(accountId: string) {
+    await load();
+
+    if (accountIdFilter === accountId || detail?.id === accountId) {
+      await loadDetail(accountId);
     }
   }
 
@@ -293,9 +322,11 @@ export function SystemAccountsPage() {
         || `${item.owner?.nombre ?? ''} ${item.owner?.apellido ?? ''}`.toLowerCase().includes(normalizedSearch);
       const matchesPlan = planFilter === 'ALL' || item.plan === planFilter;
       const matchesStatus = statusFilter === 'ALL'
+        || (statusFilter === 'VISIBLE' && !item.deletedAt)
         || (statusFilter === 'ACTIVE' && item.isActive && !item.deletedAt)
+        || (statusFilter === 'INACTIVE' && !item.deletedAt && !item.isActive)
         || (statusFilter === 'DELETED' && Boolean(item.deletedAt))
-        || (statusFilter === 'PAYMENT_ISSUE' && ['PAYMENT_FAILED', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'].includes(item.subscription?.status ?? ''));
+        || (statusFilter === 'PAYMENT_ISSUE' && !item.deletedAt && ['PAYMENT_FAILED', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'].includes(item.subscription?.status ?? ''));
       return matchesAccountId && matchesSearch && matchesPlan && matchesStatus;
     });
   }, [accountIdFilter, items, planFilter, search, searchParams, statusFilter]);
@@ -324,12 +355,72 @@ export function SystemAccountsPage() {
     navigate(`/app/sistema/usuarios?accountId=${encodeURIComponent(accountId)}`);
   }
 
+  async function handleDeactivate(accountId: string) {
+    const reason = window.prompt('Motivo de desactivación. Se guarda como auditoría administrativa.');
+    if (reason === null) {
+      return;
+    }
+
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 3) {
+      setActionError('Indicá un motivo breve para desactivar la cuenta.');
+      return;
+    }
+
+    if (!window.confirm('La cuenta quedará bloqueada para acceso operativo hasta que se reactive.')) {
+      return;
+    }
+
+    setBusyAccountId(accountId);
+    try {
+      setActionError(null);
+      await api.post(`/system/accounts/${accountId}/deactivate`, { reason: trimmedReason });
+      await reloadAccountState(accountId);
+    } catch (error) {
+      setActionError(humanizeApiError(error, { fallback: 'No pudimos desactivar la cuenta seleccionada.' }));
+    } finally {
+      setBusyAccountId(null);
+    }
+  }
+
+  async function handleSoftDelete(accountId: string) {
+    const reason = window.prompt('Motivo de eliminación lógica. La cuenta se ocultará de la vista operativa por defecto.');
+    if (reason === null) {
+      return;
+    }
+
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 3) {
+      setActionError('Indicá un motivo breve para eliminar la cuenta.');
+      return;
+    }
+
+    if (!window.confirm('La cuenta quedará oculta por defecto y sólo podrá volver mediante restauración manual.')) {
+      return;
+    }
+
+    setBusyAccountId(accountId);
+    try {
+      setActionError(null);
+      await api.post(`/system/accounts/${accountId}/soft-delete`, { reason: trimmedReason });
+      await reloadAccountState(accountId);
+    } catch (error) {
+      setActionError(humanizeApiError(error, { fallback: 'No pudimos eliminar la cuenta seleccionada.' }));
+    } finally {
+      setBusyAccountId(null);
+    }
+  }
+
   async function handleRestore(accountId: string) {
+    if (!window.confirm('La cuenta volverá a quedar operativa, sin tocar Mercado Pago, Rebill ni overlays históricos.')) {
+      return;
+    }
+
     setBusyAccountId(accountId);
     try {
       setActionError(null);
       await api.post(`/system/accounts/${accountId}/restore`, { restoreSubscription: false });
-      await load();
+      await reloadAccountState(accountId);
     } catch (error) {
       setActionError(humanizeApiError(error, { fallback: 'No pudimos restaurar la cuenta seleccionada.' }));
     } finally {
@@ -408,10 +499,12 @@ export function SystemAccountsPage() {
         <label className="text-sm text-stone-700">
           <span className="block text-xs uppercase tracking-[0.18em] text-stone-500">Estado</span>
           <select value={statusFilter} onChange={(event) => updateParams({ status: event.target.value })} className="mt-2 w-full rounded-2xl border border-stone-300 px-4 py-2.5 outline-none">
-            <option value="ALL">Todos</option>
+            <option value="VISIBLE">Operativas y desactivadas</option>
             <option value="ACTIVE">Activas</option>
+            <option value="INACTIVE">Desactivadas</option>
             <option value="DELETED">Eliminadas</option>
             <option value="PAYMENT_ISSUE">Riesgo de cobro</option>
+            <option value="ALL">Todas incluyendo eliminadas</option>
           </select>
         </label>
       </div>
@@ -459,6 +552,9 @@ export function SystemAccountsPage() {
 
             <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-600">
               <p>
+                Estado administrativo: <span className="text-stone-900">{administrativeStateLabel(item)}</span>
+              </p>
+              <p>
                 Cambio: <span className="text-stone-900">{item.subscription?.changeStatus ?? 'NONE'}</span>
               </p>
               <p className="mt-1 break-all">
@@ -470,9 +566,11 @@ export function SystemAccountsPage() {
               <button type="button" onClick={() => openDetail(item.accountId)} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
                 Ver detalle
               </button>
-              <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
-                Entrar
-              </button>
+              {item.isActive && !item.deletedAt ? (
+                <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                  Entrar
+                </button>
+              ) : null}
               <button type="button" onClick={() => handleOpenSystemUsers(item.accountId)} className="rounded-2xl border border-stone-300 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50">
                 Usuarios
               </button>
@@ -480,7 +578,20 @@ export function SystemAccountsPage() {
                 <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-3 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
                   Restaurar
                 </button>
-              ) : null}
+              ) : item.isActive ? (
+                <button type="button" onClick={() => void handleDeactivate(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-amber-300 px-3 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60">
+                  Desactivar
+                </button>
+              ) : (
+                <>
+                  <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-3 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
+                    Reactivar
+                  </button>
+                  <button type="button" onClick={() => void handleSoftDelete(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60">
+                    Eliminar
+                  </button>
+                </>
+              )}
             </div>
           </article>
         ))}
@@ -534,7 +645,10 @@ export function SystemAccountsPage() {
                     </div>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs text-stone-600">
-                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${toneClass(subscriptionTone(item))}`}>{item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}</span>
+                    <div className="flex flex-col gap-1">
+                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${toneClass(subscriptionTone(item))}`}>{item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}</span>
+                      <span className="text-[11px] font-medium text-stone-500">{administrativeStateLabel(item)}</span>
+                    </div>
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs text-stone-600">
                     <p>
@@ -549,9 +663,11 @@ export function SystemAccountsPage() {
                       <button type="button" onClick={() => openDetail(item.accountId)} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
                         Ver detalle
                       </button>
-                      <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
-                        Entrar
-                      </button>
+                      {item.isActive && !item.deletedAt ? (
+                        <button type="button" onClick={() => void handleImpersonation(item.accountId, item.activeBarberiaCount > 0 ? '/app/dashboard' : '/app/configuracion')} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60">
+                          Entrar
+                        </button>
+                      ) : null}
                       <button type="button" onClick={() => handleOpenSystemUsers(item.accountId)} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
                         Usuarios
                       </button>
@@ -559,7 +675,20 @@ export function SystemAccountsPage() {
                         <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-2 py-1.5 text-xs font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
                           Restaurar
                         </button>
-                      ) : null}
+                      ) : item.isActive ? (
+                        <button type="button" onClick={() => void handleDeactivate(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-amber-300 px-2 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60">
+                          Desactivar
+                        </button>
+                      ) : (
+                        <>
+                          <button type="button" onClick={() => void handleRestore(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl bg-stone-950 px-2 py-1.5 text-xs font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
+                            Reactivar
+                          </button>
+                          <button type="button" onClick={() => void handleSoftDelete(item.accountId)} disabled={busyAccountId === item.accountId} className="rounded-2xl border border-red-200 px-2 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60">
+                            Eliminar
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -630,6 +759,57 @@ export function SystemAccountsPage() {
                 <p className="mt-2 font-semibold text-stone-900">{detail.effectiveAccess.reason}</p>
               </div>
             </div>
+
+            <article className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado administrativo</p>
+                  <h3 className="mt-1 text-lg font-semibold text-stone-900">Bloqueo operativo y visibilidad</h3>
+                  <p className="mt-2 text-sm text-stone-600">
+                    Este estado prevalece sobre overlays de acceso. No modifica Mercado Pago, Rebill ni revoca beneficios históricos.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {detail.deletedAt ? (
+                    <button type="button" onClick={() => void handleRestore(detail.id)} disabled={busyAccountId === detail.id} className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
+                      Restaurar cuenta
+                    </button>
+                  ) : detail.isActive ? (
+                    <button type="button" onClick={() => void handleDeactivate(detail.id)} disabled={busyAccountId === detail.id} className="rounded-2xl border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60">
+                      Desactivar cuenta
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => void handleRestore(detail.id)} disabled={busyAccountId === detail.id} className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60">
+                        Reactivar cuenta
+                      </button>
+                      <button type="button" onClick={() => void handleSoftDelete(detail.id)} disabled={busyAccountId === detail.id} className="rounded-2xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60">
+                        Soft delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <dl className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4 text-sm text-stone-700">
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                  <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Estado</dt>
+                  <dd className="mt-2 font-semibold text-stone-900">{administrativeStateLabel(detail)}</dd>
+                </div>
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                  <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Desactivada / eliminada</dt>
+                  <dd className="mt-2 font-semibold text-stone-900">{formatDateTime(detail.deletedAt ?? (!detail.isActive ? detail.deletionRequestedAt : null))}</dd>
+                </div>
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                  <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Solicitud</dt>
+                  <dd className="mt-2 font-semibold text-stone-900">{formatDateTime(detail.deletionRequestedAt)}</dd>
+                </div>
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                  <dt className="text-xs uppercase tracking-[0.18em] text-stone-500">Motivo administrativo</dt>
+                  <dd className="mt-2 font-semibold text-stone-900">{detail.deletionReason ?? 'Sin motivo registrado'}</dd>
+                </div>
+              </dl>
+            </article>
 
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
               <article className="rounded-3xl border border-stone-200 bg-white p-5">

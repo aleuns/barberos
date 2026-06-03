@@ -69,7 +69,7 @@ function renderPriceBlock(
   };
 }
 
-export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
+export function PlansSection({ referralCode = '', benefitCode = '' }: { referralCode?: string; benefitCode?: string }) {
   const [billingCycle, setBillingCycle] = useState<LandingBillingCycle>('monthly');
   const [expandedPlanId, setExpandedPlanId] = useState<LandingPlanId | null>(null);
   const [pricingCatalog, setPricingCatalog] = useState(fallbackLandingPlanPriceCatalog);
@@ -154,7 +154,7 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
                 const isExpanded = expandedPlanId === plan.id;
                 const normalizedReferralCode = normalizeReferralCode(referralCode);
                 const registerHref = plan.id === 'initial'
-                  ? buildCommercialRegisterHref({ referralCode: normalizedReferralCode, plan: 'PROFESSIONAL' })
+                  ? buildCommercialRegisterHref({ referralCode: normalizedReferralCode, benefitCode: benefitCode || undefined, plan: 'PROFESSIONAL' })
                   : (() => {
                     const registerUrl = new URL(plan.href);
 

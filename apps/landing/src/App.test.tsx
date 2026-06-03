@@ -97,6 +97,22 @@ describe('Landing referral CTA', () => {
     expect(resolveRegisterEntry(url.searchParams).referralCode).toBe('ACTIVO60');
     expect(resolveRegisterEntry(url.searchParams).benefitCode).toBe('LANDING30');
   });
+
+  it('preserva un benefit code entrante desde la landing pública hacia registro', async () => {
+    window.history.replaceState({}, '', '/?code=SIMON2026');
+
+    render(<App />);
+
+    const registerCtas = await waitFor(() => screen.getAllByRole('link', { name: /Probar gratis/i }));
+    const href = registerCtas[0]?.getAttribute('href');
+
+    expect(href).not.toBeNull();
+    expect(href?.startsWith('http://localhost:5174/register')).toBe(true);
+    expect(href?.includes('code=SIMON2026')).toBe(true);
+
+    const url = new URL(href!);
+    expect(resolveRegisterEntry(url.searchParams).benefitCode).toBe('SIMON2026');
+  });
 });
 
 describe('Landing Mercado Pago return', () => {

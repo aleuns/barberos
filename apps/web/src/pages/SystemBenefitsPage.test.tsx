@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemBenefitsPage } from './SystemBenefitsPage';
 
-const { getMock, postMock, patchMock } = vi.hoisted(() => ({
+const { getMock, postMock, patchMock, writeTextMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   patchMock: vi.fn(),
+  writeTextMock: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -18,6 +19,10 @@ vi.mock('../lib/api', () => ({
     post: (...args: unknown[]) => postMock(...args),
     patch: (...args: unknown[]) => patchMock(...args),
   },
+}));
+
+vi.mock('../lib/marketingSite', () => ({
+  buildMarketingSiteUrl: (path: string) => `https://barberos.fashion${path.startsWith('/') ? path : `/${path}`}`,
 }));
 
 const templatesResponse = {
@@ -104,6 +109,33 @@ const activeAssignmentsResponse = {
   },
 };
 
+const permanentAssignment = {
+  ...activeAssignment,
+  id: 'assignment-permanent',
+  permanent: true,
+  endsAt: null,
+  benefitCode: {
+    id: 'code-2',
+    code: 'PERMA01',
+    scope: 'SUPERADMIN',
+    status: 'ACTIVE',
+    maxUses: null,
+    usedCount: 1,
+    startsAt: '2026-05-31T12:00:00.000Z',
+    expiresAt: null,
+    reason: 'Asignación permanente',
+    isApplicableNow: true,
+    createdAt: '2026-05-31T12:00:00.000Z',
+    updatedAt: '2026-05-31T12:00:00.000Z',
+  },
+  accessOverlay: {
+    ...activeAssignment.accessOverlay,
+    id: 'overlay-permanent',
+    endsAt: null,
+    permanent: true,
+  },
+} as unknown as typeof activeAssignment;
+
 const emptyAssignmentsResponse = {
   items: [],
   summary: {
@@ -117,26 +149,44 @@ const emptyAssignmentsResponse = {
 const codesResponse = {
   items: [{
     id: 'code-1',
-    code: 'EXPO2026',
+    code: 'LANDING30',
     scope: 'CAMPAIGN',
     status: 'ACTIVE',
     storedStatus: 'ACTIVE',
     maxUses: 30,
-    usedCount: 5,
-    remainingUses: 25,
+    usedCount: 2,
+    remainingUses: 28,
     startsAt: '2026-05-31T12:00:00.000Z',
     expiresAt: '2026-06-30T12:00:00.000Z',
     createdByUserId: 'super-1',
-    reason: 'Campaña Expo 2026',
+    reason: 'Campaña landing 30 días',
     metadataJson: null,
     isApplicableNow: true,
     template: templatesResponse.items[0],
     createdAt: '2026-05-31T12:00:00.000Z',
     updatedAt: '2026-05-31T12:00:00.000Z',
+  }, {
+    id: 'code-2',
+    code: 'SIMON2026',
+    scope: 'SUPERADMIN',
+    status: 'ACTIVE',
+    storedStatus: 'ACTIVE',
+    maxUses: 1,
+    usedCount: 0,
+    remainingUses: 1,
+    startsAt: '2026-06-01T00:00:00.000Z',
+    expiresAt: '2026-07-03T20:21:00.000Z',
+    createdByUserId: 'super-1',
+    reason: 'Promo exclusiva Simon',
+    metadataJson: null,
+    isApplicableNow: true,
+    template: templatesResponse.items[0],
+    createdAt: '2026-06-01T00:00:00.000Z',
+    updatedAt: '2026-06-01T00:00:00.000Z',
   }],
   summary: {
-    total: 1,
-    active: 1,
+    total: 2,
+    active: 2,
     inactive: 0,
     expired: 0,
     revoked: 0,
@@ -183,6 +233,11 @@ describe('SystemBenefitsPage', () => {
     getMock.mockReset();
     postMock.mockReset();
     patchMock.mockReset();
+    writeTextMock.mockReset();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
   });
 
   afterEach(() => {
@@ -207,15 +262,46 @@ describe('SystemBenefitsPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
 
     expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0);
-    expect(screen.getByRole('heading', { name: 'Overlays activos' })).not.toBeNull();
-    expect(screen.getByText('Overlay aplicando ahora')).not.toBeNull();
-    expect(screen.getByText(/Creado por Sofi Superadmin/i)).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Overlays activos' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Beneficios aplicados' })).not.toBeNull();
+    expect(screen.getAllByText('Plan efectivo').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Creado por').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Auditoría$/)).toBeNull();
 
     fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
 
     expect(screen.getByRole('heading', { name: 'Códigos' })).not.toBeNull();
-    expect(screen.getByText('EXPO2026')).not.toBeNull();
-    expect(screen.getByText('5/30')).not.toBeNull();
+    expect(screen.getByText('LANDING30')).not.toBeNull();
+    expect(screen.getByText('2/30')).not.toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Copiar link' }).length).toBeGreaterThan(0);
+  });
+
+  it('en Códigos copia links públicos con code y feedback de link copiado', async () => {
+    setupDefaultGet();
+    writeTextMock.mockResolvedValue(undefined);
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Códigos/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
+
+    const landingCard = screen.getByText('LANDING30').closest('article');
+    const simonCard = screen.getByText('SIMON2026').closest('article');
+
+    expect(landingCard).not.toBeNull();
+    expect(simonCard).not.toBeNull();
+
+    fireEvent.click(within(landingCard!).getByRole('button', { name: 'Copiar link' }));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('https://barberos.fashion/?code=LANDING30'));
+    expect(within(landingCard!).getByRole('button', { name: 'Link copiado' })).not.toBeNull();
+
+    fireEvent.click(within(simonCard!).getByRole('button', { name: 'Copiar link' }));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('https://barberos.fashion/?code=SIMON2026'));
+
+    const copiedUrls = writeTextMock.mock.calls.map((call) => String(call[0]));
+    expect(copiedUrls.every((value) => value.startsWith('https://barberos.fashion/'))).toBe(true);
+    expect(copiedUrls.every((value) => value.includes('code='))).toBe(true);
+    expect(copiedUrls.every((value) => !value.includes('https://app.barberos.fashion/register'))).toBe(true);
   });
 
   it('muestra advertencia para beneficio permanente', async () => {
@@ -253,8 +339,84 @@ describe('SystemBenefitsPage', () => {
     expect(screen.getByText('Todavía no hay códigos. Creá el primero para distribuir beneficios comerciales por campaña.')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
-    expect(screen.getByText('No hay overlays activos aplicables en este momento.')).not.toBeNull();
     expect(screen.getByText('No hay asignaciones para este filtro. Probá con otro estado o creá un beneficio nuevo.')).not.toBeNull();
+  });
+
+  it('lista asignaciones en formato compacto y mueve la auditoría al detalle', async () => {
+    setupDefaultGet();
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+
+    expect(screen.getAllByTestId('assignment-compact-item').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Auditoría$/)).toBeNull();
+    expect(screen.getAllByText('Profesional').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Sofi Superadmin').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver detalle' })[0]!);
+
+    expect(screen.getByRole('dialog', { name: 'Detalle de asignación' })).not.toBeNull();
+    expect(screen.getByText('Motivo: Soporte premium')).not.toBeNull();
+    expect(screen.getByText(/Overlay ID:/i)).not.toBeNull();
+  });
+
+  it('mantiene el filtro Activas funcionando', async () => {
+    setupDefaultGet({
+      byStatus: {
+        '/system/benefits/assignments?status=REVOKED': {
+          items: [{ ...activeAssignment, id: 'assignment-2', status: 'REVOKED' }],
+          summary: { total: 1, active: 0, revoked: 1, expired: 0 },
+        },
+      },
+    });
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+    expect(screen.getAllByText('Activa').length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByDisplayValue('Activas'), { target: { value: 'REVOKED' } });
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/benefits/assignments?status=REVOKED'));
+    expect(screen.getAllByText('Revocada').length).toBeGreaterThan(0);
+  });
+
+  it('muestra Permanente para beneficios sin vencimiento', async () => {
+    setupDefaultGet({
+      active: {
+        items: [permanentAssignment],
+        summary: { total: 1, active: 1, revoked: 0, expired: 0 },
+      },
+      byStatus: {
+        '/system/benefits/assignments?status=ACTIVE': {
+          items: [permanentAssignment],
+          summary: { total: 1, active: 1, revoked: 0, expired: 0 },
+        },
+      },
+    });
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+
+    expect(screen.getByText('Permanente')).not.toBeNull();
+  });
+
+  it('renderiza cards compactas con acciones principales en mobile', async () => {
+    setupDefaultGet();
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Asignaciones/i })).not.toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+
+    expect(screen.getAllByTestId('assignment-compact-item').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Revocar').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Ver detalle').length).toBeGreaterThan(0);
   });
 
   it('crea código, lo normaliza a uppercase y muestra ayuda de no modificar pagos', async () => {
@@ -341,8 +503,8 @@ describe('SystemBenefitsPage', () => {
 
   await waitFor(() => expect(screen.getByRole('tab', { name: /Códigos/i })).not.toBeNull());
   fireEvent.click(screen.getByRole('tab', { name: /Códigos/i }));
-  await waitFor(() => expect(screen.getByText('EXPO2026')).not.toBeNull());
-    fireEvent.click(screen.getByText('Aplicar a cuenta'));
+  await waitFor(() => expect(screen.getByText('LANDING30')).not.toBeNull());
+    fireEvent.click(screen.getAllByText('Aplicar a cuenta')[0]!);
     fireEvent.change(screen.getByLabelText('Buscar cuenta para código'), { target: { value: 'Atlas' } });
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/system/benefits/accounts?q=Atlas'));
     fireEvent.click(screen.getAllByRole('button', { name: /Atlas Barber Club/i })[0]!);
@@ -405,15 +567,39 @@ describe('SystemBenefitsPage', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
     await waitFor(() => expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByText('Revocar'));
+    fireEvent.click(screen.getAllByText('Revocar')[0]!);
 
-    expect(screen.getByRole('button', { name: 'Confirmar revocación' })).not.toBeNull();
-    fireEvent.change(screen.getByLabelText('Motivo de revocación'), { target: { value: 'Fin del acuerdo comercial' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar revocación' }));
+    expect(screen.getAllByRole('button', { name: 'Confirmar revocación' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Esta acción quitará el beneficio activo de esta cuenta. El código seguirá existiendo para nuevos canjes si continúa activo.').length).toBeGreaterThan(0);
+    fireEvent.change(screen.getAllByLabelText('Motivo de revocación')[0]!, { target: { value: 'Fin del acuerdo comercial' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirmar revocación' })[0]!);
 
     await waitFor(() => expect(postMock).toHaveBeenCalledWith('/system/benefits/assignments/assignment-1/revoke', {
       reason: 'Fin del acuerdo comercial',
     }));
+  });
+
+  it('muestra advertencia específica al revocar un beneficio permanente', async () => {
+    setupDefaultGet({
+      active: {
+        items: [permanentAssignment],
+        summary: { total: 1, active: 1, revoked: 0, expired: 0 },
+      },
+      byStatus: {
+        '/system/benefits/assignments?status=ACTIVE': {
+          items: [permanentAssignment],
+          summary: { total: 1, active: 1, revoked: 0, expired: 0 },
+        },
+      },
+    });
+
+    renderPage();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Asignaciones/i }));
+    await waitFor(() => expect(screen.getAllByText('Atlas Barber Club').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByText('Revocar')[0]!);
+
+    expect(screen.getAllByText('Este beneficio es permanente. Si lo revocás, la cuenta perderá el acceso otorgado por esta asignación.').length).toBeGreaterThan(0);
   });
 
   it('muestra errores humanos antes de enviar', async () => {
