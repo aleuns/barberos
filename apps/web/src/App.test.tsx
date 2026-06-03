@@ -226,7 +226,7 @@ describe('App public landing routing', () => {
 
     expect(screen.queryByTestId('login-page')).toBeNull();
     expect(screen.getByText('Elegí tu plan para continuar')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /Continuar con Trial 60 días/i })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Probar Professional gratis/i })).not.toBeNull();
     expect(screen.getByRole('button', { name: /Continuar con Profesional/i })).not.toBeNull();
     expect(screen.getByRole('button', { name: /Continuar con Multi sucursal/i })).not.toBeNull();
   });
@@ -490,10 +490,13 @@ describe('App public landing routing', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=LANDING30']}>
+      <MemoryRouter initialEntries={['/register?plan=pro&code=LANDING30']}>
         <App />
       </MemoryRouter>,
     );
+
+    expect(screen.getByText('Probás Professional gratis por 30 días. Luego seguís con el plan Professional mensual según la regla comercial vigente.')).not.toBeNull();
+    expect(screen.getByText('Acceso inicial: Professional por 30 días')).not.toBeNull();
 
     fireEvent.change(screen.getByPlaceholderText('auth.register.firstNamePlaceholder'), { target: { value: 'Ana' } });
     fireEvent.change(screen.getByPlaceholderText('auth.register.lastNamePlaceholder'), { target: { value: 'Owner' } });
@@ -505,6 +508,10 @@ describe('App public landing routing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'auth.register.submit' }));
 
     await waitFor(() => expect(authState.register).toHaveBeenCalledTimes(1));
+    expect(authState.register).toHaveBeenCalledWith(expect.objectContaining({
+      plan: 'PROFESSIONAL',
+      benefitCode: 'LANDING30',
+    }));
     await waitFor(() => expect(screen.queryByTestId('onboarding-page')).not.toBeNull());
   });
 

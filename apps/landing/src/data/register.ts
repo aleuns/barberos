@@ -11,7 +11,7 @@ export function buildCommercialRegisterHref(
   },
 ) {
   const registerUrl = new URL(buildRegisterPath({
-    plan: options?.plan ?? 'INITIAL',
+    plan: options?.plan ?? 'PROFESSIONAL',
     referralCode: options?.referralCode,
     benefitCode: landingCommercialBenefitCode,
   }), options?.baseUrl ?? appRegisterUrl);

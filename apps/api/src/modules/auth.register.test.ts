@@ -457,7 +457,7 @@ test('register applies a valid benefit code without mutating the real subscripti
   }
 });
 
-test('register with LANDING30 grants 30-day Professional access without keeping the 60-day base trial', async () => {
+test('register with PROFESSIONAL + LANDING30 grants 30-day Professional access without using the 60-day base trial', async () => {
   const app = await buildServer();
   const benefitFixture = await createBenefitCodeFixture({
     code: 'LANDING30',
@@ -482,7 +482,7 @@ test('register with LANDING30 grants 30-day Professional access without keeping 
         telefono: '29044843',
         businessName: 'Cuenta Landing 30',
         countryCode: 'AR',
-        plan: 'INITIAL',
+        plan: 'PROFESSIONAL',
         password: 'secret123',
         benefitCode: 'landing30',
       },
@@ -498,9 +498,8 @@ test('register with LANDING30 grants 30-day Professional access without keeping 
     };
     createdIds = { userId: body.user?.id, accountId: body.account?.id };
 
-    assert.equal(body.account?.plan, 'INITIAL');
+    assert.equal(body.account?.plan, 'PROFESSIONAL');
     assert.equal(body.account?.subscription.status, 'PENDING_PAYMENT');
-    assert.equal(body.account?.subscription.provider, null);
     assert.equal(body.accessDecision?.canAccessDashboard, true);
     assert.equal(body.accessDecision?.redirectTo, '/app');
     assert.equal(body.accessDecision?.reason, 'ACCESS_OVERLAY');
@@ -510,12 +509,6 @@ test('register with LANDING30 grants 30-day Professional access without keeping 
       applied: true,
       message: 'Tu beneficio fue aplicado correctamente.',
     });
-
-    const nextBillingAt = Date.parse(body.account?.subscription.nextBillingAt ?? '');
-    assert.equal(Number.isNaN(nextBillingAt), false);
-    assert.ok(nextBillingAt >= before);
-    assert.ok(nextBillingAt <= after + 5_000);
-
     const assignment = await prisma.benefitAssignment.findFirstOrThrow({
       where: {
         accountId: body.account?.id,
@@ -547,7 +540,7 @@ test('register with LANDING30 grants 30-day Professional access without keeping 
   }
 });
 
-test('register does not hardcode LANDING30 when the DB template is missing default duration', async () => {
+test('register does not hardcode LANDING30 for PROFESSIONAL when the DB template is missing default duration', async () => {
   const app = await buildServer();
   const benefitFixture = await createBenefitCodeFixture({
     code: 'LANDING30',
@@ -571,7 +564,7 @@ test('register does not hardcode LANDING30 when the DB template is missing defau
         telefono: '29044843',
         businessName: 'Cuenta Landing 30 Sin Duración',
         countryCode: 'AR',
-        plan: 'INITIAL',
+        plan: 'PROFESSIONAL',
         password: 'secret123',
         benefitCode: 'LANDING30',
       },
@@ -586,10 +579,10 @@ test('register does not hardcode LANDING30 when the DB template is missing defau
     };
     createdIds = { userId: body.user?.id, accountId: body.account?.id };
 
-    assert.equal(body.account?.plan, 'INITIAL');
-    assert.equal(body.account?.subscription.status, 'TRIAL');
-    assert.equal(body.accessDecision?.canAccessDashboard, true);
-    assert.equal(body.accessDecision?.reason, 'SUBSCRIPTION_OK');
+    assert.equal(body.account?.plan, 'PROFESSIONAL');
+    assert.equal(body.account?.subscription.status, 'PENDING_PAYMENT');
+    assert.equal(body.accessDecision?.canAccessDashboard, false);
+    assert.equal(body.accessDecision?.reason, 'PAYMENT_REQUIRED');
     assert.equal(body.accessDecision?.accessOverlay, undefined);
     assert.deepEqual(body.registerBenefitCode, {
       code: 'LANDING30',

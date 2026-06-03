@@ -6,6 +6,8 @@ import { useAuth } from '../lib/auth';
 import { describeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
 
+const publicProfessionalTrialBenefitCode = 'LANDING30';
+
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
@@ -22,6 +24,7 @@ export function RegisterPage() {
   const selectedPlan = registerEntry.plan;
   const initialReferralCode = registerEntry.referralCode;
   const initialBenefitCode = registerEntry.benefitCode;
+  const isPublicProfessionalTrial = selectedPlan === 'PROFESSIONAL' && initialBenefitCode === publicProfessionalTrialBenefitCode;
   const [form, setForm] = useState<{
     nombre: string;
     apellido: string;
@@ -64,6 +67,14 @@ export function RegisterPage() {
       plan,
       referralCode: initialReferralCode || undefined,
       benefitCode: initialBenefitCode || undefined,
+    }));
+  }
+
+  function choosePublicProfessionalTrial() {
+    navigate(buildRegisterPath({
+      plan: 'PROFESSIONAL',
+      referralCode: initialReferralCode || undefined,
+      benefitCode: initialBenefitCode || publicProfessionalTrialBenefitCode,
     }));
   }
 
@@ -307,11 +318,11 @@ export function RegisterPage() {
             ) : null}
           </div>
           <div className="mt-8 grid gap-4 lg:grid-cols-3">
-            <button type="button" onClick={() => choosePlan('INITIAL')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
-              <p className="text-xs uppercase tracking-[0.18em] text-copper">Trial</p>
-              <h2 className="mt-3 font-display text-3xl text-ink">Inicial</h2>
-              <p className="mt-3 text-sm leading-6 text-stone-600">Probá el alta con 60 días base y activá el onboarding sin depender de una landing completa.</p>
-              <p className="mt-5 text-sm font-semibold text-ink">Continuar con Trial 60 días</p>
+            <button type="button" onClick={choosePublicProfessionalTrial} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
+              <p className="text-xs uppercase tracking-[0.18em] text-copper">Prueba gratis</p>
+              <h2 className="mt-3 font-display text-3xl text-ink">Professional</h2>
+              <p className="mt-3 text-sm leading-6 text-stone-600">Probá Professional por 30 días con acceso comercial completo y sin tarjeta para empezar.</p>
+              <p className="mt-5 text-sm font-semibold text-ink">Probar Professional gratis</p>
             </button>
             <button type="button" onClick={() => choosePlan('PROFESSIONAL')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
               <p className="text-xs uppercase tracking-[0.18em] text-copper">Plan pago</p>
@@ -341,10 +352,14 @@ export function RegisterPage() {
           <p className="text-sm uppercase tracking-[0.3em] text-copper">Registro público</p>
           <h1 className="mt-3 font-display text-4xl text-ink">Ya tenés una sesión iniciada</h1>
           <p className="mt-3 text-sm leading-6 text-stone-600">
-            Este alta pública conserva el plan {selectedPlan}, la invitación {initialReferralCode || 'sin invitación'} y el código comercial {initialBenefitCode || 'sin campaña'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.
+            {isPublicProfessionalTrial
+              ? 'Este alta pública conserva la prueba Professional por 30 días y el código comercial LANDING30. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.'
+              : `Este alta pública conserva el plan ${selectedPlan}, la invitación ${initialReferralCode || 'sin invitación'} y el código comercial ${initialBenefitCode || 'sin campaña'}. Podés cerrar tu sesión actual para continuar el registro o seguir con tu sesión activa.`}
           </p>
           <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-            Plan: {selectedPlan} {initialReferralCode ? `· Invitación ${initialReferralCode}` : ''} {initialBenefitCode ? `· Promo ${initialBenefitCode}` : ''}
+            {isPublicProfessionalTrial
+              ? 'Acceso inicial: Professional · 30 días gratis'
+              : `Plan: ${selectedPlan} ${initialReferralCode ? `· Invitación ${initialReferralCode}` : ''} ${initialBenefitCode ? `· Promo ${initialBenefitCode}` : ''}`}
           </div>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <button type="button" onClick={closeSessionAndContinueRegister} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-black">
@@ -364,14 +379,14 @@ export function RegisterPage() {
       <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-[2rem] bg-white p-8 shadow-xl">
         <p className="text-sm uppercase tracking-[0.3em] text-copper">{t('auth.register.eyebrow')}</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.register.title')}</h1>
-        <p className="mt-3 text-sm leading-6 text-stone-600">{t('auth.register.subtitle')}</p>
+        <p className="mt-3 text-sm leading-6 text-stone-600">{isPublicProfessionalTrial ? 'Probás Professional gratis por 30 días. Luego seguís con el plan Professional mensual según la regla comercial vigente.' : t('auth.register.subtitle')}</p>
         <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-          {t('auth.register.selectedPlan')}: {t(`auth.register.plans.${form.plan}`)}
+          {isPublicProfessionalTrial ? 'Acceso inicial: Professional por 30 días' : `${t('auth.register.selectedPlan')}: ${t(`auth.register.plans.${form.plan}`)}`}
         </div>
         {(initialReferralCode || initialBenefitCode) ? (
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-copper">
             {initialReferralCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Invitación {initialReferralCode}</span> : null}
-            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Promo {initialBenefitCode}</span> : null}
+            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">{isPublicProfessionalTrial ? 'Promoción LANDING30 · 30 días gratis' : `Promo ${initialBenefitCode}`}</span> : null}
           </div>
         ) : null}
         <div className="mt-6 grid gap-4 md:grid-cols-2">

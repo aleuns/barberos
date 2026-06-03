@@ -34,6 +34,18 @@ function renderPriceBlock(
   billingCycle: LandingBillingCycle,
   compact = false,
 ) {
+  if (plan.id === 'initial') {
+    return {
+      monthlyDisplay: 0,
+      cycleTotal: 0,
+      savings: 0,
+      monthlyReferenceTotal: 0,
+      isFreePlan: true,
+      priceSize: compact ? 'text-[2.55rem]' : 'text-5xl',
+      cycleText: 'Professional por 30 días',
+    };
+  }
+
   const monthlyDisplay = getPlanMonthlyDisplay(pricingCatalog, plan.id, billingCycle);
   const cycleTotal = getPlanCycleTotal(pricingCatalog, plan.id, billingCycle);
   const savings = getPlanSavingsPercentage(pricingCatalog, plan.id);
@@ -142,7 +154,7 @@ export function PlansSection({ referralCode = '' }: { referralCode?: string }) {
                 const isExpanded = expandedPlanId === plan.id;
                 const normalizedReferralCode = normalizeReferralCode(referralCode);
                 const registerHref = plan.id === 'initial'
-                  ? buildCommercialRegisterHref({ referralCode: normalizedReferralCode, plan: 'INITIAL' })
+                  ? buildCommercialRegisterHref({ referralCode: normalizedReferralCode, plan: 'PROFESSIONAL' })
                   : (() => {
                     const registerUrl = new URL(plan.href);
 

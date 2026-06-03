@@ -91,7 +91,9 @@ describe('Landing referral CTA', () => {
 
     expect(url.origin).toBe('https://app.barberos.fashion');
     expect(url.pathname).toBe('/register');
-    expect(resolveRegisterEntry(url.searchParams).plan).toBe('INITIAL');
+    expect(url.searchParams.get('plan')).toBe('pro');
+    expect(url.searchParams.get('code')).toBe('LANDING30');
+    expect(resolveRegisterEntry(url.searchParams).plan).toBe('PROFESSIONAL');
     expect(resolveRegisterEntry(url.searchParams).referralCode).toBe('ACTIVO60');
     expect(resolveRegisterEntry(url.searchParams).benefitCode).toBe('LANDING30');
   });
