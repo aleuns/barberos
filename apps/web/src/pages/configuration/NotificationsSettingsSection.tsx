@@ -6,6 +6,7 @@ const areaOptions: Array<{ key: NotificationPreferenceAreaKey; label: string; de
   { key: 'appointments', label: 'Solicitudes de turno', description: 'Solicitudes manuales y confirmaciones pendientes.' },
   { key: 'payments', label: 'Pagos y planes', description: 'Cobros, pagos rechazados y eventos de facturacion.' },
   { key: 'subscriptions', label: 'Suscripciones', description: 'Renovaciones en riesgo, limites y estado de cuenta.' },
+  { key: 'referrals', label: 'Referidos', description: 'Conversiones, recompensas y eventos globales del programa de referidos.' },
   { key: 'system', label: 'Alertas del sistema', description: 'Eventos tecnicos relevantes para operacion o soporte.' },
   { key: 'security', label: 'Seguridad', description: 'Eventos sensibles de acceso o configuracion.' },
   { key: 'inventory', label: 'Inventario', description: 'Stock bajo y alertas operativas de productos.' },

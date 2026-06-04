@@ -73,6 +73,14 @@ function formatTimestamp(value: string) {
   }).format(new Date(value));
 }
 
+function resolveNotificationActionLabel(notification: AppNotificationDto) {
+  if (notification.type === 'REFERRAL_ACCOUNT_CONVERTED') {
+    return 'Ver referido';
+  }
+
+  return 'Abrir';
+}
+
 export function NotificationsPage() {
   const navigate = useNavigate();
   const { markNotificationAsRead, refreshNotifications, preferences } = useNotifications();
@@ -242,7 +250,7 @@ export function NotificationsPage() {
                         onClick={() => void handleOpen(notification)}
                         className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-black"
                       >
-                        Abrir
+                        {resolveNotificationActionLabel(notification)}
                       </button>
                     ) : null}
                   </div>

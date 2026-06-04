@@ -37,18 +37,160 @@ const notificationTypeFromDb: Record<AppNotification['type'], NotificationType> 
   SUBSCRIPTION_PAST_DUE: 'SUBSCRIPTION_PAST_DUE',
   PUBLIC_CONTACT_RECEIVED: 'PUBLIC_CONTACT_RECEIVED',
   SYSTEM_ALERT_CREATED: 'SYSTEM_ALERT_CREATED',
+  REFERRAL_ACCOUNT_CONVERTED: 'REFERRAL_ACCOUNT_CONVERTED',
 };
 
 const areaKeyFromDb: Record<AppNotificationArea, keyof NotificationUnreadCountDto['byArea']> = {
   APPOINTMENT_REQUESTS: 'appointmentRequests',
   PAYMENTS: 'payments',
   SUBSCRIPTIONS: 'subscriptions',
+  REFERRALS: 'referrals',
   SECURITY: 'security',
   INVENTORY: 'inventory',
   SALES: 'sales',
   SYSTEM: 'system',
   GENERAL: 'general',
 };
+
+function maskPhone(value?: string | null) {
+  const normalized = value?.replace(/\D+/g, '') ?? '';
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized.length <= 4) {
+    return `***${normalized.slice(-2)}`;
+  }
+
+  return `${normalized.slice(0, 3)}***${normalized.slice(-2)}`;
+}
+
+function formatPlanName(input: { plan?: string | null; planCatalogName?: string | null }) {
+  if (input.planCatalogName?.trim()) {
+    return input.planCatalogName.trim();
+  }
+
+  switch (input.plan) {
+    case 'INITIAL':
+      return 'Plan Inicial';
+    case 'MULTI_BRANCH':
+      return 'Plan Multi Branch';
+    case 'PROFESSIONAL':
+    default:
+      return 'Plan Professional';
+  }
+}
+
+function formatBillingCycle(input: { recurringInterval?: number | null; recurringIntervalUnit?: string | null; provider?: string | null }) {
+  if (input.recurringInterval && input.recurringIntervalUnit) {
+    return `${input.recurringInterval}_${String(input.recurringIntervalUnit).toLowerCase()}`;
+  }
+
+  return input.provider === 'MANUAL' ? 'manual' : 'monthly';
+}
+
+type ReferralConvertedNotificationInput = {
+  referralId: string;
+  referralCode: string;
+  referrerId: string;
+  referrerName: string;
+  referrerType: string;
+  referredAccountId: string;
+  referredAccountName: string;
+  referredOwnerName: string;
+  referredOwnerEmailMasked: string | null;
+  referredOwnerPhoneMasked: string | null;
+  plan: string | null;
+  planName: string;
+  billingCycle: string | null;
+  countryCode: string | null;
+  currency: string | null;
+  subscriptionStatus: string | null;
+  provider: string | null;
+  rewardEvent: string;
+  awardedPoints: number;
+  convertedAt: string;
+};
+
+export async function emitReferralAccountConvertedNotification(
+  tx: Prisma.TransactionClient,
+  input: ReferralConvertedNotificationInput,
+) {
+  const recipients = await tx.usuario.findMany({
+    where: {
+      platformRole: 'SUPERADMIN',
+      activo: true,
+    },
+    select: { id: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const existing = await tx.appNotification.findMany({
+    where: {
+      type: 'REFERRAL_ACCOUNT_CONVERTED',
+      entityType: 'Referral',
+      entityId: input.referralId,
+      userId: { in: recipients.map((recipient) => recipient.id) },
+      status: {
+        not: 'ARCHIVED',
+      },
+    },
+    select: { userId: true },
+  });
+
+  const existingUserIds = new Set(existing.map((item) => item.userId));
+  const pendingRecipients = recipients.filter((recipient) => !existingUserIds.has(recipient.id));
+
+  if (pendingRecipients.length === 0) {
+    return 0;
+  }
+
+  const targetUrl = `/app/sistema/referidos?tab=referrals&referralId=${encodeURIComponent(input.referralId)}`;
+  const result = await tx.appNotification.createMany({
+    data: pendingRecipients.map((recipient) => ({
+      barberiaId: null,
+      cuentaId: input.referredAccountId,
+      userId: recipient.id,
+      type: 'REFERRAL_ACCOUNT_CONVERTED',
+      severity: 'SUCCESS',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'REFERRALS',
+      title: 'Nueva cuenta convertida por referido',
+      message: `${input.referredAccountName} convirtió a ${input.planName}. Referente: ${input.referrerName}.`,
+      targetUrl,
+      entityType: 'Referral',
+      entityId: input.referralId,
+      metadata: {
+        event: 'REFERRAL_ACCOUNT_CONVERTED',
+        referralId: input.referralId,
+        referralCode: input.referralCode,
+        referrerId: input.referrerId,
+        referrerName: input.referrerName,
+        referrerType: input.referrerType,
+        referredAccountId: input.referredAccountId,
+        referredAccountName: input.referredAccountName,
+        referredOwnerName: input.referredOwnerName,
+        referredOwnerEmailMasked: input.referredOwnerEmailMasked,
+        referredOwnerPhoneMasked: input.referredOwnerPhoneMasked,
+        plan: input.plan,
+        billingCycle: input.billingCycle,
+        countryCode: input.countryCode,
+        currency: input.currency,
+        subscriptionStatus: input.subscriptionStatus,
+        provider: input.provider,
+        rewardEvent: input.rewardEvent,
+        awardedPoints: input.awardedPoints,
+        convertedAt: input.convertedAt,
+      },
+    })),
+  });
+
+  return result.count;
+}
 
 function formatRequestedAt(value: Date) {
   return new Intl.DateTimeFormat('es-AR', {
@@ -249,7 +391,7 @@ export async function createAccountBillingNotifications(
 
 export async function listUserNotifications(input: {
   userId: string;
-  barberiaId: string;
+  barberiaId: string | null;
   limit: number;
   status?: NotificationStatus;
 }) {
@@ -268,7 +410,7 @@ export async function listUserNotifications(input: {
 
 export async function getNotificationUnreadCount(input: {
   userId: string;
-  barberiaId: string;
+  barberiaId: string | null;
 }): Promise<NotificationUnreadCountDto> {
   const groups = await prisma.appNotification.groupBy({
     by: ['area'],
@@ -286,6 +428,7 @@ export async function getNotificationUnreadCount(input: {
     appointmentRequests: 0,
     payments: 0,
     subscriptions: 0,
+    referrals: 0,
     security: 0,
     inventory: 0,
     sales: 0,
@@ -305,7 +448,7 @@ export async function getNotificationUnreadCount(input: {
 
 export async function markNotificationAsRead(input: {
   userId: string;
-  barberiaId: string;
+  barberiaId: string | null;
   notificationId: string;
 }) {
   const result = await prisma.appNotification.updateMany({
@@ -326,7 +469,7 @@ export async function markNotificationAsRead(input: {
 
 export async function markNotificationsByEntityAsRead(input: {
   userId: string;
-  barberiaId: string;
+  barberiaId: string | null;
   entityType: string;
   entityId: string;
 }) {

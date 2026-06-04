@@ -66,6 +66,7 @@ const emptyCounts: NotificationAreaCounts = {
   appointmentRequests: 0,
   payments: 0,
   subscriptions: 0,
+  referrals: 0,
   security: 0,
   inventory: 0,
   sales: 0,
@@ -231,7 +232,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   const audioUnlockedRef = useRef(false);
   const toastTimeoutsRef = useRef<Map<string, number>>(new Map());
 
-  const canPollNotifications = Boolean(token && activeBarberiaId && sessionMode !== 'PLATFORM_SUPERADMIN');
+  const canPollNotifications = Boolean(token && (sessionMode === 'PLATFORM_SUPERADMIN' || activeBarberiaId));
 
   const dismissToast = useCallback((toastId: string) => {
     const timeoutId = toastTimeoutsRef.current.get(toastId);

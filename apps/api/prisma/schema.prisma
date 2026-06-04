@@ -424,6 +424,7 @@ enum AppNotificationType {
   SUBSCRIPTION_PAST_DUE
   PUBLIC_CONTACT_RECEIVED
   SYSTEM_ALERT_CREATED
+  REFERRAL_ACCOUNT_CONVERTED
 }
 
 enum AppNotificationSeverity {
@@ -454,6 +455,7 @@ enum AppNotificationArea {
   APPOINTMENT_REQUESTS
   PAYMENTS
   SUBSCRIPTIONS
+  REFERRALS
   SECURITY
   INVENTORY
   SALES
@@ -1891,6 +1893,7 @@ model AppNotification {
   @@index([cuentaId, status, createdAt])
   @@index([area, status, createdAt])
   @@index([entityType, entityId])
+  @@index([type, entityType, entityId, userId])
 }
 
 model TechnicalAuditLog {

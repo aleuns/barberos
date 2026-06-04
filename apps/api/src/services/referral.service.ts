@@ -17,6 +17,8 @@ import {
 import { DEFAULT_REFERRAL_FREE_DAYS, buildReferralInvitationPath, normalizeReferralCode } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { sendMail } from '../lib/mail';
+import { maskEmail } from '../lib/two-factor';
+import { emitReferralAccountConvertedNotification } from './notifications';
 import { getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow } from './benefit-codes.service';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -54,6 +56,47 @@ const referralPointsByPlan: Record<AccountPlan, number> = {
   PROFESSIONAL: 2,
   MULTI_BRANCH: 3,
 };
+
+function maskPhone(value?: string | null) {
+  const normalized = value?.replace(/\D+/g, '') ?? '';
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized.length <= 4) {
+    return `***${normalized.slice(-2)}`;
+  }
+
+  return `${normalized.slice(0, 3)}***${normalized.slice(-2)}`;
+}
+
+function formatAccountPlanName(plan: AccountPlan | null | undefined, fallback?: string | null) {
+  if (fallback?.trim()) {
+    return fallback.trim();
+  }
+
+  switch (plan) {
+    case 'INITIAL':
+      return 'Plan Inicial';
+    case 'MULTI_BRANCH':
+      return 'Plan Multi Branch';
+    case 'PROFESSIONAL':
+    default:
+      return 'Plan Professional';
+  }
+}
+
+function formatBillingCycle(input: { recurringInterval?: number | null; recurringIntervalUnit?: string | null; provider?: string | null }) {
+  if (input.recurringInterval && input.recurringIntervalUnit) {
+    return `${input.recurringInterval}_${String(input.recurringIntervalUnit).toLowerCase()}`;
+  }
+
+  return input.provider === 'MANUAL' ? 'manual' : 'monthly';
+}
+
+function formatPersonName(input: { nombre?: string | null; apellido?: string | null }) {
+  return [input.nombre, input.apellido].filter((item) => typeof item === 'string' && item.trim().length > 0).join(' ').trim();
+}
 
 type ReferralRewardPolicySnapshot = {
   id: string;
@@ -1528,7 +1571,32 @@ async function awardReferralRewardInDb(
       },
       referredAccount: {
         select: {
+          id: true,
           businessName: true,
+          plan: true,
+          countryCode: true,
+          phone: true,
+          owner: {
+            select: {
+              nombre: true,
+              apellido: true,
+              email: true,
+            },
+          },
+          subscription: {
+            select: {
+              status: true,
+              provider: true,
+              recurringInterval: true,
+              recurringIntervalUnit: true,
+              recurringCurrency: true,
+              planCatalog: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -1636,6 +1704,35 @@ async function awardReferralRewardInDb(
       referrerPointsAwardedAt: now,
     },
   });
+
+  if (input.triggerEvent === 'FIRST_PAYMENT_APPROVED') {
+    await emitReferralAccountConvertedNotification(tx, {
+      referralId: referral.id,
+      referralCode: referral.referralCode.code,
+      referrerId: referral.referrer.id,
+      referrerName: referral.referrer.publicName ?? referral.referrer.displayName ?? referral.referredAccount.businessName,
+      referrerType: referral.referrer.type,
+      referredAccountId: referral.referredAccount.id,
+      referredAccountName: referral.referredAccount.businessName,
+      referredOwnerName: formatPersonName(referral.referredAccount.owner),
+      referredOwnerEmailMasked: maskEmail(referral.referredAccount.owner.email),
+      referredOwnerPhoneMasked: maskPhone(referral.referredAccount.phone),
+      plan: referral.referredAccount.plan,
+      planName: formatAccountPlanName(referral.referredAccount.plan, referral.referredAccount.subscription?.planCatalog?.name),
+      billingCycle: formatBillingCycle({
+        recurringInterval: referral.referredAccount.subscription?.recurringInterval,
+        recurringIntervalUnit: referral.referredAccount.subscription?.recurringIntervalUnit,
+        provider: referral.referredAccount.subscription?.provider,
+      }),
+      countryCode: referral.referredAccount.countryCode,
+      currency: referral.referredAccount.subscription?.recurringCurrency ?? null,
+      subscriptionStatus: referral.referredAccount.subscription?.status ?? null,
+      provider: referral.referredAccount.subscription?.provider ?? null,
+      rewardEvent: input.triggerEvent,
+      awardedPoints: policy.points,
+      convertedAt: now.toISOString(),
+    });
+  }
 
   return {
     referralId: referral.id,

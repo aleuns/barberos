@@ -8,6 +8,9 @@ import { ensureReferralCodeForAccount } from '../services/referral.service';
 type Fixture = {
   superadminId: string;
   superadminEmail: string;
+  secondSuperadminId: string;
+  secondSuperadminEmail: string;
+  inactiveSuperadminId: string;
   referrerUserId: string;
   referrerAccountId: string;
   referredUserId: string;
@@ -19,7 +22,7 @@ async function createFixture(): Promise<Fixture> {
   const suffix = `manual-activation-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('Segura1234!Aa', 10);
 
-  const [superadmin, referrerUser, referredUser] = await Promise.all([
+  const [superadmin, secondSuperadmin, inactiveSuperadmin, referrerUser, referredUser] = await Promise.all([
     prisma.usuario.create({
       data: {
         nombre: 'Super',
@@ -27,6 +30,29 @@ async function createFixture(): Promise<Fixture> {
         email: `superadmin-${suffix}@example.com`,
         passwordHash,
         platformRole: 'SUPERADMIN',
+        twoFactorEnabled: true,
+        twoFactorEnabledAt: new Date(),
+      },
+    }),
+    prisma.usuario.create({
+      data: {
+        nombre: 'Second',
+        apellido: 'Superadmin',
+        email: `second-superadmin-${suffix}@example.com`,
+        passwordHash,
+        platformRole: 'SUPERADMIN',
+        twoFactorEnabled: true,
+        twoFactorEnabledAt: new Date(),
+      },
+    }),
+    prisma.usuario.create({
+      data: {
+        nombre: 'Inactive',
+        apellido: 'Superadmin',
+        email: `inactive-superadmin-${suffix}@example.com`,
+        passwordHash,
+        platformRole: 'SUPERADMIN',
+        activo: false,
         twoFactorEnabled: true,
         twoFactorEnabledAt: new Date(),
       },
@@ -104,6 +130,9 @@ async function createFixture(): Promise<Fixture> {
   return {
     superadminId: superadmin.id,
     superadminEmail: superadmin.email,
+    secondSuperadminId: secondSuperadmin.id,
+    secondSuperadminEmail: secondSuperadmin.email,
+    inactiveSuperadminId: inactiveSuperadmin.id,
     referrerUserId: referrerUser.id,
     referrerAccountId: referrerAccount.id,
     referredUserId: referredUser.id,
@@ -113,13 +142,14 @@ async function createFixture(): Promise<Fixture> {
 }
 
 async function cleanupFixture(fixture: Fixture) {
+  await prisma.appNotification.deleteMany({ where: { cuentaId: fixture.referredAccountId } });
   await prisma.referralPointLedger.deleteMany({ where: { accountId: { in: [fixture.referrerAccountId, fixture.referredAccountId] } } });
   await prisma.referral.deleteMany({ where: { OR: [{ referrerAccountId: fixture.referrerAccountId }, { referredAccountId: fixture.referredAccountId }] } });
   await prisma.referralCode.deleteMany({ where: { accountId: fixture.referrerAccountId } });
   await prisma.accountBranding.deleteMany({ where: { accountId: { in: [fixture.referrerAccountId, fixture.referredAccountId] } } });
   await prisma.accountSubscription.deleteMany({ where: { accountId: { in: [fixture.referrerAccountId, fixture.referredAccountId] } } });
   await prisma.cuenta.deleteMany({ where: { id: { in: [fixture.referrerAccountId, fixture.referredAccountId] } } });
-  await prisma.usuario.deleteMany({ where: { id: { in: [fixture.superadminId, fixture.referrerUserId, fixture.referredUserId] } } });
+  await prisma.usuario.deleteMany({ where: { id: { in: [fixture.superadminId, fixture.secondSuperadminId, fixture.inactiveSuperadminId, fixture.referrerUserId, fixture.referredUserId] } } });
 }
 
 function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: string; email: string; platformRole?: 'USER' | 'SUPERADMIN' }) {
@@ -171,6 +201,14 @@ test('POST /api/admin/payments/accounts/:accountId/activate-manual activa la sus
     const referral = await prisma.referral.findUniqueOrThrow({ where: { referredAccountId: fixture.referredAccountId } });
     const ledger = await prisma.referralPointLedger.findMany({ where: { referralId: referral.id } });
     const subscription = await prisma.accountSubscription.findUniqueOrThrow({ where: { accountId: fixture.referredAccountId } });
+    const notifications = await prisma.appNotification.findMany({
+      where: {
+        type: 'REFERRAL_ACCOUNT_CONVERTED',
+        entityType: 'Referral',
+        entityId: referral.id,
+      },
+      orderBy: { userId: 'asc' },
+    });
     const nextBillingAt = subscription.nextBillingAt?.getTime() ?? 0;
 
     assert.equal(subscription.status, 'ACTIVE');
@@ -182,6 +220,46 @@ test('POST /api/admin/payments/accounts/:accountId/activate-manual activa la sus
     assert.equal(referral.referredAwardedPoints, 0);
     assert.equal(ledger.length, 1);
     assert.equal(ledger[0].event, 'FIRST_PAYMENT_APPROVED');
+    assert.equal(notifications.length, 2);
+    assert.deepEqual(notifications.map((item) => item.userId).sort(), [fixture.secondSuperadminId, fixture.superadminId].sort());
+    assert.equal(notifications.every((item) => item.barberiaId === null), true);
+    assert.equal(notifications.every((item) => item.area === 'REFERRALS'), true);
+    assert.equal(notifications.every((item) => item.targetUrl?.includes(`/app/sistema/referidos?tab=referrals&referralId=${referral.id}`)), true);
+
+    const metadata = notifications[0]?.metadata as Record<string, unknown> | null;
+    assert.equal(metadata?.event, 'REFERRAL_ACCOUNT_CONVERTED');
+    assert.equal(metadata?.rewardEvent, 'FIRST_PAYMENT_APPROVED');
+    assert.equal(metadata?.referredAccountId, fixture.referredAccountId);
+    assert.equal(typeof metadata?.referredOwnerEmailMasked, 'string');
+
+    const unreadCountResponse = await app.inject({
+      method: 'GET',
+      url: '/api/notifications/unread-count',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(unreadCountResponse.statusCode, 200);
+    assert.equal(unreadCountResponse.json().total, 1);
+    assert.equal(unreadCountResponse.json().byArea.referrals, 1);
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/notifications?limit=12&status=unread',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(listResponse.statusCode, 200);
+    assert.equal(listResponse.json().length, 1);
+    assert.equal(listResponse.json()[0].type, 'REFERRAL_ACCOUNT_CONVERTED');
+    assert.equal(listResponse.json()[0].area, 'referrals');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

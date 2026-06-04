@@ -12,6 +12,12 @@ const { getMock, postMock } = vi.hoisted(() => ({
   postMock: vi.fn(),
 }));
 
+const authState = vi.hoisted(() => ({
+  token: 'token',
+  activeBarberiaId: 'cm1234567890123456789012' as string | null,
+  sessionMode: 'OPERATIONAL' as 'OPERATIONAL' | 'PLATFORM_SUPERADMIN' | 'SUPERADMIN_IMPERSONATION',
+}));
+
 vi.mock('./api', () => ({
   api: {
     get: (...args: unknown[]) => getMock(...args),
@@ -20,17 +26,14 @@ vi.mock('./api', () => ({
 }));
 
 vi.mock('./auth', () => ({
-  useAuth: () => ({
-    token: 'token',
-    activeBarberiaId: 'cm1234567890123456789012',
-    sessionMode: 'OPERATIONAL',
-  }),
+  useAuth: () => authState,
 }));
 
 const emptyCounts: NotificationUnreadCountDto['byArea'] = {
   appointmentRequests: 0,
   payments: 0,
   subscriptions: 0,
+  referrals: 0,
   security: 0,
   inventory: 0,
   sales: 0,
@@ -101,6 +104,9 @@ function queueNotificationCycle(count: number, notifications: AppNotificationDto
 
 describe('NotificationsProvider', () => {
   beforeEach(() => {
+    authState.token = 'token';
+    authState.activeBarberiaId = 'cm1234567890123456789012';
+    authState.sessionMode = 'OPERATIONAL';
     getMock.mockReset();
     postMock.mockReset();
     getMock.mockImplementation(async (url: string) => {
@@ -217,6 +223,28 @@ describe('NotificationsProvider', () => {
 
     await waitFor(() => expect(screen.queryByText('Silenciosa')).not.toBeNull());
     expect(audioContextSpy).not.toHaveBeenCalled();
+  });
+
+  it('polls notifications in PLATFORM_SUPERADMIN mode even without activeBarberiaId', async () => {
+    authState.activeBarberiaId = null;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+
+    queueNotificationCycle(1, [createNotification('platform-referral', {
+      barberiaId: null,
+      type: 'REFERRAL_ACCOUNT_CONVERTED',
+      area: 'referrals',
+      title: 'Nueva cuenta convertida por referido',
+      message: 'Referred SA convirtió a Plan Professional.',
+      targetUrl: '/app/sistema/referidos?tab=referrals&referralId=cmreferral123',
+    })]);
+
+    renderProvider();
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
+    expect(getMock).toHaveBeenNthCalledWith(1, '/notifications/unread-count');
+    expect(getMock).toHaveBeenNthCalledWith(2, '/notifications', {
+      params: { limit: 12, status: 'unread' },
+    });
   });
 
   it('shows local action toasts without duplicating the notifications system', async () => {

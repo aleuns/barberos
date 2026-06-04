@@ -9,6 +9,7 @@ export const notificationTypes = [
   'SUBSCRIPTION_PAST_DUE',
   'PUBLIC_CONTACT_RECEIVED',
   'SYSTEM_ALERT_CREATED',
+  'REFERRAL_ACCOUNT_CONVERTED',
 ] as const;
 
 export type NotificationType = typeof notificationTypes[number];
@@ -47,6 +48,7 @@ export const notificationAreas = [
   'appointmentRequests',
   'payments',
   'subscriptions',
+  'referrals',
   'security',
   'inventory',
   'sales',
@@ -65,6 +67,7 @@ export const notificationTypeAreaMap: Record<NotificationType, NotificationArea>
   SUBSCRIPTION_PAST_DUE: 'subscriptions',
   PUBLIC_CONTACT_RECEIVED: 'general',
   SYSTEM_ALERT_CREATED: 'system',
+  REFERRAL_ACCOUNT_CONVERTED: 'referrals',
 };
 
 export const notificationSeverityLabels: Record<NotificationSeverity, string> = {
@@ -100,6 +103,7 @@ export const notificationAreaLabels: Record<NotificationArea, string> = {
   appointmentRequests: 'Solicitudes de turno',
   payments: 'Pagos',
   subscriptions: 'Suscripciones',
+  referrals: 'Referidos',
   security: 'Seguridad',
   inventory: 'Inventario',
   sales: 'Ventas',
@@ -158,6 +162,7 @@ export const notificationUnreadCountSchema = z.object({
     appointmentRequests: z.number().int().nonnegative(),
     payments: z.number().int().nonnegative(),
     subscriptions: z.number().int().nonnegative(),
+    referrals: z.number().int().nonnegative(),
     security: z.number().int().nonnegative(),
     inventory: z.number().int().nonnegative(),
     sales: z.number().int().nonnegative(),
@@ -182,6 +187,7 @@ export const notificationPreferenceAreaKeys = [
   'appointments',
   'payments',
   'subscriptions',
+  'referrals',
   'system',
   'security',
   'inventory',
@@ -209,6 +215,7 @@ export const notificationPreferencesSchema = z.object({
     appointments: z.boolean().default(true),
     payments: z.boolean().default(true),
     subscriptions: z.boolean().default(true),
+    referrals: z.boolean().default(true),
     system: z.boolean().default(true),
     security: z.boolean().default(true),
     inventory: z.boolean().default(true),
@@ -218,6 +225,7 @@ export const notificationPreferencesSchema = z.object({
     appointments: true,
     payments: true,
     subscriptions: true,
+    referrals: true,
     system: true,
     security: true,
     inventory: true,
@@ -239,6 +247,7 @@ export const defaultNotificationPreferences: NotificationPreferences = notificat
     appointments: true,
     payments: true,
     subscriptions: true,
+    referrals: true,
     system: true,
     security: true,
     inventory: true,
@@ -283,6 +292,8 @@ export function getNotificationPreferenceAreaKey(area: NotificationArea): Notifi
       return 'payments';
     case 'subscriptions':
       return 'subscriptions';
+    case 'referrals':
+      return 'referrals';
     case 'system':
       return 'system';
     case 'security':
