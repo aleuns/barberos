@@ -20,8 +20,8 @@ type AppointmentDialogProps = {
   onMarkAtendido: (turnoId: string) => Promise<void>;
   onOpenFacturador: (turnoId: string) => void;
   onChangeEstado: (turnoId: string, payload: Record<string, unknown>) => Promise<void>;
-  onCreateCliente: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
-  onCreateServicio: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
+  onCreateCliente?: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
+  onCreateServicio?: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
 };
 
 type FormState = {
@@ -416,9 +416,9 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
                   }}
                   options={clienteOptions}
                   placeholder="Seleccioná un cliente"
-                  onCreate={() => onCreateCliente({ fecha: form.fecha, horaInicio: form.horaInicio, horaFin: form.horaFin, barberoId: form.barberoId, servicioId: form.servicioId })}
+                  onCreate={onCreateCliente ? () => onCreateCliente({ fecha: form.fecha, horaInicio: form.horaInicio, horaFin: form.horaFin, barberoId: form.barberoId, servicioId: form.servicioId }) : undefined}
                   createLabel="+ Nuevo"
-                  createAriaLabel="Crear cliente"
+                  createAriaLabel={onCreateCliente ? 'Crear cliente' : undefined}
                   selectId="appointment-cliente"
                   required
                   helperText={availableClientes.length === 0 ? null : 'Seleccioná un cliente para guardar el turno.'}
@@ -434,9 +434,9 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
                   onChange={(value) => applyServiceSelection(value)}
                   options={servicioOptions}
                   placeholder="Seleccioná un servicio"
-                  onCreate={() => onCreateServicio({ fecha: form.fecha, horaInicio: form.horaInicio, horaFin: form.horaFin, barberoId: form.barberoId, clienteId: form.clienteId })}
+                  onCreate={onCreateServicio ? () => onCreateServicio({ fecha: form.fecha, horaInicio: form.horaInicio, horaFin: form.horaFin, barberoId: form.barberoId, clienteId: form.clienteId }) : undefined}
                   createLabel="+ Nuevo"
-                  createAriaLabel="Crear servicio"
+                  createAriaLabel={onCreateServicio ? 'Crear servicio' : undefined}
                   disabled={!selectedBarber}
                   selectId="appointment-servicio"
                   required

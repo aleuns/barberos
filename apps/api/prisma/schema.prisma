@@ -496,11 +496,30 @@ enum TurnoSource {
   PUBLIC_LANDING
 }
 
+enum BarberAccessStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum BarberAccessSource {
+  INVITATION
+  MANUAL_LINK
+  BACKFILL
+}
+
+enum BarberInvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
 model Usuario {
   id                    String                 @id @default(cuid())
   nombre                String
   apellido              String
   email                 String                 @unique
+  phone                 String?
   passwordHash          String
   activo                Boolean                @default(true)
   platformRole          PlatformRole           @default(USER)
@@ -510,6 +529,8 @@ model Usuario {
   twoFactorRecoveryCodesJson Json?
   twoFactorEnabledAt    DateTime?
   emailVerifiedAt       DateTime?
+  phoneVerifiedAt       DateTime?
+  phoneVerificationRequestedAt DateTime?
   emailVerificationHash String?
   emailVerificationSentAt DateTime?
   emailVerificationExpiresAt DateTime?
@@ -518,6 +539,11 @@ model Usuario {
   ownedAccount          Cuenta?                @relation("CuentaOwner")
   barberias             UsuarioBarberia[]
   barberoProfiles       Barbero[]
+  barberAccesses        BarberAccess[]         @relation("BarberAccessUser")
+  barberAccessesInvited BarberAccess[]         @relation("BarberAccessInvitedByUser")
+  barberAccessesLinked  BarberAccess[]         @relation("BarberAccessLinkedByUser")
+  barberInvitationsSent BarberInvitation[]     @relation("BarberInvitationInvitedByUser")
+  barberInvitationsAccepted BarberInvitation[] @relation("BarberInvitationAcceptedByUser")
   movimientosInventario MovimientoInventario[]
   conteosInventario     ConteoInventario[]
   createdPlanPrices     PlanPrice[]             @relation("PlanPriceCreatedBy")
@@ -568,6 +594,8 @@ model Cuenta {
   subscriptionChanges AccountSubscriptionChange[]
   subscriptionEvents SubscriptionEvent[]
   appNotifications   AppNotification[]
+  barberAccesses     BarberAccess[]
+  barberInvitations  BarberInvitation[]
 
   @@index([isActive, deletedAt])
 }
@@ -1040,6 +1068,8 @@ model Barberia {
   publicBookingLeads         PublicBookingLead[]
   publicBookingAccessTokens  PublicBookingAccessToken[]
   appNotifications           AppNotification[]
+  barberAccesses             BarberAccess[]
+  barberInvitations          BarberInvitation[]
 
   @@index([cuentaId])
 }
@@ -1072,6 +1102,8 @@ model Sucursal {
   publicBookingRequests PublicBookingRequest[]
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
+  barberAccesses      BarberAccess[]
+  barberInvitations   BarberInvitation[]
 
   @@index([barberiaId])
   @@index([barberiaId, deleted])
@@ -1133,7 +1165,7 @@ model Cliente {
 
 model Barbero {
   id                 String           @id @default(cuid())
-  usuarioId          String?          @unique
+  usuarioId          String?
   cuentaId           String?
   barberiaId         String
   sucursalId         String
@@ -1153,6 +1185,10 @@ model Barbero {
   maxSimultaneousAppointments Int     @default(1)
   publicRole         String?
   bioShort           String?
+  especialidades     String?
+  instagramUrl       String?
+  facebookUrl        String?
+  tiktokUrl          String?
   observaciones      String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
@@ -1168,11 +1204,84 @@ model Barbero {
   publicBookingRequests PublicBookingRequest[]
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
+  barberAccesses     BarberAccess[]
+  barberInvitations  BarberInvitation[]
 
   @@index([usuarioId])
   @@index([cuentaId])
   @@index([barberiaId, activo])
   @@index([sucursalId])
+}
+
+model BarberAccess {
+  id              String             @id @default(cuid())
+  cuentaId        String?
+  barberiaId      String
+  sucursalId      String?
+  barberId        String
+  userId          String
+  status          BarberAccessStatus @default(ACTIVE)
+  source          BarberAccessSource @default(MANUAL_LINK)
+  invitedEmail    String?
+  invitedByUserId String?
+  linkedByUserId  String?
+  invitationId    String?
+  activatedAt     DateTime?
+  revokedAt       DateTime?
+  revokeReason    String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  cuenta          Cuenta?            @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
+  barberia        Barberia           @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal        Sucursal?          @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  barber          Barbero            @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  user            Usuario            @relation("BarberAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  invitedByUser   Usuario?           @relation("BarberAccessInvitedByUser", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  linkedByUser    Usuario?           @relation("BarberAccessLinkedByUser", fields: [linkedByUserId], references: [id], onDelete: SetNull)
+  invitation      BarberInvitation?  @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+
+  @@index([cuentaId, status, createdAt])
+  @@index([barberiaId, status, createdAt])
+  @@index([sucursalId, status, createdAt])
+  @@index([barberId, status, createdAt])
+  @@index([userId, status, createdAt])
+  @@index([invitationId])
+}
+
+model BarberInvitation {
+  id                    String                 @id @default(cuid())
+  cuentaId              String?
+  barberiaId            String
+  sucursalId            String?
+  barberId              String
+  email                 String
+  status                BarberInvitationStatus @default(PENDING)
+  tokenHash             String                 @unique
+  invitedByUserId       String
+  acceptedByUserId      String?
+  supersededByInvitationId String?
+  expiresAt             DateTime
+  lastSentAt            DateTime?
+  acceptedAt            DateTime?
+  revokedAt             DateTime?
+  revokeReason          String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  cuenta                Cuenta?                @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
+  barberia              Barberia               @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal              Sucursal?              @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  barber                Barbero                @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  invitedByUser         Usuario                @relation("BarberInvitationInvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+  acceptedByUser        Usuario?               @relation("BarberInvitationAcceptedByUser", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  barberAccesses        BarberAccess[]
+
+  @@index([cuentaId, status, createdAt])
+  @@index([barberiaId, status, createdAt])
+  @@index([sucursalId, status, createdAt])
+  @@index([barberId, status, createdAt])
+  @@index([email, status, createdAt])
+  @@index([invitedByUserId, createdAt])
+  @@index([acceptedByUserId, createdAt])
 }
 
 model Servicio {

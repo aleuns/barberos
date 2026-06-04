@@ -15,6 +15,7 @@ import { accountHasFeature } from '../lib/accountPlan';
 import { useAuth } from '../lib/auth';
 import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
 import { resolveInsightsRole } from '../lib/insights';
+import { canAccessPermission } from '../lib/permissions';
 import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
 
 function formatSaleDate(value: string) {
@@ -180,7 +181,7 @@ const historySearchPlaceholderByTarget: Record<HistorySearchTarget, string> = {
 
 export function VentasPage() {
   const defaultHistoryRange = useMemo(resolveDefaultHistoryRange, []);
-  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
+  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin, effectiveRole } = useAuth();
   const navigate = useNavigate();
   const isMobileLayout = useIsMobileLayout();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -218,6 +219,8 @@ export function VentasPage() {
   const hasMountedSucursalState = useRef(false);
   const canUseInventoryProducts = accountHasFeature(account?.plan, 'ADVANCED_INVENTORY');
   const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
+  const isProfessionalPortal = effectiveRole === 'BARBERO';
+  const canCreateProducts = canAccessPermission(effectiveRole, 'inventory');
   const canUseAccountScope = role === 'OWNER' || role === 'SUPERADMIN';
   const activeBranch = useMemo(
     () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
@@ -435,7 +438,7 @@ export function VentasPage() {
           onSubmitDraft={handleSubmitItem}
           onEditItem={handleEditItem}
           onRemoveItem={handleRemoveItem}
-          onCreateProduct={() => navigate('/app/productos?new=1&returnTo=ventas')}
+          onCreateProduct={canCreateProducts ? () => navigate('/app/productos?new=1&returnTo=ventas') : undefined}
           disabled={submitting || isReadOnlySale || loadingFacturador}
         />
       ) : null}
@@ -1141,17 +1144,23 @@ export function VentasPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-sm uppercase tracking-[0.2em] text-copper">Ventas</p>
-          <h1 className="font-display text-4xl text-ink">{isMobileEditor || (!isMobileLayout && isEditorMode) ? 'Facturador' : 'Ventas registradas'}</h1>
+          <p className="text-sm uppercase tracking-[0.2em] text-copper">{isProfessionalPortal ? 'Ventas personales' : 'Ventas'}</p>
+          <h1 className="font-display text-4xl text-ink">{isMobileEditor || (!isMobileLayout && isEditorMode) ? (isProfessionalPortal ? 'Mi facturador' : 'Facturador') : (isProfessionalPortal ? 'Mis ventas' : 'Ventas registradas')}</h1>
           <p className="mt-2 max-w-3xl text-sm text-stone-600">
             {isMobileLayout && mobileMode === 'list'
-              ? 'Elegí una venta para abrirla o registrá una nueva.'
+              ? isProfessionalPortal
+                ? 'Elegí una venta propia para abrirla o iniciá un nuevo cobro asociado a tu atención.'
+                : 'Elegí una venta para abrirla o registrá una nueva.'
               : !isEditorMode
-              ? 'Registrá ventas manuales o cobrá atenciones iniciadas desde Turnos.'
+              ? isProfessionalPortal
+                ? 'Cerrá cobros propios o retomá atenciones iniciadas desde tus turnos.'
+                : 'Registrá ventas manuales o cobrá atenciones iniciadas desde Turnos.'
               : scope === 'account'
               ? 'Estás facturando en la sucursal activa, pero el historial muestra ventas de toda la cuenta. Las acciones operativas siguen limitadas a esta sucursal.'
               : activeBranch
-              ? `Estás facturando dentro de ${activeBranch.nombre}. Si llegaste desde un turno, este formulario mantiene los datos precargados.`
+              ? isProfessionalPortal
+                ? `Estás facturando dentro de ${activeBranch.nombre}. El historial y las acciones muestran sólo tu producción activa.`
+                : `Estás facturando dentro de ${activeBranch.nombre}. Si llegaste desde un turno, este formulario mantiene los datos precargados.`
               : 'Guiá la carga por pasos y mantené el resumen de la operación siempre a la vista para cobrar con claridad.'}
           </p>
         </div>

@@ -9,6 +9,7 @@ import { type AppointmentRecord, type BarberRecord, useAppointmentsBoard } from 
 import { appointmentLegendItems } from '../features/appointments/utils/appointmentStatusStyles';
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots, parseTimeToMinutes } from '../features/appointments/utils/timeSlots';
 import { useAuth } from '../lib/auth';
+import { canAccessPermission } from '../lib/permissions';
 import { buildTurnosCreateResourceUrl } from '../lib/turnosReturn';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -76,7 +77,7 @@ function findNextDateWithAvailability(barberos: BarberRecord[], startDate: strin
 
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
-  const { sucursales, activeSucursalId, allSucursales } = useAuth();
+  const { sucursales, activeSucursalId, allSucursales, effectiveRole } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useI18n();
@@ -87,6 +88,9 @@ export function TurnosPage() {
   const slotCount = createTimeSlots().length;
   const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
   const todayDate = todayDateString();
+  const isProfessionalPortal = effectiveRole === 'BARBERO';
+  const canCreateClientes = canAccessPermission(effectiveRole, 'customers');
+  const canCreateServicios = canAccessPermission(effectiveRole, 'services');
   const activeBranch = allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
   const canShowFirstUseBanner = agenda.barberos.length > 0 && agenda.turnos.length === 0;
   const nextAvailableFromToday = canShowFirstUseBanner
@@ -211,10 +215,20 @@ export function TurnosPage() {
 
   return (
     <div className="space-y-6">
+      <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
+        <p className="text-sm uppercase tracking-[0.18em] text-copper">{isProfessionalPortal ? 'Agenda profesional' : 'Agenda operativa'}</p>
+        <h1 className="mt-2 font-display text-4xl text-ink">{isProfessionalPortal ? 'Mis turnos' : 'Turnos y agenda'}</h1>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">
+          {isProfessionalPortal
+            ? 'La agenda muestra sólo tus turnos y tu disponibilidad dentro de la barbería activa.'
+            : 'La agenda diaria consolida turnos, disponibilidad y estados operativos de la sucursal activa.'}
+        </p>
+      </div>
+
       <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm">
         <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Sucursal activa</p>
         <p className="mt-2 text-lg font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
-        <p className="mt-1 text-sm text-stone-600">La agenda diaria y la disponibilidad se recargan con el contexto de esta sucursal.</p>
+        <p className="mt-1 text-sm text-stone-600">{isProfessionalPortal ? 'Tu agenda diaria se recarga con el contexto activo de esta sucursal.' : 'La agenda diaria y la disponibilidad se recargan con el contexto de esta sucursal.'}</p>
       </div>
 
       <DayNavigator
@@ -317,20 +331,20 @@ export function TurnosPage() {
         onMarkAtendido={agenda.markAtendido}
         onOpenFacturador={(turnoId) => navigate(`/app/ventas?turnoId=${turnoId}`)}
         onChangeEstado={agenda.changeTurnoEstado}
-        onCreateCliente={(context) => navigate(buildTurnosCreateResourceUrl('/app/clientes', {
+        onCreateCliente={canCreateClientes ? (context) => navigate(buildTurnosCreateResourceUrl('/app/clientes', {
           fecha: context.fecha || agenda.selectedDate,
           horaInicio: context.horaInicio,
           horaFin: context.horaFin,
           barberoId: context.barberoId,
           selectedServiceId: context.servicioId || dialogState?.initialServicioId || null,
-        }))}
-        onCreateServicio={(context) => navigate(buildTurnosCreateResourceUrl('/app/servicios', {
+        })) : undefined}
+        onCreateServicio={canCreateServicios ? (context) => navigate(buildTurnosCreateResourceUrl('/app/servicios', {
           fecha: context.fecha || agenda.selectedDate,
           horaInicio: context.horaInicio,
           horaFin: context.horaFin,
           barberoId: context.barberoId,
           selectedClientId: context.clienteId || dialogState?.initialClienteId || null,
-        }))}
+        })) : undefined}
       />
 
       <AppointmentColorLegendDialog open={legendOpen} onClose={() => setLegendOpen(false)} />

@@ -93,7 +93,19 @@ async function createFixture(): Promise<Fixture> {
 }
 
 async function cleanupFixture(fixture: Fixture) {
+  await prisma.technicalAuditLog.deleteMany({
+    where: {
+      OR: [
+        { actorUserId: { in: [fixture.ownerId, fixture.barberUserId] } },
+        { entityType: { in: ['PROFESSIONAL_ACCESS', 'PROFESSIONAL_INVITATION'] } },
+      ],
+    },
+  });
+  await prisma.professionalService.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barberAccess.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barberInvitation.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.servicio.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.barbero.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.sucursal.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.barberia.deleteMany({ where: { id: fixture.barberiaId } });
@@ -118,7 +130,7 @@ function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: {
   return { authorization: `Bearer ${token}` };
 }
 
-test('BARBERO autenticado resuelve su perfil por usuarioId explícito', async () => {
+test('BARBERO autenticado resuelve su perfil por BarberAccess activo', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
 
@@ -127,11 +139,23 @@ test('BARBERO autenticado resuelve su perfil por usuarioId explícito', async ()
       data: {
         barberiaId: fixture.barberiaId,
         sucursalId: fixture.sucursalId,
-        usuarioId: fixture.barberUserId,
         nombre: 'Perfil',
         apellido: 'Explicit',
         telefono: '123456789',
         email: null,
+      },
+    });
+
+    await prisma.barberAccess.create({
+      data: {
+        barberId: linkedBarber.id,
+        userId: fixture.barberUserId,
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        status: 'ACTIVE',
+        source: 'MANUAL_LINK',
+        activatedAt: new Date(),
       },
     });
 
@@ -152,6 +176,111 @@ test('BARBERO autenticado resuelve su perfil por usuarioId explícito', async ()
     assert.equal(body[0]?.id, linkedBarber.id);
     assert.equal(body[0]?.nombre, 'Perfil');
     assert.equal(body[0]?.apellido, 'Explicit');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('BARBERO puede consultar y editar su perfil profesional propio', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const linkedBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Perfil',
+        apellido: 'Editable',
+        telefono: '5491122222222',
+        email: 'perfil@example.com',
+        publicRole: 'Colorista',
+        bioShort: 'Bio inicial',
+      },
+    });
+
+    const servicio = await prisma.servicio.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        nombre: 'Corte premium',
+        categoria: 'Cortes',
+        duracionMinutos: 45,
+        precio: 18000,
+      },
+    });
+
+    await prisma.barbero.update({
+      where: { id: linkedBarber.id },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: servicio.id }],
+        },
+      },
+    });
+
+    await prisma.barberAccess.create({
+      data: {
+        barberId: linkedBarber.id,
+        userId: fixture.barberUserId,
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        status: 'ACTIVE',
+        source: 'MANUAL_LINK',
+        activatedAt: new Date(),
+      },
+    });
+
+    const profileResponse = await app.inject({
+      method: 'GET',
+      url: '/api/me/professional-profile',
+      headers: authHeader(app, {
+        id: fixture.barberUserId,
+        email: fixture.barberUserEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+    });
+
+    assert.equal(profileResponse.statusCode, 200);
+    const profileBody = profileResponse.json();
+    assert.equal(profileBody.id, linkedBarber.id);
+    assert.deepEqual(profileBody.serviceIds, [servicio.id]);
+    assert.equal(profileBody.publicRole, 'Colorista');
+
+    const updateResponse = await app.inject({
+      method: 'PUT',
+      url: '/api/me/professional-profile',
+      headers: authHeader(app, {
+        id: fixture.barberUserId,
+        email: fixture.barberUserEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        nombre: 'Perfil actualizado',
+        apellido: 'Profesional',
+        telefono: '5491199988877',
+        email: 'nuevo.perfil@example.com',
+        publicRole: 'Especialista en fades',
+        bioShort: 'Perfil actualizado para el portal profesional.',
+        especialidades: 'Fades, barba, color',
+        instagramUrl: 'https://instagram.com/perfil.actualizado',
+        facebookUrl: '',
+        tiktokUrl: 'https://tiktok.com/@perfil.actualizado',
+      },
+    });
+
+    assert.equal(updateResponse.statusCode, 200);
+    const updateBody = updateResponse.json();
+    assert.equal(updateBody.nombre, 'Perfil actualizado');
+    assert.equal(updateBody.apellido, 'Profesional');
+    assert.equal(updateBody.telefono, '5491199988877');
+    assert.equal(updateBody.publicRole, 'Especialista en fades');
+    assert.equal(updateBody.especialidades, 'Fades, barba, color');
+    assert.equal(updateBody.instagramUrl, 'https://instagram.com/perfil.actualizado');
+    assert.equal(updateBody.facebookUrl, null);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -234,6 +363,296 @@ test('editar barbero no vincula usuario por coincidencia de email si no hay vín
 
     assert.equal(updated.usuarioId, null);
     assert.equal(updated.email, fixture.barberUserEmail);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('crear profesional con invitación automática deja acceso pendiente y no crea vínculo inmediato', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        nombre: 'Invitado',
+        apellido: 'Profesional',
+        telefono: '123456789',
+        email: `invite-${Date.now()}@example.com`,
+        createUserAccess: true,
+        sendActivationEmail: true,
+        colorCalendario: '#a95d2d',
+        porcentajeComision: 20,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().usuarioId, null);
+    assert.equal(response.json().accessStatus, 'PENDING_INVITATION');
+    assert.equal(response.json().invitationCreated, true);
+    assert.ok(response.json().pendingInvitation);
+
+    const createdBarber = await prisma.barbero.findUniqueOrThrow({
+      where: { id: response.json().id },
+      select: { id: true },
+    });
+    const activeAccess = await prisma.barberAccess.findFirst({
+      where: { barberId: createdBarber.id, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    const pendingInvitation = await prisma.barberInvitation.findFirst({
+      where: { barberId: createdBarber.id, status: 'PENDING' },
+      select: { id: true },
+    });
+
+    assert.equal(activeAccess, null);
+    assert.ok(pendingInvitation);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('listar profesionales expone el estado visible de acceso derivado', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const linkedBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Con',
+        apellido: 'Acceso',
+        telefono: '111111111',
+        email: fixture.barberUserEmail,
+      },
+    });
+    await prisma.barberAccess.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: linkedBarber.id,
+        userId: fixture.barberUserId,
+        status: 'ACTIVE',
+        source: 'MANUAL_LINK',
+        activatedAt: new Date(),
+      },
+    });
+
+    const pendingBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Pendiente',
+        apellido: 'Invitacion',
+        telefono: '222222222',
+        email: `pending-${Date.now()}@example.com`,
+      },
+    });
+    await prisma.barberInvitation.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: pendingBarber.id,
+        email: pendingBarber.email!,
+        tokenHash: `token-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        invitedByUserId: fixture.ownerId,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        lastSentAt: new Date(),
+      },
+    });
+
+    const expiredInvitationBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Invitacion',
+        apellido: 'Vencida',
+        telefono: '223333333',
+        email: `expired-${Date.now()}@example.com`,
+      },
+    });
+    await prisma.barberInvitation.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: expiredInvitationBarber.id,
+        email: expiredInvitationBarber.email!,
+        tokenHash: `token-expired-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        invitedByUserId: fixture.ownerId,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() - 60_000),
+        lastSentAt: new Date(Date.now() - 120_000),
+      },
+    });
+
+    const revokedInvitationBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Invitacion',
+        apellido: 'Revocada',
+        telefono: '224444444',
+        email: `invite-revoked-${Date.now()}@example.com`,
+      },
+    });
+    await prisma.barberInvitation.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: revokedInvitationBarber.id,
+        email: revokedInvitationBarber.email!,
+        tokenHash: `token-revoked-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        invitedByUserId: fixture.ownerId,
+        status: 'REVOKED',
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: new Date(),
+        revokeReason: 'TEST_REVOKED_INVITATION',
+      },
+    });
+
+    const revokedBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Acceso',
+        apellido: 'Revocado',
+        telefono: '333333333',
+        email: `revoked-${Date.now()}@example.com`,
+      },
+    });
+    await prisma.barberAccess.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: revokedBarber.id,
+        userId: fixture.barberUserId,
+        status: 'REVOKED',
+        source: 'MANUAL_LINK',
+        revokedAt: new Date(),
+        revokeReason: 'TEST',
+      },
+    });
+
+    const noAccessBarber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Sin',
+        apellido: 'Acceso',
+        telefono: '444444444',
+        email: `none-${Date.now()}@example.com`,
+      },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const items = response.json() as Array<{
+      id: string;
+      usuarioId?: string | null;
+      accessStatus: string;
+      pendingInvitation?: { id: string } | null;
+    }>;
+    const byId = new Map(items.map((item) => [item.id, item]));
+
+    assert.equal(byId.get(linkedBarber.id)?.accessStatus, 'LINKED');
+    assert.equal(byId.get(linkedBarber.id)?.usuarioId, fixture.barberUserId);
+    assert.equal(byId.get(pendingBarber.id)?.accessStatus, 'PENDING_INVITATION');
+    assert.ok(byId.get(pendingBarber.id)?.pendingInvitation?.id);
+    assert.equal(byId.get(expiredInvitationBarber.id)?.accessStatus, 'EXPIRED_INVITATION');
+    assert.equal(byId.get(expiredInvitationBarber.id)?.pendingInvitation ?? null, null);
+    assert.equal(byId.get(revokedInvitationBarber.id)?.accessStatus, 'REVOKED_INVITATION');
+    assert.equal(byId.get(revokedBarber.id)?.accessStatus, 'REVOKED_ACCESS');
+    assert.equal(byId.get(revokedBarber.id)?.usuarioId ?? null, null);
+    assert.equal(byId.get(noAccessBarber.id)?.accessStatus, 'NO_ACCESS');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('revocar acceso profesional desde barberos invalida el vínculo activo', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const barber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        nombre: 'Revocar',
+        apellido: 'Acceso',
+        telefono: '555555555',
+        email: fixture.barberUserEmail,
+      },
+    });
+
+    const access = await prisma.barberAccess.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: barber.id,
+        userId: fixture.barberUserId,
+        status: 'ACTIVE',
+        source: 'MANUAL_LINK',
+        activatedAt: new Date(),
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/access/revoke`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        reason: 'MANUAL_UI_REVOKE',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().ok, true);
+    assert.equal(response.json().revokedAccessId, access.id);
+
+    const revokedAccess = await prisma.barberAccess.findUniqueOrThrow({
+      where: { id: access.id },
+      select: { status: true, revokeReason: true },
+    });
+
+    assert.equal(revokedAccess.status, 'REVOKED');
+    assert.equal(revokedAccess.revokeReason, 'MANUAL_UI_REVOKE');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

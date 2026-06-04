@@ -8,6 +8,12 @@ import { resolveAccountPlanLimit, resolveTenantAccount } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
+import {
+  createBarberAccess,
+  getActiveBarberAccessForBarber,
+  getActiveBarberAccessForUserInBarbershop,
+  revokeBarberAccess,
+} from '../services/barber-access';
 
 const createAccountUserSchema = z.object({
   name: z.string().trim().min(1, 'El nombre es obligatorio.').optional(),
@@ -26,6 +32,7 @@ const createAccountUserSchema = z.object({
   }
 }).transform((value) => ({
   name: (value.name ?? value.nombre ?? '').trim(),
+  apellido: value.apellido?.trim() ?? '',
   email: value.email,
   role: value.role ?? value.rol ?? 'ADMIN',
 }));
@@ -34,11 +41,13 @@ const updateAccountUserSchema = z.object({
   name: z.string().trim().min(1, 'El nombre es obligatorio.').optional(),
   nombre: z.string().trim().min(1, 'El nombre es obligatorio.').optional(),
   apellido: z.string().trim().optional(),
-}).strict().refine((value) => value.name !== undefined || value.nombre !== undefined || value.apellido !== undefined, {
+  email: z.string().trim().email('Ingresá un email válido.').optional(),
+}).strict().refine((value) => value.name !== undefined || value.nombre !== undefined || value.apellido !== undefined || value.email !== undefined, {
   message: 'Debes enviar al menos un campo para actualizar.',
 }).transform((value) => ({
   name: (value.name ?? value.nombre ?? '').trim(),
   apellido: value.apellido,
+  email: value.email?.trim().toLowerCase(),
 }));
 
 const updateAccountUserRoleSchema = z.object({
@@ -115,6 +124,18 @@ function splitFullName(name: string) {
   };
 }
 
+function resolveUserNames(input: { name: string; apellido?: string | null }) {
+  const explicitLastName = input.apellido?.trim() ?? '';
+  if (explicitLastName) {
+    return {
+      nombre: input.name.trim(),
+      apellido: explicitLastName,
+    };
+  }
+
+  return splitFullName(input.name);
+}
+
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
@@ -130,6 +151,71 @@ function serializeBarberProfile(barber: { id: string; nombre: string; apellido: 
   };
 }
 
+function serializeInvitation(input: {
+  id: string;
+  email: string;
+  status: string;
+  expiresAt: Date;
+  lastSentAt: Date | null;
+  createdAt: Date;
+}) {
+  return {
+    id: input.id,
+    email: input.email,
+    status: input.status,
+    expiresAt: input.expiresAt.toISOString(),
+    lastSentAt: input.lastSentAt?.toISOString() ?? null,
+    createdAt: input.createdAt.toISOString(),
+  };
+}
+
+function resolveProfessionalAccessStatus(input: {
+  hasLinkedProfile: boolean;
+  latestAccessStatus?: string | null;
+  latestInvitationStatus?: string | null;
+  latestInvitationExpiresAt?: Date | null;
+}) {
+  if (input.hasLinkedProfile) {
+    return 'LINKED';
+  }
+
+  if (
+    input.latestInvitationStatus === 'PENDING'
+    && input.latestInvitationExpiresAt
+    && input.latestInvitationExpiresAt.getTime() > Date.now()
+  ) {
+    return 'PENDING_INVITATION';
+  }
+
+  if (
+    input.latestInvitationStatus === 'EXPIRED'
+    || (
+      input.latestInvitationStatus === 'PENDING'
+      && input.latestInvitationExpiresAt
+      && input.latestInvitationExpiresAt.getTime() <= Date.now()
+    )
+  ) {
+    return 'EXPIRED_INVITATION';
+  }
+
+  if (input.latestInvitationStatus === 'REVOKED') {
+    return 'REVOKED_INVITATION';
+  }
+
+  if (input.latestAccessStatus === 'REVOKED') {
+    return 'REVOKED_ACCESS';
+  }
+
+  return 'NO_ACCESS';
+}
+
+type AccountUserProfessionalSummary = {
+  barberProfile: { id: string; nombre: string; apellido: string } | null;
+  accessStatus: 'NO_ACCESS' | 'PENDING_INVITATION' | 'EXPIRED_INVITATION' | 'REVOKED_INVITATION' | 'LINKED' | 'REVOKED_ACCESS';
+  pendingInvitation: ReturnType<typeof serializeInvitation> | null;
+  invitationEmail: string | null;
+};
+
 function getRequestIp(request: FastifyRequest) {
   const forwardedFor = request.headers['x-forwarded-for'];
   if (typeof forwardedFor === 'string' && forwardedFor.trim()) {
@@ -141,11 +227,12 @@ function getRequestIp(request: FastifyRequest) {
 
 function serializeAccountUser(
   membership: AccountUserMembershipRecord,
-  barberProfile: { id: string; nombre: string; apellido: string } | null,
+  professionalSummary: AccountUserProfessionalSummary | null,
 ) {
   const lastDevice = membership.usuario.trustedDevices[0] ?? null;
   const lastLoginAt = lastDevice?.lastUsedAt ?? null;
   const name = `${membership.usuario.nombre} ${membership.usuario.apellido}`.trim();
+  const barberProfile = professionalSummary?.barberProfile ?? null;
 
   return {
     id: membership.id,
@@ -170,25 +257,141 @@ function serializeAccountUser(
     userCreatedAt: membership.usuario.createdAt.toISOString(),
     userUpdatedAt: membership.usuario.updatedAt.toISOString(),
     lastAccessAt: lastLoginAt ? lastLoginAt.toISOString() : null,
+    professionalAccess: professionalSummary
+      ? {
+          ...professionalSummary,
+          barberProfile: serializeBarberProfile(professionalSummary.barberProfile),
+        }
+      : null,
   };
 }
 
 async function loadLinkedBarberByUserId(barberiaId: string, userId: string) {
-  return prisma.barbero.findFirst({
+  const activeAccess = await prisma.barberAccess.findFirst({
     where: {
       barberiaId,
-      usuarioId: userId,
+      userId,
+      status: 'ACTIVE',
+      barber: { activo: true },
     },
     orderBy: [
-      { activo: 'desc' },
+      { activatedAt: 'asc' },
       { createdAt: 'asc' },
     ],
     select: {
-      id: true,
-      nombre: true,
-      apellido: true,
+      barber: {
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+        },
+      },
     },
   });
+
+  if (activeAccess?.barber) {
+    return activeAccess.barber;
+  }
+
+  return null;
+}
+
+async function loadProfessionalSummaryByUser(barberiaId: string, input: { userId: string; email: string }) {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const activeAccess = await prisma.barberAccess.findFirst({
+    where: {
+      barberiaId,
+      userId: input.userId,
+      status: 'ACTIVE',
+      barber: { activo: true },
+    },
+    orderBy: [
+      { activatedAt: 'asc' },
+      { createdAt: 'asc' },
+    ],
+    select: {
+      status: true,
+      barber: {
+        select: { id: true, nombre: true, apellido: true },
+      },
+    },
+  });
+
+  if (activeAccess?.barber) {
+    return {
+      barberProfile: activeAccess.barber,
+      accessStatus: 'LINKED',
+      pendingInvitation: null,
+      invitationEmail: normalizedEmail,
+    } satisfies AccountUserProfessionalSummary;
+  }
+
+  const [latestAccess, latestInvitation] = await Promise.all([
+    prisma.barberAccess.findFirst({
+      where: {
+        barberiaId,
+        userId: input.userId,
+        barber: { activo: true },
+      },
+      orderBy: [
+        { activatedAt: 'desc' },
+        { createdAt: 'desc' },
+      ],
+      select: {
+        status: true,
+        barber: {
+          select: { id: true, nombre: true, apellido: true },
+        },
+      },
+    }),
+    prisma.barberInvitation.findFirst({
+      where: {
+        barberiaId,
+        email: {
+          equals: normalizedEmail,
+          mode: 'insensitive',
+        },
+        barber: { activo: true },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        expiresAt: true,
+        lastSentAt: true,
+        createdAt: true,
+        barber: {
+          select: { id: true, nombre: true, apellido: true },
+        },
+      },
+    }),
+  ]);
+
+  if (!latestAccess && !latestInvitation) {
+    return null;
+  }
+
+  const barberProfile = latestAccess?.barber ?? latestInvitation?.barber ?? null;
+  if (!barberProfile) {
+    return null;
+  }
+
+  const accessStatus = resolveProfessionalAccessStatus({
+    hasLinkedProfile: false,
+    latestAccessStatus: latestAccess?.status ?? null,
+    latestInvitationStatus: latestInvitation?.status ?? null,
+    latestInvitationExpiresAt: latestInvitation?.expiresAt ?? null,
+  });
+
+  return {
+    barberProfile,
+    accessStatus,
+    pendingInvitation: accessStatus === 'PENDING_INVITATION' && latestInvitation
+      ? serializeInvitation(latestInvitation)
+      : null,
+    invitationEmail: latestInvitation?.email ?? normalizedEmail,
+  } satisfies AccountUserProfessionalSummary;
 }
 
 async function loadLinkedBarberProfilesByUserIds(barberiaId: string, userIds: string[]) {
@@ -196,37 +399,70 @@ async function loadLinkedBarberProfilesByUserIds(barberiaId: string, userIds: st
     return new Map<string, { id: string; nombre: string; apellido: string }>();
   }
 
-  const barberos = await prisma.barbero.findMany({
+  const byUserId = new Map<string, { id: string; nombre: string; apellido: string }>();
+
+  const activeAccesses = await prisma.barberAccess.findMany({
     where: {
       barberiaId,
-      usuarioId: { in: userIds },
+      userId: { in: userIds },
+      status: 'ACTIVE',
+      barber: { activo: true },
     },
     orderBy: [
-      { activo: 'desc' },
+      { activatedAt: 'asc' },
       { createdAt: 'asc' },
     ],
     select: {
-      id: true,
-      usuarioId: true,
-      nombre: true,
-      apellido: true,
+      userId: true,
+      barber: {
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+        },
+      },
     },
   });
 
-  const byUserId = new Map<string, { id: string; nombre: string; apellido: string }>();
-  for (const barber of barberos) {
-    if (!barber.usuarioId || byUserId.has(barber.usuarioId)) {
+  for (const access of activeAccesses) {
+    if (byUserId.has(access.userId)) {
       continue;
     }
 
-    byUserId.set(barber.usuarioId, {
-      id: barber.id,
-      nombre: barber.nombre,
-      apellido: barber.apellido,
+    byUserId.set(access.userId, {
+      id: access.barber.id,
+      nombre: access.barber.nombre,
+      apellido: access.barber.apellido,
     });
   }
 
   return byUserId;
+}
+
+async function loadProfessionalSummariesForMemberships(memberships: AccountUserMembershipRecord[]) {
+  const summaries = await Promise.all(memberships.map(async (membership) => ([
+    membership.usuarioId,
+    await loadProfessionalSummaryByUser(membership.barberiaId, {
+      userId: membership.usuarioId,
+      email: membership.usuario.email,
+    }),
+  ] as const)));
+
+  return new Map(summaries);
+}
+
+async function loadLinkedUserIdForBarber(input: {
+  barberId: string;
+}) {
+  const activeAccess = await getActiveBarberAccessForBarber(prisma, {
+    barberId: input.barberId,
+  });
+
+  if (activeAccess?.userId) {
+    return activeAccess.userId;
+  }
+
+  return null;
 }
 
 async function getScopedBarberOrThrow(app: FastifyInstance, params: { barberiaId: string; barberId: string }) {
@@ -238,7 +474,9 @@ async function getScopedBarberOrThrow(app: FastifyInstance, params: { barberiaId
     },
     select: {
       id: true,
-      usuarioId: true,
+      cuentaId: true,
+      sucursalId: true,
+      email: true,
       nombre: true,
       apellido: true,
     },
@@ -412,13 +650,10 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
       ],
     });
 
-    const barberProfiles = await loadLinkedBarberProfilesByUserIds(
-      request.tenant!.barberiaId,
-      memberships.map((membership) => membership.usuarioId),
-    );
+    const professionalSummaries = await loadProfessionalSummariesForMemberships(memberships);
 
     return {
-      items: memberships.map((membership) => serializeAccountUser(membership, barberProfiles.get(membership.usuarioId) ?? null)),
+      items: memberships.map((membership) => serializeAccountUser(membership, professionalSummaries.get(membership.usuarioId) ?? null)),
     };
   });
 
@@ -429,9 +664,12 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
       membershipId: params.id,
     });
 
-    const barberProfile = await loadLinkedBarberByUserId(request.tenant!.barberiaId, membership.usuarioId);
+    const professionalSummary = await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+      userId: membership.usuarioId,
+      email: membership.usuario.email,
+    });
 
-    return serializeAccountUser(membership, barberProfile);
+    return serializeAccountUser(membership, professionalSummary);
   });
 
   app.post('/account/users', { preHandler: managementAccess }, async (request, reply) => {
@@ -502,7 +740,7 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
 
     try {
       const result = await prisma.$transaction(async (tx) => {
-        const parsedName = splitFullName(input.name);
+        const parsedName = resolveUserNames({ name: input.name, apellido: input.apellido });
         const currentUser = existingUser ?? await tx.usuario.create({
           data: {
             nombre: parsedName.nombre,
@@ -588,9 +826,14 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
         },
       });
 
+      const professionalSummary = await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+        userId: result.membership.usuarioId,
+        email: result.membership.usuario.email,
+      });
+
       return reply.code(201).send({
         linkedExistingUser: result.linkedExistingUser,
-        item: serializeAccountUser(result.membership, null),
+        item: serializeAccountUser(result.membership, professionalSummary),
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -610,7 +853,24 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
     });
 
     ensureTargetCanBeManaged(app, request.tenant!.role, membership.usuario.platformRole, membership.rol);
-    const parsedName = input.name ? splitFullName(input.name) : null;
+    const parsedName = input.name ? resolveUserNames({ name: input.name, apellido: input.apellido }) : null;
+
+    if (input.email && input.email !== membership.usuario.email.toLowerCase()) {
+      const duplicateUser = await prisma.usuario.findFirst({
+        where: {
+          email: {
+            equals: input.email,
+            mode: 'insensitive',
+          },
+          NOT: { id: membership.usuario.id },
+        },
+        select: { id: true },
+      });
+
+      if (duplicateUser) {
+        throw app.httpErrors.conflict('Ya existe otro usuario con ese email.');
+      }
+    }
 
     const updatedMembership = await prisma.usuarioBarberia.update({
       where: { id: membership.id },
@@ -619,6 +879,7 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
           update: {
             nombre: parsedName?.nombre ?? undefined,
             apellido: input.apellido ?? parsedName?.apellido ?? undefined,
+            email: input.email ?? undefined,
           },
         },
       },
@@ -655,12 +916,17 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
       metadataJson: {
         barberiaId: request.tenant!.barberiaId,
         usuarioId: membership.usuarioId,
+        previousEmail: membership.usuario.email,
+        nextEmail: input.email ?? membership.usuario.email,
       },
     });
 
-    const barberProfile = await loadLinkedBarberByUserId(request.tenant!.barberiaId, updatedMembership.usuarioId);
+    const professionalSummary = await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+      userId: updatedMembership.usuarioId,
+      email: updatedMembership.usuario.email,
+    });
 
-    return serializeAccountUser(updatedMembership, barberProfile);
+    return serializeAccountUser(updatedMembership, professionalSummary);
   });
 
   app.post('/account/users/:id/link-barber', { preHandler: managementAccess }, async (request) => {
@@ -688,14 +954,33 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
       throw app.httpErrors.conflict('El usuario ya está asociado a otro barbero.');
     }
 
-    if (barber.usuarioId && barber.usuarioId !== membership.usuarioId) {
+    const linkedUserId = await loadLinkedUserIdForBarber({
+      barberId: barber.id,
+    });
+
+    if (linkedUserId && linkedUserId !== membership.usuarioId) {
       throw app.httpErrors.conflict('El barbero ya tiene un usuario asociado.');
     }
 
-    await prisma.barbero.update({
-      where: { id: barber.id },
-      data: { usuarioId: membership.usuarioId },
-    });
+    try {
+      await createBarberAccess(prisma, {
+        cuentaId: barber.cuentaId ?? null,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: barber.sucursalId ?? null,
+        barberId: barber.id,
+        userId: membership.usuarioId,
+        source: 'MANUAL_LINK',
+        linkedByUserId: request.authUser?.id ?? null,
+        actorUserId: request.authUser?.id ?? null,
+        invitedEmail: barber.email ?? null,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'BarberAccessConflictError') {
+        throw app.httpErrors.conflict(error.message);
+      }
+
+      throw error;
+    }
 
     await recordAccountUserAudit(request, {
       action: 'ACCOUNT_USER_BARBER_LINKED',
@@ -713,11 +998,10 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
     });
 
     return {
-      item: serializeAccountUser(refreshedMembership, {
-        id: barber.id,
-        nombre: barber.nombre,
-        apellido: barber.apellido,
-      }),
+      item: serializeAccountUser(refreshedMembership, await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+        userId: refreshedMembership.usuarioId,
+        email: refreshedMembership.usuario.email,
+      })),
     };
   });
 
@@ -730,14 +1014,55 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
 
     ensureTargetCanBeManaged(app, request.tenant!.role, membership.usuario.platformRole, membership.rol);
 
-    await prisma.barbero.updateMany({
-      where: {
+    await prisma.$transaction(async (tx) => {
+      const activeAccess = await getActiveBarberAccessForUserInBarbershop(tx, {
+        userId: membership.usuarioId,
         barberiaId: request.tenant!.barberiaId,
-        usuarioId: membership.usuarioId,
-      },
-      data: {
-        usuarioId: null,
-      },
+      });
+
+      if (activeAccess) {
+        await revokeBarberAccess(tx, {
+          accessId: activeAccess.id,
+          actorUserId: request.authUser?.id ?? null,
+          revokeReason: 'ACCOUNT_USER_BARBER_UNLINKED',
+        });
+        return;
+      }
+
+      const legacyBarber = await tx.barbero.findFirst({
+        where: {
+          barberiaId: request.tenant!.barberiaId,
+          usuarioId: membership.usuarioId,
+        },
+        select: {
+          id: true,
+          cuentaId: true,
+          sucursalId: true,
+          email: true,
+        },
+      });
+
+      if (!legacyBarber) {
+        return;
+      }
+
+      const createdAccess = await createBarberAccess(tx, {
+        cuentaId: legacyBarber.cuentaId ?? null,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: legacyBarber.sucursalId ?? null,
+        barberId: legacyBarber.id,
+        userId: membership.usuarioId,
+        source: 'MANUAL_LINK',
+        linkedByUserId: request.authUser?.id ?? null,
+        actorUserId: request.authUser?.id ?? null,
+        invitedEmail: legacyBarber.email ?? null,
+      });
+
+      await revokeBarberAccess(tx, {
+        accessId: createdAccess.id,
+        actorUserId: request.authUser?.id ?? null,
+        revokeReason: 'ACCOUNT_USER_BARBER_UNLINKED',
+      });
     });
 
     await recordAccountUserAudit(request, {
@@ -755,7 +1080,10 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
     });
 
     return {
-      item: serializeAccountUser(refreshedMembership, null),
+      item: serializeAccountUser(refreshedMembership, await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+        userId: refreshedMembership.usuarioId,
+        email: refreshedMembership.usuario.email,
+      })),
     };
   });
 
@@ -825,9 +1153,12 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
       },
     });
 
-    const barberProfile = await loadLinkedBarberByUserId(request.tenant!.barberiaId, updatedMembership.usuarioId);
+    const professionalSummary = await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+      userId: updatedMembership.usuarioId,
+      email: updatedMembership.usuario.email,
+    });
 
-    return serializeAccountUser(updatedMembership, barberProfile);
+    return serializeAccountUser(updatedMembership, professionalSummary);
   });
 
   app.patch('/account/users/:id/status', { preHandler: managementAccess }, async (request) => {
@@ -886,8 +1217,11 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
       },
     });
 
-    const barberProfile = await loadLinkedBarberByUserId(request.tenant!.barberiaId, updatedMembership.usuarioId);
+    const professionalSummary = await loadProfessionalSummaryByUser(request.tenant!.barberiaId, {
+      userId: updatedMembership.usuarioId,
+      email: updatedMembership.usuario.email,
+    });
 
-    return serializeAccountUser(updatedMembership, barberProfile);
+    return serializeAccountUser(updatedMembership, professionalSummary);
   });
 }

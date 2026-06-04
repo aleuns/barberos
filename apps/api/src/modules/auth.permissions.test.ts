@@ -86,7 +86,6 @@ async function createRoleFixture(): Promise<Fixture> {
   const [barberProfile, otherBarberProfile, cliente, servicio] = await Promise.all([
     prisma.barbero.create({
       data: {
-        usuarioId: barber.id,
         barberiaId: barberia.id,
         sucursalId: sucursal.id,
         nombre: 'Barber',
@@ -125,6 +124,19 @@ async function createRoleFixture(): Promise<Fixture> {
       },
     }),
   ]);
+
+  await prisma.barberAccess.create({
+    data: {
+      barberId: barberProfile.id,
+      userId: barber.id,
+      cuentaId: account.id,
+      barberiaId: barberia.id,
+      sucursalId: sucursal.id,
+      status: 'ACTIVE',
+      source: 'MANUAL_LINK',
+      activatedAt: new Date(),
+    },
+  });
 
   const [ownTurno, otherTurno] = await Promise.all([
     prisma.turno.create({

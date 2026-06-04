@@ -649,6 +649,76 @@ test('no permite administrar usuarios de otra cuenta', async () => {
   }
 });
 
+test('actualizar usuario permite cambiar apellido y email sin romper la membership', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const membershipId = await getMembershipId(fixture.primary.adminId, fixture.primary.barberiaId);
+  const nextEmail = `admin-updated-${Date.now()}@example.com`;
+
+  try {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/account/users/${membershipId}`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: {
+        name: 'Admin Actualizado',
+        apellido: 'Cuenta',
+        email: nextEmail,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { email: string; apellido: string; userId: string };
+    assert.equal(body.email, nextEmail);
+    assert.equal(body.apellido, 'Cuenta');
+
+    const updatedUser = await prisma.usuario.findUniqueOrThrow({
+      where: { id: fixture.primary.adminId },
+      select: { email: true, apellido: true },
+    });
+    const membership = await prisma.usuarioBarberia.findUniqueOrThrow({
+      where: {
+        usuarioId_barberiaId: {
+          usuarioId: fixture.primary.adminId,
+          barberiaId: fixture.primary.barberiaId,
+        },
+      },
+      select: { id: true, rol: true },
+    });
+
+    assert.equal(updatedUser.email, nextEmail);
+    assert.equal(updatedUser.apellido, 'Cuenta');
+    assert.equal(membership.id, membershipId);
+    assert.equal(membership.rol, 'ADMIN');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('actualizar usuario rechaza emails duplicados', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const membershipId = await getMembershipId(fixture.primary.adminId, fixture.primary.barberiaId);
+
+  try {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/account/users/${membershipId}`,
+      headers: authHeader(app, fixture.primary.ownerId, fixture.primary.ownerEmail, fixture.primary.barberiaId),
+      payload: {
+        email: fixture.primary.ownerEmail,
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.json().message, 'Ya existe otro usuario con ese email.');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('OWNER vincula usuario BARBERO con barbero de su barbería', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
@@ -672,11 +742,15 @@ test('OWNER vincula usuario BARBERO con barbero de su barbería', async () => {
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().item.barberProfile.name, 'Perfil Owner');
 
-    const updatedBarber = await prisma.barbero.findUniqueOrThrow({
-      where: { id: barber.id },
-      select: { usuarioId: true },
+    const activeAccess = await prisma.barberAccess.findFirst({
+      where: {
+        barberId: barber.id,
+        userId: fixture.primary.barberId,
+        status: 'ACTIVE',
+      },
+      select: { id: true },
     });
-    assert.equal(updatedBarber.usuarioId, fixture.primary.barberId);
+    assert.ok(activeAccess);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -1002,7 +1076,7 @@ test('no permite que un usuario esté vinculado a dos barberos', async () => {
   }
 });
 
-test('desvincular limpia usuarioId del barbero', async () => {
+test('desvincular revoca el acceso profesional activo', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
 
@@ -1032,11 +1106,26 @@ test('desvincular limpia usuarioId del barbero', async () => {
     assert.equal(unlinkResponse.statusCode, 200);
     assert.equal(unlinkResponse.json().item.barberProfile, null);
 
-    const updatedBarber = await prisma.barbero.findUniqueOrThrow({
-      where: { id: barber.id },
-      select: { usuarioId: true },
+    const activeAccess = await prisma.barberAccess.findFirst({
+      where: {
+        barberId: barber.id,
+        userId: fixture.primary.barberId,
+        status: 'ACTIVE',
+      },
+      select: { id: true },
     });
-    assert.equal(updatedBarber.usuarioId, null);
+    const revokedAccess = await prisma.barberAccess.findFirst({
+      where: {
+        barberId: barber.id,
+        userId: fixture.primary.barberId,
+        status: 'REVOKED',
+      },
+      select: { id: true, revokeReason: true },
+    });
+
+    assert.equal(activeAccess, null);
+    assert.ok(revokedAccess);
+    assert.equal(revokedAccess?.revokeReason, 'ACCOUNT_USER_BARBER_UNLINKED');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

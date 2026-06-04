@@ -16,6 +16,7 @@ export function AppLayout() {
   const showSuperadminGlobalChrome = canAccessSystem && !showOperationalContextSelectors;
   const compactOperationalChrome = isAdministrator || Boolean(impersonation?.active);
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
+  const canSwitchBarberia = barberias.length > 1;
   const activeBranch = allSucursales
     ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }
     : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
@@ -81,15 +82,15 @@ export function AppLayout() {
               <div className={`flex flex-col md:flex-row md:items-center ${compactOperationalChrome ? 'gap-2' : 'gap-3'}`}>
                 {showOperationalContextSelectors ? (
                   <>
-                    {isAdministrator ? (
+                    {canSwitchBarberia ? (
                       <label className={`rounded-2xl border border-stone-300 bg-white px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
-                        <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
+                        <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Barbería activa</span>
                         <select
                           value={activeBarberiaId ?? ''}
                           onChange={(event) => void selectBarberia(event.target.value)}
                           className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
                         >
-                          <option value="">Seleccionar cuenta</option>
+                          <option value="">Seleccionar barbería</option>
                           {barberias.map((item) => (
                             <option key={item.id} value={item.id}>
                               {item.nombre}
@@ -99,8 +100,8 @@ export function AppLayout() {
                       </label>
                     ) : (
                       <div className={`rounded-2xl border border-stone-200 bg-stone-50 px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
-                        <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Cuenta activa</span>
-                        <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Cuenta no disponible'}</span>
+                        <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Barbería activa</span>
+                        <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Barbería no disponible'}</span>
                       </div>
                     )}
                     {sucursales.length > 1 || canUseAllSucursales ? (

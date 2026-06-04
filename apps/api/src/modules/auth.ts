@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Prisma, TwoFactorMethod } from '@prisma/client';
-import { INITIAL_TRIAL_DAYS, loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
+import { INITIAL_TRIAL_DAYS, JwtPayload, loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
 import { z } from 'zod';
 import { buildAccessDecision } from '../lib/account-access';
 import { env } from '../lib/env';
@@ -16,6 +16,7 @@ import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { applyBenefitCodeToAccount, BenefitCodeValidationError } from '../services/benefit-codes.service';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { acceptBarberInvitation } from '../services/barber-invitations';
 import { awardReferralRewardForEvent, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable, resolveReferralTrialDays, validateReferralCode } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 
@@ -77,6 +78,25 @@ const accessSetupCompleteSchema = z.object({
   token: z.string().trim().min(16),
   password: z.string().trim().min(8),
 });
+
+const acceptProfessionalInvitationSchema = z.object({
+  token: z.string().trim().min(16),
+  name: z.string().trim().min(1).optional(),
+  password: z.string().trim().min(8).optional(),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().trim().min(1),
+  newPassword: z.string().trim().min(8),
+}).strict();
+
+const phoneVerificationStartSchema = z.object({
+  phone: z.string().trim().min(6).max(32),
+}).strict();
+
+function isProfessionalInvitationError(error: unknown): error is Error {
+  return error instanceof Error && error.name.startsWith('BarberInvitation');
+}
 
 function isAuthAccountStorageUnavailable(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
@@ -658,7 +678,10 @@ async function buildSecurityStatus(userId: string) {
     select: {
       id: true,
       email: true,
+      phone: true,
       emailVerifiedAt: true,
+      phoneVerifiedAt: true,
+      phoneVerificationRequestedAt: true,
       twoFactorEnabled: true,
       twoFactorMethod: true,
       twoFactorRecoveryCodesJson: true,
@@ -681,13 +704,39 @@ async function buildSecurityStatus(userId: string) {
 
   return {
     email: user.email,
+    phone: user.phone,
     emailVerified: Boolean(user.emailVerifiedAt),
     emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+    phoneVerified: Boolean(user.phoneVerifiedAt),
+    phoneVerifiedAt: user.phoneVerifiedAt?.toISOString() ?? null,
+    phoneVerificationRequestedAt: user.phoneVerificationRequestedAt?.toISOString() ?? null,
+    phoneVerificationPending: Boolean(user.phone) && Boolean(user.phoneVerificationRequestedAt) && !user.phoneVerifiedAt,
     twoFactorEnabled: user.twoFactorEnabled,
     twoFactorMethod: user.twoFactorMethod,
     recoveryCodesRemaining: parseRecoveryCodeHashes(user.twoFactorRecoveryCodesJson).length,
     trustedDevices: user.trustedDevices.map(serializeTrustedDevice),
   };
+}
+
+async function sendPasswordChangedNotification(user: { email: string; nombre: string }) {
+  const smtpStatus = await getSmtpOperationalStatus();
+  if (!smtpStatus.available) {
+    return false;
+  }
+
+  await sendMail({
+    to: user.email,
+    subject: 'Tu clave de Barberia Manager fue actualizada',
+    text: [
+      `Hola ${user.nombre},`,
+      '',
+      'Te confirmamos que la clave de acceso a tu cuenta fue cambiada correctamente.',
+      'Si no reconoces esta acción, revisá tu cuenta de inmediato.',
+    ].join('\n'),
+    html: `<p>Hola ${user.nombre},</p><p>Te confirmamos que la clave de acceso a tu cuenta fue cambiada correctamente.</p><p>Si no reconoces esta acción, revisá tu cuenta de inmediato.</p>`,
+  });
+
+  return true;
 }
 
 function createEmailVerificationToken() {
@@ -1022,6 +1071,100 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
   app.get('/auth/security', { preHandler: [requireAuth] }, async (request) => {
     return buildSecurityStatus(request.authUser!.id);
+  });
+
+  app.post('/auth/password/change', { preHandler: [requireAuth] }, async (request, reply) => {
+    const input = changePasswordSchema.parse(request.body);
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: {
+        id: true,
+        email: true,
+        nombre: true,
+        passwordHash: true,
+      },
+    });
+
+    const currentPasswordValid = await bcrypt.compare(input.currentPassword, user.passwordHash);
+    if (!currentPasswordValid) {
+      return reply.badRequest('La clave actual no es válida.');
+    }
+
+    if (input.currentPassword === input.newPassword) {
+      return reply.badRequest('La nueva clave debe ser distinta a la actual.');
+    }
+
+    await prisma.usuario.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: await bcrypt.hash(input.newPassword, 10),
+      },
+    });
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: user.id,
+      action: 'USER_PASSWORD_CHANGED',
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    let emailNoticeSent = false;
+    try {
+      emailNoticeSent = await sendPasswordChangedNotification(user);
+    } catch {
+      emailNoticeSent = false;
+    }
+
+    return {
+      ok: true,
+      emailNoticeSent,
+    };
+  });
+
+  app.post('/auth/phone-verification/start', { preHandler: [requireAuth] }, async (request) => {
+    const input = phoneVerificationStartSchema.parse(request.body);
+    const normalizedPhone = input.phone.trim();
+
+    const currentUser = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: {
+        id: true,
+        phone: true,
+        phoneVerifiedAt: true,
+      },
+    });
+
+    const phoneChanged = currentUser.phone !== normalizedPhone;
+    const requestedAt = new Date();
+
+    await prisma.usuario.update({
+      where: { id: currentUser.id },
+      data: {
+        phone: normalizedPhone,
+        phoneVerifiedAt: phoneChanged ? null : currentUser.phoneVerifiedAt,
+        phoneVerificationRequestedAt: requestedAt,
+      },
+    });
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: currentUser.id,
+      action: 'USER_PHONE_VERIFICATION_REQUESTED',
+      metadata: {
+        phoneChanged,
+      },
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      requested: true,
+      phone: normalizedPhone,
+      verificationAvailable: false,
+      requestedAt: requestedAt.toISOString(),
+      security: await buildSecurityStatus(currentUser.id),
+    };
   });
 
   app.post('/auth/2fa/setup/totp/start', { preHandler: [requireAuth] }, async (request) => {
@@ -1530,5 +1673,46 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       completed: true,
       emailVerified: true,
     };
+  });
+
+  app.post('/auth/professional-invitations/accept', async (request, reply) => {
+    const input = acceptProfessionalInvitationSchema.parse(request.body);
+
+    let authenticatedUserId: string | null = null;
+    if (request.headers.authorization) {
+      try {
+        const payload = await request.jwtVerify<JwtPayload>();
+        authenticatedUserId = payload.sub;
+      } catch {
+        return reply.unauthorized('Sesión inválida');
+      }
+    }
+
+    try {
+      const result = await prisma.$transaction((tx) => acceptBarberInvitation(tx, {
+        token: input.token,
+        authenticatedUserId,
+        name: input.name ?? null,
+        password: input.password ?? null,
+      }));
+
+      return {
+        accepted: true,
+        userCreated: result.userCreated,
+        userId: result.userId,
+        barberId: result.invitation.barberId,
+        barberiaId: result.invitation.barberiaId,
+      };
+    } catch (error) {
+      if (isProfessionalInvitationError(error)) {
+        if (error.name === 'BarberInvitationInvalidError' || error.name === 'BarberInvitationExpiredError') {
+          return reply.badRequest(error.message);
+        }
+
+        return reply.conflict(error.message);
+      }
+
+      throw error;
+    }
   });
 }

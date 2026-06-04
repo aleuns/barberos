@@ -35,6 +35,7 @@ import { PublicBookingCustomerPortalPage } from './pages/PublicBookingCustomerPo
 import { PublicLandingPage } from './pages/PublicLandingPage';
 import { PublicBookingRequestsPage } from './pages/PublicBookingRequestsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { ProfessionalProfilePage } from './pages/ProfessionalProfilePage';
 import { ReferralsPage } from './pages/ReferralsPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { SystemStatusPage } from './pages/SystemStatusPage';
@@ -211,6 +212,16 @@ function OwnerGate({ children }: { children: JSX.Element }) {
   return children;
 }
 
+function BarberGate({ children }: { children: JSX.Element }) {
+  const { effectiveRole } = useAuth();
+
+  if (effectiveRole !== 'BARBERO') {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+
+  return children;
+}
+
 function ReportsGate({ children }: { children: JSX.Element }) {
   const { barberias, activeBarberiaId, user, isPlatformSuperadmin } = useAuth();
   const insightsRole = resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId });
@@ -257,6 +268,7 @@ export default function App() {
           <Route path="onboarding" element={<OnboardingGate><OnboardingPage /></OnboardingGate>} />
           <Route path="configuracion" element={<ConfigurationGate />} />
           <Route path="referidos" element={<OwnerGate><ReferralsPage /></OwnerGate>} />
+          <Route path="mi-perfil" element={<BarberGate><ProfessionalProfilePage /></BarberGate>} />
           <Route path="configuracion/plan/estado" element={<ConfigurationGate />} />
           <Route path="configuracion/barberias" element={<ConfigurationGate />} />
           <Route path="configuracion/sucursales" element={<ConfigurationGate />} />

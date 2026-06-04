@@ -300,8 +300,19 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
 
     const isPlatformSuperadmin = hasPlatformSuperadminAccess(request.authUser?.platformRole);
 
-    if (!isPlatformSuperadmin) {
-      return reply.forbidden('Solo un Administrator puede cambiar de cuenta activa.');
+    const membership = isPlatformSuperadmin
+      ? null
+      : await prisma.usuarioBarberia.findFirst({
+          where: {
+            usuarioId: request.authUser!.id,
+            barberiaId: body.barberiaId,
+            barberia: { activa: true },
+          },
+          select: { id: true },
+        });
+
+    if (!isPlatformSuperadmin && !membership) {
+      return reply.forbidden('No puedes seleccionar esa barbería');
     }
 
     const barberia = await prisma.barberia.findUnique({

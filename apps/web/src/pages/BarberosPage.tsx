@@ -10,6 +10,15 @@ import { useI18n } from '../shared/i18n/i18n';
 type Barber = {
   id: string;
   usuarioId?: string | null;
+  accessStatus?: 'NO_ACCESS' | 'PENDING_INVITATION' | 'EXPIRED_INVITATION' | 'REVOKED_INVITATION' | 'LINKED' | 'REVOKED_ACCESS';
+  pendingInvitation?: {
+    id: string;
+    email: string;
+    status: string;
+    expiresAt: string;
+    lastSentAt: string | null;
+    createdAt: string;
+  } | null;
   nombre: string;
   apellido: string;
   telefono: string;
@@ -20,6 +29,16 @@ type Barber = {
   publicRole?: string | null;
   bioShort?: string | null;
   observaciones?: string | null;
+};
+
+type AccessUser = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: 'OWNER' | 'ADMIN' | 'BARBERO' | 'CAJERO' | 'STOCK';
+  active: boolean;
+  barberProfile: { id: string; name: string } | null;
 };
 
 type PublicService = {
@@ -102,6 +121,21 @@ export function BarberosPage() {
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [accessBusyBarberId, setAccessBusyBarberId] = useState<string | null>(null);
+  const [accessUsers, setAccessUsers] = useState<AccessUser[]>([]);
+  const [accessUsersLoading, setAccessUsersLoading] = useState(false);
+  const [selectedAccessUserId, setSelectedAccessUserId] = useState('');
+
+  async function loadAccessUsers() {
+    setAccessUsersLoading(true);
+    try {
+      const { data } = await api.get<{ items: AccessUser[] }>('/account/users');
+      setAccessUsers(data.items);
+    } catch (loadError) {
+      setError(describeApiError(loadError, { fallback: 'No pudimos cargar los usuarios disponibles para vincular profesionales.' }));
+    } finally {
+      setAccessUsersLoading(false);
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -152,6 +186,7 @@ export function BarberosPage() {
 
   useEffect(() => {
     void load();
+    void loadAccessUsers();
   }, [activeSucursalId]);
 
   const activeBranch = useMemo(
@@ -174,6 +209,34 @@ export function BarberosPage() {
     () => selectedBarberId ? barberos.find((barbero) => barbero.id === selectedBarberId) ?? null : null,
     [barberos, selectedBarberId],
   );
+
+  const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
+
+  const linkedAccessUser = useMemo(() => {
+    if (!editingBarber) {
+      return null;
+    }
+
+    return accessUsers.find((user) => user.barberProfile?.id === editingBarber.id || user.userId === editingBarber.usuarioId) ?? null;
+  }, [accessUsers, editingBarber]);
+
+  const eligibleAccessUsers = useMemo(() => {
+    if (!editingBarber) {
+      return [];
+    }
+
+    return accessUsers.filter((user) => user.role === 'BARBERO' && user.active && (!user.barberProfile || user.barberProfile.id === editingBarber.id));
+  }, [accessUsers, editingBarber]);
+
+  useEffect(() => {
+    if (!editingBarber) {
+      setSelectedAccessUserId('');
+      return;
+    }
+
+    const currentLinked = eligibleAccessUsers.find((user) => user.barberProfile?.id === editingBarber.id) ?? null;
+    setSelectedAccessUserId(currentLinked?.id ?? eligibleAccessUsers[0]?.id ?? '');
+  }, [editingBarber, eligibleAccessUsers]);
 
   useEffect(() => {
     if (viewMode === 'services' && selectedBarberId && !selectedBarber && !loading) {
@@ -253,6 +316,7 @@ export function BarberosPage() {
     event.preventDefault();
     setSaving(true);
     setError(null);
+    let successNotice: string | null = null;
 
     const payload = {
       nombre: form.nombre,
@@ -276,13 +340,19 @@ export function BarberosPage() {
       } else {
         const { data } = await api.post('/barberos', payload);
         await syncPhoto(data.id);
+        successNotice = data.invitationCreated
+          ? (data.invitationDelivery?.sent
+              ? 'Profesional creado e invitacion enviada por email.'
+              : 'Profesional creado con invitacion pendiente. El email no pudo enviarse automaticamente.')
+          : 'Profesional guardado.';
       }
 
       resetForm();
       await load();
+      setNotice(successNotice);
       setViewMode('list');
     } catch (submitError) {
-      setError(describeApiError(submitError, { fallback: 'No pudimos guardar el barbero. Revisá los datos e intentá nuevamente.' }));
+      setError(describeApiError(submitError, { fallback: 'No pudimos guardar el profesional. Revisá los datos e intentá nuevamente.' }));
     } finally {
       setSaving(false);
     }
@@ -302,13 +372,13 @@ export function BarberosPage() {
       }
       await load();
     } catch (deleteError) {
-      setError(describeApiError(deleteError, { fallback: 'No pudimos desactivar el barbero. Intentá nuevamente.' }));
+      setError(describeApiError(deleteError, { fallback: 'No pudimos desactivar el profesional. Intentá nuevamente.' }));
     }
   }
 
   async function handleManageAccess(barbero: Barber) {
     if (!barbero.email?.trim()) {
-      setError({ message: 'Debes cargar un email válido en la ficha del barbero antes de crear acceso.' });
+      setError({ message: 'Debes cargar un email válido en la ficha del profesional antes de gestionar su acceso.' });
       return;
     }
 
@@ -317,13 +387,78 @@ export function BarberosPage() {
     setNotice(null);
 
     try {
-      await api.post(`/barberos/${barbero.id}/access`, { sendActivationEmail: true });
-      setNotice(barbero.usuarioId
-        ? 'Se reenviò la activación del acceso del barbero.'
-        : 'Se creó el acceso del barbero y se envió la activación por email.');
+      if (barbero.accessStatus === 'PENDING_INVITATION') {
+        await api.post(`/barberos/${barbero.id}/invitations/resend`);
+        setNotice('Se reenvio la invitacion del profesional.');
+      } else if (barbero.accessStatus === 'LINKED') {
+        await api.post(`/barberos/${barbero.id}/access`, { sendActivationEmail: true });
+        setNotice('Se reenvio la activacion del acceso del profesional.');
+      } else {
+        const { data } = await api.post(`/barberos/${barbero.id}/invitations`);
+        setNotice(data.delivery?.sent
+          ? 'Se envio la invitacion del profesional.'
+          : 'Se creo la invitacion del profesional, pero el email no pudo enviarse automaticamente.');
+      }
       await load();
     } catch (accessError) {
-      setError(describeApiError(accessError, { fallback: 'No pudimos preparar el acceso del barbero.' }));
+      setError(describeApiError(accessError, { fallback: 'No pudimos gestionar el acceso del profesional.' }));
+    } finally {
+      setAccessBusyBarberId(null);
+    }
+  }
+
+  async function handleRevokeInvitation(barbero: Barber) {
+    setAccessBusyBarberId(barbero.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      await api.post(`/barberos/${barbero.id}/invitations/revoke`, { reason: 'BARBER_PAGE_MANUAL_REVOKE' });
+      setNotice('Se revoco la invitacion pendiente del profesional.');
+      await load();
+    } catch (revokeError) {
+      setError(describeApiError(revokeError, { fallback: 'No pudimos revocar la invitacion pendiente.' }));
+    } finally {
+      setAccessBusyBarberId(null);
+    }
+  }
+
+  async function handleRevokeAccess(barbero: Barber) {
+    setAccessBusyBarberId(barbero.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      await api.post(`/barberos/${barbero.id}/access/revoke`, { reason: 'BARBER_PAGE_MANUAL_REVOKE' });
+      setNotice('Se revoco el acceso activo del profesional.');
+      await load();
+      await loadAccessUsers();
+    } catch (revokeError) {
+      setError(describeApiError(revokeError, { fallback: 'No pudimos revocar el acceso activo del profesional.' }));
+    } finally {
+      setAccessBusyBarberId(null);
+    }
+  }
+
+  async function handleLinkExistingUser(barbero: Barber) {
+    if (!selectedAccessUserId) {
+      setError({ message: 'Selecciona un usuario profesional existente para vincular.' });
+      return;
+    }
+
+    setAccessBusyBarberId(barbero.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      await api.post(`/account/users/${selectedAccessUserId}/link-barber`, {
+        barberId: barbero.id,
+      });
+      setNotice('Se vinculo el usuario existente con este profesional.');
+      await load();
+      await loadAccessUsers();
+    } catch (linkError) {
+      setError(describeApiError(linkError, { fallback: 'No pudimos vincular el usuario existente con este profesional.' }));
     } finally {
       setAccessBusyBarberId(null);
     }
@@ -334,8 +469,24 @@ export function BarberosPage() {
       return 'Sin email';
     }
 
-    if (barbero.usuarioId) {
-      return 'Con acceso';
+    if (barbero.accessStatus === 'LINKED') {
+      return 'Vinculado';
+    }
+
+    if (barbero.accessStatus === 'PENDING_INVITATION') {
+      return 'Invitación pendiente';
+    }
+
+    if (barbero.accessStatus === 'EXPIRED_INVITATION') {
+      return 'Invitación vencida';
+    }
+
+    if (barbero.accessStatus === 'REVOKED_INVITATION') {
+      return 'Invitación revocada';
+    }
+
+    if (barbero.accessStatus === 'REVOKED_ACCESS') {
+      return 'Acceso revocado';
     }
 
     return 'Sin acceso';
@@ -346,11 +497,69 @@ export function BarberosPage() {
       return 'border-stone-200 bg-stone-100 text-stone-700';
     }
 
-    if (barbero.usuarioId) {
+    if (barbero.accessStatus === 'LINKED') {
       return 'border-emerald-200 bg-emerald-50 text-emerald-800';
     }
 
+    if (barbero.accessStatus === 'PENDING_INVITATION') {
+      return 'border-sky-200 bg-sky-50 text-sky-800';
+    }
+
+    if (barbero.accessStatus === 'EXPIRED_INVITATION') {
+      return 'border-orange-200 bg-orange-50 text-orange-800';
+    }
+
+    if (barbero.accessStatus === 'REVOKED_INVITATION') {
+      return 'border-rose-200 bg-rose-50 text-rose-800';
+    }
+
+    if (barbero.accessStatus === 'REVOKED_ACCESS') {
+      return 'border-rose-200 bg-rose-50 text-rose-800';
+    }
+
     return 'border-amber-200 bg-amber-50 text-amber-800';
+  }
+
+  function getBarberAccessActionLabel(barbero: Barber) {
+    if (barbero.accessStatus === 'PENDING_INVITATION' || barbero.accessStatus === 'EXPIRED_INVITATION' || barbero.accessStatus === 'REVOKED_INVITATION') {
+      return 'Reenviar invitación';
+    }
+
+    if (barbero.accessStatus === 'LINKED') {
+      return 'Reenviar activación';
+    }
+
+    return 'Invitar profesional';
+  }
+
+  function getBarberAccessHelperText(barbero: Barber) {
+    if (!barbero.email?.trim()) {
+      return 'Cargá un email para habilitar invitaciones o vínculo de acceso.';
+    }
+
+    if (barbero.accessStatus === 'LINKED') {
+      return 'El profesional ya tiene un acceso activo vinculado a la cuenta.';
+    }
+
+    if (barbero.accessStatus === 'PENDING_INVITATION') {
+      return barbero.pendingInvitation?.expiresAt
+        ? `La invitación está pendiente y vence el ${new Date(barbero.pendingInvitation.expiresAt).toLocaleString('es-AR')}.`
+        : 'La invitación está pendiente de aceptación.';
+    }
+
+    if (barbero.accessStatus === 'EXPIRED_INVITATION') {
+      return 'La última invitación venció. Puedes reenviarla para generar un enlace nuevo.';
+    }
+
+    if (barbero.accessStatus === 'REVOKED_INVITATION') {
+      return 'La última invitación fue revocada. Puedes emitir una nueva cuando quieras.';
+    }
+
+    if (barbero.accessStatus === 'REVOKED_ACCESS') {
+      return 'El acceso anterior fue revocado. Puedes invitar de nuevo o vincular otro usuario.';
+    }
+
+    return 'Todavía no existe acceso ni invitación para este profesional.';
   }
 
   async function handleSavePublicServices(barberoId: string) {
@@ -433,26 +642,25 @@ export function BarberosPage() {
     }));
   }
 
-  const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
-    const selectedPublicConfig = selectedBarberId ? publicConfigByBarberId.get(selectedBarberId) ?? null : null;
+  const selectedPublicConfig = selectedBarberId ? publicConfigByBarberId.get(selectedBarberId) ?? null : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Equipo</p>
-          <h1 className="font-display text-4xl text-ink">Barberos de esta sucursal</h1>
+          <h1 className="font-display text-4xl text-ink">Profesionales de esta sucursal</h1>
           <p className="mt-2 max-w-2xl text-sm text-stone-600">
             {activeBranch
               ? `Estás gestionando el equipo y la agenda pública de ${activeBranch.nombre}.`
-              : 'Gestioná la ficha profesional, foto de perfil y color de agenda de cada barbero.'}
+              : 'Gestioná la ficha profesional, foto de perfil y color de agenda de cada profesional.'}
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar barbero" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar profesional" value={search} onChange={(event) => setSearch(event.target.value)} />
           {viewMode === 'list' ? (
             <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={startCreating}>
-              Nuevo barbero
+              Nuevo profesional
             </button>
           ) : null}
         </div>
@@ -474,7 +682,7 @@ export function BarberosPage() {
         <form onSubmit={handleSubmit} className="space-y-5 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-3xl text-ink">{editingId ? 'Editar barbero' : 'Nuevo barbero'}</h2>
+              <h2 className="font-display text-3xl text-ink">{editingId ? 'Editar profesional' : 'Nuevo profesional'}</h2>
               <p className="text-sm text-stone-500">Completá la ficha y ajustá la foto con recorte circular.</p>
             </div>
             <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={closeForm}>
@@ -483,7 +691,7 @@ export function BarberosPage() {
           </div>
 
           <BarberPhotoUploader
-            nombre={form.nombre || editingBarber?.nombre || 'Barbero'}
+            nombre={form.nombre || editingBarber?.nombre || 'Profesional'}
             apellido={form.apellido || editingBarber?.apellido || 'Nuevo'}
             currentPhotoUrl={removePhoto ? null : editingBarber?.fotoUrl}
             previewUrl={pendingPhotoPreview}
@@ -521,7 +729,7 @@ export function BarberosPage() {
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="font-medium text-stone-900">Acceso del barbero</p>
+                    <p className="font-medium text-stone-900">Acceso del profesional</p>
                     <p className="mt-1 text-xs text-stone-500">Esta acción usa el email guardado actualmente. Si lo cambiaste arriba, primero guardá la ficha.</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
@@ -536,9 +744,58 @@ export function BarberosPage() {
                     >
                       {accessBusyBarberId === editingBarber.id
                         ? 'Procesando...'
-                        : editingBarber.usuarioId
-                          ? 'Reenviar activación'
-                          : 'Crear acceso'}
+                        : getBarberAccessActionLabel(editingBarber)}
+                    </button>
+                    {editingBarber.accessStatus === 'PENDING_INVITATION' ? (
+                      <button
+                        type="button"
+                        disabled={accessBusyBarberId === editingBarber.id}
+                        className="rounded-2xl border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-700 disabled:opacity-60"
+                        onClick={() => void handleRevokeInvitation(editingBarber)}
+                      >
+                        {accessBusyBarberId === editingBarber.id ? 'Procesando...' : 'Revocar invitación'}
+                      </button>
+                    ) : null}
+                    {editingBarber.accessStatus === 'LINKED' ? (
+                      <button
+                        type="button"
+                        disabled={accessBusyBarberId === editingBarber.id}
+                        className="rounded-2xl border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-700 disabled:opacity-60"
+                        onClick={() => void handleRevokeAccess(editingBarber)}
+                      >
+                        {accessBusyBarberId === editingBarber.id ? 'Procesando...' : 'Revocar acceso'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="mt-3 rounded-2xl border border-stone-200 bg-white px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.14em] text-stone-500">Vinculo manual</p>
+                  <p className="mt-1 text-sm text-stone-600">
+                    {linkedAccessUser
+                      ? `Usuario asociado actualmente: ${linkedAccessUser.name} (${linkedAccessUser.email}).`
+                      : 'Puedes vincular un usuario profesional existente sin pasar por invitación.'}
+                  </p>
+                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <select
+                      value={selectedAccessUserId}
+                      onChange={(event) => setSelectedAccessUserId(event.target.value)}
+                      disabled={accessUsersLoading || accessBusyBarberId === editingBarber.id || eligibleAccessUsers.length === 0}
+                      className="w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm text-stone-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {eligibleAccessUsers.length === 0 ? <option value="">No hay usuarios profesionales disponibles</option> : null}
+                      {eligibleAccessUsers.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.name} · {user.email}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={accessUsersLoading || accessBusyBarberId === editingBarber.id || !selectedAccessUserId}
+                      className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60"
+                      onClick={() => void handleLinkExistingUser(editingBarber)}
+                    >
+                      {accessBusyBarberId === editingBarber.id ? 'Procesando...' : 'Vincular usuario existente'}
                     </button>
                   </div>
                 </div>
@@ -548,8 +805,8 @@ export function BarberosPage() {
               <label className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
                 <input type="checkbox" className="mt-1 h-4 w-4 rounded border-stone-300" checked={form.createUserAccess} onChange={(event) => setForm((current) => ({ ...current, createUserAccess: event.target.checked, sendActivationEmail: event.target.checked ? current.sendActivationEmail : false }))} />
                 <span>
-                  <span className="block font-medium text-stone-900">Crear acceso de usuario para este barbero</span>
-                  <span className="mt-1 block text-xs text-stone-500">Genera o reutiliza un usuario BARBERO en la barbería activa usando este email.</span>
+                  <span className="block font-medium text-stone-900">Preparar acceso para este profesional</span>
+                  <span className="mt-1 block text-xs text-stone-500">Usa el email cargado para poder enviar una invitación de acceso y dejar el profesional en estado pendiente.</span>
                 </span>
               </label>
             ) : null}
@@ -557,8 +814,8 @@ export function BarberosPage() {
               <label className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
                 <input type="checkbox" className="mt-1 h-4 w-4 rounded border-stone-300" checked={form.sendActivationEmail} onChange={(event) => setForm((current) => ({ ...current, sendActivationEmail: event.target.checked }))} />
                 <span>
-                  <span className="block font-medium text-stone-900">Enviar activación por email</span>
-                  <span className="mt-1 block text-xs text-stone-500">El profesional recibe un enlace para validar correo y definir su contraseña.</span>
+                  <span className="block font-medium text-stone-900">Enviar invitación ahora</span>
+                  <span className="mt-1 block text-xs text-stone-500">El profesional recibe un enlace para aceptar la invitación, validar correo y definir su contraseña.</span>
                 </span>
               </label>
             ) : null}
@@ -579,7 +836,7 @@ export function BarberosPage() {
                 className="w-full rounded-2xl border border-stone-300 px-4 py-3"
                 value={form.publicRole}
                 onChange={(event) => setForm((current) => ({ ...current, publicRole: event.target.value }))}
-                placeholder="Ej: Barbero, Peluquero, Colorista, Manicurista"
+                placeholder="Ej: Peluquero, Colorista, Manicurista"
               />
             </label>
           </div>
@@ -600,7 +857,7 @@ export function BarberosPage() {
           </label>
 
           <button className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60" disabled={saving}>
-            {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Crear barbero'}
+            {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Crear profesional'}
           </button>
         </form>
       ) : null}
@@ -635,7 +892,7 @@ export function BarberosPage() {
 
           {!selectedBarber ? (
             <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
-              El barbero seleccionado ya no está disponible en esta sucursal.
+              El profesional seleccionado ya no está disponible en esta sucursal.
             </div>
           ) : !selectedPublicConfig ? (
             <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
@@ -715,7 +972,7 @@ export function BarberosPage() {
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-3xl text-ink">Equipo activo</h2>
-              <p className="text-sm text-stone-500">{loading ? 'Cargando barberos...' : `${visibleBarberos.length} profesionales visibles`}</p>
+              <p className="text-sm text-stone-500">{loading ? 'Cargando profesionales...' : `${visibleBarberos.length} profesionales visibles`}</p>
             </div>
           </div>
 
@@ -745,14 +1002,17 @@ export function BarberosPage() {
                         <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${getBarberAccessBadgeClasses(barbero)}`}>
                           {getBarberAccessLabel(barbero)}
                         </span>
-                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${barbero.usuarioId ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-stone-200 bg-stone-100 text-stone-700'}`}>
-                          {barbero.usuarioId ? 'Usuario asociado' : 'Sin usuario asociado'}
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${barbero.accessStatus === 'LINKED' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-stone-200 bg-stone-100 text-stone-700'}`}>
+                          {barbero.accessStatus === 'LINKED' ? 'Usuario asociado' : 'Sin usuario asociado'}
                         </span>
                       </div>
                       <p className="mt-2">
-                      {publicConfigByBarberId.get(barbero.id)
-                        ? 'Servicios públicos y agenda disponibles desde el botón Servicios.'
-                        : 'La configuración pública de este profesional todavía no está disponible.'}
+                        {getBarberAccessHelperText(barbero)}
+                      </p>
+                      <p className="mt-2">
+                        {publicConfigByBarberId.get(barbero.id)
+                          ? 'Servicios públicos y agenda disponibles desde el botón Servicios.'
+                          : 'La configuración pública de este profesional todavía no está disponible.'}
                       </p>
                     </div>
                   </div>
@@ -773,9 +1033,7 @@ export function BarberosPage() {
                   >
                     {accessBusyBarberId === barbero.id
                       ? 'Procesando...'
-                      : barbero.usuarioId
-                        ? 'Reenviar activación'
-                        : 'Crear acceso'}
+                      : getBarberAccessActionLabel(barbero)}
                   </button>
                   <button type="button" className="rounded-2xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600" onClick={() => void handleDisable(barbero.id)}>
                     Desactivar
@@ -786,7 +1044,7 @@ export function BarberosPage() {
 
             {!loading && visibleBarberos.length === 0 ? (
               <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
-                No hay barberos que coincidan con la búsqueda actual.
+                No hay profesionales que coincidan con la búsqueda actual.
               </div>
             ) : null}
           </div>

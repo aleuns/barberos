@@ -1,0 +1,731 @@
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
+import { humanizeApiError } from '../lib/humanizeApiError';
+
+type ProfessionalProfile = {
+  id: string;
+  nombre: string;
+  apellido: string;
+  email?: string | null;
+  telefono?: string | null;
+  fotoUrl?: string | null;
+  fotoUpdatedAt?: string | null;
+  publicRole?: string | null;
+  bioShort?: string | null;
+  especialidades?: string | null;
+  instagramUrl?: string | null;
+  facebookUrl?: string | null;
+  tiktokUrl?: string | null;
+  colorCalendario?: string | null;
+  porcentajeComision?: number | null;
+  serviceIds?: string[];
+};
+
+type SecurityStatus = {
+  email: string;
+  emailVerified: boolean;
+  emailVerifiedAt: string | null;
+  phone: string | null;
+  phoneVerified: boolean;
+  phoneVerifiedAt: string | null;
+  phoneVerificationRequestedAt: string | null;
+  phoneVerificationPending: boolean;
+};
+
+type ProfileFormState = {
+  nombre: string;
+  apellido: string;
+  email: string;
+  telefono: string;
+  publicRole: string;
+  especialidades: string;
+  bioShort: string;
+  instagramUrl: string;
+  facebookUrl: string;
+  tiktokUrl: string;
+};
+
+type PasswordFormState = {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+};
+
+const inputClassName = 'mt-2 w-full rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-ink shadow-sm outline-none transition focus:border-copper focus:ring-2 focus:ring-copper/20';
+const textAreaClassName = `${inputClassName} min-h-[112px] resize-none`;
+const sectionButtonBaseClassName = 'rounded-full px-4 py-2 text-sm font-medium transition';
+
+function toProfileFormState(profile: ProfessionalProfile): ProfileFormState {
+  return {
+    nombre: profile.nombre ?? '',
+    apellido: profile.apellido ?? '',
+    email: profile.email ?? '',
+    telefono: profile.telefono ?? '',
+    publicRole: profile.publicRole ?? '',
+    especialidades: profile.especialidades ?? '',
+    bioShort: profile.bioShort ?? '',
+    instagramUrl: profile.instagramUrl ?? '',
+    facebookUrl: profile.facebookUrl ?? '',
+    tiktokUrl: profile.tiktokUrl ?? '',
+  };
+}
+
+function formatDateTime(value?: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toLocaleString('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function renderStatusPill(label: string, tone: 'success' | 'warning' | 'neutral') {
+  const toneClassName = tone === 'success'
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    : tone === 'warning'
+      ? 'border-amber-200 bg-amber-50 text-amber-700'
+      : 'border-stone-200 bg-stone-100 text-stone-600';
+
+  return <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${toneClassName}`}>{label}</span>;
+}
+
+export function ProfessionalProfilePage() {
+  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, effectiveRole } = useAuth();
+  const [profile, setProfile] = useState<ProfessionalProfile | null>(null);
+  const [security, setSecurity] = useState<SecurityStatus | null>(null);
+  const [activeSection, setActiveSection] = useState<'profile' | 'security'>('profile');
+  const [profileForm, setProfileForm] = useState<ProfileFormState>({
+    nombre: '',
+    apellido: '',
+    email: '',
+    telefono: '',
+    publicRole: '',
+    especialidades: '',
+    bioShort: '',
+    instagramUrl: '',
+    facebookUrl: '',
+    tiktokUrl: '',
+  });
+  const [mobilePhone, setMobilePhone] = useState('');
+  const [passwordForm, setPasswordForm] = useState<PasswordFormState>({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  const [securityMessage, setSecurityMessage] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [removingPhoto, setRemovingPhoto] = useState(false);
+  const [sendingEmailVerification, setSendingEmailVerification] = useState(false);
+  const [startingPhoneVerification, setStartingPhoneVerification] = useState(false);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeBarberia = useMemo(() => barberias.find((item) => item.id === activeBarberiaId) ?? null, [activeBarberiaId, barberias]);
+  const activeSucursal = useMemo(() => sucursales.find((item) => item.id === activeSucursalId) ?? null, [activeSucursalId, sucursales]);
+
+  function syncProfile(nextProfile: ProfessionalProfile) {
+    setProfile(nextProfile);
+    setProfileForm(toProfileFormState(nextProfile));
+  }
+
+  function syncSecurity(nextSecurity: SecurityStatus, fallbackPhone?: string | null) {
+    setSecurity(nextSecurity);
+    setMobilePhone(nextSecurity.phone?.trim() || fallbackPhone?.trim() || '');
+  }
+
+  useEffect(() => {
+    let active = true;
+
+    if (effectiveRole !== 'BARBERO' || !activeBarberiaId) {
+      setProfile(null);
+      setSecurity(null);
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setLoading(true);
+    setError(null);
+    setProfileMessage(null);
+    setSecurityMessage(null);
+
+    void Promise.all([
+      api.get<ProfessionalProfile>('/me/professional-profile'),
+      api.get<SecurityStatus>('/auth/security'),
+    ])
+      .then(([profileResponse, securityResponse]) => {
+        if (!active) {
+          return;
+        }
+
+        syncProfile(profileResponse.data);
+        syncSecurity(securityResponse.data, profileResponse.data.telefono ?? '');
+      })
+      .catch((loadError) => {
+        if (!active) {
+          return;
+        }
+
+        setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar tu perfil profesional.' }));
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeBarberiaId, effectiveRole]);
+
+  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setProfileMessage(null);
+
+    try {
+      setSavingProfile(true);
+      const response = await api.put<ProfessionalProfile>('/me/professional-profile', profileForm);
+      syncProfile(response.data);
+      setProfileMessage('Guardamos tus datos profesionales para esta barbería.');
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar tu perfil profesional.' }));
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    setError(null);
+    setProfileMessage(null);
+
+    try {
+      setUploadingPhoto(true);
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await api.post<ProfessionalProfile>('/me/professional-profile/foto', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      syncProfile(response.data);
+      setProfileMessage('Actualizamos tu foto profesional.');
+    } catch (uploadError) {
+      setError(humanizeApiError(uploadError, { fallback: 'No pudimos actualizar tu foto profesional.' }));
+    } finally {
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+      setUploadingPhoto(false);
+    }
+  }
+
+  async function handlePhotoRemove() {
+    setError(null);
+    setProfileMessage(null);
+
+    try {
+      setRemovingPhoto(true);
+      const response = await api.delete<ProfessionalProfile>('/me/professional-profile/foto');
+      syncProfile(response.data);
+      setProfileMessage('Quitamos tu foto profesional.');
+    } catch (removeError) {
+      setError(humanizeApiError(removeError, { fallback: 'No pudimos quitar tu foto profesional.' }));
+    } finally {
+      setRemovingPhoto(false);
+    }
+  }
+
+  async function handleEmailVerification() {
+    setError(null);
+    setSecurityMessage(null);
+
+    try {
+      setSendingEmailVerification(true);
+      const response = await api.post<{ alreadyVerified?: boolean }>('/auth/email-verification/send');
+      setSecurityMessage(response.data.alreadyVerified
+        ? 'Tu correo ya estaba validado.'
+        : 'Te enviamos un correo para validar tu acceso.');
+    } catch (verificationError) {
+      setError(humanizeApiError(verificationError, { fallback: 'No pudimos enviar la validación de correo.' }));
+    } finally {
+      setSendingEmailVerification(false);
+    }
+  }
+
+  async function handlePhoneVerification() {
+    if (!mobilePhone.trim()) {
+      setSecurityMessage('Ingresá un móvil antes de solicitar la validación.');
+      return;
+    }
+
+    setError(null);
+    setSecurityMessage(null);
+
+    try {
+      setStartingPhoneVerification(true);
+      const response = await api.post<{ security: SecurityStatus; verificationAvailable: boolean }>('/auth/phone-verification/start', {
+        phone: mobilePhone.trim(),
+      });
+      syncSecurity(response.data.security, mobilePhone.trim());
+      setSecurityMessage(response.data.verificationAvailable
+        ? 'Iniciamos la validación de tu móvil.'
+        : 'Guardamos tu móvil y dejamos la solicitud lista para cuando se habilite el proveedor de validación.');
+    } catch (phoneError) {
+      setError(humanizeApiError(phoneError, { fallback: 'No pudimos registrar la validación de tu móvil.' }));
+    } finally {
+      setStartingPhoneVerification(false);
+    }
+  }
+
+  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setSecurityMessage('La confirmación de la nueva clave no coincide.');
+      return;
+    }
+
+    setError(null);
+    setSecurityMessage(null);
+
+    try {
+      setUpdatingPassword(true);
+      const response = await api.post<{ ok: boolean; emailNoticeSent: boolean }>('/auth/password/change', {
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      });
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setSecurityMessage(response.data.emailNoticeSent
+        ? 'Actualizamos tu clave y enviamos un aviso a tu correo de acceso.'
+        : 'Actualizamos tu clave. El aviso por correo no estuvo disponible en este momento.');
+    } catch (passwordError) {
+      setError(humanizeApiError(passwordError, { fallback: 'No pudimos actualizar tu clave.' }));
+    } finally {
+      setUpdatingPassword(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-sm">
+        <div className="bg-[radial-gradient(circle_at_top_left,_rgba(169,93,45,0.18),_transparent_45%),linear-gradient(135deg,_#fffaf5_0%,_#ffffff_65%)] p-6 sm:p-8">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-4">
+              <BarberAvatar
+                nombre={profile?.nombre ?? user?.nombre ?? 'Profesional'}
+                apellido={profile?.apellido ?? user?.apellido ?? ''}
+                fotoUrl={profile?.fotoUrl ?? null}
+                size="xl"
+              />
+              <div>
+                <p className="text-sm uppercase tracking-[0.24em] text-copper">Mi perfil</p>
+                <h1 className="mt-2 font-display text-3xl text-ink sm:text-4xl">Tu presencia profesional y tu seguridad</h1>
+                <p className="mt-2 max-w-2xl text-sm leading-7 text-stone-600">
+                  Gestioná tu identidad pública en esta barbería y mantené protegida tu cuenta sin exponer permisos operativos que no te corresponden.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 rounded-[1.75rem] border border-white/80 bg-white/90 p-4 text-sm text-stone-700 shadow-sm sm:grid-cols-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Barbería activa</p>
+                <p className="mt-1 font-semibold text-ink">{activeBarberia?.nombre ?? 'Sin barbería activa'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Sucursal activa</p>
+                <p className="mt-1 font-semibold text-ink">{activeSucursal?.nombre ?? 'Sin sucursal activa'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Correo de acceso</p>
+                <p className="mt-1 font-semibold text-ink">{security?.email ?? user?.email ?? 'Sin datos'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Rol operativo</p>
+                <p className="mt-1 font-semibold text-ink">{effectiveRole ?? 'Sin rol activo'}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-stone-200 px-4 py-4 sm:px-8">
+          <div className="inline-flex rounded-full border border-stone-200 bg-stone-50 p-1">
+            <button
+              type="button"
+              className={`${sectionButtonBaseClassName} ${activeSection === 'profile' ? 'bg-stone-950 text-white shadow-sm' : 'text-stone-600 hover:text-stone-900'}`}
+              onClick={() => setActiveSection('profile')}
+            >
+              Datos profesionales
+            </button>
+            <button
+              type="button"
+              className={`${sectionButtonBaseClassName} ${activeSection === 'security' ? 'bg-stone-950 text-white shadow-sm' : 'text-stone-600 hover:text-stone-900'}`}
+              onClick={() => setActiveSection('security')}
+            >
+              Seguridad
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+      {profileMessage ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{profileMessage}</div> : null}
+      {securityMessage ? <div className="rounded-2xl border border-copper/20 bg-copper/10 px-4 py-3 text-sm text-ink">{securityMessage}</div> : null}
+
+      {loading ? (
+        <div className="grid gap-6 lg:grid-cols-[1.05fr_1.35fr]">
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="h-6 w-32 rounded-full bg-stone-100" />
+            <div className="mt-6 h-20 rounded-3xl bg-stone-100" />
+            <div className="mt-4 h-16 rounded-3xl bg-stone-100" />
+          </div>
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="h-6 w-40 rounded-full bg-stone-100" />
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <div className="h-14 rounded-2xl bg-stone-100" />
+              <div className="h-14 rounded-2xl bg-stone-100" />
+              <div className="h-14 rounded-2xl bg-stone-100" />
+              <div className="h-14 rounded-2xl bg-stone-100" />
+            </div>
+          </div>
+        </div>
+      ) : !profile || !security ? (
+        <div className="rounded-3xl border border-dashed border-stone-300 bg-stone-50 px-5 py-6 text-sm text-stone-600">
+          No encontramos un perfil profesional activo para esta barbería. Si el acceso existe pero el vínculo operativo no aparece, hay que revisar el alta del barbero en esta barbería.
+        </div>
+      ) : activeSection === 'profile' ? (
+        <div className="grid gap-6 lg:grid-cols-[1.05fr_1.35fr]">
+          <section className="space-y-6 rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Imagen y visibilidad</p>
+              <h2 className="mt-3 font-display text-2xl text-ink">Cómo aparecés en esta barbería</h2>
+            </div>
+
+            <div className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+              <div className="flex flex-col items-center gap-4 text-center">
+                <BarberAvatar nombre={profile.nombre} apellido={profile.apellido} fotoUrl={profile.fotoUrl ?? null} size="xl" />
+                <div>
+                  <p className="font-display text-2xl text-ink">{`${profile.nombre} ${profile.apellido}`.trim()}</p>
+                  <p className="mt-1 text-sm text-stone-600">{profile.publicRole?.trim() || 'Sin rol público configurado'}</p>
+                  <p className="mt-2 text-xs text-stone-500">
+                    {profile.fotoUpdatedAt ? `Foto actualizada el ${formatDateTime(profile.fotoUpdatedAt)}` : 'Todavía no cargaste una foto profesional.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={uploadingPhoto}
+              >
+                {uploadingPhoto ? 'Subiendo foto...' : 'Actualizar foto'}
+              </button>
+              <button
+                type="button"
+                className="rounded-2xl border border-stone-200 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={handlePhotoRemove}
+                disabled={!profile.fotoUrl || removingPhoto}
+              >
+                {removingPhoto ? 'Quitando foto...' : 'Quitar foto'}
+              </button>
+              <input ref={photoInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelected} />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Comisión</p>
+                <p className="mt-2 text-lg font-semibold text-ink">{profile.porcentajeComision != null ? `${profile.porcentajeComision}%` : 'No configurada'}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Servicios asignados</p>
+                <p className="mt-2 text-lg font-semibold text-ink">{profile.serviceIds?.length ?? 0}</p>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Datos profesionales</p>
+            <h2 className="mt-3 font-display text-2xl text-ink">Tu perfil visible y de contacto</h2>
+
+            <form className="mt-6 space-y-5" onSubmit={handleProfileSubmit}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-stone-700">
+                  Nombre visible
+                  <input
+                    className={inputClassName}
+                    value={profileForm.nombre}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, nombre: event.target.value }))}
+                    placeholder="Tu nombre"
+                  />
+                </label>
+
+                <label className="block text-sm font-medium text-stone-700">
+                  Apellido visible
+                  <input
+                    className={inputClassName}
+                    value={profileForm.apellido}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, apellido: event.target.value }))}
+                    placeholder="Tu apellido"
+                  />
+                </label>
+
+                <label className="block text-sm font-medium text-stone-700">
+                  Email profesional
+                  <input
+                    className={inputClassName}
+                    type="email"
+                    value={profileForm.email}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, email: event.target.value }))}
+                    placeholder="contacto@profesional.com"
+                  />
+                </label>
+
+                <label className="block text-sm font-medium text-stone-700">
+                  Teléfono profesional
+                  <input
+                    className={inputClassName}
+                    value={profileForm.telefono}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, telefono: event.target.value }))}
+                    placeholder="54911..."
+                  />
+                </label>
+              </div>
+
+              <label className="block text-sm font-medium text-stone-700">
+                Rol o especialidad corta
+                <input
+                  className={inputClassName}
+                  value={profileForm.publicRole}
+                  onChange={(event) => setProfileForm((current) => ({ ...current, publicRole: event.target.value }))}
+                  placeholder="Colorista, barber clásico, especialista en fades..."
+                />
+              </label>
+
+              <label className="block text-sm font-medium text-stone-700">
+                Especialidades
+                <textarea
+                  className={textAreaClassName}
+                  value={profileForm.especialidades}
+                  onChange={(event) => setProfileForm((current) => ({ ...current, especialidades: event.target.value }))}
+                  placeholder="Contá en qué te especializás, por ejemplo barba, color o fades."
+                />
+              </label>
+
+              <label className="block text-sm font-medium text-stone-700">
+                Bio profesional
+                <textarea
+                  className={textAreaClassName}
+                  value={profileForm.bioShort}
+                  onChange={(event) => setProfileForm((current) => ({ ...current, bioShort: event.target.value }))}
+                  placeholder="Una presentación breve para tu perfil profesional."
+                />
+              </label>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <label className="block text-sm font-medium text-stone-700">
+                  Instagram
+                  <input
+                    className={inputClassName}
+                    value={profileForm.instagramUrl}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, instagramUrl: event.target.value }))}
+                    placeholder="https://instagram.com/..."
+                  />
+                </label>
+
+                <label className="block text-sm font-medium text-stone-700">
+                  Facebook
+                  <input
+                    className={inputClassName}
+                    value={profileForm.facebookUrl}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, facebookUrl: event.target.value }))}
+                    placeholder="https://facebook.com/..."
+                  />
+                </label>
+
+                <label className="block text-sm font-medium text-stone-700">
+                  TikTok
+                  <input
+                    className={inputClassName}
+                    value={profileForm.tiktokUrl}
+                    onChange={(event) => setProfileForm((current) => ({ ...current, tiktokUrl: event.target.value }))}
+                    placeholder="https://tiktok.com/@..."
+                  />
+                </label>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="rounded-2xl bg-copper px-5 py-3 text-sm font-semibold text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={savingProfile}
+                >
+                  {savingProfile ? 'Guardando...' : 'Guardar perfil profesional'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+          <section className="space-y-6 rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Correo y móvil</p>
+              <h2 className="mt-3 font-display text-2xl text-ink">Validaciones de acceso</h2>
+            </div>
+
+            <div className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Correo de acceso</p>
+                  <p className="mt-2 text-base font-semibold text-ink">{security.email}</p>
+                  <p className="mt-2 text-sm text-stone-600">
+                    {security.emailVerifiedAt ? `Validado el ${formatDateTime(security.emailVerifiedAt)}` : 'Todavía no validaste este correo.'}
+                  </p>
+                </div>
+                <div className="flex flex-col items-start gap-3 sm:items-end">
+                  {security.emailVerified ? renderStatusPill('Correo validado', 'success') : renderStatusPill('Pendiente de validación', 'warning')}
+                  <button
+                    type="button"
+                    className="rounded-2xl border border-stone-200 px-4 py-2 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={handleEmailVerification}
+                    disabled={sendingEmailVerification || security.emailVerified}
+                  >
+                    {sendingEmailVerification ? 'Enviando...' : security.emailVerified ? 'Correo validado' : 'Enviar validación por correo'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Teléfono móvil</p>
+                    <p className="mt-2 text-sm text-stone-600">
+                      Usamos este dato para dejar lista la verificación de móvil apenas se habilite el proveedor operativo.
+                    </p>
+                  </div>
+                  <div>
+                    {security.phoneVerified
+                      ? renderStatusPill('Móvil validado', 'success')
+                      : security.phoneVerificationPending
+                        ? renderStatusPill('Solicitud pendiente', 'warning')
+                        : renderStatusPill('Sin validar', 'neutral')}
+                  </div>
+                </div>
+
+                <label className="block text-sm font-medium text-stone-700">
+                  Teléfono móvil para validación
+                  <input
+                    className={inputClassName}
+                    value={mobilePhone}
+                    onChange={(event) => setMobilePhone(event.target.value)}
+                    placeholder="54911..."
+                  />
+                </label>
+
+                <p className="text-sm text-stone-600">
+                  {security.phoneVerifiedAt
+                    ? `Validado el ${formatDateTime(security.phoneVerifiedAt)}.`
+                    : security.phoneVerificationRequestedAt
+                      ? `Solicitud registrada el ${formatDateTime(security.phoneVerificationRequestedAt)}.`
+                      : 'Todavía no registraste una solicitud de validación para tu móvil.'}
+                </p>
+
+                <button
+                  type="button"
+                  className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={handlePhoneVerification}
+                  disabled={startingPhoneVerification}
+                >
+                  {startingPhoneVerification ? 'Registrando...' : 'Solicitar validación de móvil'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Clave de acceso</p>
+            <h2 className="mt-3 font-display text-2xl text-ink">Actualizar tu contraseña</h2>
+            <p className="mt-3 text-sm leading-7 text-stone-600">
+              Para cambiar la clave te pedimos tu contraseña actual. Cuando el servicio de correo está disponible, además te enviamos un aviso a tu email de acceso.
+            </p>
+
+            <form className="mt-6 space-y-5" onSubmit={handlePasswordSubmit}>
+              <label className="block text-sm font-medium text-stone-700">
+                Clave actual
+                <input
+                  className={inputClassName}
+                  type="password"
+                  value={passwordForm.currentPassword}
+                  onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))}
+                  placeholder="Ingresá tu clave actual"
+                />
+              </label>
+
+              <label className="block text-sm font-medium text-stone-700">
+                Nueva clave
+                <input
+                  className={inputClassName}
+                  type="password"
+                  value={passwordForm.newPassword}
+                  onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))}
+                  placeholder="Mínimo 8 caracteres"
+                />
+              </label>
+
+              <label className="block text-sm font-medium text-stone-700">
+                Confirmar nueva clave
+                <input
+                  className={inputClassName}
+                  type="password"
+                  value={passwordForm.confirmPassword}
+                  onChange={(event) => setPasswordForm((current) => ({ ...current, confirmPassword: event.target.value }))}
+                  placeholder="Repetí la nueva clave"
+                />
+              </label>
+
+              <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
+                Tu clave nueva debe tener al menos 8 caracteres y ser distinta de la actual.
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="rounded-2xl bg-copper px-5 py-3 text-sm font-semibold text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={updatingPassword}
+                >
+                  {updatingPassword ? 'Actualizando...' : 'Actualizar clave'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

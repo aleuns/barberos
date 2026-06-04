@@ -13,7 +13,7 @@ const { authState } = vi.hoisted(() => ({
       nombre: 'Administrador',
       apellido: 'Sistema',
       email: 'admin@barberos.fashion',
-      platformRole: 'SUPERADMIN' as const,
+      platformRole: 'SUPERADMIN' as 'USER' | 'SUPERADMIN',
     },
     barberias: [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }],
     activeBarberiaId: null as string | null,
@@ -60,11 +60,26 @@ vi.mock('../shared/i18n/i18n', () => ({
 
 describe('AppLayout Superadmin global', () => {
   afterEach(() => {
+    authState.user = {
+      id: 'superadmin-1',
+      nombre: 'Administrador',
+      apellido: 'Sistema',
+      email: 'admin@barberos.fashion',
+      platformRole: 'SUPERADMIN',
+    };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
     authState.activeBarberiaId = null;
+    authState.sucursales = [];
+    authState.activeSucursalId = null;
     authState.canAccessSystem = true;
+    authState.canUseAllSucursales = false;
     authState.showOperationalContextSelectors = false;
     authState.localSuperadminTwoFactorBypassEnabled = true;
+    authState.impersonation = null;
     authState.logout.mockClear();
+    authState.selectBarberia.mockClear();
+    authState.selectSucursal.mockClear();
+    authState.stopOwnerImpersonation.mockClear();
     cleanup();
   });
 
@@ -113,5 +128,38 @@ describe('AppLayout Superadmin global', () => {
 
     await waitFor(() => expect(authState.stopOwnerImpersonation).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByText('Dashboard sistema')).not.toBeNull());
+  });
+
+  it('permite cambiar la barbería activa cuando el usuario operativo tiene más de una', () => {
+    authState.canAccessSystem = false;
+    authState.showOperationalContextSelectors = true;
+    authState.localSuperadminTwoFactorBypassEnabled = false;
+    authState.activeBarberiaId = 'barberia-1';
+    authState.barberias = [
+      { id: 'barberia-1', nombre: 'Barberia Uno', rol: 'BARBERO', activa: true },
+      { id: 'barberia-2', nombre: 'Barberia Dos', rol: 'BARBERO', activa: true },
+    ];
+    authState.sucursales = [{ id: 'sucursal-1', nombre: 'Sucursal Uno', activa: true }];
+    authState.user = {
+      id: 'barber-1',
+      nombre: 'Bruno',
+      apellido: 'Barbero',
+      email: 'bruno@example.com',
+      platformRole: 'USER',
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/app/dashboard" element={<div>Dashboard</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByDisplayValue('Barberia Uno'), { target: { value: 'barberia-2' } });
+
+    expect(authState.selectBarberia).toHaveBeenCalledWith('barberia-2');
   });
 });

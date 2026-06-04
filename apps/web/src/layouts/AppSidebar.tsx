@@ -148,6 +148,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
   const { unreadByArea, unreadCount } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
+  const isProfessionalPortal = activeRole === 'BARBERO' && !canAccessSystem;
   const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: canAccessSystem ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, canAccessSystem, user?.platformRole]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
     {
@@ -299,32 +300,70 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'settings',
     },
   ], [t, unreadCount]);
+  const professionalTopLevelItems = useMemo<SidebarLeaf[]>(() => [
+    {
+      key: 'mi-dashboard',
+      label: 'Mi dashboard',
+      path: '/app/dashboard',
+      icon: <LayoutDashboard size={18} />,
+    },
+    {
+      key: 'mis-turnos',
+      label: 'Mis turnos',
+      path: '/app/turnos',
+      icon: <CalendarClock size={18} />,
+    },
+    {
+      key: 'mis-ventas',
+      label: 'Mis ventas',
+      path: '/app/ventas',
+      icon: <ReceiptText size={18} />,
+    },
+  ], []);
+  const professionalBottomItems = useMemo<SidebarLeaf[]>(() => [
+    {
+      key: 'mi-perfil',
+      label: 'Mi perfil',
+      path: '/app/mi-perfil',
+      icon: <UserCircle2 size={18} />,
+    },
+  ], []);
   const visibleTopLevelItems = useMemo(
-    () => topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
-    [activeRole, topLevelItems],
+    () => isProfessionalPortal
+      ? professionalTopLevelItems
+      : topLevelItems.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
+    [activeRole, isProfessionalPortal, professionalTopLevelItems, topLevelItems],
   );
   const visibleGroupedItems = useMemo(
-    () => groupedItems
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
-      }))
-      .filter((group) => (!group.requiredPermission || canAccessPermission(activeRole, group.requiredPermission)) && group.items.length > 0),
-    [activeRole, groupedItems],
+    () => isProfessionalPortal
+      ? []
+      : groupedItems
+          .map((group) => ({
+            ...group,
+            items: group.items.filter((item) => !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission)),
+          }))
+          .filter((group) => (!group.requiredPermission || canAccessPermission(activeRole, group.requiredPermission)) && group.items.length > 0),
+    [activeRole, groupedItems, isProfessionalPortal],
   );
   const visibleBottomItems = useMemo(
-    () => bottomItems.filter((item) => {
-      if (item.key === 'reportes') {
-        return canAccessReportsCenter(insightsRole);
+    () => {
+      if (isProfessionalPortal) {
+        return professionalBottomItems;
       }
 
-      if (item.key === 'referidos') {
-        return activeRole === 'OWNER';
-      }
+      return bottomItems.filter((item) => {
+        if (item.key === 'reportes') {
+          return canAccessReportsCenter(insightsRole);
+        }
 
-      return !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission);
-    }),
-    [activeRole, bottomItems, insightsRole],
+        if (item.key === 'referidos') {
+          return activeRole === 'OWNER';
+        }
+
+        return !item.requiredPermission || canAccessPermission(activeRole, item.requiredPermission);
+      });
+    },
+    [activeRole, bottomItems, insightsRole, isProfessionalPortal, professionalBottomItems],
   );
   const autoExpanded = useMemo(() => {
     return visibleGroupedItems.reduce<Record<string, boolean>>((accumulator, group) => {

@@ -243,4 +243,23 @@ describe('AppSidebar account users item', () => {
 
     expect(screen.queryByRole('link', { name: 'Mis referidos' })).toBeNull();
   });
+
+  it('muestra navegación profesional limpia para BARBERO', () => {
+    roleState.current = 'BARBERO';
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Mi dashboard' })?.getAttribute('href')).toBe('/app/dashboard');
+    expect(screen.queryByRole('link', { name: 'Mis turnos' })?.getAttribute('href')).toBe('/app/turnos');
+    expect(screen.queryByRole('link', { name: 'Mis ventas' })?.getAttribute('href')).toBe('/app/ventas');
+    expect(screen.queryByRole('link', { name: 'Mi perfil' })?.getAttribute('href')).toBe('/app/mi-perfil');
+    expect(screen.queryByRole('link', { name: 'Mis referidos' })).toBeNull();
+    expect(screen.queryByText('Usuarios')).toBeNull();
+    expect(screen.queryByText('Notificaciones')).toBeNull();
+    expect(screen.queryByText('Compras')).toBeNull();
+  });
 });

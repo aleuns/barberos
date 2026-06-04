@@ -103,4 +103,18 @@ describe('SelectWithCreateAction', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.getByText('Seleccioná un cliente.')).toBeTruthy();
   });
+
+  it('can hide the create button when no creation action is available', () => {
+    render(
+      <SelectWithCreateAction
+        label="Servicio"
+        value=""
+        options={[]}
+        placeholder="Seleccioná un servicio"
+        onChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });

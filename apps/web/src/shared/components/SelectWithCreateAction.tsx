@@ -15,9 +15,9 @@ type SelectWithCreateActionProps = {
   onChange: (value: string) => void;
   options: SelectOption[];
   placeholder?: string;
-  onCreate: () => void;
+  onCreate?: () => void;
   createLabel?: string;
-  createAriaLabel: string;
+  createAriaLabel?: string;
   createDisabled?: boolean;
   disabled?: boolean;
   loading?: boolean;
@@ -77,15 +77,17 @@ export function SelectWithCreateAction({
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            aria-label={createAriaLabel}
-            className={`shrink-0 whitespace-nowrap rounded-2xl border border-copper/30 bg-copper/10 px-3 py-3 text-sm font-semibold text-copper transition hover:bg-copper/15 disabled:cursor-not-allowed disabled:opacity-50 ${buttonClassName}`.trim()}
-            onClick={onCreate}
-            disabled={createDisabled || loading}
-          >
-            {createLabel}
-          </button>
+          {onCreate && createAriaLabel ? (
+            <button
+              type="button"
+              aria-label={createAriaLabel}
+              className={`shrink-0 whitespace-nowrap rounded-2xl border border-copper/30 bg-copper/10 px-3 py-3 text-sm font-semibold text-copper transition hover:bg-copper/15 disabled:cursor-not-allowed disabled:opacity-50 ${buttonClassName}`.trim()}
+              onClick={onCreate}
+              disabled={createDisabled || loading}
+            >
+              {createLabel}
+            </button>
+          ) : null}
         </div>
       </label>
       {message ? <FieldMessage id={helperId} tone={messageTone}>{message}</FieldMessage> : null}

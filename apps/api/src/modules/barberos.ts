@@ -14,11 +14,96 @@ import { requireAuth } from '../middlewares/auth';
 import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { barberUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
+import { createBarberAccess, getActiveBarberAccessForBarber, revokeBarberAccess } from '../services/barber-access';
+import {
+  buildBarberInvitationUrl,
+  createBarberInvitation,
+  deliverBarberInvitationEmail,
+  resendBarberInvitation,
+  revokeBarberInvitation,
+} from '../services/barber-invitations';
 
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const createBarberoAccessSchema = z.object({
   sendActivationEmail: z.boolean().optional().default(true),
 }).strict();
+
+const createBarberoInvitationSchema = z.object({
+  email: z.string().trim().email('Ingresá un email válido.').optional(),
+}).strict();
+
+const resendBarberoInvitationSchema = z.object({
+  email: z.string().trim().email('Ingresá un email válido.').optional(),
+}).strict();
+
+const revokeBarberoInvitationSchema = z.object({
+  reason: z.string().trim().min(1).max(160).optional(),
+}).strict();
+
+const revokeBarberoAccessSchema = z.object({
+  reason: z.string().trim().min(1).max(160).optional(),
+}).strict();
+
+const optionalProfileTextSchema = z.string().trim().max(240).optional().or(z.literal('')).nullable();
+const optionalProfileUrlSchema = z.string().trim().url().optional().or(z.literal('')).nullable();
+
+const professionalProfileUpdateSchema = z.object({
+  nombre: z.string().trim().min(2),
+  apellido: z.string().trim().min(2),
+  telefono: z.string().trim().min(6),
+  email: z.string().trim().email().optional().or(z.literal('')).nullable(),
+  publicRole: z.string().trim().max(120).optional().or(z.literal('')).nullable(),
+  bioShort: optionalProfileTextSchema,
+  especialidades: optionalProfileTextSchema,
+  instagramUrl: optionalProfileUrlSchema,
+  facebookUrl: optionalProfileUrlSchema,
+  tiktokUrl: optionalProfileUrlSchema,
+}).strict();
+
+function normalizeOptionalString(value?: string | null) {
+  const normalized = value?.trim();
+  return normalized ? normalized : null;
+}
+
+function serializeProfessionalProfile(input: {
+  id: string;
+  nombre: string;
+  apellido: string;
+  telefono: string;
+  email: string | null;
+  fotoUrl: string | null;
+  fotoMimeType: string | null;
+  fotoUpdatedAt: Date | null;
+  colorCalendario: string;
+  porcentajeComision: number;
+  publicRole: string | null;
+  bioShort: string | null;
+  especialidades: string | null;
+  instagramUrl: string | null;
+  facebookUrl: string | null;
+  tiktokUrl: string | null;
+  professionalServices: Array<{ serviceId: string }>;
+}) {
+  return {
+    id: input.id,
+    nombre: input.nombre,
+    apellido: input.apellido,
+    telefono: input.telefono,
+    email: input.email,
+    fotoUrl: input.fotoUrl,
+    fotoMimeType: input.fotoMimeType,
+    fotoUpdatedAt: input.fotoUpdatedAt?.toISOString() ?? null,
+    colorCalendario: input.colorCalendario,
+    porcentajeComision: input.porcentajeComision,
+    publicRole: input.publicRole,
+    bioShort: input.bioShort,
+    especialidades: input.especialidades,
+    instagramUrl: input.instagramUrl,
+    facebookUrl: input.facebookUrl,
+    tiktokUrl: input.tiktokUrl,
+    serviceIds: input.professionalServices.map((assignment) => assignment.serviceId),
+  };
+}
 
 function getImageExtension(mimeType: string) {
   switch (mimeType) {
@@ -64,9 +149,136 @@ function parsePublicOpeningHours(publicOpeningHours: unknown) {
   return schedule.length > 0 ? schedule : null;
 }
 
+function isBarberAccessConflictError(error: unknown): error is Error {
+  return error instanceof Error && error.name === 'BarberAccessConflictError';
+}
+
+function isBarberInvitationError(error: unknown): error is Error {
+  return error instanceof Error && error.name.startsWith('BarberInvitation');
+}
+
+function replyBarberInvitationError(reply: any, error: Error) {
+  if (error.name === 'BarberInvitationNotFoundError') {
+    return reply.notFound(error.message);
+  }
+
+  if (error.name === 'BarberInvitationExpiredError' || error.name === 'BarberInvitationInvalidError') {
+    return reply.badRequest(error.message);
+  }
+
+  return reply.conflict(error.message);
+}
+
+function serializeBarberInvitation(input: {
+  id: string;
+  email: string;
+  status: string;
+  expiresAt: Date;
+  lastSentAt: Date | null;
+  createdAt: Date;
+}) {
+  return {
+    id: input.id,
+    email: input.email,
+    status: input.status,
+    expiresAt: input.expiresAt.toISOString(),
+    lastSentAt: input.lastSentAt?.toISOString() ?? null,
+    createdAt: input.createdAt.toISOString(),
+  };
+}
+
+function resolveAssociatedUserId(input: {
+  legacyUserId?: string | null;
+  barberAccesses: Array<{ userId: string; status: string }>;
+  latestInvitation?: { status: string } | null;
+}) {
+  const activeAccess = input.barberAccesses.find((access) => access.status === 'ACTIVE');
+
+  if (activeAccess?.userId) {
+    return activeAccess.userId;
+  }
+
+  if (input.barberAccesses.length > 0 || input.latestInvitation) {
+    return null;
+  }
+
+  return input.legacyUserId ?? null;
+}
+
+function resolveAccessStatus(input: {
+  associatedUserId: string | null;
+  latestAccess?: { status: string } | null;
+  latestInvitation?: { status: string; expiresAt: Date } | null;
+}) {
+  if (input.associatedUserId) {
+    return 'LINKED';
+  }
+
+  if (
+    input.latestInvitation?.status === 'PENDING'
+    && input.latestInvitation.expiresAt.getTime() > Date.now()
+  ) {
+    return 'PENDING_INVITATION';
+  }
+
+  if (
+    input.latestInvitation?.status === 'EXPIRED'
+    || (
+      input.latestInvitation?.status === 'PENDING'
+      && input.latestInvitation.expiresAt.getTime() <= Date.now()
+    )
+  ) {
+    return 'EXPIRED_INVITATION';
+  }
+
+  if (input.latestInvitation?.status === 'REVOKED') {
+    return 'REVOKED_INVITATION';
+  }
+
+  if (input.latestAccess?.status === 'REVOKED') {
+    return 'REVOKED_ACCESS';
+  }
+
+  return 'NO_ACCESS';
+}
+
+function serializeBarberAccessSummary(input: {
+  legacyUserId?: string | null;
+  barberAccesses: Array<{ userId: string; status: string }>;
+  latestAccess?: { status: string } | null;
+  latestInvitation?: {
+    id: string;
+    email: string;
+    status: string;
+    expiresAt: Date;
+    lastSentAt: Date | null;
+    createdAt: Date;
+  } | null;
+}) {
+  const usuarioId = resolveAssociatedUserId({
+    legacyUserId: input.legacyUserId,
+    barberAccesses: input.barberAccesses,
+    latestInvitation: input.latestInvitation,
+  });
+  const pendingInvitation = input.latestInvitation?.status === 'PENDING' && input.latestInvitation.expiresAt.getTime() > Date.now()
+    ? serializeBarberInvitation(input.latestInvitation)
+    : null;
+
+  return {
+    usuarioId,
+    accessStatus: resolveAccessStatus({
+      associatedUserId: usuarioId,
+      latestAccess: input.latestAccess,
+      latestInvitation: input.latestInvitation,
+    }),
+    pendingInvitation,
+  };
+}
+
 export async function registerBarberoRoutes(app: FastifyInstance) {
   const barberAccess = [requireAuth, requireTenant, requirePermission('barbers')];
   const barberLookupAccess = [requireAuth, requireTenant, requireAnyPermission(['barbers', 'appointments', 'sales'])];
+  const barberSelfAccess = [requireAuth, requireTenant];
 
   async function ensureBarberoAccessUser(db: Prisma.TransactionClient | typeof prisma, input: {
     barberiaId: string;
@@ -167,6 +379,144 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     return null;
   }
 
+  async function requireSelfProfessionalProfile(request: any, reply: any) {
+    if (request.tenant?.role !== 'BARBERO' || !request.tenant?.barberoId) {
+      reply.forbidden('Este recurso está disponible sólo para perfiles profesionales vinculados.');
+      return null;
+    }
+
+    const barbero = await prisma.barbero.findFirst({
+      where: {
+        id: request.tenant.barberoId,
+        barberiaId: request.tenant.barberiaId,
+        activo: true,
+      },
+      include: {
+        professionalServices: {
+          select: { serviceId: true },
+        },
+      },
+    });
+
+    if (!barbero) {
+      reply.notFound('No encontramos un perfil profesional activo para esta barbería.');
+      return null;
+    }
+
+    return barbero;
+  }
+
+  app.get('/me/professional-profile', { preHandler: barberSelfAccess }, async (request, reply) => {
+    const barbero = await requireSelfProfessionalProfile(request, reply);
+    if (!barbero) {
+      return;
+    }
+
+    return serializeProfessionalProfile(barbero);
+  });
+
+  app.put('/me/professional-profile', { preHandler: barberSelfAccess }, async (request, reply) => {
+    const barbero = await requireSelfProfessionalProfile(request, reply);
+    if (!barbero) {
+      return;
+    }
+
+    const input = professionalProfileUpdateSchema.parse(request.body);
+
+    const updated = await prisma.barbero.update({
+      where: { id: barbero.id },
+      data: {
+        nombre: input.nombre.trim(),
+        apellido: input.apellido.trim(),
+        telefono: input.telefono.trim(),
+        email: normalizeOptionalString(input.email),
+        publicRole: normalizeOptionalString(input.publicRole),
+        bioShort: normalizeOptionalString(input.bioShort),
+        especialidades: normalizeOptionalString(input.especialidades),
+        instagramUrl: normalizeOptionalString(input.instagramUrl),
+        facebookUrl: normalizeOptionalString(input.facebookUrl),
+        tiktokUrl: normalizeOptionalString(input.tiktokUrl),
+      },
+      include: {
+        professionalServices: {
+          select: { serviceId: true },
+        },
+      },
+    });
+
+    return serializeProfessionalProfile(updated);
+  });
+
+  app.post('/me/professional-profile/foto', { preHandler: barberSelfAccess }, async (request, reply) => {
+    const barbero = await requireSelfProfessionalProfile(request, reply);
+    if (!barbero) {
+      return;
+    }
+
+    const file = await request.file();
+    if (!file) {
+      return reply.badRequest('Debes enviar una imagen');
+    }
+
+    if (!allowedImageTypes.has(file.mimetype)) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const extension = getImageExtension(file.mimetype);
+    if (!extension) {
+      return reply.badRequest('Formato de imagen no soportado');
+    }
+
+    const buffer = await file.toBuffer();
+    const fileName = `${barbero.id}-${Date.now()}-${randomUUID()}.${extension}`;
+    const absolutePath = path.join(barberUploadsRoot, fileName);
+    const uploadPath = publicUploadPath('barberos', fileName);
+
+    await writeFile(absolutePath, buffer);
+    await removeUpload(barbero.fotoUrl);
+
+    const updated = await prisma.barbero.update({
+      where: { id: barbero.id },
+      data: {
+        fotoUrl: uploadPath,
+        fotoMimeType: file.mimetype,
+        fotoUpdatedAt: new Date(),
+      },
+      include: {
+        professionalServices: {
+          select: { serviceId: true },
+        },
+      },
+    });
+
+    return reply.code(201).send(serializeProfessionalProfile(updated));
+  });
+
+  app.delete('/me/professional-profile/foto', { preHandler: barberSelfAccess }, async (request, reply) => {
+    const barbero = await requireSelfProfessionalProfile(request, reply);
+    if (!barbero) {
+      return;
+    }
+
+    await removeUpload(barbero.fotoUrl);
+
+    const updated = await prisma.barbero.update({
+      where: { id: barbero.id },
+      data: {
+        fotoUrl: null,
+        fotoMimeType: null,
+        fotoUpdatedAt: new Date(),
+      },
+      include: {
+        professionalServices: {
+          select: { serviceId: true },
+        },
+      },
+    });
+
+    return serializeProfessionalProfile(updated);
+  });
+
   app.get('/barberos', { preHandler: barberLookupAccess }, async (request) => {
     const [barberos, activeServices] = await Promise.all([
       prisma.barbero.findMany({
@@ -189,6 +539,21 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
             },
             orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
           },
+          barberAccesses: {
+            orderBy: [{ createdAt: 'desc' }],
+            select: { userId: true, status: true },
+          },
+          barberInvitations: {
+            orderBy: [{ createdAt: 'desc' }],
+            select: {
+              id: true,
+              email: true,
+              status: true,
+              expiresAt: true,
+              lastSentAt: true,
+              createdAt: true,
+            },
+          },
           sucursal: {
             select: {
               publicOpeningHours: true,
@@ -207,21 +572,31 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
 
     const activeServiceIds = activeServices.map((service) => service.id);
 
-    return barberos.map(({ professionalServices, publicAvailability, sucursal, ...barbero }) => ({
-      ...barbero,
-      serviceIds: resolveProfessionalServiceIds(
-        professionalServices.map((assignment) => assignment.serviceId),
-        activeServiceIds,
-      ),
-      availability: publicAvailability.length > 0
-        ? publicAvailability
-        : parsePublicOpeningHours(sucursal.publicOpeningHours) ?? Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
-            ranges.map((range) => ({
-              dayOfWeek: Number(dayOfWeek),
-              startTime: range.start,
-              endTime: range.end,
-            }))),
-    }));
+    return barberos.map(({ professionalServices, publicAvailability, sucursal, barberAccesses, barberInvitations, ...barbero }) => {
+      const accessSummary = serializeBarberAccessSummary({
+        legacyUserId: barbero.usuarioId,
+        barberAccesses,
+        latestAccess: barberAccesses[0] ?? null,
+        latestInvitation: barberInvitations[0] ?? null,
+      });
+
+      return {
+        ...barbero,
+        ...accessSummary,
+        serviceIds: resolveProfessionalServiceIds(
+          professionalServices.map((assignment) => assignment.serviceId),
+          activeServiceIds,
+        ),
+        availability: publicAvailability.length > 0
+          ? publicAvailability
+          : parsePublicOpeningHours(sucursal.publicOpeningHours) ?? Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
+              ranges.map((range) => ({
+                dayOfWeek: Number(dayOfWeek),
+                startTime: range.start,
+                endTime: range.end,
+              }))),
+      };
+    });
   });
 
   app.post('/barberos', { preHandler: barberAccess }, async (request, reply) => {
@@ -249,68 +624,97 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     if (input.createUserAccess && !normalizedEmail) {
       return reply.code(422).send({
         error: 'REQUEST_ERROR',
-        message: 'Debes indicar un email para crear acceso al barbero.',
+        message: 'Debes indicar un email para invitar al profesional.',
       });
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      let linkedUserId: string | null = null;
-
-      let accessUser: { id: string; email: string; nombre: string } | null = null;
-
-      if (input.createUserAccess && normalizedEmail) {
-        const currentUser = await ensureBarberoAccessUser(tx, {
-          barberiaId: request.tenant!.barberiaId,
-          email: normalizedEmail,
-          nombre: input.nombre,
-          apellido: input.apellido,
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const barbero = await tx.barbero.create({
+          data: {
+            usuarioId: null,
+            cuentaId: account?.id ?? null,
+            barberiaId: request.tenant!.barberiaId,
+            sucursalId: activeSucursalId,
+            nombre: input.nombre,
+            apellido: input.apellido,
+            telefono: input.telefono,
+            email: normalizedEmail,
+            fotoUrl: input.fotoUrl || null,
+            fotoMimeType: input.fotoMimeType || null,
+            fotoUpdatedAt: input.fotoUrl ? new Date() : null,
+            colorCalendario: input.colorCalendario,
+            porcentajeComision: input.porcentajeComision,
+            publicRole: input.publicRole || null,
+            bioShort: input.bioShort || null,
+            observaciones: input.observaciones || null,
+          },
         });
 
-        linkedUserId = currentUser.id;
-        accessUser = currentUser;
+        let invitationResult: {
+          invitation: {
+            id: string;
+            email: string;
+            status: string;
+            expiresAt: Date;
+            lastSentAt: Date | null;
+            createdAt: Date;
+          };
+          rawToken: string;
+        } | null = null;
+
+        if (input.createUserAccess && input.sendActivationEmail && normalizedEmail) {
+          invitationResult = await createBarberInvitation(tx, {
+            cuentaId: account?.id ?? null,
+            barberiaId: request.tenant!.barberiaId,
+            sucursalId: activeSucursalId,
+            barberId: barbero.id,
+            email: normalizedEmail,
+            invitedByUserId: request.authUser!.id,
+            actorUserId: request.authUser?.id ?? null,
+          });
+        }
+
+        return {
+          barbero,
+          invitationResult,
+        };
+      });
+
+      const delivery = result.invitationResult
+        ? await deliverBarberInvitationEmail({
+            email: result.invitationResult.invitation.email,
+            nombre: `${result.barbero.nombre} ${result.barbero.apellido}`.trim(),
+            rawToken: result.invitationResult.rawToken,
+            expiresAt: result.invitationResult.invitation.expiresAt,
+          })
+        : null;
+
+      const accessSummary = serializeBarberAccessSummary({
+        legacyUserId: null,
+        barberAccesses: [],
+        latestAccess: null,
+        latestInvitation: result.invitationResult?.invitation ?? null,
+      });
+
+      return reply.code(201).send({
+        ...result.barbero,
+        ...accessSummary,
+        invitationCreated: Boolean(result.invitationResult),
+        invitation: result.invitationResult ? serializeBarberInvitation(result.invitationResult.invitation) : null,
+        invitationDelivery: delivery,
+      });
+    } catch (error) {
+      if (isBarberInvitationError(error)) {
+        return replyBarberInvitationError(reply, error);
       }
 
-      const barbero = await tx.barbero.create({
-        data: {
-          usuarioId: linkedUserId,
-          cuentaId: account?.id ?? null,
-          barberiaId: request.tenant!.barberiaId,
-          sucursalId: activeSucursalId,
-          nombre: input.nombre,
-          apellido: input.apellido,
-          telefono: input.telefono,
-          email: normalizedEmail,
-          fotoUrl: input.fotoUrl || null,
-          fotoMimeType: input.fotoMimeType || null,
-          fotoUpdatedAt: input.fotoUrl ? new Date() : null,
-          colorCalendario: input.colorCalendario,
-          porcentajeComision: input.porcentajeComision,
-          publicRole: input.publicRole || null,
-          bioShort: input.bioShort || null,
-          observaciones: input.observaciones || null,
-        },
-      });
+      if (isBarberAccessConflictError(error)) {
+        return reply.conflict(error.message);
+      }
 
-      return {
-        barbero,
-        accessUser,
-      };
-    });
-
-    if (input.createUserAccess && input.sendActivationEmail && result.accessUser) {
-      await issueUserAccessSetupEmail({
-        userId: result.accessUser.id,
-        email: result.accessUser.email,
-        nombre: result.accessUser.nombre,
-        reason: 'activation',
-      });
+      throw error;
     }
-
-    return reply.code(201).send({
-      ...result.barbero,
-      accessCreated: Boolean(result.accessUser),
-      activationEmailSent: Boolean(input.createUserAccess && input.sendActivationEmail && result.accessUser),
-    });
   });
 
   app.post('/barberos/:id/access', { preHandler: barberAccess }, async (request, reply) => {
@@ -331,10 +735,16 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       },
       select: {
         id: true,
-        usuarioId: true,
+        cuentaId: true,
+        sucursalId: true,
         nombre: true,
         apellido: true,
         email: true,
+        barberAccesses: {
+          where: { status: 'ACTIVE' },
+          orderBy: [{ activatedAt: 'asc' }, { createdAt: 'asc' }],
+          select: { userId: true },
+        },
       },
     });
 
@@ -349,43 +759,271 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       });
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const accessUser = await ensureBarberoAccessUser(tx, {
-        barberiaId: request.tenant!.barberiaId,
-        email: barbero.email!,
-        nombre: barbero.nombre,
-        apellido: barbero.apellido,
-        currentUserId: barbero.usuarioId,
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const currentLinkedUserId = barbero.barberAccesses[0]?.userId ?? null;
+
+        const accessUser = await ensureBarberoAccessUser(tx, {
+          barberiaId: request.tenant!.barberiaId,
+          email: barbero.email!,
+          nombre: barbero.nombre,
+          apellido: barbero.apellido,
+          currentUserId: currentLinkedUserId,
+        });
+
+        await createBarberAccess(tx, {
+          cuentaId: barbero.cuentaId ?? null,
+          barberiaId: request.tenant!.barberiaId,
+          sucursalId: barbero.sucursalId ?? activeSucursalId,
+          barberId: barbero.id,
+          userId: accessUser.id,
+          source: 'MANUAL_LINK',
+          linkedByUserId: request.authUser?.id ?? null,
+          actorUserId: request.authUser?.id ?? null,
+        });
+
+        return {
+          accessUser,
+          accessCreated: barbero.barberAccesses[0]?.userId !== accessUser.id,
+        };
       });
 
-      if (barbero.usuarioId !== accessUser.id) {
-        await tx.barbero.update({
-          where: { id: barbero.id },
-          data: { usuarioId: accessUser.id },
+      if (input.sendActivationEmail) {
+        await issueUserAccessSetupEmail({
+          userId: result.accessUser.id,
+          email: result.accessUser.email,
+          nombre: result.accessUser.nombre,
+          reason: 'activation',
         });
       }
 
       return {
-        accessUser,
-        accessCreated: barbero.usuarioId !== accessUser.id,
+        ok: true,
+        userId: result.accessUser.id,
+        accessCreated: result.accessCreated,
+        activationEmailSent: input.sendActivationEmail,
       };
+    } catch (error) {
+      if (isBarberAccessConflictError(error)) {
+        return reply.conflict(error.message);
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/barberos/:id/access/revoke', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = revokeBarberoAccessSchema.parse(request.body ?? {});
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const barbero = await prisma.barbero.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: { id: true },
     });
 
-    if (input.sendActivationEmail) {
-      await issueUserAccessSetupEmail({
-        userId: result.accessUser.id,
-        email: result.accessUser.email,
-        nombre: result.accessUser.nombre,
-        reason: 'activation',
-      });
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
     }
+
+    const activeAccess = await getActiveBarberAccessForBarber(prisma, {
+      barberId: barbero.id,
+    });
+
+    if (!activeAccess) {
+      return reply.conflict('El profesional no tiene un acceso activo para revocar.');
+    }
+
+    const revoked = await prisma.$transaction((tx) => revokeBarberAccess(tx, {
+      accessId: activeAccess.id,
+      actorUserId: request.authUser?.id ?? null,
+      revokeReason: input.reason ?? 'BARBER_ROUTE_ACCESS_REVOKED',
+    }));
 
     return {
       ok: true,
-      userId: result.accessUser.id,
-      accessCreated: result.accessCreated,
-      activationEmailSent: input.sendActivationEmail,
+      revokedAccessId: revoked.id,
+      userId: revoked.userId,
     };
+  });
+
+  app.post('/barberos/:id/invitations', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = createBarberoInvitationSchema.parse(request.body ?? {});
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const barbero = await prisma.barbero.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: {
+        id: true,
+        cuentaId: true,
+        sucursalId: true,
+        nombre: true,
+        apellido: true,
+        email: true,
+      },
+    });
+
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
+    }
+
+    const invitationEmail = input.email?.trim() || barbero.email?.trim() || null;
+
+    if (!invitationEmail) {
+      return reply.code(422).send({
+        error: 'REQUEST_ERROR',
+        message: 'Debes indicar un email para invitar al profesional.',
+      });
+    }
+
+    try {
+      const result = await prisma.$transaction((tx) => createBarberInvitation(tx, {
+        cuentaId: barbero.cuentaId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: barbero.sucursalId,
+        barberId: barbero.id,
+        email: invitationEmail,
+        invitedByUserId: request.authUser!.id,
+        actorUserId: request.authUser!.id,
+      }));
+
+      const delivery = await deliverBarberInvitationEmail({
+        email: result.invitation.email,
+        nombre: `${barbero.nombre} ${barbero.apellido}`.trim(),
+        rawToken: result.rawToken,
+        expiresAt: result.invitation.expiresAt,
+      });
+
+      return reply.code(201).send({
+        invitation: serializeBarberInvitation(result.invitation),
+        delivery,
+        invitationUrl: buildBarberInvitationUrl(result.rawToken),
+      });
+    } catch (error) {
+      if (isBarberInvitationError(error)) {
+        return replyBarberInvitationError(reply, error);
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/barberos/:id/invitations/resend', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = resendBarberoInvitationSchema.parse(request.body ?? {});
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const barbero = await prisma.barbero.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        email: true,
+      },
+    });
+
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
+    }
+
+    try {
+      const result = await prisma.$transaction((tx) => resendBarberInvitation(tx, {
+        barberId: barbero.id,
+        actorUserId: request.authUser!.id,
+        email: input.email,
+      }));
+
+      const delivery = await deliverBarberInvitationEmail({
+        email: result.invitation.email,
+        nombre: `${barbero.nombre} ${barbero.apellido}`.trim(),
+        rawToken: result.rawToken,
+        expiresAt: result.invitation.expiresAt,
+      });
+
+      return {
+        invitation: serializeBarberInvitation(result.invitation),
+        delivery,
+        invitationUrl: buildBarberInvitationUrl(result.rawToken),
+      };
+    } catch (error) {
+      if (isBarberInvitationError(error)) {
+        return replyBarberInvitationError(reply, error);
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/barberos/:id/invitations/revoke', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = revokeBarberoInvitationSchema.parse(request.body ?? {});
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const barbero = await prisma.barbero.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: { id: true },
+    });
+
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
+    }
+
+    try {
+      const invitation = await prisma.$transaction((tx) => revokeBarberInvitation(tx, {
+        barberId: barbero.id,
+        actorUserId: request.authUser!.id,
+        revokeReason: input.reason ?? null,
+      }));
+
+      return {
+        ok: true,
+        invitation: serializeBarberInvitation(invitation),
+      };
+    } catch (error) {
+      if (isBarberInvitationError(error)) {
+        return replyBarberInvitationError(reply, error);
+      }
+
+      throw error;
+    }
   });
 
   app.get('/barberos/:id', { preHandler: barberLookupAccess }, async (request, reply) => {
@@ -397,10 +1035,40 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         ...(request.tenant!.sucursalId ? { sucursalId: request.tenant!.sucursalId } : {}),
         ...(request.tenant!.role === 'BARBERO' ? { id: request.tenant!.barberoId ?? '__missing_barbero__' } : {}),
       },
-      include: { turnos: true, ventas: true },
+      include: {
+        turnos: true,
+        ventas: true,
+        barberAccesses: {
+          orderBy: [{ createdAt: 'desc' }],
+          select: { userId: true, status: true },
+        },
+        barberInvitations: {
+          orderBy: [{ createdAt: 'desc' }],
+          select: {
+            id: true,
+            email: true,
+            status: true,
+            expiresAt: true,
+            lastSentAt: true,
+            createdAt: true,
+          },
+        },
+      },
     });
     if (!barbero) return reply.notFound('Barbero no encontrado');
-    return barbero;
+
+    const { barberAccesses, barberInvitations, ...rest } = barbero;
+    const accessSummary = serializeBarberAccessSummary({
+      legacyUserId: rest.usuarioId,
+      barberAccesses,
+      latestAccess: barberAccesses[0] ?? null,
+      latestInvitation: barberInvitations[0] ?? null,
+    });
+
+    return {
+      ...rest,
+      ...accessSummary,
+    };
   });
 
   app.put('/barberos/:id', { preHandler: barberAccess }, async (request, reply) => {
@@ -413,7 +1081,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     }
     const existing = await prisma.barbero.findFirst({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId, sucursalId: activeSucursalId },
-      select: { id: true, usuarioId: true },
+      select: { id: true },
     });
 
     if (!existing) {
@@ -423,7 +1091,6 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     await prisma.barbero.update({
       where: { id: existing.id },
       data: {
-        usuarioId: existing.usuarioId,
         nombre: input.nombre,
         apellido: input.apellido,
         telefono: input.telefono,
