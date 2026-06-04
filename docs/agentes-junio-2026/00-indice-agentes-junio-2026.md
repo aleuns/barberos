@@ -1,10 +1,10 @@
-# BARBEROS.FASHION — Documentación para agentes — 1, 2 y 3 de junio de 2026
+# BARBEROS.FASHION — Documentación para agentes — junio de 2026
 
 ## Propósito
 
-Este paquete resume las decisiones funcionales, cambios implementados y próximos criterios de desarrollo tratados durante el 1, 2 y 3 de junio de 2026 para el proyecto **BARBERIAS / Barber Manager / Barberos.Fashion / BarberOS Fashion**.
+Este paquete resume decisiones funcionales, cambios implementados y criterios operativos relevantes para agentes de desarrollo, QA y tareas focalizadas de junio de 2026 en Barber Manager / BarberOS Fashion.
 
-El objetivo es dejar documentación útil para agentes de desarrollo, Copilot, QA y futuras tareas focalizadas.
+El objetivo es dejar una base breve, navegable y accionable para futuras intervenciones sin reabrir exploraciones amplias del código.
 
 ## Documentos incluidos
 
@@ -41,6 +41,13 @@ El objetivo es dejar documentación útil para agentes de desarrollo, Copilot, Q
    - Tests focales por módulo.
    - Builds por workspace afectado.
    - Reglas para pedir logs y exit codes a Copilot.
+   - Sección específica para notificaciones y eventos app/Superadmin.
+
+7. `07-mapa-eventos-notificaciones-app-y-superadmin.md`
+   - Mapa consolidado de eventos, notificaciones, alertas y toasts implementados o previstos.
+   - Separación entre plano operativo/barbería y plano plataforma/Superadmin.
+   - Reglas de destinatarios, privacidad, badge, toast, navegación y deduplicación.
+   - Criterios para futuros eventos sin crear sistemas paralelos.
 
 ## Reglas generales consolidadas
 
@@ -56,4 +63,5 @@ El objetivo es dejar documentación útil para agentes de desarrollo, Copilot, Q
 - Diseñar UI mobile-first.
 - No agrandar slices de trabajo sin necesidad.
 - Priorizar validaciones focales antes de builds o suites amplias.
-
+- No crear sistemas paralelos de notificaciones cuando ya exista `AppNotification`.
+- Mantener separados los eventos tenant (`barberiaId` requerido) de los eventos plataforma (`barberiaId = null`).

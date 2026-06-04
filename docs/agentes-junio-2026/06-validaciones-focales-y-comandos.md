@@ -2,7 +2,7 @@
 
 ## Fecha de consolidación
 
-3 de junio de 2026.
+4 de junio de 2026.
 
 ## Objetivo
 
@@ -67,6 +67,34 @@ cd apps/landing && npm exec vitest run src/App.test.tsx
 
 Ajustar al nombre real de archivo.
 
+## Notificaciones y eventos app/Superadmin
+
+Para slices que toquen contratos de notificación, provider web, emisión backend o lectura por plano operativo/plataforma, validar como mínimo:
+
+### Tests focales
+
+```bash
+npm run test:file -w @barberos/api -- src/modules/payments.manual-activation.test.ts
+npm run test -w @barberos/web -- src/lib/notifications.test.tsx
+```
+
+### Builds recomendados
+
+```bash
+npm run build -w @barberos/shared
+npm run build -w @barberos/api
+npm run build -w @barberos/web
+```
+
+### Qué cubre este set
+
+- emisión backend de `AppNotification`
+- lectura de notificaciones operativas y de Superadmin
+- polling web
+- badge y toast
+- navegación por `targetUrl`
+- compatibilidad de contratos compartidos
+
 ## Cuando la salida se trunca
 
 Pedir siempre log + exit code.
@@ -99,7 +127,11 @@ Usar:
 npx prisma migrate deploy --schema prisma/schema.prisma
 ```
 
-Si se ejecuta desde Docker producción, usar el patrón del `docker compose` productivo del proyecto.
+Si hay drift Prisma en desarrollo o staging:
+
+- no usar `reset` como atajo sin autorización explícita;
+- no usar `db push` para resolver incertidumbre de historial;
+- primero relevar drift, migraciones modificadas y estrategia segura.
 
 ## Reglas por temática
 
@@ -148,6 +180,17 @@ Validar:
 - email notify;
 - build api/web.
 
+### Notificaciones y eventos
+
+Validar:
+
+- contratos compartidos de `notifications`;
+- filtros por `barberiaId` o `barberiaId = null` según plano;
+- destinatarios correctos;
+- ausencia de sistemas paralelos;
+- privacidad de metadata y UI;
+- no mezclar toast con validaciones inline.
+
 ## Entregable estándar para Copilot
 
 Todo cierre debe informar:
@@ -177,4 +220,3 @@ Pedir siempre resultado verificable:
 Test X: N/N OK, exit code 0.
 Build Y: OK, exit code 0.
 ```
-
