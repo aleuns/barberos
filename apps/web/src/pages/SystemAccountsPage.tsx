@@ -665,8 +665,18 @@ export function SystemAccountsPage() {
         </div>
 
         <div className="hidden overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm lg:block">
-          <div className="overflow-x-auto">
-            <table className="min-w-[1080px] text-sm">
+          <div className="overflow-x-auto [scrollbar-gutter:stable]">
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col className="w-[30%]" />
+                <col className="w-[31%]" />
+                <col className="w-[9%]" />
+                <col className="w-[12%]" />
+                <col className="w-[7%]" />
+                <col className="w-[7%]" />
+                <col className="w-[14%]" />
+                <col className="w-[14%]" />
+              </colgroup>
               <thead className="bg-stone-50 text-left text-stone-600">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Cuenta</th>
@@ -690,28 +700,28 @@ export function SystemAccountsPage() {
                   </tr>
                 ) : filteredItems.map((item) => (
                   <tr key={item.accountId} className="border-t border-stone-100 align-middle">
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <p className="font-semibold text-stone-900">{item.businessName}</p>
-                      <p className="mt-1 text-xs text-stone-500">ID {item.accountId}</p>
+                    <td className="px-3 py-3 align-top">
+                      <p className="break-words font-semibold text-stone-900">{item.businessName}</p>
+                      <p className="mt-1 break-all text-xs text-stone-500">ID {item.accountId}</p>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <p className="font-medium text-stone-900">{item.owner ? `${item.owner.nombre} ${item.owner.apellido}` : 'Sin owner'}</p>
-                      <p className="mt-1 text-xs text-stone-500">{item.owner?.email ?? 'Sin email'}</p>
+                    <td className="px-3 py-3 align-top">
+                      <p className="break-words font-medium text-stone-900">{item.owner ? `${item.owner.nombre} ${item.owner.apellido}` : 'Sin owner'}</p>
+                      <p className="mt-1 break-all text-xs text-stone-500">{item.owner?.email ?? 'Sin email'}</p>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{planLabel(item.plan)}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-xs text-stone-600">
+                    <td className="px-3 py-3 align-top text-sm text-stone-900">{planLabel(item.plan)}</td>
+                    <td className="px-3 py-3 align-top text-xs text-stone-600">
                       <div className="flex flex-col gap-1">
                         <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${toneClass(subscriptionTone(item))}`}>{item.subscription?.status ?? (item.isActive ? 'Sin suscripción' : 'Inactiva')}</span>
                         <span className="text-[11px] font-medium text-stone-500">{administrativeStateLabel(item)}</span>
                       </div>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{item.barberCount}/{formatPlanLimit(item.maxBarbers)}</td>
-                    <td className="px-3 py-3 whitespace-nowrap">{item.userCount}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-xs text-stone-600">
+                    <td className="px-3 py-3 align-top text-sm text-stone-900">{item.barberCount}/{formatPlanLimit(item.maxBarbers)}</td>
+                    <td className="px-3 py-3 align-top text-sm text-stone-900">{item.userCount}</td>
+                    <td className="px-3 py-3 align-top text-xs text-stone-600">
                       <p>Cobro: <span className="text-stone-900">{formatDateTime(item.subscription?.nextBillingAt ?? null)}</span></p>
                       <p className="mt-0.5">Fin: <span className="text-stone-900">{formatDateTime(item.subscription?.currentPeriodEnd ?? null)}</span></p>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td className="px-3 py-3 align-top">
                       <div className="flex flex-wrap gap-2">
                         <button type="button" onClick={() => openDetail(item.accountId)} className="rounded-2xl border border-stone-300 px-2 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">
                           Ver detalle
