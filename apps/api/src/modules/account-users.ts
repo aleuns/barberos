@@ -4,7 +4,7 @@ import { FastifyInstance, FastifyRequest } from 'fastify';
 import { Prisma, UserRole } from '@prisma/client';
 import { userRoleSchema } from '@barberos/shared';
 import { z } from 'zod';
-import { resolveAccountEntitlements, resolveTenantAccount } from '../lib/account';
+import { resolveAccountEntitlements, resolveTenantAccount, sendPlanLimitReached } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
@@ -736,8 +736,14 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
             select: { usuarioId: true },
           });
 
-          if (memberships.length >= userLimit) {
-            return reply.forbidden('Tu plan actual alcanzó el límite de usuarios habilitados.');
+          if (entitlements && memberships.length >= userLimit) {
+            return sendPlanLimitReached(reply, {
+              entitlements,
+              limitKey: 'users',
+              currentUsage: memberships.length,
+              limit: userLimit,
+              message: 'Tu plan actual alcanzó el límite de usuarios habilitados.',
+            });
           }
         }
       }

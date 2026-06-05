@@ -3,6 +3,7 @@ import { formatUtcDateInputValue, formatUtcTimeInputValue, hasAccountFeature, no
 import { normalizePhone } from '../lib/phone';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
+import { resolveAccountEntitlements } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestNotifications } from './notifications';
 
@@ -466,23 +467,25 @@ export function isPublishedLanding(landing: Awaited<ReturnType<typeof loadPublic
   return true;
 }
 
-export function hasPublishedLandingAccess(landing: Awaited<ReturnType<typeof loadPublicLandingContext>> | null): landing is LoadedPublicLanding {
+export async function hasPublishedLandingAccess(landing: Awaited<ReturnType<typeof loadPublicLandingContext>> | null): Promise<boolean> {
   if (!isPublishedLanding(landing)) {
     return false;
   }
 
-  return hasAccountFeature(landing.barberia.cuenta!.plan, 'ACCOUNT_LANDING');
+  const entitlements = await resolveAccountEntitlements(landing.barberia.cuenta!.id);
+  return Boolean(entitlements?.accessDecision.canAccessDashboard && entitlements.features.includes('ACCOUNT_LANDING'));
 }
 
-export function hasPublicBookingFeature(landing: LoadedPublicLanding) {
-  return hasAccountFeature(landing.barberia.cuenta!.plan, 'PUBLIC_BOOKING');
+export async function hasPublicBookingFeature(landing: LoadedPublicLanding): Promise<boolean> {
+  const entitlements = await resolveAccountEntitlements(landing.barberia.cuenta!.id);
+  return Boolean(entitlements?.accessDecision.canAccessDashboard && entitlements.features.includes('PUBLIC_BOOKING'));
 }
 
-export function isPublicBookingEnabled(landing: LoadedPublicLanding) {
-  return hasPublicBookingFeature(landing) && landing.bookingEnabled;
+export async function isPublicBookingEnabled(landing: LoadedPublicLanding) {
+  return await hasPublicBookingFeature(landing) && landing.bookingEnabled;
 }
 
-export function serializePublicLanding(landing: LoadedPublicLanding) {
+export async function serializePublicLanding(landing: LoadedPublicLanding) {
   const settings = extractSettings(landing.barberia.settings);
   const visibleBranches = landing.barberia.sucursales.filter((branch) => !branch.deleted && branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
   const branchForServices = resolveBranchRequirement(landing, settings.defaultSucursalId) ?? visibleBranches[0] ?? null;
@@ -491,6 +494,7 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
   const categories = [...new Set(services.map((service) => service.category))];
   const mainBranch = visibleBranches[0] ?? null;
   const account = landing.barberia.cuenta!;
+  const publicBookingEnabled = await hasPublicBookingFeature(landing);
   const galleryItems = parseGalleryItems(landing.galleryItems).slice(0, 3);
 
   return {
@@ -500,7 +504,7 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
       slug: account.slug,
       publicSlug: landing.slug,
       plan: account.plan,
-      publicBookingEnabled: hasPublicBookingFeature(landing),
+      publicBookingEnabled,
       bookingPath: `/turnos/${account.slug}`,
     },
     landing: {
@@ -532,7 +536,7 @@ export function serializePublicLanding(landing: LoadedPublicLanding) {
         branchName: mainBranch?.nombre ?? null,
       },
       booking: {
-        enabled: isPublicBookingEnabled(landing),
+        enabled: publicBookingEnabled && landing.bookingEnabled,
         mode: branchForServices ? getEffectiveBookingMode(landing, branchForServices) : landing.bookingMode,
         whatsapp: landing.bookingWhatsapp,
         whatsappText: landing.bookingWhatsappText,

@@ -7,7 +7,10 @@ import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 
 async function requirePurchasing(request: Parameters<typeof requireAccountFeature>[0], reply: Parameters<typeof requireAccountFeature>[1]) {
-  return requireAccountFeature(request, reply, 'PURCHASING', 'Tu plan actual no incluye proveedores ni compras.');
+  const denied = await requireAccountFeature(request, reply, 'PURCHASING', 'Tu plan actual no incluye proveedores ni compras.');
+  if (denied) {
+    return;
+  }
 }
 
 export async function registerProveedorRoutes(app: FastifyInstance) {

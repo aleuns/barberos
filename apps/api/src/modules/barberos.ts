@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import { barberoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { resolveAccountEntitlements, resolveTenantAccount } from '../lib/account';
+import { resolveAccountEntitlements, resolveTenantAccount, sendPlanLimitReached } from '../lib/account';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, resolveProfessionalServiceIds } from '../lib/public-booking';
 import { issueUserAccessSetupEmail } from '../lib/user-access-setup';
 import { requireAuth } from '../middlewares/auth';
@@ -695,8 +695,14 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
 
       const entitlements = account.id ? await resolveAccountEntitlements(account.id) : null;
       const limit = entitlements?.limits.barbers ?? null;
-      if (limit !== null && count >= limit) {
-        return reply.forbidden('Tu plan actual alcanzó el límite de barberos habilitados.');
+      if (entitlements && limit !== null && count >= limit) {
+        return sendPlanLimitReached(reply, {
+          entitlements,
+          limitKey: 'barbers',
+          currentUsage: count,
+          limit,
+          message: 'Llegaste al límite de profesionales de tu plan. Mejorá tu plan para agregar más.',
+        });
       }
     }
 

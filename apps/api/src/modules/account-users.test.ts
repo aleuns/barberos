@@ -192,6 +192,9 @@ async function cleanupFixture(fixture: Fixture) {
       },
     },
   });
+  await prisma.accountAccessOverlay.deleteMany({ where: { accountId: { in: [fixture.primary.accountId, fixture.secondary.accountId] } } });
+  await prisma.benefitAssignment.deleteMany({ where: { accountId: { in: [fixture.primary.accountId, fixture.secondary.accountId] } } });
+  await prisma.benefitTemplate.deleteMany({ where: { createdByUserId: { in: [fixture.primary.ownerId, fixture.secondary.ownerId] } } });
   await prisma.usuarioBarberia.deleteMany({
     where: {
       barberiaId: {
@@ -255,6 +258,59 @@ async function getMembershipId(usuarioId: string, barberiaId: string) {
   });
 
   return membership.id;
+}
+
+async function setInitialTrialPlan(accountId: string) {
+  await prisma.cuenta.update({
+    where: { id: accountId },
+    data: { plan: 'INITIAL' },
+  });
+
+  await prisma.accountSubscription.updateMany({
+    where: { accountId },
+    data: {
+      plan: 'INITIAL',
+      status: 'TRIAL',
+    },
+  });
+}
+
+async function grantMultiOverlay(input: { accountId: string; actorUserId: string; permanent?: boolean; endsAt?: Date | null }) {
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `USERS_MULTI_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: 'Overlay Multi Users',
+      accessStatus: 'ACTIVE',
+      effectivePlan: 'MULTI_BRANCH',
+      allowsPermanent: true,
+      createdByUserId: input.actorUserId,
+      updatedByUserId: input.actorUserId,
+    },
+  });
+
+  return prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: input.accountId,
+      grantedByUserId: input.actorUserId,
+      permanent: input.permanent ?? false,
+      endsAt: input.endsAt ?? null,
+      accessOverlay: {
+        create: {
+          accountId: input.accountId,
+          displayName: 'Overlay Multi Users',
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          effectivePlan: 'MULTI_BRANCH',
+          permanent: input.permanent ?? false,
+          endsAt: input.endsAt ?? null,
+        },
+      },
+    },
+    include: {
+      accessOverlay: true,
+    },
+  });
 }
 
 async function createBarberProfile(input: {

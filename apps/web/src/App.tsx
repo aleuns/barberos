@@ -185,7 +185,7 @@ function SuperadminGate({ children }: { children: JSX.Element }) {
 function FeatureGate({ feature, children }: { feature: FrontendAccountFeature; children: JSX.Element }) {
   const { account } = useAuth();
 
-  if (!accountHasFeature(account?.plan, feature)) {
+  if (!accountHasFeature(account, feature)) {
     return <Navigate to="/app/dashboard" replace />;
   }
 

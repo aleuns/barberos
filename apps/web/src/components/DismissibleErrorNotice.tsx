@@ -19,7 +19,7 @@ export function DismissibleErrorNotice({ error, onDismiss }: DismissibleErrorNot
           <p>{descriptor.message}</p>
           {descriptor.action?.type === 'link' ? (
             <Link to={descriptor.action.to} className="mt-3 inline-flex rounded-2xl border border-red-300 px-4 py-2 text-sm font-semibold text-red-700">
-              {t(descriptor.action.labelKey)}
+              {descriptor.action.label ?? t(descriptor.action.labelKey)}
             </Link>
           ) : null}
         </div>

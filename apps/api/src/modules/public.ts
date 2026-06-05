@@ -146,7 +146,11 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     }
 
     const landing = await loadPublicLandingContext(parsedSlug.data);
-    if (!hasPublishedLandingAccess(landing)) {
+    if (!isPublishedLanding(landing)) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    if (!await hasPublishedLandingAccess(landing)) {
       return reply.notFound('Landing no encontrada');
     }
 
@@ -176,7 +180,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       return reply.notFound('Landing no encontrada');
     }
 
-    if (!isPublicBookingEnabled(landing)) {
+    if (!await isPublicBookingEnabled(landing)) {
       return reply.forbidden('La landing no tiene reservas públicas habilitadas.');
     }
 
@@ -233,7 +237,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       return reply.notFound('Landing no encontrada');
     }
 
-    if (!isPublicBookingEnabled(landing)) {
+    if (!await isPublicBookingEnabled(landing)) {
       return reply.forbidden('La landing no tiene reservas públicas habilitadas.');
     }
 
@@ -294,7 +298,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       return reply.notFound('Landing no encontrada');
     }
 
-    if (!isPublicBookingEnabled(landing)) {
+    if (!await isPublicBookingEnabled(landing)) {
       return reply.forbidden('La landing no tiene reservas públicas habilitadas.');
     }
 
@@ -372,7 +376,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       return reply.notFound('Landing no encontrada');
     }
 
-    if (!isPublicBookingEnabled(landing)) {
+    if (!await isPublicBookingEnabled(landing)) {
       return reply.forbidden('La landing no tiene reservas públicas habilitadas.');
     }
 

@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { normalizeWhatsappPhone } from '@barberos/shared';
@@ -7,7 +6,7 @@ import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
-import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
+import { describeApiError, humanizeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { BranchOrBarberiaSettings } from './configuration/BranchOrBarberiaSettings';
@@ -35,22 +34,20 @@ function formatDate(value: string | null | undefined, locale: string) {
   });
 }
 
-function formatConfigurationLoadError(surfaceLabel: string, error: unknown) {
+function formatConfigurationLoadError(surfaceLabel: string, error: unknown, options?: { isSuperadmin?: boolean; accountId?: string | null }): ApiErrorDescriptor {
   const fallback = `No pudimos cargar ${surfaceLabel}.`;
-  const descriptor = describeApiError(error, { fallback });
+  const descriptor = describeApiError(error, {
+    fallback,
+    planErrorContext: {
+      isSuperadmin: options?.isSuperadmin,
+      accountId: options?.accountId ?? null,
+    },
+  });
 
-  if (axios.isAxiosError(error) && error.response) {
-    const payload = typeof error.response.data === 'object' && error.response.data !== null
-      ? error.response.data as { message?: unknown; fields?: Record<string, string> }
-      : null;
-    const fieldMessage = payload?.fields ? Object.values(payload.fields)[0] : null;
-    const backendMessage = typeof payload?.message === 'string' ? payload.message.trim() : null;
-    const detail = fieldMessage || backendMessage || descriptor.message;
-
-    return `Error al cargar ${surfaceLabel} (HTTP ${error.response.status}): ${detail}`;
-  }
-
-  return `Error al cargar ${surfaceLabel}: ${descriptor.message}`;
+  return {
+    message: `Error al cargar ${surfaceLabel}: ${descriptor.message}`,
+    action: descriptor.action,
+  };
 }
 
 type SettingsSection = 'plan' | 'barberias' | 'landing' | 'appointments' | 'public-booking' | 'preferences' | 'security';
@@ -484,7 +481,7 @@ export function ConfiguracionPage() {
   const [appointmentSettingsForm, setAppointmentSettingsForm] = useState<AppointmentSettingsFormState>(createEmptyAppointmentSettingsForm());
   const [publicBookingSettingsForm, setPublicBookingSettingsForm] = useState<PublicBookingSettingsFormState>(createEmptyPublicBookingSettingsForm());
   const [landingBranches, setLandingBranches] = useState<LandingBranchRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | ApiErrorDescriptor | null>(null);
   const { configurationView } = useAuth();
   const isSecurityOnlyConfigurationMode = configurationView === 'SECURITY_ONLY';
   const availableRoles = useMemo(() => new Set(barberias.map((item) => item.rol)), [barberias]);
@@ -522,8 +519,12 @@ export function ConfiguracionPage() {
     () => showDeletedSucursales ? currentSucursales.filter((item) => item.deleted) : currentSucursales.filter((item) => !item.deleted),
     [currentSucursales, showDeletedSucursales],
   );
-  const canUseAccountLanding = canUseFeature(account?.plan, 'ACCOUNT_LANDING');
-  const canUsePublicBooking = canUseFeature(account?.plan, 'PUBLIC_BOOKING');
+  const canUseAccountLanding = canUseFeature(account, 'ACCOUNT_LANDING');
+  const canUsePublicBooking = canUseFeature(account, 'PUBLIC_BOOKING');
+  const planErrorContext = useMemo(() => ({
+    isSuperadmin: user?.platformRole === 'SUPERADMIN',
+    accountId: account?.id ?? null,
+  }), [account?.id, user?.platformRole]);
   const canSeedLandingDemo = canUseAccountLanding && (availableRoles.has('OWNER') || user?.platformRole === 'SUPERADMIN');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
   const shouldUseSubdomainPreview = !import.meta.env.DEV;
@@ -670,7 +671,7 @@ export function ConfiguracionPage() {
           return;
         }
 
-        const loadErrors: string[] = [];
+        const loadErrors: ApiErrorDescriptor[] = [];
 
         if (landingResponse.status === 'fulfilled' && landingResponse.value.data) {
           const landingData = landingResponse.value.data;
@@ -727,13 +728,13 @@ export function ConfiguracionPage() {
             });
           }
         } else if (landingResponse.status === 'rejected') {
-          loadErrors.push(formatConfigurationLoadError('/landing-config', landingResponse.reason));
+          loadErrors.push(formatConfigurationLoadError('/landing-config', landingResponse.reason, planErrorContext));
         }
 
         if (appointmentResponse.status === 'fulfilled' && appointmentResponse.value.data) {
           setAppointmentSettingsForm(appointmentResponse.value.data);
         } else if (appointmentResponse.status === 'rejected') {
-          loadErrors.push(formatConfigurationLoadError('/appointment-settings', appointmentResponse.reason));
+          loadErrors.push(formatConfigurationLoadError('/appointment-settings', appointmentResponse.reason, planErrorContext));
         }
 
         if (publicBookingResponse.status === 'fulfilled' && publicBookingResponse.value.data) {
@@ -743,15 +744,23 @@ export function ConfiguracionPage() {
             defaultSucursalId: publicBookingResponse.value.data.defaultSucursalId ?? '',
           });
         } else if (publicBookingResponse.status === 'rejected') {
-          loadErrors.push(formatConfigurationLoadError('/public-booking-settings', publicBookingResponse.reason));
+          loadErrors.push(formatConfigurationLoadError('/public-booking-settings', publicBookingResponse.reason, planErrorContext));
         }
 
         if (loadErrors.length > 0) {
-          setError(loadErrors.join(' '));
+          setError(loadErrors.length === 1
+            ? loadErrors[0]
+            : {
+                message: loadErrors.map((item) => item.message).join(' '),
+                action: loadErrors[0]?.action,
+              });
         }
       } catch (loadError) {
         if (!cancelled) {
-          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la configuración operativa.' }));
+          setError(describeApiError(loadError, {
+            fallback: 'No pudimos cargar la configuración operativa.',
+            planErrorContext,
+          }));
         }
       } finally {
         if (!cancelled) {
@@ -1082,7 +1091,10 @@ export function ConfiguracionPage() {
       setSavingLanding(true);
       await api.put('/landing-config', landingForm);
     } catch (saveError) {
-      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la landing. Revisá el slug y los datos públicos.' }));
+      setError(describeApiError(saveError, {
+        fallback: 'No pudimos guardar la landing. Revisá el slug y los datos públicos.',
+        planErrorContext,
+      }));
     } finally {
       setSavingLanding(false);
     }
@@ -1151,7 +1163,10 @@ export function ConfiguracionPage() {
         defaultSucursalId: publicBookingSettingsForm.defaultSucursalId || null,
       });
     } catch (saveError) {
-      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar la configuración de reservas públicas.' }));
+      setError(describeApiError(saveError, {
+        fallback: 'No pudimos guardar la configuración de reservas públicas.',
+        planErrorContext,
+      }));
     } finally {
       setSavingPublicBookingSettings(false);
     }

@@ -3,6 +3,10 @@ import axios from 'axios';
 type ErrorOptions = {
   fallback?: string;
   authAction?: 'login';
+  planErrorContext?: {
+    isSuperadmin?: boolean;
+    accountId?: string | null;
+  };
 };
 
 type ApiValidationPayload = {
@@ -12,12 +16,24 @@ type ApiValidationPayload = {
   loginUrl?: string;
   loginEmail?: string;
   fields?: Record<string, string>;
+  feature?: string;
+  limitKey?: string;
+  currentUsage?: number;
+  limit?: number;
+  realPlan?: string;
+  effectivePlan?: string;
+  requiredPlan?: string;
+  upgradeCta?: {
+    label?: string;
+    target?: string;
+  };
 };
 
 export type ApiErrorAction = {
   type: 'link';
   to: string;
   labelKey: string;
+  label?: string;
 };
 
 export type ApiErrorDescriptor = {
@@ -174,6 +190,36 @@ export function describeApiError(error: unknown, options: ErrorOptions = {}): Ap
     const rawBackendMessage = typeof payload?.message === 'string'
       ? payload.message
       : null;
+
+    if (status === 403 && (payload?.code === 'PLAN_FEATURE_REQUIRED' || payload?.code === 'PLAN_LIMIT_REACHED')) {
+      if (payload.realPlan && payload.effectivePlan && payload.realPlan !== payload.effectivePlan) {
+        return {
+          message: 'Detectamos una inconsistencia técnica entre el plan real y los beneficios activos de esta cuenta. Reintentá o revisalo desde Superadmin.',
+        };
+      }
+
+      if (options.planErrorContext?.isSuperadmin && options.planErrorContext.accountId) {
+        return {
+          message: backendMessage || 'Esta cuenta no tiene acceso operativo suficiente para esta acción.',
+          action: {
+            type: 'link',
+            to: `/app/sistema/beneficios?accountId=${options.planErrorContext.accountId}`,
+            labelKey: 'common.actions.upgradePlan',
+            label: 'Otorgar beneficio',
+          },
+        };
+      }
+
+      return {
+        message: backendMessage || 'Esta cuenta no tiene acceso operativo suficiente para esta acción.',
+        action: {
+          type: 'link',
+          to: payload.upgradeCta?.target || '/app/configuracion?tab=plan',
+          labelKey: 'common.actions.upgradePlan',
+          label: payload.upgradeCta?.label || 'Mejorar plan',
+        },
+      };
+    }
 
     if (status === 403 && rawBackendMessage?.toLowerCase().includes('límite de barberos habilitados')) {
       return {

@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { createBarberiaSchema, updateBarberiaSchema, createSucursalSchema, updateSucursalSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
-import { resolveAccountEntitlements } from '../lib/account';
+import { resolveAccountEntitlements, sendPlanFeatureRequired, sendPlanLimitReached } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';
 
 function hasPlatformSuperadminAccess(platformRole?: string | null) {
@@ -128,12 +128,18 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
       const branchLimit = entitlements?.limits.branches ?? null;
       const canUseMultipleBranches = entitlements?.features.includes('MULTI_BRANCH') ?? false;
 
-      if (branchLimit !== null && count >= branchLimit) {
-        return reply.forbidden('Tu plan actual no permite crear más barberías.');
+      if (entitlements && branchLimit !== null && count >= branchLimit) {
+        return sendPlanLimitReached(reply, {
+          entitlements,
+          limitKey: 'branches',
+          currentUsage: count,
+          limit: branchLimit,
+          message: 'Llegaste al límite de sucursales de tu plan. Mejorá a Multi para operar varias sucursales.',
+        });
       }
 
-      if (count >= 1 && !canUseMultipleBranches) {
-        return reply.forbidden('Tu plan actual no habilita múltiples barberías.');
+      if (entitlements && count >= 1 && !canUseMultipleBranches) {
+        return sendPlanFeatureRequired(reply, entitlements, 'MULTI_BRANCH', 'Llegaste al límite de sucursales de tu plan. Mejorá a Multi para operar varias sucursales.');
       }
     }
 

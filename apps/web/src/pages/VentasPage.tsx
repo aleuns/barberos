@@ -217,7 +217,7 @@ export function VentasPage() {
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState(10);
   const hasMountedSucursalState = useRef(false);
-  const canUseInventoryProducts = accountHasFeature(account?.plan, 'ADVANCED_INVENTORY');
+  const canUseInventoryProducts = accountHasFeature(account, 'ADVANCED_INVENTORY');
   const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const isProfessionalPortal = effectiveRole === 'BARBERO';
   const canCreateProducts = canAccessPermission(effectiveRole, 'inventory');

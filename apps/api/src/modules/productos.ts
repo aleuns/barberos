@@ -8,7 +8,10 @@ import { requireTenant } from '../middlewares/tenant';
 import { changeProductStock } from '../services/commerce';
 
 async function requireAdvancedInventory(request: Parameters<typeof requireAccountFeature>[0], reply: Parameters<typeof requireAccountFeature>[1]) {
-  return requireAccountFeature(request, reply, 'ADVANCED_INVENTORY', 'Tu plan actual no incluye productos ni gestión de inventario.');
+  const denied = await requireAccountFeature(request, reply, 'ADVANCED_INVENTORY', 'Tu plan actual no incluye productos ni gestión de inventario.');
+  if (denied) {
+    return;
+  }
 }
 
 async function ensureProveedor(barberiaId: string, proveedorId?: string | null) {

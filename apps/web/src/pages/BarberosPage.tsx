@@ -100,7 +100,7 @@ type ViewMode = 'list' | 'form' | 'services';
 
 export function BarberosPage() {
   useI18n();
-  const { sucursales, activeSucursalId } = useAuth();
+  const { sucursales, activeSucursalId, account, user } = useAuth();
   const [barberos, setBarberos] = useState<Barber[]>([]);
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -118,6 +118,16 @@ export function BarberosPage() {
   const [savingPublicAvailabilityId, setSavingPublicAvailabilityId] = useState<string | null>(null);
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState<string | null>(null);
+
+  function describePageError(error: unknown, fallback: string) {
+    return describeApiError(error, {
+      fallback,
+      planErrorContext: {
+        isSuperadmin: user?.platformRole === 'SUPERADMIN',
+        accountId: account?.id ?? null,
+      },
+    });
+  }
   const [removePhoto, setRemovePhoto] = useState(false);
   const [accessBusyBarberId, setAccessBusyBarberId] = useState<string | null>(null);
   const [accessUsers, setAccessUsers] = useState<AccessUser[]>([]);
@@ -129,7 +139,7 @@ export function BarberosPage() {
       const { data } = await api.get<{ items: AccessUser[] }>('/account/users');
       setAccessUsers(data.items);
     } catch (loadError) {
-      setError(describeApiError(loadError, { fallback: 'No pudimos cargar los datos del acceso activo de algunos profesionales.' }));
+      setError(describePageError(loadError, 'No pudimos cargar los datos del acceso activo de algunos profesionales.'));
     } finally {
       setAccessUsersLoading(false);
     }
@@ -176,7 +186,7 @@ export function BarberosPage() {
         setPublicConfigMessage('La configuración pública de landing no está disponible para esta cuenta o todavía no fue habilitada.');
       }
     } catch (loadError) {
-      setError(describeApiError(loadError, { fallback: 'No pudimos cargar el equipo. Intentá nuevamente.' }));
+      setError(describePageError(loadError, 'No pudimos cargar el equipo. Intentá nuevamente.'));
     } finally {
       setLoading(false);
     }
@@ -354,7 +364,7 @@ export function BarberosPage() {
       setNotice(successNotice);
       setViewMode('list');
     } catch (submitError) {
-      setError(describeApiError(submitError, { fallback: 'No pudimos guardar el profesional. Revisá los datos e intentá nuevamente.' }));
+      setError(describePageError(submitError, 'No pudimos guardar el profesional. Revisá los datos e intentá nuevamente.'));
     } finally {
       setSaving(false);
     }
@@ -374,7 +384,7 @@ export function BarberosPage() {
       }
       await load();
     } catch (deleteError) {
-      setError(describeApiError(deleteError, { fallback: 'No pudimos desactivar el profesional. Intentá nuevamente.' }));
+      setError(describePageError(deleteError, 'No pudimos desactivar el profesional. Intentá nuevamente.'));
     }
   }
 
@@ -407,7 +417,7 @@ export function BarberosPage() {
       }
       await load();
     } catch (accessError) {
-      setError(describeApiError(accessError, { fallback: 'No pudimos gestionar el acceso del profesional.' }));
+      setError(describePageError(accessError, 'No pudimos gestionar el acceso del profesional.'));
     } finally {
       setAccessBusyBarberId(null);
     }
@@ -423,7 +433,7 @@ export function BarberosPage() {
       setNotice('Se revoco la invitacion pendiente del profesional.');
       await load();
     } catch (revokeError) {
-      setError(describeApiError(revokeError, { fallback: 'No pudimos revocar la invitacion pendiente.' }));
+      setError(describePageError(revokeError, 'No pudimos revocar la invitacion pendiente.'));
     } finally {
       setAccessBusyBarberId(null);
     }
@@ -440,7 +450,7 @@ export function BarberosPage() {
       await load();
       await loadAccessUsers();
     } catch (revokeError) {
-      setError(describeApiError(revokeError, { fallback: 'No pudimos revocar el acceso activo del profesional.' }));
+      setError(describePageError(revokeError, 'No pudimos revocar el acceso activo del profesional.'));
     } finally {
       setAccessBusyBarberId(null);
     }
@@ -535,7 +545,7 @@ export function BarberosPage() {
       setSavingPublicServicesId(barberoId);
       await api.put(`/landing-config/professional-services/${barberoId}`, { serviceIds: target.serviceIds });
     } catch (saveError) {
-      setError(describeApiError(saveError, { fallback: 'No pudimos guardar los servicios públicos de este profesional.' }));
+      setError(describePageError(saveError, 'No pudimos guardar los servicios públicos de este profesional.'));
     } finally {
       setSavingPublicServicesId(null);
     }
@@ -554,7 +564,7 @@ export function BarberosPage() {
         availability: target.availability.filter((range) => range.startTime && range.endTime),
       });
     } catch (saveError) {
-      setError(describeApiError(saveError, { fallback: 'No pudimos guardar la agenda pública de este profesional.' }));
+      setError(describePageError(saveError, 'No pudimos guardar la agenda pública de este profesional.'));
     } finally {
       setSavingPublicAvailabilityId(null);
     }

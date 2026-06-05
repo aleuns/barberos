@@ -3,7 +3,34 @@ import { accountPlanToPaidPlanId, canUseFeature as sharedCanUseFeature, hasAccou
 export type FrontendAccountFeature = 'ADVANCED_INVENTORY' | 'PURCHASING' | 'CUSTOM_BRANDING' | 'PUBLIC_BOOKING' | 'MULTI_BRANCH' | 'ACCOUNT_LANDING' | 'PROFESSIONAL_SERVICE_ASSIGNMENT' | 'MULTI_BRANCH_LANDING';
 export type FrontendSubscriptionStatus = 'TRIAL' | 'PENDING_PAYMENT' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'PAUSED' | 'PAST_DUE' | 'GRACE_PERIOD' | 'PAYMENT_FAILED' | 'SUSPENDED' | 'CANCELLED';
 
-export function accountHasFeature(plan: AccountPlan | null | undefined, feature: FrontendAccountFeature) {
+type FeatureSource = AccountPlan | null | undefined | {
+  plan?: AccountPlan | null;
+  effectivePlan?: AccountPlan | null;
+  effectiveFeatures?: readonly string[] | null;
+};
+
+function resolveSourcePlan(source: FeatureSource) {
+  if (!source) {
+    return null;
+  }
+
+  if (typeof source === 'string') {
+    return source;
+  }
+
+  return source.effectivePlan ?? source.plan ?? null;
+}
+
+export function accountHasFeature(source: FeatureSource, feature: FrontendAccountFeature) {
+  if (!source) {
+    return true;
+  }
+
+  if (typeof source === 'object' && Array.isArray(source.effectiveFeatures)) {
+    return source.effectiveFeatures.includes(feature);
+  }
+
+  const plan = resolveSourcePlan(source);
   if (!plan) {
     return true;
   }
@@ -11,7 +38,16 @@ export function accountHasFeature(plan: AccountPlan | null | undefined, feature:
   return hasAccountFeature(plan, feature);
 }
 
-export function canUseFeature(plan: AccountPlan | null | undefined, feature: FrontendAccountFeature) {
+export function canUseFeature(source: FeatureSource, feature: FrontendAccountFeature) {
+  if (!source) {
+    return true;
+  }
+
+  if (typeof source === 'object' && Array.isArray(source.effectiveFeatures)) {
+    return source.effectiveFeatures.includes(feature);
+  }
+
+  const plan = resolveSourcePlan(source);
   if (!plan) {
     return true;
   }

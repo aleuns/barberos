@@ -9,7 +9,10 @@ import { requireTenant } from '../middlewares/tenant';
 import { changeProductStock, createCashMovement, createProveedorCuentaMovimiento } from '../services/commerce';
 
 async function requirePurchasing(request: Parameters<typeof requireAccountFeature>[0], reply: Parameters<typeof requireAccountFeature>[1]) {
-  return requireAccountFeature(request, reply, 'PURCHASING', 'Tu plan actual no incluye compras ni proveedores.');
+  const denied = await requireAccountFeature(request, reply, 'PURCHASING', 'Tu plan actual no incluye compras ni proveedores.');
+  if (denied) {
+    return;
+  }
 }
 
 type Tx = Prisma.TransactionClient;

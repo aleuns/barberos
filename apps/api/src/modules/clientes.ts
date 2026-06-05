@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { clienteSchema, cobroClienteSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
-import { resolveAccountEntitlements, resolveTenantAccount } from '../lib/account';
+import { resolveAccountEntitlements, resolveTenantAccount, sendPlanLimitReached } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';
 import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
@@ -178,8 +178,14 @@ export async function registerClienteRoutes(app: FastifyInstance) {
 
       const entitlements = account.id ? await resolveAccountEntitlements(account.id) : null;
       const limit = entitlements?.limits.clients ?? null;
-      if (limit !== null && count >= limit) {
-        return reply.forbidden('Tu plan actual alcanzó el límite de clientes disponibles.');
+      if (entitlements && limit !== null && count >= limit) {
+        return sendPlanLimitReached(reply, {
+          entitlements,
+          limitKey: 'clients',
+          currentUsage: count,
+          limit,
+          message: 'Tu plan actual alcanzó el límite de clientes disponibles.',
+        });
       }
     }
 

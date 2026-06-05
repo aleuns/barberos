@@ -66,14 +66,14 @@ const defaultPlanCatalog: Record<AccountPlan, {
 }> = {
   INITIAL: {
     name: `Trial ${INITIAL_TRIAL_DAYS} dias`,
-    description: 'Acceso inicial sin cargo con las mismas funcionalidades que Profesional y hasta 2 barberos.',
+    description: 'Acceso inicial sin cargo con operación base y hasta 2 barberos.',
     currency: DEFAULT_BILLING_CURRENCY,
     publiclyAvailable: true,
     sortOrder: 10,
     maxBranches: 1,
     maxBarbers: 2,
     maxUsers: null,
-    featuresJson: ['AGENDA', 'CLIENTES', 'DASHBOARD', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING'],
+    featuresJson: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT'],
   },
   PROFESSIONAL: {
     name: 'Profesional',
@@ -84,7 +84,7 @@ const defaultPlanCatalog: Record<AccountPlan, {
     maxBranches: 1,
     maxBarbers: 5,
     maxUsers: null,
-    featuresJson: ['AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING'],
+    featuresJson: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT'],
   },
   MULTI_BRANCH: {
     name: 'Multi Sucursal',
@@ -95,7 +95,7 @@ const defaultPlanCatalog: Record<AccountPlan, {
     maxBranches: null,
     maxBarbers: null,
     maxUsers: null,
-    featuresJson: ['AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING', 'MULTI_BRANCH'],
+    featuresJson: ['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'MULTI_BRANCH_LANDING'],
   },
 };
 

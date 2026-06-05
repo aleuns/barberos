@@ -187,7 +187,7 @@ function getRoleOptions(actorRole: UserRole | null) {
 }
 
 export function AccountUsersPage() {
-  const { activeBarberiaId, effectiveRole } = useAuth();
+  const { activeBarberiaId, effectiveRole, account, user } = useAuth();
   const { t } = useI18n();
   const locale = typeof navigator !== 'undefined' ? navigator.language : 'es-AR';
 
@@ -204,6 +204,16 @@ export function AccountUsersPage() {
   const [error, setError] = useState<ApiErrorDescriptor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastInvitationUrl, setLastInvitationUrl] = useState<string | null>(null);
+
+  function describePageError(error: unknown, fallback: string) {
+    return describeApiError(error, {
+      fallback,
+      planErrorContext: {
+        isSuperadmin: user?.platformRole === 'SUPERADMIN',
+        accountId: account?.id ?? null,
+      },
+    });
+  }
 
   const canManageUsers = effectiveRole === 'OWNER' || effectiveRole === 'ADMIN';
   const currentRoleOptions = getRoleOptions(effectiveRole);
@@ -292,7 +302,7 @@ export function AccountUsersPage() {
     try {
       await Promise.all([loadUsers(), loadBarbers()]);
     } catch (loadError) {
-      setError(describeApiError(loadError, { fallback: 'No pudimos cargar los usuarios de la cuenta.' }));
+      setError(describePageError(loadError, 'No pudimos cargar los usuarios de la cuenta.'));
     } finally {
       setLoading(false);
     }
@@ -317,7 +327,7 @@ export function AccountUsersPage() {
       setSelectedUser(data);
       setForm(buildFormFromUser(data));
     } catch (loadError) {
-      setError(describeApiError(loadError, { fallback: 'No pudimos cargar el editor del usuario.' }));
+      setError(describePageError(loadError, 'No pudimos cargar el editor del usuario.'));
     } finally {
       setEditorLoading(false);
     }
@@ -440,7 +450,7 @@ export function AccountUsersPage() {
       setNotice(messages.join(' '));
       await openEditor({ mode: 'edit', membershipId: refreshedUser.id });
     } catch (saveError) {
-      setError(describeApiError(saveError, { fallback: 'No pudimos guardar los cambios del usuario.' }));
+      setError(describePageError(saveError, 'No pudimos guardar los cambios del usuario.'));
     } finally {
       setSaving(false);
     }
@@ -462,7 +472,7 @@ export function AccountUsersPage() {
       setNotice('Profesional vinculado con acceso activo.');
       await openEditor({ mode: 'edit', membershipId: selectedUser.id });
     } catch (actionError) {
-      setError(describeApiError(actionError, { fallback: 'No pudimos vincular el profesional.' }));
+      setError(describePageError(actionError, 'No pudimos vincular el profesional.'));
     } finally {
       setProcessingAction(null);
     }
@@ -483,7 +493,7 @@ export function AccountUsersPage() {
       setNotice('Acceso profesional desvinculado.');
       await openEditor({ mode: 'edit', membershipId: selectedUser.id });
     } catch (actionError) {
-      setError(describeApiError(actionError, { fallback: 'No pudimos desvincular el profesional.' }));
+      setError(describePageError(actionError, 'No pudimos desvincular el profesional.'));
     } finally {
       setProcessingAction(null);
     }
@@ -519,7 +529,7 @@ export function AccountUsersPage() {
       setNotice(resend ? 'Invitación reenviada al correo actualizado.' : 'Invitación creada con el correo actualizado.');
       await openEditor({ mode: 'edit', membershipId: selectedUser.id });
     } catch (actionError) {
-      setError(describeApiError(actionError, { fallback: 'No pudimos gestionar la invitación.' }));
+      setError(describePageError(actionError, 'No pudimos gestionar la invitación.'));
     } finally {
       setProcessingAction(null);
     }
@@ -540,7 +550,7 @@ export function AccountUsersPage() {
       setNotice('Invitación pendiente revocada.');
       await openEditor({ mode: 'edit', membershipId: selectedUser.id });
     } catch (actionError) {
-      setError(describeApiError(actionError, { fallback: 'No pudimos revocar la invitación.' }));
+      setError(describePageError(actionError, 'No pudimos revocar la invitación.'));
     } finally {
       setProcessingAction(null);
     }
@@ -561,7 +571,7 @@ export function AccountUsersPage() {
       setNotice('Acceso profesional revocado.');
       await openEditor({ mode: 'edit', membershipId: selectedUser.id });
     } catch (actionError) {
-      setError(describeApiError(actionError, { fallback: 'No pudimos revocar el acceso profesional.' }));
+      setError(describePageError(actionError, 'No pudimos revocar el acceso profesional.'));
     } finally {
       setProcessingAction(null);
     }

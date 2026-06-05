@@ -5,6 +5,7 @@ import { Prisma, TwoFactorMethod } from '@prisma/client';
 import { INITIAL_TRIAL_DAYS, JwtPayload, loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
 import { z } from 'zod';
 import { buildAccessDecision } from '../lib/account-access';
+import { resolveAccountEntitlements } from '../lib/account';
 import { env } from '../lib/env';
 import { sendMail } from '../lib/mail';
 import { createInitialSubscriptionWithSnapshot, serializeSubscription } from '../lib/payments';
@@ -243,14 +244,26 @@ async function buildUniqueAccountSlug(tx: any, businessName: string) {
   return `${base}-${Date.now()}`;
 }
 
-function serializeAccount(account: any) {
+async function serializeAccount(account: any) {
   if (!account) {
     return null;
   }
 
+  const entitlements = await resolveAccountEntitlements(account.id);
+
   return {
     id: account.id,
     plan: account.plan,
+    realPlan: entitlements?.realPlan ?? account.plan,
+    effectivePlan: entitlements?.effectivePlan ?? account.plan,
+    effectiveFeatures: entitlements?.features ?? [],
+    effectiveLimits: entitlements?.limits ?? {
+      branches: null,
+      barbers: null,
+      users: null,
+      clients: null,
+    },
+    accessReason: entitlements?.accessReason ?? null,
     businessName: account.businessName,
     phone: account.phone,
     countryCode: account.countryCode,
@@ -480,7 +493,7 @@ export async function serializeSession(
     securitySetupRequired,
     localSuperadminTwoFactorBypassEnabled: env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION,
     impersonation: options?.impersonation ?? null,
-    account: serializeAccount(accessibleAccount),
+    account: await serializeAccount(accessibleAccount),
     accessDecision,
   };
 }
@@ -534,7 +547,7 @@ async function serializeCurrentUser(
     securitySetupRequired,
     localSuperadminTwoFactorBypassEnabled: env.LOCAL_DISABLE_SUPERADMIN_2FA_RESTRICTION,
     impersonation: options?.impersonation ?? null,
-    account: serializeAccount(accessibleAccount),
+    account: await serializeAccount(accessibleAccount),
     accessDecision,
   };
 }

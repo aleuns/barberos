@@ -8,7 +8,10 @@ import { requireTenant } from '../middlewares/tenant';
 import { changeProductStock } from '../services/commerce';
 
 async function requireAdvancedInventory(request: Parameters<typeof requireAccountFeature>[0], reply: Parameters<typeof requireAccountFeature>[1]) {
-  return requireAccountFeature(request, reply, 'ADVANCED_INVENTORY', 'Tu plan actual no incluye inventario avanzado.');
+  const denied = await requireAccountFeature(request, reply, 'ADVANCED_INVENTORY', 'Tu plan actual no incluye inventario avanzado.');
+  if (denied) {
+    return;
+  }
 }
 
 export async function registerInventarioRoutes(app: FastifyInstance) {

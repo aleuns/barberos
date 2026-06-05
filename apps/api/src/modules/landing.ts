@@ -495,18 +495,18 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   const publicBookingRequestsAccess = [requireAuth, requireTenant, requirePermission('appointments')];
 
   app.get('/landing-config', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     return loadLandingConfiguration(request.tenant!.barberiaId);
   });
 
   app.put('/landing-config', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const input = landingConfigSchema.parse(request.body ?? {});
@@ -606,9 +606,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.post('/landing-config/demo-seed', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     if (request.tenant?.role !== 'OWNER') {
@@ -686,9 +686,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.post('/landing-config/banner-image', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const file = await request.file();
@@ -725,9 +725,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.delete('/landing-config/banner-image', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const config = await ensureLandingConfigRecord(request.tenant!.barberiaId);
@@ -746,9 +746,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.post('/landing-config/gallery/:index/image', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { index?: string };
@@ -805,9 +805,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.delete('/landing-config/gallery/:index/image', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no permite publicar una landing propia.');
+    const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { index?: string };
@@ -879,9 +879,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.get('/public-booking-settings', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite configurar reservas públicas.');
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no incluye Reservas públicas. Mejorá tu plan para recibir solicitudes desde tu landing.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const settings = await ensureBarberiaSettings(request.tenant!.barberiaId);
@@ -903,9 +903,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   });
 
   app.put('/public-booking-settings', { preHandler: landingAccess }, async (request, reply) => {
-    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite configurar reservas públicas.');
+    const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no incluye Reservas públicas. Mejorá tu plan para recibir solicitudes desde tu landing.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const input = publicBookingSettingsSchema.parse(request.body ?? {});
@@ -961,7 +961,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.put('/landing-config/professional-services/:professionalId', { preHandler: landingAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'Tu plan actual no permite asociar servicios a profesionales para la landing.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { professionalId?: string };
@@ -1023,7 +1023,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.put('/landing-config/professional-availability/:professionalId', { preHandler: landingAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite configurar disponibilidad pública por profesional.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { professionalId?: string };
@@ -1078,7 +1078,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.get('/public-booking-requests', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const query = publicBookingRequestsQuerySchema.parse(request.query ?? {});
@@ -1103,7 +1103,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.get('/public-booking-requests/:id', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { id: string };
@@ -1152,7 +1152,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.patch('/public-booking-requests/:id', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { id: string };
@@ -1250,7 +1250,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.post('/public-booking-requests/:id/notify', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { id: string };
@@ -1380,7 +1380,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.post('/public-booking-requests/:id/approve', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { id: string };
@@ -1536,7 +1536,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
   app.post('/public-booking-requests/:id/reject', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'PUBLIC_BOOKING', 'Tu plan actual no permite gestionar solicitudes públicas de turnos.');
     if (denied) {
-      return denied;
+      return;
     }
 
     const params = request.params as { id: string };

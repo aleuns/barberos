@@ -1,11 +1,11 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { accountAddonCatalog, accountFeatureSchema, type AccountFeature, accountPlanFeatures, type AccountPlan, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
+import { accountAddonCatalog, accountFeatureSchema, type AccountFeature, accountPlanFeatures, type AccountPlan, getAccountPlanLimit } from '@barberos/shared';
 import { prisma } from './prisma';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { buildAccessDecision, resolveEffectiveSubscriptionStatus, type AccessDecision } from './account-access';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 
-type AccountEntitlements = {
+export type AccountEntitlements = {
   accountId: string;
   realPlan: AccountPlan;
   effectivePlan: AccountPlan;
@@ -22,6 +22,115 @@ type AccountEntitlements = {
   };
   features: AccountFeature[];
 };
+
+export type AccountLimitKey = 'branches' | 'barbers' | 'users' | 'clients';
+
+type PlanErrorPayload = {
+  code: 'PLAN_FEATURE_REQUIRED' | 'PLAN_LIMIT_REACHED';
+  message: string;
+  feature: string;
+  limitKey?: string;
+  currentUsage?: number;
+  limit?: number;
+  realPlan: string;
+  effectivePlan: string;
+  requiredPlan?: string;
+  upgradeCta: {
+    label: string;
+    target: '/app/configuracion?tab=plan';
+  };
+};
+
+const defaultUpgradeCta = {
+  label: 'Mejorar plan',
+  target: '/app/configuracion?tab=plan' as const,
+};
+
+const featureRequiredPlanByFeature: Partial<Record<AccountFeature, AccountPlan>> = {
+  ACCOUNT_LANDING: 'MULTI_BRANCH',
+  PUBLIC_BOOKING: 'MULTI_BRANCH',
+  MULTI_BRANCH: 'MULTI_BRANCH',
+};
+
+const limitFeatureByKey: Record<AccountLimitKey, string> = {
+  branches: 'MULTI_BRANCH',
+  barbers: 'BARBERS',
+  users: 'USERS',
+  clients: 'CLIENTS',
+};
+
+const limitRequiredPlanByKey: Partial<Record<AccountLimitKey, AccountPlan>> = {
+  branches: 'MULTI_BRANCH',
+};
+
+function resolveAccessDeniedMessage(reason: string) {
+  switch (reason) {
+    case 'ACCOUNT_DELETED':
+      return 'La cuenta está eliminada y no puede operar sobre esta función.';
+    case 'ACCOUNT_INACTIVE':
+      return 'La cuenta está desactivada y no puede operar sobre esta función.';
+    case 'PAYMENT_REQUIRED':
+      return 'La cuenta no tiene acceso operativo disponible en este momento.';
+    case 'SUBSCRIPTION_PAUSED':
+      return 'La suscripción está pausada y no puede operar sobre esta función.';
+    case 'SUBSCRIPTION_SUSPENDED':
+      return 'La suscripción está suspendida y no puede operar sobre esta función.';
+    case 'SUBSCRIPTION_CANCELLED':
+      return 'La suscripción está cancelada y no puede operar sobre esta función.';
+    default:
+      return 'La cuenta no tiene acceso operativo disponible en este momento.';
+  }
+}
+
+function buildPlanFeatureErrorPayload(entitlements: AccountEntitlements, feature: AccountFeature, message: string): PlanErrorPayload {
+  return {
+    code: 'PLAN_FEATURE_REQUIRED',
+    message,
+    feature,
+    realPlan: entitlements.realPlan,
+    effectivePlan: entitlements.effectivePlan,
+    requiredPlan: featureRequiredPlanByFeature[feature],
+    upgradeCta: defaultUpgradeCta,
+  };
+}
+
+function buildPlanLimitErrorPayload(input: {
+  entitlements: AccountEntitlements;
+  limitKey: AccountLimitKey;
+  currentUsage: number;
+  limit: number;
+  message: string;
+}): PlanErrorPayload {
+  return {
+    code: 'PLAN_LIMIT_REACHED',
+    message: input.message,
+    feature: limitFeatureByKey[input.limitKey],
+    limitKey: input.limitKey,
+    currentUsage: input.currentUsage,
+    limit: input.limit,
+    realPlan: input.entitlements.realPlan,
+    effectivePlan: input.entitlements.effectivePlan,
+    requiredPlan: limitRequiredPlanByKey[input.limitKey],
+    upgradeCta: defaultUpgradeCta,
+  };
+}
+
+export function sendPlanFeatureRequired(reply: FastifyReply, entitlements: AccountEntitlements, feature: AccountFeature, message: string) {
+  return reply.code(403).send(buildPlanFeatureErrorPayload(entitlements, feature, message));
+}
+
+export function sendPlanLimitReached(
+  reply: FastifyReply,
+  input: {
+    entitlements: AccountEntitlements;
+    limitKey: AccountLimitKey;
+    currentUsage: number;
+    limit: number;
+    message: string;
+  },
+) {
+  return reply.code(403).send(buildPlanLimitErrorPayload(input));
+}
 
 function resolveEffectivePlan(input: { realPlan: AccountPlan; accessDecision: AccessDecision }) {
   const candidate = input.accessDecision.accessOverlay?.effectivePlan;
@@ -237,6 +346,7 @@ export async function resolveTenantAccount(request: FastifyRequest) {
       id: tenant.accountId,
       plan: tenant.effectiveAccountPlan ?? tenant.accountPlan,
       realPlan: tenant.accountPlan,
+      effectivePlan: tenant.effectiveAccountPlan ?? tenant.accountPlan,
     };
   }
 
@@ -257,6 +367,7 @@ export async function resolveTenantAccount(request: FastifyRequest) {
         id: barberia.cuenta.id,
         plan: barberia.cuenta.plan,
         realPlan: barberia.cuenta.plan,
+        effectivePlan: barberia.cuenta.plan,
       }
     : null;
 }
@@ -264,17 +375,25 @@ export async function resolveTenantAccount(request: FastifyRequest) {
 export async function requireAccountFeature(request: FastifyRequest, reply: FastifyReply, feature: AccountFeature, message: string) {
   const tenant = request.tenant;
   if (!tenant?.accountId) {
-    return;
+    return false;
   }
 
   const entitlements = await resolveAccountEntitlements(tenant.accountId);
   if (!entitlements) {
-    return;
+    return false;
+  }
+
+  if (!entitlements.accessDecision.canAccessDashboard) {
+    reply.forbidden(resolveAccessDeniedMessage(entitlements.accessReason));
+    return true;
   }
 
   if (!entitlements.features.includes(feature)) {
-    return reply.forbidden(message);
+    sendPlanFeatureRequired(reply, entitlements, feature, message);
+    return true;
   }
+
+  return false;
 }
 
 export async function enforceAccountLimit(
@@ -286,18 +405,32 @@ export async function enforceAccountLimit(
 ) {
   const tenant = request.tenant;
   if (!tenant?.accountId) {
-    return;
+    return false;
   }
 
   const entitlements = await resolveAccountEntitlements(tenant.accountId);
   if (!entitlements) {
-    return;
+    return false;
+  }
+
+  if (!entitlements.accessDecision.canAccessDashboard) {
+    reply.forbidden(resolveAccessDeniedMessage(entitlements.accessReason));
+    return true;
   }
 
   const limit = entitlements.limits[limitKey];
   if (limit !== null && currentCount >= limit) {
-    return reply.forbidden(message);
+    sendPlanLimitReached(reply, {
+      entitlements,
+      limitKey,
+      currentUsage: currentCount,
+      limit,
+      message,
+    });
+    return true;
   }
+
+  return false;
 }
 
 export async function getPublicAccountBySlug(slug: string) {
@@ -327,16 +460,21 @@ export async function getPublicAccountBySlug(slug: string) {
     return null;
   }
 
+  const entitlements = await resolveAccountEntitlements(account.id);
+  const features = new Set(entitlements?.features ?? []);
+
   return {
     id: account.id,
     slug: account.slug,
     plan: account.plan,
+    realPlan: entitlements?.realPlan ?? account.plan,
+    effectivePlan: entitlements?.effectivePlan ?? account.plan,
     businessName: account.businessName,
     phone: account.phone,
     features: {
-      customBranding: hasAccountFeature(account.plan, 'CUSTOM_BRANDING'),
-      publicBooking: hasAccountFeature(account.plan, 'PUBLIC_BOOKING'),
-      multiBranch: hasAccountFeature(account.plan, 'MULTI_BRANCH'),
+      customBranding: features.has('CUSTOM_BRANDING'),
+      publicBooking: features.has('PUBLIC_BOOKING'),
+      multiBranch: features.has('MULTI_BRANCH'),
     },
     branding: account.branding
       ? {

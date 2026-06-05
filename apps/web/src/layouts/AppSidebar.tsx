@@ -75,7 +75,7 @@ function SidebarLeafLink({ item, collapsed, onNavigate }: { item: SidebarLeaf; c
   const location = useLocation();
   const { account } = useAuth();
   const active = isActivePath(location.pathname, item);
-  const disabled = item.requiredFeature ? !accountHasFeature(account?.plan, item.requiredFeature) : false;
+  const disabled = item.requiredFeature ? !accountHasFeature(account, item.requiredFeature) : false;
 
   return (
     <Link
@@ -114,7 +114,7 @@ function SidebarGroupBlock({
   const location = useLocation();
   const { account } = useAuth();
   const groupActive = isActivePath(location.pathname, { path: group.path, activePaths: group.activePaths });
-  const disabled = group.requiredFeature ? !accountHasFeature(account?.plan, group.requiredFeature) : false;
+  const disabled = group.requiredFeature ? !accountHasFeature(account, group.requiredFeature) : false;
 
   return (
     <div className="sidebar-group-shell">

@@ -102,6 +102,13 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
     accountId: barberia.cuenta?.id ?? null,
     accountPlan: accountEntitlements?.realPlan ?? barberia.cuenta?.plan ?? null,
     effectiveAccountPlan: accountEntitlements?.effectivePlan ?? barberia.cuenta?.plan ?? null,
+    effectiveAccountFeatures: accountEntitlements?.features ?? [],
+    effectiveAccountLimits: accountEntitlements?.limits ?? {
+      branches: null,
+      barbers: null,
+      users: null,
+      clients: null,
+    },
     accountAccessReason: accountEntitlements?.accessReason ?? null,
     barberiaId,
     sucursalId: activeSucursal?.id ?? null,

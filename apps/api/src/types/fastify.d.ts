@@ -1,5 +1,6 @@
 import 'fastify';
 import { UserRole, AccountPlan, PlatformRole } from '@prisma/client';
+import type { AccountFeature } from '@barberos/shared';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -27,6 +28,13 @@ declare module 'fastify' {
       accountId: string | null;
       accountPlan: AccountPlan | null;
       effectiveAccountPlan: AccountPlan | null;
+      effectiveAccountFeatures: AccountFeature[];
+      effectiveAccountLimits: {
+        branches: number | null;
+        barbers: number | null;
+        users: number | null;
+        clients: number | null;
+      };
       accountAccessReason: string | null;
       barberiaId: string;
       sucursalId: string | null;

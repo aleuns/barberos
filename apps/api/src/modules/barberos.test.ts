@@ -290,7 +290,10 @@ test('cuenta INITIAL sin overlay bloquea al superar el límite de profesionales'
     });
 
     assert.equal(response.statusCode, 403);
-    assert.match(response.body, /límite de barberos habilitados/i);
+    const body = response.json() as { code: string; limitKey: string; message: string };
+    assert.equal(body.code, 'PLAN_LIMIT_REACHED');
+    assert.equal(body.limitKey, 'barbers');
+    assert.equal(body.message, 'Llegaste al límite de profesionales de tu plan. Mejorá tu plan para agregar más.');
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -433,7 +436,10 @@ test('cuenta INITIAL con overlay MULTI revocado o vencido vuelve a bloquear por 
     });
 
     assert.equal(response.statusCode, 403);
-    assert.match(response.body, /límite de barberos habilitados/i);
+    const body = response.json() as { code: string; limitKey: string; message: string };
+    assert.equal(body.code, 'PLAN_LIMIT_REACHED');
+    assert.equal(body.limitKey, 'barbers');
+    assert.equal(body.message, 'Llegaste al límite de profesionales de tu plan. Mejorá tu plan para agregar más.');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

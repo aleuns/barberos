@@ -6,6 +6,16 @@ import { getActiveBarberiaRole } from './permissions';
 type AccountState = {
   id: string;
   plan: AccountPlan;
+  realPlan?: AccountPlan | null;
+  effectivePlan?: AccountPlan | null;
+  effectiveFeatures?: string[];
+  effectiveLimits?: {
+    branches: number | null;
+    barbers: number | null;
+    users: number | null;
+    clients: number | null;
+  };
+  accessReason?: string | null;
   businessName: string;
   phone: string | null;
   countryCode: string;
