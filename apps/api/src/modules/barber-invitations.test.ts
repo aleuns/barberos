@@ -434,15 +434,16 @@ test('aceptar invitación pública crea usuario nuevo, membership y acceso', asy
       url: '/api/auth/professional-invitations/accept',
       payload: {
         token: createBody.delivery.testToken,
-        name: 'Nuevo Profesional',
         password: 'Segura1234',
       },
     });
 
     assert.equal(acceptResponse.statusCode, 200);
-    const acceptBody = acceptResponse.json() as { accepted: boolean; userCreated: boolean; userId: string };
+    const acceptBody = acceptResponse.json() as { accepted: boolean; userCreated: boolean; userId: string; token: string; activeBarberiaId: string | null };
     assert.equal(acceptBody.accepted, true);
     assert.equal(acceptBody.userCreated, true);
+    assert.ok(acceptBody.token);
+    assert.equal(acceptBody.activeBarberiaId, fixture.barberiaId);
 
     const membership = await prisma.usuarioBarberia.findUniqueOrThrow({
       where: {
@@ -465,12 +466,18 @@ test('aceptar invitación pública crea usuario nuevo, membership y acceso', asy
       where: { barberId: barber.id },
       select: { status: true, acceptedByUserId: true },
     });
+    const createdUser = await prisma.usuario.findUniqueOrThrow({
+      where: { id: acceptBody.userId },
+      select: { nombre: true, apellido: true },
+    });
 
     assert.equal(membership.rol, 'BARBERO');
     assert.equal(membership.activo, true);
     assert.equal(access?.source, 'INVITATION');
     assert.equal(invitation.status, 'ACCEPTED');
     assert.equal(invitation.acceptedByUserId, acceptBody.userId);
+    assert.equal(createdUser.nombre, barber.nombre);
+    assert.equal(createdUser.apellido, barber.apellido);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -600,7 +607,6 @@ test('si el email ya existe, aceptar requiere iniciar sesión con ese usuario', 
       url: '/api/auth/professional-invitations/accept',
       payload: {
         token: createBody.delivery.testToken,
-        name: 'No importa',
         password: 'Segura1234',
       },
     });
@@ -615,6 +621,8 @@ test('si el email ya existe, aceptar requiere iniciar sesión con ese usuario', 
       },
     });
     assert.equal(authenticatedAccept.statusCode, 200);
+    assert.ok((authenticatedAccept.json() as { token: string; activeBarberiaId: string | null }).token);
+    assert.equal((authenticatedAccept.json() as { token: string; activeBarberiaId: string | null }).activeBarberiaId, fixture.barberiaId);
 
     const access = await prisma.barberAccess.findFirst({
       where: {

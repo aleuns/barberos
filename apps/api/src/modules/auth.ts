@@ -1780,12 +1780,27 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         password: input.password ?? null,
       }));
 
+      const user = await findUserForAuth({ id: result.userId });
+      if (!user) {
+        throw new Error('No pudimos reconstruir la sesión del profesional aceptado.');
+      }
+
+      const visibleBarberias = await loadVisibleBarberiasForUser(user);
+      const session = await serializeSession(
+        app,
+        user,
+        result.invitation.barberiaId,
+        result.invitation.sucursalId ?? undefined,
+        visibleBarberias,
+      );
+
       return {
         accepted: true,
         userCreated: result.userCreated,
         userId: result.userId,
         barberId: result.invitation.barberId,
         barberiaId: result.invitation.barberiaId,
+        ...session,
       };
     } catch (error) {
       if (isProfessionalInvitationError(error)) {

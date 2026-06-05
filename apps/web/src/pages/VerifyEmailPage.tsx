@@ -1,9 +1,46 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 type VerificationState = 'loading' | 'success' | 'error';
+
+type AcceptedProfessionalInvitationResponse = {
+  accepted: boolean;
+  userCreated: boolean;
+  userId: string;
+  barberId: string;
+  barberiaId: string;
+  token: string;
+  user: {
+    id: string;
+    nombre: string;
+    apellido: string;
+    email: string;
+    platformRole?: 'USER' | 'SUPERADMIN';
+    emailVerified?: boolean;
+    emailVerifiedAt?: string | null;
+    twoFactorEnabled?: boolean;
+    twoFactorMethod?: 'TOTP' | 'EMAIL' | null;
+    recoveryCodesRemaining?: number;
+  };
+  barberias: Array<{ id: string; nombre: string; rol: string; activa: boolean }>;
+  activeBarberiaId: string | null;
+  sucursales: Array<{ id: string; nombre: string; activa: boolean }>;
+  activeSucursalId: string | null;
+  allSucursales?: boolean;
+  securitySetupRequired?: boolean;
+  localSuperadminTwoFactorBypassEnabled?: boolean;
+  impersonation?: null;
+  account: unknown;
+  accessDecision: {
+    canAccessDashboard: boolean;
+    status: string;
+    reason: string;
+    redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled';
+  } | null;
+};
 
 type ProfessionalInvitationPreview = {
   invitationId: string;
@@ -32,6 +69,8 @@ function resolveProfessionalInvitationMessage(preview: ProfessionalInvitationPre
 }
 
 export function VerifyEmailPage() {
+  const navigate = useNavigate();
+  const { applySessionPayload } = useAuth();
   const [searchParams] = useSearchParams();
   const flow = searchParams.get('flow');
   const isSetupFlow = flow === 'setup';
@@ -50,7 +89,6 @@ export function VerifyEmailPage() {
         ? 'Estamos revisando la invitación para mostrarte el siguiente paso correcto.'
         : 'Validando tu correo...',
   );
-  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -179,12 +217,6 @@ export function VerifyEmailPage() {
       return;
     }
 
-    if (!useCurrentSession && name.trim().length === 0) {
-      setState('error');
-      setMessage('Debes indicar tu nombre para aceptar la invitación.');
-      return;
-    }
-
     if (!useCurrentSession && password.trim().length < 8) {
       setState('error');
       setMessage('La contraseña debe tener al menos 8 caracteres.');
@@ -202,12 +234,32 @@ export function VerifyEmailPage() {
     setMessage('Aceptando la invitación...');
 
     try {
-      await api.post('/auth/professional-invitations/accept', useCurrentSession ? { token } : { token, name, password }, useCurrentSession ? undefined : { headers: { Authorization: undefined } });
+      const { data } = await api.post<AcceptedProfessionalInvitationResponse>(
+        '/auth/professional-invitations/accept',
+        useCurrentSession ? { token } : { token, password },
+        useCurrentSession ? undefined : { headers: { Authorization: undefined } },
+      );
+
+      applySessionPayload({
+        token: data.token,
+        user: data.user,
+        barberias: data.barberias,
+        activeBarberiaId: data.activeBarberiaId,
+        sucursales: data.sucursales,
+        activeSucursalId: data.activeSucursalId,
+        allSucursales: data.allSucursales,
+        securitySetupRequired: data.securitySetupRequired,
+        localSuperadminTwoFactorBypassEnabled: data.localSuperadminTwoFactorBypassEnabled,
+        impersonation: data.impersonation,
+        account: data.account as any,
+        accessDecision: data.accessDecision,
+      });
+
       setState('success');
-      setMessage('La invitación quedó aceptada. Ya puedes ingresar con tu acceso profesional.');
-      setName('');
+      setMessage('La invitación quedó aceptada. Te estamos llevando a tu perfil.');
       setPassword('');
       setConfirmPassword('');
+      navigate('/app/mi-perfil', { replace: true });
     } catch (error) {
       setState('error');
       setMessage(humanizeApiError(error, { fallback: 'No pudimos aceptar la invitación. Pedí un nuevo enlace.' }));
@@ -267,10 +319,6 @@ export function VerifyEmailPage() {
 
             {preview.resolution === 'SIGNUP_REQUIRED' ? (
               <form className="space-y-4" onSubmit={(event) => void handleProfessionalInvitationSubmit(event)}>
-                <label className="block text-sm text-stone-700">
-                  <span className="mb-2 block font-medium">Nombre y apellido</span>
-                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={name} onChange={(event) => setName(event.target.value)} />
-                </label>
                 <label className="block text-sm text-stone-700">
                   <span className="mb-2 block font-medium">Nueva contraseña</span>
                   <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" value={password} onChange={(event) => setPassword(event.target.value)} />

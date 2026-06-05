@@ -179,6 +179,7 @@ type AuthContextValue = AuthState & {
   verifyTwoFactor: (payload: { challengeId: string; code: string; trustDevice?: boolean; deviceLabel?: string | null }) => Promise<SessionPayload>;
   resendTwoFactorEmail: (challengeId: string) => Promise<{ resent: boolean; expiresAt: string; maskedEmail?: string | null }>;
   register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string; benefitCode?: string }) => Promise<SessionPayload>;
+  applySessionPayload: (payload: SessionPayload) => void;
   createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
   refresh: () => Promise<void>;
@@ -358,6 +359,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       verifyTwoFactor,
       resendTwoFactorEmail,
       register,
+      applySessionPayload: applySession,
       createBarberia,
       logout,
       refresh,

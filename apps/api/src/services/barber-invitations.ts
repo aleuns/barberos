@@ -542,17 +542,15 @@ export async function acceptBarberInvitation(
       throw buildInvitationError('BarberInvitationAuthRequiredError', 'Ya existe un usuario con este email. Iniciá sesión para aceptar la invitación.');
     }
 
-    const name = input.name?.trim() ?? '';
     const password = input.password?.trim() ?? '';
-    if (name.length === 0 || password.length < 8) {
-      throw buildInvitationError('BarberInvitationConflictError', 'Debes indicar nombre y una contraseña válida para aceptar la invitación.');
+    if (password.length < 8) {
+      throw buildInvitationError('BarberInvitationConflictError', 'Debes indicar una contraseña válida para aceptar la invitación.');
     }
 
-    const parsedName = splitFullName(name);
     const createdUser = await db.usuario.create({
       data: {
-        nombre: parsedName.nombre,
-        apellido: parsedName.apellido,
+        nombre: invitation.barber.nombre.trim() || 'Profesional',
+        apellido: invitation.barber.apellido.trim() || '',
         email: normalizedEmail,
         passwordHash: await bcrypt.hash(password, 10),
         platformRole: 'USER',
