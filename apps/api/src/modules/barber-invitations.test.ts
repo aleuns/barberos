@@ -289,6 +289,71 @@ test('reenviar crea una nueva invitación y supersede la pendiente anterior', as
   }
 });
 
+test('reenviar usa el email actual de la ficha cuando no se informa otro', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const wrongEmail = `wrong-${Date.now()}@example.com`;
+    const correctEmail = `correct-${Date.now()}@example.com`;
+    const barber = await createBarberProfile({
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      nombre: 'Invitado',
+      apellido: 'FichaActualizada',
+      email: wrongEmail,
+    });
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/invitations`,
+      headers: ownerAuthHeader(app, fixture),
+    });
+    assert.equal(firstResponse.statusCode, 201);
+
+    const updateResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/barberos/${barber.id}`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {
+        nombre: barber.nombre,
+        apellido: barber.apellido,
+        telefono: barber.telefono,
+        email: correctEmail,
+        colorCalendario: barber.colorCalendario,
+        porcentajeComision: barber.porcentajeComision,
+        publicRole: null,
+        bioShort: null,
+        observaciones: null,
+      },
+    });
+    assert.equal(updateResponse.statusCode, 200);
+
+    const resendResponse = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/invitations/resend`,
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(resendResponse.statusCode, 200);
+    const resendBody = resendResponse.json() as {
+      invitation: { email: string };
+    };
+    assert.equal(resendBody.invitation.email, correctEmail);
+
+    const latestInvitation = await prisma.barberInvitation.findFirstOrThrow({
+      where: { barberId: barber.id },
+      orderBy: { createdAt: 'desc' },
+      select: { email: true },
+    });
+    assert.equal(latestInvitation.email, correctEmail);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('revocar marca la invitación pendiente como revocada', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

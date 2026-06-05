@@ -9,8 +9,21 @@ export function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
   const flow = searchParams.get('flow');
   const isSetupFlow = flow === 'setup';
-  const [state, setState] = useState<VerificationState>(isSetupFlow ? 'success' : 'loading');
-  const [message, setMessage] = useState(isSetupFlow ? 'Definí tu contraseña para completar el acceso.' : 'Validando tu correo...');
+  const isProfessionalInvitationFlow = flow === 'professional-invitation';
+  const hasAuthenticatedSession = Boolean(api.defaults.headers.common.Authorization);
+  const [state, setState] = useState<VerificationState>(
+    isSetupFlow || isProfessionalInvitationFlow ? 'success' : 'loading',
+  );
+  const [message, setMessage] = useState(
+    isSetupFlow
+      ? 'Definí tu contraseña para completar el acceso.'
+      : isProfessionalInvitationFlow
+        ? hasAuthenticatedSession
+          ? 'Aceptá la invitación para vincular tu acceso profesional.'
+          : 'Completá tus datos para aceptar la invitación. Si ya tienes una cuenta con este email, inicia sesión y vuelve a abrir el enlace.'
+        : 'Validando tu correo...',
+  );
+  const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -30,6 +43,16 @@ export function VerifyEmailPage() {
       return;
     }
 
+    if (isProfessionalInvitationFlow) {
+      setState('success');
+      setMessage(
+        hasAuthenticatedSession
+          ? 'Aceptá la invitación para vincular tu acceso profesional.'
+          : 'Completá tus datos para aceptar la invitación. Si ya tienes una cuenta con este email, inicia sesión y vuelve a abrir el enlace.',
+      );
+      return;
+    }
+
     void api.post('/auth/email-verification/confirm', { token })
       .then((response) => {
         setState('success');
@@ -39,7 +62,7 @@ export function VerifyEmailPage() {
         setState('error');
         setMessage(humanizeApiError(error, { fallback: 'No pudimos validar el correo. Pedí un nuevo enlace desde Seguridad.' }));
       });
-  }, [isSetupFlow, searchParams]);
+  }, [hasAuthenticatedSession, isProfessionalInvitationFlow, isSetupFlow, searchParams]);
 
   async function handleSetupSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,13 +104,84 @@ export function VerifyEmailPage() {
     }
   }
 
+  async function handleProfessionalInvitationSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = searchParams.get('token');
+
+    if (!token) {
+      setState('error');
+      setMessage('Falta el token de invitación. Pedí un nuevo correo.');
+      return;
+    }
+
+    if (!hasAuthenticatedSession && name.trim().length === 0) {
+      setState('error');
+      setMessage('Debes indicar tu nombre para aceptar la invitación.');
+      return;
+    }
+
+    if (!hasAuthenticatedSession && password.trim().length < 8) {
+      setState('error');
+      setMessage('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+
+    if (!hasAuthenticatedSession && password !== confirmPassword) {
+      setState('error');
+      setMessage('Las contraseñas no coinciden.');
+      return;
+    }
+
+    setSubmitting(true);
+    setState('loading');
+    setMessage('Aceptando la invitación...');
+
+    try {
+      await api.post('/auth/professional-invitations/accept', hasAuthenticatedSession
+        ? { token }
+        : { token, name, password });
+      setState('success');
+      setMessage('La invitación quedó aceptada. Ya puedes ingresar con tu acceso profesional.');
+      setName('');
+      setPassword('');
+      setConfirmPassword('');
+    } catch (error) {
+      setState('error');
+      setMessage(humanizeApiError(error, { fallback: 'No pudimos aceptar la invitación. Pedí un nuevo enlace.' }));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="grid min-h-screen place-items-center bg-stone-100 p-6">
       <div className="w-full max-w-xl rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
         <p className="text-sm uppercase tracking-[0.2em] text-copper">Barber Manager</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{isSetupFlow ? 'Activación de acceso' : 'Validación de correo'}</h1>
         <p className={`mt-4 text-sm leading-7 ${state === 'error' ? 'text-rose-700' : 'text-stone-700'}`}>{message}</p>
-        {isSetupFlow ? (
+        {isProfessionalInvitationFlow ? (
+          <form className="mt-6 space-y-4" onSubmit={handleProfessionalInvitationSubmit}>
+            {!hasAuthenticatedSession ? (
+              <>
+                <label className="block text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Nombre y apellido</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={name} onChange={(event) => setName(event.target.value)} />
+                </label>
+                <label className="block text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Nueva contraseña</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
+                </label>
+                <label className="block text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Repetir contraseña</span>
+                  <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+                </label>
+              </>
+            ) : null}
+            <button type="submit" disabled={submitting} className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {submitting ? 'Aceptando...' : hasAuthenticatedSession ? 'Aceptar invitación' : 'Crear acceso y aceptar invitación'}
+            </button>
+          </form>
+        ) : isSetupFlow ? (
           <form className="mt-6 space-y-4" onSubmit={handleSetupSubmit}>
             <label className="block text-sm text-stone-700">
               <span className="mb-2 block font-medium">Nueva contraseña</span>

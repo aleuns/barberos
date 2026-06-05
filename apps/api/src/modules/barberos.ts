@@ -1033,7 +1033,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       const result = await prisma.$transaction((tx) => resendBarberInvitation(tx, {
         barberId: barbero.id,
         actorUserId: request.authUser!.id,
-        email: input.email,
+        email: input.email?.trim() || barbero.email?.trim() || undefined,
       }));
 
       const delivery = await deliverBarberInvitationEmail({

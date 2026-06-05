@@ -390,7 +390,7 @@ export function BarberosPage() {
 
     try {
       if (barbero.accessStatus === 'PENDING_INVITATION') {
-        await api.post(`/barberos/${barbero.id}/invitations/resend`);
+        await api.post(`/barberos/${barbero.id}/invitations/resend`, { email: barbero.email });
         setNotice('Se reenvio la invitacion del profesional.');
       } else if (barbero.accessStatus === 'LINKED') {
         await api.post(`/barberos/${barbero.id}/access`, { sendActivationEmail: true });
