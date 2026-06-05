@@ -689,6 +689,7 @@ export const barberoSchema = z.object({
   apellido: z.string().min(2),
   telefono: z.string().min(6),
   email: z.string().email().optional().or(z.literal('')),
+  accessEmail: z.string().email().optional().or(z.literal('')),
   createUserAccess: z.boolean().optional().default(false),
   sendActivationEmail: z.boolean().optional().default(false),
   fotoUrl: z.string().url().optional().or(z.literal('')).or(z.null()),

@@ -384,8 +384,12 @@ async function loadProfessionalSummaryByUser(barberiaId: string, input: { userId
     latestInvitationExpiresAt: latestInvitation?.expiresAt ?? null,
   });
 
+  const visibleBarberProfile = accessStatus === 'REVOKED_ACCESS'
+    ? null
+    : barberProfile;
+
   return {
-    barberProfile,
+    barberProfile: visibleBarberProfile,
     accessStatus,
     pendingInvitation: accessStatus === 'PENDING_INVITATION' && latestInvitation
       ? serializeInvitation(latestInvitation)

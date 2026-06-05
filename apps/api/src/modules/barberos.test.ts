@@ -443,7 +443,8 @@ test('crear profesional con invitación automática deja acceso pendiente y no c
         nombre: 'Invitado',
         apellido: 'Profesional',
         telefono: '123456789',
-        email: `invite-${Date.now()}@example.com`,
+        email: 'contacto@example.com',
+        accessEmail: `invite-${Date.now()}@example.com`,
         createUserAccess: true,
         sendActivationEmail: true,
         colorCalendario: '#a95d2d',
@@ -456,6 +457,7 @@ test('crear profesional con invitación automática deja acceso pendiente y no c
     assert.equal(response.json().accessStatus, 'PENDING_INVITATION');
     assert.equal(response.json().invitationCreated, true);
     assert.ok(response.json().pendingInvitation);
+    assert.equal(response.json().pendingInvitation.email.includes('invite-'), true);
 
     const createdBarber = await prisma.barbero.findUniqueOrThrow({
       where: { id: response.json().id },
@@ -472,6 +474,153 @@ test('crear profesional con invitación automática deja acceso pendiente y no c
 
     assert.equal(activeAccess, null);
     assert.ok(pendingInvitation);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cambiar email con invitación pendiente supersede la anterior y crea una nueva', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const barber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        nombre: 'Cambio',
+        apellido: 'Pendiente',
+        telefono: '555555111',
+        email: 'contacto@example.com',
+      },
+    });
+
+    const originalInvitation = await prisma.barberInvitation.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: barber.id,
+        email: 'old-access@example.com',
+        tokenHash: `token-change-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        invitedByUserId: fixture.ownerId,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+        lastSentAt: new Date(),
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/access/change-email`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: { email: 'new-access@example.com' },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().accessStatus, 'PENDING_INVITATION');
+    assert.equal(response.json().invitation.email, 'new-access@example.com');
+
+    const previous = await prisma.barberInvitation.findUniqueOrThrow({
+      where: { id: originalInvitation.id },
+      select: { status: true, supersededByInvitationId: true },
+    });
+    const latest = await prisma.barberInvitation.findFirstOrThrow({
+      where: { barberId: barber.id },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, email: true, status: true },
+    });
+
+    assert.equal(previous.status, 'REVOKED');
+    assert.equal(previous.supersededByInvitationId, latest.id);
+    assert.equal(latest.email, 'new-access@example.com');
+    assert.equal(latest.status, 'PENDING');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cambiar email con acceso activo pide confirmación, revoca acceso y crea nueva invitación', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const barber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        nombre: 'Cambio',
+        apellido: 'Activo',
+        telefono: '555555222',
+        email: 'contacto@example.com',
+      },
+    });
+
+    const access = await prisma.barberAccess.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        barberId: barber.id,
+        userId: fixture.barberUserId,
+        status: 'ACTIVE',
+        source: 'MANUAL_LINK',
+        invitedEmail: fixture.barberUserEmail,
+        activatedAt: new Date(),
+      },
+    });
+
+    const firstAttempt = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/access/change-email`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: { email: 'replacement@example.com' },
+    });
+
+    assert.equal(firstAttempt.statusCode, 409);
+    assert.equal(firstAttempt.json().requiresConfirmation, true);
+
+    const confirmed = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/access/change-email`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: { email: 'replacement@example.com', confirmRevokeActiveAccess: true },
+    });
+
+    assert.equal(confirmed.statusCode, 200);
+    const revokedAccess = await prisma.barberAccess.findUniqueOrThrow({
+      where: { id: access.id },
+      select: { status: true, revokeReason: true },
+    });
+    const invitation = await prisma.barberInvitation.findFirstOrThrow({
+      where: { barberId: barber.id },
+      orderBy: { createdAt: 'desc' },
+      select: { email: true, status: true },
+    });
+
+    assert.equal(revokedAccess.status, 'REVOKED');
+    assert.equal(revokedAccess.revokeReason, 'ACCESS_EMAIL_CHANGED');
+    assert.equal(invitation.email, 'replacement@example.com');
+    assert.equal(invitation.status, 'PENDING');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

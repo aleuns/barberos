@@ -44,6 +44,11 @@ const revokeBarberoAccessSchema = z.object({
   reason: z.string().trim().min(1).max(160).optional(),
 }).strict();
 
+const changeBarberoAccessEmailSchema = z.object({
+  email: z.string().trim().email('Ingresá un email válido.'),
+  confirmRevokeActiveAccess: z.boolean().optional().default(false),
+}).strict();
+
 const optionalProfileTextSchema = z.string().trim().max(240).optional().or(z.literal('')).nullable();
 const optionalProfileUrlSchema = z.string().trim().url().optional().or(z.literal('')).nullable();
 
@@ -343,6 +348,7 @@ function serializeBarberAccessSummary(input: {
 
   return {
     usuarioId,
+    accessEmail: input.latestInvitation?.email ?? null,
     accessStatus: resolveAccessStatus({
       associatedUserId: usuarioId,
       latestAccess: input.latestAccess,
@@ -694,8 +700,9 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     }
 
     const normalizedEmail = input.email?.trim().toLowerCase() || null;
+    const normalizedAccessEmail = input.accessEmail?.trim().toLowerCase() || normalizedEmail;
 
-    if (input.createUserAccess && !normalizedEmail) {
+    if (input.createUserAccess && !normalizedAccessEmail) {
       return reply.code(422).send({
         error: 'REQUEST_ERROR',
         message: 'Debes indicar un email para invitar al profesional.',
@@ -737,13 +744,13 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
           rawToken: string;
         } | null = null;
 
-        if (input.createUserAccess && input.sendActivationEmail && normalizedEmail) {
+        if (input.createUserAccess && normalizedAccessEmail) {
           invitationResult = await createBarberInvitation(tx, {
             cuentaId: account?.id ?? null,
             barberiaId: request.tenant!.barberiaId,
             sucursalId: activeSucursalId,
             barberId: barbero.id,
-            email: normalizedEmail,
+            email: normalizedAccessEmail,
             invitedByUserId: request.authUser!.id,
             actorUserId: request.authUser?.id ?? null,
           });
@@ -755,7 +762,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         };
       });
 
-      const delivery = result.invitationResult
+      const delivery = result.invitationResult && input.sendActivationEmail
         ? await deliverBarberInvitationEmail({
             email: result.invitationResult.invitation.email,
             nombre: `${result.barbero.nombre} ${result.barbero.apellido}`.trim(),
@@ -928,6 +935,124 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       revokedAccessId: revoked.id,
       userId: revoked.userId,
     };
+  });
+
+  app.post('/barberos/:id/access/change-email', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id: string };
+    const input = changeBarberoAccessEmailSchema.parse(request.body ?? {});
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const barbero = await prisma.barbero.findFirst({
+      where: {
+        id: params.id,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: {
+        id: true,
+        cuentaId: true,
+        sucursalId: true,
+        nombre: true,
+        apellido: true,
+      },
+    });
+
+    if (!barbero) {
+      return reply.notFound('Barbero no encontrado');
+    }
+
+    const activeAccess = await getActiveBarberAccessForBarber(prisma, {
+      barberId: barbero.id,
+    });
+
+    if (activeAccess && !input.confirmRevokeActiveAccess) {
+      return reply.code(409).send({
+        error: 'REQUEST_ERROR',
+        message: 'Esto revocará el acceso actual y enviará una nueva invitación al nuevo correo. El usuario anterior no será eliminado.',
+        requiresConfirmation: true,
+      });
+    }
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        if (activeAccess) {
+          await revokeBarberAccess(tx, {
+            accessId: activeAccess.id,
+            actorUserId: request.authUser?.id ?? null,
+            revokeReason: 'ACCESS_EMAIL_CHANGED',
+          });
+        }
+
+        const latestInvitation = await tx.barberInvitation.findFirst({
+          where: { barberId: barbero.id },
+          orderBy: [{ createdAt: 'desc' }],
+          select: { id: true },
+        });
+
+        const invitationResult = latestInvitation
+          ? await resendBarberInvitation(tx, {
+              barberId: barbero.id,
+              actorUserId: request.authUser!.id,
+              email: input.email,
+            })
+          : await createBarberInvitation(tx, {
+              cuentaId: barbero.cuentaId ?? null,
+              barberiaId: request.tenant!.barberiaId,
+              sucursalId: barbero.sucursalId ?? activeSucursalId,
+              barberId: barbero.id,
+              email: input.email,
+              invitedByUserId: request.authUser!.id,
+              actorUserId: request.authUser?.id ?? null,
+            });
+
+        await tx.technicalAuditLog.create({
+          data: {
+            actorUserId: request.authUser?.id ?? null,
+            action: 'PROFESSIONAL_ACCESS_EMAIL_CHANGED',
+            entityType: 'PROFESSIONAL_ACCESS',
+            entityId: barbero.id,
+            metadataJson: {
+              barberId: barbero.id,
+              barberiaId: request.tenant!.barberiaId,
+              cuentaId: barbero.cuentaId ?? null,
+              newEmail: input.email.trim().toLowerCase(),
+              revokedActiveAccessId: activeAccess?.id ?? null,
+            },
+          },
+        });
+
+        return invitationResult;
+      });
+
+      const delivery = await deliverBarberInvitationEmail({
+        email: result.invitation.email,
+        nombre: `${barbero.nombre} ${barbero.apellido}`.trim(),
+        rawToken: result.rawToken,
+        expiresAt: result.invitation.expiresAt,
+      });
+
+      return reply.code(200).send({
+        ok: true,
+        accessStatus: 'PENDING_INVITATION',
+        invitation: serializeBarberInvitation(result.invitation),
+        invitationDelivery: delivery,
+      });
+    } catch (error) {
+      if (isBarberInvitationError(error)) {
+        return replyBarberInvitationError(reply, error);
+      }
+
+      if (isBarberAccessConflictError(error)) {
+        return reply.conflict(error.message);
+      }
+
+      throw error;
+    }
   });
 
   app.post('/barberos/:id/invitations', { preHandler: barberAccess }, async (request, reply) => {

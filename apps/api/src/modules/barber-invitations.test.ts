@@ -477,7 +477,7 @@ test('aceptar invitación pública crea usuario nuevo, membership y acceso', asy
   }
 });
 
-test('si el email ya existe, aceptar desde la invitación actualiza la clave y vincula el acceso', async () => {
+test('si el email ya existe, aceptar requiere iniciar sesión con ese usuario', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
 
@@ -515,11 +515,21 @@ test('si el email ya existe, aceptar desde la invitación actualiza la clave y v
       url: '/api/auth/professional-invitations/accept',
       payload: {
         token: createBody.delivery.testToken,
-        name: 'Existente Usuario',
-        password: 'NuevaClave1234',
+        name: 'No importa',
+        password: 'Segura1234',
       },
     });
-    assert.equal(unauthenticatedAccept.statusCode, 200);
+    assert.equal(unauthenticatedAccept.statusCode, 409);
+
+    const authenticatedAccept = await app.inject({
+      method: 'POST',
+      url: '/api/auth/professional-invitations/accept',
+      headers: userAuthHeader(app, { userId: existingUser.id, email }),
+      payload: {
+        token: createBody.delivery.testToken,
+      },
+    });
+    assert.equal(authenticatedAccept.statusCode, 200);
 
     const access = await prisma.barberAccess.findFirst({
       where: {
@@ -538,18 +548,9 @@ test('si el email ya existe, aceptar desde la invitación actualiza la clave y v
       },
       select: { rol: true },
     });
-    const refreshedUser = await prisma.usuario.findUniqueOrThrow({
-      where: { id: existingUser.id },
-      select: {
-        emailVerifiedAt: true,
-        passwordHash: true,
-      },
-    });
 
     assert.ok(access);
     assert.equal(membership.rol, 'BARBERO');
-    assert.ok(refreshedUser.emailVerifiedAt);
-    assert.equal(await bcrypt.compare('NuevaClave1234', refreshedUser.passwordHash), true);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
