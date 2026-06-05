@@ -1,5 +1,6 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
 import { formatUtcDateInputValue, formatUtcTimeInputValue, hasAccountFeature, normalizeWhatsappPhone } from '@barberos/shared';
+import { normalizePhone } from '../lib/phone';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
@@ -96,11 +97,6 @@ const DEFAULT_SETTINGS: PublicBookingSettingsSnapshot = {
   publicBookingRequireTransactionalConsent: true,
   publicBookingAskMarketingConsent: true,
 };
-
-function normalizePhone(value: string | null | undefined) {
-  const digits = (value ?? '').replace(/\D+/g, '');
-  return digits.length >= 6 ? digits : null;
-}
 
 function toDateOnly(value: Date | string) {
   const date = typeof value === 'string' ? new Date(value) : value;

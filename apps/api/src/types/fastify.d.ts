@@ -3,6 +3,7 @@ import { UserRole, AccountPlan, PlatformRole } from '@prisma/client';
 
 declare module 'fastify' {
   interface FastifyRequest {
+    rawBody?: string;
     authUser?: {
       id: string;
       email: string;

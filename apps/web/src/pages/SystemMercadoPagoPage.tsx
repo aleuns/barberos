@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
 
 type RuntimeConfigSource = 'database' | 'environment_fallback' | 'missing';
-type EnvironmentSection = 'smtp' | 'mercadopago' | 'rebill' | 'server';
+type EnvironmentSection = 'whatsapp' | 'smtp' | 'mercadopago' | 'rebill' | 'server';
 
 type MercadoPagoConfigResponse = {
   source: RuntimeConfigSource;
@@ -57,6 +57,31 @@ type SmtpConfigResponse = {
   secrets: {
     user: { maskedValue: string | null; lastFour: string | null };
     pass: { maskedValue: string | null; lastFour: string | null };
+  };
+};
+
+type WhatsAppConfigResponse = {
+  source: RuntimeConfigSource;
+  sourceLabel: 'DB_ENCRYPTED' | 'ENVIRONMENT_FALLBACK' | 'MISSING';
+  operational: boolean;
+  provider: 'META_CLOUD' | null;
+  enabled: boolean;
+  phoneNumberId: string | null;
+  businessAccountId: string | null;
+  webhookUrl: string | null;
+  lastError: string | null;
+  databaseConfigured: boolean;
+  environmentFallbackAvailable: boolean;
+  warningCode: string | null;
+  warningMessage: string | null;
+  warningHint: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  sources: Record<string, RuntimeConfigSource>;
+  secrets: {
+    accessToken: { maskedValue: string | null; lastFour: string | null };
+    verifyToken: { maskedValue: string | null; lastFour: string | null };
+    appSecret: { maskedValue: string | null; lastFour: string | null };
   };
 };
 
@@ -161,6 +186,25 @@ type RebillConnectionTestResponse = {
   };
 };
 
+type WhatsAppTestResponse = {
+  ok: boolean;
+  message?: string;
+  source?: RuntimeConfigSource;
+  warningMessage?: string | null;
+  phoneNumber?: {
+    id: string;
+    displayPhoneNumber: string | null;
+    verifiedName: string | null;
+    qualityRating: string | null;
+    nameStatus: string | null;
+  };
+  delivery?: {
+    accepted: boolean;
+    messageId: string | null;
+    recipient: string | null;
+  };
+};
+
 type MercadoPagoDraftState = {
   environment: 'sandbox' | 'production';
   sellerUserId: string;
@@ -184,6 +228,17 @@ type SmtpDraftState = {
   replyTo: string;
   user: string;
   pass: string;
+};
+
+type WhatsAppDraftState = {
+  provider: 'META_CLOUD';
+  enabled: boolean;
+  phoneNumberId: string;
+  businessAccountId: string;
+  webhookUrl: string;
+  accessToken: string;
+  verifyToken: string;
+  appSecret: string;
 };
 
 type RebillDraftState = {
@@ -234,6 +289,17 @@ const initialSmtpDraft: SmtpDraftState = {
   replyTo: '',
   user: '',
   pass: '',
+};
+
+const initialWhatsAppDraft: WhatsAppDraftState = {
+  provider: 'META_CLOUD',
+  enabled: false,
+  phoneNumberId: '',
+  businessAccountId: '',
+  webhookUrl: '',
+  accessToken: '',
+  verifyToken: '',
+  appSecret: '',
 };
 
 const initialRebillDraft: RebillDraftState = {
@@ -343,31 +409,41 @@ function VariableTable({ rows, revealedRows, onToggleReveal, onEdit }: {
 }
 
 export function SystemMercadoPagoPage() {
-  const [activeSection, setActiveSection] = useState<EnvironmentSection>('smtp');
+  const [activeSection, setActiveSection] = useState<EnvironmentSection>('whatsapp');
   const [runtimeSecrets, setRuntimeSecrets] = useState<RuntimeSecretsResponse | null>(null);
+  const [whatsAppConfig, setWhatsAppConfig] = useState<WhatsAppConfigResponse | null>(null);
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfigResponse | null>(null);
   const [mercadoPagoConfig, setMercadoPagoConfig] = useState<MercadoPagoConfigResponse | null>(null);
   const [rebillConfig, setRebillConfig] = useState<RebillConfigResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [whatsAppDraft, setWhatsAppDraft] = useState<WhatsAppDraftState>(initialWhatsAppDraft);
   const [smtpDraft, setSmtpDraft] = useState<SmtpDraftState>(initialSmtpDraft);
   const [mercadoPagoDraft, setMercadoPagoDraft] = useState<MercadoPagoDraftState>(initialMercadoPagoDraft);
   const [rebillDraft, setRebillDraft] = useState<RebillDraftState>(initialRebillDraft);
+  const [editingWhatsApp, setEditingWhatsApp] = useState(false);
   const [editingSmtp, setEditingSmtp] = useState(false);
   const [editingMercadoPago, setEditingMercadoPago] = useState(false);
   const [editingRebill, setEditingRebill] = useState(false);
+  const [savingWhatsApp, setSavingWhatsApp] = useState(false);
   const [savingSmtp, setSavingSmtp] = useState(false);
   const [savingMercadoPago, setSavingMercadoPago] = useState(false);
   const [savingRebill, setSavingRebill] = useState(false);
+  const [importingWhatsApp, setImportingWhatsApp] = useState(false);
   const [importingSmtp, setImportingSmtp] = useState(false);
   const [importingMercadoPago, setImportingMercadoPago] = useState(false);
   const [importingRebill, setImportingRebill] = useState(false);
+  const [testingWhatsApp, setTestingWhatsApp] = useState(false);
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [testingSubscription, setTestingSubscription] = useState(false);
   const [testingRebillConnection, setTestingRebillConnection] = useState(false);
+  const [whatsAppStatusMessage, setWhatsAppStatusMessage] = useState<string | null>(null);
   const [smtpStatusMessage, setSmtpStatusMessage] = useState<string | null>(null);
   const [mercadoPagoStatusMessage, setMercadoPagoStatusMessage] = useState<string | null>(null);
   const [rebillStatusMessage, setRebillStatusMessage] = useState<string | null>(null);
+  const [whatsAppTestTarget, setWhatsAppTestTarget] = useState('');
+  const [whatsAppTestMessage, setWhatsAppTestMessage] = useState('Mensaje de prueba desde Superadmin de Barberos.Fashion.');
+  const [whatsAppTestResult, setWhatsAppTestResult] = useState<WhatsAppTestResponse | null>(null);
   const [smtpTestTarget, setSmtpTestTarget] = useState('');
   const [smtpTestResult, setSmtpTestResult] = useState<SmtpTestResponse | null>(null);
   const [connectionResult, setConnectionResult] = useState<ConnectionTestResponse | null>(null);
@@ -378,12 +454,15 @@ export function SystemMercadoPagoPage() {
   const [testSubscriptionResult, setTestSubscriptionResult] = useState<TestSubscriptionResponse | null>(null);
   const [revealedRows, setRevealedRows] = useState<Record<string, boolean>>({});
   const [showSecretInputs, setShowSecretInputs] = useState<Record<string, boolean>>({});
+  const whatsAppEditorRef = useRef<HTMLFormElement | null>(null);
   const smtpEditorRef = useRef<HTMLFormElement | null>(null);
   const mercadoPagoEditorRef = useRef<HTMLFormElement | null>(null);
   const rebillEditorRef = useRef<HTMLFormElement | null>(null);
 
   function focusEditor(section: EnvironmentSection) {
-    const target = section === 'smtp'
+    const target = section === 'whatsapp'
+      ? whatsAppEditorRef.current
+      : section === 'smtp'
       ? smtpEditorRef.current
       : section === 'mercadopago'
         ? mercadoPagoEditorRef.current
@@ -397,6 +476,12 @@ export function SystemMercadoPagoPage() {
     requestAnimationFrame(() => {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  }
+
+  function startEditingWhatsApp() {
+    setActiveSection('whatsapp');
+    setEditingWhatsApp(true);
+    focusEditor('whatsapp');
   }
 
   function startEditingSmtp() {
@@ -419,18 +504,30 @@ export function SystemMercadoPagoPage() {
 
   async function load() {
     try {
-      const [runtimeSecretsResponse, smtpResponse, mercadoPagoResponse, rebillResponse] = await Promise.all([
+      const [runtimeSecretsResponse, whatsAppResponse, smtpResponse, mercadoPagoResponse, rebillResponse] = await Promise.all([
         api.get<RuntimeSecretsResponse>('/system/runtime-secrets'),
+        api.get<WhatsAppConfigResponse>('/system/communications/whatsapp/status'),
         api.get<SmtpConfigResponse>('/system/smtp'),
         api.get<MercadoPagoConfigResponse>('/system/mercadopago'),
         api.get<RebillConfigResponse>('/system/rebill'),
       ]);
 
       setRuntimeSecrets(runtimeSecretsResponse.data);
+      setWhatsAppConfig(whatsAppResponse.data);
       setSmtpConfig(smtpResponse.data);
       setMercadoPagoConfig(mercadoPagoResponse.data);
       setRebillConfig(rebillResponse.data);
       setLoadError(null);
+      setWhatsAppDraft({
+        provider: whatsAppResponse.data.provider ?? 'META_CLOUD',
+        enabled: whatsAppResponse.data.enabled,
+        phoneNumberId: whatsAppResponse.data.phoneNumberId ?? '',
+        businessAccountId: whatsAppResponse.data.businessAccountId ?? '',
+        webhookUrl: whatsAppResponse.data.webhookUrl ?? '',
+        accessToken: '',
+        verifyToken: '',
+        appSecret: '',
+      });
       setSmtpDraft({
         host: smtpResponse.data.host ?? '',
         port: smtpResponse.data.port ? String(smtpResponse.data.port) : '587',
@@ -511,6 +608,89 @@ export function SystemMercadoPagoPage() {
       setSmtpStatusMessage(error?.response?.data?.message ?? 'No pudimos guardar la configuracion SMTP.');
     } finally {
       setSavingSmtp(false);
+    }
+  }
+
+  async function saveWhatsAppConfig(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingWhatsApp(true);
+    setWhatsAppStatusMessage(null);
+
+    try {
+      await api.put('/system/communications/whatsapp/config', {
+        provider: whatsAppDraft.provider,
+        enabled: whatsAppDraft.enabled,
+        phoneNumberId: normalizeNullableString(whatsAppDraft.phoneNumberId),
+        businessAccountId: normalizeNullableString(whatsAppDraft.businessAccountId),
+        webhookUrl: normalizeNullableString(whatsAppDraft.webhookUrl),
+        accessToken: normalizeNullableString(whatsAppDraft.accessToken) ?? undefined,
+        verifyToken: normalizeNullableString(whatsAppDraft.verifyToken) ?? undefined,
+        appSecret: normalizeNullableString(whatsAppDraft.appSecret) ?? undefined,
+      });
+      await load();
+      setEditingWhatsApp(false);
+      setWhatsAppDraft((current) => ({
+        ...current,
+        accessToken: '',
+        verifyToken: '',
+        appSecret: '',
+      }));
+      setWhatsAppStatusMessage('Configuracion de WhatsApp actualizada.');
+    } catch (error: any) {
+      setWhatsAppStatusMessage(error?.response?.data?.message ?? 'No pudimos guardar la configuracion de WhatsApp.');
+    } finally {
+      setSavingWhatsApp(false);
+    }
+  }
+
+  async function importWhatsAppFromEnv() {
+    if (!whatsAppConfig) {
+      return;
+    }
+
+    setImportingWhatsApp(true);
+    setWhatsAppStatusMessage(null);
+
+    try {
+      const replaceExisting = whatsAppConfig.databaseConfigured
+        ? window.confirm('Ya existe configuracion de WhatsApp en DB. Queres reemplazarla explicitamente con los valores actuales de .env?')
+        : false;
+
+      if (whatsAppConfig.databaseConfigured && !replaceExisting) {
+        setWhatsAppStatusMessage('Importacion cancelada. La configuracion actual de WhatsApp en DB no fue reemplazada.');
+        return;
+      }
+
+      const response = await api.post<ImportEnvResponse<WhatsAppConfigResponse>>('/system/communications/whatsapp/import-env', { replaceExisting });
+      setWhatsAppStatusMessage(response.data.ok ? 'Configuracion de WhatsApp importada desde .env a DB cifrada.' : response.data.message ?? 'No se pudo importar WhatsApp desde .env.');
+      await load();
+    } catch (error: any) {
+      setWhatsAppStatusMessage(error?.response?.data?.message ?? 'No se pudo importar WhatsApp desde .env.');
+      await load();
+    } finally {
+      setImportingWhatsApp(false);
+    }
+  }
+
+  async function testWhatsApp(mode: 'connection' | 'message') {
+    setTestingWhatsApp(true);
+    setWhatsAppStatusMessage(null);
+
+    try {
+      const response = await api.post<WhatsAppTestResponse>('/system/communications/whatsapp/test', mode === 'message'
+        ? { mode, to: whatsAppTestTarget, message: whatsAppTestMessage }
+        : { mode });
+      setWhatsAppTestResult(response.data);
+      setWhatsAppStatusMessage(mode === 'message'
+        ? (response.data.ok ? 'Mensaje de prueba enviado.' : response.data.message ?? 'No se pudo enviar el mensaje de prueba.')
+        : (response.data.ok ? 'Conexion validada contra Meta.' : response.data.message ?? 'No se pudo validar la conexion con Meta.'));
+      await load();
+    } catch (error: any) {
+      setWhatsAppTestResult(error?.response?.data ?? { ok: false, message: 'No pudimos validar WhatsApp.' });
+      setWhatsAppStatusMessage(error?.response?.data?.message ?? 'No pudimos validar WhatsApp.');
+      await load();
+    } finally {
+      setTestingWhatsApp(false);
     }
   }
 
@@ -748,11 +928,11 @@ export function SystemMercadoPagoPage() {
     }
   }
 
-  if ((!smtpConfig || !mercadoPagoConfig || !rebillConfig || !runtimeSecrets) && !loadError) {
+  if ((!whatsAppConfig || !smtpConfig || !mercadoPagoConfig || !rebillConfig || !runtimeSecrets) && !loadError) {
     return <div className="text-stone-500">Cargando Variables de Entorno...</div>;
   }
 
-  if (!smtpConfig || !mercadoPagoConfig || !rebillConfig || !runtimeSecrets) {
+  if (!whatsAppConfig || !smtpConfig || !mercadoPagoConfig || !rebillConfig || !runtimeSecrets) {
     return (
       <div className="space-y-6">
         <SystemPageHeader title="Variables de Entorno" description="Configuracion segura del sistema, organizada por dominio operativo y con origen explicito por variable." />
@@ -767,6 +947,17 @@ export function SystemMercadoPagoPage() {
       </div>
     );
   }
+
+  const whatsAppRows: VariableRow[] = [
+    { id: 'whatsapp-provider', category: 'Comunicaciones', label: 'WHATSAPP_PROVIDER', value: whatsAppConfig.provider ?? 'Sin configurar', fullValue: whatsAppConfig.provider, source: whatsAppConfig.sources.provider },
+    { id: 'whatsapp-enabled', category: 'Comunicaciones', label: 'WHATSAPP_ENABLED', value: whatsAppConfig.enabled ? 'true' : 'false', fullValue: whatsAppConfig.enabled ? 'true' : 'false', source: whatsAppConfig.sources.enabled },
+    { id: 'whatsapp-phone-number-id', category: 'Comunicaciones', label: 'WHATSAPP_PHONE_NUMBER_ID', value: whatsAppConfig.phoneNumberId ?? 'Sin configurar', fullValue: whatsAppConfig.phoneNumberId, source: whatsAppConfig.sources.phoneNumberId },
+    { id: 'whatsapp-business-account-id', category: 'Comunicaciones', label: 'WHATSAPP_BUSINESS_ACCOUNT_ID', value: whatsAppConfig.businessAccountId ?? 'Sin configurar', fullValue: whatsAppConfig.businessAccountId, source: whatsAppConfig.sources.businessAccountId },
+    { id: 'whatsapp-webhook-url', category: 'Comunicaciones', label: 'WHATSAPP_WEBHOOK_URL', value: whatsAppConfig.webhookUrl ?? 'Sin configurar', fullValue: whatsAppConfig.webhookUrl, source: whatsAppConfig.sources.webhookUrl },
+    { id: 'whatsapp-access-token', category: 'Comunicaciones', label: 'WHATSAPP_ACCESS_TOKEN', value: whatsAppConfig.secrets.accessToken.maskedValue ?? 'Sin configurar', source: whatsAppConfig.sources.accessToken, lastFour: whatsAppConfig.secrets.accessToken.lastFour, secret: true },
+    { id: 'whatsapp-verify-token', category: 'Comunicaciones', label: 'WHATSAPP_VERIFY_TOKEN', value: whatsAppConfig.secrets.verifyToken.maskedValue ?? 'Sin configurar', source: whatsAppConfig.sources.verifyToken, lastFour: whatsAppConfig.secrets.verifyToken.lastFour, secret: true },
+    { id: 'whatsapp-app-secret', category: 'Comunicaciones', label: 'WHATSAPP_APP_SECRET', value: whatsAppConfig.secrets.appSecret.maskedValue ?? 'Sin configurar', source: whatsAppConfig.sources.appSecret, lastFour: whatsAppConfig.secrets.appSecret.lastFour, secret: true },
+  ];
 
   const smtpRows: VariableRow[] = [
     { id: 'smtp-host', category: 'Comunicaciones', label: 'SMTP_HOST', value: smtpConfig.host ?? 'Sin configurar', fullValue: smtpConfig.host, source: smtpConfig.sources.host },
@@ -831,6 +1022,7 @@ export function SystemMercadoPagoPage() {
   ];
 
   const sectionButtons: Array<{ id: EnvironmentSection; label: string; description: string }> = [
+    { id: 'whatsapp', label: 'WhatsApp', description: 'Cloud API oficial de Meta, webhook base y mensaje de prueba.' },
     { id: 'smtp', label: 'SMTP', description: 'Email transaccional y 2FA por correo.' },
     { id: 'mercadopago', label: 'Mercado Pago', description: 'Cobros, validacion users/me y checkout de prueba.' },
     { id: 'rebill', label: 'Rebill', description: 'Gateway SaaS multi-moneda, payment links y sync de planes.' },
@@ -858,7 +1050,130 @@ export function SystemMercadoPagoPage() {
         ))}
       </div>
 
-      {activeSection === 'smtp' ? (
+      {activeSection === 'whatsapp' ? (
+        <div className="space-y-6">
+          {whatsAppConfig.source === 'environment_fallback' ? (
+            <div className="rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="font-semibold">WhatsApp esta usando credenciales desde .env.</p>
+                <span className="cursor-help rounded-full border border-amber-400 px-3 py-1 text-xs font-semibold uppercase" title={whatsAppConfig.warningHint ?? undefined}>i</span>
+              </div>
+              <p className="mt-2">{whatsAppConfig.warningMessage}</p>
+            </div>
+          ) : null}
+
+          <div className={`rounded-3xl border p-4 text-sm ${toneClass(whatsAppConfig.operational ? (whatsAppConfig.enabled ? 'ok' : 'warning') : 'critical')}`}>
+            <p className="font-semibold">Estado WhatsApp: {whatsAppConfig.operational ? (whatsAppConfig.enabled ? 'Operativo' : 'Configurado pero deshabilitado') : 'No operativo'}</p>
+            <p className="mt-1">Origen activo: <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${sourceBadge(whatsAppConfig.source)}`}>{sourceLabel(whatsAppConfig.source)}</span></p>
+            <p className="mt-1">Webhook base: {whatsAppConfig.webhookUrl ?? 'Sin configurar'}</p>
+            <p className="mt-1">Ultimo error sanitizado: {whatsAppConfig.lastError ?? 'Sin errores recientes'}</p>
+            {whatsAppStatusMessage ? <p className="mt-2">{whatsAppStatusMessage}</p> : null}
+          </div>
+
+          <VariableTable rows={whatsAppRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={startEditingWhatsApp} />
+
+          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+            <form ref={whatsAppEditorRef} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm" onSubmit={(event) => void saveWhatsAppConfig(event)}>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-2xl text-ink">Editar WhatsApp</h2>
+                  <p className="mt-2 text-sm text-stone-600">La configuracion puede quedar guardada pero deshabilitada. Los secretos se almacenan cifrados en DB.</p>
+                </div>
+                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+                  const nextValue = !editingWhatsApp;
+                  setEditingWhatsApp(nextValue);
+                  if (nextValue) {
+                    focusEditor('whatsapp');
+                  }
+                }}>
+                  {editingWhatsApp ? 'Cerrar edicion' : 'Editar'}
+                </button>
+              </div>
+              {editingWhatsApp ? (
+                <>
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    <label className="space-y-2 text-sm text-stone-700">
+                      <span>WHATSAPP_PROVIDER</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.provider} readOnly />
+                    </label>
+                    <label className="flex items-center gap-3 rounded-2xl border border-stone-200 px-4 py-3 text-sm text-stone-700">
+                      <input type="checkbox" checked={whatsAppDraft.enabled} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, enabled: event.target.checked }))} />
+                      <span>WHATSAPP_ENABLED</span>
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700">
+                      <span>WHATSAPP_PHONE_NUMBER_ID</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.phoneNumberId} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, phoneNumberId: event.target.value }))} />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700">
+                      <span>WHATSAPP_BUSINESS_ACCOUNT_ID</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.businessAccountId} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, businessAccountId: event.target.value }))} />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>WHATSAPP_WEBHOOK_URL</span>
+                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.webhookUrl} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, webhookUrl: event.target.value }))} />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>Reemplazar WHATSAPP_ACCESS_TOKEN</span>
+                      <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.accessToken} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, accessToken: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>Reemplazar WHATSAPP_VERIFY_TOKEN</span>
+                      <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.verifyToken} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, verifyToken: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
+                    </label>
+                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                      <span>Reemplazar WHATSAPP_APP_SECRET</span>
+                      <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.appSecret} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, appSecret: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
+                    </label>
+                  </div>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button type="submit" disabled={savingWhatsApp} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                      {savingWhatsApp ? 'Guardando...' : 'Guardar WhatsApp'}
+                    </button>
+                    <button type="button" disabled={importingWhatsApp} className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void importWhatsAppFromEnv()}>
+                      {importingWhatsApp ? 'Importando...' : 'Importar WhatsApp desde .env'}
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </form>
+
+            <div className="space-y-6">
+              <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+                <h2 className="font-display text-2xl text-ink">Probar conexion</h2>
+                <p className="mt-2 text-sm text-stone-600">Consulta el número configurado contra Meta sin enviar mensajes.</p>
+                <button type="button" disabled={testingWhatsApp} className="mt-5 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void testWhatsApp('connection')}>
+                  {testingWhatsApp ? 'Validando...' : 'Probar conexion'}
+                </button>
+                {whatsAppTestResult?.phoneNumber ? (
+                  <div className={`mt-4 rounded-2xl border p-4 text-sm ${toneClass(whatsAppTestResult.ok ? 'ok' : 'critical')}`}>
+                    <p>Display phone: {whatsAppTestResult.phoneNumber.displayPhoneNumber ?? 'Sin datos'}</p>
+                    <p className="mt-1">Verified name: {whatsAppTestResult.phoneNumber.verifiedName ?? 'Sin datos'}</p>
+                    <p className="mt-1">Quality rating: {whatsAppTestResult.phoneNumber.qualityRating ?? 'Sin datos'}</p>
+                    <p className="mt-1">Name status: {whatsAppTestResult.phoneNumber.nameStatus ?? 'Sin datos'}</p>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+                <h2 className="font-display text-2xl text-ink">Mensaje de prueba</h2>
+                <p className="mt-2 text-sm text-stone-600">Envia un texto controlado al numero indicado, aun cuando la integracion este deshabilitada a nivel negocio.</p>
+                <input className="mt-5 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm" placeholder="54911..." value={whatsAppTestTarget} onChange={(event) => setWhatsAppTestTarget(event.target.value)} />
+                <textarea className="mt-4 min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppTestMessage} onChange={(event) => setWhatsAppTestMessage(event.target.value)} />
+                <button type="button" disabled={testingWhatsApp || !whatsAppTestTarget} className="mt-4 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void testWhatsApp('message')}>
+                  {testingWhatsApp ? 'Enviando...' : 'Enviar mensaje de prueba'}
+                </button>
+                {whatsAppTestResult?.delivery ? (
+                  <div className={`mt-4 rounded-2xl border p-4 text-sm ${toneClass(whatsAppTestResult.ok ? 'ok' : 'critical')}`}>
+                    <p>Destinatario: {whatsAppTestResult.delivery.recipient ?? 'Sin datos'}</p>
+                    <p className="mt-1">Message ID: {whatsAppTestResult.delivery.messageId ?? 'Sin datos'}</p>
+                    {whatsAppTestResult.message ? <p className="mt-1">Detalle: {whatsAppTestResult.message}</p> : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : activeSection === 'smtp' ? (
         <div className="space-y-6">
           {smtpConfig.source === 'environment_fallback' ? (
             <div className="rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm">

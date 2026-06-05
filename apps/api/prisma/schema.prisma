@@ -463,6 +463,37 @@ enum AppNotificationArea {
   GENERAL
 }
 
+enum ConversationChannelType {
+  WHATSAPP
+}
+
+enum ConversationParticipantKind {
+  CLIENTE
+  PROFESIONAL
+  OWNER
+  ADMINISTRATOR
+  DEVOPS
+  UNKNOWN
+}
+
+enum ConversationDirection {
+  INBOUND
+  OUTBOUND
+  SYSTEM
+}
+
+enum ConversationMessageKind {
+  TEXT
+  STATUS
+  EVENT
+}
+
+enum ConversationResolutionStatus {
+  RESOLVED
+  AMBIGUOUS
+  UNRESOLVED
+}
+
 enum PublicBookingLeadStatus {
   NEW
   CONTACTED
@@ -2020,6 +2051,70 @@ model TechnicalAuditLog {
   @@index([action, createdAt])
   @@index([entityType, entityId])
   @@index([actorUserId, createdAt])
+}
+
+model ConversationThread {
+  id                         String                       @id @default(cuid())
+  channel                    ConversationChannelType
+  provider                   String
+  externalContactKey         String                       @unique
+  externalContactId          String?
+  displayName                String?
+  participantPhone           String?
+  participantNormalizedPhone String?
+  participantKind            ConversationParticipantKind  @default(UNKNOWN)
+  resolutionStatus           ConversationResolutionStatus @default(UNRESOLVED)
+  resolutionSource           String?
+  participantUserId          String?
+  clienteId                  String?
+  barberoId                  String?
+  cuentaId                   String?
+  barberiaId                 String?
+  sucursalId                 String?
+  lastInboundAt              DateTime?
+  lastOutboundAt             DateTime?
+  lastMessageAt              DateTime?
+  createdAt                  DateTime                     @default(now())
+  updatedAt                  DateTime                     @updatedAt
+  messages                   ConversationMessage[]
+
+  @@index([channel, provider, lastMessageAt])
+  @@index([participantNormalizedPhone])
+  @@index([participantKind, resolutionStatus])
+  @@index([cuentaId, barberiaId, sucursalId])
+  @@index([clienteId])
+  @@index([barberoId])
+  @@index([participantUserId])
+}
+
+model ConversationMessage {
+  id                String                      @id @default(cuid())
+  threadId          String
+  channel           ConversationChannelType
+  provider          String
+  direction         ConversationDirection
+  kind              ConversationMessageKind     @default(TEXT)
+  externalMessageId String?                     @unique
+  textBody          String?
+  externalStatus    String?
+  payloadJson       Json?
+  actorKind         ConversationParticipantKind @default(UNKNOWN)
+  participantUserId String?
+  clienteId         String?
+  barberoId         String?
+  cuentaId          String?
+  barberiaId        String?
+  sucursalId        String?
+  createdAt         DateTime                    @default(now())
+  thread            ConversationThread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@index([channel, provider, createdAt])
+  @@index([actorKind, createdAt])
+  @@index([cuentaId, barberiaId, createdAt])
+  @@index([clienteId, createdAt])
+  @@index([barberoId, createdAt])
+  @@index([participantUserId, createdAt])
 }
 
 model AuthChallenge {

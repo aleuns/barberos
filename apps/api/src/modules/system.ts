@@ -19,6 +19,8 @@ import { containsRebillPlaceholderValue, getMaskedRebillRuntimeConfig, importReb
 import { getRebillPlanConfig } from '../services/rebill-plan-config.service';
 import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
+import { getMaskedWhatsAppRuntimeConfig, importWhatsAppConfigFromEnv, storeWhatsAppLastError, validateWhatsAppConnection, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
+import { getConversationEngineStatus, getConversationThreadMessages, getConversationThreadResolutionCandidates, listConversationThreads, resolveConversationThreadManually, sendConversationTextMessage } from '../services/conversation-engine.service';
 import {
   buildSubscriptionProviderSelectionContext,
   defaultSubscriptionProviderPolicy,
@@ -164,6 +166,27 @@ const smtpTestSendSchema = z.object({
   to: z.string().trim().email(),
 });
 
+const updateWhatsAppConfigSchema = z.object({
+  provider: z.enum(['META_CLOUD']).optional(),
+  enabled: z.boolean().optional(),
+  phoneNumberId: z.string().trim().min(1).nullable().optional(),
+  businessAccountId: z.string().trim().min(1).nullable().optional(),
+  webhookUrl: z.string().trim().url().nullable().optional(),
+  accessToken: z.string().trim().min(1).nullable().optional(),
+  verifyToken: z.string().trim().min(1).nullable().optional(),
+  appSecret: z.string().trim().min(1).nullable().optional(),
+});
+
+const importWhatsAppEnvSchema = z.object({
+  replaceExisting: z.boolean().default(false),
+});
+
+const whatsappTestSchema = z.object({
+  mode: z.enum(['connection', 'message']).default('connection'),
+  to: z.string().trim().min(6).optional(),
+  message: z.string().trim().min(1).max(1000).optional(),
+});
+
 const subscriptionProviderPolicyUpdateSchema = z.object({
   policy: z.record(countryCodeSchema, paymentProviderSchema),
 });
@@ -194,6 +217,37 @@ const booleanQueryParamSchema = z.union([z.boolean(), z.enum(['true', 'false'])]
   }
 
   return value === 'true';
+});
+
+const conversationThreadsQuerySchema = z.object({
+  search: z.string().trim().min(1).optional(),
+  resolutionStatus: z.enum(['RESOLVED', 'AMBIGUOUS', 'UNRESOLVED']).optional(),
+  participantKind: z.enum(['CLIENTE', 'PROFESIONAL', 'OWNER', 'ADMINISTRATOR', 'DEVOPS', 'UNKNOWN']).optional(),
+  channel: z.enum(['WHATSAPP']).optional(),
+  onlyPending: booleanQueryParamSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const conversationThreadMessagesQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const conversationThreadParamsSchema = z.object({
+  threadId: z.string().trim().min(1),
+});
+
+const resolveConversationThreadSchema = z.object({
+  clear: z.boolean().optional(),
+  actorKind: z.enum(['CLIENTE', 'PROFESIONAL', 'OWNER', 'ADMINISTRATOR', 'DEVOPS', 'UNKNOWN']).nullable().optional(),
+  participantUserId: z.string().trim().min(1).nullable().optional(),
+  clienteId: z.string().trim().min(1).nullable().optional(),
+  barberoId: z.string().trim().min(1).nullable().optional(),
+  cuentaId: z.string().trim().min(1).nullable().optional(),
+  barberiaId: z.string().trim().min(1).nullable().optional(),
+  sucursalId: z.string().trim().min(1).nullable().optional(),
+  resolutionSource: z.string().trim().min(3).max(100).nullable().optional(),
 });
 
 const systemUsersQuerySchema = z.object({
@@ -3123,6 +3177,88 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return getMaskedSmtpRuntimeConfig();
   });
 
+  app.get('/system/communications/whatsapp/status', systemAccess, async () => {
+    return getMaskedWhatsAppRuntimeConfig();
+  });
+
+  app.get('/system/communications/engine/status', systemAccess, async () => {
+    return getConversationEngineStatus();
+  });
+
+  app.get('/system/communications/threads', systemAccess, async (request) => {
+    const query = conversationThreadsQuerySchema.parse(request.query ?? {});
+
+    return listConversationThreads({
+      search: query.search ?? null,
+      resolutionStatus: query.resolutionStatus ?? null,
+      participantKind: query.participantKind ?? null,
+      channel: query.channel ?? null,
+      onlyPending: query.onlyPending ?? false,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  });
+
+  app.get('/system/communications/threads/:threadId/messages', systemAccess, async (request, reply) => {
+    const params = conversationThreadParamsSchema.parse(request.params ?? {});
+    const query = conversationThreadMessagesQuerySchema.parse(request.query ?? {});
+
+    try {
+      return await getConversationThreadMessages({
+        threadId: params.threadId,
+        page: query.page,
+        pageSize: query.pageSize,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos el thread solicitado.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.get('/system/communications/threads/:threadId/candidates', systemAccess, async (request, reply) => {
+    const params = conversationThreadParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await getConversationThreadResolutionCandidates(params.threadId);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos el thread solicitado.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.patch('/system/communications/threads/:threadId/resolve', systemAccess, async (request, reply) => {
+    const params = conversationThreadParamsSchema.parse(request.params ?? {});
+    const input = resolveConversationThreadSchema.parse(request.body ?? {});
+
+    try {
+      return await resolveConversationThreadManually({
+        threadId: params.threadId,
+        clear: input.clear,
+        actorKind: input.actorKind ?? null,
+        participantUserId: input.participantUserId ?? null,
+        clienteId: input.clienteId ?? null,
+        barberoId: input.barberoId ?? null,
+        cuentaId: input.cuentaId ?? null,
+        barberiaId: input.barberiaId ?? null,
+        sucursalId: input.sucursalId ?? null,
+        resolutionSource: input.resolutionSource ?? null,
+        requestedByUserId: request.authUser!.id,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos el thread solicitado.' });
+      }
+
+      throw error;
+    }
+  });
+
   app.put('/system/mercadopago', systemAccess, async (request, reply) => {
     const input = updateMercadoPagoConfigSchema.parse(request.body ?? {});
     const actorUserId = request.authUser!.id;
@@ -3436,6 +3572,73 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return getMaskedSmtpRuntimeConfig();
   });
 
+  app.put('/system/communications/whatsapp/config', systemAccess, async (request, reply) => {
+    const input = updateWhatsAppConfigSchema.parse(request.body ?? {});
+    const actorUserId = request.authUser!.id;
+
+    const settingUpdates = [
+      [whatsappSettingKeys.provider, input.provider],
+      [whatsappSettingKeys.enabled, input.enabled === undefined ? undefined : String(input.enabled)],
+      [whatsappSettingKeys.phoneNumberId, input.phoneNumberId],
+      [whatsappSettingKeys.businessAccountId, input.businessAccountId],
+      [whatsappSettingKeys.webhookUrl, input.webhookUrl],
+    ] as const;
+
+    for (const [key, value] of settingUpdates) {
+      if (value === undefined) {
+        continue;
+      }
+
+      if (value === null) {
+        await systemSettingsService.deleteSetting(key, 'global', actorUserId);
+        continue;
+      }
+
+      await systemSettingsService.setSetting({
+        key,
+        value,
+        category: 'communications',
+        environment: 'global',
+        updatedByUserId: actorUserId,
+      });
+    }
+
+    const secretUpdates = [
+      [whatsappSecretKeys.accessToken, input.accessToken],
+      [whatsappSecretKeys.verifyToken, input.verifyToken],
+      [whatsappSecretKeys.appSecret, input.appSecret],
+    ] as const;
+
+    for (const [key, value] of secretUpdates) {
+      if (value === undefined) {
+        continue;
+      }
+
+      if (value === null) {
+        await secretService.deleteSecret(key, 'global', actorUserId);
+        continue;
+      }
+
+      try {
+        await secretService.setSecret({
+          key,
+          value,
+          category: 'communications',
+          environment: 'global',
+          updatedByUserId: actorUserId,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('SYSTEM_SECRET_ENCRYPTION_KEY')) {
+          return reply.badRequest('SYSTEM_SECRET_ENCRYPTION_KEY no está configurada. No se pueden guardar secretos WhatsApp en DB.');
+        }
+
+        throw error;
+      }
+    }
+
+    return getMaskedWhatsAppRuntimeConfig();
+  });
+
   app.post('/system/smtp/import-env', systemAccess, async (request, reply) => {
     const input = importSmtpEnvSchema.parse(request.body ?? {});
 
@@ -3457,6 +3660,27 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     }
   });
 
+  app.post('/system/communications/whatsapp/import-env', systemAccess, async (request, reply) => {
+    const input = importWhatsAppEnvSchema.parse(request.body ?? {});
+
+    try {
+      const config = await importWhatsAppConfigFromEnv({
+        replaceExisting: input.replaceExisting,
+        updatedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        config,
+      };
+    } catch (error) {
+      return reply.code(400).send({
+        ok: false,
+        message: error instanceof Error ? error.message : 'No pudimos importar la configuración WhatsApp desde .env.',
+      });
+    }
+  });
+
   app.post('/system/smtp/test-send', systemAccess, async (request, reply) => {
     const input = smtpTestSendSchema.parse(request.body ?? {});
 
@@ -3469,6 +3693,62 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No pudimos enviar el email de prueba.';
       await storeSmtpLastError(message, request.authUser!.id);
+      return reply.code(400).send({
+        ok: false,
+        message,
+      });
+    }
+  });
+
+  app.post('/system/communications/whatsapp/test', systemAccess, async (request, reply) => {
+    const input = whatsappTestSchema.parse(request.body ?? {});
+
+    try {
+      if (input.mode === 'connection') {
+        const result = await validateWhatsAppConnection();
+        return {
+          ok: true,
+          mode: 'connection',
+          source: result.source,
+          warningMessage: result.warningMessage,
+          phoneNumber: {
+            id: result.account.displayPhoneNumber ?? '',
+            displayPhoneNumber: result.account.displayPhoneNumber,
+            verifiedName: result.account.verifiedName,
+            qualityRating: result.account.qualityRating,
+            nameStatus: result.account.nameStatus,
+          },
+        };
+      }
+
+      if (!input.to || !input.message) {
+        return reply.badRequest('Para enviar un mensaje de prueba debés indicar destino y mensaje.');
+      }
+
+      const result = await sendConversationTextMessage({
+        channel: 'WHATSAPP',
+        provider: 'META_CLOUD',
+        to: input.to,
+        text: input.message,
+        actorKind: 'DEVOPS',
+        requestedByUserId: request.authUser!.id,
+        metadata: {
+          source: 'system_whatsapp_test',
+        },
+      });
+
+      return {
+        ok: true,
+        mode: 'message',
+        delivery: {
+          accepted: result.accepted,
+          messageId: result.externalMessageId,
+          recipient: result.externalRecipientId ?? input.to,
+        },
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No pudimos validar la configuración de WhatsApp.';
+      await storeWhatsAppLastError(message, request.authUser!.id);
       return reply.code(400).send({
         ok: false,
         message,

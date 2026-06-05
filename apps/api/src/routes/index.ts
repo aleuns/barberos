@@ -14,6 +14,7 @@ import { registerCompraRoutes } from '../modules/compras';
 import { registerTurnoRoutes } from '../modules/turnos';
 import { registerMovimientoRoutes } from '../modules/movimientos-caja';
 import { registerNotificationRoutes } from '../modules/notifications';
+import { registerCommunicationRoutes } from '../modules/communications';
 import { registerVentaRoutes } from '../modules/ventas';
 import { registerCajaRoutes } from '../modules/caja';
 import { registerPublicRoutes } from '../modules/public';
@@ -24,6 +25,7 @@ import { registerAccountUserRoutes } from '../modules/account-users';
 
 export async function registerRoutes(app: FastifyInstance) {
   await registerPublicRoutes(app);
+  await registerCommunicationRoutes(app);
   await registerSystemRoutes(app);
   await registerReferralRoutes(app);
   await registerAuthRoutes(app);
