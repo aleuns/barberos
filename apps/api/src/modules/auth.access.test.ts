@@ -528,7 +528,7 @@ test('owner login degrades safely when subscription columns are missing', async 
 
   try {
     (prisma.usuario as any).findUnique = async (args: any) => {
-      if (args?.include?.ownedAccount?.include?.subscription) {
+      if (args?.select?.ownedAccount?.include?.subscription) {
         throw missingAccountSubscriptionColumnError();
       }
 
@@ -600,11 +600,11 @@ test('owner login degrades safely when account columns are missing', async () =>
 
   try {
     (prisma.usuario as any).findUnique = async (args: any) => {
-      if (args?.include?.ownedAccount?.include?.subscription) {
+      if (args?.select?.ownedAccount?.include?.subscription) {
         throw missingCuentaDeletedAtColumnError();
       }
 
-      if (args?.include?.ownedAccount?.include?.branding) {
+      if (args?.select?.ownedAccount?.include?.branding) {
         throw missingCuentaDeletedAtColumnError();
       }
 
@@ -627,6 +627,48 @@ test('owner login degrades safely when account columns are missing', async () =>
     assert.equal(body.accessDecision.canAccessDashboard, true);
     assert.equal(body.accessDecision.status, 'LEGACY');
     assert.equal(body.accessDecision.redirectTo, '/app');
+  } finally {
+    (prisma.usuario as any).findUnique = originalFindUnique;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner login degrades safely when usuario phone column is missing', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture('ACTIVE');
+  const originalFindUnique = prisma.usuario.findUnique.bind(prisma.usuario);
+
+  try {
+    (prisma.usuario as any).findUnique = async (args: any) => {
+      if (!args?.select) {
+        throw new Prisma.PrismaClientKnownRequestError(
+          'The column `Usuario.phone` does not exist in the current database.',
+          {
+            code: 'P2022',
+            clientVersion: 'test',
+            meta: { modelName: 'Usuario', column: 'Usuario.phone' },
+          },
+        );
+      }
+
+      return originalFindUnique(args);
+    };
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'ACTIVE');
+    assert.equal(body.accessDecision.canAccessDashboard, true);
+    assert.equal(body.accessDecision.status, 'ACTIVE');
   } finally {
     (prisma.usuario as any).findUnique = originalFindUnique;
     await cleanupFixture(fixture);

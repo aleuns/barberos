@@ -39,7 +39,19 @@ const authAccountIncludeFallback: Prisma.CuentaInclude = {
   accessOverlays: activeAccessOverlaysInclude,
 };
 
-const authUserInclude: Prisma.UsuarioInclude = {
+const authUserSelect: Prisma.UsuarioSelect = {
+  id: true,
+  nombre: true,
+  apellido: true,
+  email: true,
+  passwordHash: true,
+  activo: true,
+  platformRole: true,
+  emailVerifiedAt: true,
+  twoFactorEnabled: true,
+  twoFactorMethod: true,
+  twoFactorSecretCiphertext: true,
+  twoFactorRecoveryCodesJson: true,
   barberias: {
     include: {
       barberia: { include: { cuenta: { include: authAccountInclude } } },
@@ -49,7 +61,19 @@ const authUserInclude: Prisma.UsuarioInclude = {
   ownedAccount: { include: authAccountInclude },
 };
 
-const authUserIncludeFallback: Prisma.UsuarioInclude = {
+const authUserSelectFallback: Prisma.UsuarioSelect = {
+  id: true,
+  nombre: true,
+  apellido: true,
+  email: true,
+  passwordHash: true,
+  activo: true,
+  platformRole: true,
+  emailVerifiedAt: true,
+  twoFactorEnabled: true,
+  twoFactorMethod: true,
+  twoFactorSecretCiphertext: true,
+  twoFactorRecoveryCodesJson: true,
   barberias: {
     include: {
       barberia: { include: { cuenta: { include: authAccountIncludeFallback } } },
@@ -59,7 +83,19 @@ const authUserIncludeFallback: Prisma.UsuarioInclude = {
   ownedAccount: { include: authAccountIncludeFallback },
 };
 
-const authUserIncludeLegacy: Prisma.UsuarioInclude = {
+const authUserSelectLegacy: Prisma.UsuarioSelect = {
+  id: true,
+  nombre: true,
+  apellido: true,
+  email: true,
+  passwordHash: true,
+  activo: true,
+  platformRole: true,
+  emailVerifiedAt: true,
+  twoFactorEnabled: true,
+  twoFactorMethod: true,
+  twoFactorSecretCiphertext: true,
+  twoFactorRecoveryCodesJson: true,
   barberias: {
     include: {
       barberia: {
@@ -129,7 +165,7 @@ export async function findUserForAuth(where: { id: string } | { email: string })
   try {
     return await prisma.usuario.findUnique({
       where,
-      include: authUserInclude,
+      select: authUserSelect,
     });
   } catch (error) {
     if (!isAuthAccountStorageUnavailable(error)) {
@@ -141,7 +177,7 @@ export async function findUserForAuth(where: { id: string } | { email: string })
     try {
       return await prisma.usuario.findUnique({
         where,
-        include: authUserIncludeFallback,
+        select: authUserSelectFallback,
       });
     } catch (fallbackError) {
       if (!isAuthAccountStorageUnavailable(fallbackError)) {
@@ -150,7 +186,7 @@ export async function findUserForAuth(where: { id: string } | { email: string })
 
       return prisma.usuario.findUnique({
         where,
-        include: authUserIncludeLegacy,
+        select: authUserSelectLegacy,
       });
     }
   }
