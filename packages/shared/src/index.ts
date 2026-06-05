@@ -294,6 +294,7 @@ export const appPermissionSchema = z.enum([
   'settings',
 ]);
 export const accountPlanSchema = z.enum(['INITIAL', 'PROFESSIONAL', 'MULTI_BRANCH']);
+export const systemAccountRealPlanTargetSchema = z.enum(['INITIAL', 'LANDING30', 'PROFESSIONAL', 'MULTI', 'MULTI_BRANCH']);
 export const accountFeatureSchema = z.enum(['ADVANCED_INVENTORY', 'PURCHASING', 'CUSTOM_BRANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH', 'ACCOUNT_LANDING', 'PROFESSIONAL_SERVICE_ASSIGNMENT', 'MULTI_BRANCH_LANDING']);
 export const countryCodeSchema = z.string().trim().min(2).max(2).transform((value) => value.toUpperCase());
 export const mercadoPagoCountrySchema = z.enum(['AR', 'UY', 'CL']);
@@ -303,6 +304,7 @@ export const paymentScopeSchema = z.enum(['PLATFORM_SAAS', 'ACCOUNT_CUSTOMER_PAY
 export const accountPlanChangeStatusSchema = z.enum(['NONE', 'UPGRADE_PENDING', 'DOWNGRADE_SCHEDULED', 'PAUSE_SCHEDULED', 'CANCELLATION_SCHEDULED', 'CANCELLED', 'REACTIVATION_PENDING']);
 export const billingCycleSchema = z.enum(['monthly']);
 export const planPriceBillingCycleSchema = z.enum(['monthly', 'annual']);
+export const systemAccountPlanChangeModeSchema = z.enum(['CHANGE_NOW', 'DOWNGRADE_AT_PERIOD_END', 'MANUAL_NO_CHARGE']);
 export const paidPlanIdSchema = z.enum(['professional_monthly', 'multi_branch_monthly']);
 export const INITIAL_TRIAL_DAYS = 60;
 export const DEFAULT_REFERRAL_FREE_DAYS = 60;
@@ -638,6 +640,24 @@ export const changeAccountPlanSchema = z.object({
 
     return z.NEVER;
   }),
+});
+
+export function normalizeSystemAccountRealPlanTarget(targetPlan: z.infer<typeof systemAccountRealPlanTargetSchema>): z.infer<typeof accountPlanSchema> {
+  switch (targetPlan) {
+    case 'LANDING30':
+      return 'PROFESSIONAL';
+    case 'MULTI':
+      return 'MULTI_BRANCH';
+    default:
+      return targetPlan;
+  }
+}
+
+export const systemAccountRealPlanChangeSchema = z.object({
+  targetPlan: systemAccountRealPlanTargetSchema.transform((value) => normalizeSystemAccountRealPlanTarget(value)),
+  mode: systemAccountPlanChangeModeSchema,
+  reason: z.string().trim().min(3).max(500),
+  revokeActiveOverlay: z.boolean().default(false),
 });
 
 export const cancelAccountSubscriptionSchema = z.object({

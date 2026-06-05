@@ -1,9 +1,10 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
 import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
+import { resolveAccountEntitlements } from '../lib/account';
 import { buildAccessDecision } from '../lib/account-access';
 import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backups';
 import { env, envDiagnostics } from '../lib/env';
@@ -35,6 +36,7 @@ import {
   type SubscriptionProviderSelectionReason,
 } from '../services/subscription-provider-selection.service';
 import { getPlatformAccountsSummary, getPlatformBarbershopsPerformance, getPlatformDashboardSummary, getPlatformReferralsSummary, getPlatformRevenueMonthly, getPlatformRisksSummary, getPlatformSubscriptionsSummary, resolvePlatformDashboardDefaultMonths } from '../services/platform-dashboard.service';
+import { recordAccountSubscriptionChange } from '../services/account-subscription.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 import { applyBenefitCodeToAccount, getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow, normalizeBenefitCode, validateBenefitCodeFormat, type BenefitCodeValidationError } from '../services/benefit-codes.service';
@@ -92,6 +94,12 @@ const importPlanEnvSchema = z.object({
 const restoreAccountSchema = z.object({
   targetPlan: accountPlanSchema.optional(),
   restoreSubscription: z.boolean().default(false),
+});
+
+const updateAccountRealPlanSchema = z.object({
+  targetPlan: accountPlanSchema,
+  reason: z.string().trim().min(3, 'Indicá un motivo breve para cambiar el plan real.').max(500),
+  revokeActiveOverlay: z.boolean().default(false),
 });
 
 const deactivateAccountSchema = z.object({
@@ -1350,6 +1358,342 @@ function serializeSubscriptionProviderSelectionResult(result: ProviderSelectionD
     currency: result.currency,
     plan: result.plan,
     billingCycle: result.billingCycle,
+  };
+}
+
+function resolveSubscriptionBillingCycle(subscription?: {
+  recurringInterval?: number | null;
+  recurringIntervalUnit?: string | null;
+} | null): 'monthly' | 'annual' {
+  const interval = subscription?.recurringInterval ?? null;
+  const unit = (subscription?.recurringIntervalUnit ?? '').toLowerCase();
+
+  if (interval === 12 && ['month', 'months'].includes(unit)) {
+    return 'annual';
+  }
+
+  if (interval === 1 && ['year', 'years'].includes(unit)) {
+    return 'annual';
+  }
+
+  return 'monthly';
+}
+
+function compareAccountPlanRank(left: AccountPlan, right: AccountPlan) {
+  const rank: Record<AccountPlan, number> = {
+    INITIAL: 0,
+    PROFESSIONAL: 1,
+    MULTI_BRANCH: 2,
+  };
+
+  return rank[left] - rank[right];
+}
+
+function resolvePlanChangeType(fromPlan: AccountPlan, toPlan: AccountPlan) {
+  return compareAccountPlanRank(toPlan, fromPlan) >= 0 ? 'UPGRADE' as const : 'DOWNGRADE' as const;
+}
+
+function planCoversOverlayBenefit(targetPlan: AccountPlan, overlayEffectivePlan?: string | null) {
+  if (!overlayEffectivePlan) {
+    return false;
+  }
+
+  if (overlayEffectivePlan !== 'INITIAL' && overlayEffectivePlan !== 'PROFESSIONAL' && overlayEffectivePlan !== 'MULTI_BRANCH') {
+    return false;
+  }
+
+  return compareAccountPlanRank(targetPlan, overlayEffectivePlan) >= 0;
+}
+
+async function applySystemAccountRealPlanChange(input: {
+  accountId: string;
+  targetPlan: AccountPlan;
+  mode: 'CHANGE_NOW' | 'DOWNGRADE_AT_PERIOD_END' | 'MANUAL_NO_CHARGE';
+  reason: string;
+  revokeActiveOverlay: boolean;
+  actorUserId: string;
+  request: any;
+}) {
+  const account = await prisma.cuenta.findUnique({
+    where: { id: input.accountId },
+    include: {
+      subscription: true,
+    },
+  });
+
+  if (!account) {
+    return { kind: 'not-found' as const };
+  }
+
+  if (input.mode === 'DOWNGRADE_AT_PERIOD_END' && compareAccountPlanRank(input.targetPlan, account.plan) >= 0) {
+    return { kind: 'invalid-mode' as const, message: 'El modo diferido sólo aplica a downgrades reales.' };
+  }
+
+  if (account.plan === input.targetPlan && !input.revokeActiveOverlay) {
+    return { kind: 'conflict' as const, message: 'El plan real ya coincide con el seleccionado.' };
+  }
+
+  const availablePlans = await listPlanCatalog(prisma, { activeOnly: false });
+  const planEntry = availablePlans.find((entry) => entry.code === input.targetPlan) ?? null;
+  if (!planEntry) {
+    return { kind: 'invalid-plan' as const, message: 'El plan objetivo no existe en el catálogo.' };
+  }
+
+  const targetPlanSnapshot = await resolvePlanCommercialSnapshot(
+    prisma,
+    input.targetPlan,
+    new Date(),
+    resolveSubscriptionBillingCycle(account.subscription),
+  );
+
+  const activeAssignment = input.revokeActiveOverlay
+    ? await prisma.benefitAssignment.findFirst({
+        where: {
+          accountId: input.accountId,
+          status: 'ACTIVE',
+          accessOverlay: {
+            is: {
+              status: 'ACTIVE',
+            },
+          },
+        },
+        orderBy: [
+          { startsAt: 'desc' },
+          { createdAt: 'desc' },
+        ],
+        select: {
+          id: true,
+          accessOverlay: {
+            select: {
+              id: true,
+              effectivePlan: true,
+            },
+          },
+          template: {
+            select: {
+              effectivePlan: true,
+            },
+          },
+        },
+      })
+    : null;
+
+  const shouldRevokeOverlay = Boolean(
+    activeAssignment
+      && planCoversOverlayBenefit(
+        input.targetPlan,
+        activeAssignment.accessOverlay?.effectivePlan ?? activeAssignment.template?.effectivePlan ?? null,
+      ),
+  );
+
+  const effectiveAt = account.subscription?.currentPeriodEnd
+    ?? account.subscription?.nextBillingAt
+    ?? new Date();
+  const meta = extractRequestMetadata(input.request);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const changeType = resolvePlanChangeType(account.plan, input.targetPlan);
+
+    if (input.mode === 'DOWNGRADE_AT_PERIOD_END' && account.subscription) {
+      await tx.accountSubscription.update({
+        where: { accountId: input.accountId },
+        data: {
+          changeStatus: 'DOWNGRADE_SCHEDULED',
+          pendingPlan: input.targetPlan,
+          changeEffectiveAt: effectiveAt,
+          changeReason: input.reason,
+          lastProviderStatus: 'downgrade_scheduled_by_superadmin',
+        },
+      });
+
+      await recordAccountSubscriptionChange(tx, {
+        accountId: input.accountId,
+        subscriptionId: account.subscription.id,
+        type: 'DOWNGRADE',
+        status: 'DOWNGRADE_SCHEDULED',
+        fromPlan: account.plan,
+        toPlan: input.targetPlan,
+        fromProviderReferenceId: account.subscription.providerReferenceId,
+        toProviderReferenceId: account.subscription.providerReferenceId,
+        effectiveAt,
+        note: 'system_superadmin_downgrade_scheduled',
+        payloadJson: {
+          source: 'SYSTEM_SUPERADMIN',
+          mode: input.mode,
+          reason: input.reason,
+          revokeActiveOverlayRequested: input.revokeActiveOverlay,
+          shouldRevokeOverlay,
+        },
+      });
+
+      await recordSubscriptionEvent(tx, {
+        accountId: input.accountId,
+        subscriptionId: account.subscription.id,
+        eventType: 'PLAN_DOWNGRADED_SCHEDULED',
+        fromPlanCode: account.plan,
+        toPlanCode: input.targetPlan,
+        amount: targetPlanSnapshot.amount,
+        currency: targetPlanSnapshot.currency,
+        provider: account.subscription.provider,
+        providerReferenceId: account.subscription.providerReferenceId,
+        performedByUserId: input.actorUserId,
+        metadataJson: {
+          source: 'SYSTEM_SUPERADMIN',
+          mode: input.mode,
+          reason: input.reason,
+          effectiveAt: effectiveAt.toISOString(),
+          revokeActiveOverlayRequested: input.revokeActiveOverlay,
+          shouldRevokeOverlay,
+        },
+      });
+    } else {
+      await tx.cuenta.update({
+        where: { id: input.accountId },
+        data: {
+          plan: input.targetPlan,
+        },
+      });
+
+      if (account.subscription) {
+        await tx.accountSubscription.update({
+          where: { accountId: input.accountId },
+          data: {
+            plan: input.targetPlan,
+            planCatalogId: targetPlanSnapshot.planId,
+            changeStatus: 'NONE',
+            pendingPlan: null,
+            changeEffectiveAt: null,
+            changeReason: input.reason,
+            planPriceAtSubscription: targetPlanSnapshot.amount,
+            planCurrencyAtSubscription: targetPlanSnapshot.currency,
+            recurringAmount: targetPlanSnapshot.amount,
+            recurringCurrency: targetPlanSnapshot.currency,
+            ...(input.mode === 'MANUAL_NO_CHARGE'
+              ? {
+                  lastProviderStatus: 'manual_plan_change_no_charge',
+                }
+              : {
+                  lastProviderStatus: 'system_plan_change_applied',
+                }),
+          },
+        });
+
+        await recordAccountSubscriptionChange(tx, {
+          accountId: input.accountId,
+          subscriptionId: account.subscription.id,
+          type: changeType,
+          status: 'NONE',
+          fromPlan: account.plan,
+          toPlan: input.targetPlan,
+          fromProviderReferenceId: account.subscription.providerReferenceId,
+          toProviderReferenceId: account.subscription.providerReferenceId,
+          effectiveAt: new Date(),
+          note: input.mode === 'MANUAL_NO_CHARGE' ? 'system_superadmin_manual_no_charge' : 'system_superadmin_change_now',
+          processedAt: new Date(),
+          payloadJson: {
+            source: 'SYSTEM_SUPERADMIN',
+            mode: input.mode,
+            reason: input.reason,
+            revokeActiveOverlayRequested: input.revokeActiveOverlay,
+            shouldRevokeOverlay,
+          },
+        });
+
+        await recordSubscriptionEvent(tx, {
+          accountId: input.accountId,
+          subscriptionId: account.subscription.id,
+          eventType: changeType === 'UPGRADE' ? 'PLAN_UPGRADED' : 'PLAN_DOWNGRADED_APPLIED',
+          fromPlanCode: account.plan,
+          toPlanCode: input.targetPlan,
+          amount: targetPlanSnapshot.amount,
+          currency: targetPlanSnapshot.currency,
+          provider: account.subscription.provider,
+          providerReferenceId: account.subscription.providerReferenceId,
+          performedByUserId: input.actorUserId,
+          metadataJson: {
+            source: 'SYSTEM_SUPERADMIN',
+            mode: input.mode,
+            reason: input.reason,
+            revokeActiveOverlayRequested: input.revokeActiveOverlay,
+            shouldRevokeOverlay,
+          },
+        });
+      }
+    }
+
+    if (activeAssignment?.id && shouldRevokeOverlay) {
+      await tx.benefitAssignment.update({
+        where: { id: activeAssignment.id },
+        data: {
+          status: 'REVOKED',
+          revokedAt: new Date(),
+          revokedByUserId: input.actorUserId,
+          revokeReason: `Revocado al actualizar plan real. ${input.reason}`,
+          accessOverlay: activeAssignment.accessOverlay
+            ? {
+                update: {
+                  status: 'REVOKED',
+                  revokedAt: new Date(),
+                },
+              }
+            : undefined,
+        },
+      });
+    }
+
+    await tx.technicalAuditLog.create({
+      data: {
+        actorUserId: input.actorUserId,
+        action: 'SYSTEM_ACCOUNT_REAL_PLAN_CHANGED',
+        entityType: 'Cuenta',
+        entityId: input.accountId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          accountId: input.accountId,
+          previousPlan: account.plan,
+          nextPlan: input.targetPlan,
+          mode: input.mode,
+          reason: input.reason,
+          revokeActiveOverlayRequested: input.revokeActiveOverlay,
+          revokedBenefitAssignmentId: shouldRevokeOverlay ? activeAssignment?.id ?? null : null,
+          keptBenefitAssignmentId: activeAssignment && !shouldRevokeOverlay ? activeAssignment.id : null,
+          providerReferenceId: account.subscription?.providerReferenceId ?? null,
+        },
+      },
+    });
+  });
+
+  const entitlements = await resolveAccountEntitlements(input.accountId);
+  const refreshedAccount = await prisma.cuenta.findUnique({
+    where: { id: input.accountId },
+    include: { subscription: true },
+  });
+
+  return {
+    kind: 'ok' as const,
+    data: {
+      accountId: input.accountId,
+      realPlan: refreshedAccount?.plan ?? input.targetPlan,
+      effectivePlan: entitlements?.effectivePlan ?? refreshedAccount?.plan ?? input.targetPlan,
+      accessReason: entitlements?.accessReason ?? null,
+      effectiveAccess: entitlements?.accessDecision ?? null,
+      subscription: refreshedAccount?.subscription
+        ? {
+            id: refreshedAccount.subscription.id,
+            plan: refreshedAccount.subscription.plan,
+            status: refreshedAccount.subscription.status,
+            changeStatus: refreshedAccount.subscription.changeStatus,
+            pendingPlan: refreshedAccount.subscription.pendingPlan,
+            changeEffectiveAt: refreshedAccount.subscription.changeEffectiveAt?.toISOString() ?? null,
+            provider: refreshedAccount.subscription.provider,
+            providerReferenceId: refreshedAccount.subscription.providerReferenceId,
+          }
+        : null,
+      mode: input.mode,
+      revokedBenefitAssignmentId: shouldRevokeOverlay ? activeAssignment?.id ?? null : null,
+      keptBenefitAssignmentId: activeAssignment && !shouldRevokeOverlay ? activeAssignment.id : null,
+    },
   };
 }
 
@@ -4110,7 +4454,8 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       return reply.notFound('Cuenta no encontrada.');
     }
 
-    const [memberships, assignments] = await Promise.all([
+    const now = new Date();
+    const [activeMemberships, accountMemberships, assignments, subscriptionEvents, technicalAuditHistory, entitlements] = await Promise.all([
       prisma.usuarioBarberia.findMany({
         where: {
           activo: true,
@@ -4125,6 +4470,43 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         distinct: ['usuarioId'],
         select: {
           usuarioId: true,
+        },
+      }),
+      prisma.usuarioBarberia.findMany({
+        where: {
+          barberia: {
+            cuentaId: account.id,
+          },
+          usuario: {
+            platformRole: 'USER',
+          },
+        },
+        orderBy: [
+          { activo: 'desc' },
+          { createdAt: 'desc' },
+        ],
+        take: 50,
+        select: {
+          id: true,
+          rol: true,
+          activo: true,
+          createdAt: true,
+          updatedAt: true,
+          barberia: {
+            select: {
+              id: true,
+              nombre: true,
+            },
+          },
+          usuario: {
+            select: {
+              id: true,
+              nombre: true,
+              apellido: true,
+              email: true,
+              activo: true,
+            },
+          },
         },
       }),
       prisma.benefitAssignment.findMany({
@@ -4153,6 +4535,52 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           accessOverlay: true,
         },
       }),
+      prisma.subscriptionEvent.findMany({
+        where: {
+          accountId: account.id,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        include: {
+          performedByUser: {
+            select: {
+              id: true,
+              nombre: true,
+              apellido: true,
+              email: true,
+            },
+          },
+        },
+      }),
+      prisma.technicalAuditLog.findMany({
+        where: {
+          OR: [
+            {
+              entityType: 'Cuenta',
+              entityId: account.id,
+            },
+            {
+              metadataJson: {
+                path: ['accountId'],
+                equals: account.id,
+              },
+            },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        include: {
+          actorUser: {
+            select: {
+              id: true,
+              nombre: true,
+              apellido: true,
+              email: true,
+            },
+          },
+        },
+      }),
+      resolveAccountEntitlements(account.id, now),
     ]);
 
     const actorMap = await loadBenefitActorMap(assignments.flatMap((assignment) => {
@@ -4163,9 +4591,8 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
       return userIds;
     }));
-    const now = new Date();
     const benefitHistory = assignments.map((assignment) => serializeBenefitAssignment(assignment as never, now, actorMap));
-    const effectiveAccess = buildAccessDecision({
+    const effectiveAccess = entitlements?.accessDecision ?? buildAccessDecision({
       isActive: account.isActive,
       subscription: account.subscription,
       accessOverlays: account.accessOverlays,
@@ -4187,7 +4614,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       id: account.id,
       businessName: account.businessName,
       realPlan: account.plan,
-      effectivePlan: effectiveAccess.accessOverlay?.effectivePlan ?? account.plan,
+      effectivePlan: entitlements?.effectivePlan ?? effectiveAccess.accessOverlay?.effectivePlan ?? account.plan,
       isActive: account.isActive,
       deletedAt: account.deletedAt?.toISOString() ?? null,
       deletionRequestedAt: account.deletionRequestedAt?.toISOString() ?? null,
@@ -4196,11 +4623,26 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       stats: {
         activeBarberiaCount: account.barberias.length,
         barberCount: account.barberos.length,
-        userCount: memberships.length,
+        userCount: activeMemberships.length,
         maxBranches: account.planCatalog?.maxBranches ?? null,
         maxBarbers: account.planCatalog?.maxBarbers ?? null,
         maxUsers: account.planCatalog?.maxUsers ?? null,
       },
+      memberships: accountMemberships.map((membership) => ({
+        id: membership.id,
+        role: membership.rol,
+        active: membership.activo,
+        createdAt: membership.createdAt.toISOString(),
+        updatedAt: membership.updatedAt.toISOString(),
+        barberia: membership.barberia,
+        user: {
+          id: membership.usuario.id,
+          nombre: membership.usuario.nombre,
+          apellido: membership.usuario.apellido,
+          email: membership.usuario.email,
+          active: membership.usuario.activo,
+        },
+      })),
       subscription: account.subscription
         ? {
           id: account.subscription.id,
@@ -4217,10 +4659,238 @@ export async function registerSystemRoutes(app: FastifyInstance) {
           planCurrencyAtSubscription: account.subscription.planCurrencyAtSubscription,
         }
         : null,
+      subscriptionHistory: subscriptionEvents.map((entry) => ({
+        id: entry.id,
+        eventType: entry.eventType,
+        fromPlanCode: entry.fromPlanCode,
+        toPlanCode: entry.toPlanCode,
+        amount: entry.amount,
+        currency: entry.currency,
+        provider: entry.provider,
+        providerReferenceId: entry.providerReferenceId,
+        createdAt: entry.createdAt.toISOString(),
+        performedByUser: entry.performedByUser
+          ? {
+              id: entry.performedByUser.id,
+              nombre: entry.performedByUser.nombre,
+              apellido: entry.performedByUser.apellido,
+              email: entry.performedByUser.email,
+            }
+          : null,
+        metadataJson: entry.metadataJson ?? null,
+      })),
+      auditHistory: technicalAuditHistory.map((entry) => ({
+        id: entry.id,
+        action: entry.action,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        createdAt: entry.createdAt.toISOString(),
+        ip: entry.ip,
+        userAgent: entry.userAgent,
+        actorUser: entry.actorUser
+          ? {
+              id: entry.actorUser.id,
+              nombre: entry.actorUser.nombre,
+              apellido: entry.actorUser.apellido,
+              email: entry.actorUser.email,
+            }
+          : null,
+        metadataJson: entry.metadataJson ?? null,
+      })),
       effectiveAccess,
       activeBenefitAssignment,
       benefitHistory,
     };
+  });
+
+  app.put('/system/accounts/:accountId/plan', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a actualizar.');
+    }
+
+    const input = updateAccountRealPlanSchema.parse(request.body ?? {});
+    const account = await prisma.cuenta.findUnique({
+      where: { id: accountId },
+      include: {
+        subscription: true,
+      },
+    });
+
+    if (!account) {
+      return reply.notFound('No encontramos la cuenta solicitada.');
+    }
+
+    if (account.plan === input.targetPlan && !input.revokeActiveOverlay) {
+      return reply.badRequest('El plan real ya coincide con el seleccionado.');
+    }
+
+    const targetPlanSnapshot = await resolvePlanCommercialSnapshot(
+      prisma,
+      input.targetPlan,
+      new Date(),
+      resolveSubscriptionBillingCycle(account.subscription),
+    );
+
+    const activeAssignment = input.revokeActiveOverlay
+      ? await prisma.benefitAssignment.findFirst({
+          where: {
+            accountId,
+            status: 'ACTIVE',
+            accessOverlay: {
+              is: {
+                status: 'ACTIVE',
+              },
+            },
+          },
+          orderBy: [
+            { startsAt: 'desc' },
+            { createdAt: 'desc' },
+          ],
+          select: {
+            id: true,
+            accessOverlay: {
+              select: {
+                id: true,
+              },
+            },
+          },
+        })
+      : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedAccount = await tx.cuenta.update({
+        where: { id: accountId },
+        data: {
+          plan: input.targetPlan,
+        },
+        select: {
+          id: true,
+          plan: true,
+        },
+      });
+
+      if (account.subscription) {
+        await tx.accountSubscription.update({
+          where: { accountId },
+          data: {
+            plan: input.targetPlan,
+            planCatalogId: targetPlanSnapshot.planId,
+            changeStatus: 'NONE',
+            pendingPlan: null,
+            changeEffectiveAt: null,
+            changeReason: input.reason,
+            planPriceAtSubscription: targetPlanSnapshot.amount,
+            planCurrencyAtSubscription: targetPlanSnapshot.currency,
+            recurringAmount: targetPlanSnapshot.amount,
+            recurringCurrency: targetPlanSnapshot.currency,
+          },
+        });
+
+        await recordSubscriptionEvent(tx, {
+          accountId,
+          subscriptionId: account.subscription.id,
+          eventType: compareAccountPlanRank(input.targetPlan, account.plan) >= 0 ? 'PLAN_UPGRADED' : 'PLAN_DOWNGRADED_APPLIED',
+          fromPlanCode: account.plan,
+          toPlanCode: input.targetPlan,
+          amount: targetPlanSnapshot.amount,
+          currency: targetPlanSnapshot.currency,
+          provider: account.subscription.provider,
+          providerReferenceId: account.subscription.providerReferenceId,
+          performedByUserId: request.authUser!.id,
+          metadataJson: {
+            source: 'SYSTEM_SUPERADMIN',
+            reason: input.reason,
+            revokeActiveOverlay: input.revokeActiveOverlay,
+          },
+        });
+      }
+
+      if (activeAssignment?.id) {
+        await tx.benefitAssignment.update({
+          where: { id: activeAssignment.id },
+          data: {
+            status: 'REVOKED',
+            revokedAt: new Date(),
+            revokedByUserId: request.authUser!.id,
+            revokeReason: `Revocado al actualizar plan real. ${input.reason}`,
+            accessOverlay: activeAssignment.accessOverlay
+              ? {
+                  update: {
+                    status: 'REVOKED',
+                    revokedAt: new Date(),
+                  },
+                }
+              : undefined,
+          },
+        });
+      }
+
+      return updatedAccount;
+    });
+
+    const meta = extractRequestMetadata(request);
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: request.authUser!.id,
+        action: 'SYSTEM_ACCOUNT_REAL_PLAN_UPDATED',
+        entityType: 'Cuenta',
+        entityId: updated.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadataJson: {
+          accountId: updated.id,
+          previousPlan: account.plan,
+          nextPlan: input.targetPlan,
+          reason: input.reason,
+          revokeActiveOverlay: input.revokeActiveOverlay,
+          revokedBenefitAssignmentId: activeAssignment?.id ?? null,
+        },
+      },
+    });
+
+    return {
+      accountId: updated.id,
+      realPlan: updated.plan,
+      revokeActiveOverlay: input.revokeActiveOverlay,
+      revokedBenefitAssignmentId: activeAssignment?.id ?? null,
+    };
+  });
+
+  app.post('/system/accounts/:accountId/change-plan', systemAccess, async (request, reply) => {
+    const params = request.params as { accountId?: string };
+    const accountId = params.accountId?.trim();
+
+    if (!accountId) {
+      return reply.badRequest('Falta la cuenta a actualizar.');
+    }
+
+    const input = systemAccountRealPlanChangeSchema.parse(request.body ?? {});
+    const result = await applySystemAccountRealPlanChange({
+      accountId,
+      targetPlan: input.targetPlan,
+      mode: input.mode,
+      reason: input.reason,
+      revokeActiveOverlay: input.revokeActiveOverlay,
+      actorUserId: request.authUser!.id,
+      request,
+    });
+
+    if (result.kind === 'not-found') {
+      return reply.notFound('No encontramos la cuenta solicitada.');
+    }
+
+    if (result.kind === 'invalid-mode' || result.kind === 'invalid-plan') {
+      return reply.badRequest(result.message);
+    }
+
+    if (result.kind === 'conflict') {
+      return reply.conflict(result.message);
+    }
+
+    return result.data;
   });
 
   app.post('/system/accounts/:accountId/impersonation/start', systemAccess, async (request, reply) => {
