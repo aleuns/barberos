@@ -3,6 +3,46 @@ import { prisma } from '../lib/prisma';
 import { ingestWhatsAppWebhook } from '../services/conversation-engine.service';
 import { resolveWhatsAppRuntimeConfig, verifyWhatsAppWebhookSignature } from '../services/whatsapp-config.service';
 
+function readSignatureHeader(headers: Record<string, string | string[] | undefined>) {
+  const candidate = headers['x-hub-signature-256'];
+  if (typeof candidate === 'string') {
+    return candidate;
+  }
+
+  if (Array.isArray(candidate)) {
+    return typeof candidate[0] === 'string' ? candidate[0] : null;
+  }
+
+  return null;
+}
+
+function sanitizeWebhookConfigSource(source: Awaited<ReturnType<typeof resolveWhatsAppRuntimeConfig>>['source']) {
+  if (source === 'database') {
+    return 'database';
+  }
+
+  if (source === 'environment_fallback') {
+    return 'env';
+  }
+
+  return 'none';
+}
+
+function buildWebhookSignatureDiagnostics(input: {
+  configSource: Awaited<ReturnType<typeof resolveWhatsAppRuntimeConfig>>['source'];
+  appSecret: string | null;
+  signatureHeader: string | null;
+  rawBody: string;
+}) {
+  return {
+    configSource: sanitizeWebhookConfigSource(input.configSource),
+    hasSignatureHeader: Boolean(input.signatureHeader),
+    rawBodyLength: Buffer.byteLength(input.rawBody, 'utf8'),
+    appSecretConfigured: Boolean(input.appSecret),
+    signatureHeaderPrefix: input.signatureHeader ? input.signatureHeader.slice(0, 7) : null,
+  };
+}
+
 function summarizeWebhookPayload(payload: unknown) {
   if (!payload || typeof payload !== 'object') {
     return {
@@ -42,6 +82,8 @@ function summarizeWebhookPayload(payload: unknown) {
 
 export async function registerCommunicationRoutes(app: FastifyInstance) {
   await app.register(async (whatsappApp) => {
+    whatsappApp.removeAllContentTypeParsers();
+
     whatsappApp.addContentTypeParser(/^application\/json(?:\s*;.*)?$/u, { parseAs: 'string' }, (request, body, done) => {
       const rawBody = typeof body === 'string' ? body : body.toString('utf8');
       request.rawBody = rawBody;
@@ -87,9 +129,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
 
     whatsappApp.post('/whatsapp/webhook', async (request, reply) => {
       const config = await resolveWhatsAppRuntimeConfig();
-      const signatureHeader = typeof request.headers['x-hub-signature-256'] === 'string'
-        ? request.headers['x-hub-signature-256']
-        : null;
+      const signatureHeader = readSignatureHeader(request.headers);
       const rawBody = request.rawBody ?? '';
       const signatureRequired = Boolean(config.appSecret);
       const signatureValid = signatureRequired
@@ -100,6 +140,14 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
           })
         : false;
       const summary = summarizeWebhookPayload(request.body);
+      const signatureDiagnostics = buildWebhookSignatureDiagnostics({
+        configSource: config.source,
+        appSecret: config.appSecret,
+        signatureHeader,
+        rawBody,
+      });
+
+      request.log.info({ whatsappWebhookSignature: signatureDiagnostics }, 'WhatsApp webhook signature validation');
 
       if (signatureRequired && !signatureValid) {
         await prisma.technicalAuditLog.create({
@@ -112,7 +160,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
             userAgent: request.headers['user-agent'] ?? null,
             metadataJson: {
               reason: 'INVALID_SIGNATURE',
-              signatureHeaderPresent: Boolean(signatureHeader),
+              ...signatureDiagnostics,
               summary,
             },
           },
@@ -140,7 +188,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
           metadataJson: {
             enabled: config.enabled,
             provider: config.provider,
-            signatureHeaderPresent: Boolean(signatureHeader),
+            ...signatureDiagnostics,
             signatureValidated: signatureRequired ? signatureValid : null,
             verificationMode: signatureRequired ? 'raw_body_hmac_sha256' : 'not_configured',
             summary,

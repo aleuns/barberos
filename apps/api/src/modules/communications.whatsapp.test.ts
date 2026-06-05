@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import test from 'node:test';
+import { buildServer } from '../server';
+import { prisma } from '../lib/prisma';
+import { env } from '../lib/env';
+import { whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
+
+const originalWhatsAppEnv = {
+  provider: env.WHATSAPP_PROVIDER,
+  enabled: env.WHATSAPP_ENABLED,
+  phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
+  businessAccountId: env.WHATSAPP_BUSINESS_ACCOUNT_ID,
+  accessToken: env.WHATSAPP_ACCESS_TOKEN,
+  verifyToken: env.WHATSAPP_VERIFY_TOKEN,
+  appSecret: env.WHATSAPP_APP_SECRET,
+  webhookUrl: env.WHATSAPP_WEBHOOK_URL,
+};
+
+function signRawBody(rawBody: string, appSecret: string) {
+  return `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+}
+
+async function cleanupWhatsAppConfig() {
+  await prisma.systemSetting.deleteMany({
+    where: {
+      environment: 'global',
+      key: {
+        in: Object.values(whatsappSettingKeys),
+      },
+    },
+  });
+  await prisma.systemSecret.deleteMany({
+    where: {
+      environment: 'global',
+      key: {
+        in: Object.values(whatsappSecretKeys),
+      },
+    },
+  });
+  await prisma.systemSetting.deleteMany({
+    where: {
+      environment: 'global',
+      key: {
+        startsWith: 'communications.whatsapp.webhook.delivery.',
+      },
+    },
+  });
+  await prisma.technicalAuditLog.deleteMany({
+    where: {
+      entityType: {
+        in: ['WhatsAppWebhook', 'ConversationWebhook', 'SystemSecret'],
+      },
+    },
+  });
+}
+
+function setWhatsAppEnv(appSecret: string) {
+  env.WHATSAPP_PROVIDER = 'META_CLOUD';
+  env.WHATSAPP_ENABLED = true;
+  env.WHATSAPP_PHONE_NUMBER_ID = 'phone-number-test';
+  env.WHATSAPP_BUSINESS_ACCOUNT_ID = 'waba-test';
+  env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
+  env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
+  env.WHATSAPP_APP_SECRET = appSecret;
+  env.WHATSAPP_WEBHOOK_URL = 'https://example.com/api/communications/whatsapp/webhook';
+}
+
+function restoreWhatsAppEnv() {
+  env.WHATSAPP_PROVIDER = originalWhatsAppEnv.provider;
+  env.WHATSAPP_ENABLED = originalWhatsAppEnv.enabled;
+  env.WHATSAPP_PHONE_NUMBER_ID = originalWhatsAppEnv.phoneNumberId;
+  env.WHATSAPP_BUSINESS_ACCOUNT_ID = originalWhatsAppEnv.businessAccountId;
+  env.WHATSAPP_ACCESS_TOKEN = originalWhatsAppEnv.accessToken;
+  env.WHATSAPP_VERIFY_TOKEN = originalWhatsAppEnv.verifyToken;
+  env.WHATSAPP_APP_SECRET = originalWhatsAppEnv.appSecret;
+  env.WHATSAPP_WEBHOOK_URL = originalWhatsAppEnv.webhookUrl;
+}
+
+async function latestAudit(action: string) {
+  return prisma.technicalAuditLog.findFirst({
+    where: { action },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+test.beforeEach(async () => {
+  restoreWhatsAppEnv();
+  await cleanupWhatsAppConfig();
+});
+
+test.after(async () => {
+  restoreWhatsAppEnv();
+  await cleanupWhatsAppConfig();
+  await prisma.$disconnect();
+});
+
+test('POST firmado con X-Hub-Signature-256 y raw body minificado responde 200', async () => {
+  setWhatsAppEnv('1234567890abcdef1234567890abcdef');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [] });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), {
+      received: true,
+      signatureValidated: true,
+      deduplicated: false,
+      eventCount: 0,
+    });
+
+    const audit = await latestAudit('WHATSAPP_WEBHOOK_RECEIVED');
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).configSource, 'env');
+    assert.equal((audit.metadataJson as Record<string, unknown>).rawBodyLength, Buffer.byteLength(rawBody, 'utf8'));
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST firmado con pretty JSON responde 200 si se firma exactamente ese raw body', async () => {
+  setWhatsAppEnv('abcdef1234567890abcdef1234567890');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [] }] }, null, 2);
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().signatureValidated, true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST sin firma responde 401 si app secret está configurado', async () => {
+  setWhatsAppEnv('fedcba0987654321fedcba0987654321');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [] });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 401);
+    assert.deepEqual(response.json(), { received: false, error: 'INVALID_SIGNATURE' });
+
+    const audit = await latestAudit('WHATSAPP_WEBHOOK_REJECTED');
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).hasSignatureHeader, false);
+    assert.equal((audit.metadataJson as Record<string, unknown>).appSecretConfigured, true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST con firma inválida responde 401', async () => {
+  setWhatsAppEnv('00112233445566778899aabbccddeeff');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [] });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': 'sha256=0000000000000000000000000000000000000000000000000000000000000000',
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 401);
+    const audit = await latestAudit('WHATSAPP_WEBHOOK_REJECTED');
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeaderPrefix, 'sha256=');
+  } finally {
+    await app.close();
+  }
+});
+
+test('header x-hub-signature-256 se lee en minúsculas', async () => {
+  setWhatsAppEnv('ffeeddccbbaa99887766554433221100');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [] });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const audit = await latestAudit('WHATSAPP_WEBHOOK_RECEIVED');
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).hasSignatureHeader, true);
+    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeaderPrefix, 'sha256=');
+  } finally {
+    await app.close();
+  }
+});
