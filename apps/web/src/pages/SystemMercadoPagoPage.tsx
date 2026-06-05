@@ -5,6 +5,7 @@ import { formatDateTime, SystemPageHeader, SystemSectionNav, toneClass } from '.
 
 type RuntimeConfigSource = 'database' | 'environment_fallback' | 'missing';
 type EnvironmentSection = 'whatsapp' | 'smtp' | 'mercadopago' | 'rebill' | 'server';
+type WhatsAppTab = 'status' | 'events' | 'configuration' | 'tests';
 
 type MercadoPagoConfigResponse = {
   source: RuntimeConfigSource;
@@ -501,6 +502,7 @@ function VariableTable({ rows, revealedRows, onToggleReveal, onEdit }: {
 
 export function SystemMercadoPagoPage() {
   const [activeSection, setActiveSection] = useState<EnvironmentSection>('whatsapp');
+  const [activeWhatsAppTab, setActiveWhatsAppTab] = useState<WhatsAppTab>('events');
   const [runtimeSecrets, setRuntimeSecrets] = useState<RuntimeSecretsResponse | null>(null);
   const [whatsAppConfig, setWhatsAppConfig] = useState<WhatsAppConfigResponse | null>(null);
   const [smtpConfig, setSmtpConfig] = useState<SmtpConfigResponse | null>(null);
@@ -576,6 +578,7 @@ export function SystemMercadoPagoPage() {
 
   function startEditingWhatsApp() {
     setActiveSection('whatsapp');
+    setActiveWhatsAppTab('configuration');
     setEditingWhatsApp(true);
     focusEditor('whatsapp');
   }
@@ -762,6 +765,7 @@ export function SystemMercadoPagoPage() {
       });
       await load();
       setEditingWhatsApp(false);
+      setActiveWhatsAppTab('configuration');
       setWhatsAppDraft((current) => ({
         ...current,
         accessToken: '',
@@ -814,12 +818,14 @@ export function SystemMercadoPagoPage() {
         ? { mode, to: whatsAppTestTarget, message: whatsAppTestMessage }
         : { mode });
       setWhatsAppTestResult(response.data);
+      setActiveWhatsAppTab('tests');
       setWhatsAppStatusMessage(mode === 'message'
         ? (response.data.ok ? 'Mensaje de prueba enviado.' : response.data.message ?? 'No se pudo enviar el mensaje de prueba.')
         : (response.data.ok ? 'Conexion validada contra Meta.' : response.data.message ?? 'No se pudo validar la conexion con Meta.'));
       await load();
     } catch (error: any) {
       setWhatsAppTestResult(error?.response?.data ?? { ok: false, message: 'No pudimos validar WhatsApp.' });
+      setActiveWhatsAppTab('tests');
       setWhatsAppStatusMessage(error?.response?.data?.message ?? 'No pudimos validar WhatsApp.');
       await load();
     } finally {
@@ -1162,6 +1168,28 @@ export function SystemMercadoPagoPage() {
     { id: 'server', label: 'Servidor y seguridad', description: 'Variables solo de entorno no editables.' },
   ];
 
+  const latestWhatsAppEvent = whatsAppEvents?.items[0] ?? null;
+  const whatsappSourceLabel = sourceLabel(whatsAppConfig.source);
+  const hasPhoneNumberId = Boolean(whatsAppConfig.phoneNumberId);
+  const hasBusinessAccountId = Boolean(whatsAppConfig.businessAccountId);
+  const hasAccessToken = whatsAppConfig.sources.accessToken !== 'missing';
+  const hasVerifyToken = whatsAppConfig.sources.verifyToken !== 'missing';
+  const hasAppSecret = whatsAppConfig.sources.appSecret !== 'missing';
+  const compactWhatsAppBadges = [
+    whatsAppConfig.operational && whatsAppConfig.enabled ? { label: 'OK', className: 'border-emerald-300 bg-emerald-50 text-emerald-900' } : null,
+    !whatsAppConfig.enabled ? { label: 'Disabled', className: 'border-amber-300 bg-amber-50 text-amber-900' } : null,
+    whatsAppConfig.source === 'environment_fallback' ? { label: 'Fallback env', className: 'border-amber-300 bg-amber-50 text-amber-900' } : null,
+    whatsAppConfig.source === 'database' ? { label: 'DB cifrada', className: 'border-emerald-300 bg-emerald-50 text-emerald-900' } : null,
+    (!hasPhoneNumberId || !hasBusinessAccountId || !hasAccessToken || !hasVerifyToken || !hasAppSecret)
+      ? { label: 'Missing', className: 'border-rose-300 bg-rose-50 text-rose-900' }
+      : null,
+  ].filter((value): value is { label: string; className: string } => Boolean(value));
+  const messageTestDisabledReason = !whatsAppConfig.enabled
+    ? 'WHATSAPP_ENABLED=false. No se envían mensajes reales desde esta pantalla.'
+    : !whatsAppTestTarget
+      ? 'Indicá un número destino para habilitar el mensaje de prueba.'
+      : null;
+
   return (
     <div className="space-y-6">
       <SystemPageHeader title="Variables de Entorno" description="Configuracion segura del sistema organizada por dominio. La UI prioriza DB cifrada, informa fallback a entorno y no expone secretos completos." />
@@ -1195,122 +1223,163 @@ export function SystemMercadoPagoPage() {
             </div>
           ) : null}
 
-          <div className={`rounded-3xl border p-4 text-sm ${toneClass(whatsAppConfig.operational ? (whatsAppConfig.enabled ? 'ok' : 'warning') : 'critical')}`}>
-            <p className="font-semibold">Estado WhatsApp: {whatsAppConfig.operational ? (whatsAppConfig.enabled ? 'Operativo' : 'Configurado pero deshabilitado') : 'No operativo'}</p>
-            <p className="mt-1">Origen activo: <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${sourceBadge(whatsAppConfig.source)}`}>{sourceLabel(whatsAppConfig.source)}</span></p>
-            <p className="mt-1">Webhook base: {whatsAppConfig.webhookUrl ?? 'Sin configurar'}</p>
-            <p className="mt-1">Ultimo error sanitizado: {whatsAppConfig.lastError ?? 'Sin errores recientes'}</p>
-            {whatsAppStatusMessage ? <p className="mt-2">{whatsAppStatusMessage}</p> : null}
-          </div>
-
-          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <h2 className="font-display text-2xl text-ink">Eventos webhook WhatsApp</h2>
-                <p className="mt-2 max-w-3xl text-sm text-stone-600">Grilla técnica para observar `CommunicationWebhookEvent`. El detalle abre en una subvista completa, sin incrustar payload largo debajo de la grilla.</p>
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Canal técnico</p>
+                <h2 className="font-display text-3xl text-ink">WhatsApp</h2>
+                <p className="text-sm text-stone-600">Provider: {whatsAppConfig.provider ?? 'Sin configurar'}</p>
+                <p className="text-sm text-stone-600">Webhook base: {whatsAppConfig.webhookUrl ?? 'Sin configurar'}</p>
+                <p className="text-sm text-stone-600">Último evento: {latestWhatsAppEvent ? `${latestWhatsAppEvent.eventType} · ${formatDateTime(latestWhatsAppEvent.receivedAt)}` : 'Sin eventos todavía'}</p>
               </div>
-              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => void refreshWhatsAppEvents()} disabled={loadingWhatsAppEvents}>
-                {loadingWhatsAppEvents ? 'Actualizando...' : 'Actualizar eventos'}
+              <div className="flex flex-wrap gap-2">
+                {compactWhatsAppBadges.map((badge) => (
+                  <span key={badge.label} className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${badge.className}`}>{badge.label}</span>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => { void load(); void refreshWhatsAppEvents(); }}>
+                Actualizar estado
+              </button>
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" disabled={testingWhatsApp} onClick={() => void testWhatsApp('connection')}>
+                {testingWhatsApp && activeWhatsAppTab === 'tests' ? 'Validando...' : 'Probar conexión'}
+              </button>
+              <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={startEditingWhatsApp}>
+                Configurar
               </button>
             </div>
 
-            <form className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => {
-              event.preventDefault();
-              setSelectedWhatsAppEvent(null);
-              void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: 1 });
-            }}>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>eventType</span>
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.eventType} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, eventType: event.target.value }))} placeholder="MESSAGE_TEXT o RAW_WEBHOOK" />
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>provider</span>
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.provider} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, provider: event.target.value }))} placeholder="META_CLOUD" />
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>processingStatus</span>
-                <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.processingStatus} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, processingStatus: event.target.value as WhatsAppEventFilters['processingStatus'] }))}>
-                  <option value="">Todos</option>
-                  <option value="RECEIVED">RECEIVED</option>
-                  <option value="PROCESSED">PROCESSED</option>
-                  <option value="FAILED">FAILED</option>
-                </select>
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>phoneNumberId</span>
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.phoneNumberId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, phoneNumberId: event.target.value }))} placeholder="123456789" />
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>externalContactId</span>
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.externalContactId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, externalContactId: event.target.value }))} placeholder="54911..." />
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>desde</span>
-                <input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.from} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, from: event.target.value }))} />
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>hasta</span>
-                <input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.to} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, to: event.target.value }))} />
-              </label>
-              <label className="space-y-2 text-sm text-stone-700">
-                <span>pageSize</span>
-                <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.pageSize} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, pageSize: Number(event.target.value), page: 1 }))}>
-                  <option value={10}>10</option>
-                  <option value={20}>20</option>
-                  <option value={50}>50</option>
-                </select>
-              </label>
-              <div className="flex flex-wrap gap-3 md:col-span-2 xl:col-span-4">
-                <button type="submit" className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white">Aplicar filtros</button>
-                <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800" onClick={() => {
-                  setSelectedWhatsAppEvent(null);
-                  void refreshWhatsAppEvents(initialWhatsAppEventFilters);
-                }}>Limpiar filtros</button>
-              </div>
-            </form>
+            {whatsAppStatusMessage ? <p className="mt-4 text-sm text-stone-600">{whatsAppStatusMessage}</p> : null}
+          </div>
 
-            {whatsAppEventsError ? <div className="mt-5 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">{whatsAppEventsError}</div> : null}
+          <div className="flex flex-wrap gap-3">
+            {[
+              { id: 'status', label: 'Estado' },
+              { id: 'events', label: 'Eventos' },
+              { id: 'configuration', label: 'Configuración' },
+              { id: 'tests', label: 'Pruebas' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={activeWhatsAppTab === tab.id
+                  ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+                  : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+                onClick={() => {
+                  setActiveWhatsAppTab(tab.id as WhatsAppTab);
+                  if (tab.id !== 'events') {
+                    setSelectedWhatsAppEvent(null);
+                  }
+                  if (tab.id !== 'configuration') {
+                    setEditingWhatsApp(false);
+                  }
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-            {selectedWhatsAppEvent ? (
-              <div className="mt-6 space-y-5 rounded-[2rem] border border-stone-200 bg-stone-50 p-5">
+          {activeWhatsAppTab === 'status' ? (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {[
+                ['Enabled', whatsAppConfig.enabled ? 'Sí' : 'No'],
+                ['Provider', whatsAppConfig.provider ?? 'Sin configurar'],
+                ['Phone number ID', hasPhoneNumberId ? 'Presente' : 'Falta'],
+                ['Business account ID', hasBusinessAccountId ? 'Presente' : 'Falta'],
+                ['Webhook URL', whatsAppConfig.webhookUrl ?? 'Sin configurar'],
+                ['Access token', hasAccessToken ? 'Configurado' : 'Missing'],
+                ['Verify token', hasVerifyToken ? 'Configurado' : 'Missing'],
+                ['App secret', hasAppSecret ? 'Configurado' : 'Missing'],
+                ['Config source', whatsappSourceLabel],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">{label}</p>
+                  <p className="mt-2 break-all text-sm font-semibold text-stone-900">{value}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {activeWhatsAppTab === 'events' ? (
+            selectedWhatsAppEvent ? (
+              <div className="space-y-5 rounded-[2rem] border border-stone-200 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Detalle técnico</p>
                     <h3 className="mt-2 font-display text-2xl text-ink">Evento {selectedWhatsAppEvent.id}</h3>
                   </div>
-                  <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setSelectedWhatsAppEvent(null)}>Volver a la grilla</button>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setSelectedWhatsAppEvent(null)}>
+                    Volver
+                  </button>
                 </div>
 
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {[
-                    ['Canal', selectedWhatsAppEvent.channel],
-                    ['Provider', selectedWhatsAppEvent.provider],
                     ['Event type', selectedWhatsAppEvent.eventType],
+                    ['Processing status', selectedWhatsAppEvent.processingStatus],
+                    ['Provider', selectedWhatsAppEvent.provider],
                     ['Provider event ID', selectedWhatsAppEvent.providerEventId ?? 'Sin datos'],
                     ['Phone number ID', selectedWhatsAppEvent.phoneNumberId ?? 'Sin datos'],
                     ['External contact ID', selectedWhatsAppEvent.externalContactId ?? 'Sin datos'],
-                    ['Processing status', selectedWhatsAppEvent.processingStatus],
                     ['Received at', formatDateTime(selectedWhatsAppEvent.receivedAt)],
                     ['Processed at', formatDateTime(selectedWhatsAppEvent.processedAt)],
                     ['Raw body fingerprint', selectedWhatsAppEvent.rawBodyFingerprint ?? 'Sin datos'],
                   ].map(([label, value]) => (
-                    <div key={label} className="rounded-2xl border border-stone-200 bg-white p-4 text-sm">
+                    <div key={label} className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-sm">
                       <p className="text-xs uppercase tracking-[0.16em] text-stone-500">{label}</p>
                       <p className="mt-2 break-all font-semibold text-stone-900">{value}</p>
                     </div>
                   ))}
                 </div>
 
-                <div className="rounded-3xl border border-stone-200 bg-white p-4">
-                  <p className="text-xs uppercase tracking-[0.16em] text-stone-500">payloadJson sanitizado</p>
-                  <pre className="mt-3 overflow-x-auto rounded-2xl bg-stone-950 p-4 text-xs text-stone-100">{formatJsonPayload(selectedWhatsAppEvent.payloadJson)}</pre>
+                <div className="rounded-3xl border border-stone-200 bg-stone-950 p-4">
+                  <p className="text-xs uppercase tracking-[0.16em] text-stone-300">payloadJson sanitizado</p>
+                  <pre className="mt-3 overflow-x-auto text-xs text-stone-100">{formatJsonPayload(selectedWhatsAppEvent.payloadJson)}</pre>
                 </div>
               </div>
             ) : (
-              <div className="mt-6 space-y-4">
+              <div className="space-y-4 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <details className="rounded-2xl border border-stone-200 bg-stone-50 p-4 md:hidden">
+                  <summary className="cursor-pointer text-sm font-semibold text-stone-800">Filtros de eventos</summary>
+                  <form className="mt-4 grid gap-3" onSubmit={(event) => {
+                    event.preventDefault();
+                    void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: 1 });
+                  }}>
+                    <input className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.eventType} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, eventType: event.target.value }))} placeholder="eventType" />
+                    <input className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.phoneNumberId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, phoneNumberId: event.target.value }))} placeholder="phoneNumberId" />
+                    <input className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.externalContactId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, externalContactId: event.target.value }))} placeholder="externalContactId" />
+                    <button type="submit" className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white">Aplicar filtros</button>
+                  </form>
+                </details>
+
+                <form className="hidden gap-3 md:grid md:grid-cols-2 xl:grid-cols-6" onSubmit={(event) => {
+                  event.preventDefault();
+                  void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: 1 });
+                }}>
+                  <input className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.eventType} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, eventType: event.target.value }))} placeholder="eventType" />
+                  <select className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.processingStatus} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, processingStatus: event.target.value as WhatsAppEventFilters['processingStatus'] }))}>
+                    <option value="">Todos</option>
+                    <option value="RECEIVED">RECEIVED</option>
+                    <option value="PROCESSED">PROCESSED</option>
+                    <option value="FAILED">FAILED</option>
+                  </select>
+                  <input className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.phoneNumberId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, phoneNumberId: event.target.value }))} placeholder="phoneNumberId" />
+                  <input className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.externalContactId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, externalContactId: event.target.value }))} placeholder="externalContactId" />
+                  <input type="datetime-local" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppEventFilters.from} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, from: event.target.value }))} />
+                  <div className="flex gap-2">
+                    <button type="submit" className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white">Filtrar</button>
+                    <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => void refreshWhatsAppEvents(initialWhatsAppEventFilters)}>Limpiar</button>
+                  </div>
+                </form>
+
+                {whatsAppEventsError ? <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">{whatsAppEventsError}</div> : null}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-stone-600">
                   <p>{loadingWhatsAppEvents ? 'Cargando eventos...' : `${whatsAppEvents?.total ?? 0} eventos encontrados`}</p>
-                  <p>Página {whatsAppEvents?.page ?? whatsAppEventFilters.page} de {whatsAppEvents?.totalPages ?? 1}</p>
+                  <p>Última carga: {latestWhatsAppEvent ? formatDateTime(latestWhatsAppEvent.receivedAt) : 'Sin eventos'}</p>
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -1322,15 +1391,13 @@ export function SystemMercadoPagoPage() {
                           <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${eventBadge.className}`}>{eventBadge.label}</span>
                           <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${buildProcessingStatusBadge(item.processingStatus)}`}>{item.processingStatus}</span>
                         </div>
-                        <p className="mt-4 text-xs uppercase tracking-[0.16em] text-stone-500">Recibido</p>
-                        <p className="mt-1 font-semibold text-stone-900">{formatDateTime(item.receivedAt)}</p>
                         <div className="mt-4 space-y-2 text-sm text-stone-600">
                           <p><span className="font-semibold text-stone-900">Provider:</span> {item.provider}</p>
                           <p><span className="font-semibold text-stone-900">Phone number ID:</span> {item.phoneNumberId ?? 'Sin datos'}</p>
                           <p><span className="font-semibold text-stone-900">External contact:</span> {item.externalContactId ?? 'Sin datos'}</p>
-                          <p><span className="font-semibold text-stone-900">Fingerprint:</span> {item.rawBodyFingerprint ?? 'Sin datos'}</p>
+                          <p><span className="font-semibold text-stone-900">Recibido:</span> {formatDateTime(item.receivedAt)}</p>
                         </div>
-                        <p className="mt-4 text-sm font-semibold text-copper">Abrir detalle</p>
+                        <p className="mt-4 text-sm font-semibold text-copper">Ver detalle</p>
                       </button>
                     );
                   }) : <div className="rounded-3xl border border-dashed border-stone-300 bg-stone-50 p-5 text-sm text-stone-600 md:col-span-2 xl:col-span-3">No encontramos eventos con los filtros actuales.</div>}
@@ -1341,82 +1408,114 @@ export function SystemMercadoPagoPage() {
                   <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-50" disabled={loadingWhatsAppEvents || !whatsAppEvents || whatsAppEvents.page >= whatsAppEvents.totalPages} onClick={() => void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: (whatsAppEvents?.page ?? whatsAppEventFilters.page) + 1 })}>Página siguiente</button>
                 </div>
               </div>
-            )}
-          </div>
+            )
+          ) : null}
 
-          <VariableTable rows={whatsAppRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={startEditingWhatsApp} />
-
-          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-            <form ref={whatsAppEditorRef} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm" onSubmit={(event) => void saveWhatsAppConfig(event)}>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-2xl text-ink">Editar WhatsApp</h2>
-                  <p className="mt-2 text-sm text-stone-600">La configuracion puede quedar guardada pero deshabilitada. Los secretos se almacenan cifrados en DB.</p>
+          {activeWhatsAppTab === 'configuration' ? (
+            editingWhatsApp ? (
+              <form ref={whatsAppEditorRef} className="space-y-5 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm" onSubmit={(event) => void saveWhatsAppConfig(event)}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Editar configuración</p>
+                    <h3 className="mt-2 font-display text-2xl text-ink">WhatsApp</h3>
+                    <p className="mt-2 text-sm text-stone-600">Los secretos se guardan cifrados en DB si `SYSTEM_SECRET_ENCRYPTION_KEY` está configurado.</p>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setEditingWhatsApp(false)}>
+                    Volver
+                  </button>
                 </div>
-                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => {
-                  const nextValue = !editingWhatsApp;
-                  setEditingWhatsApp(nextValue);
-                  if (nextValue) {
-                    focusEditor('whatsapp');
-                  }
-                }}>
-                  {editingWhatsApp ? 'Cerrar edicion' : 'Editar'}
-                </button>
-              </div>
-              {editingWhatsApp ? (
-                <>
-                  <div className="mt-5 grid gap-4 md:grid-cols-2">
-                    <label className="space-y-2 text-sm text-stone-700">
-                      <span>WHATSAPP_PROVIDER</span>
-                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.provider} readOnly />
-                    </label>
-                    <label className="flex items-center gap-3 rounded-2xl border border-stone-200 px-4 py-3 text-sm text-stone-700">
-                      <input type="checkbox" checked={whatsAppDraft.enabled} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, enabled: event.target.checked }))} />
-                      <span>WHATSAPP_ENABLED</span>
-                    </label>
-                    <label className="space-y-2 text-sm text-stone-700">
-                      <span>WHATSAPP_PHONE_NUMBER_ID</span>
-                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.phoneNumberId} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, phoneNumberId: event.target.value }))} />
-                    </label>
-                    <label className="space-y-2 text-sm text-stone-700">
-                      <span>WHATSAPP_BUSINESS_ACCOUNT_ID</span>
-                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.businessAccountId} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, businessAccountId: event.target.value }))} />
-                    </label>
-                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
-                      <span>WHATSAPP_WEBHOOK_URL</span>
-                      <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.webhookUrl} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, webhookUrl: event.target.value }))} />
-                    </label>
-                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
-                      <span>Reemplazar WHATSAPP_ACCESS_TOKEN</span>
-                      <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.accessToken} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, accessToken: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
-                    </label>
-                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
-                      <span>Reemplazar WHATSAPP_VERIFY_TOKEN</span>
-                      <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.verifyToken} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, verifyToken: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
-                    </label>
-                    <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
-                      <span>Reemplazar WHATSAPP_APP_SECRET</span>
-                      <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.appSecret} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, appSecret: event.target.value }))} placeholder="Opcional. Se guarda cifrado en DB" />
-                    </label>
-                  </div>
-                  <div className="mt-6 flex flex-wrap gap-3">
-                    <button type="submit" disabled={savingWhatsApp} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
-                      {savingWhatsApp ? 'Guardando...' : 'Guardar WhatsApp'}
-                    </button>
-                    <button type="button" disabled={importingWhatsApp} className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void importWhatsAppFromEnv()}>
-                      {importingWhatsApp ? 'Importando...' : 'Importar WhatsApp desde .env'}
-                    </button>
-                  </div>
-                </>
-              ) : null}
-            </form>
 
-            <div className="space-y-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="space-y-2 text-sm text-stone-700">
+                    <span>WHATSAPP_PROVIDER</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.provider} readOnly />
+                  </label>
+                  <label className="flex items-center gap-3 rounded-2xl border border-stone-200 px-4 py-3 text-sm text-stone-700">
+                    <input type="checkbox" checked={whatsAppDraft.enabled} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, enabled: event.target.checked }))} />
+                    <span>WHATSAPP_ENABLED</span>
+                  </label>
+                  <label className="space-y-2 text-sm text-stone-700">
+                    <span>WHATSAPP_PHONE_NUMBER_ID</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.phoneNumberId} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, phoneNumberId: event.target.value }))} />
+                  </label>
+                  <label className="space-y-2 text-sm text-stone-700">
+                    <span>WHATSAPP_BUSINESS_ACCOUNT_ID</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.businessAccountId} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, businessAccountId: event.target.value }))} />
+                  </label>
+                  <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                    <span>WHATSAPP_WEBHOOK_URL</span>
+                    <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.webhookUrl} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, webhookUrl: event.target.value }))} />
+                  </label>
+                  <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                    <span>Reemplazar WHATSAPP_ACCESS_TOKEN</span>
+                    <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.accessToken} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, accessToken: event.target.value }))} placeholder="Se guarda cifrado en DB" />
+                  </label>
+                  <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                    <span>Reemplazar WHATSAPP_VERIFY_TOKEN</span>
+                    <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.verifyToken} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, verifyToken: event.target.value }))} placeholder="Se guarda cifrado en DB" />
+                  </label>
+                  <label className="space-y-2 text-sm text-stone-700 md:col-span-2">
+                    <span>Reemplazar WHATSAPP_APP_SECRET</span>
+                    <input type="password" autoComplete="new-password" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppDraft.appSecret} onChange={(event) => setWhatsAppDraft((current) => ({ ...current, appSecret: event.target.value }))} placeholder="Se guarda cifrado en DB" />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <button type="submit" disabled={savingWhatsApp} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+                    {savingWhatsApp ? 'Guardando...' : 'Guardar WhatsApp'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-5 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-2xl text-ink">Configuración</h3>
+                    <p className="mt-2 text-sm text-stone-600">Vista resumida por bloques. No se muestran secretos completos.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={startEditingWhatsApp}>Editar configuración</button>
+                    <button type="button" disabled={importingWhatsApp} className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void importWhatsAppFromEnv()}>
+                      {importingWhatsApp ? 'Importando...' : 'Importar desde .env'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-3">
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Identificación</p>
+                    <div className="mt-3 space-y-3 text-sm text-stone-700">
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_PROVIDER:</span> {whatsAppConfig.provider ?? 'Missing'} · {sourceLabel(whatsAppConfig.sources.provider)}</p>
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_PHONE_NUMBER_ID:</span> {hasPhoneNumberId ? 'Configurado' : 'Missing'} · {sourceLabel(whatsAppConfig.sources.phoneNumberId)}</p>
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_BUSINESS_ACCOUNT_ID:</span> {hasBusinessAccountId ? 'Configurado' : 'Missing'} · {sourceLabel(whatsAppConfig.sources.businessAccountId)}</p>
+                    </div>
+                  </div>
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Webhook</p>
+                    <div className="mt-3 space-y-3 text-sm text-stone-700">
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_WEBHOOK_URL:</span> {whatsAppConfig.webhookUrl ? 'Configurado' : 'Missing'} · {sourceLabel(whatsAppConfig.sources.webhookUrl)}</p>
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_VERIFY_TOKEN:</span> {hasVerifyToken ? 'Configurado' : 'Missing'} · {sourceLabel(whatsAppConfig.sources.verifyToken)}</p>
+                    </div>
+                  </div>
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Secretos</p>
+                    <div className="mt-3 space-y-3 text-sm text-stone-700">
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_ACCESS_TOKEN:</span> {hasAccessToken ? 'Configurado' : 'Missing'} · {sourceLabel(whatsAppConfig.sources.accessToken)}</p>
+                      <p><span className="font-semibold text-stone-900">WHATSAPP_APP_SECRET:</span> {hasAppSecret ? 'Configurado' : 'Missing'} · {sourceLabel(whatsAppConfig.sources.appSecret)}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          ) : null}
+
+          {activeWhatsAppTab === 'tests' ? (
+            <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
               <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-                <h2 className="font-display text-2xl text-ink">Probar conexion</h2>
+                <h3 className="font-display text-2xl text-ink">Probar conexión</h3>
                 <p className="mt-2 text-sm text-stone-600">Consulta el número configurado contra Meta sin enviar mensajes.</p>
                 <button type="button" disabled={testingWhatsApp} className="mt-5 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void testWhatsApp('connection')}>
-                  {testingWhatsApp ? 'Validando...' : 'Probar conexion'}
+                  {testingWhatsApp ? 'Validando...' : 'Probar conexión'}
                 </button>
                 {whatsAppTestResult?.phoneNumber ? (
                   <div className={`mt-4 rounded-2xl border p-4 text-sm ${toneClass(whatsAppTestResult.ok ? 'ok' : 'critical')}`}>
@@ -1429,13 +1528,14 @@ export function SystemMercadoPagoPage() {
               </div>
 
               <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-                <h2 className="font-display text-2xl text-ink">Mensaje de prueba</h2>
-                <p className="mt-2 text-sm text-stone-600">Envia un texto controlado al numero indicado, aun cuando la integracion este deshabilitada a nivel negocio.</p>
+                <h3 className="font-display text-2xl text-ink">Mensaje de prueba</h3>
+                <p className="mt-2 text-sm text-stone-600">No se envían mensajes reales si `WHATSAPP_ENABLED=false`.</p>
                 <input className="mt-5 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm" placeholder="54911..." value={whatsAppTestTarget} onChange={(event) => setWhatsAppTestTarget(event.target.value)} />
                 <textarea className="mt-4 min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm" value={whatsAppTestMessage} onChange={(event) => setWhatsAppTestMessage(event.target.value)} />
-                <button type="button" disabled={testingWhatsApp || !whatsAppTestTarget} className="mt-4 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void testWhatsApp('message')}>
+                <button type="button" disabled={testingWhatsApp || Boolean(messageTestDisabledReason)} className="mt-4 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800 disabled:opacity-60" onClick={() => void testWhatsApp('message')}>
                   {testingWhatsApp ? 'Enviando...' : 'Enviar mensaje de prueba'}
                 </button>
+                {messageTestDisabledReason ? <p className="mt-3 text-sm text-amber-800">{messageTestDisabledReason}</p> : null}
                 {whatsAppTestResult?.delivery ? (
                   <div className={`mt-4 rounded-2xl border p-4 text-sm ${toneClass(whatsAppTestResult.ok ? 'ok' : 'critical')}`}>
                     <p>Destinatario: {whatsAppTestResult.delivery.recipient ?? 'Sin datos'}</p>
@@ -1445,7 +1545,7 @@ export function SystemMercadoPagoPage() {
                 ) : null}
               </div>
             </div>
-          </div>
+          ) : null}
         </div>
       ) : activeSection === 'smtp' ? (
         <div className="space-y-6">
