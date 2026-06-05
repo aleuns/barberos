@@ -494,6 +494,12 @@ enum ConversationResolutionStatus {
   UNRESOLVED
 }
 
+enum CommunicationWebhookProcessingStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+}
+
 enum PublicBookingLeadStatus {
   NEW
   CONTACTED
@@ -2115,6 +2121,31 @@ model ConversationMessage {
   @@index([clienteId, createdAt])
   @@index([barberoId, createdAt])
   @@index([participantUserId, createdAt])
+}
+
+model CommunicationWebhookEvent {
+  id               String                               @id @default(cuid())
+  channel          ConversationChannelType
+  provider         String
+  eventType        String
+  providerEventId  String?
+  phoneNumberId    String?
+  externalContactId String?
+  occurredAt       DateTime?
+  payloadJson      Json?
+  processingStatus CommunicationWebhookProcessingStatus @default(RECEIVED)
+  dedupeKey        String                               @unique
+  rawBodyFingerprint String?
+  errorMessage     String?
+  receivedAt       DateTime                             @default(now())
+  processedAt      DateTime?
+  createdAt        DateTime                             @default(now())
+  updatedAt        DateTime                             @updatedAt
+
+  @@index([channel, provider, receivedAt])
+  @@index([processingStatus, receivedAt])
+  @@index([providerEventId])
+  @@index([phoneNumberId, receivedAt])
 }
 
 model AuthChallenge {

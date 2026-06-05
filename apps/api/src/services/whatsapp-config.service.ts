@@ -482,6 +482,12 @@ export async function sendWhatsAppTestMessage(input: { to: string; message: stri
     throw error;
   }
 
+  if (!config.enabled) {
+    const error = new Error('WhatsApp está configurado pero deshabilitado. No se envían mensajes reales mientras WHATSAPP_ENABLED=false.');
+    error.name = 'WHATSAPP_DISABLED';
+    throw error;
+  }
+
   const response = await fetch(buildGraphApiUrl(`${encodeURIComponent(config.phoneNumberId)}/messages`), {
     method: 'POST',
     headers: {

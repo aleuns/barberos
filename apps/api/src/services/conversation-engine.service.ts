@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ConversationDirection, ConversationMessageKind, ConversationParticipantKind, ConversationResolutionStatus, Prisma } from '@prisma/client';
+import { CommunicationWebhookProcessingStatus, ConversationDirection, ConversationMessageKind, ConversationParticipantKind, ConversationResolutionStatus, Prisma } from '@prisma/client';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { resolveCommunicationProvider, type ConversationActorKind, type ConversationChannel, type ConversationProvider, type ConversationSendTextInput } from './communication-providers.service';
@@ -7,12 +7,15 @@ import { systemSettingsService } from './system-settings.service';
 
 type IncomingWhatsAppEvent = {
   kind: 'message' | 'status';
+  eventType: string;
   externalId: string | null;
+  phoneNumberId: string | null;
   waId: string | null;
   phoneNumber: string | null;
   displayName: string | null;
   text: string | null;
   status: string | null;
+  occurredAt: Date | null;
   actorKind: ConversationActorKind;
 };
 
@@ -128,6 +131,92 @@ function inferActorKindFromWhatsAppEvent(event: { phoneNumber: string | null }) 
   return event.phoneNumber ? 'CLIENTE' as const : 'UNKNOWN' as const;
 }
 
+function parseWhatsAppTimestamp(value: unknown) {
+  const normalized = normalizeNullableString(value);
+  if (!normalized) {
+    return null;
+  }
+
+  const seconds = Number(normalized);
+  if (!Number.isFinite(seconds)) {
+    return null;
+  }
+
+  const parsed = new Date(seconds * 1000);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function buildIncomingWhatsAppEventType(input: { kind: 'message' | 'status'; status: string | null }) {
+  if (input.kind === 'message') {
+    return 'MESSAGE_TEXT';
+  }
+
+  return `STATUS_${(input.status ?? 'UNKNOWN').toUpperCase()}`;
+}
+
+function buildIncomingWhatsAppEventDedupeKey(event: IncomingWhatsAppEvent) {
+  if (event.kind === 'message') {
+    return `whatsapp:message:${event.externalId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+  }
+
+  return `whatsapp:status:${event.externalId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+}
+
+function buildIncomingWhatsAppEventPayload(event: IncomingWhatsAppEvent) {
+  return {
+    kind: event.kind,
+    eventType: event.eventType,
+    phoneNumberId: event.phoneNumberId,
+    waId: event.waId,
+    phoneNumber: event.phoneNumber,
+    displayName: event.displayName,
+    text: event.text,
+    status: event.status,
+    occurredAt: event.occurredAt?.toISOString() ?? null,
+  } satisfies Prisma.InputJsonValue;
+}
+
+async function recordIncomingWhatsAppWebhookEvent(input: {
+  event: IncomingWhatsAppEvent;
+  rawBodyFingerprint: string;
+}) {
+  const dedupeKey = buildIncomingWhatsAppEventDedupeKey(input.event);
+
+  try {
+    const created = await prisma.communicationWebhookEvent.create({
+      data: {
+        channel: 'WHATSAPP',
+        provider: 'META_CLOUD',
+        eventType: input.event.eventType,
+        providerEventId: input.event.externalId,
+        phoneNumberId: input.event.phoneNumberId,
+        externalContactId: input.event.phoneNumber ?? input.event.waId,
+        occurredAt: input.event.occurredAt,
+        payloadJson: buildIncomingWhatsAppEventPayload(input.event),
+        processingStatus: CommunicationWebhookProcessingStatus.RECEIVED,
+        dedupeKey,
+        rawBodyFingerprint: input.rawBodyFingerprint,
+      },
+    });
+
+    return {
+      dedupeKey,
+      duplicate: false,
+      recordId: created.id,
+    };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return {
+        dedupeKey,
+        duplicate: true,
+        recordId: null,
+      };
+    }
+
+    throw error;
+  }
+}
+
 function extractIncomingWhatsAppEvents(payload: unknown) {
   if (!payload || typeof payload !== 'object') {
     return [] as IncomingWhatsAppEvent[];
@@ -144,12 +233,17 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
           messages?: Array<{
             id?: unknown;
             from?: unknown;
+            timestamp?: unknown;
             text?: { body?: unknown };
           }>;
+          metadata?: {
+            phone_number_id?: unknown;
+          };
           statuses?: Array<{
             id?: unknown;
             recipient_id?: unknown;
             status?: unknown;
+            timestamp?: unknown;
           }>;
         };
       }>;
@@ -164,6 +258,7 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
     for (const change of changes) {
       const waId = normalizeNullableString(change.value?.contacts?.[0]?.wa_id);
       const displayName = normalizeNullableString(change.value?.contacts?.[0]?.profile?.name);
+      const phoneNumberId = normalizeNullableString(change.value?.metadata?.phone_number_id);
       const messages = Array.isArray(change.value?.messages) ? change.value.messages : [];
       const statuses = Array.isArray(change.value?.statuses) ? change.value.statuses : [];
 
@@ -171,26 +266,33 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
         const phoneNumber = normalizeNullableString(message.from) ?? waId;
         events.push({
           kind: 'message',
+          eventType: 'MESSAGE_TEXT',
           externalId: normalizeNullableString(message.id),
+          phoneNumberId,
           waId,
           phoneNumber,
           displayName,
           text: normalizeNullableString(message.text?.body),
           status: null,
+          occurredAt: parseWhatsAppTimestamp(message.timestamp),
           actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
         });
       }
 
       for (const status of statuses) {
         const phoneNumber = normalizeNullableString(status.recipient_id) ?? waId;
+        const normalizedStatus = normalizeNullableString(status.status);
         events.push({
           kind: 'status',
+          eventType: buildIncomingWhatsAppEventType({ kind: 'status', status: normalizedStatus }),
           externalId: normalizeNullableString(status.id),
+          phoneNumberId,
           waId,
           phoneNumber,
           displayName,
           text: null,
-          status: normalizeNullableString(status.status),
+          status: normalizedStatus,
+          occurredAt: parseWhatsAppTimestamp(status.timestamp),
           actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
         });
       }
@@ -1030,8 +1132,8 @@ export async function ingestWhatsAppWebhook(input: {
   }
 
   const events = extractIncomingWhatsAppEvents(input.payload);
-  const messageCount = events.filter((event) => event.kind === 'message').length;
-  const statusCount = events.filter((event) => event.kind === 'status').length;
+  const extractedMessageCount = events.filter((event) => event.kind === 'message').length;
+  const extractedStatusCount = events.filter((event) => event.kind === 'status').length;
   const occurredAt = new Date();
 
   await systemSettingsService.setSetting({
@@ -1044,12 +1146,27 @@ export async function ingestWhatsAppWebhook(input: {
       provider: 'META_CLOUD',
       signatureValidated: input.signatureValidated,
       eventCount: events.length,
-      messageCount,
-      statusCount,
+      messageCount: extractedMessageCount,
+      statusCount: extractedStatusCount,
     },
   });
 
+  let processedEventCount = 0;
+  let processedMessageCount = 0;
+  let processedStatusCount = 0;
+  let duplicateEventCount = 0;
+
   for (const event of events) {
+    const webhookEvent = await recordIncomingWhatsAppWebhookEvent({
+      event,
+      rawBodyFingerprint: fingerprint,
+    });
+
+    if (webhookEvent.duplicate) {
+      duplicateEventCount += 1;
+      continue;
+    }
+
     const context = await resolveConversationContext({
       channel: 'WHATSAPP',
       provider: 'META_CLOUD',
@@ -1090,6 +1207,23 @@ export async function ingestWhatsAppWebhook(input: {
       barberiaId: context.barberiaId,
       sucursalId: context.sucursalId,
     });
+
+    processedEventCount += 1;
+    if (event.kind === 'message') {
+      processedMessageCount += 1;
+    } else {
+      processedStatusCount += 1;
+    }
+
+    if (webhookEvent.recordId) {
+      await prisma.communicationWebhookEvent.update({
+        where: { id: webhookEvent.recordId },
+        data: {
+          processingStatus: CommunicationWebhookProcessingStatus.PROCESSED,
+          processedAt: new Date(),
+        },
+      });
+    }
   }
 
   await prisma.technicalAuditLog.create({
@@ -1104,20 +1238,22 @@ export async function ingestWhatsAppWebhook(input: {
         channel: 'WHATSAPP',
         provider: 'META_CLOUD',
         signatureValidated: input.signatureValidated,
-        eventCount: events.length,
-        messageCount,
-        statusCount,
+        eventCount: processedEventCount,
+        messageCount: processedMessageCount,
+        statusCount: processedStatusCount,
+        duplicateEventCount,
+        extractedEventCount: events.length,
       },
     },
   });
 
   return {
     accepted: true,
-    deduplicated: false,
+    deduplicated: events.length > 0 ? processedEventCount === 0 : false,
     fingerprint,
-    eventCount: events.length,
-    messageCount,
-    statusCount,
+    eventCount: processedEventCount,
+    messageCount: processedMessageCount,
+    statusCount: processedStatusCount,
   };
 }
 

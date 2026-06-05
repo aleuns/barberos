@@ -147,7 +147,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
         rawBody,
       });
 
-      request.log.info({ whatsappWebhookSignature: signatureDiagnostics }, 'WhatsApp webhook signature validation');
+      request.log.debug({ whatsappWebhookSignature: signatureDiagnostics }, 'WhatsApp webhook signature validation');
 
       if (signatureRequired && !signatureValid) {
         await prisma.technicalAuditLog.create({

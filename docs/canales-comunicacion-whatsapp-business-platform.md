@@ -395,6 +395,67 @@ Reglas:
 - settings no secretos en `SystemSetting`
 - secretos en `SystemSecret`
 
+**Estado de cierre confirmado en Junio 2026**
+
+- `GET /api/communications/whatsapp/webhook` responde correctamente el handshake de Meta
+- `hub.verify_token` quedó validado en backend
+- `POST /api/communications/whatsapp/webhook` valida firma `X-Hub-Signature-256` sobre el `rawBody` exacto
+- el bug donde `request.rawBody` llegaba vacío quedó corregido con parser JSON propio dentro del plugin de comunicaciones
+- `POST` sin firma responde `401 INVALID_SIGNATURE` cuando `WHATSAPP_APP_SECRET` está configurado
+- `POST` con firma inválida responde `401 INVALID_SIGNATURE`
+- `POST` con firma válida responde `200` o `202` según deduplicación
+- `WHATSAPP_ENABLED` debe mantenerse en `false` hasta prueba controlada de envío real
+- en Meta debe quedar verificada la suscripción del campo `messages`
+
+**Pruebas operativas de referencia**
+
+Handshake GET:
+
+```bash
+curl -i "https://api.barberos.fashion/api/communications/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=$WHATSAPP_VERIFY_TOKEN&hub.challenge=12345"
+```
+
+Resultado esperado:
+
+- HTTP `200`
+- body `12345`
+
+POST firmado con `rawBody` exacto:
+
+```bash
+body='{"object":"whatsapp_business_account","entry":[]}'
+signature="sha256=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$WHATSAPP_APP_SECRET" -binary | xxd -p -c 256)"
+
+curl -i \
+	-X POST "https://api.barberos.fashion/api/communications/whatsapp/webhook" \
+	-H "Content-Type: application/json" \
+	-H "X-Hub-Signature-256: $signature" \
+	--data-binary "$body"
+```
+
+Resultado esperado:
+
+- HTTP `200` si es la primera entrega de ese payload
+- HTTP `202` si el delivery ya fue deduplicado
+- body similar a:
+
+```json
+{
+	"received": true,
+	"signatureValidated": true,
+	"deduplicated": false,
+	"eventCount": 0
+}
+```
+
+**Configuración requerida en Meta**
+
+- webhook público: `https://api.barberos.fashion/api/communications/whatsapp/webhook`
+- verify token: el mismo valor que `WHATSAPP_VERIFY_TOKEN`
+- app secret: el mismo valor que `WHATSAPP_APP_SECRET`
+- suscripción obligatoria del campo `messages`
+- no habilitar flujos de producción que despachen mensajes reales mientras `WHATSAPP_ENABLED=false`
+
 **Entidades sugeridas**
 
 - `CommunicationChannelConfig`
@@ -435,6 +496,12 @@ Reglas:
 - webhook verificable
 - test de conexión manual funcionando
 - configuración segura guardada sin exponer secretos
+
+Estado actual:
+
+- completada
+- handshake y firma validados con tests automáticos y prueba real de producción
+- logs sanitizados sin payload completo, sin firma completa y sin secretos
 
 ### Fase 2 — Conversation Engine: abstracción de canales y mensajes
 
@@ -495,6 +562,15 @@ Construir explícitamente el `Conversation Engine` reusable para mensajes, conve
 - un caso de uso puede enviar por una interfaz interna sin conocer Meta
 - los eventos inbound y outbound quedan persistidos internamente
 - el mismo núcleo soporta hilos de cliente, profesional, owner/admin y automatización interna sin duplicar arquitectura
+
+Estado actual mínimo:
+
+- existe un `ChannelProvider` interno para WhatsApp Meta Cloud
+- existen `ConversationThread` y `ConversationMessage`
+- existe webhook inbound con deduplicación por fingerprint de delivery y por evento estable
+- existe persistencia mínima de eventos entrantes en `CommunicationWebhookEvent`
+- existen rutas system para status y test controlado
+- todavía no hay automatizaciones, IA, campañas ni recordatorios transaccionales en WhatsApp
 
 ### Fase 3 — Configuración Superadmin
 
@@ -1495,9 +1571,9 @@ Riesgos operativos a monitorear en tablero tipo [apps/web/src/pages/SystemRisksP
 
 - [x] relevar repo y documentar piezas reutilizables
 - [x] confirmar decisión de usar API oficial de Meta
-- [ ] definir modelo de número único vs número por barbería
-- [ ] crear configuración segura Superadmin para WhatsApp
-- [ ] implementar webhook oficial e idempotencia
+- [x] definir modelo de número único vs número por barbería
+- [x] crear configuración segura Superadmin para WhatsApp
+- [x] implementar webhook oficial e idempotencia
 - [ ] crear `Conversation Engine` y abstracción `ChannelProvider`
 - [ ] implementar `PhoneVerificationChallenge`
 - [ ] conectar validación móvil real en `Mi Perfil`

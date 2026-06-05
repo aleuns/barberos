@@ -53,6 +53,9 @@ async function cleanupWhatsAppConfig() {
       },
     },
   });
+  await prisma.communicationWebhookEvent.deleteMany();
+  await prisma.conversationMessage.deleteMany();
+  await prisma.conversationThread.deleteMany();
 }
 
 function setWhatsAppEnv(appSecret: string) {
@@ -93,6 +96,23 @@ test.after(async () => {
   restoreWhatsAppEnv();
   await cleanupWhatsAppConfig();
   await prisma.$disconnect();
+});
+
+test('GET handshake devuelve hub.challenge cuando verify token coincide', async () => {
+  setWhatsAppEnv('1234567890abcdef1234567890abcdef');
+  const app = await buildServer();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/communications/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-token-test&hub.challenge=challenge-123',
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body, 'challenge-123');
+  } finally {
+    await app.close();
+  }
 });
 
 test('POST firmado con X-Hub-Signature-256 y raw body minificado responde 200', async () => {
@@ -224,6 +244,152 @@ test('header x-hub-signature-256 se lee en minúsculas', async () => {
     assert.ok(audit);
     assert.equal((audit.metadataJson as Record<string, unknown>).hasSignatureHeader, true);
     assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeaderPrefix, 'sha256=');
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST firmado con mensaje inbound persiste CommunicationWebhookEvent y ConversationMessage', async () => {
+  setWhatsAppEnv('aabbccddeeff00112233445566778899');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: {
+                phone_number_id: '123456789',
+              },
+              contacts: [
+                {
+                  wa_id: '5491122334455',
+                  profile: {
+                    name: 'Cliente Test',
+                  },
+                },
+              ],
+              messages: [
+                {
+                  id: 'wamid.test-message-1',
+                  from: '5491122334455',
+                  timestamp: '1717600000',
+                  text: {
+                    body: 'Hola desde WhatsApp',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), {
+      received: true,
+      signatureValidated: true,
+      deduplicated: false,
+      eventCount: 1,
+    });
+
+    const storedEvent = await prisma.communicationWebhookEvent.findFirstOrThrow({
+      where: {
+        providerEventId: 'wamid.test-message-1',
+      },
+    });
+    const storedMessage = await prisma.conversationMessage.findFirstOrThrow({
+      where: {
+        externalMessageId: 'wamid.test-message-1',
+      },
+    });
+
+    assert.equal(storedEvent.eventType, 'MESSAGE_TEXT');
+    assert.equal(storedEvent.phoneNumberId, '123456789');
+    assert.equal(storedEvent.externalContactId, '5491122334455');
+    assert.equal(storedEvent.processingStatus, 'PROCESSED');
+    assert.equal(storedMessage.textBody, 'Hola desde WhatsApp');
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST firmado con status inbound deduplica por combinación estable y guarda un único evento', async () => {
+  setWhatsAppEnv('99887766554433221100ffeeddccbbaa');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: {
+                phone_number_id: '987654321',
+              },
+              contacts: [
+                {
+                  wa_id: '5491199988877',
+                },
+              ],
+              statuses: [
+                {
+                  id: 'wamid.status-1',
+                  recipient_id: '5491199988877',
+                  status: 'delivered',
+                  timestamp: '1717600100',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  try {
+    const headers = {
+      'content-type': 'application/json',
+      'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+    };
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers,
+      payload: rawBody,
+    });
+    const secondResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers,
+      payload: rawBody,
+    });
+
+    assert.equal(firstResponse.statusCode, 200);
+    assert.equal(secondResponse.statusCode, 202);
+
+    const storedEvents = await prisma.communicationWebhookEvent.findMany({
+      where: {
+        providerEventId: 'wamid.status-1',
+      },
+    });
+
+    assert.equal(storedEvents.length, 1);
+    assert.equal(storedEvents[0].eventType, 'STATUS_DELIVERED');
   } finally {
     await app.close();
   }
