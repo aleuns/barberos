@@ -63,6 +63,106 @@ export function buildBarberInvitationUrl(rawToken: string) {
   return buildInvitationUrl(rawToken);
 }
 
+export type BarberInvitationPreviewResolution = 'ACCEPT_DIRECTLY' | 'LOGIN_REQUIRED' | 'SIGNUP_REQUIRED';
+
+export async function previewBarberInvitation(
+  db: DbClient,
+  input: {
+    token: string;
+    authenticatedUserId?: string | null;
+  },
+) {
+  const invitation = await db.barberInvitation.findUnique({
+    where: { tokenHash: hashInvitationToken(input.token) },
+    include: {
+      cuenta: {
+        select: {
+          businessName: true,
+        },
+      },
+      barberia: {
+        select: {
+          nombre: true,
+        },
+      },
+      barber: {
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          activo: true,
+        },
+      },
+    },
+  });
+
+  if (!invitation) {
+    throw buildInvitationError('BarberInvitationInvalidError', 'La invitación no es válida.');
+  }
+
+  if (invitation.status !== 'PENDING') {
+    throw buildInvitationError('BarberInvitationInvalidError', 'La invitación ya no está disponible.');
+  }
+
+  if (invitation.expiresAt.getTime() < Date.now()) {
+    await db.barberInvitation.update({
+      where: { id: invitation.id },
+      data: { status: 'EXPIRED' },
+    });
+    throw buildInvitationError('BarberInvitationExpiredError', 'La invitación venció.');
+  }
+
+  const activeAccess = await getActiveBarberAccessForBarber(db, { barberId: invitation.barberId });
+  if (activeAccess) {
+    throw buildInvitationError('BarberInvitationConflictError', 'El profesional ya tiene un acceso activo vinculado.');
+  }
+
+  const normalizedEmail = normalizeEmail(invitation.email);
+  const existingUser = await db.usuario.findFirst({
+    where: {
+      email: {
+        equals: normalizedEmail,
+        mode: 'insensitive',
+      },
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  let authenticatedEmailMatches = false;
+  if (input.authenticatedUserId) {
+    const authenticatedUser = await db.usuario.findUnique({
+      where: { id: input.authenticatedUserId },
+      select: {
+        email: true,
+      },
+    });
+
+    authenticatedEmailMatches = Boolean(authenticatedUser && normalizeEmail(authenticatedUser.email) === normalizedEmail);
+  }
+
+  const resolution: BarberInvitationPreviewResolution = authenticatedEmailMatches
+    ? 'ACCEPT_DIRECTLY'
+    : existingUser
+      ? 'LOGIN_REQUIRED'
+      : 'SIGNUP_REQUIRED';
+
+  return {
+    invitationId: invitation.id,
+    barberId: invitation.barberId,
+    barberiaId: invitation.barberiaId,
+    businessName: invitation.cuenta?.businessName ?? invitation.barberia.nombre,
+    barberName: `${invitation.barber.nombre} ${invitation.barber.apellido}`.trim(),
+    email: normalizedEmail,
+    expiresAt: invitation.expiresAt.toISOString(),
+    resolution,
+    hasExistingUser: Boolean(existingUser),
+    hasAuthenticatedSession: Boolean(input.authenticatedUserId),
+    authenticatedEmailMatches,
+  };
+}
+
 async function recordProfessionalInvitationAudit(db: DbClient, input: {
   actorUserId?: string | null;
   action: string;

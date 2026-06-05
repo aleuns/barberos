@@ -44,11 +44,21 @@ function resolvePostLoginPath(session: {
   return '/app';
 }
 
+function resolveRequestedReturnPath(searchParams: URLSearchParams) {
+  const returnTo = searchParams.get('returnTo')?.trim() ?? '';
+  if (!returnTo.startsWith('/')) {
+    return null;
+  }
+
+  return returnTo;
+}
+
 export function LoginPage() {
   const { login, verifyTwoFactor, resendTwoFactorEmail } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { t } = useI18n();
+  const requestedReturnPath = resolveRequestedReturnPath(searchParams);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
@@ -129,7 +139,7 @@ export function LoginPage() {
           trustDevice,
           deviceLabel,
         });
-        navigate(resolvePostLoginPath(session));
+        navigate(requestedReturnPath ?? resolvePostLoginPath(session));
       } catch (verifyError) {
         setError(humanizeApiError(verifyError, { fallback: 'No pudimos validar el segundo factor.' }));
       }
@@ -163,7 +173,7 @@ export function LoginPage() {
         return;
       } else {
         const authenticatedSession = session as Exclude<typeof session, { requiresTwoFactor: true }>;
-        navigate(resolvePostLoginPath(authenticatedSession));
+        navigate(requestedReturnPath ?? resolvePostLoginPath(authenticatedSession));
       }
     } catch (error) {
       setError(humanizeApiError(error, { authAction: 'login' }));

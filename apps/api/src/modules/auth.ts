@@ -16,7 +16,7 @@ import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { applyBenefitCodeToAccount, BenefitCodeValidationError } from '../services/benefit-codes.service';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
-import { acceptBarberInvitation } from '../services/barber-invitations';
+import { acceptBarberInvitation, previewBarberInvitation } from '../services/barber-invitations';
 import { awardReferralRewardForEvent, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable, resolveReferralTrialDays, validateReferralCode } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 
@@ -119,6 +119,10 @@ const acceptProfessionalInvitationSchema = z.object({
   token: z.string().trim().min(16),
   name: z.string().trim().min(1).optional(),
   password: z.string().trim().min(8).optional(),
+});
+
+const professionalInvitationPreviewQuerySchema = z.object({
+  token: z.string().trim().min(16),
 });
 
 const changePasswordSchema = z.object({
@@ -1718,6 +1722,41 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       completed: true,
       emailVerified: true,
     };
+  });
+
+  app.get('/auth/professional-invitations/preview', async (request, reply) => {
+    const query = professionalInvitationPreviewQuerySchema.parse(request.query);
+
+    let authenticatedUserId: string | null = null;
+    if (request.headers.authorization) {
+      try {
+        const payload = await request.jwtVerify<JwtPayload>();
+        authenticatedUserId = payload.sub;
+      } catch {
+        authenticatedUserId = null;
+      }
+    }
+
+    try {
+      const preview = await prisma.$transaction((tx) => previewBarberInvitation(tx, {
+        token: query.token,
+        authenticatedUserId,
+      }));
+
+      return {
+        invitation: preview,
+      };
+    } catch (error) {
+      if (isProfessionalInvitationError(error)) {
+        if (error.name === 'BarberInvitationInvalidError' || error.name === 'BarberInvitationExpiredError') {
+          return reply.badRequest(error.message);
+        }
+
+        return reply.conflict(error.message);
+      }
+
+      throw error;
+    }
   });
 
   app.post('/auth/professional-invitations/accept', async (request, reply) => {

@@ -477,6 +477,91 @@ test('aceptar invitación pública crea usuario nuevo, membership y acceso', asy
   }
 });
 
+test('preview indica alta cuando no existe usuario y login cuando ya existe', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const signupBarber = await createBarberProfile({
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      nombre: 'Preview',
+      apellido: 'Alta',
+      email: `preview-signup-${Date.now()}@example.com`,
+    });
+
+    const signupInvitation = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${signupBarber.id}/invitations`,
+      headers: ownerAuthHeader(app, fixture),
+    });
+    assert.equal(signupInvitation.statusCode, 201);
+    const signupBody = signupInvitation.json() as { delivery: { testToken?: string } };
+    assert.ok(signupBody.delivery.testToken);
+
+    const signupPreview = await app.inject({
+      method: 'GET',
+      url: `/api/auth/professional-invitations/preview?token=${signupBody.delivery.testToken}`,
+    });
+
+    assert.equal(signupPreview.statusCode, 200);
+    const signupPreviewBody = signupPreview.json() as {
+      invitation: { resolution: string; businessName: string; barberName: string; email: string };
+    };
+    assert.equal(signupPreviewBody.invitation.resolution, 'SIGNUP_REQUIRED');
+    assert.equal(signupPreviewBody.invitation.businessName.includes('Cuenta'), true);
+    assert.equal(signupPreviewBody.invitation.barberName, `${signupBarber.nombre} ${signupBarber.apellido}`);
+    assert.equal(signupPreviewBody.invitation.email, signupBarber.email);
+
+    const loginEmail = `preview-login-${Date.now()}@example.com`;
+    const existingUser = await prisma.usuario.create({
+      data: {
+        nombre: 'Preview',
+        apellido: 'Login',
+        email: loginEmail,
+        passwordHash: await bcrypt.hash('Segura1234', 10),
+      },
+    });
+
+    const loginBarber = await createBarberProfile({
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      nombre: 'Preview',
+      apellido: 'Login',
+      email: loginEmail,
+    });
+
+    const loginInvitation = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${loginBarber.id}/invitations`,
+      headers: ownerAuthHeader(app, fixture),
+    });
+    assert.equal(loginInvitation.statusCode, 201);
+    const loginBody = loginInvitation.json() as { delivery: { testToken?: string } };
+    assert.ok(loginBody.delivery.testToken);
+
+    const loginPreview = await app.inject({
+      method: 'GET',
+      url: `/api/auth/professional-invitations/preview?token=${loginBody.delivery.testToken}`,
+    });
+    assert.equal(loginPreview.statusCode, 200);
+    assert.equal((loginPreview.json() as { invitation: { resolution: string } }).invitation.resolution, 'LOGIN_REQUIRED');
+
+    const directAcceptPreview = await app.inject({
+      method: 'GET',
+      url: `/api/auth/professional-invitations/preview?token=${loginBody.delivery.testToken}`,
+      headers: userAuthHeader(app, { userId: existingUser.id, email: loginEmail }),
+    });
+    assert.equal(directAcceptPreview.statusCode, 200);
+    assert.equal((directAcceptPreview.json() as { invitation: { resolution: string } }).invitation.resolution, 'ACCEPT_DIRECTLY');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('si el email ya existe, aceptar requiere iniciar sesión con ese usuario', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
