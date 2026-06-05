@@ -12,8 +12,7 @@ type InvitationErrorName =
   | 'BarberInvitationConflictError'
   | 'BarberInvitationNotFoundError'
   | 'BarberInvitationExpiredError'
-  | 'BarberInvitationInvalidError'
-  | 'BarberInvitationAuthRequiredError';
+  | 'BarberInvitationInvalidError';
 
 function buildInvitationError(name: InvitationErrorName, message: string) {
   const error = new Error(message);
@@ -435,34 +434,54 @@ export async function acceptBarberInvitation(
           mode: 'insensitive',
         },
       },
-      select: { id: true },
+      select: {
+        id: true,
+        platformRole: true,
+      },
     });
 
     if (existingUser) {
-      throw buildInvitationError('BarberInvitationAuthRequiredError', 'Ya existe un usuario con este email. Iniciá sesión para aceptar la invitación.');
+      if (existingUser.platformRole === 'SUPERADMIN') {
+        throw buildInvitationError('BarberInvitationConflictError', 'Ese email pertenece a un usuario de plataforma y no puede reutilizarse para un profesional.');
+      }
+
+      const password = input.password?.trim() ?? '';
+      if (password.length < 8) {
+        throw buildInvitationError('BarberInvitationConflictError', 'Debes indicar una contraseña válida para aceptar la invitación.');
+      }
+
+      await db.usuario.update({
+        where: { id: existingUser.id },
+        data: {
+          passwordHash: await bcrypt.hash(password, 10),
+          emailVerifiedAt: new Date(),
+        },
+      });
+
+      acceptedUserId = existingUser.id;
+    } else {
+      const name = input.name?.trim() ?? '';
+      const password = input.password?.trim() ?? '';
+      if (name.length === 0 || password.length < 8) {
+        throw buildInvitationError('BarberInvitationConflictError', 'Debes indicar nombre y una contraseña válida para aceptar la invitación.');
+      }
+
+      const parsedName = splitFullName(name);
+      const createdUser = await db.usuario.create({
+        data: {
+          nombre: parsedName.nombre,
+          apellido: parsedName.apellido,
+          email: normalizedEmail,
+          passwordHash: await bcrypt.hash(password, 10),
+          platformRole: 'USER',
+          emailVerifiedAt: new Date(),
+        },
+        select: { id: true },
+      });
+
+      acceptedUserId = createdUser.id;
+      userCreated = true;
     }
-
-    const name = input.name?.trim() ?? '';
-    const password = input.password?.trim() ?? '';
-    if (name.length === 0 || password.length < 8) {
-      throw buildInvitationError('BarberInvitationConflictError', 'Debes indicar nombre y una contraseña válida para aceptar la invitación.');
-    }
-
-    const parsedName = splitFullName(name);
-    const createdUser = await db.usuario.create({
-      data: {
-        nombre: parsedName.nombre,
-        apellido: parsedName.apellido,
-        email: normalizedEmail,
-        passwordHash: await bcrypt.hash(password, 10),
-        platformRole: 'USER',
-        emailVerifiedAt: new Date(),
-      },
-      select: { id: true },
-    });
-
-    acceptedUserId = createdUser.id;
-    userCreated = true;
   }
 
   await ensureBarberMembership(db, {
