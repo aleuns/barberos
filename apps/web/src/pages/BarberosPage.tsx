@@ -212,13 +212,15 @@ export function BarberosPage() {
 
   const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
 
+  const editingBarberHasActiveAccess = editingBarber?.accessStatus === 'LINKED';
+
   const linkedAccessUser = useMemo(() => {
-    if (!editingBarber) {
+    if (!editingBarber || !editingBarberHasActiveAccess) {
       return null;
     }
 
     return accessUsers.find((user) => user.barberProfile?.id === editingBarber.id || user.userId === editingBarber.usuarioId) ?? null;
-  }, [accessUsers, editingBarber]);
+  }, [accessUsers, editingBarber, editingBarberHasActiveAccess]);
 
   const eligibleAccessUsers = useMemo(() => {
     if (!editingBarber) {
@@ -235,7 +237,7 @@ export function BarberosPage() {
     }
 
     const currentLinked = eligibleAccessUsers.find((user) => user.barberProfile?.id === editingBarber.id) ?? null;
-    setSelectedAccessUserId(currentLinked?.id ?? eligibleAccessUsers[0]?.id ?? '');
+    setSelectedAccessUserId(currentLinked?.id ?? '');
   }, [editingBarber, eligibleAccessUsers]);
 
   useEffect(() => {
@@ -773,7 +775,7 @@ export function BarberosPage() {
                   <p className="mt-1 text-sm text-stone-600">
                     {linkedAccessUser
                       ? `Usuario asociado actualmente: ${linkedAccessUser.name} (${linkedAccessUser.email}).`
-                      : 'Puedes vincular un usuario profesional existente sin pasar por invitación.'}
+                      : 'Sin acceso activo. Puedes enviar una invitación al email actual de la ficha o vincular un usuario profesional existente.'}
                   </p>
                   <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
                     <select
@@ -782,7 +784,9 @@ export function BarberosPage() {
                       disabled={accessUsersLoading || accessBusyBarberId === editingBarber.id || eligibleAccessUsers.length === 0}
                       className="w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm text-stone-700 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {eligibleAccessUsers.length === 0 ? <option value="">No hay usuarios profesionales disponibles</option> : null}
+                      <option value="">
+                        {eligibleAccessUsers.length === 0 ? 'No hay usuarios profesionales disponibles' : 'Selecciona un usuario profesional'}
+                      </option>
                       {eligibleAccessUsers.map((user) => (
                         <option key={user.id} value={user.id}>
                           {user.name} · {user.email}
