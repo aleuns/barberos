@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
-import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
 import { buildAccessDecision } from '../lib/account-access';
@@ -240,6 +240,18 @@ const conversationThreadsQuerySchema = z.object({
 const conversationThreadMessagesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const whatsappEventsQuerySchema = z.object({
+  eventType: z.string().trim().min(1).optional(),
+  provider: z.string().trim().min(1).optional(),
+  processingStatus: z.nativeEnum(CommunicationWebhookProcessingStatus).optional(),
+  phoneNumberId: z.string().trim().min(1).optional(),
+  externalContactId: z.string().trim().min(1).optional(),
+  from: z.string().trim().datetime().optional(),
+  to: z.string().trim().datetime().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 const conversationThreadParamsSchema = z.object({
@@ -3523,6 +3535,58 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/communications/whatsapp/status', systemAccess, async () => {
     return getMaskedWhatsAppRuntimeConfig();
+  });
+
+  app.get('/system/communications/whatsapp/events', systemAccess, async (request) => {
+    const query = whatsappEventsQuerySchema.parse(request.query ?? {});
+    const where: Prisma.CommunicationWebhookEventWhereInput = {
+      channel: 'WHATSAPP',
+      ...(query.eventType ? { eventType: query.eventType } : {}),
+      ...(query.provider ? { provider: query.provider } : {}),
+      ...(query.processingStatus ? { processingStatus: query.processingStatus } : {}),
+      ...(query.phoneNumberId ? { phoneNumberId: query.phoneNumberId } : {}),
+      ...(query.externalContactId ? { externalContactId: query.externalContactId } : {}),
+      ...((query.from || query.to)
+        ? {
+            receivedAt: {
+              ...(query.from ? { gte: new Date(query.from) } : {}),
+              ...(query.to ? { lte: new Date(query.to) } : {}),
+            },
+          }
+        : {}),
+    };
+
+    const [items, total] = await prisma.$transaction([
+      prisma.communicationWebhookEvent.findMany({
+        where,
+        orderBy: { receivedAt: 'desc' },
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        select: {
+          id: true,
+          channel: true,
+          provider: true,
+          eventType: true,
+          providerEventId: true,
+          phoneNumberId: true,
+          externalContactId: true,
+          processingStatus: true,
+          receivedAt: true,
+          processedAt: true,
+          rawBodyFingerprint: true,
+          payloadJson: true,
+        },
+      }),
+      prisma.communicationWebhookEvent.count({ where }),
+    ]);
+
+    return {
+      items,
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    };
   });
 
   app.get('/system/communications/engine/status', systemAccess, async () => {

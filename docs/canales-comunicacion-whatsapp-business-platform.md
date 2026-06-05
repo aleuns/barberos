@@ -456,6 +456,21 @@ Resultado esperado:
 - suscripción obligatoria del campo `messages`
 - no habilitar flujos de producción que despachen mensajes reales mientras `WHATSAPP_ENABLED=false`
 
+**Nota abierta — Probador de Meta**
+
+- el botón `Enviar al servidor` del panel de Meta llega correctamente a `POST /api/communications/whatsapp/webhook`
+- en las pruebas realizadas la API respondió `202`
+- los payloads manuales firmados en formato completo `object.entry[].changes[]` sí persistieron `CommunicationWebhookEvent` con `MESSAGE_TEXT`
+- los payloads manuales firmados en formato parcial `{ field, value }` también persistieron `CommunicationWebhookEvent` con `MESSAGE_TEXT`
+- en algunas pruebas del probador de Meta no quedó una fila nueva en `CommunicationWebhookEvent`
+- esto queda como nota abierta y no bloquea Fase 2 porque el flujo productivo principal ya quedó validado en producción
+
+Pendiente:
+
+- probar con mensaje real enviado al número de WhatsApp de prueba
+- revisar si el tester de Meta envía payload distinto, duplicado o vacío en esos casos
+- mantener el fallback `RAW_WEBHOOK` para trazabilidad cuando no haya `messages` o `statuses` reconocibles
+
 **Entidades sugeridas**
 
 - `CommunicationChannelConfig`

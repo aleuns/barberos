@@ -1,7 +1,7 @@
 import { DEFAULT_BILLING_COUNTRY } from '@barberos/shared';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
-import { SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
+import { formatDateTime, SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
 
 type RuntimeConfigSource = 'database' | 'environment_fallback' | 'missing';
 type EnvironmentSection = 'whatsapp' | 'smtp' | 'mercadopago' | 'rebill' | 'server';
@@ -205,6 +205,41 @@ type WhatsAppTestResponse = {
   };
 };
 
+type WhatsAppEventRecord = {
+  id: string;
+  channel: 'WHATSAPP';
+  provider: string;
+  eventType: string;
+  providerEventId: string | null;
+  phoneNumberId: string | null;
+  externalContactId: string | null;
+  processingStatus: 'RECEIVED' | 'PROCESSED' | 'FAILED';
+  receivedAt: string;
+  processedAt: string | null;
+  rawBodyFingerprint: string | null;
+  payloadJson: unknown;
+};
+
+type WhatsAppEventsResponse = {
+  items: WhatsAppEventRecord[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
+type WhatsAppEventFilters = {
+  eventType: string;
+  provider: string;
+  processingStatus: '' | 'RECEIVED' | 'PROCESSED' | 'FAILED';
+  phoneNumberId: string;
+  externalContactId: string;
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+};
+
 type MercadoPagoDraftState = {
   environment: 'sandbox' | 'production';
   sellerUserId: string;
@@ -314,6 +349,18 @@ const initialRebillDraft: RebillDraftState = {
   webhookSecret: '',
 };
 
+const initialWhatsAppEventFilters: WhatsAppEventFilters = {
+  eventType: '',
+  provider: 'META_CLOUD',
+  processingStatus: '',
+  phoneNumberId: '',
+  externalContactId: '',
+  from: '',
+  to: '',
+  page: 1,
+  pageSize: 20,
+};
+
 function normalizeNullableString(value: string) {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
@@ -361,6 +408,50 @@ function renderValue(row: VariableRow, revealed: boolean) {
   }
 
   return row.fullValue ?? row.value;
+}
+
+function buildWhatsAppEventTypeBadge(eventType: string) {
+  if (eventType === 'MESSAGE_TEXT') {
+    return {
+      label: 'MESSAGE_TEXT',
+      className: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+    };
+  }
+
+  if (eventType === 'RAW_WEBHOOK') {
+    return {
+      label: 'RAW_WEBHOOK',
+      className: 'border-stone-300 bg-stone-100 text-stone-800',
+    };
+  }
+
+  if (eventType.startsWith('STATUS_')) {
+    return {
+      label: 'STATUS',
+      className: 'border-sky-300 bg-sky-50 text-sky-900',
+    };
+  }
+
+  return {
+    label: eventType,
+    className: 'border-amber-300 bg-amber-50 text-amber-900',
+  };
+}
+
+function buildProcessingStatusBadge(status: WhatsAppEventRecord['processingStatus']) {
+  if (status === 'FAILED') {
+    return 'border-rose-300 bg-rose-50 text-rose-900';
+  }
+
+  if (status === 'RECEIVED') {
+    return 'border-amber-300 bg-amber-50 text-amber-900';
+  }
+
+  return 'border-emerald-300 bg-emerald-50 text-emerald-900';
+}
+
+function formatJsonPayload(value: unknown) {
+  return JSON.stringify(value ?? {}, null, 2);
 }
 
 function VariableTable({ rows, revealedRows, onToggleReveal, onEdit }: {
@@ -444,6 +535,11 @@ export function SystemMercadoPagoPage() {
   const [whatsAppTestTarget, setWhatsAppTestTarget] = useState('');
   const [whatsAppTestMessage, setWhatsAppTestMessage] = useState('Mensaje de prueba desde Superadmin de Barberos.Fashion.');
   const [whatsAppTestResult, setWhatsAppTestResult] = useState<WhatsAppTestResponse | null>(null);
+  const [whatsAppEvents, setWhatsAppEvents] = useState<WhatsAppEventsResponse | null>(null);
+  const [whatsAppEventFilters, setWhatsAppEventFilters] = useState<WhatsAppEventFilters>(initialWhatsAppEventFilters);
+  const [selectedWhatsAppEvent, setSelectedWhatsAppEvent] = useState<WhatsAppEventRecord | null>(null);
+  const [loadingWhatsAppEvents, setLoadingWhatsAppEvents] = useState(false);
+  const [whatsAppEventsError, setWhatsAppEventsError] = useState<string | null>(null);
   const [smtpTestTarget, setSmtpTestTarget] = useState('');
   const [smtpTestResult, setSmtpTestResult] = useState<SmtpTestResponse | null>(null);
   const [connectionResult, setConnectionResult] = useState<ConnectionTestResponse | null>(null);
@@ -569,6 +665,7 @@ export function SystemMercadoPagoPage() {
 
   useEffect(() => {
     void load();
+    void loadWhatsAppEvents(initialWhatsAppEventFilters);
   }, []);
 
   function toggleReveal(rowId: string) {
@@ -583,6 +680,42 @@ export function SystemMercadoPagoPage() {
       ...current,
       [key]: visible,
     }));
+  }
+
+  async function loadWhatsAppEvents(filters: WhatsAppEventFilters) {
+    setLoadingWhatsAppEvents(true);
+    setWhatsAppEventsError(null);
+
+    try {
+      const response = await api.get<WhatsAppEventsResponse>('/system/communications/whatsapp/events', {
+        params: {
+          ...(filters.eventType ? { eventType: filters.eventType } : {}),
+          ...(filters.provider ? { provider: filters.provider } : {}),
+          ...(filters.processingStatus ? { processingStatus: filters.processingStatus } : {}),
+          ...(filters.phoneNumberId ? { phoneNumberId: filters.phoneNumberId } : {}),
+          ...(filters.externalContactId ? { externalContactId: filters.externalContactId } : {}),
+          ...(filters.from ? { from: new Date(filters.from).toISOString() } : {}),
+          ...(filters.to ? { to: new Date(filters.to).toISOString() } : {}),
+          page: filters.page,
+          pageSize: filters.pageSize,
+        },
+      });
+
+      setWhatsAppEvents(response.data);
+      setSelectedWhatsAppEvent((current) => current
+        ? response.data.items.find((item) => item.id === current.id) ?? current
+        : null);
+    } catch (error: any) {
+      setWhatsAppEventsError(error?.response?.data?.message ?? 'No pudimos cargar los eventos de WhatsApp.');
+    } finally {
+      setLoadingWhatsAppEvents(false);
+    }
+  }
+
+  async function refreshWhatsAppEvents(nextFilters?: WhatsAppEventFilters) {
+    const effectiveFilters = nextFilters ?? whatsAppEventFilters;
+    setWhatsAppEventFilters(effectiveFilters);
+    await loadWhatsAppEvents(effectiveFilters);
   }
 
   async function saveSmtpConfig(event: FormEvent<HTMLFormElement>) {
@@ -1068,6 +1201,147 @@ export function SystemMercadoPagoPage() {
             <p className="mt-1">Webhook base: {whatsAppConfig.webhookUrl ?? 'Sin configurar'}</p>
             <p className="mt-1">Ultimo error sanitizado: {whatsAppConfig.lastError ?? 'Sin errores recientes'}</p>
             {whatsAppStatusMessage ? <p className="mt-2">{whatsAppStatusMessage}</p> : null}
+          </div>
+
+          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl text-ink">Eventos webhook WhatsApp</h2>
+                <p className="mt-2 max-w-3xl text-sm text-stone-600">Grilla técnica para observar `CommunicationWebhookEvent`. El detalle abre en una subvista completa, sin incrustar payload largo debajo de la grilla.</p>
+              </div>
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => void refreshWhatsAppEvents()} disabled={loadingWhatsAppEvents}>
+                {loadingWhatsAppEvents ? 'Actualizando...' : 'Actualizar eventos'}
+              </button>
+            </div>
+
+            <form className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => {
+              event.preventDefault();
+              setSelectedWhatsAppEvent(null);
+              void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: 1 });
+            }}>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>eventType</span>
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.eventType} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, eventType: event.target.value }))} placeholder="MESSAGE_TEXT o RAW_WEBHOOK" />
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>provider</span>
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.provider} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, provider: event.target.value }))} placeholder="META_CLOUD" />
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>processingStatus</span>
+                <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.processingStatus} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, processingStatus: event.target.value as WhatsAppEventFilters['processingStatus'] }))}>
+                  <option value="">Todos</option>
+                  <option value="RECEIVED">RECEIVED</option>
+                  <option value="PROCESSED">PROCESSED</option>
+                  <option value="FAILED">FAILED</option>
+                </select>
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>phoneNumberId</span>
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.phoneNumberId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, phoneNumberId: event.target.value }))} placeholder="123456789" />
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>externalContactId</span>
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.externalContactId} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, externalContactId: event.target.value }))} placeholder="54911..." />
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>desde</span>
+                <input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.from} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, from: event.target.value }))} />
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>hasta</span>
+                <input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.to} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, to: event.target.value }))} />
+              </label>
+              <label className="space-y-2 text-sm text-stone-700">
+                <span>pageSize</span>
+                <select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={whatsAppEventFilters.pageSize} onChange={(event) => setWhatsAppEventFilters((current) => ({ ...current, pageSize: Number(event.target.value), page: 1 }))}>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-3 md:col-span-2 xl:col-span-4">
+                <button type="submit" className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white">Aplicar filtros</button>
+                <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-800" onClick={() => {
+                  setSelectedWhatsAppEvent(null);
+                  void refreshWhatsAppEvents(initialWhatsAppEventFilters);
+                }}>Limpiar filtros</button>
+              </div>
+            </form>
+
+            {whatsAppEventsError ? <div className="mt-5 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">{whatsAppEventsError}</div> : null}
+
+            {selectedWhatsAppEvent ? (
+              <div className="mt-6 space-y-5 rounded-[2rem] border border-stone-200 bg-stone-50 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Detalle técnico</p>
+                    <h3 className="mt-2 font-display text-2xl text-ink">Evento {selectedWhatsAppEvent.id}</h3>
+                  </div>
+                  <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setSelectedWhatsAppEvent(null)}>Volver a la grilla</button>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {[
+                    ['Canal', selectedWhatsAppEvent.channel],
+                    ['Provider', selectedWhatsAppEvent.provider],
+                    ['Event type', selectedWhatsAppEvent.eventType],
+                    ['Provider event ID', selectedWhatsAppEvent.providerEventId ?? 'Sin datos'],
+                    ['Phone number ID', selectedWhatsAppEvent.phoneNumberId ?? 'Sin datos'],
+                    ['External contact ID', selectedWhatsAppEvent.externalContactId ?? 'Sin datos'],
+                    ['Processing status', selectedWhatsAppEvent.processingStatus],
+                    ['Received at', formatDateTime(selectedWhatsAppEvent.receivedAt)],
+                    ['Processed at', formatDateTime(selectedWhatsAppEvent.processedAt)],
+                    ['Raw body fingerprint', selectedWhatsAppEvent.rawBodyFingerprint ?? 'Sin datos'],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-2xl border border-stone-200 bg-white p-4 text-sm">
+                      <p className="text-xs uppercase tracking-[0.16em] text-stone-500">{label}</p>
+                      <p className="mt-2 break-all font-semibold text-stone-900">{value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-3xl border border-stone-200 bg-white p-4">
+                  <p className="text-xs uppercase tracking-[0.16em] text-stone-500">payloadJson sanitizado</p>
+                  <pre className="mt-3 overflow-x-auto rounded-2xl bg-stone-950 p-4 text-xs text-stone-100">{formatJsonPayload(selectedWhatsAppEvent.payloadJson)}</pre>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-stone-600">
+                  <p>{loadingWhatsAppEvents ? 'Cargando eventos...' : `${whatsAppEvents?.total ?? 0} eventos encontrados`}</p>
+                  <p>Página {whatsAppEvents?.page ?? whatsAppEventFilters.page} de {whatsAppEvents?.totalPages ?? 1}</p>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {whatsAppEvents?.items.length ? whatsAppEvents.items.map((item) => {
+                    const eventBadge = buildWhatsAppEventTypeBadge(item.eventType);
+                    return (
+                      <button key={item.id} type="button" className="rounded-[2rem] border border-stone-200 bg-stone-50 p-5 text-left shadow-sm transition hover:border-stone-300 hover:bg-white" onClick={() => setSelectedWhatsAppEvent(item)}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${eventBadge.className}`}>{eventBadge.label}</span>
+                          <span className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase ${buildProcessingStatusBadge(item.processingStatus)}`}>{item.processingStatus}</span>
+                        </div>
+                        <p className="mt-4 text-xs uppercase tracking-[0.16em] text-stone-500">Recibido</p>
+                        <p className="mt-1 font-semibold text-stone-900">{formatDateTime(item.receivedAt)}</p>
+                        <div className="mt-4 space-y-2 text-sm text-stone-600">
+                          <p><span className="font-semibold text-stone-900">Provider:</span> {item.provider}</p>
+                          <p><span className="font-semibold text-stone-900">Phone number ID:</span> {item.phoneNumberId ?? 'Sin datos'}</p>
+                          <p><span className="font-semibold text-stone-900">External contact:</span> {item.externalContactId ?? 'Sin datos'}</p>
+                          <p><span className="font-semibold text-stone-900">Fingerprint:</span> {item.rawBodyFingerprint ?? 'Sin datos'}</p>
+                        </div>
+                        <p className="mt-4 text-sm font-semibold text-copper">Abrir detalle</p>
+                      </button>
+                    );
+                  }) : <div className="rounded-3xl border border-dashed border-stone-300 bg-stone-50 p-5 text-sm text-stone-600 md:col-span-2 xl:col-span-3">No encontramos eventos con los filtros actuales.</div>}
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-50" disabled={(whatsAppEvents?.page ?? whatsAppEventFilters.page) <= 1 || loadingWhatsAppEvents} onClick={() => void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: Math.max(1, (whatsAppEvents?.page ?? whatsAppEventFilters.page) - 1) })}>Página anterior</button>
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-50" disabled={loadingWhatsAppEvents || !whatsAppEvents || whatsAppEvents.page >= whatsAppEvents.totalPages} onClick={() => void refreshWhatsAppEvents({ ...whatsAppEventFilters, page: (whatsAppEvents?.page ?? whatsAppEventFilters.page) + 1 })}>Página siguiente</button>
+                </div>
+              </div>
+            )}
           </div>
 
           <VariableTable rows={whatsAppRows} revealedRows={revealedRows} onToggleReveal={toggleReveal} onEdit={startEditingWhatsApp} />
