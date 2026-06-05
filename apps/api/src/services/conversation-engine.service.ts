@@ -6,7 +6,7 @@ import { resolveCommunicationProvider, type ConversationActorKind, type Conversa
 import { systemSettingsService } from './system-settings.service';
 
 type IncomingWhatsAppEvent = {
-  kind: 'message' | 'status';
+  kind: 'message' | 'status' | 'raw';
   eventType: string;
   externalId: string | null;
   phoneNumberId: string | null;
@@ -17,6 +17,31 @@ type IncomingWhatsAppEvent = {
   status: string | null;
   occurredAt: Date | null;
   actorKind: ConversationActorKind;
+};
+
+type WhatsAppChangeEnvelope = {
+  field?: unknown;
+  value?: {
+    contacts?: Array<{
+      wa_id?: unknown;
+      profile?: { name?: unknown };
+    }>;
+    messages?: Array<{
+      id?: unknown;
+      from?: unknown;
+      timestamp?: unknown;
+      text?: { body?: unknown };
+    }>;
+    metadata?: {
+      phone_number_id?: unknown;
+    };
+    statuses?: Array<{
+      id?: unknown;
+      recipient_id?: unknown;
+      status?: unknown;
+      timestamp?: unknown;
+    }>;
+  };
 };
 
 type ResolutionCandidate = {
@@ -176,6 +201,108 @@ function buildIncomingWhatsAppEventPayload(event: IncomingWhatsAppEvent) {
   } satisfies Prisma.InputJsonValue;
 }
 
+function normalizeIncomingWhatsAppChanges(payload: unknown) {
+  if (!payload || typeof payload !== 'object') {
+    return [] as WhatsAppChangeEnvelope[];
+  }
+
+  const root = payload as {
+    entry?: Array<{
+      changes?: WhatsAppChangeEnvelope[];
+    }>;
+    field?: unknown;
+    value?: WhatsAppChangeEnvelope['value'];
+  };
+
+  const entries = Array.isArray(root.entry) ? root.entry : [];
+  const fullChanges = entries.flatMap((entry) => Array.isArray(entry.changes) ? entry.changes : []);
+  if (fullChanges.length > 0) {
+    return fullChanges;
+  }
+
+  if (typeof root.field === 'string' && root.field.trim().length > 0 && root.value && typeof root.value === 'object') {
+    return [{
+      field: root.field,
+      value: root.value,
+    }];
+  }
+
+  return [] as WhatsAppChangeEnvelope[];
+}
+
+function buildRawWebhookPayloadSummary(payload: unknown) {
+  if (!payload || typeof payload !== 'object') {
+    return {
+      object: null,
+      field: null,
+      entryCount: 0,
+      changeCount: 0,
+      messagesCount: 0,
+      statusesCount: 0,
+    } satisfies Prisma.InputJsonValue;
+  }
+
+  const root = payload as {
+    object?: unknown;
+    field?: unknown;
+    entry?: Array<{
+      changes?: unknown[];
+    }>;
+  };
+  const normalizedChanges = normalizeIncomingWhatsAppChanges(payload);
+  const messagesCount = normalizedChanges.reduce((total, change) => total + (Array.isArray(change.value?.messages) ? change.value.messages.length : 0), 0);
+  const statusesCount = normalizedChanges.reduce((total, change) => total + (Array.isArray(change.value?.statuses) ? change.value.statuses.length : 0), 0);
+
+  return {
+    object: typeof root.object === 'string' ? root.object : null,
+    field: typeof root.field === 'string' ? root.field : null,
+    entryCount: Array.isArray(root.entry) ? root.entry.length : 0,
+    changeCount: normalizedChanges.length,
+    messagesCount,
+    statusesCount,
+  } satisfies Prisma.InputJsonValue;
+}
+
+async function recordRawWhatsAppWebhookEvent(input: {
+  payload: unknown;
+  rawBodyFingerprint: string;
+}) {
+  const dedupeKey = `whatsapp:raw:${input.rawBodyFingerprint}`;
+
+  try {
+    const created = await prisma.communicationWebhookEvent.create({
+      data: {
+        channel: 'WHATSAPP',
+        provider: 'META_CLOUD',
+        eventType: 'RAW_WEBHOOK',
+        providerEventId: null,
+        phoneNumberId: null,
+        externalContactId: null,
+        occurredAt: null,
+        payloadJson: buildRawWebhookPayloadSummary(input.payload),
+        processingStatus: CommunicationWebhookProcessingStatus.PROCESSED,
+        dedupeKey,
+        rawBodyFingerprint: input.rawBodyFingerprint,
+        processedAt: new Date(),
+      },
+    });
+
+    return {
+      duplicate: false,
+      recordId: created.id,
+    };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return {
+        duplicate: true,
+        recordId: null,
+      };
+    }
+
+    throw error;
+  }
+}
+
 async function recordIncomingWhatsAppWebhookEvent(input: {
   event: IncomingWhatsAppEvent;
   rawBodyFingerprint: string;
@@ -218,84 +345,49 @@ async function recordIncomingWhatsAppWebhookEvent(input: {
 }
 
 function extractIncomingWhatsAppEvents(payload: unknown) {
-  if (!payload || typeof payload !== 'object') {
-    return [] as IncomingWhatsAppEvent[];
-  }
-
-  const root = payload as {
-    entry?: Array<{
-      changes?: Array<{
-        value?: {
-          contacts?: Array<{
-            wa_id?: unknown;
-            profile?: { name?: unknown };
-          }>;
-          messages?: Array<{
-            id?: unknown;
-            from?: unknown;
-            timestamp?: unknown;
-            text?: { body?: unknown };
-          }>;
-          metadata?: {
-            phone_number_id?: unknown;
-          };
-          statuses?: Array<{
-            id?: unknown;
-            recipient_id?: unknown;
-            status?: unknown;
-            timestamp?: unknown;
-          }>;
-        };
-      }>;
-    }>;
-  };
-
-  const entries = Array.isArray(root.entry) ? root.entry : [];
+  const changes = normalizeIncomingWhatsAppChanges(payload);
   const events: IncomingWhatsAppEvent[] = [];
 
-  for (const entry of entries) {
-    const changes = Array.isArray(entry.changes) ? entry.changes : [];
-    for (const change of changes) {
-      const waId = normalizeNullableString(change.value?.contacts?.[0]?.wa_id);
-      const displayName = normalizeNullableString(change.value?.contacts?.[0]?.profile?.name);
-      const phoneNumberId = normalizeNullableString(change.value?.metadata?.phone_number_id);
-      const messages = Array.isArray(change.value?.messages) ? change.value.messages : [];
-      const statuses = Array.isArray(change.value?.statuses) ? change.value.statuses : [];
+  for (const change of changes) {
+    const waId = normalizeNullableString(change.value?.contacts?.[0]?.wa_id);
+    const displayName = normalizeNullableString(change.value?.contacts?.[0]?.profile?.name);
+    const phoneNumberId = normalizeNullableString(change.value?.metadata?.phone_number_id);
+    const messages = Array.isArray(change.value?.messages) ? change.value.messages : [];
+    const statuses = Array.isArray(change.value?.statuses) ? change.value.statuses : [];
 
-      for (const message of messages) {
-        const phoneNumber = normalizeNullableString(message.from) ?? waId;
-        events.push({
-          kind: 'message',
-          eventType: 'MESSAGE_TEXT',
-          externalId: normalizeNullableString(message.id),
-          phoneNumberId,
-          waId,
-          phoneNumber,
-          displayName,
-          text: normalizeNullableString(message.text?.body),
-          status: null,
-          occurredAt: parseWhatsAppTimestamp(message.timestamp),
-          actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
-        });
-      }
+    for (const message of messages) {
+      const phoneNumber = normalizeNullableString(message.from) ?? waId;
+      events.push({
+        kind: 'message',
+        eventType: 'MESSAGE_TEXT',
+        externalId: normalizeNullableString(message.id),
+        phoneNumberId,
+        waId,
+        phoneNumber,
+        displayName,
+        text: normalizeNullableString(message.text?.body),
+        status: null,
+        occurredAt: parseWhatsAppTimestamp(message.timestamp),
+        actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
+      });
+    }
 
-      for (const status of statuses) {
-        const phoneNumber = normalizeNullableString(status.recipient_id) ?? waId;
-        const normalizedStatus = normalizeNullableString(status.status);
-        events.push({
-          kind: 'status',
-          eventType: buildIncomingWhatsAppEventType({ kind: 'status', status: normalizedStatus }),
-          externalId: normalizeNullableString(status.id),
-          phoneNumberId,
-          waId,
-          phoneNumber,
-          displayName,
-          text: null,
-          status: normalizedStatus,
-          occurredAt: parseWhatsAppTimestamp(status.timestamp),
-          actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
-        });
-      }
+    for (const status of statuses) {
+      const phoneNumber = normalizeNullableString(status.recipient_id) ?? waId;
+      const normalizedStatus = normalizeNullableString(status.status);
+      events.push({
+        kind: 'status',
+        eventType: buildIncomingWhatsAppEventType({ kind: 'status', status: normalizedStatus }),
+        externalId: normalizeNullableString(status.id),
+        phoneNumberId,
+        waId,
+        phoneNumber,
+        displayName,
+        text: null,
+        status: normalizedStatus,
+        occurredAt: parseWhatsAppTimestamp(status.timestamp),
+        actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
+      });
     }
   }
 
@@ -1155,6 +1247,44 @@ export async function ingestWhatsAppWebhook(input: {
   let processedMessageCount = 0;
   let processedStatusCount = 0;
   let duplicateEventCount = 0;
+
+  if (events.length === 0) {
+    const rawEvent = await recordRawWhatsAppWebhookEvent({
+      payload: input.payload,
+      rawBodyFingerprint: fingerprint,
+    });
+
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: null,
+        action: 'CONVERSATION_ENGINE_WEBHOOK_INGESTED',
+        entityType: 'ConversationWebhook',
+        entityId: fingerprint,
+        ip: input.ip ?? null,
+        userAgent: input.userAgent ?? null,
+        metadataJson: {
+          channel: 'WHATSAPP',
+          provider: 'META_CLOUD',
+          signatureValidated: input.signatureValidated,
+          eventCount: rawEvent.duplicate ? 0 : 1,
+          messageCount: 0,
+          statusCount: 0,
+          duplicateEventCount: rawEvent.duplicate ? 1 : 0,
+          extractedEventCount: 0,
+          rawEventRecorded: !rawEvent.duplicate,
+        },
+      },
+    });
+
+    return {
+      accepted: true,
+      deduplicated: rawEvent.duplicate,
+      fingerprint,
+      eventCount: rawEvent.duplicate ? 0 : 1,
+      messageCount: 0,
+      statusCount: 0,
+    };
+  }
 
   for (const event of events) {
     const webhookEvent = await recordIncomingWhatsAppWebhookEvent({

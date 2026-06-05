@@ -56,6 +56,7 @@ function summarizeWebhookPayload(payload: unknown) {
 
   const root = payload as {
     object?: unknown;
+    field?: unknown;
     entry?: Array<{
       changes?: Array<{
         value?: {
@@ -64,17 +65,27 @@ function summarizeWebhookPayload(payload: unknown) {
         };
       }>;
     }>;
+    value?: {
+      messages?: unknown[];
+      statuses?: unknown[];
+    };
   };
 
   const entries = Array.isArray(root.entry) ? root.entry : [];
   const changes = entries.flatMap((entry) => Array.isArray(entry.changes) ? entry.changes : []);
-  const messagesCount = changes.reduce((total, change) => total + (Array.isArray(change.value?.messages) ? change.value.messages.length : 0), 0);
-  const statusesCount = changes.reduce((total, change) => total + (Array.isArray(change.value?.statuses) ? change.value.statuses.length : 0), 0);
+  const normalizedChanges = changes.length > 0
+    ? changes
+    : (typeof root.field === 'string' && root.value && typeof root.value === 'object'
+      ? [{ value: root.value }]
+      : []);
+  const messagesCount = normalizedChanges.reduce((total, change) => total + (Array.isArray(change.value?.messages) ? change.value.messages.length : 0), 0);
+  const statusesCount = normalizedChanges.reduce((total, change) => total + (Array.isArray(change.value?.statuses) ? change.value.statuses.length : 0), 0);
 
   return {
     object: typeof root.object === 'string' ? root.object : null,
+    field: typeof root.field === 'string' ? root.field : null,
     entryCount: entries.length,
-    changeCount: changes.length,
+    changeCount: normalizedChanges.length,
     messagesCount,
     statusesCount,
   };
