@@ -157,6 +157,83 @@ function isBarberInvitationError(error: unknown): error is Error {
   return error instanceof Error && error.name.startsWith('BarberInvitation');
 }
 
+function isBarberStorageUnavailable(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    return false;
+  }
+
+  if (!['P2021', 'P2022'].includes(error.code)) {
+    return false;
+  }
+
+  const details = `${error.message} ${JSON.stringify(error.meta ?? {})}`;
+  return details.includes('Barbero')
+    || details.includes('ProfessionalAvailability')
+    || details.includes('ProfessionalService')
+    || details.includes('BarberAccess')
+    || details.includes('BarberInvitation')
+    || details.includes('Sucursal')
+    || details.includes('publicOpeningHours');
+}
+
+const modernBarberListSelect = {
+  id: true,
+  usuarioId: true,
+  nombre: true,
+  apellido: true,
+  telefono: true,
+  email: true,
+  fotoUrl: true,
+  colorCalendario: true,
+  porcentajeComision: true,
+  publicRole: true,
+  bioShort: true,
+  observaciones: true,
+  professionalServices: {
+    select: { serviceId: true },
+  },
+  publicAvailability: {
+    select: {
+      dayOfWeek: true,
+      startTime: true,
+      endTime: true,
+    },
+    orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+  },
+  barberAccesses: {
+    orderBy: [{ createdAt: 'desc' }],
+    select: { userId: true, status: true },
+  },
+  barberInvitations: {
+    orderBy: [{ createdAt: 'desc' }],
+    select: {
+      id: true,
+      email: true,
+      status: true,
+      expiresAt: true,
+      lastSentAt: true,
+      createdAt: true,
+    },
+  },
+  sucursal: {
+    select: {
+      publicOpeningHours: true,
+    },
+  },
+} satisfies Prisma.BarberoSelect;
+
+const legacyBarberListSelect = {
+  id: true,
+  usuarioId: true,
+  nombre: true,
+  apellido: true,
+  telefono: true,
+  email: true,
+  fotoUrl: true,
+  colorCalendario: true,
+  porcentajeComision: true,
+} satisfies Prisma.BarberoSelect;
+
 function replyBarberInvitationError(reply: any, error: Error) {
   if (error.name === 'BarberInvitationNotFoundError') {
     return reply.notFound(error.message);
@@ -518,83 +595,80 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   });
 
   app.get('/barberos', { preHandler: barberLookupAccess }, async (request) => {
-    const [barberos, activeServices] = await Promise.all([
-      prisma.barbero.findMany({
-        where: {
-          barberiaId: request.tenant!.barberiaId,
-          ...(request.tenant!.sucursalId ? { sucursalId: request.tenant!.sucursalId } : {}),
-          activo: true,
-          id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
-        },
-        orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
-        include: {
-          professionalServices: {
-            select: { serviceId: true },
+    const barberWhere = {
+      barberiaId: request.tenant!.barberiaId,
+      ...(request.tenant!.sucursalId ? { sucursalId: request.tenant!.sucursalId } : {}),
+      activo: true,
+      id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
+    };
+
+    let barberos: Array<any>;
+    let activeServices: Array<{ id: string }>;
+
+    try {
+      [barberos, activeServices] = await Promise.all([
+        prisma.barbero.findMany({
+          where: barberWhere,
+          orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
+          select: modernBarberListSelect,
+        }),
+        prisma.servicio.findMany({
+          where: {
+            barberiaId: request.tenant!.barberiaId,
+            activo: true,
           },
-          publicAvailability: {
-            select: {
-              dayOfWeek: true,
-              startTime: true,
-              endTime: true,
-            },
-            orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+          select: { id: true },
+        }),
+      ]);
+    } catch (error) {
+      if (!isBarberStorageUnavailable(error)) {
+        throw error;
+      }
+
+      [barberos, activeServices] = await Promise.all([
+        prisma.barbero.findMany({
+          where: barberWhere,
+          orderBy: [{ nombre: 'asc' }, { apellido: 'asc' }],
+          select: legacyBarberListSelect,
+        }),
+        prisma.servicio.findMany({
+          where: {
+            barberiaId: request.tenant!.barberiaId,
+            activo: true,
           },
-          barberAccesses: {
-            orderBy: [{ createdAt: 'desc' }],
-            select: { userId: true, status: true },
-          },
-          barberInvitations: {
-            orderBy: [{ createdAt: 'desc' }],
-            select: {
-              id: true,
-              email: true,
-              status: true,
-              expiresAt: true,
-              lastSentAt: true,
-              createdAt: true,
-            },
-          },
-          sucursal: {
-            select: {
-              publicOpeningHours: true,
-            },
-          },
-        },
-      }),
-      prisma.servicio.findMany({
-        where: {
-          barberiaId: request.tenant!.barberiaId,
-          activo: true,
-        },
-        select: { id: true },
-      }),
-    ]);
+          select: { id: true },
+        }).catch(() => []),
+      ]);
+    }
 
     const activeServiceIds = activeServices.map((service) => service.id);
 
     return barberos.map(({ professionalServices, publicAvailability, sucursal, barberAccesses, barberInvitations, ...barbero }) => {
       const accessSummary = serializeBarberAccessSummary({
         legacyUserId: barbero.usuarioId,
-        barberAccesses,
-        latestAccess: barberAccesses[0] ?? null,
-        latestInvitation: barberInvitations[0] ?? null,
+        barberAccesses: barberAccesses ?? [],
+        latestAccess: barberAccesses?.[0] ?? null,
+        latestInvitation: barberInvitations?.[0] ?? null,
       });
 
       return {
         ...barbero,
         ...accessSummary,
         serviceIds: resolveProfessionalServiceIds(
-          professionalServices.map((assignment) => assignment.serviceId),
+          (professionalServices ?? []).map((assignment: { serviceId: string }) => assignment.serviceId),
           activeServiceIds,
         ),
-        availability: publicAvailability.length > 0
+        availability: (publicAvailability ?? []).length > 0
           ? publicAvailability
-          : parsePublicOpeningHours(sucursal.publicOpeningHours) ?? Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
+          : parsePublicOpeningHours(sucursal?.publicOpeningHours) ?? Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
               ranges.map((range) => ({
                 dayOfWeek: Number(dayOfWeek),
                 startTime: range.start,
                 endTime: range.end,
               }))),
+        publicRole: barbero.publicRole ?? null,
+        bioShort: barbero.bioShort ?? null,
+        observaciones: barbero.observaciones ?? null,
       };
     });
   });

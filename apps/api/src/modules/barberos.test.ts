@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 
@@ -314,6 +315,61 @@ test('crear barbero no vincula usuario por coincidencia de email si no hay vínc
     assert.equal(response.statusCode, 201);
     assert.equal(response.json().usuarioId, null);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /barberos degrades safely when modern Barbero columns are missing', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFindMany = prisma.barbero.findMany.bind(prisma.barbero);
+
+  try {
+    await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Barbero',
+        apellido: 'Legacy',
+        telefono: '123456789',
+      },
+    });
+
+    (prisma.barbero as any).findMany = async (args: any) => {
+      if (args?.select?.publicRole) {
+        throw new Prisma.PrismaClientKnownRequestError(
+          'The column `Barbero.publicRole` does not exist in the current database.',
+          {
+            code: 'P2022',
+            clientVersion: 'test',
+            meta: { modelName: 'Barbero', column: 'Barbero.publicRole' },
+          },
+        );
+      }
+
+      return originalFindMany(args);
+    };
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as Array<{ nombre: string; publicRole: string | null; availability: unknown[] }>;
+    assert.equal(body.length, 1);
+    assert.equal(body[0]?.nombre, 'Barbero');
+    assert.equal(body[0]?.publicRole, null);
+    assert.equal(Array.isArray(body[0]?.availability), true);
+  } finally {
+    (prisma.barbero as any).findMany = originalFindMany;
     await cleanupFixture(fixture);
     await app.close();
   }
