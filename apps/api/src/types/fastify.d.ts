@@ -26,6 +26,8 @@ declare module 'fastify' {
       userId: string;
       accountId: string | null;
       accountPlan: AccountPlan | null;
+      effectiveAccountPlan: AccountPlan | null;
+      accountAccessReason: string | null;
       barberiaId: string;
       sucursalId: string | null;
       allSucursales: boolean;

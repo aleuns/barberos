@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { prisma } from './prisma';
-import { resolveAccountAddonEntitlements, resolveAccountPlanLimit } from './account';
+import { resolveAccountAddonEntitlements, resolveAccountEntitlements, resolveAccountPlanLimit } from './account';
+import { ensurePlanCatalogSeeded } from '../services/plan-catalog.service';
+import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 
 async function createAccount(label: string) {
+  await ensurePlanCatalogSeeded(prisma);
   const suffix = `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const user = await prisma.usuario.create({
     data: {
@@ -70,6 +73,79 @@ test('resolveAccountPlanLimit suma add-ons activos de barberos y sucursales', as
     assert.equal(entitlements.barbers, 2);
     assert.equal(entitlements.branches, 1);
   } finally {
+    await cleanupAccount(account);
+  }
+});
+
+test('resolveAccountEntitlements aplica effectivePlan desde overlay activo y preserva realPlan', async () => {
+  const account = await createAccount('OverlayMulti');
+
+  try {
+    await prisma.accountSubscription.create({
+      data: {
+        accountId: account.accountId,
+        plan: 'INITIAL',
+        countryCode: 'AR',
+        status: 'TRIAL',
+        provider: 'MANUAL',
+        externalReference: `overlay-${account.accountId}`,
+      },
+    });
+
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `OVERLAY_MULTI_${Date.now()}`,
+        name: 'Overlay multi',
+        accessStatus: 'ACTIVE',
+        effectivePlan: 'MULTI_BRANCH',
+        createdByUserId: account.userId,
+        updatedByUserId: account.userId,
+      },
+    });
+
+    const assignment = await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: account.accountId,
+        grantedByUserId: account.userId,
+        permanent: true,
+        accessOverlay: {
+          create: {
+            accountId: account.accountId,
+            displayName: 'Overlay multi',
+            reasonCode: template.code,
+            accessStatus: 'ACTIVE',
+            effectivePlan: 'MULTI_BRANCH',
+            permanent: true,
+          },
+        },
+      },
+    });
+
+    const entitlements = await resolveAccountEntitlements(account.accountId);
+    const multiSnapshot = await resolvePlanCommercialSnapshot(prisma, 'MULTI_BRANCH');
+    assert.ok(entitlements);
+    assert.equal(entitlements?.realPlan, 'INITIAL');
+    assert.equal(entitlements?.realSubscriptionStatus, 'TRIAL');
+    assert.equal(entitlements?.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(entitlements?.accessReason, 'ACCESS_OVERLAY');
+    assert.equal(entitlements?.limits.barbers, multiSnapshot.maxBarbers);
+    assert.equal(entitlements?.limits.branches, multiSnapshot.maxBranches);
+    assert.equal(entitlements?.features.includes('MULTI_BRANCH'), true);
+
+    await prisma.accountAccessOverlay.updateMany({
+      where: { benefitAssignmentId: assignment.id },
+      data: { status: 'REVOKED', revokedAt: new Date() },
+    });
+
+    const revokedEntitlements = await resolveAccountEntitlements(account.accountId);
+    assert.equal(revokedEntitlements?.effectivePlan, 'INITIAL');
+    assert.equal(revokedEntitlements?.accessReason, 'SUBSCRIPTION_OK');
+    assert.equal(revokedEntitlements?.limits.barbers, 2);
+  } finally {
+    await prisma.accountAccessOverlay.deleteMany({ where: { accountId: account.accountId } });
+    await prisma.benefitAssignment.deleteMany({ where: { accountId: account.accountId } });
+    await prisma.benefitTemplate.deleteMany({ where: { createdByUserId: account.userId } });
     await cleanupAccount(account);
   }
 });

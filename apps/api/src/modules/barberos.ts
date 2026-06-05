@@ -4,10 +4,10 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { FastifyInstance } from 'fastify';
 import { Prisma } from '@prisma/client';
-import { barberoSchema, type AccountPlan } from '@barberos/shared';
+import { barberoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { resolveAccountPlanLimit, resolveTenantAccount } from '../lib/account';
+import { resolveAccountEntitlements, resolveTenantAccount } from '../lib/account';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, resolveProfessionalServiceIds } from '../lib/public-booking';
 import { issueUserAccessSetupEmail } from '../lib/user-access-setup';
 import { requireAuth } from '../middlewares/auth';
@@ -693,7 +693,8 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         where: account.id ? { cuentaId: account.id, activo: true } : { barberiaId: request.tenant!.barberiaId, activo: true },
       });
 
-      const limit = await resolveAccountPlanLimit(account.plan as AccountPlan, 'barbers', account.id);
+      const entitlements = account.id ? await resolveAccountEntitlements(account.id) : null;
+      const limit = entitlements?.limits.barbers ?? null;
       if (limit !== null && count >= limit) {
         return reply.forbidden('Tu plan actual alcanzó el límite de barberos habilitados.');
       }

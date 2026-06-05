@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
-import { hasAccountFeature, type AccountPlan, createBarberiaSchema, updateBarberiaSchema, createSucursalSchema, updateSucursalSchema } from '@barberos/shared';
+import { createBarberiaSchema, updateBarberiaSchema, createSucursalSchema, updateSucursalSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
-import { resolveAccountPlanLimit } from '../lib/account';
+import { resolveAccountEntitlements } from '../lib/account';
 import { requireAuth } from '../middlewares/auth';
 
 function hasPlatformSuperadminAccess(platformRole?: string | null) {
@@ -124,12 +124,15 @@ export async function registerBarberiaRoutes(app: FastifyInstance) {
         },
       });
 
-      const branchLimit = await resolveAccountPlanLimit(account.plan as AccountPlan, 'branches', account.id);
+      const entitlements = await resolveAccountEntitlements(account.id);
+      const branchLimit = entitlements?.limits.branches ?? null;
+      const canUseMultipleBranches = entitlements?.features.includes('MULTI_BRANCH') ?? false;
+
       if (branchLimit !== null && count >= branchLimit) {
         return reply.forbidden('Tu plan actual no permite crear más barberías.');
       }
 
-      if (count >= 1 && !hasAccountFeature(account.plan as AccountPlan, 'MULTI_BRANCH')) {
+      if (count >= 1 && !canUseMultipleBranches) {
         return reply.forbidden('Tu plan actual no habilita múltiples barberías.');
       }
     }

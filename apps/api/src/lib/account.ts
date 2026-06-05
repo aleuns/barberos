@@ -1,7 +1,164 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { accountAddonCatalog, type AccountFeature, type AccountPlan, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
+import { accountAddonCatalog, accountFeatureSchema, type AccountFeature, accountPlanFeatures, type AccountPlan, getAccountPlanLimit, hasAccountFeature } from '@barberos/shared';
 import { prisma } from './prisma';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { buildAccessDecision, resolveEffectiveSubscriptionStatus, type AccessDecision } from './account-access';
+import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
+
+type AccountEntitlements = {
+  accountId: string;
+  realPlan: AccountPlan;
+  effectivePlan: AccountPlan;
+  realSubscriptionStatus: string | null;
+  effectiveSubscriptionStatus: string;
+  accessReason: string;
+  accessDecision: AccessDecision;
+  overlay: AccessDecision['accessOverlay'] | null;
+  limits: {
+    branches: number | null;
+    barbers: number | null;
+    users: number | null;
+    clients: number | null;
+  };
+  features: AccountFeature[];
+};
+
+function resolveEffectivePlan(input: { realPlan: AccountPlan; accessDecision: AccessDecision }) {
+  const candidate = input.accessDecision.accessOverlay?.effectivePlan;
+  const planCandidate = typeof candidate === 'string' ? candidate : null;
+
+  if (planCandidate === 'INITIAL' || planCandidate === 'PROFESSIONAL' || planCandidate === 'MULTI_BRANCH') {
+    return planCandidate;
+  }
+
+  return input.realPlan;
+}
+
+function resolveSnapshotFeatures(snapshot: { featuresJson?: unknown } | null | undefined, fallbackPlan: AccountPlan) {
+  if (!Array.isArray(snapshot?.featuresJson)) {
+    return accountPlanFeatures[fallbackPlan];
+  }
+
+  const features = snapshot.featuresJson
+    .map((item) => accountFeatureSchema.safeParse(item))
+    .filter((result) => result.success)
+    .map((result) => result.data);
+
+  return features.length > 0 ? features : accountPlanFeatures[fallbackPlan];
+}
+
+export async function resolveAccountEntitlements(accountId: string, at = new Date()): Promise<AccountEntitlements | null> {
+  const baseAccount = await prisma.cuenta.findUnique({
+    where: { id: accountId },
+    select: {
+      id: true,
+      plan: true,
+      isActive: true,
+      deletedAt: true,
+      subscription: {
+        select: {
+          status: true,
+          nextBillingAt: true,
+          gracePeriodEndsAt: true,
+          activatedAt: true,
+        },
+      },
+      accessOverlays: {
+        where: { status: 'ACTIVE' },
+        orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+        take: 5,
+        select: {
+          id: true,
+          status: true,
+          displayName: true,
+          reasonCode: true,
+          startsAt: true,
+          endsAt: true,
+          permanent: true,
+          accessStatus: true,
+          effectivePlan: true,
+        },
+      },
+    },
+  });
+
+  if (!baseAccount) {
+    return null;
+  }
+
+  let account = baseAccount;
+  if (baseAccount.subscription) {
+    const updatedSubscription = await applyDueSubscriptionTransition(prisma, baseAccount.id);
+    if (updatedSubscription) {
+      const refreshed = await prisma.cuenta.findUnique({
+        where: { id: baseAccount.id },
+        select: {
+          id: true,
+          plan: true,
+          isActive: true,
+          deletedAt: true,
+          subscription: {
+            select: {
+              status: true,
+              nextBillingAt: true,
+              gracePeriodEndsAt: true,
+              activatedAt: true,
+            },
+          },
+          accessOverlays: {
+            where: { status: 'ACTIVE' },
+            orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+            take: 5,
+            select: {
+              id: true,
+              status: true,
+              displayName: true,
+              reasonCode: true,
+              startsAt: true,
+              endsAt: true,
+              permanent: true,
+              accessStatus: true,
+              effectivePlan: true,
+            },
+          },
+        },
+      });
+
+      if (refreshed) {
+        account = refreshed;
+      }
+    }
+  }
+
+  const accessDecision = buildAccessDecision(account, at);
+  const effectivePlan = resolveEffectivePlan({
+    realPlan: account.plan,
+    accessDecision,
+  }) as AccountPlan;
+  const [snapshot, addonEntitlements] = await Promise.all([
+    resolvePlanCommercialSnapshot(prisma, effectivePlan, at),
+    resolveAccountAddonEntitlements(account.id, at),
+  ]);
+  const features = resolveSnapshotFeatures(snapshot, effectivePlan);
+
+  return {
+    accountId: account.id,
+    realPlan: account.plan,
+    effectivePlan,
+    realSubscriptionStatus: account.subscription?.status ?? null,
+    effectiveSubscriptionStatus: resolveEffectiveSubscriptionStatus(account.subscription, at),
+    accessReason: accessDecision.reason,
+    accessDecision,
+    overlay: accessDecision.accessOverlay ?? null,
+    limits: {
+      branches: snapshot.maxBranches === null ? null : snapshot.maxBranches + addonEntitlements.branches,
+      barbers: snapshot.maxBarbers === null ? null : snapshot.maxBarbers + addonEntitlements.barbers,
+      users: snapshot.maxUsers,
+      clients: getAccountPlanLimit(effectivePlan, 'clients'),
+    },
+    features,
+  };
+}
 
 export async function resolveAccountAddonEntitlements(accountId: string, at = new Date()) {
   const items = await prisma.accountAddonSubscription.findMany({
@@ -43,6 +200,13 @@ export async function resolveAccountAddonEntitlements(accountId: string, at = ne
 }
 
 export async function resolveAccountPlanLimit(plan: AccountPlan, limitKey: 'branches' | 'barbers' | 'users' | 'clients', accountId?: string) {
+  if (accountId) {
+    const entitlements = await resolveAccountEntitlements(accountId);
+    if (entitlements) {
+      return entitlements.limits[limitKey];
+    }
+  }
+
   if (limitKey === 'clients') {
     return getAccountPlanLimit(plan, 'clients');
   }
@@ -68,10 +232,11 @@ export async function resolveTenantAccount(request: FastifyRequest) {
     return null;
   }
 
-  if (tenant.accountId && tenant.accountPlan) {
+  if (tenant.accountId && (tenant.effectiveAccountPlan || tenant.accountPlan)) {
     return {
       id: tenant.accountId,
-      plan: tenant.accountPlan,
+      plan: tenant.effectiveAccountPlan ?? tenant.accountPlan,
+      realPlan: tenant.accountPlan,
     };
   }
 
@@ -87,16 +252,27 @@ export async function resolveTenantAccount(request: FastifyRequest) {
     },
   });
 
-  return barberia?.cuenta ?? null;
+  return barberia?.cuenta
+    ? {
+        id: barberia.cuenta.id,
+        plan: barberia.cuenta.plan,
+        realPlan: barberia.cuenta.plan,
+      }
+    : null;
 }
 
 export async function requireAccountFeature(request: FastifyRequest, reply: FastifyReply, feature: AccountFeature, message: string) {
-  const account = await resolveTenantAccount(request);
-  if (!account) {
+  const tenant = request.tenant;
+  if (!tenant?.accountId) {
     return;
   }
 
-  if (!hasAccountFeature(account.plan, feature)) {
+  const entitlements = await resolveAccountEntitlements(tenant.accountId);
+  if (!entitlements) {
+    return;
+  }
+
+  if (!entitlements.features.includes(feature)) {
     return reply.forbidden(message);
   }
 }
@@ -108,12 +284,17 @@ export async function enforceAccountLimit(
   currentCount: number,
   message: string,
 ) {
-  const account = await resolveTenantAccount(request);
-  if (!account) {
+  const tenant = request.tenant;
+  if (!tenant?.accountId) {
     return;
   }
 
-  const limit = await resolveAccountPlanLimit(account.plan, limitKey, account.id);
+  const entitlements = await resolveAccountEntitlements(tenant.accountId);
+  if (!entitlements) {
+    return;
+  }
+
+  const limit = entitlements.limits[limitKey];
   if (limit !== null && currentCount >= limit) {
     return reply.forbidden(message);
   }

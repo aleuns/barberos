@@ -373,6 +373,7 @@ export async function resolvePlanCommercialSnapshot(
     maxBranches: plan?.maxBranches ?? defaultPlanCatalog[code].maxBranches,
     maxBarbers: plan?.maxBarbers ?? defaultPlanCatalog[code].maxBarbers,
     maxUsers: plan?.maxUsers ?? defaultPlanCatalog[code].maxUsers,
+    featuresJson: plan?.featuresJson ?? defaultPlanCatalog[code].featuresJson,
     billingCycle,
     currency: selectedPrice.currency ?? plan?.currency ?? defaultPlanCatalog[code].currency,
     amount: selectedPrice.amount,

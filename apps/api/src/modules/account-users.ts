@@ -4,7 +4,7 @@ import { FastifyInstance, FastifyRequest } from 'fastify';
 import { Prisma, UserRole } from '@prisma/client';
 import { userRoleSchema } from '@barberos/shared';
 import { z } from 'zod';
-import { resolveAccountPlanLimit, resolveTenantAccount } from '../lib/account';
+import { resolveAccountEntitlements, resolveTenantAccount } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireTenant } from '../middlewares/tenant';
@@ -718,7 +718,8 @@ export async function registerAccountUserRoutes(app: FastifyInstance) {
         : null;
 
       if (!existingAccountMembership) {
-        const userLimit = await resolveAccountPlanLimit(account.plan, 'users', account.id);
+        const entitlements = await resolveAccountEntitlements(account.id);
+        const userLimit = entitlements?.limits.users ?? null;
         if (userLimit !== null) {
           const memberships = await prisma.usuarioBarberia.findMany({
             where: {

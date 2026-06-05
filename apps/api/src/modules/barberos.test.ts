@@ -102,6 +102,9 @@ async function cleanupFixture(fixture: Fixture) {
       ],
     },
   });
+  await prisma.accountAccessOverlay.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.benefitAssignment.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.benefitTemplate.deleteMany({ where: { createdByUserId: fixture.ownerId } });
   await prisma.professionalService.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.barberAccess.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.barberInvitation.deleteMany({ where: { barberiaId: fixture.barberiaId } });
@@ -129,6 +132,60 @@ function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: {
   });
 
   return { authorization: `Bearer ${token}` };
+}
+
+async function setInitialTrialPlan(accountId: string) {
+  await prisma.cuenta.update({
+    where: { id: accountId },
+    data: { plan: 'INITIAL' },
+  });
+
+  await prisma.accountSubscription.updateMany({
+    where: { accountId },
+    data: {
+      plan: 'INITIAL',
+      status: 'TRIAL',
+    },
+  });
+}
+
+async function grantMultiOverlay(input: { accountId: string; actorUserId: string; permanent?: boolean; endsAt?: Date | null }) {
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `MULTI_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: 'Overlay Multi',
+      accessStatus: 'ACTIVE',
+      effectivePlan: 'MULTI_BRANCH',
+      allowsPermanent: true,
+      createdByUserId: input.actorUserId,
+      updatedByUserId: input.actorUserId,
+    },
+  });
+
+  return prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: input.accountId,
+      grantedByUserId: input.actorUserId,
+      permanent: input.permanent ?? false,
+      endsAt: input.endsAt ?? null,
+      accessOverlay: {
+        create: {
+          accountId: input.accountId,
+          displayName: 'Overlay Multi',
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          effectivePlan: 'MULTI_BRANCH',
+          permanent: input.permanent ?? false,
+          endsAt: input.endsAt ?? null,
+        },
+      },
+    },
+    include: {
+      accessOverlay: true,
+      template: true,
+    },
+  });
 }
 
 test('BARBERO autenticado resuelve su perfil por BarberAccess activo', async () => {
@@ -177,6 +234,206 @@ test('BARBERO autenticado resuelve su perfil por BarberAccess activo', async () 
     assert.equal(body[0]?.id, linkedBarber.id);
     assert.equal(body[0]?.nombre, 'Perfil');
     assert.equal(body[0]?.apellido, 'Explicit');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cuenta INITIAL sin overlay bloquea al superar el límite de profesionales', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await setInitialTrialPlan(fixture.accountId);
+
+    await prisma.barbero.createMany({
+      data: [
+        {
+          cuentaId: fixture.accountId,
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Uno',
+          apellido: 'Inicial',
+          telefono: '111',
+          email: 'uno@example.com',
+        },
+        {
+          cuentaId: fixture.accountId,
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Dos',
+          apellido: 'Inicial',
+          telefono: '222',
+          email: 'dos@example.com',
+        },
+      ],
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        nombre: 'Tres',
+        apellido: 'Inicial',
+        telefono: '333333',
+        email: 'tres@example.com',
+        colorCalendario: '#a95d2d',
+        porcentajeComision: 0,
+      },
+    });
+
+    assert.equal(response.statusCode, 403);
+    assert.match(response.body, /límite de barberos habilitados/i);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cuenta INITIAL con overlay MULTI activo usa el límite efectivo para crear profesionales sin tocar el plan real', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await setInitialTrialPlan(fixture.accountId);
+    await grantMultiOverlay({ accountId: fixture.accountId, actorUserId: fixture.ownerId, permanent: true });
+
+    await prisma.barbero.createMany({
+      data: [
+        {
+          cuentaId: fixture.accountId,
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Uno',
+          apellido: 'Overlay',
+          telefono: '111',
+          email: 'uno.overlay@example.com',
+        },
+        {
+          cuentaId: fixture.accountId,
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Dos',
+          apellido: 'Overlay',
+          telefono: '222',
+          email: 'dos.overlay@example.com',
+        },
+      ],
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        nombre: 'Tres',
+        apellido: 'Overlay',
+        telefono: '333333',
+        email: 'tres.overlay@example.com',
+        colorCalendario: '#a95d2d',
+        porcentajeComision: 0,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+
+    const account = await prisma.cuenta.findUniqueOrThrow({
+      where: { id: fixture.accountId },
+      select: { plan: true },
+    });
+    const subscription = await prisma.accountSubscription.findFirstOrThrow({
+      where: { accountId: fixture.accountId },
+      select: { plan: true, status: true },
+    });
+
+    assert.equal(account.plan, 'INITIAL');
+    assert.equal(subscription.plan, 'INITIAL');
+    assert.equal(subscription.status, 'TRIAL');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cuenta INITIAL con overlay MULTI revocado o vencido vuelve a bloquear por límite real', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await setInitialTrialPlan(fixture.accountId);
+    const revoked = await grantMultiOverlay({ accountId: fixture.accountId, actorUserId: fixture.ownerId, permanent: true });
+    await prisma.accountAccessOverlay.update({
+      where: { id: revoked.accessOverlay!.id },
+      data: {
+        status: 'REVOKED',
+        revokedAt: new Date(),
+      },
+    });
+
+    const expired = await grantMultiOverlay({
+      accountId: fixture.accountId,
+      actorUserId: fixture.ownerId,
+      permanent: false,
+      endsAt: new Date(Date.now() - 60_000),
+    });
+    assert.ok(expired.accessOverlay);
+
+    await prisma.barbero.createMany({
+      data: [
+        {
+          cuentaId: fixture.accountId,
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Uno',
+          apellido: 'Real',
+          telefono: '111',
+          email: 'uno.real@example.com',
+        },
+        {
+          cuentaId: fixture.accountId,
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Dos',
+          apellido: 'Real',
+          telefono: '222',
+          email: 'dos.real@example.com',
+        },
+      ],
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        nombre: 'Tres',
+        apellido: 'Real',
+        telefono: '333333',
+        email: 'tres.real@example.com',
+        colorCalendario: '#a95d2d',
+        porcentajeComision: 0,
+      },
+    });
+
+    assert.equal(response.statusCode, 403);
+    assert.match(response.body, /límite de barberos habilitados/i);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

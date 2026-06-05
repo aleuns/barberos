@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { resolveAuthenticatedBarber } from '../lib/authenticated-barber';
+import { resolveAccountEntitlements } from '../lib/account';
 import { prisma } from '../lib/prisma';
 
 export async function requireTenant(request: FastifyRequest, reply: FastifyReply) {
@@ -92,10 +93,16 @@ export async function requireTenant(request: FastifyRequest, reply: FastifyReply
       })
     : null;
 
+  const accountEntitlements = barberia.cuenta?.id
+    ? await resolveAccountEntitlements(barberia.cuenta.id)
+    : null;
+
   request.tenant = {
     userId: request.authUser.id,
     accountId: barberia.cuenta?.id ?? null,
-    accountPlan: barberia.cuenta?.plan ?? null,
+    accountPlan: accountEntitlements?.realPlan ?? barberia.cuenta?.plan ?? null,
+    effectiveAccountPlan: accountEntitlements?.effectivePlan ?? barberia.cuenta?.plan ?? null,
+    accountAccessReason: accountEntitlements?.accessReason ?? null,
     barberiaId,
     sucursalId: activeSucursal?.id ?? null,
     allSucursales: allowAllSucursales,
