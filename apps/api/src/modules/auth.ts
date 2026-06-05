@@ -351,23 +351,32 @@ async function resolveUpToDateAccessibleAccount(user: any, activeBarberiaId?: st
     return accessibleAccount;
   }
 
-  const updatedSubscription = await applyDueSubscriptionTransition(prisma, accessibleAccount.id);
-  if (!updatedSubscription) {
+  try {
+    const updatedSubscription = await applyDueSubscriptionTransition(prisma, accessibleAccount.id);
+    if (!updatedSubscription) {
+      return accessibleAccount;
+    }
+
+    return await prisma.cuenta.findUnique({
+      where: { id: accessibleAccount.id },
+      include: {
+        branding: true,
+        subscription: true,
+        accessOverlays: {
+          where: { status: 'ACTIVE' },
+          orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
+          take: 5,
+        },
+      },
+    });
+  } catch (error) {
+    if (!isAuthAccountStorageUnavailable(error)) {
+      throw error;
+    }
+
+    logAuthAccountWarning();
     return accessibleAccount;
   }
-
-  return prisma.cuenta.findUnique({
-    where: { id: accessibleAccount.id },
-    include: {
-      branding: true,
-      subscription: true,
-      accessOverlays: {
-        where: { status: 'ACTIVE' },
-        orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
-        take: 5,
-      },
-    },
-  });
 }
 
 export async function serializeSession(

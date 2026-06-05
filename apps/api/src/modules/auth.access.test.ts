@@ -557,6 +557,42 @@ test('owner login degrades safely when subscription columns are missing', async 
   }
 });
 
+test('owner login degrades safely when subscription storage is behind during session serialization', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture('ACTIVE');
+  const originalCuentaFindUnique = prisma.cuenta.findUnique.bind(prisma.cuenta);
+
+  try {
+    (prisma.cuenta as any).findUnique = async (args: any) => {
+      if (args?.include?.subscription) {
+        throw missingAccountSubscriptionColumnError();
+      }
+
+      return originalCuentaFindUnique(args);
+    };
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.account.subscription.status, 'ACTIVE');
+    assert.equal(body.accessDecision.canAccessDashboard, true);
+    assert.equal(body.accessDecision.status, 'ACTIVE');
+    assert.equal(body.accessDecision.redirectTo, '/app');
+  } finally {
+    (prisma.cuenta as any).findUnique = originalCuentaFindUnique;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('owner login degrades safely when account columns are missing', async () => {
   const app = await buildServer();
   const fixture = await createFixture('ACTIVE');
