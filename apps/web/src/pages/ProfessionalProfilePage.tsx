@@ -1,9 +1,8 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
 import { ProfilePhotoUploader } from '../components/ProfilePhotoUploader';
-import { humanizeApiError } from '../lib/humanizeApiError';
+import { describeApiError, humanizeApiError } from '../lib/humanizeApiError';
 
 type ProfessionalProfile = {
   id: string;
@@ -124,7 +123,6 @@ export function ProfessionalProfilePage() {
     facebookUrl: '',
     tiktokUrl: '',
   });
-  const [mobilePhone, setMobilePhone] = useState('');
   const [passwordForm, setPasswordForm] = useState<PasswordFormState>({
     currentPassword: '',
     newPassword: '',
@@ -148,6 +146,7 @@ export function ProfessionalProfilePage() {
 
   const activeBarberia = useMemo(() => barberias.find((item) => item.id === activeBarberiaId) ?? null, [activeBarberiaId, barberias]);
   const activeSucursal = useMemo(() => sucursales.find((item) => item.id === activeSucursalId) ?? null, [activeSucursalId, sucursales]);
+  const validationPhone = profile?.telefono?.trim() || security?.phone?.trim() || '';
 
   function syncProfile(nextProfile: ProfessionalProfile) {
     setProfile(nextProfile);
@@ -157,7 +156,38 @@ export function ProfessionalProfilePage() {
 
   function syncSecurity(nextSecurity: SecurityStatus, fallbackPhone?: string | null) {
     setSecurity(nextSecurity);
-    setMobilePhone(nextSecurity.phone?.trim() || fallbackPhone?.trim() || '');
+  }
+
+  function resolvePhoneVerificationStartError(error: unknown) {
+    const message = describeApiError(error, { fallback: 'No pudimos iniciar la validación. Intentá nuevamente.' }).message.toLowerCase();
+
+    if (message.includes('móvil válido') || message.includes('formato internacional')) {
+      return 'Revisá el teléfono. Usá código de área y número sin espacios innecesarios.';
+    }
+
+    if (message.includes('esperá')) {
+      return 'Esperá unos segundos antes de pedir otro código.';
+    }
+
+    if (message.includes('whatsapp') && (message.includes('deshabilitado') || message.includes('no está disponible') || message.includes('no está operativo'))) {
+      return 'WhatsApp está deshabilitado por configuración. No se puede enviar el código todavía.';
+    }
+
+    return 'No pudimos iniciar la validación. Intentá nuevamente.';
+  }
+
+  function resolvePhoneVerificationResendError(error: unknown) {
+    const message = describeApiError(error, { fallback: 'No pudimos reenviar el código de tu móvil.' }).message.toLowerCase();
+
+    if (message.includes('esperá')) {
+      return 'Esperá unos segundos antes de pedir otro código.';
+    }
+
+    if (message.includes('whatsapp') && (message.includes('deshabilitado') || message.includes('no está disponible') || message.includes('no está operativo'))) {
+      return 'WhatsApp está deshabilitado por configuración. No se puede enviar el código todavía.';
+    }
+
+    return humanizeApiError(error, { fallback: 'No pudimos reenviar el código de tu móvil.' });
   }
 
   useEffect(() => {
@@ -292,8 +322,8 @@ export function ProfessionalProfilePage() {
   }
 
   async function handlePhoneVerification() {
-    if (!mobilePhone.trim()) {
-      setSecurityMessage('Ingresá un móvil antes de solicitar la validación.');
+    if (!validationPhone) {
+      setSecurityMessage('Agregá un teléfono profesional antes de iniciar la validación.');
       return;
     }
 
@@ -303,16 +333,16 @@ export function ProfessionalProfilePage() {
     try {
       setStartingPhoneVerification(true);
       const response = await api.post<{ security: SecurityStatus; deliveryAvailable: boolean; deliveryMessage?: string | null }>('/me/phone-verification/start', {
-        phone: mobilePhone.trim(),
+        phone: validationPhone,
       });
-      syncSecurity(response.data.security, mobilePhone.trim());
+      syncSecurity(response.data.security, validationPhone);
       setPhoneVerificationCode('');
       setSecurityMessage(response.data.deliveryMessage
         ?? (response.data.deliveryAvailable
           ? 'Te enviamos un código por WhatsApp para validar tu móvil.'
           : 'Guardamos tu solicitud, pero no pudimos enviar el código por WhatsApp.'));
     } catch (phoneError) {
-      setError(humanizeApiError(phoneError, { fallback: 'No pudimos registrar la validación de tu móvil.' }));
+      setError(resolvePhoneVerificationStartError(phoneError));
     } finally {
       setStartingPhoneVerification(false);
     }
@@ -332,7 +362,7 @@ export function ProfessionalProfilePage() {
       const response = await api.post<{ security: SecurityStatus; verified: boolean }>('/me/phone-verification/confirm', {
         code: phoneVerificationCode.trim(),
       });
-      syncSecurity(response.data.security, mobilePhone.trim());
+      syncSecurity(response.data.security, validationPhone);
       setPhoneVerificationCode('');
       setSecurityMessage('Validamos tu móvil correctamente.');
     } catch (phoneError) {
@@ -349,14 +379,14 @@ export function ProfessionalProfilePage() {
     try {
       setResendingPhoneVerification(true);
       const response = await api.post<{ security: SecurityStatus; deliveryAvailable: boolean; deliveryMessage?: string | null }>('/me/phone-verification/resend', {});
-      syncSecurity(response.data.security, mobilePhone.trim());
+      syncSecurity(response.data.security, validationPhone);
       setPhoneVerificationCode('');
       setSecurityMessage(response.data.deliveryMessage
         ?? (response.data.deliveryAvailable
           ? 'Te reenviamos un nuevo código por WhatsApp.'
           : 'Regeneramos el desafío, pero no pudimos enviar el código por WhatsApp.'));
     } catch (phoneError) {
-      setError(humanizeApiError(phoneError, { fallback: 'No pudimos reenviar el código de tu móvil.' }));
+      setError(resolvePhoneVerificationResendError(phoneError));
     } finally {
       setResendingPhoneVerification(false);
     }
@@ -394,21 +424,13 @@ export function ProfessionalProfilePage() {
     <div className="space-y-6">
       <div className="overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-sm">
         <div className="bg-[radial-gradient(circle_at_top_left,_rgba(169,93,45,0.18),_transparent_45%),linear-gradient(135deg,_#fffaf5_0%,_#ffffff_65%)] p-6 sm:p-8">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-center gap-4">
-              <BarberAvatar
-                nombre={profile?.nombre ?? user?.nombre ?? 'Profesional'}
-                apellido={profile?.apellido ?? user?.apellido ?? ''}
-                fotoUrl={profile?.fotoUrl ?? null}
-                size="xl"
-              />
-              <div>
-                <p className="text-sm uppercase tracking-[0.24em] text-copper">Mi perfil</p>
-                <h1 className="mt-2 font-display text-3xl text-ink sm:text-4xl">Tu presencia profesional y tu seguridad</h1>
-                <p className="mt-2 max-w-2xl text-sm leading-7 text-stone-600">
-                  Gestioná tu identidad pública en esta barbería y mantené protegida tu cuenta sin exponer permisos operativos que no te corresponden.
-                </p>
-              </div>
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <p className="text-sm uppercase tracking-[0.24em] text-copper">Mi perfil</p>
+              <h1 className="mt-2 font-display text-3xl text-ink sm:text-4xl">Tu presencia profesional y tu seguridad</h1>
+              <p className="mt-2 max-w-2xl text-sm leading-7 text-stone-600">
+                Gestioná tu identidad pública en esta barbería y mantené protegida tu cuenta sin exponer permisos operativos que no te corresponden.
+              </p>
             </div>
 
             <div className="grid gap-3 rounded-[1.75rem] border border-white/80 bg-white/90 p-4 text-sm text-stone-700 shadow-sm sm:grid-cols-2">
@@ -486,15 +508,10 @@ export function ProfessionalProfilePage() {
             </div>
 
             <div className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
-              <div className="flex flex-col items-center gap-4 text-center">
-                <BarberAvatar nombre={profile.nombre} apellido={profile.apellido} fotoUrl={profile.fotoUrl ?? null} size="xl" />
-                <div>
-                  <p className="font-display text-2xl text-ink">{`${profile.nombre} ${profile.apellido}`.trim()}</p>
-                  <p className="mt-1 text-sm text-stone-600">{profile.publicRole?.trim() || 'Sin rol público configurado'}</p>
-                  <p className="mt-2 text-xs text-stone-500">
-                    {profile.fotoUpdatedAt ? `Foto actualizada el ${formatDateTime(profile.fotoUpdatedAt)}` : 'Todavía no cargaste una foto profesional.'}
-                  </p>
-                </div>
+              <div className="space-y-3 text-left">
+                <p className="font-display text-2xl text-ink">{`${profile.nombre} ${profile.apellido}`.trim()}</p>
+                <p className="text-sm text-stone-600">{profile.publicRole?.trim() || 'Sin rol público configurado'}</p>
+                {profile.bioShort?.trim() ? <p className="text-sm leading-7 text-stone-600">{profile.bioShort.trim()}</p> : null}
               </div>
             </div>
 
@@ -511,7 +528,7 @@ export function ProfessionalProfilePage() {
               }}
               disabled={uploadingPhoto || removingPhoto}
               title="Foto profesional"
-              helperText={uploadingPhoto ? 'Subiendo foto...' : removingPhoto ? 'Quitando foto...' : 'JPG, PNG o WEBP. Máximo 2 MB. El recorte se optimiza automáticamente.'}
+              helperText={uploadingPhoto ? 'Subiendo foto...' : removingPhoto ? 'Quitando foto...' : 'JPG, PNG o WEBP. Máximo 2 MB. Recorte automático.'}
               fileNameBase="perfil-profesional"
             />
 
@@ -688,9 +705,9 @@ export function ProfessionalProfilePage() {
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Teléfono móvil</p>
+                    <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Teléfono para validar</p>
                     <p className="mt-2 text-sm text-stone-600">
-                      Validamos tu móvil con un código OTP enviado por WhatsApp cuando el canal está operativo.
+                      Este teléfono viene de tus datos profesionales y se usa para la validación por WhatsApp.
                     </p>
                   </div>
                   <div>
@@ -706,15 +723,10 @@ export function ProfessionalProfilePage() {
                   </div>
                 </div>
 
-                <label className="block text-sm font-medium text-stone-700">
-                  Teléfono móvil para validación
-                  <input
-                    className={inputClassName}
-                    value={mobilePhone}
-                    onChange={(event) => setMobilePhone(event.target.value)}
-                    placeholder="54911..."
-                  />
-                </label>
+                <div className="rounded-2xl border border-stone-200 bg-white/80 px-4 py-4">
+                  <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Teléfono para validar</p>
+                  <p className="mt-2 text-base font-semibold text-ink">{validationPhone || 'Sin teléfono profesional cargado'}</p>
+                </div>
 
                 <p className="text-sm text-stone-600">
                   {security.phoneVerifiedAt
@@ -747,6 +759,14 @@ export function ProfessionalProfilePage() {
                 ) : null}
 
                 <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    className="rounded-2xl border border-stone-200 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-white"
+                    onClick={() => setActiveSection('profile')}
+                  >
+                    Editar teléfono
+                  </button>
+
                   <button
                     type="button"
                     className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60"

@@ -82,6 +82,11 @@ describe('ProfessionalProfilePage', () => {
           phoneVerifiedAt: null,
           phoneVerificationRequestedAt: null,
           phoneVerificationPending: false,
+          phoneVerificationStatus: 'UNVERIFIED',
+          phoneVerificationExpiresAt: null,
+          phoneVerificationCooldownUntil: null,
+          phoneVerificationAttemptsRemaining: 5,
+          phoneVerificationMaxAttempts: 5,
         },
       });
   });
@@ -108,17 +113,19 @@ describe('ProfessionalProfilePage', () => {
 
     expect(screen.getByText('Validaciones de acceso')).toBeTruthy();
     expect(screen.getAllByText('Correo validado')).toHaveLength(2);
-    expect(screen.getByDisplayValue('5491199998888')).toBeTruthy();
+    expect(screen.getAllByText('Teléfono para validar').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('5491100000000')).toBeTruthy();
+    expect(screen.queryByDisplayValue('5491199998888')).toBeNull();
   });
 
-  it('guarda el perfil y registra la solicitud de validación del móvil', async () => {
+  it('guarda el perfil y usa el teléfono profesional actualizado para iniciar la validación', async () => {
     apiPutMock.mockResolvedValue({
       data: {
         id: 'barbero_1',
         nombre: 'Lucia actualizada',
         apellido: 'Barber',
         email: 'perfil@example.com',
-        telefono: '5491100000000',
+        telefono: '5491177776666',
         publicRole: 'Colorista',
         bioShort: 'Perfil profesional',
         especialidades: 'Color, cortes y barba',
@@ -168,11 +175,82 @@ describe('ProfessionalProfilePage', () => {
     expect(screen.getByText('Guardamos tus datos profesionales para esta barbería.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
-    fireEvent.change(screen.getByDisplayValue('5491199998888'), { target: { value: '5491177776666' } });
+    expect(screen.getByText('5491177776666')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Solicitar validación de móvil' }));
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/me/phone-verification/start', { phone: '5491177776666' }));
     expect(screen.getByText('Código pendiente')).toBeTruthy();
+  });
+
+  it('muestra un mensaje claro si falta teléfono profesional antes de validar', async () => {
+    apiGetMock.mockReset();
+    apiGetMock
+      .mockResolvedValueOnce({
+        data: {
+          id: 'barbero_1',
+          nombre: 'Lucia',
+          apellido: 'Barber',
+          email: 'perfil@example.com',
+          telefono: '',
+          publicRole: 'Colorista',
+          bioShort: 'Perfil profesional',
+          especialidades: 'Color, cortes y barba',
+          instagramUrl: 'https://instagram.com/lucia',
+          facebookUrl: '',
+          tiktokUrl: '',
+          fotoUrl: null,
+          fotoUpdatedAt: null,
+          porcentajeComision: 35,
+          serviceIds: ['servicio_1', 'servicio_2'],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          email: 'lucia@example.com',
+          emailVerified: true,
+          emailVerifiedAt: '2026-06-01T10:00:00.000Z',
+          phone: null,
+          phoneVerified: false,
+          phoneVerifiedAt: null,
+          phoneVerificationRequestedAt: null,
+          phoneVerificationPending: false,
+          phoneVerificationStatus: 'UNVERIFIED',
+          phoneVerificationExpiresAt: null,
+          phoneVerificationCooldownUntil: null,
+          phoneVerificationAttemptsRemaining: 5,
+          phoneVerificationMaxAttempts: 5,
+        },
+      });
+
+    render(
+      <MemoryRouter>
+        <ProfessionalProfilePage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar validación de móvil' }));
+
+    expect(screen.getByText('Agregá un teléfono profesional antes de iniciar la validación.')).toBeTruthy();
+    expect(apiPostMock).not.toHaveBeenCalled();
+  });
+
+  it('permite volver a datos profesionales desde seguridad para editar el teléfono', async () => {
+    render(
+      <MemoryRouter>
+        <ProfessionalProfilePage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editar teléfono' }));
+
+    expect(screen.getByDisplayValue('5491100000000')).toBeTruthy();
+    expect(screen.getByText('Tu perfil visible y de contacto')).toBeTruthy();
   });
 
   it('mantiene disponible la vista de seguridad aunque el perfil profesional no exista', async () => {
@@ -210,6 +288,6 @@ describe('ProfessionalProfilePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
 
     expect(screen.getByText('Validaciones de acceso')).toBeTruthy();
-    expect(screen.getByDisplayValue('5491199998888')).toBeTruthy();
+    expect(screen.getByText('5491199998888')).toBeTruthy();
   });
 });
