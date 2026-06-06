@@ -494,7 +494,9 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
   const categories = [...new Set(services.map((service) => service.category))];
   const mainBranch = visibleBranches[0] ?? null;
   const account = landing.barberia.cuenta!;
-  const publicBookingEnabled = await hasPublicBookingFeature(landing);
+  const entitlements = await resolveAccountEntitlements(account.id);
+  const features = new Set(entitlements?.features ?? []);
+  const publicBookingEnabled = Boolean(entitlements?.accessDecision.canAccessDashboard && features.has('PUBLIC_BOOKING'));
   const galleryItems = parseGalleryItems(landing.galleryItems).slice(0, 3);
 
   return {
@@ -504,6 +506,13 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
       slug: account.slug,
       publicSlug: landing.slug,
       plan: account.plan,
+      realPlan: entitlements?.realPlan ?? account.plan,
+      effectivePlan: entitlements?.effectivePlan ?? account.plan,
+      features: {
+        customBranding: features.has('CUSTOM_BRANDING'),
+        publicBooking: features.has('PUBLIC_BOOKING'),
+        multiBranch: features.has('MULTI_BRANCH'),
+      },
       publicBookingEnabled,
       bookingPath: `/turnos/${account.slug}`,
     },

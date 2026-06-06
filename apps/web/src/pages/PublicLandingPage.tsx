@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeWhatsappPhone, resolveRegisterEntry } from '@barberos/shared';
+import { buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
@@ -12,7 +12,14 @@ type PublicLandingResponse = {
     name: string;
     slug: string;
     publicSlug: string;
-    plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+    plan: AccountPlan;
+    realPlan?: AccountPlan | null;
+    effectivePlan?: AccountPlan | null;
+    features?: {
+      customBranding?: boolean;
+      publicBooking?: boolean;
+      multiBranch?: boolean;
+    };
     publicBookingEnabled: boolean;
     bookingPath: string;
   };
@@ -214,6 +221,18 @@ type PublicBookingLeadResponse = {
     createdAt: string;
   };
 };
+
+export function resolvePublicLandingBadge(account: PublicLandingResponse['account']) {
+  if (account.features?.multiBranch || account.effectivePlan === 'MULTI_BRANCH') {
+    return 'Barbería multi sucursal';
+  }
+
+  if (account.effectivePlan === 'PROFESSIONAL') {
+    return 'Barbería profesional';
+  }
+
+  return 'Barbería en línea';
+}
 
 type CustomerForm = {
   customerName: string;
@@ -1379,7 +1398,7 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
 
         <div className="relative mx-auto max-w-7xl">
           <div className="max-w-4xl rounded-[2.25rem] border border-white/10 bg-black/20 p-8 text-white shadow-2xl backdrop-blur-sm md:p-10">
-            <p className="text-xs uppercase tracking-[0.38em] text-white/70">{data.account.plan === 'MULTI_BRANCH' ? 'Barbería multi sucursal' : 'Barbería premium'}</p>
+            <p className="text-xs uppercase tracking-[0.38em] text-white/70">{resolvePublicLandingBadge(data.account)}</p>
             <h1 className="mt-4 text-5xl font-semibold leading-[0.95] md:text-6xl lg:text-7xl">{data.landing.title}</h1>
             <p className="mt-5 max-w-2xl text-base leading-8 text-white/82 md:text-lg">
               {data.landing.subtitle || 'Cortes, barba y experiencia de barbería contemporánea con presencia pública y agenda conectada a la operación real.'}

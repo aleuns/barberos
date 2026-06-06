@@ -8,6 +8,28 @@ import { useI18n } from '../shared/i18n/i18n';
 
 const totalSteps = 4;
 
+type OnboardingAccountPlan = 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+
+export function resolveOnboardingPlanBadge(
+  account: { plan: OnboardingAccountPlan; realPlan?: OnboardingAccountPlan | null; effectivePlan?: OnboardingAccountPlan | null } | null,
+  t: (key: string, params?: Record<string, string | number>) => string,
+) {
+  if (!account) {
+    return null;
+  }
+
+  const realPlan = account.realPlan ?? account.plan;
+  const effectivePlan = account.effectivePlan ?? realPlan;
+  const realPlanLabel = t(`auth.register.plans.${realPlan}`);
+  const effectivePlanLabel = t(`auth.register.plans.${effectivePlan}`);
+
+  if (effectivePlan !== realPlan) {
+    return `Plan contratado: ${realPlanLabel} · Acceso actual: ${effectivePlanLabel}`;
+  }
+
+  return t('onboarding.planBadge', { plan: effectivePlanLabel });
+}
+
 export function OnboardingPage() {
   const navigate = useNavigate();
   const { account, activeBarberiaId, barberias, createBarberia } = useAuth();
@@ -31,6 +53,7 @@ export function OnboardingPage() {
   const [servicioForm, setServicioForm] = useState({ nombre: '', categoria: '', duracionMinutos: '30', precio: '0' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const planBadge = resolveOnboardingPlanBadge(account, t);
 
   useEffect(() => {
     if (completed && activeBarberiaId) {
@@ -128,7 +151,7 @@ export function OnboardingPage() {
           <div>
             <p className="text-sm uppercase tracking-[0.25em] text-copper">Onboarding</p>
             <h1 className="font-display text-4xl text-ink">{t('onboarding.title')}</h1>
-            {account ? <p className="mt-3 text-sm font-semibold text-stone-500">{t('onboarding.planBadge', { plan: t(`auth.register.plans.${account.plan}`) })}</p> : null}
+            {planBadge ? <p className="mt-3 text-sm font-semibold text-stone-500">{planBadge}</p> : null}
           </div>
           <span className="rounded-full bg-sand px-4 py-2 text-sm font-semibold text-copper">{t('onboarding.step', { current: currentStep, total: totalSteps })}</span>
         </div>

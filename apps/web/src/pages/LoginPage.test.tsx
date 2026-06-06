@@ -5,10 +5,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPage } from './LoginPage';
 
-const { loginMock, verifyTwoFactorMock, resendTwoFactorEmailMock } = vi.hoisted(() => ({
+const { loginMock, verifyTwoFactorMock, resendTwoFactorEmailMock, apiGetMock } = vi.hoisted(() => ({
   loginMock: vi.fn(),
   verifyTwoFactorMock: vi.fn(),
   resendTwoFactorEmailMock: vi.fn(),
+  apiGetMock: vi.fn(),
 }));
 
 vi.mock('../lib/auth', () => ({
@@ -21,7 +22,7 @@ vi.mock('../lib/auth', () => ({
 
 vi.mock('../lib/api', () => ({
   api: {
-    get: vi.fn(),
+    get: apiGetMock,
   },
   resolveAssetUrl: vi.fn((value: string | null | undefined) => value ?? null),
 }));
@@ -49,6 +50,7 @@ describe('LoginPage', () => {
     loginMock.mockReset();
     verifyTwoFactorMock.mockReset();
     resendTwoFactorEmailMock.mockReset();
+    apiGetMock.mockReset();
   });
 
   afterEach(() => {
@@ -95,5 +97,38 @@ describe('LoginPage', () => {
     await waitFor(() => {
       expect(loginMock).toHaveBeenCalledWith('owner@example.com', 'secret123');
     });
+  });
+
+  it('habilita branding publico cuando la feature efectiva viene desde el backend aunque el plan real no la tenga', async () => {
+    apiGetMock.mockResolvedValueOnce({
+      data: {
+        account: {
+          slug: 'fade-studio',
+          plan: 'INITIAL',
+          effectivePlan: 'PROFESSIONAL',
+          businessName: 'Fade Studio',
+          features: {
+            customBranding: true,
+          },
+          branding: {
+            businessName: 'Fade Studio Premium',
+            welcomeText: 'Bienvenido a tu acceso personalizado',
+            primaryColor: '#123456',
+          },
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login?account=fade-studio']}>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Fade Studio Premium')).toBeTruthy();
+    });
+
+    expect(screen.getByText('Bienvenido a tu acceso personalizado')).toBeTruthy();
   });
 });

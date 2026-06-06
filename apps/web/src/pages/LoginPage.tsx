@@ -7,14 +7,23 @@ import { humanizeApiError } from '../lib/humanizeApiError';
 import { smokeLoginEnabled } from '../lib/runtimeEnv';
 import { useI18n } from '../shared/i18n/i18n';
 
+type PublicAccountPlan = 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 type PublicAccount = {
   slug: string;
-  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
+  plan: PublicAccountPlan;
+  realPlan?: PublicAccountPlan | null;
+  effectivePlan?: PublicAccountPlan | null;
   businessName: string;
+  features?: {
+    customBranding?: boolean;
+    publicBooking?: boolean;
+    multiBranch?: boolean;
+  } | null;
   branding: {
     businessName?: string | null;
     primaryColor?: string | null;
@@ -22,6 +31,18 @@ type PublicAccount = {
     welcomeText?: string | null;
   } | null;
 };
+
+export function resolveLoginBrandingEnabled(publicAccount: PublicAccount | null) {
+  if (!publicAccount) {
+    return false;
+  }
+
+  if (typeof publicAccount.features?.customBranding === 'boolean') {
+    return publicAccount.features.customBranding;
+  }
+
+  return accountHasFeature(publicAccount.effectivePlan ?? publicAccount.plan, 'CUSTOM_BRANDING');
+}
 
 function resolvePostLoginPath(session: {
   user?: { platformRole?: 'USER' | 'SUPERADMIN' } | null;
@@ -101,7 +122,7 @@ export function LoginPage() {
     };
   }, [searchParams]);
 
-  const brandingEnabled = accountHasFeature(publicAccount?.plan, 'CUSTOM_BRANDING');
+  const brandingEnabled = resolveLoginBrandingEnabled(publicAccount);
   const primaryColor = brandingEnabled ? publicAccount?.branding?.primaryColor || '#a95d2d' : '#a95d2d';
   const backgroundStyle = useMemo(() => {
     const backgroundUrl = brandingEnabled ? resolveAssetUrl(publicAccount?.branding?.loginBackgroundUrl) : null;

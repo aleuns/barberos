@@ -5,6 +5,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OnboardingPage } from './OnboardingPage';
 
+const authState = {
+  account: { plan: 'INITIAL', effectivePlan: 'MULTI_BRANCH' },
+  activeBarberiaId: 'barberia_1',
+  barberias: [{ id: 'barberia_1', nombre: 'Moreno\'s' }],
+  createBarberia: vi.fn(),
+};
+
 const onboardingState = {
   currentStep: 4,
   skipped: false,
@@ -20,10 +27,7 @@ const onboardingState = {
 
 vi.mock('../lib/auth', () => ({
   useAuth: () => ({
-    account: { plan: 'INITIAL' },
-    activeBarberiaId: 'barberia_1',
-    barberias: [{ id: 'barberia_1', nombre: 'Moreno\'s' }],
-    createBarberia: vi.fn(),
+    ...authState,
   }),
 }));
 
@@ -56,6 +60,10 @@ vi.mock('../shared/i18n/i18n', () => ({
         return 'Inicial';
       }
 
+      if (value === 'auth.register.plans.MULTI_BRANCH') {
+        return 'Multi Sucursal';
+      }
+
       return value;
     },
   }),
@@ -64,6 +72,7 @@ vi.mock('../shared/i18n/i18n', () => ({
 describe('OnboardingPage', () => {
   afterEach(() => {
     cleanup();
+    authState.account = { plan: 'INITIAL', effectivePlan: 'MULTI_BRANCH' };
     onboardingState.setCurrentStep.mockReset();
     onboardingState.markCompleted.mockReset();
     onboardingState.markSkipped.mockReset();
@@ -80,6 +89,7 @@ describe('OnboardingPage', () => {
     expect(screen.getByText('Ya podés empezar a operar')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ir a Turnos' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ir al facturador' })).toBeTruthy();
+    expect(screen.getByText('Plan contratado: Inicial · Acceso actual: Multi Sucursal')).toBeTruthy();
     expect(screen.queryByText('Saldo inicial de caja')).toBeNull();
   });
 });

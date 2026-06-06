@@ -938,6 +938,9 @@ test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos priv
     const body = response.json();
     assert.equal(body.landing.booking.mode, 'WHATSAPP');
     assert.equal(body.landing.booking.whatsapp, '+54 9 11 5555-4444');
+    assert.equal(body.account.realPlan, 'PROFESSIONAL');
+    assert.equal(body.account.effectivePlan, 'PROFESSIONAL');
+    assert.equal(body.account.features.multiBranch, false);
     assert.equal('barberiaId' in body.landing, false);
     assert.equal('bookingWhatsappText' in body, false);
   } finally {
