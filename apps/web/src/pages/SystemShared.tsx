@@ -1,5 +1,11 @@
 import { NavLink } from 'react-router-dom';
 
+type SystemConfigurationLink = {
+  readonly to: string;
+  readonly label: string;
+  readonly sidebarLabel?: string;
+};
+
 export const systemDashboardLinks = [
   { to: '/app/sistema/dashboard/resumen-ejecutivo', label: 'Resumen ejecutivo' },
   { to: '/app/sistema/dashboard/ventas-saas', label: 'Ventas SaaS' },
@@ -10,7 +16,7 @@ export const systemDashboardLinks = [
   { to: '/app/sistema/dashboard/riesgos', label: 'Riesgos' },
 ] as const;
 
-export const systemConfigurationLinks = [
+export const systemConfigurationLinks: readonly SystemConfigurationLink[] = [
   { to: '/app/sistema/configuraciones/planes', label: 'Planes' },
   { to: '/app/sistema/configuraciones/providers-saas', label: 'Providers SaaS' },
   { to: '/app/sistema/configuraciones/mensajeria', label: 'Motor de Mensajería', sidebarLabel: 'Mensajería' },
