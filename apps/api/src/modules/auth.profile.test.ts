@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
+import { hashOpaqueToken } from '../lib/two-factor';
 import { applyTestEnvOverrides } from '../scripts/test-env';
 
 applyTestEnvOverrides();
@@ -38,6 +39,7 @@ async function createFixture(): Promise<Fixture> {
 
 async function cleanupFixture(fixture: Fixture) {
   await prisma.technicalAuditLog.deleteMany({ where: { actorUserId: fixture.userId } });
+  await prisma.phoneVerificationChallenge.deleteMany({ where: { userId: fixture.userId } });
   await prisma.authChallenge.deleteMany({ where: { userId: fixture.userId } });
   await prisma.trustedDevice.deleteMany({ where: { userId: fixture.userId } });
   await prisma.usuario.delete({ where: { id: fixture.userId } });
@@ -106,8 +108,9 @@ test('auth phone verification start persists pending phone verification status',
     const startBody = startResponse.json();
     assert.equal(startBody.requested, true);
     assert.equal(startBody.phone, '5491122334455');
-    assert.equal(startBody.verificationAvailable, false);
+    assert.equal(startBody.deliveryAvailable, false);
     assert.equal(startBody.security.phoneVerificationPending, true);
+    assert.equal(startBody.security.phoneVerificationStatus, 'PENDING');
 
     const statusResponse = await app.inject({
       method: 'GET',
@@ -121,6 +124,192 @@ test('auth phone verification start persists pending phone verification status',
     assert.equal(statusBody.phoneVerified, false);
     assert.equal(statusBody.phoneVerificationPending, true);
     assert.notEqual(statusBody.phoneVerificationRequestedAt, null);
+    assert.notEqual(statusBody.phoneVerificationChallengeExpiresAt, null);
+    assert.equal(statusBody.phoneVerificationAttemptsRemaining, 5);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('auth phone verification confirm validates the code and marks the phone as verified', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const startResponse = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/start',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        phone: '5491166677788',
+      },
+    });
+
+    assert.equal(startResponse.statusCode, 200);
+
+    const challenge = await prisma.phoneVerificationChallenge.findFirstOrThrow({
+      where: { userId: fixture.userId, status: 'PENDING' },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+
+    await prisma.phoneVerificationChallenge.update({
+      where: { id: challenge.id },
+      data: { codeHash: hashOpaqueToken('123456') },
+    });
+
+    const confirmResponse = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/confirm',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        code: '123456',
+      },
+    });
+
+    assert.equal(confirmResponse.statusCode, 200);
+    const confirmBody = confirmResponse.json();
+    assert.equal(confirmBody.verified, true);
+    assert.equal(confirmBody.security.phoneVerified, true);
+    assert.equal(confirmBody.security.phoneVerificationPending, false);
+    assert.equal(confirmBody.security.phoneVerificationStatus, 'VERIFIED');
+
+    const user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: fixture.userId },
+      select: { phoneVerifiedAt: true },
+    });
+    assert.notEqual(user.phoneVerifiedAt, null);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('auth phone verification resend enforces cooldown', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const startResponse = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/start',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        phone: '5491111111111',
+      },
+    });
+
+    assert.equal(startResponse.statusCode, 200);
+
+    const resendResponse = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/resend',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {},
+    });
+
+    assert.equal(resendResponse.statusCode, 429);
+    assert.match(resendResponse.json().message, /Esperá|Todavía no podés pedir/i);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('auth phone verification blocks after too many invalid attempts', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const startResponse = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/start',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        phone: '5491199999999',
+      },
+    });
+
+    assert.equal(startResponse.statusCode, 200);
+
+    for (let index = 0; index < 4; index += 1) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/me/phone-verification/confirm',
+        headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+        payload: {
+          code: '000000',
+        },
+      });
+
+      assert.equal(response.statusCode, 400);
+    }
+
+    const blockedResponse = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/confirm',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        code: '000000',
+      },
+    });
+
+    assert.equal(blockedResponse.statusCode, 429);
+    assert.equal(blockedResponse.json().security.phoneVerificationStatus, 'BLOCKED');
+
+    const challenge = await prisma.phoneVerificationChallenge.findFirstOrThrow({
+      where: { userId: fixture.userId },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, attempts: true },
+    });
+    assert.equal(challenge.status, 'BLOCKED');
+    assert.equal(challenge.attempts, 5);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('auth phone verification start with a new phone cancels the previous pending challenge', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const firstStart = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/start',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        phone: '5491100000001',
+      },
+    });
+
+    assert.equal(firstStart.statusCode, 200);
+
+    const secondStart = await app.inject({
+      method: 'POST',
+      url: '/api/me/phone-verification/start',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+      payload: {
+        phone: '5491100000002',
+      },
+    });
+
+    assert.equal(secondStart.statusCode, 200);
+    assert.equal(secondStart.json().phone, '5491100000002');
+
+    const challenges = await prisma.phoneVerificationChallenge.findMany({
+      where: { userId: fixture.userId },
+      orderBy: { createdAt: 'asc' },
+      select: { phoneE164: true, status: true },
+    });
+
+    assert.equal(challenges.length, 2);
+    assert.equal(challenges[0].phoneE164, '5491100000001');
+    assert.equal(challenges[0].status, 'CANCELLED');
+    assert.equal(challenges[1].phoneE164, '5491100000002');
+    assert.equal(challenges[1].status, 'PENDING');
   } finally {
     await cleanupFixture(fixture);
     await app.close();

@@ -31,6 +31,14 @@ enum AuthChallengeType {
   LOGIN_EMAIL
 }
 
+enum PhoneVerificationChallengeStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  CANCELLED
+  BLOCKED
+}
+
 enum SystemStatus {
   OK
   WARNING
@@ -588,6 +596,7 @@ model Usuario {
   updatedSystemSecrets  SystemSecret[]          @relation("SystemSecretUpdatedBy")
   updatedSystemSettings SystemSetting[]         @relation("SystemSettingUpdatedBy")
   technicalAuditLogs    TechnicalAuditLog[]
+  phoneVerificationChallenges PhoneVerificationChallenge[]
   approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
   appNotifications      AppNotification[]
   authChallenges        AuthChallenge[]
@@ -2161,6 +2170,28 @@ model AuthChallenge {
   user             Usuario           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, type, createdAt])
+  @@index([expiresAt])
+}
+
+model PhoneVerificationChallenge {
+  id                String                           @id @default(cuid())
+  userId            String
+  phoneE164         String
+  codeHash          String
+  status            PhoneVerificationChallengeStatus @default(PENDING)
+  attempts          Int                              @default(0)
+  maxAttempts       Int                              @default(5)
+  cooldownUntil     DateTime?
+  expiresAt         DateTime
+  verifiedAt        DateTime?
+  lastSentAt        DateTime?
+  lastSentMessageId String?
+  createdAt         DateTime                         @default(now())
+  updatedAt         DateTime                         @updatedAt
+  user              Usuario                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([phoneE164, status, createdAt])
   @@index([expiresAt])
 }
 

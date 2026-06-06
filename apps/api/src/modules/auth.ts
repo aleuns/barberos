@@ -12,16 +12,22 @@ import { createInitialSubscriptionWithSnapshot, serializeSubscription } from '..
 import { prisma } from '../lib/prisma';
 import { issueUserAccessSetupEmail } from '../lib/user-access-setup';
 import { buildOtpAuthUri, buildTrustedDeviceRecord, consumeRecoveryCode, decryptText, encryptText, generateEmailOtpCode, generateRecoveryCodes, generateTotpSecret, hashOpaqueToken, maskEmail, resolveEmailOtpExpiry, resolveLoginChallengeExpiry, resolveTotpSetupExpiry, verifyTotpCode } from '../lib/two-factor';
+import { normalizePhone } from '../lib/phone';
 import { buildValidationErrorPayload } from '../lib/validation-errors';
 import { requireAuth } from '../middlewares/auth';
 import { applyDueSubscriptionTransition } from '../services/account-subscription.service';
 import { applyBenefitCodeToAccount, BenefitCodeValidationError } from '../services/benefit-codes.service';
+import { resolveCommunicationProvider } from '../services/communication-providers.service';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
 import { acceptBarberInvitation, previewBarberInvitation } from '../services/barber-invitations';
 import { awardReferralRewardForEvent, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable, resolveReferralTrialDays, validateReferralCode } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
+import { resolveWhatsAppRuntimeConfig } from '../services/whatsapp-config.service';
 
 let authAccountWarningLogged = false;
+const PHONE_VERIFICATION_TTL_MINUTES = 10;
+const PHONE_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
+const PHONE_VERIFICATION_MAX_ATTEMPTS = 5;
 
 const activeAccessOverlaysInclude: Prisma.Cuenta$accessOverlaysArgs = {
   where: { status: 'ACTIVE' },
@@ -134,6 +140,12 @@ const changePasswordSchema = z.object({
 const phoneVerificationStartSchema = z.object({
   phone: z.string().trim().min(6).max(32),
 }).strict();
+
+const phoneVerificationConfirmSchema = z.object({
+  code: z.string().trim().length(6),
+}).strict();
+
+const phoneVerificationResendSchema = z.object({}).strict();
 
 function isProfessionalInvitationError(error: unknown): error is Error {
   return error instanceof Error && error.name.startsWith('BarberInvitation');
@@ -735,34 +747,64 @@ function serializeTrustedDevice(device: { id: string; deviceLabel: string | null
 }
 
 async function buildSecurityStatus(userId: string) {
-  const user = await prisma.usuario.findUniqueOrThrow({
-    where: { id: userId },
-    select: {
-      id: true,
-      email: true,
-      phone: true,
-      emailVerifiedAt: true,
-      phoneVerifiedAt: true,
-      phoneVerificationRequestedAt: true,
-      twoFactorEnabled: true,
-      twoFactorMethod: true,
-      twoFactorRecoveryCodesJson: true,
-      trustedDevices: {
-        where: { revokedAt: null },
-        orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
-        select: {
-          id: true,
-          deviceLabel: true,
-          userAgent: true,
-          ip: true,
-          expiresAt: true,
-          createdAt: true,
-          lastUsedAt: true,
-          revokedAt: true,
+  const [user, latestPhoneChallenge] = await Promise.all([
+    prisma.usuario.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        phoneVerificationRequestedAt: true,
+        twoFactorEnabled: true,
+        twoFactorMethod: true,
+        twoFactorRecoveryCodesJson: true,
+        trustedDevices: {
+          where: { revokedAt: null },
+          orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+          select: {
+            id: true,
+            deviceLabel: true,
+            userAgent: true,
+            ip: true,
+            expiresAt: true,
+            createdAt: true,
+            lastUsedAt: true,
+            revokedAt: true,
+          },
         },
       },
-    },
-  });
+    }),
+    prisma.phoneVerificationChallenge.findFirst({
+      where: { userId },
+      orderBy: [{ createdAt: 'desc' }],
+      select: {
+        status: true,
+        attempts: true,
+        maxAttempts: true,
+        cooldownUntil: true,
+        expiresAt: true,
+      },
+    }),
+  ]);
+
+  const challengeExpired = latestPhoneChallenge?.status === 'PENDING'
+    && latestPhoneChallenge.expiresAt.getTime() <= Date.now();
+  const phoneVerificationStatus = user.phoneVerifiedAt
+    ? 'VERIFIED'
+    : latestPhoneChallenge?.status === 'BLOCKED'
+      ? 'BLOCKED'
+      : latestPhoneChallenge?.status === 'VERIFIED'
+        ? 'VERIFIED'
+        : challengeExpired || latestPhoneChallenge?.status === 'EXPIRED'
+          ? 'EXPIRED'
+          : latestPhoneChallenge?.status === 'PENDING'
+            ? 'PENDING'
+            : 'UNVERIFIED';
+  const attemptsRemaining = latestPhoneChallenge
+    ? Math.max(0, latestPhoneChallenge.maxAttempts - latestPhoneChallenge.attempts)
+    : null;
 
   return {
     email: user.email,
@@ -772,11 +814,106 @@ async function buildSecurityStatus(userId: string) {
     phoneVerified: Boolean(user.phoneVerifiedAt),
     phoneVerifiedAt: user.phoneVerifiedAt?.toISOString() ?? null,
     phoneVerificationRequestedAt: user.phoneVerificationRequestedAt?.toISOString() ?? null,
-    phoneVerificationPending: Boolean(user.phone) && Boolean(user.phoneVerificationRequestedAt) && !user.phoneVerifiedAt,
+    phoneVerificationPending: phoneVerificationStatus === 'PENDING',
+    phoneVerificationStatus,
+    phoneVerificationExpiresAt: latestPhoneChallenge?.expiresAt?.toISOString() ?? null,
+    phoneVerificationCooldownUntil: latestPhoneChallenge?.cooldownUntil?.toISOString() ?? null,
+    phoneVerificationAttemptsRemaining: attemptsRemaining,
+    phoneVerificationMaxAttempts: latestPhoneChallenge?.maxAttempts ?? null,
     twoFactorEnabled: user.twoFactorEnabled,
     twoFactorMethod: user.twoFactorMethod,
     recoveryCodesRemaining: parseRecoveryCodeHashes(user.twoFactorRecoveryCodesJson).length,
     trustedDevices: user.trustedDevices.map(serializeTrustedDevice),
+  };
+}
+
+function resolvePhoneVerificationExpiry() {
+  return new Date(Date.now() + PHONE_VERIFICATION_TTL_MINUTES * 60 * 1000);
+}
+
+function resolvePhoneVerificationCooldown() {
+  return new Date(Date.now() + PHONE_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000);
+}
+
+async function sendPhoneVerificationCode(input: { userId: string; phone: string; code: string }) {
+  const runtimeConfig = await resolveWhatsAppRuntimeConfig();
+  if (!runtimeConfig.operational || !runtimeConfig.enabled) {
+    return {
+      deliveryAvailable: false,
+      externalMessageId: null,
+      message: runtimeConfig.errorMessage ?? 'WhatsApp no está operativo para enviar el código de validación.',
+    };
+  }
+
+  const provider = resolveCommunicationProvider({ channel: 'WHATSAPP', provider: 'META_CLOUD' });
+  const result = await provider.sendTextMessage({
+    channel: 'WHATSAPP',
+    provider: 'META_CLOUD',
+    to: input.phone,
+    text: `Barberos.Fashion: tu código de verificación es ${input.code}. Vence en ${PHONE_VERIFICATION_TTL_MINUTES} minutos.`,
+    actorKind: 'PROFESIONAL',
+    requestedByUserId: input.userId,
+    participantUserId: input.userId,
+    metadata: {
+      useCase: 'PHONE_VERIFICATION',
+    },
+  });
+
+  return {
+    deliveryAvailable: result.accepted,
+    externalMessageId: result.externalMessageId,
+    message: result.accepted
+      ? 'Enviamos el código de validación por WhatsApp.'
+      : 'No pudimos enviar el código de validación por WhatsApp.',
+  };
+}
+
+async function createPhoneVerificationChallenge(input: {
+  userId: string;
+  phone: string;
+  preserveVerifiedAt: Date | null;
+  clearVerifiedAt: boolean;
+}) {
+  const requestedAt = new Date();
+  const code = generateEmailOtpCode();
+  const challenge = await prisma.$transaction(async (tx) => {
+    await tx.phoneVerificationChallenge.updateMany({
+      where: {
+        userId: input.userId,
+        status: 'PENDING',
+      },
+      data: {
+        status: 'CANCELLED',
+      },
+    });
+
+    await tx.usuario.update({
+      where: { id: input.userId },
+      data: {
+        phone: input.phone,
+        phoneVerifiedAt: input.clearVerifiedAt ? null : input.preserveVerifiedAt,
+        phoneVerificationRequestedAt: requestedAt,
+      },
+    });
+
+    return tx.phoneVerificationChallenge.create({
+      data: {
+        userId: input.userId,
+        phoneE164: input.phone,
+        codeHash: hashOpaqueToken(code),
+        status: 'PENDING',
+        attempts: 0,
+        maxAttempts: PHONE_VERIFICATION_MAX_ATTEMPTS,
+        cooldownUntil: resolvePhoneVerificationCooldown(),
+        expiresAt: resolvePhoneVerificationExpiry(),
+      },
+    });
+  });
+
+  return {
+    challenge,
+    code,
+    requestedAt,
   };
 }
 
@@ -1184,9 +1321,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/auth/phone-verification/start', { preHandler: [requireAuth] }, async (request) => {
+  const phoneVerificationStartHandler = async (request: any, reply: any) => {
     const input = phoneVerificationStartSchema.parse(request.body);
-    const normalizedPhone = input.phone.trim();
+    const normalizedPhone = normalizePhone(input.phone);
+
+    if (!normalizedPhone) {
+      return reply.badRequest('Ingresá un móvil válido en formato internacional.');
+    }
 
     const currentUser = await prisma.usuario.findUniqueOrThrow({
       where: { id: request.authUser!.id },
@@ -1197,17 +1338,52 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       },
     });
 
-    const phoneChanged = currentUser.phone !== normalizedPhone;
-    const requestedAt = new Date();
-
-    await prisma.usuario.update({
-      where: { id: currentUser.id },
-      data: {
+    if (currentUser.phone === normalizedPhone && currentUser.phoneVerifiedAt) {
+      return {
+        requested: false,
+        alreadyVerified: true,
         phone: normalizedPhone,
-        phoneVerifiedAt: phoneChanged ? null : currentUser.phoneVerifiedAt,
-        phoneVerificationRequestedAt: requestedAt,
-      },
+        deliveryAvailable: false,
+        verificationAvailable: false,
+        requestedAt: currentUser.phoneVerifiedAt.toISOString(),
+        security: await buildSecurityStatus(currentUser.id),
+      };
+    }
+
+    const phoneChanged = currentUser.phone !== normalizedPhone;
+    const { challenge, code, requestedAt } = await createPhoneVerificationChallenge({
+      userId: currentUser.id,
+      phone: normalizedPhone,
+      preserveVerifiedAt: currentUser.phoneVerifiedAt,
+      clearVerifiedAt: phoneChanged,
     });
+
+    let deliveryAvailable = false;
+    let deliveryMessage = 'Guardamos la solicitud, pero WhatsApp todavía no está disponible para enviar el código.';
+
+    try {
+      const delivery = await sendPhoneVerificationCode({
+        userId: currentUser.id,
+        phone: normalizedPhone,
+        code,
+      });
+      deliveryAvailable = delivery.deliveryAvailable;
+      deliveryMessage = delivery.message;
+
+      if (delivery.deliveryAvailable) {
+        await prisma.phoneVerificationChallenge.update({
+          where: { id: challenge.id },
+          data: {
+            cooldownUntil: resolvePhoneVerificationCooldown(),
+            lastSentAt: new Date(),
+            lastSentMessageId: delivery.externalMessageId,
+          },
+        });
+      }
+    } catch {
+      deliveryAvailable = false;
+      deliveryMessage = 'Guardamos la solicitud, pero no pudimos enviar el código por WhatsApp.';
+    }
 
     const metadata = extractRequestMetadata(request);
     await recordSecurityAudit({
@@ -1215,6 +1391,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       action: 'USER_PHONE_VERIFICATION_REQUESTED',
       metadata: {
         phoneChanged,
+        deliveryAvailable,
       },
       ip: metadata.ip,
       userAgent: metadata.userAgent,
@@ -1223,11 +1400,216 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     return {
       requested: true,
       phone: normalizedPhone,
-      verificationAvailable: false,
+      deliveryAvailable,
+      deliveryMessage,
+      verificationAvailable: deliveryAvailable,
       requestedAt: requestedAt.toISOString(),
       security: await buildSecurityStatus(currentUser.id),
     };
-  });
+  };
+
+  const phoneVerificationConfirmHandler = async (request: any, reply: any) => {
+    const input = phoneVerificationConfirmSchema.parse(request.body);
+    const currentUser = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: {
+        id: true,
+        phone: true,
+      },
+    });
+
+    const challenge = await prisma.phoneVerificationChallenge.findFirst({
+      where: {
+        userId: currentUser.id,
+        status: 'PENDING',
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+
+    if (!challenge || !currentUser.phone) {
+      return reply.badRequest('No hay una validación de móvil pendiente para confirmar.');
+    }
+
+    if (challenge.expiresAt.getTime() <= Date.now()) {
+      await prisma.phoneVerificationChallenge.update({
+        where: { id: challenge.id },
+        data: { status: 'EXPIRED' },
+      });
+      return reply.badRequest('El código de validación venció. Solicitá uno nuevo.');
+    }
+
+    if (hashOpaqueToken(input.code) !== challenge.codeHash) {
+      const attempts = challenge.attempts + 1;
+      const blocked = attempts >= challenge.maxAttempts;
+      await prisma.phoneVerificationChallenge.update({
+        where: { id: challenge.id },
+        data: {
+          attempts,
+          status: blocked ? 'BLOCKED' : challenge.status,
+          cooldownUntil: blocked ? null : challenge.cooldownUntil,
+        },
+      });
+
+      const metadata = extractRequestMetadata(request);
+      await recordSecurityAudit({
+        actorUserId: currentUser.id,
+        action: blocked ? 'USER_PHONE_VERIFICATION_BLOCKED' : 'USER_PHONE_VERIFICATION_CONFIRM_FAILED',
+        metadata: {
+          attempts,
+          maxAttempts: challenge.maxAttempts,
+        },
+        ip: metadata.ip,
+        userAgent: metadata.userAgent,
+      });
+
+      if (blocked) {
+        return reply.code(429).send({
+          message: 'Bloqueamos temporalmente la validación por demasiados intentos inválidos.',
+          security: await buildSecurityStatus(currentUser.id),
+        });
+      }
+
+      return reply.badRequest('El código de validación no es válido.');
+    }
+
+    const verifiedAt = new Date();
+    await prisma.$transaction([
+      prisma.phoneVerificationChallenge.update({
+        where: { id: challenge.id },
+        data: {
+          status: 'VERIFIED',
+          verifiedAt,
+        },
+      }),
+      prisma.usuario.update({
+        where: { id: currentUser.id },
+        data: {
+          phoneVerifiedAt: verifiedAt,
+          phoneVerificationRequestedAt: verifiedAt,
+        },
+      }),
+    ]);
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: currentUser.id,
+      action: 'USER_PHONE_VERIFICATION_CONFIRMED',
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      verified: true,
+      verifiedAt: verifiedAt.toISOString(),
+      security: await buildSecurityStatus(currentUser.id),
+    };
+  };
+
+  const phoneVerificationResendHandler = async (request: any, reply: any) => {
+    phoneVerificationResendSchema.parse(request.body ?? {});
+    const currentUser = await prisma.usuario.findUniqueOrThrow({
+      where: { id: request.authUser!.id },
+      select: {
+        id: true,
+        phone: true,
+        phoneVerifiedAt: true,
+      },
+    });
+
+    if (!currentUser.phone) {
+      return reply.badRequest('Primero registrá un móvil para poder reenviar el código.');
+    }
+
+    if (currentUser.phoneVerifiedAt) {
+      return reply.badRequest('Tu móvil actual ya está validado.');
+    }
+
+    const latestChallenge = await prisma.phoneVerificationChallenge.findFirst({
+      where: {
+        userId: currentUser.id,
+      },
+      orderBy: [{ createdAt: 'desc' }],
+      select: {
+        id: true,
+        status: true,
+        cooldownUntil: true,
+      },
+    });
+
+    if (latestChallenge?.status === 'BLOCKED') {
+      return reply.code(429).send({
+        message: 'La validación está bloqueada por demasiados intentos inválidos. Reiniciá el flujo cambiando el número o contactá soporte.',
+        security: await buildSecurityStatus(currentUser.id),
+      });
+    }
+
+    if (latestChallenge?.cooldownUntil && latestChallenge.cooldownUntil.getTime() > Date.now()) {
+      return reply.code(429).send({
+        message: 'Esperá un momento antes de reenviar el código.',
+        security: await buildSecurityStatus(currentUser.id),
+      });
+    }
+
+    const { challenge, code, requestedAt } = await createPhoneVerificationChallenge({
+      userId: currentUser.id,
+      phone: currentUser.phone,
+      preserveVerifiedAt: currentUser.phoneVerifiedAt,
+      clearVerifiedAt: false,
+    });
+
+    let deliveryAvailable = false;
+    let deliveryMessage = 'Regeneramos el desafío, pero WhatsApp todavía no está disponible para reenviar el código.';
+
+    try {
+      const delivery = await sendPhoneVerificationCode({
+        userId: currentUser.id,
+        phone: currentUser.phone,
+        code,
+      });
+      deliveryAvailable = delivery.deliveryAvailable;
+      deliveryMessage = delivery.message;
+
+      if (delivery.deliveryAvailable) {
+        await prisma.phoneVerificationChallenge.update({
+          where: { id: challenge.id },
+          data: {
+            cooldownUntil: resolvePhoneVerificationCooldown(),
+            lastSentAt: new Date(),
+            lastSentMessageId: delivery.externalMessageId,
+          },
+        });
+      }
+    } catch {
+      deliveryAvailable = false;
+      deliveryMessage = 'Regeneramos el desafío, pero no pudimos reenviar el código por WhatsApp.';
+    }
+
+    const metadata = extractRequestMetadata(request);
+    await recordSecurityAudit({
+      actorUserId: currentUser.id,
+      action: 'USER_PHONE_VERIFICATION_RESENT',
+      metadata: {
+        deliveryAvailable,
+      },
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+
+    return {
+      resent: true,
+      phone: currentUser.phone,
+      deliveryAvailable,
+      deliveryMessage,
+      verificationAvailable: deliveryAvailable,
+      requestedAt: requestedAt.toISOString(),
+      security: await buildSecurityStatus(currentUser.id),
+    };
+  };
+
+  app.post('/auth/phone-verification/start', { preHandler: [requireAuth] }, phoneVerificationStartHandler);
+  app.post('/me/phone-verification/start', { preHandler: [requireAuth] }, phoneVerificationStartHandler);
+  app.post('/me/phone-verification/confirm', { preHandler: [requireAuth] }, phoneVerificationConfirmHandler);
+  app.post('/me/phone-verification/resend', { preHandler: [requireAuth] }, phoneVerificationResendHandler);
 
   app.post('/auth/2fa/setup/totp/start', { preHandler: [requireAuth] }, async (request) => {
     await prisma.authChallenge.updateMany({

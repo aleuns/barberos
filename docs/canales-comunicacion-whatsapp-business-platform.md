@@ -644,6 +644,21 @@ Administrar la integración WhatsApp con el patrón de seguridad ya usado para S
 
 - Superadmin puede configurar, probar y deshabilitar WhatsApp sin tocar código ni `.env`
 
+**Estado actual en Junio 2026**
+
+- existe `GET /api/system/communications/whatsapp/status`
+- existe guardado seguro de configuración y secretos con el patrón actual de sistema
+- existe importación desde `.env`
+- existe `POST /api/system/communications/whatsapp/test` con guardas para no enviar mensajes reales si `WHATSAPP_ENABLED=false`
+- existe observabilidad técnica de `CommunicationWebhookEvent` desde Superadmin
+- la UI de `WhatsApp` en [apps/web/src/pages/SystemMercadoPagoPage.tsx](../apps/web/src/pages/SystemMercadoPagoPage.tsx) ya quedó reorganizada en tabs `Estado / Eventos / Configuración / Pruebas`
+- la edición de variables dejó de ocupar la vista principal y pasó a una subvista específica
+
+Estado consolidado:
+
+- Fase 3 está funcionalmente muy avanzada y puede considerarse prácticamente cerrada para esta etapa
+- el pendiente principal ya no es de configuración sino de casos de uso de negocio sobre la base conversacional
+
 ### Fase 4 — Validación móvil de profesionales
 
 **Objetivo**
@@ -715,6 +730,35 @@ Hoy existe:
 - profesional puede verificar un móvil real por WhatsApp
 - no hay bypass por repetición o reenvío
 - el caso de uso sigue funcionando sobre una interfaz interna, no sobre código acoplado a Meta
+
+**Próximo paso recomendado para ejecutar Fase 4**
+
+Orden sugerido:
+
+1. definir persistencia de `PhoneVerificationChallenge` con hash del OTP, expiración, intentos máximos, cooldown y estado
+2. introducir la interfaz `PhoneVerificationProvider` y una implementación inicial sobre WhatsApp Meta Cloud usando el núcleo ya disponible
+3. separar el caso de uso en backend en tres operaciones explícitas: `start`, `confirm` y `resend`
+4. invalidar desafíos previos al cambiar el número o al iniciar un nuevo flujo válido
+5. actualizar [apps/web/src/pages/ProfessionalProfilePage.tsx](../apps/web/src/pages/ProfessionalProfilePage.tsx) para mostrar estado, ingreso de código, reenvío y feedback de cooldown
+6. cubrir con tests focales expiración, intentos máximos, confirmación exitosa, cambio de número e idempotencia de reenvío
+
+Primer entregable recomendado:
+
+- cerrar backend y persistencia del challenge antes de diseñar refinamientos visuales de la UI
+- usar WhatsApp sólo como canal de entrega del código, no como fuente de verdad del estado de verificación
+
+**Estado actual en Junio 2026**
+
+- existe persistencia de `PhoneVerificationChallenge`
+- existen endpoints `POST /api/me/phone-verification/start`, `POST /api/me/phone-verification/confirm` y `POST /api/me/phone-verification/resend`
+- el challenge usa OTP hasheado, expiración, intentos máximos, cooldown y bloqueo por abuso
+- `Mi Perfil` ya permite iniciar validación, ingresar código y pedir reenvío
+- la verificación efectiva sigue respetando `WHATSAPP_ENABLED` y el estado operativo del provider
+
+Estado consolidado:
+
+- Fase 4 quedó implementada a nivel de backend, persistencia y UI base
+- la habilitación operativa real depende de que WhatsApp esté configurado y habilitado en el entorno correspondiente
 
 ### Fase 5 — Invitaciones profesionales por WhatsApp
 
@@ -1517,6 +1561,13 @@ Riesgos operativos a monitorear en tablero tipo [apps/web/src/pages/SystemRisksP
 - configuración segura en Superadmin
 - validación móvil real de profesionales
 
+Estado real a Junio 2026:
+
+- Fase 1 cerrada
+- Fase 2 con base mínima operativa ya implementada
+- Fase 3 prácticamente cerrada a nivel funcional
+- siguiente hito recomendado: Fase 4
+
 ### Horizonte medio
 
 - Fase 5 a Fase 7
@@ -1590,8 +1641,8 @@ Riesgos operativos a monitorear en tablero tipo [apps/web/src/pages/SystemRisksP
 - [x] crear configuración segura Superadmin para WhatsApp
 - [x] implementar webhook oficial e idempotencia
 - [ ] crear `Conversation Engine` y abstracción `ChannelProvider`
-- [ ] implementar `PhoneVerificationChallenge`
-- [ ] conectar validación móvil real en `Mi Perfil`
+- [x] implementar `PhoneVerificationChallenge`
+- [x] conectar validación móvil real en `Mi Perfil`
 - [ ] integrar invitaciones profesionales por WhatsApp
 - [ ] integrar mensajes transaccionales de turnos
 - [ ] diseñar bandeja conversacional

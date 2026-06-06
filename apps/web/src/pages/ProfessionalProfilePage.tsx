@@ -32,6 +32,11 @@ type SecurityStatus = {
   phoneVerifiedAt: string | null;
   phoneVerificationRequestedAt: string | null;
   phoneVerificationPending: boolean;
+  phoneVerificationStatus: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'EXPIRED' | 'BLOCKED';
+  phoneVerificationExpiresAt: string | null;
+  phoneVerificationCooldownUntil: string | null;
+  phoneVerificationAttemptsRemaining: number | null;
+  phoneVerificationMaxAttempts: number | null;
 };
 
 type ProfileFormState = {
@@ -133,6 +138,9 @@ export function ProfessionalProfilePage() {
   const [removingPhoto, setRemovingPhoto] = useState(false);
   const [sendingEmailVerification, setSendingEmailVerification] = useState(false);
   const [startingPhoneVerification, setStartingPhoneVerification] = useState(false);
+  const [confirmingPhoneVerification, setConfirmingPhoneVerification] = useState(false);
+  const [resendingPhoneVerification, setResendingPhoneVerification] = useState(false);
+  const [phoneVerificationCode, setPhoneVerificationCode] = useState('');
   const [updatingPassword, setUpdatingPassword] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -285,17 +293,63 @@ export function ProfessionalProfilePage() {
 
     try {
       setStartingPhoneVerification(true);
-      const response = await api.post<{ security: SecurityStatus; verificationAvailable: boolean }>('/auth/phone-verification/start', {
+      const response = await api.post<{ security: SecurityStatus; deliveryAvailable: boolean; deliveryMessage?: string | null }>('/me/phone-verification/start', {
         phone: mobilePhone.trim(),
       });
       syncSecurity(response.data.security, mobilePhone.trim());
-      setSecurityMessage(response.data.verificationAvailable
-        ? 'Iniciamos la validación de tu móvil.'
-        : 'Guardamos tu móvil y dejamos la solicitud lista para cuando se habilite el proveedor de validación.');
+      setPhoneVerificationCode('');
+      setSecurityMessage(response.data.deliveryMessage
+        ?? (response.data.deliveryAvailable
+          ? 'Te enviamos un código por WhatsApp para validar tu móvil.'
+          : 'Guardamos tu solicitud, pero no pudimos enviar el código por WhatsApp.'));
     } catch (phoneError) {
       setError(humanizeApiError(phoneError, { fallback: 'No pudimos registrar la validación de tu móvil.' }));
     } finally {
       setStartingPhoneVerification(false);
+    }
+  }
+
+  async function handlePhoneVerificationConfirm() {
+    if (!phoneVerificationCode.trim()) {
+      setSecurityMessage('Ingresá el código de verificación que te llegó por WhatsApp.');
+      return;
+    }
+
+    setError(null);
+    setSecurityMessage(null);
+
+    try {
+      setConfirmingPhoneVerification(true);
+      const response = await api.post<{ security: SecurityStatus; verified: boolean }>('/me/phone-verification/confirm', {
+        code: phoneVerificationCode.trim(),
+      });
+      syncSecurity(response.data.security, mobilePhone.trim());
+      setPhoneVerificationCode('');
+      setSecurityMessage('Validamos tu móvil correctamente.');
+    } catch (phoneError) {
+      setError(humanizeApiError(phoneError, { fallback: 'No pudimos confirmar el código de tu móvil.' }));
+    } finally {
+      setConfirmingPhoneVerification(false);
+    }
+  }
+
+  async function handlePhoneVerificationResend() {
+    setError(null);
+    setSecurityMessage(null);
+
+    try {
+      setResendingPhoneVerification(true);
+      const response = await api.post<{ security: SecurityStatus; deliveryAvailable: boolean; deliveryMessage?: string | null }>('/me/phone-verification/resend', {});
+      syncSecurity(response.data.security, mobilePhone.trim());
+      setPhoneVerificationCode('');
+      setSecurityMessage(response.data.deliveryMessage
+        ?? (response.data.deliveryAvailable
+          ? 'Te reenviamos un nuevo código por WhatsApp.'
+          : 'Regeneramos el desafío, pero no pudimos enviar el código por WhatsApp.'));
+    } catch (phoneError) {
+      setError(humanizeApiError(phoneError, { fallback: 'No pudimos reenviar el código de tu móvil.' }));
+    } finally {
+      setResendingPhoneVerification(false);
     }
   }
 
@@ -626,14 +680,18 @@ export function ProfessionalProfilePage() {
                   <div>
                     <p className="text-[11px] uppercase tracking-[0.18em] text-stone-500">Teléfono móvil</p>
                     <p className="mt-2 text-sm text-stone-600">
-                      Usamos este dato para dejar lista la verificación de móvil apenas se habilite el proveedor operativo.
+                      Validamos tu móvil con un código OTP enviado por WhatsApp cuando el canal está operativo.
                     </p>
                   </div>
                   <div>
                     {security.phoneVerified
                       ? renderStatusPill('Móvil validado', 'success')
+                      : security.phoneVerificationStatus === 'BLOCKED'
+                        ? renderStatusPill('Bloqueado temporalmente', 'warning')
                       : security.phoneVerificationPending
-                        ? renderStatusPill('Solicitud pendiente', 'warning')
+                        ? renderStatusPill('Código pendiente', 'warning')
+                        : security.phoneVerificationStatus === 'EXPIRED'
+                          ? renderStatusPill('Código vencido', 'warning')
                         : renderStatusPill('Sin validar', 'neutral')}
                   </div>
                 </div>
@@ -651,19 +709,65 @@ export function ProfessionalProfilePage() {
                 <p className="text-sm text-stone-600">
                   {security.phoneVerifiedAt
                     ? `Validado el ${formatDateTime(security.phoneVerifiedAt)}.`
-                    : security.phoneVerificationRequestedAt
-                      ? `Solicitud registrada el ${formatDateTime(security.phoneVerificationRequestedAt)}.`
+                    : security.phoneVerificationPending && security.phoneVerificationExpiresAt
+                      ? `Código vigente hasta ${formatDateTime(security.phoneVerificationExpiresAt)}.`
+                      : security.phoneVerificationRequestedAt
+                        ? `Última solicitud registrada el ${formatDateTime(security.phoneVerificationRequestedAt)}.`
                       : 'Todavía no registraste una solicitud de validación para tu móvil.'}
                 </p>
 
-                <button
-                  type="button"
-                  className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60"
-                  onClick={handlePhoneVerification}
-                  disabled={startingPhoneVerification}
-                >
-                  {startingPhoneVerification ? 'Registrando...' : 'Solicitar validación de móvil'}
-                </button>
+                {security.phoneVerificationPending ? (
+                  <>
+                    <label className="block text-sm font-medium text-stone-700">
+                      Código de verificación
+                      <input
+                        className={inputClassName}
+                        value={phoneVerificationCode}
+                        onChange={(event) => setPhoneVerificationCode(event.target.value.replace(/\D+/g, '').slice(0, 6))}
+                        placeholder="123456"
+                        inputMode="numeric"
+                      />
+                    </label>
+
+                    <div className="rounded-2xl border border-stone-200 bg-white/70 p-4 text-sm text-stone-600">
+                      <p>Intentos restantes: {security.phoneVerificationAttemptsRemaining ?? 'Sin datos'}.</p>
+                      <p className="mt-1">Cooldown de reenvío: {security.phoneVerificationCooldownUntil ? formatDateTime(security.phoneVerificationCooldownUntil) : 'Disponible ahora'}.</p>
+                    </div>
+                  </>
+                ) : null}
+
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={handlePhoneVerification}
+                    disabled={startingPhoneVerification}
+                  >
+                    {startingPhoneVerification ? 'Enviando código...' : security.phoneVerificationPending ? 'Generar un nuevo desafío' : 'Solicitar validación de móvil'}
+                  </button>
+
+                  {security.phoneVerificationPending ? (
+                    <button
+                      type="button"
+                      className="rounded-2xl border border-stone-200 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                      onClick={handlePhoneVerificationConfirm}
+                      disabled={confirmingPhoneVerification || phoneVerificationCode.trim().length !== 6}
+                    >
+                      {confirmingPhoneVerification ? 'Confirmando...' : 'Confirmar código'}
+                    </button>
+                  ) : null}
+
+                  {(security.phoneVerificationPending || security.phoneVerificationStatus === 'EXPIRED') ? (
+                    <button
+                      type="button"
+                      className="rounded-2xl border border-stone-200 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                      onClick={handlePhoneVerificationResend}
+                      disabled={resendingPhoneVerification}
+                    >
+                      {resendingPhoneVerification ? 'Reenviando...' : 'Reenviar código'}
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
           </section>
