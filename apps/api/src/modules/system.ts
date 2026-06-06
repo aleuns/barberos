@@ -177,6 +177,13 @@ const smtpTestSendSchema = z.object({
 const updateWhatsAppConfigSchema = z.object({
   provider: z.enum(['META_CLOUD']).optional(),
   enabled: z.boolean().optional(),
+  capabilities: z.object({
+    professionalInvitations: z.object({
+      whatsappEnabled: z.boolean().optional(),
+      emailEnabled: z.boolean().optional(),
+      defaultChannelMode: z.enum(['EMAIL', 'WHATSAPP', 'EMAIL_WHATSAPP']).optional(),
+    }).optional(),
+  }).optional(),
   phoneNumberId: z.string().trim().min(1).nullable().optional(),
   businessAccountId: z.string().trim().min(1).nullable().optional(),
   webhookUrl: z.string().trim().url().nullable().optional(),
@@ -3987,6 +3994,9 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     const settingUpdates = [
       [whatsappSettingKeys.provider, input.provider],
       [whatsappSettingKeys.enabled, input.enabled === undefined ? undefined : String(input.enabled)],
+      [whatsappSettingKeys.professionalInvitationsWhatsAppEnabled, input.capabilities?.professionalInvitations?.whatsappEnabled === undefined ? undefined : String(input.capabilities.professionalInvitations.whatsappEnabled)],
+      [whatsappSettingKeys.professionalInvitationsEmailEnabled, input.capabilities?.professionalInvitations?.emailEnabled === undefined ? undefined : String(input.capabilities.professionalInvitations.emailEnabled)],
+      [whatsappSettingKeys.professionalInvitationsDefaultChannelMode, input.capabilities?.professionalInvitations?.defaultChannelMode],
       [whatsappSettingKeys.phoneNumberId, input.phoneNumberId],
       [whatsappSettingKeys.businessAccountId, input.businessAccountId],
       [whatsappSettingKeys.webhookUrl, input.webhookUrl],

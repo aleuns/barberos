@@ -18,22 +18,29 @@ import { createBarberAccess, getActiveBarberAccessForBarber, revokeBarberAccess 
 import {
   buildBarberInvitationUrl,
   createBarberInvitation,
-  deliverBarberInvitationEmail,
+  deliverBarberInvitation,
+  type BarberInvitationDeliveryChannel,
   resendBarberInvitation,
   revokeBarberInvitation,
 } from '../services/barber-invitations';
 
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const invitationDeliveryChannelSchema = z.enum(['EMAIL', 'WHATSAPP']);
+const invitationChannelsSchema = z.array(invitationDeliveryChannelSchema).min(1).max(2)
+  .transform((channels) => [...new Set(channels)] as BarberInvitationDeliveryChannel[]);
+
 const createBarberoAccessSchema = z.object({
   sendActivationEmail: z.boolean().optional().default(true),
 }).strict();
 
 const createBarberoInvitationSchema = z.object({
   email: z.string().trim().email('Ingresá un email válido.').optional(),
+  channels: invitationChannelsSchema.optional(),
 }).strict();
 
 const resendBarberoInvitationSchema = z.object({
   email: z.string().trim().email('Ingresá un email válido.').optional(),
+  channels: invitationChannelsSchema.optional(),
 }).strict();
 
 const revokeBarberoInvitationSchema = z.object({
@@ -47,7 +54,12 @@ const revokeBarberoAccessSchema = z.object({
 const changeBarberoAccessEmailSchema = z.object({
   email: z.string().trim().email('Ingresá un email válido.'),
   confirmRevokeActiveAccess: z.boolean().optional().default(false),
+  channels: invitationChannelsSchema.optional(),
 }).strict();
+
+const createBarberoSchema = barberoSchema.extend({
+  invitationChannels: invitationChannelsSchema.optional(),
+});
 
 const optionalProfileTextSchema = z.string().trim().max(240).optional().or(z.literal('')).nullable();
 const optionalProfileUrlSchema = z.string().trim().url().optional().or(z.literal('')).nullable();
@@ -68,6 +80,10 @@ const professionalProfileUpdateSchema = z.object({
 function normalizeOptionalString(value?: string | null) {
   const normalized = value?.trim();
   return normalized ? normalized : null;
+}
+
+function resolveInvitationChannels(requested?: BarberInvitationDeliveryChannel[] | null) {
+  return requested && requested.length > 0 ? requested : ['EMAIL', 'WHATSAPP'] as BarberInvitationDeliveryChannel[];
 }
 
 function serializeProfessionalProfile(input: {
@@ -680,7 +696,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   });
 
   app.post('/barberos', { preHandler: barberAccess }, async (request, reply) => {
-    const input = barberoSchema.parse(request.body);
+    const input = createBarberoSchema.parse(request.body);
     const account = await resolveTenantAccount(request);
     const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
 
@@ -770,11 +786,20 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
       });
 
       const delivery = result.invitationResult && input.sendActivationEmail
-        ? await deliverBarberInvitationEmail({
+        ? await deliverBarberInvitation({
+            invitationId: result.invitationResult.invitation.id,
             email: result.invitationResult.invitation.email,
+            phone: result.barbero.telefono,
             nombre: `${result.barbero.nombre} ${result.barbero.apellido}`.trim(),
             rawToken: result.invitationResult.rawToken,
             expiresAt: result.invitationResult.invitation.expiresAt,
+            requestedChannels: resolveInvitationChannels(input.invitationChannels),
+            requestedByUserId: request.authUser?.id ?? null,
+            actorUserId: request.authUser?.id ?? null,
+            barberoId: result.barbero.id,
+            cuentaId: result.barbero.cuentaId ?? null,
+            barberiaId: request.tenant!.barberiaId,
+            sucursalId: result.barbero.sucursalId,
           })
         : null;
 
@@ -966,6 +991,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         sucursalId: true,
         nombre: true,
         apellido: true,
+        telefono: true,
       },
     });
 
@@ -1036,11 +1062,20 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         return invitationResult;
       });
 
-      const delivery = await deliverBarberInvitationEmail({
+      const delivery = await deliverBarberInvitation({
+        invitationId: result.invitation.id,
         email: result.invitation.email,
+        phone: barbero.telefono,
         nombre: `${barbero.nombre} ${barbero.apellido}`.trim(),
         rawToken: result.rawToken,
         expiresAt: result.invitation.expiresAt,
+        requestedChannels: resolveInvitationChannels(input.channels),
+        requestedByUserId: request.authUser?.id ?? null,
+        actorUserId: request.authUser?.id ?? null,
+        barberoId: barbero.id,
+        cuentaId: barbero.cuentaId ?? null,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: barbero.sucursalId ?? activeSucursalId,
       });
 
       return reply.code(200).send({
@@ -1085,6 +1120,7 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         nombre: true,
         apellido: true,
         email: true,
+        telefono: true,
       },
     });
 
@@ -1112,11 +1148,20 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         actorUserId: request.authUser!.id,
       }));
 
-      const delivery = await deliverBarberInvitationEmail({
+      const delivery = await deliverBarberInvitation({
+        invitationId: result.invitation.id,
         email: result.invitation.email,
+        phone: barbero.telefono,
         nombre: `${barbero.nombre} ${barbero.apellido}`.trim(),
         rawToken: result.rawToken,
         expiresAt: result.invitation.expiresAt,
+        requestedChannels: resolveInvitationChannels(input.channels),
+        requestedByUserId: request.authUser?.id ?? null,
+        actorUserId: request.authUser?.id ?? null,
+        barberoId: barbero.id,
+        cuentaId: barbero.cuentaId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: barbero.sucursalId,
       });
 
       return reply.code(201).send({
@@ -1154,6 +1199,9 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         nombre: true,
         apellido: true,
         email: true,
+        cuentaId: true,
+        sucursalId: true,
+        telefono: true,
       },
     });
 
@@ -1168,11 +1216,20 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
         email: input.email?.trim() || barbero.email?.trim() || undefined,
       }));
 
-      const delivery = await deliverBarberInvitationEmail({
+      const delivery = await deliverBarberInvitation({
+        invitationId: result.invitation.id,
         email: result.invitation.email,
+        phone: barbero.telefono,
         nombre: `${barbero.nombre} ${barbero.apellido}`.trim(),
         rawToken: result.rawToken,
         expiresAt: result.invitation.expiresAt,
+        requestedChannels: resolveInvitationChannels(input.channels),
+        requestedByUserId: request.authUser?.id ?? null,
+        actorUserId: request.authUser?.id ?? null,
+        barberoId: barbero.id,
+        cuentaId: barbero.cuentaId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: barbero.sucursalId ?? activeSucursalId,
       });
 
       return {

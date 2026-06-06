@@ -32,6 +32,21 @@ type Barber = {
   observaciones?: string | null;
 };
 
+type InvitationDelivery = {
+  sent: boolean;
+  sentChannels: Array<'EMAIL' | 'WHATSAPP'>;
+  failedChannels: Array<'EMAIL' | 'WHATSAPP'>;
+  channels: Array<{
+    channel: 'EMAIL' | 'WHATSAPP';
+    enabled: boolean;
+    attempted: boolean;
+    sent: boolean;
+    recipient: string | null;
+    errorCode?: string;
+    errorMessage?: string;
+  }>;
+};
+
 type AccessUser = {
   id: string;
   userId: string;
@@ -95,6 +110,40 @@ const emptyForm: BarberFormState = {
   bioShort: '',
   observaciones: '',
 };
+
+function formatInvitationChannels(channels: Array<'EMAIL' | 'WHATSAPP'>) {
+  const labels = channels.map((channel) => channel === 'EMAIL' ? 'correo electrónico' : 'WhatsApp');
+  if (labels.length <= 1) {
+    return labels[0] ?? 'ningún canal';
+  }
+
+  return `${labels.slice(0, -1).join(', ')} y ${labels.at(-1)}`;
+}
+
+function buildInvitationNotice(input: {
+  delivery?: InvitationDelivery | null;
+  createdPrefix: string;
+  pendingFallback: string;
+}) {
+  const delivery = input.delivery;
+  if (!delivery) {
+    return input.pendingFallback;
+  }
+
+  const disabledOrFailed = delivery.channels.filter((channel) => !channel.sent);
+  const sentChannels = delivery.sentChannels;
+
+  if (sentChannels.length > 0 && disabledOrFailed.length === 0) {
+    return `${input.createdPrefix} enviada por ${formatInvitationChannels(sentChannels)}.`;
+  }
+
+  if (sentChannels.length > 0) {
+    const pendingChannels = disabledOrFailed.map((channel) => channel.channel);
+    return `${input.createdPrefix} enviada por ${formatInvitationChannels(sentChannels)}. Quedó pendiente por ${formatInvitationChannels(pendingChannels)}.`;
+  }
+
+  return input.pendingFallback;
+}
 
 type ViewMode = 'list' | 'form' | 'services';
 
@@ -353,9 +402,11 @@ export function BarberosPage() {
         const { data } = await api.post('/barberos', payload);
         await syncPhoto(data.id);
         successNotice = data.invitationCreated
-          ? (data.invitationDelivery?.sent
-            ? 'Profesional creado e invitación enviada por email.'
-            : 'Profesional creado con invitación pendiente. El email no pudo enviarse automáticamente.')
+          ? buildInvitationNotice({
+              delivery: data.invitationDelivery as InvitationDelivery | null | undefined,
+              createdPrefix: 'Profesional creado e invitación',
+              pendingFallback: 'Profesional creado con invitación pendiente. Los envíos automáticos no pudieron completarse.',
+            })
           : 'Profesional guardado.';
       }
 
@@ -405,15 +456,25 @@ export function BarberosPage() {
 
     try {
       if (barbero.accessStatus === 'PENDING_INVITATION') {
-        await api.post(`/barberos/${barbero.id}/invitations/resend`, { email: targetEmail });
+        const { data } = await api.post(`/barberos/${barbero.id}/invitations/resend`, { email: targetEmail });
         setNotice(targetEmail === currentAccessEmail
-          ? 'Se reenvió la invitación del profesional.'
-          : 'Se reemplazó la invitación anterior y se envió una nueva al correo indicado.');
+          ? buildInvitationNotice({
+              delivery: data.delivery as InvitationDelivery | null | undefined,
+              createdPrefix: 'Se reenvió la invitación del profesional',
+              pendingFallback: 'Se reenvió la invitación del profesional, pero los envíos automáticos quedaron pendientes.',
+            })
+          : buildInvitationNotice({
+              delivery: data.delivery as InvitationDelivery | null | undefined,
+              createdPrefix: 'Se reemplazó la invitación anterior y se emitió una nueva',
+              pendingFallback: 'Se reemplazó la invitación anterior y quedó una nueva invitación pendiente sin envíos automáticos completos.',
+            }));
       } else {
         const { data } = await api.post(`/barberos/${barbero.id}/invitations`, { email: targetEmail });
-        setNotice(data.delivery?.sent
-          ? 'Se envió la invitación del profesional.'
-          : 'Se creó la invitación del profesional, pero el email no pudo enviarse automáticamente.');
+        setNotice(buildInvitationNotice({
+          delivery: data.delivery as InvitationDelivery | null | undefined,
+          createdPrefix: 'Se creó la invitación del profesional',
+          pendingFallback: 'Se creó la invitación del profesional, pero los envíos automáticos no pudieron completarse.',
+        }));
       }
       await load();
     } catch (accessError) {
@@ -692,11 +753,25 @@ export function BarberosPage() {
             </label>
             <label className="text-sm text-stone-700">
               <span className="mb-2 block">Teléfono</span>
-              <input required className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.telefono} onChange={(event) => setForm((current) => ({ ...current, telefono: event.target.value }))} />
+              <input
+                required
+                type="tel"
+                inputMode="tel"
+                pattern="\+?[0-9()\-\s]{8,20}"
+                title="Usá un teléfono con característica y número. Ejemplo: 5491122334455"
+                placeholder="Ej: 5491122334455"
+                className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                value={form.telefono}
+                onChange={(event) => setForm((current) => ({ ...current, telefono: event.target.value }))}
+              />
             </label>
             <label className="text-sm text-stone-700">
               <span className="mb-2 block">Correo electrónico</span>
               <input
+                type="email"
+                inputMode="email"
+                placeholder="Ej: profesional@barberos.fashion"
+                title="Ingresá un correo válido. Ejemplo: profesional@barberos.fashion"
                 className="w-full rounded-2xl border border-stone-300 px-4 py-3 disabled:cursor-not-allowed disabled:bg-stone-100"
                 value={form.email}
                 disabled={editingBarber?.accessStatus === 'LINKED'}

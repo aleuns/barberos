@@ -1,5 +1,6 @@
 import { DEFAULT_BILLING_COUNTRY } from '@barberos/shared';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { formatDateTime, SystemPageHeader, SystemSectionNav, toneClass } from './SystemShared';
 
@@ -67,6 +68,12 @@ type WhatsAppConfigResponse = {
   operational: boolean;
   provider: 'META_CLOUD' | null;
   enabled: boolean;
+  capabilities: {
+    professionalInvitations: {
+      whatsappEnabled: boolean;
+      emailEnabled: boolean;
+    };
+  };
   phoneNumberId: string | null;
   businessAccountId: string | null;
   webhookUrl: string | null;
@@ -1161,12 +1168,14 @@ export function SystemMercadoPagoPage() {
   ];
 
   const sectionButtons: Array<{ id: EnvironmentSection; label: string; description: string }> = [
-    { id: 'whatsapp', label: 'WhatsApp', description: 'Cloud API oficial de Meta, webhook base y mensaje de prueba.' },
-    { id: 'smtp', label: 'SMTP', description: 'Email transaccional y 2FA por correo.' },
+    { id: 'whatsapp', label: 'WhatsApp', description: 'Cloud API oficial de Meta, webhook base y pruebas técnicas.' },
+    { id: 'smtp', label: 'SMTP', description: 'Email transaccional y configuración técnica de correo.' },
     { id: 'mercadopago', label: 'Mercado Pago', description: 'Cobros, validacion users/me y checkout de prueba.' },
     { id: 'rebill', label: 'Rebill', description: 'Gateway SaaS multi-moneda, payment links y sync de planes.' },
     { id: 'server', label: 'Servidor y seguridad', description: 'Variables solo de entorno no editables.' },
   ];
+
+  const activeSectionMeta = sectionButtons.find((section) => section.id === activeSection) ?? sectionButtons[0];
 
   const latestWhatsAppEvent = whatsAppEvents?.items[0] ?? null;
   const whatsappSourceLabel = sourceLabel(whatsAppConfig.source);
@@ -1192,23 +1201,37 @@ export function SystemMercadoPagoPage() {
 
   return (
     <div className="space-y-6">
-      <SystemPageHeader title="Variables de Entorno" description="Configuracion segura del sistema organizada por dominio. La UI prioriza DB cifrada, informa fallback a entorno y no expone secretos completos." />
+      <SystemPageHeader title="Variables de Entorno" description="Infraestructura técnica del sistema: tokens, secrets, SMTP, WhatsApp técnico, Mercado Pago, Rebill y servidor. Las políticas funcionales de mensajería viven en Motor de Mensajería." />
       <SystemSectionNav section="configuration" />
-      <div className="grid gap-3 md:grid-cols-3">
-        {sectionButtons.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            className={activeSection === section.id
-              ? 'rounded-3xl border border-stone-900 bg-stone-950 p-5 text-left text-white shadow-sm'
-              : 'rounded-3xl border border-stone-200 bg-white p-5 text-left text-stone-900 shadow-sm'}
-            onClick={() => setActiveSection(section.id)}
-          >
-            <p className="text-xs uppercase tracking-[0.18em] opacity-70">Categoria</p>
-            <p className="mt-2 font-display text-2xl">{section.label}</p>
-            <p className="mt-2 text-sm opacity-80">{section.description}</p>
-          </button>
-        ))}
+      <div className="overflow-x-auto">
+        <div className="flex min-w-max gap-2 pb-1">
+          {sectionButtons.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className={activeSection === section.id
+                ? 'whitespace-nowrap rounded-full bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+                : 'whitespace-nowrap rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+              onClick={() => setActiveSection(section.id)}
+              title={section.description}
+            >
+              {section.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Infraestructura técnica</p>
+            <h2 className="mt-2 font-display text-2xl text-ink">{activeSectionMeta.label}</h2>
+            <p className="mt-2 text-sm text-stone-600">{activeSectionMeta.description}</p>
+          </div>
+          <Link to="/app/sistema/configuraciones/mensajeria" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700">
+            Ir a Motor de Mensajería
+          </Link>
+        </div>
       </div>
 
       {activeSection === 'whatsapp' ? (
@@ -1249,6 +1272,9 @@ export function SystemMercadoPagoPage() {
               <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={startEditingWhatsApp}>
                 Configurar
               </button>
+              <Link to="/app/sistema/configuraciones/mensajeria" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700">
+                Políticas funcionales
+              </Link>
             </div>
 
             {whatsAppStatusMessage ? <p className="mt-4 text-sm text-stone-600">{whatsAppStatusMessage}</p> : null}
@@ -1464,7 +1490,11 @@ export function SystemMercadoPagoPage() {
                   <button type="submit" disabled={savingWhatsApp} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
                     {savingWhatsApp ? 'Guardando...' : 'Guardar WhatsApp'}
                   </button>
+                  <Link to="/app/sistema/configuraciones/mensajeria" className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-700">
+                    Gestionar políticas funcionales
+                  </Link>
                 </div>
+                <p className="text-sm text-stone-500">Esta pantalla sólo edita infraestructura técnica. Los casos de uso y políticas de canales viven en Motor de Mensajería.</p>
               </form>
             ) : (
               <div className="space-y-5 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">

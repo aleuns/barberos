@@ -13,6 +13,7 @@ export const systemDashboardLinks = [
 export const systemConfigurationLinks = [
   { to: '/app/sistema/configuraciones/planes', label: 'Planes' },
   { to: '/app/sistema/configuraciones/providers-saas', label: 'Providers SaaS' },
+  { to: '/app/sistema/configuraciones/mensajeria', label: 'Motor de Mensajería', sidebarLabel: 'Mensajería' },
   { to: '/app/sistema/configuraciones/variables-entorno', label: 'Variables de entorno' },
   { to: '/app/sistema/configuraciones/backups', label: 'Backups' },
   { to: '/app/sistema/configuraciones/auditoria-tecnica', label: 'Auditoría técnica' },
@@ -51,20 +52,24 @@ export function SystemSectionNav({ section }: { section?: 'dashboard' | 'configu
       ? systemConfigurationLinks
       : [];
 
+  const navLabel = section === 'dashboard' ? 'Navegación de Dashboard' : 'Navegación de Configuraciones';
+
   return links.length > 0 ? (
-    <div className="flex flex-wrap gap-3">
-      {links.map((link) => (
-        <NavLink
-          key={link.to}
-          to={link.to}
-          className={({ isActive }) => isActive
-            ? 'rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
-            : 'rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
-        >
-          {link.label}
-        </NavLink>
-      ))}
-    </div>
+    <nav aria-label={navLabel} className="overflow-x-auto" data-testid={section === 'configuration' ? 'system-configuration-nav' : 'system-dashboard-nav'}>
+      <div className="flex min-w-max gap-2 pb-1">
+        {links.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            className={({ isActive }) => isActive
+              ? 'whitespace-nowrap rounded-full bg-stone-950 px-4 py-2 text-sm font-semibold text-white'
+              : 'whitespace-nowrap rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}
+          >
+            {link.label}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
   ) : null;
 }
 

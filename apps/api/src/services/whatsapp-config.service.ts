@@ -7,10 +7,14 @@ import { systemSettingsService } from './system-settings.service';
 export type WhatsAppConfigSource = 'database' | 'environment_fallback' | 'missing';
 export type WhatsAppWarningCode = 'ENVIRONMENT_FALLBACK' | 'DATABASE_INVALID';
 export type WhatsAppErrorCode = 'MISSING_CONFIGURATION' | 'DATABASE_INVALID' | 'ENV_IMPORT_BLOCKED' | 'ENV_IMPORT_INVALID' | 'MISSING_ENCRYPTION_KEY';
+export type ProfessionalInvitationDefaultChannelMode = 'EMAIL' | 'WHATSAPP' | 'EMAIL_WHATSAPP';
 
 type WhatsAppSnapshot = {
   provider: string | null;
   enabled: boolean | null;
+  professionalInvitationsWhatsAppEnabled: boolean | null;
+  professionalInvitationsEmailEnabled: boolean | null;
+  professionalInvitationsDefaultChannelMode: ProfessionalInvitationDefaultChannelMode | null;
   phoneNumberId: string | null;
   businessAccountId: string | null;
   accessToken: string | null;
@@ -31,6 +35,13 @@ type ResolvedWhatsAppConfig = {
   operational: boolean;
   provider: string | null;
   enabled: boolean;
+  capabilities: {
+    professionalInvitations: {
+      whatsappEnabled: boolean;
+      emailEnabled: boolean;
+      defaultChannelMode: ProfessionalInvitationDefaultChannelMode;
+    };
+  };
   phoneNumberId: string | null;
   businessAccountId: string | null;
   accessToken: string | null;
@@ -62,6 +73,9 @@ const secretKeys = {
 const settingKeys = {
   provider: 'whatsapp.provider',
   enabled: 'whatsapp.enabled',
+  professionalInvitationsWhatsAppEnabled: 'whatsapp.capabilities.professional_invitations.whatsapp_enabled',
+  professionalInvitationsEmailEnabled: 'whatsapp.capabilities.professional_invitations.email_enabled',
+  professionalInvitationsDefaultChannelMode: 'whatsapp.capabilities.professional_invitations.default_channel_mode',
   phoneNumberId: 'whatsapp.phone_number_id',
   businessAccountId: 'whatsapp.business_account_id',
   webhookUrl: 'whatsapp.webhook_url',
@@ -85,10 +99,25 @@ function parseOptionalBoolean(value?: string | boolean | null) {
   return value === 'true';
 }
 
+function parseDefaultChannelMode(value?: string | null): ProfessionalInvitationDefaultChannelMode | null {
+  if (!value) {
+    return null;
+  }
+
+  if (value === 'EMAIL' || value === 'WHATSAPP' || value === 'EMAIL_WHATSAPP') {
+    return value;
+  }
+
+  return null;
+}
+
 function buildSourceMap(source: WhatsAppConfigSource) {
   return {
     provider: source,
     enabled: source,
+    professionalInvitationsWhatsAppEnabled: source,
+    professionalInvitationsEmailEnabled: source,
+    professionalInvitationsDefaultChannelMode: source,
     phoneNumberId: source,
     businessAccountId: source,
     accessToken: source,
@@ -126,6 +155,9 @@ function buildEnvironmentSnapshot(): WhatsAppSnapshot {
   return {
     provider: normalizeOptionalValue(env.WHATSAPP_PROVIDER),
     enabled: typeof env.WHATSAPP_ENABLED === 'boolean' ? env.WHATSAPP_ENABLED : null,
+    professionalInvitationsWhatsAppEnabled: true,
+    professionalInvitationsEmailEnabled: true,
+    professionalInvitationsDefaultChannelMode: 'EMAIL_WHATSAPP',
     phoneNumberId: normalizeOptionalValue(env.WHATSAPP_PHONE_NUMBER_ID),
     businessAccountId: normalizeOptionalValue(env.WHATSAPP_BUSINESS_ACCOUNT_ID),
     accessToken: normalizeOptionalValue(env.WHATSAPP_ACCESS_TOKEN),
@@ -151,9 +183,12 @@ function buildEnvironmentSnapshot(): WhatsAppSnapshot {
 }
 
 async function buildDatabaseSnapshot(): Promise<WhatsAppSnapshot> {
-  const [provider, enabled, phoneNumberId, businessAccountId, webhookUrl, lastError, accessToken, verifyToken, appSecret, accessTokenMasked, verifyTokenMasked, appSecretMasked] = await Promise.all([
+  const [provider, enabled, professionalInvitationsWhatsAppEnabled, professionalInvitationsEmailEnabled, professionalInvitationsDefaultChannelMode, phoneNumberId, businessAccountId, webhookUrl, lastError, accessToken, verifyToken, appSecret, accessTokenMasked, verifyTokenMasked, appSecretMasked] = await Promise.all([
     systemSettingsService.getSetting(settingKeys.provider, 'global'),
     systemSettingsService.getSetting(settingKeys.enabled, 'global'),
+    systemSettingsService.getSetting(settingKeys.professionalInvitationsWhatsAppEnabled, 'global'),
+    systemSettingsService.getSetting(settingKeys.professionalInvitationsEmailEnabled, 'global'),
+    systemSettingsService.getSetting(settingKeys.professionalInvitationsDefaultChannelMode, 'global'),
     systemSettingsService.getSetting(settingKeys.phoneNumberId, 'global'),
     systemSettingsService.getSetting(settingKeys.businessAccountId, 'global'),
     systemSettingsService.getSetting(settingKeys.webhookUrl, 'global'),
@@ -169,6 +204,9 @@ async function buildDatabaseSnapshot(): Promise<WhatsAppSnapshot> {
   return {
     provider: normalizeOptionalValue(provider?.value ?? null),
     enabled: parseOptionalBoolean(enabled?.value ?? null),
+    professionalInvitationsWhatsAppEnabled: parseOptionalBoolean(professionalInvitationsWhatsAppEnabled?.value ?? null) ?? true,
+    professionalInvitationsEmailEnabled: parseOptionalBoolean(professionalInvitationsEmailEnabled?.value ?? null) ?? true,
+    professionalInvitationsDefaultChannelMode: parseDefaultChannelMode(professionalInvitationsDefaultChannelMode?.value ?? null) ?? 'EMAIL_WHATSAPP',
     phoneNumberId: normalizeOptionalValue(phoneNumberId?.value ?? null),
     businessAccountId: normalizeOptionalValue(businessAccountId?.value ?? null),
     accessToken: normalizeOptionalValue(accessToken),
@@ -176,7 +214,7 @@ async function buildDatabaseSnapshot(): Promise<WhatsAppSnapshot> {
     appSecret: normalizeOptionalValue(appSecret),
     webhookUrl: normalizeOptionalValue(webhookUrl?.value ?? null),
     lastError: normalizeOptionalValue(lastError?.value ?? null),
-    hasAnyValue: [provider?.value, enabled?.value, phoneNumberId?.value, businessAccountId?.value, webhookUrl?.value, accessToken, verifyToken, appSecret].some((value) => Boolean(normalizeOptionalValue(value == null ? null : String(value)))),
+    hasAnyValue: [provider?.value, enabled?.value, professionalInvitationsWhatsAppEnabled?.value, professionalInvitationsEmailEnabled?.value, professionalInvitationsDefaultChannelMode?.value, phoneNumberId?.value, businessAccountId?.value, webhookUrl?.value, accessToken, verifyToken, appSecret].some((value) => Boolean(normalizeOptionalValue(value == null ? null : String(value)))),
     masked: {
       accessToken: accessTokenMasked?.maskedValue ?? null,
       verifyToken: verifyTokenMasked?.maskedValue ?? null,
@@ -195,6 +233,13 @@ function resolveConfigFromSnapshots(input: { database: WhatsAppSnapshot; environ
       operational: databaseValidation.operational,
       provider: input.database.provider,
       enabled: input.database.enabled ?? false,
+      capabilities: {
+        professionalInvitations: {
+          whatsappEnabled: input.database.professionalInvitationsWhatsAppEnabled ?? true,
+          emailEnabled: input.database.professionalInvitationsEmailEnabled ?? true,
+          defaultChannelMode: input.database.professionalInvitationsDefaultChannelMode ?? 'EMAIL_WHATSAPP',
+        },
+      },
       phoneNumberId: input.database.phoneNumberId,
       businessAccountId: input.database.businessAccountId,
       accessToken: input.database.accessToken,
@@ -219,6 +264,13 @@ function resolveConfigFromSnapshots(input: { database: WhatsAppSnapshot; environ
       operational: true,
       provider: input.environment.provider,
       enabled: input.environment.enabled ?? false,
+      capabilities: {
+        professionalInvitations: {
+          whatsappEnabled: input.environment.professionalInvitationsWhatsAppEnabled ?? true,
+          emailEnabled: input.environment.professionalInvitationsEmailEnabled ?? true,
+          defaultChannelMode: input.environment.professionalInvitationsDefaultChannelMode ?? 'EMAIL_WHATSAPP',
+        },
+      },
       phoneNumberId: input.environment.phoneNumberId,
       businessAccountId: input.environment.businessAccountId,
       accessToken: input.environment.accessToken,
@@ -242,6 +294,13 @@ function resolveConfigFromSnapshots(input: { database: WhatsAppSnapshot; environ
     operational: false,
     provider: null,
     enabled: false,
+    capabilities: {
+      professionalInvitations: {
+        whatsappEnabled: true,
+        emailEnabled: true,
+          defaultChannelMode: 'EMAIL_WHATSAPP',
+      },
+    },
     phoneNumberId: null,
     businessAccountId: null,
     accessToken: null,
@@ -282,6 +341,7 @@ export async function getMaskedWhatsAppRuntimeConfig() {
     operational: config.operational,
     provider: config.provider,
     enabled: config.enabled,
+    capabilities: config.capabilities,
     phoneNumberId: config.phoneNumberId,
     businessAccountId: config.businessAccountId,
     webhookUrl: config.webhookUrl,
@@ -356,6 +416,9 @@ export async function importWhatsAppConfigFromEnv(input?: { replaceExisting?: bo
   const settingValues = [
     [settingKeys.provider, candidate.provider],
     [settingKeys.enabled, candidate.enabled === null ? null : String(candidate.enabled)],
+    [settingKeys.professionalInvitationsWhatsAppEnabled, String(candidate.professionalInvitationsWhatsAppEnabled ?? true)],
+    [settingKeys.professionalInvitationsEmailEnabled, String(candidate.professionalInvitationsEmailEnabled ?? true)],
+    [settingKeys.professionalInvitationsDefaultChannelMode, candidate.professionalInvitationsDefaultChannelMode ?? 'EMAIL_WHATSAPP'],
     [settingKeys.phoneNumberId, candidate.phoneNumberId],
     [settingKeys.businessAccountId, candidate.businessAccountId],
     [settingKeys.webhookUrl, candidate.webhookUrl],
@@ -418,6 +481,17 @@ export async function storeWhatsAppLastError(message: string, updatedByUserId?: 
     environment: 'global',
     updatedByUserId,
   });
+}
+
+export function resolveProfessionalInvitationDefaultChannels(mode: ProfessionalInvitationDefaultChannelMode) {
+  switch (mode) {
+    case 'EMAIL':
+      return ['EMAIL'] as const;
+    case 'WHATSAPP':
+      return ['WHATSAPP'] as const;
+    default:
+      return ['EMAIL', 'WHATSAPP'] as const;
+  }
 }
 
 function buildGraphApiUrl(path: string) {

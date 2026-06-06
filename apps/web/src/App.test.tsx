@@ -130,6 +130,14 @@ vi.mock('./pages/SystemReferralsPage', () => ({
   SystemReferralsPage: () => <div data-testid="system-referrals-page">referidos-operativo</div>,
 }));
 
+vi.mock('./pages/SystemMessageEnginePage', () => ({
+  SystemMessageEnginePage: () => <div data-testid="system-message-engine-page">motor-mensajeria</div>,
+}));
+
+vi.mock('./pages/SystemSecurityPage', () => ({
+  SystemSecurityPage: () => <div data-testid="system-security-page">seguridad-superadmin</div>,
+}));
+
 describe('App public landing routing', () => {
   beforeEach(() => {
     vi_resolveHostLandingSlugMock.mockReset();
@@ -531,6 +539,24 @@ describe('App public landing routing', () => {
     );
 
     expect(screen.queryByTestId('system-plans-page')).not.toBeNull();
+  });
+
+  it('permite abrir Configuraciones > Motor de Mensajería para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/configuraciones/mensajeria']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-message-engine-page')).not.toBeNull();
   });
 
   it('redirige a dashboard si un Owner intenta abrir Configuraciones > Planes', () => {

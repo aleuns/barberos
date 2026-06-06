@@ -52,6 +52,8 @@ import { SystemRisksPage } from './pages/SystemRisksPage';
 import { SystemSubscriptionsPage } from './pages/SystemSubscriptionsPage';
 import { SystemVersionsPage } from './pages/SystemVersionsPage';
 import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
+import { SystemMessageEnginePage } from './pages/SystemMessageEnginePage';
+import { SystemSecurityPage } from './pages/SystemSecurityPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
@@ -285,6 +287,7 @@ export default function App() {
           <Route path="sistema/beneficios" element={<SuperadminGate><SystemBenefitsPage /></SuperadminGate>} />
           <Route path="sistema/planes" element={<Navigate to="/app/sistema/configuraciones/planes" replace />} />
           <Route path="sistema/providers-saas" element={<Navigate to="/app/sistema/configuraciones/providers-saas" replace />} />
+          <Route path="sistema/mensajeria" element={<Navigate to="/app/sistema/configuraciones/mensajeria" replace />} />
           <Route path="sistema/versiones" element={<Navigate to="/app/sistema/configuraciones/versiones" replace />} />
           <Route path="sistema/mercadopago" element={<Navigate to="/app/sistema/configuraciones/variables-entorno" replace />} />
           <Route path="sistema/variables-entorno" element={<Navigate to="/app/sistema/configuraciones/variables-entorno" replace />} />
@@ -302,11 +305,12 @@ export default function App() {
           <Route path="sistema/notificaciones" element={<SuperadminGate><SystemPlaceholderPage title="Notificaciones" description="Centro de notificaciones globales de Superadmin para eventos relevantes del negocio y de la operación." ctaLabel="Ver alertas técnicas" ctaTo="/app/sistema/configuraciones/alertas-tecnicas" /></SuperadminGate>} />
           <Route path="sistema/configuraciones/planes" element={<SuperadminGate><SystemPlansPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/providers-saas" element={<SuperadminGate><SystemProviderSelectionPage /></SuperadminGate>} />
+          <Route path="sistema/configuraciones/mensajeria" element={<SuperadminGate><SystemMessageEnginePage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/auditoria-tecnica" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/versiones" element={<SuperadminGate><SystemVersionsPage /></SuperadminGate>} />
-          <Route path="sistema/configuraciones/seguridad" element={<SuperadminGate><ConfiguracionPage /></SuperadminGate>} />
+          <Route path="sistema/configuraciones/seguridad" element={<SuperadminGate><SystemSecurityPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/alertas-tecnicas" element={<SuperadminGate><SystemAlertsPage /></SuperadminGate>} />
           <Route element={<OperationalGate />}>
             <Route path="dashboard" element={<RoleGate permission="dashboard"><DashboardPage /></RoleGate>} />

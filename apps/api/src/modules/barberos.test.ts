@@ -721,6 +721,8 @@ test('crear profesional con invitación automática deja acceso pendiente y no c
     assert.equal(response.json().invitationCreated, true);
     assert.ok(response.json().pendingInvitation);
     assert.equal(response.json().pendingInvitation.email.includes('invite-'), true);
+    assert.deepEqual(response.json().invitationDelivery.sentChannels, []);
+    assert.deepEqual(response.json().invitationDelivery.channels.map((channel: { channel: string }) => channel.channel), ['EMAIL', 'WHATSAPP']);
 
     const createdBarber = await prisma.barbero.findUniqueOrThrow({
       where: { id: response.json().id },
@@ -738,6 +740,87 @@ test('crear profesional con invitación automática deja acceso pendiente y no c
     assert.equal(activeAccess, null);
     assert.ok(pendingInvitation);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('crear invitación profesional respeta flags de Superadmin y conserva la invitación', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await prisma.systemSetting.upsert({
+      where: {
+        key_environment: {
+          key: 'whatsapp.capabilities.professional_invitations.email_enabled',
+          environment: 'global',
+        },
+      },
+      update: { value: 'false', category: 'communications', updatedByUserId: fixture.ownerId },
+      create: {
+        key: 'whatsapp.capabilities.professional_invitations.email_enabled',
+        environment: 'global',
+        value: 'false',
+        category: 'communications',
+        updatedByUserId: fixture.ownerId,
+      },
+    });
+
+    const barber = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        nombre: 'Invitacion',
+        apellido: 'Mixta',
+        telefono: '5491122334455',
+        email: 'invitacion-mixta@example.com',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/barberos/${barber.id}/invitations`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        email: 'invitacion-mixta@example.com',
+        channels: ['EMAIL', 'WHATSAPP'],
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().invitation.email, 'invitacion-mixta@example.com');
+    assert.equal(Array.isArray(response.json().delivery.channels), true);
+    assert.equal(response.json().delivery.channels.length, 2);
+
+    const emailChannel = response.json().delivery.channels.find((channel: { channel: string }) => channel.channel === 'EMAIL');
+    const whatsappChannel = response.json().delivery.channels.find((channel: { channel: string }) => channel.channel === 'WHATSAPP');
+
+    assert.equal(emailChannel.enabled, false);
+    assert.equal(emailChannel.sent, false);
+    assert.equal(emailChannel.errorCode, 'CHANNEL_DISABLED');
+    assert.ok(whatsappChannel);
+
+    const pendingInvitation = await prisma.barberInvitation.findFirst({
+      where: { barberId: barber.id, status: 'PENDING' },
+      select: { id: true, email: true },
+    });
+
+    assert.ok(pendingInvitation);
+    assert.equal(pendingInvitation?.email, 'invitacion-mixta@example.com');
+  } finally {
+    await prisma.systemSetting.deleteMany({
+      where: {
+        key: 'whatsapp.capabilities.professional_invitations.email_enabled',
+        environment: 'global',
+      },
+    });
     await cleanupFixture(fixture);
     await app.close();
   }

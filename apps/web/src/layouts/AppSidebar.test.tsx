@@ -108,6 +108,8 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Notificaciones')).not.toBeNull();
     expect(screen.queryByText('Configuraciones')).not.toBeNull();
     expect(screen.queryByText('Planes')).not.toBeNull();
+    expect(screen.queryByText('Mensajería')).not.toBeNull();
+    expect(screen.queryByText('Motor de Mensajería')).toBeNull();
     expect(screen.queryByText('Superadmin · Administrador Sistema')).not.toBeNull();
     expect(screen.queryByText('Sin cuenta activa')).not.toBeNull();
     expect(screen.queryByRole('link', { name: 'Cuenta' })?.getAttribute('href')).toBe('/app/configuracion/seguridad');

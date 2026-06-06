@@ -420,7 +420,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     activePaths: [...systemConfigurationLinks.map((item) => item.to), '/app/configuracion/seguridad'],
     items: systemConfigurationLinks.map((item) => ({
       key: item.to,
-      label: item.label,
+      label: item.sidebarLabel ?? item.label,
       path: item.to,
       icon: <Settings size={16} />,
       activePaths: item.to === '/app/sistema/configuraciones/seguridad' ? ['/app/sistema/configuraciones/seguridad', '/app/configuracion/seguridad'] : undefined,
