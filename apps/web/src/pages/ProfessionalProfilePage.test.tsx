@@ -41,6 +41,10 @@ vi.mock('../features/barbers/components/BarberAvatar', () => ({
   BarberAvatar: ({ nombre, apellido }: { nombre: string; apellido: string }) => <div>{`${nombre} ${apellido}`}</div>,
 }));
 
+vi.mock('../components/ImageCropDialog', () => ({
+  ImageCropDialog: () => null,
+}));
+
 describe('ProfessionalProfilePage', () => {
   beforeEach(() => {
     apiGetMock.mockReset();
@@ -139,8 +143,13 @@ describe('ProfessionalProfilePage', () => {
           phoneVerifiedAt: null,
           phoneVerificationRequestedAt: '2026-06-03T10:00:00.000Z',
           phoneVerificationPending: true,
+          phoneVerificationStatus: 'PENDING',
+          phoneVerificationExpiresAt: '2026-06-03T10:10:00.000Z',
+          phoneVerificationCooldownUntil: '2026-06-03T10:01:00.000Z',
+          phoneVerificationAttemptsRemaining: 5,
+          phoneVerificationMaxAttempts: 5,
         },
-        verificationAvailable: false,
+        deliveryAvailable: false,
       },
     });
 
@@ -162,7 +171,45 @@ describe('ProfessionalProfilePage', () => {
     fireEvent.change(screen.getByDisplayValue('5491199998888'), { target: { value: '5491177776666' } });
     fireEvent.click(screen.getByRole('button', { name: 'Solicitar validación de móvil' }));
 
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/auth/phone-verification/start', { phone: '5491177776666' }));
-    expect(screen.getByText('Solicitud pendiente')).toBeTruthy();
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/me/phone-verification/start', { phone: '5491177776666' }));
+    expect(screen.getByText('Código pendiente')).toBeTruthy();
+  });
+
+  it('mantiene disponible la vista de seguridad aunque el perfil profesional no exista', async () => {
+    apiGetMock.mockReset();
+    apiGetMock
+      .mockRejectedValueOnce({ response: { status: 404, data: { message: 'No encontramos un perfil profesional activo para esta barbería.' } } })
+      .mockResolvedValueOnce({
+        data: {
+          email: 'lucia@example.com',
+          emailVerified: true,
+          emailVerifiedAt: '2026-06-01T10:00:00.000Z',
+          phone: '5491199998888',
+          phoneVerified: false,
+          phoneVerifiedAt: null,
+          phoneVerificationRequestedAt: null,
+          phoneVerificationPending: false,
+          phoneVerificationStatus: 'UNVERIFIED',
+          phoneVerificationExpiresAt: null,
+          phoneVerificationCooldownUntil: null,
+          phoneVerificationAttemptsRemaining: 5,
+          phoneVerificationMaxAttempts: 5,
+        },
+      });
+
+    render(
+      <MemoryRouter>
+        <ProfessionalProfilePage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByText('No encontramos un perfil profesional activo para esta barbería.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
+
+    expect(screen.getByText('Validaciones de acceso')).toBeTruthy();
+    expect(screen.getByDisplayValue('5491199998888')).toBeTruthy();
   });
 });

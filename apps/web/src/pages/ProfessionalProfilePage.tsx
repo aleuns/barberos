@@ -1,7 +1,8 @@
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
+import { ProfilePhotoUploader } from '../components/ProfilePhotoUploader';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 type ProfessionalProfile = {
@@ -131,18 +132,19 @@ export function ProfessionalProfilePage() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [profileUnavailableMessage, setProfileUnavailableMessage] = useState<string | null>(null);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [securityMessage, setSecurityMessage] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [removingPhoto, setRemovingPhoto] = useState(false);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [sendingEmailVerification, setSendingEmailVerification] = useState(false);
   const [startingPhoneVerification, setStartingPhoneVerification] = useState(false);
   const [confirmingPhoneVerification, setConfirmingPhoneVerification] = useState(false);
   const [resendingPhoneVerification, setResendingPhoneVerification] = useState(false);
   const [phoneVerificationCode, setPhoneVerificationCode] = useState('');
   const [updatingPassword, setUpdatingPassword] = useState(false);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeBarberia = useMemo(() => barberias.find((item) => item.id === activeBarberiaId) ?? null, [activeBarberiaId, barberias]);
   const activeSucursal = useMemo(() => sucursales.find((item) => item.id === activeSucursalId) ?? null, [activeSucursalId, sucursales]);
@@ -150,6 +152,7 @@ export function ProfessionalProfilePage() {
   function syncProfile(nextProfile: ProfessionalProfile) {
     setProfile(nextProfile);
     setProfileForm(toProfileFormState(nextProfile));
+    setPhotoPreviewUrl(null);
   }
 
   function syncSecurity(nextSecurity: SecurityStatus, fallbackPhone?: string | null) {
@@ -163,6 +166,7 @@ export function ProfessionalProfilePage() {
     if (effectiveRole !== 'BARBERO' || !activeBarberiaId) {
       setProfile(null);
       setSecurity(null);
+      setProfileUnavailableMessage(null);
       setLoading(false);
       return () => {
         active = false;
@@ -171,27 +175,33 @@ export function ProfessionalProfilePage() {
 
     setLoading(true);
     setError(null);
+    setProfileUnavailableMessage(null);
     setProfileMessage(null);
     setSecurityMessage(null);
 
-    void Promise.all([
+    void Promise.allSettled([
       api.get<ProfessionalProfile>('/me/professional-profile'),
       api.get<SecurityStatus>('/auth/security'),
     ])
-      .then(([profileResponse, securityResponse]) => {
+      .then(([profileResult, securityResult]) => {
         if (!active) {
           return;
         }
 
-        syncProfile(profileResponse.data);
-        syncSecurity(securityResponse.data, profileResponse.data.telefono ?? '');
-      })
-      .catch((loadError) => {
-        if (!active) {
+        if (profileResult.status === 'fulfilled') {
+          syncProfile(profileResult.value.data);
+        } else {
+          setProfile(null);
+          setProfileUnavailableMessage(humanizeApiError(profileResult.reason, { fallback: 'No encontramos un perfil profesional activo para esta barbería.' }));
+        }
+
+        if (securityResult.status === 'fulfilled') {
+          syncSecurity(securityResult.value.data, profileResult.status === 'fulfilled' ? profileResult.value.data.telefono ?? '' : '');
           return;
         }
 
-        setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar tu perfil profesional.' }));
+        setSecurity(null);
+        setError(humanizeApiError(securityResult.reason, { fallback: 'No pudimos cargar la configuración de seguridad de tu cuenta.' }));
       })
       .finally(() => {
         if (active) {
@@ -221,14 +231,14 @@ export function ProfessionalProfilePage() {
     }
   }
 
-  async function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  async function handlePhotoChange(file: File | null, nextPreviewUrl: string | null) {
     if (!file) {
       return;
     }
 
     setError(null);
     setProfileMessage(null);
+    setPhotoPreviewUrl(nextPreviewUrl);
 
     try {
       setUploadingPhoto(true);
@@ -240,11 +250,9 @@ export function ProfessionalProfilePage() {
       syncProfile(response.data);
       setProfileMessage('Actualizamos tu foto profesional.');
     } catch (uploadError) {
+      setPhotoPreviewUrl(null);
       setError(humanizeApiError(uploadError, { fallback: 'No pudimos actualizar tu foto profesional.' }));
     } finally {
-      if (photoInputRef.current) {
-        photoInputRef.current.value = '';
-      }
       setUploadingPhoto(false);
     }
   }
@@ -257,6 +265,7 @@ export function ProfessionalProfilePage() {
       setRemovingPhoto(true);
       const response = await api.delete<ProfessionalProfile>('/me/professional-profile/foto');
       syncProfile(response.data);
+      setPhotoPreviewUrl(null);
       setProfileMessage('Quitamos tu foto profesional.');
     } catch (removeError) {
       setError(humanizeApiError(removeError, { fallback: 'No pudimos quitar tu foto profesional.' }));
@@ -464,11 +473,11 @@ export function ProfessionalProfilePage() {
             </div>
           </div>
         </div>
-      ) : !profile || !security ? (
+      ) : !security ? (
         <div className="rounded-3xl border border-dashed border-stone-300 bg-stone-50 px-5 py-6 text-sm text-stone-600">
-          No encontramos un perfil profesional activo para esta barbería. Si el acceso existe pero el vínculo operativo no aparece, hay que revisar el alta del barbero en esta barbería.
+          No pudimos cargar la seguridad de tu cuenta. Reintentá con la barbería activa correcta o revisá la conectividad antes de volver a ingresar.
         </div>
-      ) : activeSection === 'profile' ? (
+      ) : activeSection === 'profile' ? profile ? (
         <div className="grid gap-6 lg:grid-cols-[1.05fr_1.35fr]">
           <section className="space-y-6 rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <div>
@@ -489,25 +498,22 @@ export function ProfessionalProfilePage() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() => photoInputRef.current?.click()}
-                disabled={uploadingPhoto}
-              >
-                {uploadingPhoto ? 'Subiendo foto...' : 'Actualizar foto'}
-              </button>
-              <button
-                type="button"
-                className="rounded-2xl border border-stone-200 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={handlePhotoRemove}
-                disabled={!profile.fotoUrl || removingPhoto}
-              >
-                {removingPhoto ? 'Quitando foto...' : 'Quitar foto'}
-              </button>
-              <input ref={photoInputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelected} />
-            </div>
+            <ProfilePhotoUploader
+              nombre={profile.nombre}
+              apellido={profile.apellido}
+              currentPhotoUrl={profile.fotoUrl ?? null}
+              previewUrl={photoPreviewUrl}
+              onPhotoChange={(file, previewUrl) => {
+                void handlePhotoChange(file, previewUrl);
+              }}
+              onRemove={() => {
+                void handlePhotoRemove();
+              }}
+              disabled={uploadingPhoto || removingPhoto}
+              title="Foto profesional"
+              helperText={uploadingPhoto ? 'Subiendo foto...' : removingPhoto ? 'Quitando foto...' : 'JPG, PNG o WEBP. Máximo 2 MB. El recorte se optimiza automáticamente.'}
+              fileNameBase="perfil-profesional"
+            />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
@@ -642,6 +648,10 @@ export function ProfessionalProfilePage() {
               </div>
             </form>
           </section>
+        </div>
+      ) : (
+        <div className="rounded-3xl border border-dashed border-stone-300 bg-stone-50 px-5 py-6 text-sm text-stone-600">
+          {profileUnavailableMessage ?? 'No encontramos un perfil profesional activo para esta barbería. Si el acceso existe pero el vínculo operativo no aparece, hay que revisar el alta del barbero en esta barbería.'}
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">

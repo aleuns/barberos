@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
-import { BarberPhotoUploader } from '../features/barbers/components/BarberPhotoUploader';
+import { ProfilePhotoUploader } from '../components/ProfilePhotoUploader';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -662,7 +662,7 @@ export function BarberosPage() {
             </button>
           </div>
 
-          <BarberPhotoUploader
+          <ProfilePhotoUploader
             nombre={form.nombre || editingBarber?.nombre || 'Profesional'}
             apellido={form.apellido || editingBarber?.apellido || 'Nuevo'}
             currentPhotoUrl={removePhoto ? null : editingBarber?.fotoUrl}
@@ -678,6 +678,7 @@ export function BarberosPage() {
               setRemovePhoto(true);
             }}
             disabled={saving}
+            fileNameBase="barbero"
           />
 
           <div className="grid gap-4 sm:grid-cols-2">

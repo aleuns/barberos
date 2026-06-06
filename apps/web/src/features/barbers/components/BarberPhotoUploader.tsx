@@ -1,5 +1,4 @@
-import { BarberAvatar } from './BarberAvatar';
-import { ImageUploadCard } from '../../../components/ImageUploadCard';
+import { ProfilePhotoUploader } from '../../../components/ProfilePhotoUploader';
 
 type BarberPhotoUploaderProps = {
   nombre: string;
@@ -13,19 +12,14 @@ type BarberPhotoUploaderProps = {
 
 export function BarberPhotoUploader({ nombre, apellido, currentPhotoUrl, previewUrl, onPhotoChange, onRemove, disabled }: BarberPhotoUploaderProps) {
   return (
-    <ImageUploadCard
-      title="Foto de perfil"
-      helperText="JPG, PNG o WEBP. Máximo 2 MB. El recorte se optimiza automáticamente."
-      preview={<BarberAvatar nombre={nombre || 'Barbero'} apellido={apellido || 'Nuevo'} fotoUrl={previewUrl || currentPhotoUrl} size="lg" />}
-      currentImageUrl={currentPhotoUrl}
+    <ProfilePhotoUploader
+      nombre={nombre}
+      apellido={apellido}
+      currentPhotoUrl={currentPhotoUrl}
       previewUrl={previewUrl}
-      onImageChange={onPhotoChange}
+      onPhotoChange={onPhotoChange}
       onRemove={onRemove}
       disabled={disabled}
-      aspect={1}
-      cropShape="round"
-      cropTitle="Ajustá cabeza y torso"
-      cropDescription="Priorizá hombros, cuello y rostro. El recorte final se optimiza para avatar y columnas de agenda."
       fileNameBase="barbero"
     />
   );

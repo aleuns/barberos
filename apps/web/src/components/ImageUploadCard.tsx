@@ -1,5 +1,5 @@
 import { ChangeEvent, ReactNode, useRef, useState } from 'react';
-import { ImageCropDialog } from '../features/barbers/components/ImageCropDialog';
+import { ImageCropDialog } from './ImageCropDialog';
 
 const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const maxFileSize = 2 * 1024 * 1024;
