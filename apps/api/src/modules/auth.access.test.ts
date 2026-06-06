@@ -295,6 +295,105 @@ test('owner login allows dashboard when a Superadmin access overlay is active', 
   }
 });
 
+test('auth/me conserva landing y reservas públicas cuando el PlanCatalog persistido de Multi Sucursal usa features legacy', async () => {
+  const app = await buildServer();
+  const startsAt = new Date(Date.now() - 60 * 1000);
+  const endsAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const fixture = await createFixture('PENDING_PAYMENT', {
+    provider: 'MERCADO_PAGO',
+  });
+  const originalPlanCatalog = await prisma.planCatalog.findUniqueOrThrow({
+    where: { code: 'MULTI_BRANCH' },
+    select: { featuresJson: true },
+  });
+
+  const template = await prisma.benefitTemplate.create({
+    data: {
+      code: `ACCESS_LEGACY_${Date.now()}`,
+      name: 'Acceso Free a Multisucursal',
+      accessStatus: 'ACTIVE',
+      allowsPermanent: false,
+      defaultDurationDays: 15,
+    },
+  });
+
+  await prisma.planCatalog.update({
+    where: { code: 'MULTI_BRANCH' },
+    data: {
+      featuresJson: ['DASHBOARD', 'AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH'],
+    },
+  });
+
+  await prisma.benefitAssignment.create({
+    data: {
+      templateId: template.id,
+      accountId: fixture.accountId,
+      startsAt,
+      endsAt,
+      grantedByUserId: fixture.ownerId,
+      accessOverlay: {
+        create: {
+          accountId: fixture.accountId,
+          displayName: template.name,
+          reasonCode: template.code,
+          accessStatus: 'ACTIVE',
+          startsAt,
+          endsAt,
+          effectivePlan: 'MULTI_BRANCH',
+        },
+      },
+    },
+  });
+
+  try {
+    await prisma.accountSubscription.updateMany({
+      where: { accountId: fixture.accountId },
+      data: {
+        providerReferenceId: `preapproval-${fixture.accountId}`,
+      },
+    });
+
+    const loginResponse = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: fixture.ownerEmail,
+        password: fixture.password,
+      },
+    });
+
+    assert.equal(loginResponse.statusCode, 200);
+    const loginBody = loginResponse.json() as { token: string };
+
+    const meResponse = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: {
+        authorization: `Bearer ${loginBody.token}`,
+      },
+    });
+
+    assert.equal(meResponse.statusCode, 200);
+    const body = meResponse.json();
+    assert.equal(body.account.plan, 'PROFESSIONAL');
+    assert.equal(body.account.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(body.account.accessSource, 'ACCESS_OVERLAY');
+    assert.equal(body.account.activeOverlay?.displayName, 'Acceso Free a Multisucursal');
+    assert.equal(body.account.canConfigureLanding, true);
+    assert.equal(body.account.canConfigurePublicBooking, true);
+    assert.equal(body.account.effectiveFeatures.includes('ACCOUNT_LANDING'), true);
+    assert.equal(body.account.effectiveFeatures.includes('PUBLIC_BOOKING'), true);
+  } finally {
+    await prisma.planCatalog.update({
+      where: { code: 'MULTI_BRANCH' },
+      data: { featuresJson: originalPlanCatalog.featuresJson as Prisma.InputJsonValue },
+    });
+    await prisma.benefitTemplate.delete({ where: { id: template.id } });
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('owner login ignores expired access overlays and keeps payment pending redirect', async () => {
   const app = await buildServer();
   const startsAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);

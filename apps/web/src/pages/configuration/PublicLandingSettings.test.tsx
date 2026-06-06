@@ -112,6 +112,7 @@ describe('PublicLandingSettings', () => {
     );
 
     expect(screen.getByText('Función habilitada por beneficio activo: Acceso Free a Multisucursal.')).toBeTruthy();
+    expect(screen.queryByText('Tu acceso efectivo actual no habilita una landing propia')).toBeNull();
   });
 
   it('bloquea la landing cuando no hay feature efectiva y evita copy contradictorio', () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { resolveAccountAddonEntitlements, resolveAccountEntitlements, resolveAccountPlanLimit } from './account';
 import { ensurePlanCatalogSeeded } from '../services/plan-catalog.service';
@@ -213,6 +214,81 @@ test('resolveAccountEntitlements ignora overlay vencido y no altera providerRefe
     assert.equal(entitlements?.features.includes('ACCOUNT_LANDING'), false);
     assert.equal(subscription.providerReferenceId, `preapproval-${account.accountId}`);
   } finally {
+    await prisma.accountAccessOverlay.deleteMany({ where: { accountId: account.accountId } });
+    await prisma.benefitAssignment.deleteMany({ where: { accountId: account.accountId } });
+    await prisma.benefitTemplate.deleteMany({ where: { createdByUserId: account.userId } });
+    await cleanupAccount(account);
+  }
+});
+
+test('resolveAccountEntitlements cae al feature set actual cuando el PlanCatalog persistido usa features legacy', async () => {
+  const account = await createAccount('OverlayLegacyCatalog');
+  const originalPlanCatalog = await prisma.planCatalog.findUniqueOrThrow({
+    where: { code: 'MULTI_BRANCH' },
+    select: { featuresJson: true },
+  });
+
+  try {
+    await prisma.accountSubscription.create({
+      data: {
+        accountId: account.accountId,
+        plan: 'PROFESSIONAL',
+        countryCode: 'AR',
+        status: 'PENDING_PAYMENT',
+        provider: 'MERCADO_PAGO',
+        externalReference: `overlay-legacy-${account.accountId}`,
+      },
+    });
+
+    await prisma.planCatalog.update({
+      where: { code: 'MULTI_BRANCH' },
+      data: {
+        featuresJson: ['DASHBOARD', 'AGENDA', 'CLIENTES', 'VENTAS', 'COMPRAS', 'INVENTARIO', 'LANDING', 'PUBLIC_BOOKING', 'MULTI_BRANCH'],
+      },
+    });
+
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `OVERLAY_LEGACY_${Date.now()}`,
+        name: 'Overlay legacy catalog',
+        accessStatus: 'ACTIVE',
+        effectivePlan: 'MULTI_BRANCH',
+        createdByUserId: account.userId,
+        updatedByUserId: account.userId,
+      },
+    });
+
+    await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: account.accountId,
+        grantedByUserId: account.userId,
+        permanent: true,
+        accessOverlay: {
+          create: {
+            accountId: account.accountId,
+            displayName: 'Overlay legacy catalog',
+            reasonCode: template.code,
+            accessStatus: 'ACTIVE',
+            effectivePlan: 'MULTI_BRANCH',
+            permanent: true,
+          },
+        },
+      },
+    });
+
+    const entitlements = await resolveAccountEntitlements(account.accountId);
+
+    assert.equal(entitlements?.realPlan, 'INITIAL');
+    assert.equal(entitlements?.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(entitlements?.accessReason, 'ACCESS_OVERLAY');
+    assert.equal(entitlements?.features.includes('ACCOUNT_LANDING'), true);
+    assert.equal(entitlements?.features.includes('PUBLIC_BOOKING'), true);
+  } finally {
+    await prisma.planCatalog.update({
+      where: { code: 'MULTI_BRANCH' },
+      data: { featuresJson: originalPlanCatalog.featuresJson as Prisma.InputJsonValue },
+    });
     await prisma.accountAccessOverlay.deleteMany({ where: { accountId: account.accountId } });
     await prisma.benefitAssignment.deleteMany({ where: { accountId: account.accountId } });
     await prisma.benefitTemplate.deleteMany({ where: { createdByUserId: account.userId } });

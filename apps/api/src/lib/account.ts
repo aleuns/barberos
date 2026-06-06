@@ -143,12 +143,27 @@ function resolveEffectivePlan(input: { realPlan: AccountPlan; accessDecision: Ac
   return input.realPlan;
 }
 
+const legacyPlanCatalogFeatureKeys = new Set([
+  'DASHBOARD',
+  'AGENDA',
+  'CLIENTES',
+  'VENTAS',
+  'COMPRAS',
+  'INVENTARIO',
+  'LANDING',
+]);
+
 function resolveSnapshotFeatures(snapshot: { featuresJson?: unknown } | null | undefined, fallbackPlan: AccountPlan) {
   if (!Array.isArray(snapshot?.featuresJson)) {
     return accountPlanFeatures[fallbackPlan];
   }
 
-  const features = snapshot.featuresJson
+  const rawFeatures = snapshot.featuresJson.filter((item): item is string => typeof item === 'string');
+  if (rawFeatures.some((item) => legacyPlanCatalogFeatureKeys.has(item))) {
+    return accountPlanFeatures[fallbackPlan];
+  }
+
+  const features = rawFeatures
     .map((item) => accountFeatureSchema.safeParse(item))
     .filter((result) => result.success)
     .map((result) => result.data);
