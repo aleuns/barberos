@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { hashOpaqueToken } from '../lib/two-factor';
 import { applyTestEnvOverrides } from '../scripts/test-env';
 
@@ -124,9 +125,45 @@ test('auth phone verification start persists pending phone verification status',
     assert.equal(statusBody.phoneVerified, false);
     assert.equal(statusBody.phoneVerificationPending, true);
     assert.notEqual(statusBody.phoneVerificationRequestedAt, null);
-    assert.notEqual(statusBody.phoneVerificationChallengeExpiresAt, null);
+    assert.notEqual(statusBody.phoneVerificationExpiresAt, null);
     assert.equal(statusBody.phoneVerificationAttemptsRemaining, 5);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('auth security degrades safely when phone verification challenge storage is unavailable', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFindFirst = prisma.phoneVerificationChallenge.findFirst.bind(prisma.phoneVerificationChallenge);
+
+  try {
+    (prisma.phoneVerificationChallenge as any).findFirst = async () => {
+      throw new Prisma.PrismaClientKnownRequestError(
+        'The table `public.PhoneVerificationChallenge` does not exist in the current database.',
+        {
+          code: 'P2021',
+          clientVersion: 'test',
+          meta: { modelName: 'PhoneVerificationChallenge', table: 'public.PhoneVerificationChallenge' },
+        },
+      );
+    };
+
+    const statusResponse = await app.inject({
+      method: 'GET',
+      url: '/api/auth/security',
+      headers: authHeader(app, { id: fixture.userId, email: fixture.email }),
+    });
+
+    assert.equal(statusResponse.statusCode, 200);
+    const statusBody = statusResponse.json();
+    assert.equal(statusBody.email, fixture.email);
+    assert.equal(statusBody.phoneVerificationPending, false);
+    assert.equal(statusBody.phoneVerificationStatus, 'UNVERIFIED');
+    assert.equal(statusBody.phoneVerificationExpiresAt, null);
+  } finally {
+    (prisma.phoneVerificationChallenge as any).findFirst = originalFindFirst;
     await cleanupFixture(fixture);
     await app.close();
   }

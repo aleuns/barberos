@@ -25,6 +25,7 @@ import { getSmtpOperationalStatus } from '../services/smtp-config.service';
 import { resolveWhatsAppRuntimeConfig } from '../services/whatsapp-config.service';
 
 let authAccountWarningLogged = false;
+let phoneVerificationStorageWarningLogged = false;
 const PHONE_VERIFICATION_TTL_MINUTES = 10;
 const PHONE_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
 const PHONE_VERIFICATION_MAX_ATTEMPTS = 5;
@@ -176,6 +177,31 @@ function logAuthAccountWarning() {
 
   authAccountWarningLogged = true;
   console.warn('[auth] Account-related storage is behind the current schema. Falling back to session payloads without account details.');
+}
+
+function isPhoneVerificationStorageUnavailable(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+    return false;
+  }
+
+  if (!['P2021', 'P2022'].includes(error.code)) {
+    return false;
+  }
+
+  const details = `${error.message} ${JSON.stringify(error.meta ?? {})}`;
+  return details.includes('PhoneVerificationChallenge')
+    || details.includes('Usuario.phone')
+    || details.includes('phoneVerifiedAt')
+    || details.includes('phoneVerificationRequestedAt');
+}
+
+function logPhoneVerificationStorageWarning() {
+  if (phoneVerificationStorageWarningLogged) {
+    return;
+  }
+
+  phoneVerificationStorageWarningLogged = true;
+  console.warn('[auth] Phone verification storage is behind the current schema. Falling back to legacy security status without phone verification challenge details.');
 }
 
 export async function findUserForAuth(where: { id: string } | { email: string }) {
@@ -747,36 +773,85 @@ function serializeTrustedDevice(device: { id: string; deviceLabel: string | null
 }
 
 async function buildSecurityStatus(userId: string) {
-  const [user, latestPhoneChallenge] = await Promise.all([
-    prisma.usuario.findUniqueOrThrow({
-      where: { id: userId },
+  const securityUserSelect = {
+    id: true,
+    email: true,
+    phone: true,
+    emailVerifiedAt: true,
+    phoneVerifiedAt: true,
+    phoneVerificationRequestedAt: true,
+    twoFactorEnabled: true,
+    twoFactorMethod: true,
+    twoFactorRecoveryCodesJson: true,
+    trustedDevices: {
+      where: { revokedAt: null },
+      orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
       select: {
         id: true,
-        email: true,
-        phone: true,
-        emailVerifiedAt: true,
-        phoneVerifiedAt: true,
-        phoneVerificationRequestedAt: true,
-        twoFactorEnabled: true,
-        twoFactorMethod: true,
-        twoFactorRecoveryCodesJson: true,
-        trustedDevices: {
-          where: { revokedAt: null },
-          orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
-          select: {
-            id: true,
-            deviceLabel: true,
-            userAgent: true,
-            ip: true,
-            expiresAt: true,
-            createdAt: true,
-            lastUsedAt: true,
-            revokedAt: true,
-          },
-        },
+        deviceLabel: true,
+        userAgent: true,
+        ip: true,
+        expiresAt: true,
+        createdAt: true,
+        lastUsedAt: true,
+        revokedAt: true,
       },
-    }),
-    prisma.phoneVerificationChallenge.findFirst({
+    },
+  } satisfies Prisma.UsuarioSelect;
+  const securityUserLegacySelect = {
+    id: true,
+    email: true,
+    emailVerifiedAt: true,
+    twoFactorEnabled: true,
+    twoFactorMethod: true,
+    twoFactorRecoveryCodesJson: true,
+    trustedDevices: {
+      where: { revokedAt: null },
+      orderBy: [{ lastUsedAt: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        deviceLabel: true,
+        userAgent: true,
+        ip: true,
+        expiresAt: true,
+        createdAt: true,
+        lastUsedAt: true,
+        revokedAt: true,
+      },
+    },
+  } satisfies Prisma.UsuarioSelect;
+
+  let user:
+    | Prisma.UsuarioGetPayload<{ select: typeof securityUserSelect }>
+    | Prisma.UsuarioGetPayload<{ select: typeof securityUserLegacySelect }>;
+
+  try {
+    user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: userId },
+      select: securityUserSelect,
+    });
+  } catch (error) {
+    if (!isPhoneVerificationStorageUnavailable(error)) {
+      throw error;
+    }
+
+    logPhoneVerificationStorageWarning();
+    user = await prisma.usuario.findUniqueOrThrow({
+      where: { id: userId },
+      select: securityUserLegacySelect,
+    });
+  }
+
+  let latestPhoneChallenge: {
+    status: 'PENDING' | 'VERIFIED' | 'EXPIRED' | 'BLOCKED' | 'CANCELLED';
+    attempts: number;
+    maxAttempts: number;
+    cooldownUntil: Date | null;
+    expiresAt: Date;
+  } | null = null;
+
+  try {
+    latestPhoneChallenge = await prisma.phoneVerificationChallenge.findFirst({
       where: { userId },
       orderBy: [{ createdAt: 'desc' }],
       select: {
@@ -786,12 +861,22 @@ async function buildSecurityStatus(userId: string) {
         cooldownUntil: true,
         expiresAt: true,
       },
-    }),
-  ]);
+    });
+  } catch (error) {
+    if (!isPhoneVerificationStorageUnavailable(error)) {
+      throw error;
+    }
+
+    logPhoneVerificationStorageWarning();
+  }
+
+  const phone = 'phone' in user ? user.phone : null;
+  const phoneVerifiedAt = 'phoneVerifiedAt' in user ? user.phoneVerifiedAt : null;
+  const phoneVerificationRequestedAt = 'phoneVerificationRequestedAt' in user ? user.phoneVerificationRequestedAt : null;
 
   const challengeExpired = latestPhoneChallenge?.status === 'PENDING'
     && latestPhoneChallenge.expiresAt.getTime() <= Date.now();
-  const phoneVerificationStatus = user.phoneVerifiedAt
+  const phoneVerificationStatus = phoneVerifiedAt
     ? 'VERIFIED'
     : latestPhoneChallenge?.status === 'BLOCKED'
       ? 'BLOCKED'
@@ -808,12 +893,12 @@ async function buildSecurityStatus(userId: string) {
 
   return {
     email: user.email,
-    phone: user.phone,
+    phone,
     emailVerified: Boolean(user.emailVerifiedAt),
     emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
-    phoneVerified: Boolean(user.phoneVerifiedAt),
-    phoneVerifiedAt: user.phoneVerifiedAt?.toISOString() ?? null,
-    phoneVerificationRequestedAt: user.phoneVerificationRequestedAt?.toISOString() ?? null,
+    phoneVerified: Boolean(phoneVerifiedAt),
+    phoneVerifiedAt: phoneVerifiedAt?.toISOString() ?? null,
+    phoneVerificationRequestedAt: phoneVerificationRequestedAt?.toISOString() ?? null,
     phoneVerificationPending: phoneVerificationStatus === 'PENDING',
     phoneVerificationStatus,
     phoneVerificationExpiresAt: latestPhoneChallenge?.expiresAt?.toISOString() ?? null,
