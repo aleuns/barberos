@@ -8,8 +8,73 @@ import { useI18n } from '../shared/i18n/i18n';
 
 const publicProfessionalTrialBenefitCode = 'LANDING30';
 
+type RegisterAccessDecision = {
+  canAccessDashboard: boolean;
+  redirectTo?: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled' | null;
+};
+
+type RegisterSubscription = {
+  status: string;
+  provider?: string | null;
+} | null;
+
+type PostRegisterDestination = {
+  to: string;
+  replace: boolean;
+};
+
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function resolveLegacyRegisterFallback(subscription: RegisterSubscription): PostRegisterDestination {
+  if (!subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE') {
+    return { to: '/app/onboarding', replace: false };
+  }
+
+  if (subscription.status === 'PENDING_PAYMENT') {
+    return { to: '/payment/pending?provider=mercado_pago', replace: true };
+  }
+
+  if (subscription.status === 'PENDING_ACTIVATION') {
+    return { to: '/payment/pending?provider=manual', replace: true };
+  }
+
+  return { to: '/payment/failure?provider=mercado_pago', replace: true };
+}
+
+export function resolvePostRegisterDestination(input: {
+  accessDecision?: RegisterAccessDecision | null;
+  subscription?: RegisterSubscription;
+}): PostRegisterDestination {
+  const accessDecision = input.accessDecision;
+  const subscription = input.subscription ?? null;
+
+  if (accessDecision) {
+    if (accessDecision.canAccessDashboard) {
+      return { to: '/app/onboarding', replace: false };
+    }
+
+    if (accessDecision.redirectTo === '/payment/pending') {
+      return {
+        to: subscription?.provider === 'MANUAL' ? '/payment/pending?provider=manual' : '/payment/pending?provider=mercado_pago',
+        replace: true,
+      };
+    }
+
+    if (accessDecision.redirectTo === '/payment/suspended') {
+      return { to: '/payment/suspended', replace: true };
+    }
+
+    if (accessDecision.redirectTo === '/payment/cancelled') {
+      return { to: '/payment/cancelled', replace: true };
+    }
+
+    return { to: '/app/onboarding', replace: false };
+  }
+
+  // Temporary compatibility fallback for legacy sessions that do not yet include accessDecision.
+  return resolveLegacyRegisterFallback(subscription);
 }
 
 const countryOptions = listBillingCountryOptions();
@@ -213,25 +278,10 @@ export function RegisterPage() {
     accessDecision?: { canAccessDashboard: boolean; redirectTo: '/app' | '/payment/pending' | '/payment/suspended' | '/payment/cancelled' } | null;
     registerBenefitCode?: { applied: boolean; message: string } | null;
   }) {
-    const accessDecision = session.accessDecision;
-    const subscription = session.account?.subscription;
-    const destination = accessDecision
-      ? accessDecision.canAccessDashboard
-        ? { to: '/app/onboarding', replace: false }
-        : accessDecision.redirectTo === '/payment/pending'
-          ? { to: subscription?.provider === 'MANUAL' ? '/payment/pending?provider=manual' : '/payment/pending?provider=mercado_pago', replace: true }
-          : accessDecision.redirectTo === '/payment/suspended'
-            ? { to: '/payment/suspended', replace: true }
-            : accessDecision.redirectTo === '/payment/cancelled'
-              ? { to: '/payment/cancelled', replace: true }
-              : { to: '/app/onboarding', replace: false }
-      : !subscription || subscription.status === 'TRIAL' || subscription.status === 'ACTIVE'
-        ? { to: '/app/onboarding', replace: false }
-        : subscription.status === 'PENDING_PAYMENT'
-          ? { to: '/payment/pending?provider=mercado_pago', replace: true }
-          : subscription.status === 'PENDING_ACTIVATION'
-            ? { to: '/payment/pending?provider=manual', replace: true }
-            : { to: '/payment/failure?provider=mercado_pago', replace: true };
+    const destination = resolvePostRegisterDestination({
+      accessDecision: session.accessDecision,
+      subscription: session.account?.subscription,
+    });
 
     if (session.registerBenefitCode) {
       setRegisterNotice({
