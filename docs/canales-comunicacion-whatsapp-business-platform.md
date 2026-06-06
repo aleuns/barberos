@@ -868,6 +868,54 @@ Usar WhatsApp para acompañar el flujo de agenda y reservas públicas.
 
 - los eventos de agenda pueden disparar comunicación transaccional sin acoplarse a Meta
 
+### Fase 6.1 — Slice preparado: reservas públicas acompañadas por WhatsApp
+
+Objetivo de este slice de diseño:
+
+- permitir que la landing pública separe dos decisiones de UX:
+- cómo se confirma la reserva
+- si se abre WhatsApp al finalizar
+
+Flujo buscado:
+
+1. el cliente entra a la landing pública de la barbería
+2. puede completar una solicitud de turno o iniciar el contacto desde el botón de WhatsApp
+3. Barberos.Fashion genera o acompaña la solicitud con un resumen simple y un código público de referencia
+4. el cliente abre WhatsApp y envía el mensaje desde su propio teléfono
+5. como el primer mensaje lo envía el cliente final, la conversación queda iniciada por el cliente
+6. si el WhatsApp usado es el asistido por BarberOS, el sistema recibe el mensaje, busca el código de referencia y asocia la conversación con la reserva correspondiente
+7. si no encuentra una reserva asociada, el mensaje se trata como consulta general y se muestra como aviso para el negocio
+8. BarberOS puede responder dentro de esa conversación sin iniciar un mensaje frío desde la plataforma
+
+Ejemplos esperados:
+
+- Solicitud con código:
+	`Hola, quiero confirmar esta solicitud de turno. Barbería: Moreno's. Servicio: Corte. Día: viernes. Hora: 16:00. Código: BF-8H3K2.`
+- WhatsApp directo desde landing:
+	`Hola, quiero sacar un turno en Moreno's.`
+- Cliente consulta cambios:
+	`Hola, quiero cambiar el turno de mañana.`
+
+Comportamiento esperado por etapa:
+
+- si llega un código público válido, el mensaje se vincula con la solicitud o reserva correspondiente
+- si no llega código y no hay una coincidencia clara por teléfono, el mensaje queda como consulta general para revisión humana
+- si hay varias reservas futuras posibles para el mismo número, el caso queda preparado para pedir aclaración en una etapa posterior
+
+Fuera de alcance en este slice:
+
+- no implementar todavía un árbol guiado de preguntas dentro del chat
+- no implementar IA, campañas ni respuestas automáticas complejas
+- no romper ni reemplazar las reservas públicas actuales
+
+Preparación UX y compatibilidad:
+
+- la configuración de Landing debe presentar WhatsApp como una decisión posterior a la confirmación de la reserva, no como una tercera forma principal que compite con el calendario
+- `CALENDAR_AUTO` sigue representando confirmación automática sin WhatsApp al finalizar
+- `CALENDAR_REQUEST` sigue representando solicitud para aprobar sin WhatsApp al finalizar
+- `WHATSAPP` se mantiene como compatibilidad del flujo actual donde la continuidad ocurre por WhatsApp
+- el modo `WhatsApp asistido por BarberOS` puede quedar visible como preparación de producto, pero deshabilitado con `Próximamente` hasta que exista soporte completo de asociación por código y manejo conversacional
+
 ### Fase 7 — Bandeja conversacional barbería ↔ cliente
 
 **Objetivo**

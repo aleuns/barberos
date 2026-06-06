@@ -131,4 +131,25 @@ describe('PublicLandingSettings', () => {
     expect(screen.getByText('La landing pública depende de las features efectivas de la cuenta. Revisá el plan y los beneficios activos para esta cuenta.')).toBeTruthy();
     expect(screen.queryByText('Disponible en Profesional y Multi Sucursal')).toBeNull();
   });
+
+  it('separa la confirmación de reserva del uso de WhatsApp y elimina los labels viejos', () => {
+    render(
+      <MemoryRouter>
+        <PublicLandingSettings {...buildProps()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByText('¿Cómo querés confirmar las reservas?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Confirmación automática').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Solicitud para aprobar').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('¿Querés usar WhatsApp al finalizar?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('No usar WhatsApp').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Abrir WhatsApp al finalizar').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('¿A qué WhatsApp escriben?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('WhatsApp de mi negocio').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('WhatsApp asistido por BarberOS').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Próximamente').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Calendar Auto')).toBeNull();
+    expect(screen.queryByText('Calendar Request')).toBeNull();
+  });
 });

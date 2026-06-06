@@ -1,4 +1,4 @@
-import type { Dispatch, FormEvent, ReactNode, SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react';
 import { normalizeWhatsappPhone } from '@barberos/shared';
 import { ImageUploadCard } from '../../components/ImageUploadCard';
 import { UpgradePlanCard } from '../../components/UpgradePlanCard';
@@ -139,6 +139,37 @@ export function PublicLandingSettings({
   const overlayBenefitMessage = accessSource === 'ACCESS_OVERLAY'
     ? `Función habilitada por beneficio activo: ${activeOverlayDisplayName ?? 'Overlay de acceso activo'}.`
     : null;
+  const [bookingConfirmationPreference, setBookingConfirmationPreference] = useState<'CALENDAR_AUTO' | 'CALENDAR_REQUEST'>(
+    landingForm.bookingMode === 'CALENDAR_AUTO' ? 'CALENDAR_AUTO' : 'CALENDAR_REQUEST',
+  );
+
+  useEffect(() => {
+    if (landingForm.bookingMode === 'CALENDAR_AUTO' || landingForm.bookingMode === 'CALENDAR_REQUEST') {
+      setBookingConfirmationPreference(landingForm.bookingMode);
+    }
+  }, [landingForm.bookingMode]);
+
+  const opensWhatsappAtEnd = landingForm.bookingMode === 'WHATSAPP';
+
+  function selectConfirmationPreference(nextMode: 'CALENDAR_AUTO' | 'CALENDAR_REQUEST') {
+    setBookingConfirmationPreference(nextMode);
+    if (!opensWhatsappAtEnd) {
+      setLandingForm((current) => ({ ...current, bookingMode: nextMode }));
+    }
+  }
+
+  function setWhatsappAtEnd(enabled: boolean) {
+    if (enabled) {
+      const nextConfirmationPreference = bookingConfirmationPreference === 'CALENDAR_AUTO'
+        ? 'CALENDAR_REQUEST'
+        : bookingConfirmationPreference;
+      setBookingConfirmationPreference(nextConfirmationPreference);
+      setLandingForm((current) => ({ ...current, bookingMode: 'WHATSAPP' }));
+      return;
+    }
+
+    setLandingForm((current) => ({ ...current, bookingMode: bookingConfirmationPreference }));
+  }
 
   if (!canConfigureLanding) {
     return (
@@ -233,60 +264,131 @@ export function PublicLandingSettings({
               </span>
               <span className="mt-2 block text-stone-500">
                 {canConfigurePublicBooking
-                  ? 'Elegí si la landing deriva por WhatsApp, toma solicitudes manuales o confirma turnos automáticamente.'
+                  ? 'Definí cómo se confirma la reserva y si querés abrir WhatsApp al finalizar.'
                   : 'Tu acceso efectivo actual no permite habilitar reservas públicas desde la landing.'}
               </span>
 
               {canConfigurePublicBooking ? (
                 <div className="mt-4 space-y-4">
-                  <div className="grid gap-3 md:grid-cols-3">
-                    <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_AUTO' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>
-                      <span className="flex items-start gap-3">
-                        <input
-                          type="radio"
-                          name="bookingMode"
-                          checked={landingForm.bookingMode === 'CALENDAR_AUTO'}
-                          onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_AUTO' }))}
-                          disabled={!landingForm.bookingEnabled}
-                        />
-                        <span>
-                          <span className="block font-medium text-ink">Calendar Auto</span>
-                          <span className="mt-1 block text-sm text-stone-500">El cliente toma un hold, confirma datos y el turno real se crea automáticamente.</span>
+                  <div className="space-y-3 rounded-2xl border border-stone-200 bg-stone-50/80 p-3">
+                    <p className="text-sm font-medium text-ink">¿Cómo querés confirmar las reservas?</p>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <label className={`rounded-2xl border px-4 py-4 ${bookingConfirmationPreference === 'CALENDAR_AUTO' ? 'border-ink bg-white' : 'border-stone-200 bg-white'} ${opensWhatsappAtEnd ? 'opacity-60' : ''}`}>
+                        <span className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            name="bookingConfirmationPreference"
+                            checked={bookingConfirmationPreference === 'CALENDAR_AUTO'}
+                            onChange={() => selectConfirmationPreference('CALENDAR_AUTO')}
+                            disabled={!landingForm.bookingEnabled || opensWhatsappAtEnd}
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">Confirmación automática</span>
+                            <span className="mt-1 block text-sm text-stone-500">El cliente elige un horario disponible y el turno queda confirmado automáticamente.</span>
+                            {opensWhatsappAtEnd ? <span className="mt-2 block text-xs font-medium text-stone-500">Próximamente</span> : null}
+                          </span>
                         </span>
-                      </span>
-                    </label>
+                      </label>
 
-                    <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_REQUEST' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>
-                      <span className="flex items-start gap-3">
-                        <input
-                          type="radio"
-                          name="bookingMode"
-                          checked={landingForm.bookingMode === 'CALENDAR_REQUEST'}
-                          onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'CALENDAR_REQUEST' }))}
-                          disabled={!landingForm.bookingEnabled}
-                        />
-                        <span>
-                          <span className="block font-medium text-ink">Calendar Request</span>
-                          <span className="mt-1 block text-sm text-stone-500">El público propone horario y el equipo lo aprueba desde el panel interno.</span>
+                      <label className={`rounded-2xl border px-4 py-4 ${bookingConfirmationPreference === 'CALENDAR_REQUEST' ? 'border-ink bg-white' : 'border-stone-200 bg-white'}`}>
+                        <span className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            name="bookingConfirmationPreference"
+                            checked={bookingConfirmationPreference === 'CALENDAR_REQUEST'}
+                            onChange={() => selectConfirmationPreference('CALENDAR_REQUEST')}
+                            disabled={!landingForm.bookingEnabled}
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">Solicitud para aprobar</span>
+                            <span className="mt-1 block text-sm text-stone-500">El cliente propone un horario y vos lo aprobás antes de confirmarlo.</span>
+                          </span>
                         </span>
-                      </span>
-                    </label>
+                      </label>
+                    </div>
+                  </div>
 
-                    <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'WHATSAPP' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>
-                      <span className="flex items-start gap-3">
-                        <input
-                          type="radio"
-                          name="bookingMode"
-                          checked={landingForm.bookingMode === 'WHATSAPP'}
-                          onChange={() => setLandingForm((current) => ({ ...current, bookingMode: 'WHATSAPP' }))}
-                          disabled={!landingForm.bookingEnabled}
-                        />
-                        <span>
-                          <span className="block font-medium text-ink">WhatsApp</span>
-                          <span className="mt-1 block text-sm text-stone-500">El cliente elige profesional y servicios, ve el resumen y continúa la conversación por WhatsApp.</span>
+                  <div className="space-y-3 rounded-2xl border border-stone-200 bg-stone-50/80 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm font-medium text-ink">¿Querés usar WhatsApp al finalizar?</p>
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-800">Recomendado</span>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <label className={`rounded-2xl border px-4 py-4 ${!opensWhatsappAtEnd ? 'border-ink bg-white' : 'border-stone-200 bg-white'}`}>
+                        <span className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            name="bookingWhatsappAfter"
+                            checked={!opensWhatsappAtEnd}
+                            onChange={() => setWhatsappAtEnd(false)}
+                            disabled={!landingForm.bookingEnabled}
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">No usar WhatsApp</span>
+                            <span className="mt-1 block text-sm text-stone-500">El cliente completa la reserva desde la landing y vos la gestionás desde el panel.</span>
+                          </span>
                         </span>
-                      </span>
-                    </label>
+                      </label>
+
+                      <label className={`rounded-2xl border px-4 py-4 ${opensWhatsappAtEnd ? 'border-ink bg-white' : 'border-stone-200 bg-white'}`}>
+                        <span className="flex items-start gap-3">
+                          <input
+                            type="radio"
+                            name="bookingWhatsappAfter"
+                            checked={opensWhatsappAtEnd}
+                            onChange={() => setWhatsappAtEnd(true)}
+                            disabled={!landingForm.bookingEnabled}
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">Abrir WhatsApp al finalizar</span>
+                            <span className="mt-1 block text-sm text-stone-500">Después de cargar la reserva, el cliente puede continuar por WhatsApp.</span>
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                    <p className="text-sm text-stone-500">Ideal para continuar la conversación sin perder los datos cargados.</p>
+
+                    {opensWhatsappAtEnd ? (
+                      <div className="space-y-3 rounded-2xl border border-stone-200 bg-white px-4 py-4">
+                        <p className="text-sm font-medium text-ink">¿A qué WhatsApp escriben?</p>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <label className="rounded-2xl border border-ink bg-stone-50 px-4 py-4">
+                            <span className="flex items-start gap-3">
+                              <input type="radio" checked readOnly />
+                              <span>
+                                <span className="block font-medium text-ink">WhatsApp de mi negocio</span>
+                                <span className="mt-1 block text-sm text-stone-500">Los clientes escriben al número de tu barbería o peluquería.</span>
+                              </span>
+                            </span>
+                          </label>
+
+                          <label className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 opacity-60">
+                            <span className="flex items-start gap-3">
+                              <input type="radio" disabled />
+                              <span>
+                                <span className="flex items-center gap-2 font-medium text-ink">
+                                  <span>WhatsApp asistido por BarberOS</span>
+                                  <span className="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-500">Próximamente</span>
+                                </span>
+                                <span className="mt-1 block text-sm text-stone-500">BarberOS reconoce la reserva y te avisa en el panel.</span>
+                              </span>
+                            </span>
+                          </label>
+                        </div>
+
+                        <label className="text-sm text-stone-700">
+                          <span className="mb-2 block font-medium">Número de WhatsApp del negocio</span>
+                          <input
+                            className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                            placeholder="5491155554444"
+                            value={landingForm.bookingWhatsapp}
+                            onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsapp: event.target.value }))}
+                          />
+                          <span className="mt-2 block text-stone-500">Usá formato internacional sin `00`. Ejemplo: 5491155554444.</span>
+                          {landingForm.bookingWhatsapp && !normalizeWhatsappPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido en formato internacional.</span> : null}
+                        </label>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
@@ -318,33 +420,6 @@ export function PublicLandingSettings({
                 ))}
               </div>
             </div>
-
-            {landingForm.bookingEnabled && landingForm.bookingMode === 'WHATSAPP' ? (
-              <>
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">WhatsApp para reservas</span>
-                  <input
-                    className="w-full rounded-2xl border border-stone-300 px-4 py-3"
-                    placeholder="5491155554444"
-                    value={landingForm.bookingWhatsapp}
-                    onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsapp: event.target.value }))}
-                  />
-                  <span className="mt-2 block text-stone-500">Usá formato internacional sin `00`. Ejemplo: 5491155554444.</span>
-                  {landingForm.bookingWhatsapp && !normalizeWhatsappPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido en formato internacional.</span> : null}
-                </label>
-
-                <label className="text-sm text-stone-700 md:col-span-2">
-                  <span className="mb-2 block font-medium">Texto inicial opcional para WhatsApp</span>
-                  <textarea
-                    className="min-h-[120px] w-full rounded-2xl border border-stone-300 px-4 py-3"
-                    value={landingForm.bookingWhatsappText}
-                    onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsappText: event.target.value }))}
-                    placeholder="Hola, quiero coordinar un turno desde la landing."
-                  />
-                  <span className="mt-2 block text-stone-500">Se antepone al resumen automático con profesional, servicios, duración, total y Sucursal.</span>
-                </label>
-              </>
-            ) : null}
           </LandingGroup>
 
           <LandingGroup

@@ -287,13 +287,38 @@ function formatCurrency(value: number) {
 function getBookingModeLabel(mode: BookingMode) {
   switch (mode) {
     case 'WHATSAPP':
-      return 'WhatsApp';
+      return 'WhatsApp al finalizar';
     case 'CALENDAR_AUTO':
-      return 'Reserva automática';
+      return 'Confirmación automática';
     case 'CALENDAR_REQUEST':
-      return 'Solicitud con aprobación';
+      return 'Solicitud para aprobar';
     default:
       return 'Reserva pública';
+  }
+}
+
+export function resolvePublicBookingHeader(mode: BookingMode) {
+  switch (mode) {
+    case 'WHATSAPP':
+      return {
+        title: 'Cargá tu reserva y seguí por WhatsApp',
+        badge: 'WhatsApp al finalizar',
+      };
+    case 'CALENDAR_AUTO':
+      return {
+        title: 'Reserva con confirmación automática',
+        badge: 'Confirmación automática',
+      };
+    case 'CALENDAR_REQUEST':
+      return {
+        title: 'Reserva para aprobar',
+        badge: 'Solicitud para aprobar',
+      };
+    default:
+      return {
+        title: 'Reserva pública',
+        badge: 'Reserva pública',
+      };
   }
 }
 
@@ -413,6 +438,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const bookingConfig = data.landing.booking;
   const settings = bookingConfig.settings;
   const activeMode = bookingConfig.mode;
+    const bookingHeader = resolvePublicBookingHeader(activeMode);
   const bookableBranches = useMemo(
     () => data.branches.filter((branch) => branch.active),
     [data.branches],
@@ -1192,12 +1218,10 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-[11px] uppercase tracking-[0.24em] text-white/45">Reservas publicas</p>
-          <h2 className="mt-2 text-2xl font-semibold">
-            {activeMode === 'WHATSAPP' ? 'Coordina tu turno por WhatsApp' : activeMode === 'CALENDAR_AUTO' ? 'Reserva instantanea' : 'Solicitud de turno'}
-          </h2>
+          <h2 className="mt-2 text-2xl font-semibold">{bookingHeader.title}</h2>
         </div>
         <span className="rounded-full border border-white/15 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/65">
-          {activeMode === 'WHATSAPP' ? 'WhatsApp' : activeMode === 'CALENDAR_AUTO' ? 'Auto' : 'Request'}
+          {bookingHeader.badge}
         </span>
       </div>
 
