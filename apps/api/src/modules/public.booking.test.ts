@@ -26,7 +26,7 @@ type BookingFixture = {
 };
 
 async function createPublicBookingFixture(
-  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' = 'PROFESSIONAL',
+  plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' = 'MULTI_BRANCH',
   enabled = true,
   multiBranch = false,
   bookingMode: 'CALENDAR_AUTO' | 'CALENDAR_REQUEST' | 'WHATSAPP' = 'CALENDAR_AUTO',
@@ -531,7 +531,7 @@ test('GET /api/public/landing/by-slug/:slug/availability incluye horarios no dis
 
 test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicitudes públicas pendientes', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({
@@ -672,7 +672,7 @@ test('POST /api/public/landing/by-slug/:slug/bookings confirma un hold y crea tu
 
 test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiva cuando la policy es BLOCK', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({
@@ -722,7 +722,7 @@ test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiv
 
 test('POST /api/public-booking-requests/:id/approve permite forzar una solicitud conflictiva cuando la policy es WARN', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({
@@ -783,7 +783,7 @@ test('POST /api/public-booking-requests/:id/approve permite forzar una solicitud
 
 test('POST /api/public-booking-requests/:id/approve aprueba solicitud conflictiva cuando la policy es ALLOW', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({
@@ -831,7 +831,7 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud conflictiv
 
 test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública sin conflicto y crea turno', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({
@@ -880,7 +880,7 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública s
 
 test('POST /api/public/landing/by-slug/:slug/bookings rechaza si la landing no está habilitada', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', false);
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', false);
 
   try {
     const response = await app.inject({
@@ -926,7 +926,7 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza si la cuenta no ti
 
 test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos privados internos', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'WHATSAPP');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
 
   try {
     const response = await app.inject({
@@ -938,9 +938,9 @@ test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos priv
     const body = response.json();
     assert.equal(body.landing.booking.mode, 'WHATSAPP');
     assert.equal(body.landing.booking.whatsapp, '+54 9 11 5555-4444');
-    assert.equal(body.account.realPlan, 'PROFESSIONAL');
-    assert.equal(body.account.effectivePlan, 'PROFESSIONAL');
-    assert.equal(body.account.features.multiBranch, false);
+    assert.equal(body.account.realPlan, 'MULTI_BRANCH');
+    assert.equal(body.account.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(body.account.features.multiBranch, true);
     assert.equal('barberiaId' in body.landing, false);
     assert.equal('bookingWhatsappText' in body, false);
   } finally {
@@ -951,7 +951,7 @@ test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos priv
 
 test('POST /api/public/landing/by-slug/:slug/bookings rechaza cuando la landing usa modo WHATSAPP', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'WHATSAPP');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
 
   try {
     const response = await app.inject({
@@ -976,9 +976,87 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza cuando la landing 
   }
 });
 
+test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en espera y handoff cuando usa WhatsApp asistido', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    await prisma.landingConfig.update({
+      where: { barberiaId: fixture.barberiaId },
+      data: {
+        bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'ASSISTED',
+        bookingWhatsapp: '+54 9 11 5555-4444',
+      },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 3,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        customerName: 'Camila Torres',
+        customerPhone: '5491166667777',
+        customerEmail: 'camila@example.com',
+        message: 'Quiero confirmar por WhatsApp.',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      request: { id: string; status: string; publicRef: string | null; publicRefExpiresAt: string | null; whatsappHandoffStatus: string | null };
+      handoff: { destination: string; publicRef: string; whatsappUrl: string | null; whatsappMessage: string; expiresAt: string } | null;
+    };
+
+    assert.equal(body.request.status, 'WAITING_WHATSAPP_CONFIRMATION');
+    assert.equal(body.request.whatsappHandoffStatus, 'WAITING');
+    assert.match(body.request.publicRef ?? '', /^BF-[A-Z0-9]{6}$/);
+    assert.equal(body.handoff?.destination, 'ASSISTED');
+    assert.equal(body.handoff?.publicRef, body.request.publicRef);
+    assert.ok(body.handoff?.whatsappUrl?.startsWith('https://wa.me/5491155554444?text='));
+    assert.match(body.handoff?.whatsappMessage ?? '', /Código: BF-[A-Z0-9]{6}/);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: body.request.id } });
+    assert.equal(request.status, 'WAITING_WHATSAPP_CONFIRMATION');
+    assert.equal(request.whatsappHandoffStatus, 'WAITING');
+    assert.equal(request.contactPhoneNormalized, '5491166667777');
+    assert.equal(await prisma.appNotification.count({ where: { entityId: request.id } }), 0);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/booking-holds limita intentos repetidos desde la misma IP', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true);
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true);
 
   try {
     await prisma.barbero.update({
@@ -1094,7 +1172,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds exige y respeta la Su
 
 test('POST /api/public-booking-requests/:id/notify reenvia email con Reply-To del salón y link seguro de portal', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
   const previousAppBaseUrl = process.env.APP_BASE_URL;
   const previousNodeEnv = process.env.NODE_ENV;
   const previousEncryptionKey = env.SYSTEM_SECRET_ENCRYPTION_KEY;
@@ -1168,7 +1246,7 @@ test('POST /api/public-booking-requests/:id/notify reenvia email con Reply-To de
 
 test('POST /api/public-booking-requests/:id/approve guarda el approvedTurnoId en la solicitud pública', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({
@@ -1210,7 +1288,7 @@ test('POST /api/public-booking-requests/:id/approve guarda el approvedTurnoId en
 
 test('POST /api/public/booking-access/:token/confirm registra confirmación del cliente y crea notificación interna', async () => {
   const app = await buildServer();
-  const fixture = await createPublicBookingFixture('PROFESSIONAL', true, false, 'CALENDAR_REQUEST');
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
     await prisma.barbero.update({

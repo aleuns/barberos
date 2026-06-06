@@ -409,11 +409,24 @@ enum PublicBookingBranchMode {
 }
 
 enum PublicBookingRequestStatus {
+  WAITING_WHATSAPP_CONFIRMATION
   PENDING
   APPROVED
   REJECTED
   CANCELLED
   EXPIRED
+}
+
+enum PublicBookingWhatsappHandoffStatus {
+  NONE
+  WAITING
+  RECEIVED
+  EXPIRED
+}
+
+enum PublicBookingWhatsappDestination {
+  BUSINESS
+  ASSISTED
 }
 
 enum PublicBookingHoldStatus {
@@ -521,6 +534,7 @@ enum PublicBookingAccessTokenPurpose {
 
 enum PublicBookingSource {
   PUBLIC_LANDING
+  WHATSAPP
 }
 
 enum ClienteSource {
@@ -1786,6 +1800,8 @@ model LandingConfig {
   enabled        Boolean  @default(false)
   bookingEnabled Boolean  @default(false)
   bookingMode    PublicBookingMode @default(WHATSAPP)
+  bookingConfirmationMode PublicBookingMode @default(CALENDAR_REQUEST)
+  bookingWhatsappDestination PublicBookingWhatsappDestination @default(BUSINESS)
   bookingWhatsapp String?
   bookingWhatsappText String?
   showAboutSection Boolean @default(true)
@@ -1909,12 +1925,19 @@ model PublicBookingRequest {
   customerId        String?
   customerName      String
   customerPhone     String
+  contactPhoneNormalized String?
   customerEmail     String?
   requestedStartsAt DateTime
   requestedEndsAt   DateTime
   message           String?
   status            PublicBookingRequestStatus @default(PENDING)
   source            PublicBookingSource        @default(PUBLIC_LANDING)
+  publicRef         String?                    @unique
+  publicRefExpiresAt DateTime?
+  whatsappHandoffStatus PublicBookingWhatsappHandoffStatus @default(NONE)
+  whatsappThreadId  String?
+  whatsappWaId      String?
+  receivedViaWhatsAppAt DateTime?
   createdAt         DateTime                   @default(now())
   updatedAt         DateTime                   @updatedAt
   approvedAt        DateTime?
@@ -1942,6 +1965,8 @@ model PublicBookingRequest {
   @@index([sucursalId, requestedStartsAt])
   @@index([barberId, requestedStartsAt])
   @@index([customerId])
+  @@index([contactPhoneNormalized, createdAt])
+  @@index([publicRef, publicRefExpiresAt])
 }
 
 model PublicBookingAccessToken {

@@ -93,6 +93,8 @@ type LandingConfigFormState = {
   landingEnabled: boolean;
   bookingEnabled: boolean;
   bookingMode: 'WHATSAPP' | 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
+  bookingConfirmationMode: 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
+  bookingWhatsappDestination: 'BUSINESS' | 'ASSISTED';
   bookingWhatsapp: string;
   bookingWhatsappText: string;
   showAboutSection: boolean;
@@ -222,6 +224,8 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     landingEnabled: false,
     bookingEnabled: false,
     bookingMode: 'WHATSAPP',
+    bookingConfirmationMode: 'CALENDAR_REQUEST',
+    bookingWhatsappDestination: 'BUSINESS',
     bookingWhatsapp: '',
     bookingWhatsappText: '',
     showAboutSection: true,
@@ -693,6 +697,8 @@ export function ConfiguracionPage() {
             ...landingData.config,
             bookingEnabled: landingData.config.bookingEnabled ?? false,
             bookingMode: landingData.config.bookingMode ?? 'WHATSAPP',
+            bookingConfirmationMode: landingData.config.bookingConfirmationMode ?? 'CALENDAR_REQUEST',
+            bookingWhatsappDestination: landingData.config.bookingWhatsappDestination ?? 'BUSINESS',
             bookingWhatsapp: landingData.config.bookingWhatsapp ?? '',
             bookingWhatsappText: landingData.config.bookingWhatsappText ?? '',
             showAboutSection: landingData.config.showAboutSection ?? true,
@@ -1093,8 +1099,23 @@ export function ConfiguracionPage() {
       return;
     }
 
-    if (landingForm.bookingEnabled && landingForm.bookingMode === 'WHATSAPP' && !normalizeWhatsappPhone(landingForm.bookingWhatsapp)) {
+    if (
+      landingForm.bookingEnabled
+      && landingForm.bookingMode === 'WHATSAPP'
+      && landingForm.bookingWhatsappDestination === 'BUSINESS'
+      && !normalizeWhatsappPhone(landingForm.bookingWhatsapp)
+    ) {
       setError('Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.');
+      return;
+    }
+
+    if (
+      landingForm.bookingEnabled
+      && landingForm.bookingMode === 'WHATSAPP'
+      && landingForm.bookingWhatsappDestination === 'ASSISTED'
+      && landingForm.bookingConfirmationMode !== 'CALENDAR_REQUEST'
+    ) {
+      setError('WhatsApp asistido por BarberOS por ahora funciona con solicitud para aprobar.');
       return;
     }
 

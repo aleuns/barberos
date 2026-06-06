@@ -3,6 +3,8 @@ import type { AppNotificationDto, NotificationStatus, NotificationUnreadCountDto
 import { canAccessPermission } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 
+type NotificationDbClient = Prisma.TransactionClient | typeof prisma;
+
 const userRoles: UserRole[] = ['OWNER', 'ADMIN', 'BARBERO', 'CAJERO', 'STOCK'];
 
 const notificationStatusToDb: Record<NotificationStatus, AppNotificationStatus> = {
@@ -223,7 +225,7 @@ function toNotificationDto(notification: AppNotification): AppNotificationDto {
 }
 
 export async function createAppointmentRequestNotifications(
-  tx: Prisma.TransactionClient,
+  tx: NotificationDbClient,
   input: {
     barberiaId: string;
     cuentaId: string | null;
@@ -279,7 +281,7 @@ export async function createAppointmentRequestNotifications(
 }
 
 export async function createAppointmentRequestUpdatedNotifications(
-  tx: Prisma.TransactionClient,
+  tx: NotificationDbClient,
   input: {
     barberiaId: string;
     cuentaId: string | null;
@@ -323,6 +325,59 @@ export async function createAppointmentRequestUpdatedNotifications(
       metadata: {
         source: 'PUBLIC_LANDING',
         requestId: input.requestId,
+      },
+    })),
+  });
+
+  return result.count;
+}
+
+export async function createPublicWhatsappLeadNotifications(
+  tx: NotificationDbClient,
+  input: {
+    barberiaId: string;
+    cuentaId: string | null;
+    leadId: string;
+    messagePreview: string;
+    occurredAt: Date;
+  },
+) {
+  const recipients = await tx.usuarioBarberia.findMany({
+    where: {
+      barberiaId: input.barberiaId,
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'appointments')),
+      },
+      usuario: { activo: true },
+    },
+    select: { usuarioId: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const targetUrl = '/app/notificaciones';
+  const preview = input.messagePreview.trim().slice(0, 120);
+  const result = await tx.appNotification.createMany({
+    data: recipients.map((recipient) => ({
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      userId: recipient.usuarioId,
+      type: 'PUBLIC_CONTACT_RECEIVED',
+      severity: 'ACTION_REQUIRED',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'APPOINTMENT_REQUESTS',
+      title: 'Nueva consulta por WhatsApp',
+      message: preview ? `Llegó una consulta por WhatsApp: ${preview}` : 'Llegó una consulta nueva por WhatsApp para revisar.',
+      targetUrl,
+      entityType: 'PUBLIC_BOOKING_LEAD',
+      entityId: input.leadId,
+      metadata: {
+        source: 'WHATSAPP',
+        leadId: input.leadId,
+        occurredAt: input.occurredAt.toISOString(),
       },
     })),
   });

@@ -404,12 +404,17 @@ export async function registerPublicRoutes(app: FastifyInstance) {
           status: result.request.status,
           requestedStartsAt: result.request.requestedStartsAt,
           requestedEndsAt: result.request.requestedEndsAt,
+          publicRef: result.request.publicRef,
+          publicRefExpiresAt: result.request.publicRefExpiresAt,
+          whatsappHandoffStatus: result.request.whatsappHandoffStatus,
         },
         branch: {
           sucursalId: result.availability.branch.id,
           name: result.availability.branch.nombre,
         },
         service: result.availability.service,
+        services: result.availability.services,
+        handoff: result.handoff,
       });
     } catch (error) {
       return reply.conflict(error instanceof Error ? error.message : 'No pudimos registrar la solicitud de turno.');

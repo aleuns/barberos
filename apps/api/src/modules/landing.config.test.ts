@@ -11,7 +11,7 @@ type LandingFixture = {
   ownerEmail: string;
 };
 
-async function createLandingFixture(): Promise<LandingFixture> {
+async function createLandingFixture(plan: 'PROFESSIONAL' | 'MULTI_BRANCH' = 'MULTI_BRANCH'): Promise<LandingFixture> {
   const suffix = `landing-config-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('secret123', 10);
 
@@ -27,14 +27,14 @@ async function createLandingFixture(): Promise<LandingFixture> {
   const account = await prisma.cuenta.create({
     data: {
       ownerId: owner.id,
-      plan: 'PROFESSIONAL',
+      plan,
       businessName: `Cuenta ${suffix}`,
       phone: '5491111111111',
       countryCode: 'AR',
       slug: `cuenta-${suffix}`,
       subscription: {
         create: {
-          plan: 'PROFESSIONAL',
+          plan,
           countryCode: 'AR',
           status: 'ACTIVE',
           provider: 'MANUAL',
@@ -99,6 +99,8 @@ function landingPayload(slug: string) {
     landingEnabled: true,
     bookingEnabled: true,
     bookingMode: 'CALENDAR_AUTO',
+    bookingConfirmationMode: 'CALENDAR_AUTO',
+    bookingWhatsappDestination: 'BUSINESS',
     bookingWhatsapp: '',
     bookingWhatsappText: '',
     landingSlug: slug,
@@ -309,6 +311,8 @@ test('PUT /api/landing-config guarda bookingMode WHATSAPP con número válido', 
       payload: {
         ...landingPayload('landing-whatsapp'),
         bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'BUSINESS',
         bookingWhatsapp: '+54 9 11 5555-4444',
         bookingWhatsappText: 'Quiero reservar por WhatsApp.',
       },
@@ -318,6 +322,8 @@ test('PUT /api/landing-config guarda bookingMode WHATSAPP con número válido', 
 
     const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
     assert.equal(saved.bookingMode, 'WHATSAPP');
+    assert.equal(saved.bookingConfirmationMode, 'CALENDAR_REQUEST');
+    assert.equal(saved.bookingWhatsappDestination, 'BUSINESS');
     assert.equal(saved.bookingWhatsapp, '+54 9 11 5555-4444');
   } finally {
     await cleanupLandingFixture(fixture);
@@ -340,6 +346,8 @@ test('PUT /api/landing-config rechaza reservas por WhatsApp sin número válido'
       payload: {
         ...landingPayload('landing-whatsapp-invalida'),
         bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'BUSINESS',
         bookingWhatsapp: '123',
       },
     });
@@ -347,6 +355,39 @@ test('PUT /api/landing-config rechaza reservas por WhatsApp sin número válido'
     assert.equal(response.statusCode, 422);
     const body = response.json() as { fields?: Record<string, string> };
     assert.equal(body.fields?.bookingWhatsapp, 'Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.');
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PUT /api/landing-config guarda WhatsApp asistido por BarberOS para solicitud con aprobación', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture('MULTI_BRANCH');
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-whatsapp-assisted'),
+        bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'ASSISTED',
+        bookingWhatsapp: '+54 9 11 5555-4444',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(saved.bookingMode, 'WHATSAPP');
+    assert.equal(saved.bookingConfirmationMode, 'CALENDAR_REQUEST');
+    assert.equal(saved.bookingWhatsappDestination, 'ASSISTED');
   } finally {
     await cleanupLandingFixture(fixture);
     await app.close();

@@ -3,6 +3,7 @@ import { CommunicationWebhookProcessingStatus, ConversationDirection, Conversati
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { resolveCommunicationProvider, type ConversationActorKind, type ConversationChannel, type ConversationProvider, type ConversationSendTextInput } from './communication-providers.service';
+import { handleIncomingWhatsappAssistedBookingMessage } from './public-booking';
 import { systemSettingsService } from './system-settings.service';
 
 type IncomingWhatsAppEvent = {
@@ -1314,7 +1315,7 @@ export async function ingestWhatsAppWebhook(input: {
       occurredAt,
     });
 
-    await persistConversationMessage({
+    const storedMessage = await persistConversationMessage({
       threadId: thread.id,
       channel: 'WHATSAPP',
       provider: 'META_CLOUD',
@@ -1337,6 +1338,46 @@ export async function ingestWhatsAppWebhook(input: {
       barberiaId: context.barberiaId,
       sucursalId: context.sucursalId,
     });
+
+    if (event.kind === 'message') {
+      const bookingMatch = await handleIncomingWhatsappAssistedBookingMessage({
+        text: event.text,
+        phoneNumber: event.phoneNumber,
+        waId: event.waId,
+        threadId: thread.id,
+        occurredAt: event.occurredAt ?? occurredAt,
+      });
+
+      if (bookingMatch.kind === 'REQUEST_MATCHED') {
+        await prisma.conversationThread.update({
+          where: { id: thread.id },
+          data: {
+            participantKind: ConversationParticipantKind.CLIENTE,
+            resolutionStatus: ConversationResolutionStatus.RESOLVED,
+            resolutionSource: `PUBLIC_BOOKING_${bookingMatch.matchedBy}`,
+            clienteId: bookingMatch.customerId,
+            barberiaId: bookingMatch.barberiaId,
+            sucursalId: bookingMatch.sucursalId,
+          },
+        });
+
+        await prisma.conversationMessage.update({
+          where: { id: storedMessage.id },
+          data: {
+            clienteId: bookingMatch.customerId,
+            barberiaId: bookingMatch.barberiaId,
+            sucursalId: bookingMatch.sucursalId,
+            payloadJson: {
+              waId: event.waId,
+              displayName: event.displayName,
+              resolutionStatus: 'RESOLVED',
+              resolutionSource: `PUBLIC_BOOKING_${bookingMatch.matchedBy}`,
+              publicBookingRequestId: bookingMatch.requestId,
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
+    }
 
     processedEventCount += 1;
     if (event.kind === 'message') {

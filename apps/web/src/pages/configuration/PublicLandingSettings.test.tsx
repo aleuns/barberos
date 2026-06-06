@@ -35,6 +35,8 @@ function buildProps(overrides?: Partial<ComponentProps<typeof PublicLandingSetti
       landingEnabled: true,
       bookingEnabled: true,
       bookingMode: 'WHATSAPP',
+      bookingConfirmationMode: 'CALENDAR_REQUEST',
+      bookingWhatsappDestination: 'ASSISTED',
       bookingWhatsapp: '',
       bookingWhatsappText: '',
       showAboutSection: true,
@@ -148,8 +150,11 @@ describe('PublicLandingSettings', () => {
     expect(screen.getAllByText('¿A qué WhatsApp escriben?').length).toBeGreaterThan(0);
     expect(screen.getAllByText('WhatsApp de mi negocio').length).toBeGreaterThan(0);
     expect(screen.getAllByText('WhatsApp asistido por BarberOS').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Próximamente').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Próximamente')).toBeNull();
     expect(screen.queryByText('Calendar Auto')).toBeNull();
     expect(screen.queryByText('Calendar Request')).toBeNull();
+    const assistedRadios = screen.getAllByRole('radio', { name: /WhatsApp asistido por BarberOS/i });
+    expect(assistedRadios.length).toBeGreaterThan(0);
+    expect(assistedRadios.some((radio) => !(radio as HTMLInputElement).disabled)).toBe(true);
   });
 });

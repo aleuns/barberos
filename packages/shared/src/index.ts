@@ -743,9 +743,10 @@ export const MAX_BANNER_PHRASE_LENGTH = 90;
 export const publicBookingModeSchema = z.enum(['WHATSAPP', 'CALENDAR_REQUEST', 'CALENDAR_AUTO']);
 export const appointmentOverlapPolicySchema = z.enum(['BLOCK', 'WARN', 'ALLOW']);
 export const publicBookingBranchModeSchema = z.enum(['CHOOSE_BRANCH', 'DEFAULT_BRANCH', 'AUTO_BY_AVAILABILITY']);
-export const publicBookingRequestStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']);
+export const publicBookingRequestStatusSchema = z.enum(['WAITING_WHATSAPP_CONFIRMATION', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']);
 export const publicBookingHoldStatusSchema = z.enum(['ACTIVE', 'CONFIRMED', 'EXPIRED', 'CANCELLED']);
 export const publicBookingLeadStatusSchema = z.enum(['NEW', 'CONTACTED', 'CONVERTED', 'DISCARDED']);
+export const publicBookingWhatsappDestinationSchema = z.enum(['BUSINESS', 'ASSISTED']);
 export const clienteSourceSchema = z.enum(['ADMIN', 'PUBLIC_LANDING', 'WHATSAPP', 'IMPORT']);
 export const preferredContactChannelSchema = z.enum(['WHATSAPP', 'EMAIL', 'SMS']);
 
@@ -770,6 +771,16 @@ type WhatsappBookingMessageParams = {
   branchPhone?: string | null;
 };
 
+type WhatsappBookingHandoffMessageParams = {
+  businessName: string;
+  branchName?: string | null;
+  serviceNames: string[];
+  professionalName?: string | null;
+  dateLabel: string;
+  timeLabel: string;
+  publicRef: string;
+};
+
 export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams) {
   const lines = [
     'Hola, quiero coordinar una reserva desde la landing.',
@@ -781,6 +792,22 @@ export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams
     params.branchName ? `Sucursal: ${params.branchName}` : null,
     params.branchAddress ? `Direccion: ${params.branchAddress}` : null,
     params.branchPhone ? `Telefono sucursal: ${params.branchPhone}` : null,
+  ].filter((line): line is string => Boolean(line));
+
+  return lines.join('\n');
+}
+
+export function buildWhatsappBookingHandoffMessage(params: WhatsappBookingHandoffMessageParams) {
+  const lines = [
+    'Hola, quiero confirmar esta solicitud de turno:',
+    '',
+    `Barbería: ${params.businessName}`,
+    params.branchName ? `Sucursal: ${params.branchName}` : null,
+    `Servicio: ${params.serviceNames.join(', ')}`,
+    params.professionalName ? `Profesional: ${params.professionalName}` : null,
+    `Día: ${params.dateLabel}`,
+    `Hora: ${params.timeLabel}`,
+    `Código: ${params.publicRef}`,
   ].filter((line): line is string => Boolean(line));
 
   return lines.join('\n');
@@ -865,6 +892,8 @@ export const landingConfigSchema = z.object({
   landingEnabled: z.boolean(),
   bookingEnabled: z.boolean().default(false),
   bookingMode: publicBookingModeSchema.default('WHATSAPP'),
+  bookingConfirmationMode: z.enum(['CALENDAR_REQUEST', 'CALENDAR_AUTO']).default('CALENDAR_REQUEST'),
+  bookingWhatsappDestination: publicBookingWhatsappDestinationSchema.default('BUSINESS'),
   bookingWhatsapp: z.string().trim().max(40).optional().nullable(),
   bookingWhatsappText: z.string().trim().max(500).optional().nullable(),
   showAboutSection: z.boolean().default(true),
@@ -899,11 +928,29 @@ export const landingConfigSchema = z.object({
   landingProvince: z.string().trim().max(80).optional().nullable(),
   galleryItems: z.array(landingGalleryItemSchema).max(3).default([]),
 }).superRefine((value, context) => {
-  if (value.bookingEnabled && value.bookingMode === 'WHATSAPP' && !normalizeWhatsappPhone(value.bookingWhatsapp)) {
+  if (
+    value.bookingEnabled
+    && value.bookingMode === 'WHATSAPP'
+    && value.bookingWhatsappDestination === 'BUSINESS'
+    && !normalizeWhatsappPhone(value.bookingWhatsapp)
+  ) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['bookingWhatsapp'],
       message: 'Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.',
+    });
+  }
+
+  if (
+    value.bookingEnabled
+    && value.bookingMode === 'WHATSAPP'
+    && value.bookingWhatsappDestination === 'ASSISTED'
+    && value.bookingConfirmationMode !== 'CALENDAR_REQUEST'
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['bookingConfirmationMode'],
+      message: 'WhatsApp asistido por BarberOS por ahora funciona con solicitud para aprobar.',
     });
   }
 });

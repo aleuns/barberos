@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { env } from '../lib/env';
 import { whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
+
+type AssistedBookingFixture = {
+  ownerId: string;
+  accountId: string;
+  barberiaId: string;
+  sucursalId: string;
+  barberoId: string;
+  serviceId: string;
+  requestId: string;
+  publicRef: string;
+};
 
 const originalWhatsAppEnv = {
   provider: env.WHATSAPP_PROVIDER,
@@ -85,6 +97,137 @@ async function latestAudit(action: string) {
     where: { action },
     orderBy: { createdAt: 'desc' },
   });
+}
+
+async function createAssistedBookingFixture(): Promise<AssistedBookingFixture> {
+  const suffix = `wa-assisted-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const passwordHash = await bcrypt.hash('secret123', 10);
+  const owner = await prisma.usuario.create({
+    data: {
+      nombre: 'Owner',
+      apellido: suffix,
+      email: `owner-${suffix}@example.com`,
+      passwordHash,
+    },
+  });
+
+  const account = await prisma.cuenta.create({
+    data: {
+      ownerId: owner.id,
+      plan: 'PROFESSIONAL',
+      businessName: `Cuenta ${suffix}`,
+      phone: '5491111111111',
+      countryCode: 'AR',
+      slug: `cuenta-${suffix}`,
+      subscription: {
+        create: {
+          plan: 'PROFESSIONAL',
+          countryCode: 'AR',
+          status: 'ACTIVE',
+          provider: 'MANUAL',
+          externalReference: `subscription-${suffix}`,
+        },
+      },
+      branding: {
+        create: {
+          businessName: `Marca ${suffix}`,
+        },
+      },
+    },
+  });
+
+  const barberia = await prisma.barberia.create({
+    data: {
+      cuentaId: account.id,
+      nombre: `Barberia ${suffix}`,
+      pais: 'Argentina',
+      ciudad: 'Buenos Aires',
+      direccion: 'Calle Falsa 123',
+      telefono: '5491111111111',
+      activa: true,
+      sucursales: {
+        create: [{
+          nombre: 'Sucursal Principal',
+          activa: true,
+          direccion: 'Calle Falsa 123',
+        }],
+      },
+      landingConfig: {
+        create: {
+          enabled: true,
+          bookingEnabled: true,
+          bookingMode: 'WHATSAPP',
+          bookingConfirmationMode: 'CALENDAR_REQUEST',
+          bookingWhatsappDestination: 'ASSISTED',
+          bookingWhatsapp: '+54 9 11 5555-4444',
+          bookingWhatsappText: 'Quiero reservar desde la landing.',
+          slug: `landing-${suffix}`,
+          title: `Landing ${suffix}`,
+          publicEmail: `turnos-${suffix}@example.com`,
+        },
+      },
+    },
+    include: { sucursales: true },
+  });
+
+  const professional = await prisma.barbero.create({
+    data: {
+      barberiaId: barberia.id,
+      sucursalId: barberia.sucursales[0].id,
+      nombre: 'Lucia',
+      apellido: suffix,
+      telefono: '5491111111112',
+      email: `barbero-${suffix}@example.com`,
+      activeForPublicBooking: true,
+    },
+  });
+
+  const service = await prisma.servicio.create({
+    data: {
+      barberiaId: barberia.id,
+      nombre: `Corte ${suffix}`,
+      categoria: 'Corte',
+      duracionMinutos: 30,
+      precio: 12000,
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: barberia.id,
+      sucursalId: barberia.sucursales[0].id,
+      barberId: professional.id,
+      serviceId: service.id,
+      customerName: 'Camila Torres',
+      customerPhone: '5491166667777',
+      contactPhoneNormalized: '5491166667777',
+      customerEmail: 'camila@example.com',
+      requestedStartsAt: new Date('2026-05-20T15:00:00.000Z'),
+      requestedEndsAt: new Date('2026-05-20T15:30:00.000Z'),
+      message: 'Solicitud desde la landing',
+      status: 'WAITING_WHATSAPP_CONFIRMATION',
+      source: 'PUBLIC_LANDING',
+      publicRef: 'BF-ABC123',
+      publicRefExpiresAt: new Date('2026-12-31T23:59:59.000Z'),
+      whatsappHandoffStatus: 'WAITING',
+    },
+  });
+
+  return {
+    ownerId: owner.id,
+    accountId: account.id,
+    barberiaId: barberia.id,
+    sucursalId: barberia.sucursales[0].id,
+    barberoId: professional.id,
+    serviceId: service.id,
+    requestId: request.id,
+    publicRef: request.publicRef!,
+  };
+}
+
+async function cleanupAssistedBookingFixture(fixture: AssistedBookingFixture) {
+  await prisma.cuenta.deleteMany({ where: { id: fixture.accountId } });
+  await prisma.usuario.deleteMany({ where: { id: fixture.ownerId } });
 }
 
 test.beforeEach(async () => {
@@ -329,6 +472,85 @@ test('POST firmado con mensaje inbound persiste CommunicationWebhookEvent y Conv
     assert.equal(storedEvent.processingStatus, 'PROCESSED');
     assert.equal(storedMessage.textBody, 'Hola desde WhatsApp');
   } finally {
+    await app.close();
+  }
+});
+
+test('POST firmado con código público asocia la conversación a una solicitud pendiente de WhatsApp asistido', async () => {
+  setWhatsAppEnv('ffeeddccbbaa00998877665544332211');
+  const app = await buildServer();
+  const fixture = await createAssistedBookingFixture();
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: {
+                phone_number_id: '123456789',
+              },
+              contacts: [
+                {
+                  wa_id: '5491166667777',
+                  profile: {
+                    name: 'Camila Torres',
+                  },
+                },
+              ],
+              messages: [
+                {
+                  id: 'wamid.assisted-booking-1',
+                  from: '5491166667777',
+                  timestamp: '1780000000',
+                  text: {
+                    body: `Hola, quiero confirmar mi turno. Código: ${fixture.publicRef}`,
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: fixture.requestId } });
+    const thread = await prisma.conversationThread.findFirstOrThrow({
+      where: { externalContactId: '5491166667777' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const message = await prisma.conversationMessage.findFirstOrThrow({
+      where: { externalMessageId: 'wamid.assisted-booking-1' },
+    });
+
+    assert.equal(request.status, 'PENDING');
+    assert.equal(request.whatsappHandoffStatus, 'RECEIVED');
+    assert.equal(request.whatsappWaId, '5491166667777');
+    assert.equal(request.whatsappThreadId, thread.id);
+    assert.equal(thread.participantKind, 'CLIENTE');
+    assert.equal(thread.resolutionStatus, 'RESOLVED');
+    assert.equal(thread.resolutionSource, 'PUBLIC_BOOKING_PUBLIC_REF');
+    assert.equal(thread.barberiaId, fixture.barberiaId);
+    assert.equal(thread.sucursalId, fixture.sucursalId);
+    assert.equal((message.payloadJson as Record<string, unknown>).publicBookingRequestId, fixture.requestId);
+    assert.equal((message.payloadJson as Record<string, unknown>).resolutionSource, 'PUBLIC_BOOKING_PUBLIC_REF');
+  } finally {
+    await cleanupWhatsAppConfig();
+    await cleanupAssistedBookingFixture(fixture);
     await app.close();
   }
 });
