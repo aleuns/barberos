@@ -55,8 +55,11 @@ type LandingSlugValidation = {
 };
 
 type PublicLandingSettingsProps = {
-  canUseAccountLanding: boolean;
-  canUsePublicBooking: boolean;
+  canConfigureLanding: boolean;
+  canConfigurePublicBooking: boolean;
+  accessSource?: string | null;
+  activeOverlayDisplayName?: string | null;
+  landingBlockedDescription: string;
   canSeedLandingDemo: boolean;
   loadingLanding: boolean;
   savingLanding: boolean;
@@ -106,8 +109,11 @@ function LandingGroup({
 }
 
 export function PublicLandingSettings({
-  canUseAccountLanding,
-  canUsePublicBooking,
+  canConfigureLanding,
+  canConfigurePublicBooking,
+  accessSource,
+  activeOverlayDisplayName,
+  landingBlockedDescription,
   canSeedLandingDemo,
   loadingLanding,
   savingLanding,
@@ -130,12 +136,17 @@ export function PublicLandingSettings({
   onUploadGalleryImage,
   onRemoveGalleryImage,
 }: PublicLandingSettingsProps) {
-  if (!canUseAccountLanding) {
+  const overlayBenefitMessage = accessSource === 'ACCESS_OVERLAY'
+    ? `Función habilitada por beneficio activo: ${activeOverlayDisplayName ?? 'Overlay de acceso activo'}.`
+    : null;
+
+  if (!canConfigureLanding) {
     return (
       <UpgradePlanCard
         eyebrow="Landing pública"
-        title="Tu plan actual no publica una landing propia"
-        description="La landing pública por cuenta queda disponible en Profesional y Multi Sucursal. Desde ahí vas a mostrar tu marca, servicios, equipo y la futura reserva online desde una URL propia."
+        title="Tu acceso efectivo actual no habilita una landing propia"
+        description={landingBlockedDescription}
+        badgeLabel="Acceso efectivo requerido"
         ctaLabel="Ver plan y estado"
         ctaTo="/app/configuracion/plan/estado"
       />
@@ -185,6 +196,12 @@ export function PublicLandingSettings({
           </div>
         </div>
 
+        {overlayBenefitMessage ? (
+          <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {overlayBenefitMessage}
+          </p>
+        ) : null}
+
         {loadingLanding ? <p className="mt-5 text-sm text-stone-500">Cargando configuración de landing...</p> : null}
         {landingPreviewUrl ? <p className="mt-4 text-sm text-stone-600">URL sugerida: <span className="font-semibold text-ink">{landingPreviewUrl}</span></p> : null}
         {!landingForm.landingEnabled && landingPreviewUrl ? <p className="mt-2 text-sm text-amber-700">Activá la landing para publicar y habilitar la previsualización pública.</p> : null}
@@ -209,18 +226,18 @@ export function PublicLandingSettings({
                 <input
                   type="checkbox"
                   checked={landingForm.bookingEnabled}
-                  disabled={!canUsePublicBooking}
+                  disabled={!canConfigurePublicBooking}
                   onChange={(event) => setLandingForm((current) => ({ ...current, bookingEnabled: event.target.checked }))}
                 />
                 Habilitar reserva pública
               </span>
               <span className="mt-2 block text-stone-500">
-                {canUsePublicBooking
+                {canConfigurePublicBooking
                   ? 'Elegí si la landing deriva por WhatsApp, toma solicitudes manuales o confirma turnos automáticamente.'
-                  : 'Tu plan actual no permite habilitar reservas públicas desde la landing.'}
+                  : 'Tu acceso efectivo actual no permite habilitar reservas públicas desde la landing.'}
               </span>
 
-              {canUsePublicBooking ? (
+              {canConfigurePublicBooking ? (
                 <div className="mt-4 space-y-4">
                   <div className="grid gap-3 md:grid-cols-3">
                     <label className={`rounded-2xl border px-4 py-4 ${landingForm.bookingMode === 'CALENDAR_AUTO' ? 'border-ink bg-stone-50' : 'border-stone-200 bg-white'}`}>

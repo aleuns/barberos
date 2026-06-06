@@ -287,14 +287,27 @@ async function serializeAccount(account: any) {
     return null;
   }
 
-  const entitlements = await resolveAccountEntitlements(account.id);
+  let entitlements = null;
+
+  try {
+    entitlements = await resolveAccountEntitlements(account.id);
+  } catch (error) {
+    if (!isAuthAccountStorageUnavailable(error)) {
+      throw error;
+    }
+
+    logAuthAccountWarning();
+  }
+
+  const effectiveFeatures = entitlements?.features ?? [];
+  const activeOverlay = entitlements?.overlay ?? null;
 
   return {
     id: account.id,
     plan: account.plan,
     realPlan: entitlements?.realPlan ?? account.plan,
     effectivePlan: entitlements?.effectivePlan ?? account.plan,
-    effectiveFeatures: entitlements?.features ?? [],
+    effectiveFeatures,
     effectiveLimits: entitlements?.limits ?? {
       branches: null,
       barbers: null,
@@ -302,6 +315,10 @@ async function serializeAccount(account: any) {
       clients: null,
     },
     accessReason: entitlements?.accessReason ?? null,
+    accessSource: entitlements?.accessReason ?? null,
+    activeOverlay,
+    canConfigureLanding: effectiveFeatures.includes('ACCOUNT_LANDING'),
+    canConfigurePublicBooking: effectiveFeatures.includes('PUBLIC_BOOKING'),
     businessName: account.businessName,
     phone: account.phone,
     countryCode: account.countryCode,

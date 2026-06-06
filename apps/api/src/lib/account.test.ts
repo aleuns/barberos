@@ -132,6 +132,8 @@ test('resolveAccountEntitlements aplica effectivePlan desde overlay activo y pre
     assert.equal(entitlements?.limits.barbers, multiSnapshot.maxBarbers);
     assert.equal(entitlements?.limits.branches, multiSnapshot.maxBranches);
     assert.equal(entitlements?.features.includes('MULTI_BRANCH'), true);
+    assert.equal(entitlements?.features.includes('ACCOUNT_LANDING'), true);
+    assert.equal(entitlements?.features.includes('PUBLIC_BOOKING'), true);
 
     await prisma.accountAccessOverlay.updateMany({
       where: { benefitAssignmentId: assignment.id },
@@ -142,6 +144,74 @@ test('resolveAccountEntitlements aplica effectivePlan desde overlay activo y pre
     assert.equal(revokedEntitlements?.effectivePlan, 'INITIAL');
     assert.equal(revokedEntitlements?.accessReason, 'SUBSCRIPTION_OK');
     assert.equal(revokedEntitlements?.limits.barbers, 2);
+    assert.equal(revokedEntitlements?.features.includes('ACCOUNT_LANDING'), false);
+    assert.equal(revokedEntitlements?.features.includes('PUBLIC_BOOKING'), false);
+  } finally {
+    await prisma.accountAccessOverlay.deleteMany({ where: { accountId: account.accountId } });
+    await prisma.benefitAssignment.deleteMany({ where: { accountId: account.accountId } });
+    await prisma.benefitTemplate.deleteMany({ where: { createdByUserId: account.userId } });
+    await cleanupAccount(account);
+  }
+});
+
+test('resolveAccountEntitlements ignora overlay vencido y no altera providerReferenceId de la suscripción real', async () => {
+  const account = await createAccount('OverlayExpired');
+
+  try {
+    await prisma.accountSubscription.create({
+      data: {
+        accountId: account.accountId,
+        plan: 'INITIAL',
+        countryCode: 'AR',
+        status: 'PENDING_PAYMENT',
+        provider: 'MERCADO_PAGO',
+        externalReference: `overlay-expired-${account.accountId}`,
+        providerReferenceId: `preapproval-${account.accountId}`,
+      },
+    });
+
+    const template = await prisma.benefitTemplate.create({
+      data: {
+        code: `OVERLAY_EXPIRED_${Date.now()}`,
+        name: 'Overlay vencido',
+        accessStatus: 'ACTIVE',
+        effectivePlan: 'MULTI_BRANCH',
+        createdByUserId: account.userId,
+        updatedByUserId: account.userId,
+      },
+    });
+
+    await prisma.benefitAssignment.create({
+      data: {
+        templateId: template.id,
+        accountId: account.accountId,
+        grantedByUserId: account.userId,
+        startsAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        endsAt: new Date(Date.now() - 60_000),
+        accessOverlay: {
+          create: {
+            accountId: account.accountId,
+            displayName: 'Overlay vencido',
+            reasonCode: template.code,
+            accessStatus: 'ACTIVE',
+            effectivePlan: 'MULTI_BRANCH',
+            startsAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+            endsAt: new Date(Date.now() - 60_000),
+          },
+        },
+      },
+    });
+
+    const entitlements = await resolveAccountEntitlements(account.accountId);
+    const subscription = await prisma.accountSubscription.findUniqueOrThrow({
+      where: { accountId: account.accountId },
+      select: { providerReferenceId: true },
+    });
+
+    assert.equal(entitlements?.effectivePlan, 'INITIAL');
+    assert.equal(entitlements?.accessReason, 'PAYMENT_REQUIRED');
+    assert.equal(entitlements?.features.includes('ACCOUNT_LANDING'), false);
+    assert.equal(subscription.providerReferenceId, `preapproval-${account.accountId}`);
   } finally {
     await prisma.accountAccessOverlay.deleteMany({ where: { accountId: account.accountId } });
     await prisma.benefitAssignment.deleteMany({ where: { accountId: account.accountId } });

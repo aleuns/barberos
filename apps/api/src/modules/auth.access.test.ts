@@ -232,6 +232,20 @@ test('owner login allows dashboard when a Superadmin access overlay is active', 
   });
 
   try {
+    await prisma.accountAccessOverlay.updateMany({
+      where: { accountId: fixture.accountId },
+      data: {
+        effectivePlan: 'MULTI_BRANCH',
+      },
+    });
+
+    await prisma.accountSubscription.updateMany({
+      where: { accountId: fixture.accountId },
+      data: {
+        providerReferenceId: `preapproval-${fixture.accountId}`,
+      },
+    });
+
     const response = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -248,11 +262,28 @@ test('owner login allows dashboard when a Superadmin access overlay is active', 
     assert.equal(body.accessDecision.status, 'ACTIVE');
     assert.equal(body.accessDecision.reason, 'ACCESS_OVERLAY');
     assert.equal(body.accessDecision.redirectTo, '/app');
+    assert.equal(body.account.realPlan, 'PROFESSIONAL');
+    assert.equal(body.account.effectivePlan, 'MULTI_BRANCH');
+    assert.equal(body.account.accessSource, 'ACCESS_OVERLAY');
+    assert.equal(body.account.canConfigureLanding, true);
+    assert.equal(body.account.canConfigurePublicBooking, true);
+    assert.equal(body.account.subscription.providerReferenceId, `preapproval-${fixture.accountId}`);
+    assert.equal(body.account.effectiveFeatures.includes('ACCOUNT_LANDING'), true);
+    assert.equal(body.account.effectiveFeatures.includes('PUBLIC_BOOKING'), true);
     assert.deepEqual(body.accessDecision.accessOverlay, {
       status: 'ACTIVE',
       displayName: template.name,
       reasonCode: template.code,
-      effectivePlan: null,
+      effectivePlan: 'MULTI_BRANCH',
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      permanent: false,
+    });
+    assert.deepEqual(body.account.activeOverlay, {
+      status: 'ACTIVE',
+      displayName: template.name,
+      reasonCode: template.code,
+      effectivePlan: 'MULTI_BRANCH',
       startsAt: startsAt.toISOString(),
       endsAt: endsAt.toISOString(),
       permanent: false,

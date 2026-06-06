@@ -9,6 +9,8 @@ type AccountState = {
   realPlan?: AccountPlan | null;
   effectivePlan?: AccountPlan | null;
   effectiveFeatures?: string[];
+  canConfigureLanding?: boolean;
+  canConfigurePublicBooking?: boolean;
   effectiveLimits?: {
     branches: number | null;
     barbers: number | null;
@@ -16,6 +18,16 @@ type AccountState = {
     clients: number | null;
   };
   accessReason?: string | null;
+  accessSource?: string | null;
+  activeOverlay?: {
+    status: string;
+    displayName: string | null;
+    reasonCode: string | null;
+    effectivePlan: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    permanent: boolean;
+  } | null;
   businessName: string;
   phone: string | null;
   countryCode: string;

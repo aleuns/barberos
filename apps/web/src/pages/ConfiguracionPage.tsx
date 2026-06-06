@@ -519,13 +519,26 @@ export function ConfiguracionPage() {
     () => showDeletedSucursales ? currentSucursales.filter((item) => item.deleted) : currentSucursales.filter((item) => !item.deleted),
     [currentSucursales, showDeletedSucursales],
   );
-  const canUseAccountLanding = canUseFeature(account, 'ACCOUNT_LANDING');
-  const canUsePublicBooking = canUseFeature(account, 'PUBLIC_BOOKING');
+  const effectiveAccessSource = account?.accessSource ?? account?.accessReason ?? null;
+  const activeOverlayDisplayName = account?.activeOverlay?.displayName ?? null;
+  const canConfigureLanding = account?.canConfigureLanding ?? canUseFeature(account, 'ACCOUNT_LANDING');
+  const canConfigurePublicBooking = account?.canConfigurePublicBooking ?? canUseFeature(account, 'PUBLIC_BOOKING');
+  const landingBlockedDescription = useMemo(() => {
+    if (!account) {
+      return 'No encontramos el acceso efectivo de la cuenta para habilitar la landing pública.';
+    }
+
+    if (effectiveAccessSource === 'ACCESS_OVERLAY' && activeOverlayDisplayName) {
+      return `La landing pública no está habilitada en el acceso efectivo actual. Revisá el beneficio activo ${activeOverlayDisplayName} o el plan vigente de la cuenta.`;
+    }
+
+    return 'La landing pública depende de las features efectivas de la cuenta. Revisá el plan y los beneficios activos para esta cuenta.';
+  }, [account, activeOverlayDisplayName, effectiveAccessSource]);
   const planErrorContext = useMemo(() => ({
     isSuperadmin: user?.platformRole === 'SUPERADMIN',
     accountId: account?.id ?? null,
   }), [account?.id, user?.platformRole]);
-  const canSeedLandingDemo = canUseAccountLanding && (availableRoles.has('OWNER') || user?.platformRole === 'SUPERADMIN');
+  const canSeedLandingDemo = canConfigureLanding && (availableRoles.has('OWNER') || user?.platformRole === 'SUPERADMIN');
   const landingSlugValidation = validateLandingSlug(landingForm.landingSlug);
   const shouldUseSubdomainPreview = !import.meta.env.DEV;
   const landingPreviewUrl = landingSlugValidation.ok
@@ -662,9 +675,9 @@ export function ConfiguracionPage() {
         setLoadingLanding(true);
         setError(null);
         const [landingResponse, appointmentResponse, publicBookingResponse] = await Promise.allSettled([
-          canUseAccountLanding ? api.get('/landing-config') : Promise.resolve({ data: null }),
+          canConfigureLanding ? api.get('/landing-config') : Promise.resolve({ data: null }),
           api.get('/appointment-settings'),
-          canUsePublicBooking ? api.get('/public-booking-settings') : Promise.resolve({ data: null }),
+          canConfigurePublicBooking ? api.get('/public-booking-settings') : Promise.resolve({ data: null }),
         ]);
 
         if (cancelled) {
@@ -774,7 +787,7 @@ export function ConfiguracionPage() {
     return () => {
       cancelled = true;
     };
-  }, [account?.slug, activeBarberiaId, activeSection, canUseAccountLanding, canUsePublicBooking]);
+  }, [account?.slug, activeBarberiaId, activeSection, canConfigureLanding, canConfigurePublicBooking]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -1386,8 +1399,11 @@ export function ConfiguracionPage() {
 
       {visibleSection === 'landing' ? (
         <PublicLandingSettings
-          canUseAccountLanding={canUseAccountLanding}
-          canUsePublicBooking={canUsePublicBooking}
+          canConfigureLanding={canConfigureLanding}
+          canConfigurePublicBooking={canConfigurePublicBooking}
+          accessSource={effectiveAccessSource}
+          activeOverlayDisplayName={activeOverlayDisplayName}
+          landingBlockedDescription={landingBlockedDescription}
           canSeedLandingDemo={canSeedLandingDemo}
           loadingLanding={loadingLanding}
           savingLanding={savingLanding}
@@ -1476,7 +1492,7 @@ export function ConfiguracionPage() {
       ) : null}
 
       {visibleSection === 'public-booking' ? (
-        canUsePublicBooking ? (
+        canConfigurePublicBooking ? (
           <div className="space-y-6">
             <form onSubmit={handleSavePublicBookingSettings} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
               <div>
@@ -1556,10 +1572,12 @@ export function ConfiguracionPage() {
         ) : (
           <UpgradePlanCard
             eyebrow="Reservas públicas"
-            title="Tu plan actual no habilita la gestión de reservas públicas"
-            description="Actualizá el plan para configurar modos públicos, holds, solicitudes manuales y reglas operativas desde la landing."
+            title="Tu acceso efectivo actual no habilita la gestión de reservas públicas"
+            description="Las reservas públicas dependen de las features efectivas de la cuenta. Revisá el plan y los beneficios activos para habilitar modos públicos, holds, solicitudes manuales y reglas operativas desde la landing."
             ctaLabel="Ver plan y estado"
             ctaTo="/app/configuracion/plan/estado"
+            badgeLabel="Acceso efectivo requerido"
+            note={effectiveAccessSource === 'ACCESS_OVERLAY' && activeOverlayDisplayName ? `Beneficio activo detectado: ${activeOverlayDisplayName}.` : null}
           />
         )
       ) : null}
