@@ -456,12 +456,14 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const settings = bookingConfig.settings;
   const activeMode = bookingConfig.mode;
   const confirmationMode = bookingConfig.confirmationMode;
-  const usesAssistedWhatsappFlow = activeMode === 'WHATSAPP'
-    && bookingConfig.opensWhatsappAtEnd
+  const opensWhatsappAtEnd = bookingConfig.opensWhatsappAtEnd;
+  const usesAssistedWhatsappFlow = opensWhatsappAtEnd
     && bookingConfig.whatsappDestination === 'ASSISTED'
     && confirmationMode === 'CALENDAR_REQUEST';
-  const usesDirectBusinessWhatsappFlow = activeMode === 'WHATSAPP' && !usesAssistedWhatsappFlow;
-  const bookingHeader = resolvePublicBookingHeader(usesAssistedWhatsappFlow ? 'CALENDAR_REQUEST' : activeMode);
+  const usesBusinessWhatsappAtEnd = opensWhatsappAtEnd
+    && bookingConfig.whatsappDestination === 'BUSINESS'
+    && Boolean(bookingConfig.whatsapp);
+  const bookingHeader = resolvePublicBookingHeader(opensWhatsappAtEnd ? 'WHATSAPP' : activeMode);
   const bookableBranches = useMemo(
     () => data.branches.filter((branch) => branch.active),
     [data.branches],
@@ -575,7 +577,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       && selectedProfessional
       && selectedServices.length > 0
       && isCustomerValid()
-      && (usesDirectBusinessWhatsappFlow || selectedSlot),
+      && selectedSlot,
   );
 
   useEffect(() => {
@@ -653,12 +655,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       return;
     }
 
-    if (usesDirectBusinessWhatsappFlow) {
-      setAvailability(null);
-      setAvailabilityError(null);
-      return;
-    }
-
     if (!selectedBranch) {
       return;
     }
@@ -698,7 +694,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
 
     return () => controller.abort();
   }, [
-    usesDirectBusinessWhatsappFlow,
     data.account.publicSlug,
     selectedBranch,
     selectedDate,
@@ -711,7 +706,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   ]);
 
   const whatsappUrl = useMemo(() => {
-    if (activeMode !== 'WHATSAPP' || !bookingConfig.whatsapp || selectedServices.length === 0) {
+    if (!opensWhatsappAtEnd || bookingConfig.whatsappDestination !== 'BUSINESS' || !bookingConfig.whatsapp || selectedServices.length === 0) {
       return null;
     }
 
@@ -730,7 +725,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       bookingConfig.whatsapp,
       [bookingConfig.whatsappText?.trim(), customer.message.trim(), message].filter(Boolean).join('\n\n'),
     );
-  }, [activeMode, anyBarber, bookingConfig.whatsapp, bookingConfig.whatsappText, customer.customerName, customer.message, selectedBranch, selectedProfessional, selectedServices, selectedServiceSummary.totalDurationMinutes, selectedServiceSummary.totalEstimatedPrice]);
+  }, [opensWhatsappAtEnd, anyBarber, bookingConfig.whatsapp, bookingConfig.whatsappDestination, bookingConfig.whatsappText, customer.customerName, customer.message, selectedBranch, selectedProfessional, selectedServices, selectedServiceSummary.totalDurationMinutes, selectedServiceSummary.totalEstimatedPrice]);
 
   function isCustomerValid() {
     if (!customer.customerName.trim()) {
@@ -873,7 +868,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
             ) : null}
           </div>
 
-          {activeMode !== 'WHATSAPP' && selectedServices.length > 0 ? (
+          {selectedServices.length > 0 ? (
             <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
               <div>
                 <label className="text-xs uppercase tracking-[0.18em] text-white/45" htmlFor="public-booking-date">
@@ -941,7 +936,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
             </div>
           ) : null}
 
-            {(usesDirectBusinessWhatsappFlow ? selectedServices.length > 0 : Boolean(selectedServices.length > 0 && selectedSlot)) ? (
+            {Boolean(selectedServices.length > 0 && selectedSlot) ? (
             <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-white/5 p-4">
               <p className="text-xs uppercase tracking-[0.18em] text-white/45">Tus datos</p>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1036,7 +1031,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
               {selectedServices.length > 0 && bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
             </p>
             <p className="mt-3 text-sm text-white/80">
-              {usesDirectBusinessWhatsappFlow ? 'Se coordina por chat' : selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : 'Sin horario'}
+              {selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : 'Sin horario'}
             </p>
           </div>
           <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4 md:col-span-2">
@@ -1045,7 +1040,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
               <p className="text-sm text-white"><span className="text-white/50">Nombre:</span> {customer.customerName}</p>
               <p className="text-sm text-white"><span className="text-white/50">Teléfono:</span> {customer.customerPhone || 'No informado'}</p>
               <p className="text-sm text-white"><span className="text-white/50">Email:</span> {customer.customerEmail || 'No informado'}</p>
-              <p className="text-sm text-white"><span className="text-white/50">Modo:</span> {getBookingModeLabel(usesAssistedWhatsappFlow ? 'CALENDAR_REQUEST' : activeMode)}</p>
+              <p className="text-sm text-white"><span className="text-white/50">Modo:</span> {getBookingModeLabel(opensWhatsappAtEnd ? 'WHATSAPP' : activeMode)}</p>
             </div>
             {customer.message ? <p className="mt-3 text-sm text-white/80">{customer.message}</p> : null}
           </div>
@@ -1062,31 +1057,17 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
           >
             Volver a editar
           </button>
-          {usesDirectBusinessWhatsappFlow ? (
-            <button
-              type="button"
-              onClick={() => {
-                void handleContinueWhatsapp();
-              }}
-              disabled={submitting || !canAdvanceToConfirm}
-              className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
-              style={{ backgroundColor: primaryColor }}
-            >
-              {submitting ? 'Preparando...' : 'Continuar por WhatsApp'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                void handleSubmitBooking();
-              }}
-              disabled={submitting || !canAdvanceToConfirm}
-              className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
-              style={{ backgroundColor: primaryColor }}
-            >
-              {submitting ? 'Procesando...' : activeMode === 'CALENDAR_AUTO' ? 'Confirmar reserva' : usesAssistedWhatsappFlow ? 'Preparar WhatsApp' : 'Enviar solicitud'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              void handleSubmitBooking();
+            }}
+            disabled={submitting || !canAdvanceToConfirm}
+            className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
+            style={{ backgroundColor: primaryColor }}
+          >
+            {submitting ? 'Procesando...' : activeMode === 'CALENDAR_AUTO' ? 'Confirmar reserva' : opensWhatsappAtEnd ? 'Preparar WhatsApp' : 'Enviar solicitud'}
+          </button>
         </div>
       </div>
     );
@@ -1137,34 +1118,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     );
   }
 
-  async function handleContinueWhatsapp() {
-    if (!selectedService || !selectedBranch || selectedServices.length === 0 || !isCustomerValid() || !whatsappUrl) {
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-      setSubmitError(null);
-      await api.post<PublicBookingLeadResponse>(`/public/landing/by-slug/${data.account.publicSlug}/whatsapp-leads`, {
-        serviceId: selectedService.serviceId,
-        serviceIds: selectedServiceIds,
-        sucursalId: selectedBranch.sucursalId,
-        barberId: selectedProfessional?.professionalId ?? null,
-        requestedStartsAt: selectedSlot ? combineDateAndTime(selectedDate, selectedSlot.horaInicio) : null,
-        customerName: customer.customerName || null,
-        customerPhone: customer.customerPhone || null,
-        customerEmail: customer.customerEmail || null,
-        message: customer.message,
-      });
-      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-      setSuccessMessage('Te abrimos WhatsApp para continuar la coordinacion del turno.');
-    } catch (error) {
-      setSubmitError('No pudimos preparar la conversacion de WhatsApp.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   async function handleSubmitBooking() {
     if (!selectedService || !selectedBranch || selectedServices.length === 0 || !selectedSlot || !isCustomerValid()) {
       return;
@@ -1197,7 +1150,12 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
           preferredChannel: null,
         });
 
-        setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}.`);
+        if (usesBusinessWhatsappAtEnd && whatsappUrl) {
+          window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+          setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Te abrimos WhatsApp para continuar la conversación.`);
+        } else {
+          setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}.`);
+        }
         resetBookingSelection();
         return;
       }
@@ -1222,6 +1180,13 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         setWhatsappHandoff(requestResponse.data.handoff);
         setBookingStep('handoff');
         setSuccessMessage(null);
+        return;
+      }
+
+      if (usesBusinessWhatsappAtEnd && whatsappUrl) {
+        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+        setSuccessMessage('Solicitud enviada. Te abrimos WhatsApp para continuar la conversación con el negocio.');
+        resetBookingSelection();
         return;
       }
 

@@ -924,7 +924,7 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza si la cuenta no ti
   }
 });
 
-test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos privados internos', async () => {
+test('GET /api/public/landing/by-slug expone el modo base de reserva y la derivación final por WhatsApp sin datos privados internos', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
 
@@ -936,7 +936,9 @@ test('GET /api/public/landing/by-slug expone bookingMode WHATSAPP sin datos priv
 
     assert.equal(response.statusCode, 200);
     const body = response.json();
-    assert.equal(body.landing.booking.mode, 'WHATSAPP');
+    assert.equal(body.landing.booking.mode, 'CALENDAR_REQUEST');
+    assert.equal(body.landing.booking.confirmationMode, 'CALENDAR_REQUEST');
+    assert.equal(body.landing.booking.opensWhatsappAtEnd, true);
     assert.equal(body.landing.booking.whatsapp, '+54 9 11 5555-4444');
     assert.equal(body.account.realPlan, 'MULTI_BRANCH');
     assert.equal(body.account.effectivePlan, 'MULTI_BRANCH');

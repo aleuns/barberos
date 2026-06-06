@@ -1,7 +1,264 @@
-import { describe, expect, it } from 'vitest';
-import { resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
+
+const { apiGetMock, apiPostMock } = vi.hoisted(() => ({
+  apiGetMock: vi.fn(),
+  apiPostMock: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({
+  api: {
+    get: apiGetMock,
+    post: apiPostMock,
+  },
+  resolveAssetUrl: (value: string | null | undefined) => value ?? '',
+}));
+
+function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>) {
+  return {
+    account: {
+      id: 'account_1',
+      name: 'Rulos Josefina',
+      slug: 'rulos-josefina',
+      publicSlug: 'josefina',
+      plan: 'MULTI_BRANCH',
+      realPlan: 'MULTI_BRANCH',
+      effectivePlan: 'MULTI_BRANCH',
+      features: {
+        multiBranch: true,
+      },
+      publicBookingEnabled: true,
+      bookingPath: '/turnos/josefina',
+    },
+    landing: {
+      title: 'Rulos Josefina',
+      subtitle: 'Reserva online con agenda real',
+      slug: 'josefina',
+      bannerImageUrl: null,
+      bannerPhrase: null,
+      aboutEyebrow: 'Sobre la barbería',
+      aboutTitle: 'Una presencia pública pensada para vender la experiencia',
+      aboutText: 'Texto de prueba',
+      aboutMarca: '',
+      aboutEquipo: '',
+      aboutTurnos: '',
+      primaryColor: '#9a5a2b',
+      socialLinks: {
+        instagram: null,
+        facebook: null,
+        tiktok: null,
+        website: null,
+        whatsapp: '5491155554444',
+      },
+      contact: {
+        email: 'turnos@josefina.test',
+        phone: '54911424239603',
+        address: 'Villarino 96',
+        city: 'Buenos Aires',
+        province: 'Buenos Aires',
+        branchName: 'Sucursal Principal',
+      },
+      booking: {
+        enabled: true,
+        mode: 'CALENDAR_REQUEST',
+        confirmationMode: 'CALENDAR_REQUEST',
+        opensWhatsappAtEnd: false,
+        whatsappDestination: 'BUSINESS',
+        whatsapp: '5491155554444',
+        whatsappText: 'Quiero reservar un turno.',
+        showAboutSection: true,
+        showPrices: true,
+        showBarbers: true,
+        showServices: true,
+        showGallery: false,
+        showAddress: true,
+        showBookingButton: true,
+        showWhatsappButton: true,
+        settings: {
+          appointmentOverlapPolicy: 'BLOCK',
+          appointmentGridIntervalMinutes: 15,
+          appointmentDefaultStatus: 'PENDIENTE',
+          createDraftSaleFromAppointment: false,
+          publicBookingHoldMinutes: 10,
+          publicBookingDefaultAppointmentStatus: 'PENDIENTE',
+          publicBookingCreateDraftSale: false,
+          publicBookingAllowChooseBranch: true,
+          publicBookingAllowChooseBarber: true,
+          publicBookingAllowAnyBarber: false,
+          publicBookingBranchMode: 'CHOOSE_BRANCH',
+          defaultSucursalId: null,
+          publicBookingRequirePhone: true,
+          publicBookingRequireEmail: false,
+          publicBookingRequireTransactionalConsent: true,
+          publicBookingAskMarketingConsent: true,
+        },
+      },
+      galleryItems: [],
+    },
+    branches: [
+      {
+        sucursalId: 'branch_1',
+        name: 'Sucursal Principal',
+        address: 'Villarino 96',
+        phone: '54911424239603',
+        active: true,
+        bookingMode: 'CALENDAR_REQUEST',
+      },
+    ],
+    categories: ['Cortes'],
+    services: [
+      {
+        serviceId: 'service_1',
+        name: 'Corte y lavado',
+        category: 'Cortes',
+        description: 'Servicio principal',
+        durationMinutes: 30,
+        publicPrice: 20000,
+        imageUrl: null,
+        active: true,
+        isPublicVisible: true,
+        isPublicBookable: true,
+        requiresApproval: false,
+        showPricePublicly: true,
+      },
+    ],
+    professionals: [
+      {
+        professionalId: 'professional_1',
+        sucursalId: 'branch_1',
+        sucursalName: 'Sucursal Principal',
+        displayName: 'Lucia Gomez',
+        publicRole: 'Barbera',
+        bioShort: 'Especialista en color',
+        photoUrl: null,
+        activeForPublicBooking: true,
+        acceptsPublicBookings: true,
+        publicCanChoose: true,
+        maxSimultaneousAppointments: 1,
+        serviceIds: ['service_1'],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function buildAvailabilityResponse(overrides?: Partial<Record<string, unknown>>) {
+  return {
+    mode: 'CALENDAR_REQUEST',
+    branch: {
+      sucursalId: 'branch_1',
+      name: 'Sucursal Principal',
+      address: 'Villarino 96',
+      phone: '54911424239603',
+      active: true,
+      bookingMode: 'CALENDAR_REQUEST',
+    },
+    service: {
+      serviceId: 'service_1',
+      name: 'Corte y lavado',
+      category: 'Cortes',
+      description: 'Servicio principal',
+      durationMinutes: 30,
+      publicPrice: 20000,
+      imageUrl: null,
+      active: true,
+      isPublicVisible: true,
+      isPublicBookable: true,
+      requiresApproval: false,
+      showPricePublicly: true,
+    },
+    services: [{
+      serviceId: 'service_1',
+      name: 'Corte y lavado',
+      category: 'Cortes',
+      description: 'Servicio principal',
+      durationMinutes: 30,
+      publicPrice: 20000,
+      imageUrl: null,
+      active: true,
+      isPublicVisible: true,
+      isPublicBookable: true,
+      requiresApproval: false,
+      showPricePublicly: true,
+    }],
+    totalDurationMinutes: 30,
+    totalEstimatedPrice: 20000,
+    professionals: [{
+      professionalId: 'professional_1',
+      sucursalId: 'branch_1',
+      sucursalName: 'Sucursal Principal',
+      displayName: 'Lucia Gomez',
+      publicRole: 'Barbera',
+      bioShort: 'Especialista en color',
+      photoUrl: null,
+      activeForPublicBooking: true,
+      acceptsPublicBookings: true,
+      publicCanChoose: true,
+      maxSimultaneousAppointments: 1,
+      serviceIds: ['service_1'],
+    }],
+    slots: [{
+      horaInicio: '10:00',
+      horaFin: '10:30',
+      professionalId: 'professional_1',
+      professionalName: 'Lucia Gomez',
+      status: 'AVAILABLE',
+    }],
+    settings: {
+      appointmentOverlapPolicy: 'BLOCK',
+      appointmentGridIntervalMinutes: 15,
+      appointmentDefaultStatus: 'PENDIENTE',
+      createDraftSaleFromAppointment: false,
+      publicBookingHoldMinutes: 10,
+      publicBookingDefaultAppointmentStatus: 'PENDIENTE',
+      publicBookingCreateDraftSale: false,
+      publicBookingAllowChooseBranch: true,
+      publicBookingAllowChooseBarber: true,
+      publicBookingAllowAnyBarber: false,
+      publicBookingBranchMode: 'CHOOSE_BRANCH',
+      defaultSucursalId: null,
+      publicBookingRequirePhone: true,
+      publicBookingRequireEmail: false,
+      publicBookingRequireTransactionalConsent: true,
+      publicBookingAskMarketingConsent: true,
+    },
+    ...overrides,
+  };
+}
+
+function renderPublicLanding(response: ReturnType<typeof buildPublicLandingResponse>) {
+  apiGetMock.mockImplementation((url: string) => {
+    if (url === '/public/landing/by-slug/josefina') {
+      return Promise.resolve({ data: response });
+    }
+
+    if (url.startsWith('/public/landing/by-slug/josefina/availability?')) {
+      return Promise.resolve({ data: buildAvailabilityResponse({ mode: response.landing.booking.mode }) });
+    }
+
+    throw new Error(`Unexpected GET ${url}`);
+  });
+
+  return render(
+    <MemoryRouter>
+      <PublicLandingPage publicSlug="josefina" />
+    </MemoryRouter>,
+  );
+}
 
 describe('PublicLandingPage', () => {
+  beforeEach(() => {
+    cleanup();
+    apiGetMock.mockReset();
+    apiPostMock.mockReset();
+    vi.stubGlobal('open', vi.fn());
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
   it('usa el plan efectivo para el badge principal de la landing publica', () => {
     expect(resolvePublicLandingBadge({
       id: 'account_1',
@@ -31,5 +288,125 @@ describe('PublicLandingPage', () => {
       title: 'Reserva para aprobar',
       badge: 'Solicitud para aprobar',
     });
+  });
+
+  it('mantiene servicios y horarios en solicitud para aprobar con WhatsApp asistido y muestra el handoff solo después de guardar', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          opensWhatsappAtEnd: true,
+          whatsappDestination: 'ASSISTED',
+        },
+      },
+    });
+
+    apiPostMock.mockResolvedValue({
+      data: {
+        request: {
+          id: 'request_1',
+          status: 'WAITING_WHATSAPP_CONFIRMATION',
+          requestedStartsAt: '2026-06-10T10:00:00.000Z',
+          requestedEndsAt: '2026-06-10T10:30:00.000Z',
+          publicRef: 'BF-ABC123',
+          publicRefExpiresAt: '2026-06-10T11:30:00.000Z',
+          whatsappHandoffStatus: 'WAITING',
+        },
+        branch: {
+          sucursalId: 'branch_1',
+          name: 'Sucursal Principal',
+        },
+        service: buildAvailabilityResponse().service,
+        services: buildAvailabilityResponse().services,
+        handoff: {
+          destination: 'ASSISTED',
+          publicRef: 'BF-ABC123',
+          expiresAt: '2026-06-10T11:30:00.000Z',
+          whatsappPhone: '5491155554444',
+          whatsappMessage: 'Hola, quiero confirmar esta solicitud de turno:\n\nServicio: Corte y lavado\nCódigo: BF-ABC123',
+          whatsappUrl: 'https://wa.me/5491155554444?text=Hola',
+        },
+      },
+    });
+
+    renderPublicLanding(response);
+
+  await screen.findAllByRole('button', { name: 'Reservar turno' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
+
+    expect(screen.getByRole('checkbox', { name: /Corte y lavado/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
+
+    expect(await screen.findByRole('button', { name: /10:00 - 10:30/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enviar por WhatsApp' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /10:00 - 10:30/i }));
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
+    fireEvent.change(screen.getByPlaceholderText('Teléfono'), { target: { value: '5491166667777' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
+
+    expect(await screen.findByText('Confirmá tu solicitud por WhatsApp')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Enviar por WhatsApp' })).toBeTruthy();
+    expect(screen.getByText('BF-ABC123')).toBeTruthy();
+    expect(screen.getByText(/Código: BF-ABC123/)).toBeTruthy();
+  });
+
+  it('mantiene el flujo base de calendar request aunque exista un botón separado de WhatsApp', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const requestResponse = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          opensWhatsappAtEnd: false,
+          showWhatsappButton: true,
+        },
+      },
+    });
+
+    renderPublicLanding(requestResponse);
+
+    await screen.findAllByRole('button', { name: 'Reservar turno' });
+    expect(screen.getAllByRole('link', { name: 'WhatsApp' }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
+    expect(await screen.findByRole('button', { name: /10:00 - 10:30/i })).toBeTruthy();
+  });
+
+  it('mantiene el flujo base de calendar auto', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const autoResponse = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_AUTO',
+          confirmationMode: 'CALENDAR_AUTO',
+          opensWhatsappAtEnd: false,
+        },
+      },
+    });
+
+    renderPublicLanding(autoResponse);
+
+    await screen.findAllByRole('button', { name: /Lucia Gomez/i });
+    fireEvent.click(screen.getAllByRole('button', { name: /Lucia Gomez/i })[0]);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /10:00 - 10:30/i }));
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Valentina Rojas' } });
+    fireEvent.change(screen.getByPlaceholderText('Teléfono'), { target: { value: '5491166667777' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+
+    expect(screen.getByRole('button', { name: 'Confirmar reserva' })).toBeTruthy();
   });
 });

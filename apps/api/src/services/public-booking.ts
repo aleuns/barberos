@@ -496,8 +496,11 @@ function buildSlotsForProfessional(params: {
   return slots;
 }
 
-function getEffectiveBookingMode(landing: Pick<LandingConfig, 'bookingMode'>, branch?: Pick<Sucursal, 'publicBookingModeOverride'> | null): PublicBookingMode {
-  return branch?.publicBookingModeOverride ?? landing.bookingMode;
+function getEffectiveBookingMode(
+  landing: Pick<LandingConfig, 'bookingMode' | 'bookingConfirmationMode'>,
+  branch?: Pick<Sucursal, 'publicBookingModeOverride'> | null,
+): PublicBookingMode {
+  return branch?.publicBookingModeOverride ?? resolveBookingConfirmationMode(landing);
 }
 
 export async function loadPublicLandingContext(slug: string) {
