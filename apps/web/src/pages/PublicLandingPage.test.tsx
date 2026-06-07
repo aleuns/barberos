@@ -5,9 +5,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
 
-const { apiGetMock, apiPostMock } = vi.hoisted(() => ({
+const { apiGetMock, apiPostMock, openMock, popupWindowMock } = vi.hoisted(() => ({
   apiGetMock: vi.fn(),
   apiPostMock: vi.fn(),
+  openMock: vi.fn(),
+  popupWindowMock: {
+    location: { href: '' },
+    close: vi.fn(),
+  },
 }));
 
 vi.mock('../lib/api', () => ({
@@ -263,7 +268,11 @@ describe('PublicLandingPage', () => {
     cleanup();
     apiGetMock.mockReset();
     apiPostMock.mockReset();
-    vi.stubGlobal('open', vi.fn());
+    openMock.mockReset();
+    popupWindowMock.location.href = '';
+    popupWindowMock.close.mockReset();
+    openMock.mockReturnValue(popupWindowMock);
+    vi.stubGlobal('open', openMock);
     Element.prototype.scrollIntoView = vi.fn();
   });
 
@@ -353,6 +362,8 @@ describe('PublicLandingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
 
     expect(await screen.findByText('Confirmá tu solicitud por WhatsApp')).toBeTruthy();
+    expect(openMock).toHaveBeenCalledWith('', '_blank');
+    expect(popupWindowMock.location.href).toBe('https://wa.me/5491155554444?text=Hola');
     expect((screen.getByRole('link', { name: 'Enviar por WhatsApp' }) as HTMLAnchorElement).getAttribute('href')).toBe('https://wa.me/5491155554444?text=Hola');
     expect(screen.getByText('BF-ABC123')).toBeTruthy();
     expect(screen.getByText(/Código: BF-ABC123/)).toBeTruthy();

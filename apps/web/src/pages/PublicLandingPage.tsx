@@ -417,6 +417,27 @@ function buildDirectWhatsappUrl(phone?: string | null) {
   return normalizedPhone ? `https://wa.me/${normalizedPhone}` : null;
 }
 
+function openPendingWhatsappWindow() {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  return window.open('', '_blank');
+}
+
+function redirectPendingWhatsappWindow(pendingWindow: Window | null, targetUrl: string) {
+  if (pendingWindow) {
+    pendingWindow.location.href = targetUrl;
+    return;
+  }
+
+  window.open(targetUrl, '_blank', 'noopener,noreferrer');
+}
+
+function closePendingWhatsappWindow(pendingWindow: Window | null) {
+  pendingWindow?.close();
+}
+
 function SocialLinks({
   links,
   bookingWhatsapp,
@@ -1157,6 +1178,8 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       return;
     }
 
+    let pendingWhatsappWindow: Window | null = null;
+
     try {
       setSubmitting(true);
       setSubmitError(null);
@@ -1164,6 +1187,10 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
 
       if (!validateCustomerPhone()) {
         return;
+      }
+
+      if (opensWhatsappAtEnd) {
+        pendingWhatsappWindow = openPendingWhatsappWindow();
       }
 
       if (activeMode === 'CALENDAR_AUTO') {
@@ -1189,9 +1216,12 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         });
 
         if (usesBusinessWhatsappAtEnd && whatsappUrl) {
-          window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+          redirectPendingWhatsappWindow(pendingWhatsappWindow, whatsappUrl);
+          pendingWhatsappWindow = null;
           setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Te abrimos WhatsApp para continuar la conversación.`);
         } else {
+          closePendingWhatsappWindow(pendingWhatsappWindow);
+          pendingWhatsappWindow = null;
           setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}.`);
         }
         resetBookingSelection();
@@ -1215,6 +1245,13 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       });
 
       if (usesAssistedWhatsappFlow && requestResponse.data.handoff) {
+        if (requestResponse.data.handoff.whatsappUrl) {
+          redirectPendingWhatsappWindow(pendingWhatsappWindow, requestResponse.data.handoff.whatsappUrl);
+          pendingWhatsappWindow = null;
+        } else {
+          closePendingWhatsappWindow(pendingWhatsappWindow);
+          pendingWhatsappWindow = null;
+        }
         setWhatsappHandoff(requestResponse.data.handoff);
         setBookingStep('handoff');
         setSuccessMessage(null);
@@ -1222,15 +1259,19 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       }
 
       if (usesBusinessWhatsappAtEnd && whatsappUrl) {
-        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+        redirectPendingWhatsappWindow(pendingWhatsappWindow, whatsappUrl);
+        pendingWhatsappWindow = null;
         setSuccessMessage('Solicitud enviada. Te abrimos WhatsApp para continuar la conversación con el negocio.');
         resetBookingSelection();
         return;
       }
 
+      closePendingWhatsappWindow(pendingWhatsappWindow);
+      pendingWhatsappWindow = null;
       setSuccessMessage('Solicitud enviada. Quedó pendiente de aprobación por la barbería.');
       resetBookingSelection();
     } catch (error: unknown) {
+      closePendingWhatsappWindow(pendingWhatsappWindow);
       const message = typeof error === 'object' && error !== null && 'response' in error
         ? ((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? null)
         : null;
