@@ -750,14 +750,29 @@ export const publicBookingWhatsappDestinationSchema = z.enum(['BUSINESS', 'ASSIS
 export const clienteSourceSchema = z.enum(['ADMIN', 'PUBLIC_LANDING', 'WHATSAPP', 'IMPORT']);
 export const preferredContactChannelSchema = z.enum(['WHATSAPP', 'EMAIL', 'SMS']);
 
-export function normalizeWhatsappPhone(value: string | null | undefined) {
-  const normalized = (value ?? '').replace(/\D+/g, '');
+const internationalPhonePattern = /^\+[1-9]\d{7,14}$/;
 
-  if (normalized.length < 8 || normalized.length > 15) {
+export function normalizeInternationalPhone(value: string | null | undefined) {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed.startsWith('+')) {
     return null;
   }
 
-  return normalized;
+  const normalized = `+${trimmed.slice(1).replace(/[\s\-()]+/g, '')}`;
+  return internationalPhonePattern.test(normalized) ? normalized : null;
+}
+
+export function isValidInternationalPhone(value: string | null | undefined) {
+  return Boolean(normalizeInternationalPhone(value));
+}
+
+export function toWhatsappDigits(phoneE164: string | null | undefined) {
+  const normalized = normalizeInternationalPhone(phoneE164);
+  return normalized ? normalized.slice(1) : null;
+}
+
+export function normalizeWhatsappPhone(value: string | null | undefined) {
+  return toWhatsappDigits(value);
 }
 
 type WhatsappBookingMessageParams = {
@@ -814,7 +829,7 @@ export function buildWhatsappBookingHandoffMessage(params: WhatsappBookingHandof
 }
 
 export function buildWhatsappBookingUrl(phone: string, message: string) {
-  const normalizedPhone = normalizeWhatsappPhone(phone);
+  const normalizedPhone = toWhatsappDigits(phone);
   if (!normalizedPhone) {
     return null;
   }
@@ -932,7 +947,7 @@ export const landingConfigSchema = z.object({
     value.bookingEnabled
     && value.bookingMode === 'WHATSAPP'
     && value.bookingWhatsappDestination === 'BUSINESS'
-    && !normalizeWhatsappPhone(value.bookingWhatsapp)
+    && !isValidInternationalPhone(value.bookingWhatsapp)
   ) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
@@ -1039,7 +1054,7 @@ export const publicBookingHoldCreateSchema = withPublicBookingServiceSelection({
 export const publicBookingConfirmationSchema = withPublicBookingServiceSelection({
   holdId: z.string().cuid(),
   customerName: z.string().trim().min(2),
-  customerPhone: z.string().trim().min(6),
+  customerPhone: z.string().trim().min(1),
   customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
   acceptsTransactionalNotifications: z.boolean(),
   acceptsMarketingNotifications: z.boolean().optional().default(false),
@@ -1051,7 +1066,7 @@ export const publicBookingRequestCreateSchema = withPublicBookingServiceSelectio
   barberId: z.string().cuid().optional().nullable(),
   requestedStartsAt: z.string().datetime(),
   customerName: z.string().trim().min(2),
-  customerPhone: z.string().trim().min(6),
+  customerPhone: z.string().trim().min(1),
   customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
   message: z.string().trim().max(500).optional().or(z.literal('')).nullable(),
   acceptsTransactionalNotifications: z.boolean(),

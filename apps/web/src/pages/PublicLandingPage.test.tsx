@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
@@ -52,11 +52,11 @@ function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>
         facebook: null,
         tiktok: null,
         website: null,
-        whatsapp: '5491155554444',
+        whatsapp: '+54 9 11 5555-4444',
       },
       contact: {
         email: 'turnos@josefina.test',
-        phone: '54911424239603',
+        phone: '+54 9 1142 4239603',
         address: 'Villarino 96',
         city: 'Buenos Aires',
         province: 'Buenos Aires',
@@ -68,7 +68,7 @@ function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>
         confirmationMode: 'CALENDAR_REQUEST',
         opensWhatsappAtEnd: false,
         whatsappDestination: 'BUSINESS',
-        whatsapp: '5491155554444',
+        whatsapp: '+54 9 11 5555-4444',
         whatsappText: 'Quiero reservar un turno.',
         showAboutSection: true,
         showPrices: true,
@@ -104,7 +104,7 @@ function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>
         sucursalId: 'branch_1',
         name: 'Sucursal Principal',
         address: 'Villarino 96',
-        phone: '54911424239603',
+        phone: '+54 9 1142 4239603',
         active: true,
         bookingMode: 'CALENDAR_REQUEST',
       },
@@ -153,7 +153,7 @@ function buildAvailabilityResponse(overrides?: Partial<Record<string, unknown>>)
       sucursalId: 'branch_1',
       name: 'Sucursal Principal',
       address: 'Villarino 96',
-      phone: '54911424239603',
+      phone: '+54 9 1142 4239603',
       active: true,
       bookingMode: 'CALENDAR_REQUEST',
     },
@@ -250,6 +250,14 @@ function renderPublicLanding(response: ReturnType<typeof buildPublicLandingRespo
   );
 }
 
+async function openBookingFlow() {
+  await screen.findAllByRole('button', { name: 'Reservar turno' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /10:00 - 10:30/i }));
+}
+
 describe('PublicLandingPage', () => {
   beforeEach(() => {
     cleanup();
@@ -335,19 +343,11 @@ describe('PublicLandingPage', () => {
 
     renderPublicLanding(response);
 
-  await screen.findAllByRole('button', { name: 'Reservar turno' });
-  fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
-    fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
-
-    expect(screen.getByRole('checkbox', { name: /Corte y lavado/i })).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
-
-    expect(await screen.findByRole('button', { name: /10:00 - 10:30/i })).toBeTruthy();
+    await openBookingFlow();
     expect(screen.queryByRole('button', { name: 'Enviar por WhatsApp' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /10:00 - 10:30/i }));
     fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
-    fireEvent.change(screen.getByPlaceholderText('Teléfono'), { target: { value: '5491166667777' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '+54 9 291 123 4567' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
@@ -356,6 +356,48 @@ describe('PublicLandingPage', () => {
     expect(screen.getByRole('button', { name: 'Enviar por WhatsApp' })).toBeTruthy();
     expect(screen.getByText('BF-ABC123')).toBeTruthy();
     expect(screen.getByText(/Código: BF-ABC123/)).toBeTruthy();
+    expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/booking-requests', expect.objectContaining({
+      customerPhone: '+54 9 291 123 4567',
+    }));
+  });
+
+  it('no permite enviar solicitud con teléfono inválido como 555', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        booking: {
+          ...buildPublicLandingResponse().landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          opensWhatsappAtEnd: true,
+          whatsappDestination: 'ASSISTED',
+        },
+      },
+    });
+
+    renderPublicLanding(response);
+
+    await openBookingFlow();
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '555' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+
+    expect(screen.getByText('Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.')).toBeTruthy();
+    expect(screen.queryByText('Confirmá tu solicitud por WhatsApp')).toBeNull();
+    expect(apiPostMock).not.toHaveBeenCalled();
+  });
+
+  it('con teléfono válido permite continuar al resumen', async () => {
+    renderPublicLanding(buildPublicLandingResponse());
+
+    await openBookingFlow();
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+
+    expect(await screen.findByText('Resumen')).toBeTruthy();
   });
 
   it('mantiene el flujo base de calendar request aunque exista un botón separado de WhatsApp', async () => {
@@ -403,7 +445,7 @@ describe('PublicLandingPage', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
     fireEvent.click(await screen.findByRole('button', { name: /10:00 - 10:30/i }));
     fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Valentina Rojas' } });
-    fireEvent.change(screen.getByPlaceholderText('Teléfono'), { target: { value: '5491166667777' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '+54 9 291 123 4567' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
 

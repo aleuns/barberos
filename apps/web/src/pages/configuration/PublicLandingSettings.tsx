@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react';
-import { normalizeWhatsappPhone } from '@barberos/shared';
+import { isValidInternationalPhone } from '@barberos/shared';
 import { ImageUploadCard } from '../../components/ImageUploadCard';
 import { UpgradePlanCard } from '../../components/UpgradePlanCard';
 import { resolveAssetUrl } from '../../lib/api';
@@ -405,12 +405,12 @@ export function PublicLandingSettings({
                             <span className="mb-2 block font-medium">Número de WhatsApp del negocio</span>
                             <input
                               className="w-full rounded-2xl border border-stone-300 px-4 py-3"
-                              placeholder="5491155554444"
+                              placeholder="Ej: +54 9 291 123 4567"
                               value={landingForm.bookingWhatsapp}
                               onChange={(event) => setLandingForm((current) => ({ ...current, bookingWhatsapp: event.target.value }))}
                             />
-                            <span className="mt-2 block text-stone-500">Usá formato internacional sin `00`. Ejemplo: 5491155554444.</span>
-                            {landingForm.bookingWhatsapp && !normalizeWhatsappPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido en formato internacional.</span> : null}
+                            <span className="mt-2 block text-stone-500">Usá el número con código de país y área. Ejemplo: +54 9 291 123 4567.</span>
+                            {landingForm.bookingWhatsapp && !isValidInternationalPhone(landingForm.bookingWhatsapp) ? <span className="mt-2 block text-red-700">Ingresá un WhatsApp válido con código de país. Ejemplo: +54 9 291 123 4567.</span> : null}
                           </label>
                         ) : (
                           <p className="text-sm text-stone-500">BarberOS usará el número asistido configurado para recibir el mensaje inicial y asociarlo con la solicitud.</p>

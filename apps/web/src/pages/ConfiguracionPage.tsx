@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { normalizeWhatsappPhone } from '@barberos/shared';
+import { isValidInternationalPhone } from '@barberos/shared';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
@@ -1103,7 +1103,7 @@ export function ConfiguracionPage() {
       landingForm.bookingEnabled
       && landingForm.bookingMode === 'WHATSAPP'
       && landingForm.bookingWhatsappDestination === 'BUSINESS'
-      && !normalizeWhatsappPhone(landingForm.bookingWhatsapp)
+      && !isValidInternationalPhone(landingForm.bookingWhatsapp)
     ) {
       setError('Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.');
       return;

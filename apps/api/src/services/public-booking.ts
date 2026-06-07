@@ -1,6 +1,5 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
-import { buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, hasAccountFeature, normalizeWhatsappPhone } from '@barberos/shared';
-import { normalizePhone } from '../lib/phone';
+import { buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -189,7 +188,31 @@ export function isAssistedWhatsappBookingFlow(landing: Pick<LandingConfig, 'book
 }
 
 function resolveAssistedWhatsappPhone(landing: Pick<LandingConfig, 'bookingWhatsapp' | 'whatsapp'>) {
-  return normalizeWhatsappPhone(landing.bookingWhatsapp ?? landing.whatsapp ?? null);
+  return normalizeInternationalPhone(landing.bookingWhatsapp ?? landing.whatsapp ?? null);
+}
+
+function normalizeIncomingWhatsappPhone(value: string | null | undefined) {
+  const raw = (value ?? '').trim();
+  if (!raw) {
+    return null;
+  }
+
+  const strict = normalizeInternationalPhone(raw);
+  if (strict) {
+    return strict;
+  }
+
+  const digits = raw.replace(/\D+/g, '');
+  return /^[1-9]\d{7,14}$/.test(digits) ? `+${digits}` : null;
+}
+
+function validatePublicCustomerPhone(phone: string) {
+  const normalized = normalizeInternationalPhone(phone);
+  if (!normalized) {
+    throw new Error('Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
+  }
+
+  return normalized;
 }
 
 export async function cleanupExpiredWaitingPublicBookingRequests(now = new Date()) {
@@ -831,7 +854,7 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
 }) {
   const email = params.email?.trim() || null;
   const phone = params.phone.trim();
-  const normalizedPhone = normalizePhone(phone);
+  const normalizedPhone = normalizeInternationalPhone(phone);
   const { nombre, apellido } = splitFullName(params.fullName);
 
   const existing = await tx.cliente.findFirst({
@@ -962,6 +985,7 @@ export async function confirmPublicAutoBooking(params: {
   preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
 }) {
   await cleanupExpiredPublicBookingHolds();
+  validatePublicCustomerPhone(params.customerPhone);
 
   const settings = extractSettings(params.landing.barberia.settings);
   const hold = await prisma.publicBookingHold.findFirst({
@@ -1011,6 +1035,7 @@ export async function confirmPublicAutoBooking(params: {
   }
 
   const selectedServicesNote = buildSelectedServicesNote(selection.services);
+  validatePublicCustomerPhone(params.customerPhone);
 
   const result = await prisma.$transaction(async (tx) => {
     const cliente = await upsertPublicClient(tx, {
@@ -1115,6 +1140,7 @@ export async function createPublicBookingRequest(params: {
   anyBarber?: boolean;
 }) {
   await cleanupExpiredWaitingPublicBookingRequests();
+  validatePublicCustomerPhone(params.customerPhone);
 
   const availability = await getPublicAvailability({
     landing: params.landing,
@@ -1152,7 +1178,7 @@ export async function createPublicBookingRequest(params: {
       source: 'PUBLIC_LANDING',
     });
 
-    const normalizedCustomerPhone = normalizePhone(params.customerPhone);
+    const normalizedCustomerPhone = validatePublicCustomerPhone(params.customerPhone);
     const publicRef = assistedWhatsappFlow ? await generateUniquePublicBookingRef(tx) : null;
     const publicRefExpiresAt = assistedWhatsappFlow
       ? addMinutes(new Date(), PUBLIC_BOOKING_WHATSAPP_REF_TTL_MINUTES)
@@ -1317,7 +1343,7 @@ export async function handleIncomingWhatsappAssistedBookingMessage(input: {
   await cleanupExpiredWaitingPublicBookingRequests(input.occurredAt);
 
   const text = input.text?.trim() ?? '';
-  const normalizedPhone = normalizePhone(input.phoneNumber);
+  const normalizedPhone = normalizeIncomingWhatsappPhone(input.phoneNumber ?? input.waId);
   const publicRef = extractPublicBookingRefFromText(text);
 
   if (publicRef) {

@@ -213,7 +213,7 @@ async function createPendingBookingRequest(app: Awaited<ReturnType<typeof buildS
       serviceId: fixture.serviceAId,
       requestedStartsAt,
       customerName: 'Valentina Rojas',
-      customerPhone: '5491166667777',
+      customerPhone: '+54 9 291 123 4567',
       customerEmail: 'valentina@example.com',
       message: 'Solicitud desde la landing',
       acceptsTransactionalNotifications: true,
@@ -281,7 +281,7 @@ async function createAutoBooking(app: Awaited<ReturnType<typeof buildServer>>, f
     payload: {
       holdId: holdBody.hold.id,
       customerName: 'Valentina Rojas',
-      customerPhone: '5491166667777',
+      customerPhone: '+54 9 291 123 4567',
       customerEmail: 'valentina@example.com',
       acceptsTransactionalNotifications: true,
       acceptsMarketingNotifications: false,
@@ -1021,7 +1021,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en 
         serviceId: fixture.serviceAId,
         requestedStartsAt: '2026-05-20T15:00:00.000Z',
         customerName: 'Camila Torres',
-        customerPhone: '5491166667777',
+        customerPhone: '+54 9 291 123 4567',
         customerEmail: 'camila@example.com',
         message: 'Quiero confirmar por WhatsApp.',
         acceptsTransactionalNotifications: true,
@@ -1048,8 +1048,132 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: body.request.id } });
     assert.equal(request.status, 'WAITING_WHATSAPP_CONFIRMATION');
     assert.equal(request.whatsappHandoffStatus, 'WAITING');
-    assert.equal(request.contactPhoneNormalized, '5491166667777');
+    assert.equal(request.contactPhoneNormalized, '+5492911234567');
     assert.equal(await prisma.appNotification.count({ where: { entityId: request.id } }), 0);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/booking-requests rechaza teléfono corto inválido', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    await prisma.landingConfig.update({
+      where: { barberiaId: fixture.barberiaId },
+      data: {
+        bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'ASSISTED',
+        bookingWhatsapp: '+54 9 11 5555-4444',
+      },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 3,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        customerName: 'Camila Torres',
+        customerPhone: '555',
+        customerEmail: 'camila@example.com',
+        message: 'Quiero confirmar por WhatsApp.',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.equal((response.json() as { message: string }).message, 'Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/booking-requests rechaza teléfono con letras', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    await prisma.landingConfig.update({
+      where: { barberiaId: fixture.barberiaId },
+      data: {
+        bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'ASSISTED',
+        bookingWhatsapp: '+54 9 11 5555-4444',
+      },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 3,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        customerName: 'Camila Torres',
+        customerPhone: '+54 9 291 ABC 4567',
+        customerEmail: 'camila@example.com',
+        message: 'Quiero confirmar por WhatsApp.',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.equal((response.json() as { message: string }).message, 'Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

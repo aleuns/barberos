@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildPublicLandingUrl,
+  isValidInternationalPhone,
   buildWhatsappBookingMessage,
   buildWhatsappBookingUrl,
+  normalizeInternationalPhone,
   isReservedPublicSubdomain,
   normalizeWhatsappPhone,
   resolveLandingSlugFromHost,
+  toWhatsappDigits,
   validateLandingSlug,
 } from './index';
 
@@ -46,9 +49,23 @@ test('buildPublicLandingUrl conserva fallback local por ruta', () => {
   assert.equal(buildPublicLandingUrl('cintia', { localOrigin: 'http://localhost:5173' }), 'http://localhost:5173/landing/cintia');
 });
 
-test('normalizeWhatsappPhone conserva formato internacional y rechaza entradas inválidas', () => {
+test('normalizeInternationalPhone exige E.164 y normaliza formato visual', () => {
+  assert.equal(normalizeInternationalPhone('+54 9 11 5555-4444'), '+5491155554444');
+  assert.equal(normalizeInternationalPhone('5491155554444'), null);
+  assert.equal(normalizeInternationalPhone('11-5555'), null);
+  assert.equal(normalizeInternationalPhone('+54 9 abc 123'), null);
+});
+
+test('normalizeWhatsappPhone y toWhatsappDigits generan dígitos para wa.me desde E.164', () => {
   assert.equal(normalizeWhatsappPhone('+54 9 11 5555-4444'), '5491155554444');
+  assert.equal(toWhatsappDigits('+54 9 11 5555-4444'), '5491155554444');
   assert.equal(normalizeWhatsappPhone('11-5555'), null);
+});
+
+test('isValidInternationalPhone detecta teléfonos internacionales válidos', () => {
+  assert.equal(isValidInternationalPhone('+54 9 291 123 4567'), true);
+  assert.equal(isValidInternationalPhone('555'), false);
+  assert.equal(isValidInternationalPhone('+54 9 291 ABC 4567'), false);
 });
 
 test('buildWhatsappBookingMessage incluye profesional, servicios, duración, total y sucursal', () => {

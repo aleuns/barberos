@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeInternationalPhone, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
@@ -259,6 +259,8 @@ type CustomerForm = {
 };
 
 type PublicBookingWhatsappHandoff = NonNullable<PublicBookingRequestResponse['handoff']>;
+
+const INVALID_PUBLIC_PHONE_MESSAGE = 'Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.';
 
 function getTodayString() {
   return formatLocalDateInputValue(new Date());
@@ -576,7 +578,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     selectedBranch
       && selectedProfessional
       && selectedServices.length > 0
-      && isCustomerValid()
+      && hasRequiredCustomerFields()
       && selectedSlot,
   );
 
@@ -727,7 +729,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     );
   }, [opensWhatsappAtEnd, anyBarber, bookingConfig.whatsapp, bookingConfig.whatsappDestination, bookingConfig.whatsappText, customer.customerName, customer.message, selectedBranch, selectedProfessional, selectedServices, selectedServiceSummary.totalDurationMinutes, selectedServiceSummary.totalEstimatedPrice]);
 
-  function isCustomerValid() {
+  function hasRequiredCustomerFields() {
     if (!customer.customerName.trim()) {
       return false;
     }
@@ -768,6 +770,24 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setUnavailableSlotsByDate({});
     setCustomer(createEmptyCustomerForm(settings));
     setWhatsappHandoff(null);
+  }
+
+  function validateCustomerPhone() {
+    if (!customer.customerPhone.trim()) {
+      if (settings.publicBookingRequirePhone) {
+        setSubmitError('Ingresá un número de WhatsApp o teléfono para continuar.');
+        return false;
+      }
+
+      return true;
+    }
+
+    if (!normalizeInternationalPhone(customer.customerPhone)) {
+      setSubmitError(INVALID_PUBLIC_PHONE_MESSAGE);
+      return false;
+    }
+
+    return true;
   }
 
   function renderSelectionStep() {
@@ -948,8 +968,12 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                 />
                 <input
                   value={customer.customerPhone}
-                  onChange={(event) => setCustomer((current) => ({ ...current, customerPhone: event.target.value }))}
-                  placeholder="Teléfono"
+                  onChange={(event) => {
+                    setSubmitError((current) => current === INVALID_PUBLIC_PHONE_MESSAGE ? null : current);
+                    setCustomer((current) => ({ ...current, customerPhone: event.target.value }));
+                  }}
+                  aria-label="WhatsApp o teléfono"
+                  placeholder="Ej: +54 9 291 123 4567"
                   className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
                 />
                 <input
@@ -986,12 +1010,17 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                 </label>
               ) : null}
 
+              <p className="text-xs text-stone-300">Ingresá el número con código de país y área.</p>
+
               {submitError ? <p className="text-sm text-rose-300">{submitError}</p> : null}
               {successMessage ? <p className="text-sm text-emerald-300">{successMessage}</p> : null}
 
               <button
                 type="button"
                 onClick={() => {
+                  if (!validateCustomerPhone()) {
+                    return;
+                  }
                   setBookingStep('confirm');
                 }}
                 disabled={!canAdvanceToConfirm}
@@ -1119,7 +1148,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   }
 
   async function handleSubmitBooking() {
-    if (!selectedService || !selectedBranch || selectedServices.length === 0 || !selectedSlot || !isCustomerValid()) {
+    if (!selectedService || !selectedBranch || selectedServices.length === 0 || !selectedSlot || !hasRequiredCustomerFields()) {
       return;
     }
 
@@ -1127,6 +1156,10 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       setSubmitting(true);
       setSubmitError(null);
       setSuccessMessage(null);
+
+      if (!validateCustomerPhone()) {
+        return;
+      }
 
       if (activeMode === 'CALENDAR_AUTO') {
         const holdResponse = await api.post<PublicBookingHoldResponse>(`/public/landing/by-slug/${data.account.publicSlug}/booking-holds`, {

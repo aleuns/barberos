@@ -72,6 +72,10 @@ function sendPublicBookingPortalError(reply: FastifyReply, error: unknown) {
   });
 }
 
+function isPublicPhoneValidationMessage(error: unknown): error is Error {
+  return error instanceof Error && error.message.startsWith('Ingresá un número válido con código de país.');
+}
+
 export async function registerPublicRoutes(app: FastifyInstance) {
   app.get('/public/benefit-codes/:code/preview', async (request) => {
     const params = request.params as { code?: string };
@@ -349,6 +353,9 @@ export async function registerPublicRoutes(app: FastifyInstance) {
           : null,
       });
     } catch (error) {
+      if (isPublicPhoneValidationMessage(error)) {
+        return reply.badRequest(error.message);
+      }
       return reply.conflict(error instanceof Error ? error.message : 'No pudimos confirmar la reserva pública.');
     }
   });
@@ -417,6 +424,9 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         handoff: result.handoff,
       });
     } catch (error) {
+      if (isPublicPhoneValidationMessage(error)) {
+        return reply.badRequest(error.message);
+      }
       return reply.conflict(error instanceof Error ? error.message : 'No pudimos registrar la solicitud de turno.');
     }
   });
