@@ -289,7 +289,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
 
   it('muestra la bandeja inicial con pendientes y esperando WhatsApp, sin estados técnicos crudos', async () => {
     render(
-      <MemoryRouter initialEntries={['/app/solicitudes']}> 
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
         <PublicBookingRequestsPage />
       </MemoryRouter>,
     );
@@ -304,7 +304,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
 
   it('permite filtrar solo las solicitudes esperando WhatsApp y muestra una explicación operativa en el detalle', async () => {
     render(
-      <MemoryRouter initialEntries={['/app/solicitudes']}> 
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
         <PublicBookingRequestsPage />
       </MemoryRouter>,
     );
