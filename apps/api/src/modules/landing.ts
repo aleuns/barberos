@@ -1088,8 +1088,8 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const query = publicBookingRequestsQuerySchema.parse(request.query ?? {});
-    const statusFilter = query.status === 'ACTIVE'
-      ? { in: ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] as const }
+    const statusFilter: Prisma.PublicBookingRequestWhereInput['status'] = query.status === 'ACTIVE'
+      ? { in: ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] }
       : query.status;
     return prisma.publicBookingRequest.findMany({
       where: {
