@@ -189,6 +189,7 @@ function ownerAuthHeader(
     barberiaId: fixture.barberiaId,
     role: 'OWNER',
     sucursalId: options?.sucursalId ?? undefined,
+    allSucursales: options?.sucursalId === null,
   });
 
   return {
@@ -598,9 +599,23 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const pendingRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
-    const waitingRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T11:00:00.000Z');
-    const approvedRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T12:00:00.000Z');
+    const futureBase = new Date();
+    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
+    futureBase.setUTCHours(14, 0, 0, 0);
+    const pendingRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
+
+    const waitingDate = new Date(futureBase);
+    waitingDate.setUTCHours(15, 0, 0, 0);
+    const waitingRequestId = await createPendingBookingRequest(app, fixture, waitingDate.toISOString());
+
+    const approvedDate = new Date(futureBase);
+    approvedDate.setUTCHours(16, 0, 0, 0);
+    const approvedRequestId = await createPendingBookingRequest(app, fixture, approvedDate.toISOString());
+
+    const expiredDate = new Date();
+    expiredDate.setUTCDate(expiredDate.getUTCDate() - 2);
+    expiredDate.setUTCHours(11, 0, 0, 0);
+    const overdueRequestId = await createPendingBookingRequest(app, fixture, expiredDate.toISOString());
 
     await prisma.publicBookingRequest.update({
       where: { id: waitingRequestId },
@@ -610,6 +625,11 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
     await prisma.publicBookingRequest.update({
       where: { id: approvedRequestId },
       data: { status: 'APPROVED' },
+    });
+
+    await prisma.publicBookingRequest.update({
+      where: { id: overdueRequestId },
+      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
     });
 
     const activeResponse = await app.inject({
@@ -626,18 +646,6 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
         { id: waitingRequestId, status: 'WAITING_WHATSAPP_CONFIRMATION' },
       ],
     );
-
-    const waitingResponse = await app.inject({
-      method: 'GET',
-      url: '/api/public-booking-requests?status=WAITING_WHATSAPP_CONFIRMATION',
-      headers: ownerAuthHeader(app, fixture),
-    });
-
-    assert.equal(waitingResponse.statusCode, 200);
-    assert.deepEqual(
-      (waitingResponse.json() as Array<{ id: string; status: string }>).map((item) => ({ id: item.id, status: item.status })),
-      [{ id: waitingRequestId, status: 'WAITING_WHATSAPP_CONFIRMATION' }],
-    );
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -649,16 +657,23 @@ test('GET /api/public-booking-requests respeta la sucursal activa del Owner', as
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
 
   try {
+    const futureBase = new Date();
+    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
+    futureBase.setUTCHours(14, 0, 0, 0);
+
     await prisma.barbero.updateMany({
       where: { id: { in: [fixture.barberoId, fixture.secondBarberoId!] } },
       data: { activeForPublicBooking: true },
     });
 
-    const principalRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const principalRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
+
+    const secondaryDate = new Date(futureBase);
+    secondaryDate.setUTCHours(15, 0, 0, 0);
     const secondaryRequestId = await createPendingBookingRequest(
       app,
       fixture,
-      '2026-05-21T11:00:00.000Z',
+      secondaryDate.toISOString(),
       { sucursalId: fixture.secondSucursalId!, barberId: fixture.secondBarberoId! },
     );
 
@@ -685,6 +700,131 @@ test('GET /api/public-booking-requests respeta la sucursal activa del Owner', as
       (secondaryResponse.json() as Array<{ id: string }>).map((item) => item.id),
       [secondaryRequestId],
     );
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public-booking-requests con todas las sucursales devuelve las sucursales permitidas', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
+
+  try {
+    const futureBase = new Date();
+    futureBase.setUTCDate(futureBase.getUTCDate() + 3);
+    futureBase.setUTCHours(14, 0, 0, 0);
+    const principalRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
+
+    const secondaryDate = new Date(futureBase);
+    secondaryDate.setUTCHours(15, 0, 0, 0);
+    const secondaryRequestId = await createPendingBookingRequest(
+      app,
+      fixture,
+      secondaryDate.toISOString(),
+      { sucursalId: fixture.secondSucursalId!, barberId: fixture.secondBarberoId! },
+    );
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=ACTIVE',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: null }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(
+      (response.json() as Array<{ id: string }>).map((item) => item.id),
+      [principalRequestId, secondaryRequestId],
+    );
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public-booking-requests con status EXPIRED incluye expiradas y activas vencidas', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const pastBase = new Date();
+    pastBase.setUTCDate(pastBase.getUTCDate() - 3);
+    pastBase.setUTCHours(14, 0, 0, 0);
+    const expiredRequestId = await createPendingBookingRequest(app, fixture, new Date(pastBase).toISOString());
+
+    const overdueDate = new Date(pastBase);
+    overdueDate.setUTCHours(15, 0, 0, 0);
+    const overdueActiveRequestId = await createPendingBookingRequest(app, fixture, overdueDate.toISOString());
+
+    const futureDate = new Date();
+    futureDate.setUTCDate(futureDate.getUTCDate() + 2);
+    futureDate.setUTCHours(16, 0, 0, 0);
+    const futurePendingRequestId = await createPendingBookingRequest(app, fixture, futureDate.toISOString());
+
+    await prisma.publicBookingRequest.update({
+      where: { id: expiredRequestId },
+      data: { status: 'EXPIRED' },
+    });
+
+    await prisma.publicBookingRequest.update({
+      where: { id: overdueActiveRequestId },
+      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=EXPIRED',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(
+      (response.json() as Array<{ id: string }>).map((item) => item.id),
+      [expiredRequestId, overdueActiveRequestId],
+    );
+    assert.ok(!(response.json() as Array<{ id: string }>).some((item) => item.id === futurePendingRequestId));
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public-booking-requests con status ALL respeta la sucursal activa', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
+
+  try {
+    const futureBase = new Date();
+    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
+    futureBase.setUTCHours(14, 0, 0, 0);
+    const principalRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
+
+    const secondaryDate = new Date(futureBase);
+    secondaryDate.setUTCHours(15, 0, 0, 0);
+    const secondaryRequestId = await createPendingBookingRequest(
+      app,
+      fixture,
+      secondaryDate.toISOString(),
+      { sucursalId: fixture.secondSucursalId!, barberId: fixture.secondBarberoId! },
+    );
+
+    await prisma.publicBookingRequest.update({
+      where: { id: secondaryRequestId },
+      data: { status: 'APPROVED' },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: fixture.secondSucursalId! }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(
+      (response.json() as Array<{ id: string }>).map((item) => item.id),
+      [secondaryRequestId],
+    );
+    assert.ok(!(response.json() as Array<{ id: string }>).some((item) => item.id === principalRequestId));
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

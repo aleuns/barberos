@@ -20,6 +20,7 @@ import { landingUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploa
 const publicBookingRequestsQuerySchema = z.object({
   status: z.enum(['ACTIVE', 'PENDING', 'WAITING_WHATSAPP_CONFIRMATION', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  sucursalId: z.string().cuid().optional(),
 });
 
 const publicBookingRequestDecisionSchema = z.object({
@@ -1094,17 +1095,42 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const query = publicBookingRequestsQuerySchema.parse(request.query ?? {});
-    const statusFilter: Prisma.PublicBookingRequestWhereInput['status'] = query.status === 'ACTIVE'
-      ? { in: ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] }
-      : query.status;
+    const now = new Date();
+    const activePendingStatuses = ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] as const;
+    const effectiveSucursalId = request.tenant!.sucursalId ?? query.sucursalId;
+    let where: Prisma.PublicBookingRequestWhereInput = {
+      barberiaId: request.tenant!.barberiaId,
+      sucursalId: effectiveSucursalId ?? undefined,
+      barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
+      requestedStartsAt: query.date ? { gte: toDayStart(query.date), lte: toDayEnd(query.date) } : undefined,
+    };
+
+    if (query.status === 'ACTIVE') {
+      where = {
+        ...where,
+        status: { in: [...activePendingStatuses] },
+        requestedEndsAt: { gte: now },
+      };
+    } else if (query.status === 'EXPIRED') {
+      where = {
+        ...where,
+        OR: [
+          { status: 'EXPIRED' },
+          {
+            status: { in: [...activePendingStatuses] },
+            requestedEndsAt: { lt: now },
+          },
+        ],
+      };
+    } else if (query.status) {
+      where = {
+        ...where,
+        status: query.status,
+      };
+    }
+
     return prisma.publicBookingRequest.findMany({
-      where: {
-        barberiaId: request.tenant!.barberiaId,
-        sucursalId: request.tenant!.sucursalId ?? undefined,
-        barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
-        status: statusFilter,
-        requestedStartsAt: query.date ? { gte: toDayStart(query.date), lte: toDayEnd(query.date) } : undefined,
-      },
+      where,
       include: {
         barber: { select: { id: true, nombre: true, apellido: true } },
         service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },

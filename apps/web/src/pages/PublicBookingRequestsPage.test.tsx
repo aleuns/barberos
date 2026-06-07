@@ -17,7 +17,9 @@ const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, auth
   setSelectedDateSpy: vi.fn(),
   refreshAgendaSpy: vi.fn(),
   authState: {
-    activeSucursalId: 'sucursal-1',
+    loading: false,
+    activeBarberiaId: 'barberia-1',
+    activeSucursalId: 'sucursal-1' as string | null,
     allSucursales: false,
   },
 }));
@@ -33,8 +35,10 @@ vi.mock('../lib/api', () => ({
 vi.mock('../lib/auth', () => ({
   useAuth: () => ({
     account: { businessName: 'BarberOS' },
+    activeBarberiaId: authState.activeBarberiaId,
     activeSucursalId: authState.activeSucursalId,
     allSucursales: authState.allSucursales,
+    loading: authState.loading,
     impersonation: null,
     sucursales: [
       { id: 'sucursal-1', nombre: 'Casa Matriz Recoleta', activa: true },
@@ -168,6 +172,27 @@ const approvedRequest = {
   status: 'APPROVED',
 } as const;
 
+const expiredRequest = {
+  ...waitingWhatsappRequest,
+  id: 'request-expired',
+  customerName: 'Marta',
+  status: 'EXPIRED',
+} as const;
+
+const rejectedRequest = {
+  ...timezoneRequest,
+  id: 'request-rejected',
+  customerName: 'Rocio',
+  status: 'REJECTED',
+} as const;
+
+const cancelledRequest = {
+  ...waitingWhatsappRequest,
+  id: 'request-cancelled',
+  customerName: 'Carla',
+  status: 'CANCELLED',
+} as const;
+
 describe('PublicBookingRequestsPage timezone handling', () => {
   const originalTimezone = process.env.TZ;
 
@@ -178,6 +203,8 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
+    authState.loading = false;
+    authState.activeBarberiaId = 'barberia-1';
     authState.activeSucursalId = 'sucursal-1';
     authState.allSucursales = false;
 
@@ -264,27 +291,54 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
+    authState.loading = false;
+    authState.activeBarberiaId = 'barberia-1';
     authState.activeSucursalId = 'sucursal-1';
     authState.allSucursales = false;
 
-    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string } }) => {
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
       if (url === '/public-booking-requests') {
         const status = config?.params?.status;
+        const sucursalId = config?.params?.sucursalId;
 
         if (status === 'ACTIVE') {
-          return { data: [timezoneRequest, waitingWhatsappRequest] };
-        }
+          if (sucursalId === 'sucursal-2') {
+            return { data: [waitingWhatsappRequest] };
+          }
 
-        if (status === 'WAITING_WHATSAPP_CONFIRMATION') {
-          return { data: [waitingWhatsappRequest] };
+          if (typeof sucursalId === 'undefined') {
+            return { data: [timezoneRequest, waitingWhatsappRequest] };
+          }
+
+          return { data: [timezoneRequest] };
         }
 
         if (status === 'ALL' || typeof status === 'undefined') {
-          return { data: [timezoneRequest, waitingWhatsappRequest, approvedRequest] };
+          if (sucursalId === 'sucursal-2') {
+            return { data: [waitingWhatsappRequest, expiredRequest, cancelledRequest] };
+          }
+
+          if (typeof sucursalId === 'undefined') {
+            return { data: [timezoneRequest, waitingWhatsappRequest, approvedRequest, expiredRequest, rejectedRequest, cancelledRequest] };
+          }
+
+          return { data: [timezoneRequest, approvedRequest, rejectedRequest] };
         }
 
         if (status === 'APPROVED') {
-          return { data: [approvedRequest] };
+          return { data: sucursalId === 'sucursal-2' ? [] : [approvedRequest] };
+        }
+
+        if (status === 'EXPIRED') {
+          return { data: sucursalId === 'sucursal-1' ? [] : [expiredRequest] };
+        }
+
+        if (status === 'REJECTED') {
+          return { data: sucursalId === 'sucursal-2' ? [] : [rejectedRequest] };
+        }
+
+        if (status === 'CANCELLED') {
+          return { data: sucursalId === 'sucursal-2' ? [cancelledRequest] : [] };
         }
 
         return { data: [] };
@@ -313,35 +367,93 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     cleanup();
   });
 
-  it('muestra la bandeja inicial con pendientes y esperando WhatsApp, sin estados técnicos crudos', async () => {
-    render(
+  it('espera a resolver la sucursal activa y en la primera carga no mezcla solicitudes de otra sucursal', async () => {
+    authState.loading = true;
+    authState.activeSucursalId = null;
+
+    const view = render(
       <MemoryRouter initialEntries={['/app/solicitudes']}>
         <PublicBookingRequestsPage />
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'ACTIVE', date: undefined } }));
-    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText('Cargando solicitudes...')).not.toBeNull());
+    expect(getMock).not.toHaveBeenCalledWith('/public-booking-requests', expect.anything());
+
+    authState.loading = false;
+    authState.activeSucursalId = 'sucursal-2';
+    view.rerender(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'ACTIVE', date: undefined, sucursalId: 'sucursal-2' } }));
     expect(screen.queryByText('Camila')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Esperando WhatsApp' })).not.toBeNull();
-    expect(screen.getAllByText('Esperando WhatsApp').length).toBeGreaterThan(0);
-    expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
+    expect(screen.queryByText('Juan')).toBeNull();
   });
 
-  it('permite filtrar solo las solicitudes esperando WhatsApp y muestra una explicación operativa en el detalle', async () => {
+  it('muestra pendientes con Pendiente y Esperando WhatsApp, sin filtro separado ni estados vencidos/terminales', async () => {
+    authState.allSucursales = true;
+    authState.activeSucursalId = null;
+
     render(
       <MemoryRouter initialEntries={['/app/solicitudes']}>
         <PublicBookingRequestsPage />
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Esperando WhatsApp' })).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Esperando WhatsApp' }));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'ACTIVE', date: undefined, sucursalId: undefined } }));
+    expect(screen.getAllByText('Pendiente').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Esperando WhatsApp').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Esperando WhatsApp' })).toBeNull();
+    expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
+    expect(screen.queryByText('Marta')).toBeNull();
+    expect(screen.queryByText('Carla')).toBeNull();
+    expect(screen.queryByText('Lucia')).toBeNull();
+    expect(screen.queryByText('Rocio')).toBeNull();
+  });
 
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'WAITING_WHATSAPP_CONFIRMATION', date: undefined } }));
+  it('todas respeta la sucursal activa y sólo mezcla sucursales cuando arriba está seleccionado Todas', async () => {
+    authState.activeSucursalId = 'sucursal-2';
+
+    const view = render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
     await waitFor(() => expect(screen.queryByText('Camila')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Todas' }));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: undefined, date: undefined, sucursalId: 'sucursal-2' } }));
+    expect(screen.queryByText('Camila')).not.toBeNull();
+    expect(screen.queryByText('Marta')).not.toBeNull();
     expect(screen.queryByText('Juan')).toBeNull();
 
+    authState.allSucursales = true;
+    authState.activeSucursalId = null;
+    view.rerender(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: undefined, date: undefined, sucursalId: undefined } }));
+    await waitFor(() => expect(screen.queryByText('Camila')).not.toBeNull());
+    expect(screen.queryByText('Juan')).not.toBeNull();
+  });
+
+  it('al abrir una solicitud desde Todas mantiene la sucursal propia del detalle y no pierde profesional al cambiar el contexto superior', async () => {
+    authState.allSucursales = true;
+    authState.activeSucursalId = null;
+
+    const view = render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'ACTIVE', date: undefined, sucursalId: undefined } }));
     fireEvent.click(screen.getByText('Camila').closest('button') as HTMLButtonElement);
 
     await waitFor(() => expect(screen.queryByText(/Falta que envíe el mensaje por WhatsApp para continuar la conversación/i)).not.toBeNull());
@@ -353,5 +465,16 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     expect((screen.getByRole('button', { name: 'Aprobar y crear turno' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Copiar resumen' })).not.toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
+
+    authState.allSucursales = false;
+    authState.activeSucursalId = 'sucursal-1';
+    view.rerender(
+      <MemoryRouter initialEntries={['/app/solicitudes?requestId=request-waiting']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect((screen.getByLabelText('Profesional') as HTMLSelectElement).value).toBe('barbero-2'));
+    expect(screen.queryAllByText('Sucursal Caballito').length).toBeGreaterThan(0);
   });
 });

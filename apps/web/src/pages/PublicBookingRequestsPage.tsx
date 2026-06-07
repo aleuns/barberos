@@ -11,7 +11,7 @@ import { useNotifications } from '../lib/notifications';
 import { canAccessPermission } from '../lib/permissions';
 
 type PublicBookingRequestStatus = 'PENDING' | 'WAITING_WHATSAPP_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
-type PublicBookingRequestFilter = 'ACTIVE' | PublicBookingRequestStatus | 'ALL';
+type PublicBookingRequestFilter = 'ACTIVE' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED' | 'ALL';
 
 type PublicBookingRequestRow = {
   id: string;
@@ -98,7 +98,6 @@ type OverlapResponse = {
 
 const statusOptions: Array<{ value: PublicBookingRequestFilter; label: string }> = [
   { value: 'ACTIVE', label: 'Pendientes' },
-  { value: 'WAITING_WHATSAPP_CONFIRMATION', label: 'Esperando WhatsApp' },
   { value: 'APPROVED', label: 'Aprobadas' },
   { value: 'REJECTED', label: 'Rechazadas' },
   { value: 'CANCELLED', label: 'Canceladas' },
@@ -245,7 +244,7 @@ function humanizePublicBookingRequestError(error: unknown, fallback: string) {
 }
 
 export function PublicBookingRequestsPage() {
-  const { account, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole } = useAuth();
+  const { account, activeBarberiaId, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole, loading: authLoading } = useAuth();
   const { markEntityAsRead } = useNotifications();
   const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -273,6 +272,9 @@ export function PublicBookingRequestsPage() {
   );
   const canManagePublicBookingSettings = canAccessPermission(effectiveRole, 'settings');
   const requestedRequestId = searchParams.get('requestId');
+  const isRequestsContextReady = !authLoading
+    && Boolean(activeBarberiaId)
+    && (allSucursales || sucursales.length === 0 || Boolean(activeSucursalId));
 
   const openRequest = useCallback((requestId: string) => {
     setSelectedRequestId(requestId);
@@ -293,6 +295,10 @@ export function PublicBookingRequestsPage() {
   }, [setSearchParams]);
 
   const loadRequests = useCallback(async () => {
+    if (!isRequestsContextReady) {
+      return;
+    }
+
     try {
       setLoadingList(true);
       setError(null);
@@ -300,23 +306,28 @@ export function PublicBookingRequestsPage() {
         params: {
           status: statusFilter === 'ALL' ? undefined : statusFilter,
           date: dateFilter || undefined,
+          sucursalId: allSucursales ? undefined : activeSucursalId ?? undefined,
         },
       });
-      const nextRequests = response.data ?? [];
-      setRequests(nextRequests);
-      setSelectedRequestId((current) => current && nextRequests.some((item) => item.id === current) ? current : null);
+      setRequests(response.data ?? []);
     } catch (loadError) {
       setError(humanizePublicBookingRequestError(loadError, 'No pudimos cargar las solicitudes públicas.'));
       setRequests([]);
-      setSelectedRequestId(null);
     } finally {
       setLoadingList(false);
     }
-  }, [dateFilter, statusFilter]);
+  }, [activeSucursalId, allSucursales, dateFilter, isRequestsContextReady, statusFilter]);
 
   useEffect(() => {
+    if (!isRequestsContextReady) {
+      setLoadingList(true);
+      setRequests([]);
+      setError(null);
+      return;
+    }
+
     void loadRequests();
-  }, [loadRequests]);
+  }, [isRequestsContextReady, loadRequests]);
 
   useEffect(() => {
     if (!selectedRequestId) {
@@ -387,12 +398,6 @@ export function PublicBookingRequestsPage() {
   }, [requests, search]);
 
   useEffect(() => {
-    if (selectedRequestId && !filteredRequests.some((item) => item.id === selectedRequestId)) {
-      setSelectedRequestId(null);
-    }
-  }, [filteredRequests, selectedRequestId]);
-
-  useEffect(() => {
     if (!requestedRequestId) {
       return;
     }
@@ -410,16 +415,38 @@ export function PublicBookingRequestsPage() {
     void markEntityAsRead('PUBLIC_BOOKING_REQUEST', selectedRequestId);
   }, [markEntityAsRead, selectedRequestId]);
 
+  const detailBarberos = useMemo(() => {
+    if (!selectedRequest?.barber || agenda.barberos.some((item) => item.id === selectedRequest.barber?.id)) {
+      return agenda.barberos;
+    }
+
+    return [
+      {
+        id: selectedRequest.barber.id,
+        nombre: selectedRequest.barber.nombre,
+        apellido: selectedRequest.barber.apellido,
+        telefono: '',
+        email: null,
+        fotoUrl: null,
+        colorCalendario: '#000000',
+        porcentajeComision: 0,
+        serviceIds: requestForm.serviceId ? [requestForm.serviceId] : [],
+        availability: [],
+      },
+      ...agenda.barberos,
+    ];
+  }, [agenda.barberos, requestForm.serviceId, selectedRequest]);
+
   const visibleBarberos = useMemo(() => {
     if (!requestForm.barberId) {
       return [];
     }
 
-    return agenda.barberos.filter((item) => item.id === requestForm.barberId);
-  }, [agenda.barberos, requestForm.barberId]);
+    return detailBarberos.filter((item) => item.id === requestForm.barberId);
+  }, [detailBarberos, requestForm.barberId]);
   const selectedBarber = useMemo(
-    () => agenda.barberos.find((item) => item.id === requestForm.barberId) ?? null,
-    [agenda.barberos, requestForm.barberId],
+    () => detailBarberos.find((item) => item.id === requestForm.barberId) ?? null,
+    [detailBarberos, requestForm.barberId],
   );
   const availableServices = useMemo(() => {
     if (!selectedBarber) {
@@ -585,6 +612,11 @@ export function PublicBookingRequestsPage() {
   const compactMessage = useMemo(
     () => stripRequestedServicesSummary(requestForm.message),
     [requestForm.message],
+  );
+  const missingDetailBarber = Boolean(
+    selectedRequest?.barber
+    && requestForm.barberId === selectedRequest.barber.id
+    && !agenda.barberos.some((item) => item.id === selectedRequest.barber?.id),
   );
   const approvalDisabledReason = useMemo(() => {
     if (!selectedRequest) {
@@ -843,7 +875,7 @@ export function PublicBookingRequestsPage() {
                   <span className="mb-1 block font-medium">Profesional</span>
                   <select className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.barberId} onChange={(event) => setRequestForm((current) => ({ ...current, barberId: event.target.value }))}>
                     <option value="">Sin profesional fijo</option>
-                    {agenda.barberos.map((barbero) => (
+                    {detailBarberos.map((barbero) => (
                       <option key={barbero.id} value={barbero.id}>{barbero.nombre} {barbero.apellido}</option>
                     ))}
                   </select>
@@ -878,6 +910,7 @@ export function PublicBookingRequestsPage() {
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
                 <p>Duración solicitada: <span className="font-semibold text-ink">{Math.max(toMinutes(requestForm.horaFin) - toMinutes(requestForm.horaInicio), 0)} min</span></p>
                 <p className="mt-1">Cliente vinculado: <span className="font-semibold text-ink">{selectedRequest.customer ? `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}` : 'Sin cliente interno asociado'}</span></p>
+                {missingDetailBarber ? <p className="mt-2 text-xs text-amber-700">El profesional de esta solicitud no está disponible en la sucursal seleccionada.</p> : null}
                 {selectedRequest.notification?.messageText ? <p className="mt-2 text-xs text-stone-500">La re-notificación usa un mensaje prearmado con la última versión del turno.</p> : null}
                 {selectedRequest.notification?.replyToConfigured
                   ? <p className="mt-1 text-xs text-stone-500">Si el cliente responde el email, llega al salón configurado en la landing.</p>
