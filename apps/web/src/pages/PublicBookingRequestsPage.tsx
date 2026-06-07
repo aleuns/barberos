@@ -231,7 +231,7 @@ function mergeMessageWithRequestedServices(messageBody: string, services: string
 }
 
 export function PublicBookingRequestsPage() {
-  const { account, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole } = useAuth();
+  const { account, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole, selectSucursal } = useAuth();
   const { markEntityAsRead } = useNotifications();
   const agenda = useAppointmentsBoard();
   const boardContainerRef = useRef<HTMLDivElement | null>(null);
@@ -352,6 +352,16 @@ export function PublicBookingRequestsPage() {
       agenda.setSelectedDate(nextDate);
     }
   }, [agenda, selectedRequest]);
+
+  useEffect(() => {
+    if (!selectedRequest?.sucursal.id || allSucursales || selectedRequest.sucursal.id === activeSucursalId) {
+      return;
+    }
+
+    void selectSucursal(selectedRequest.sucursal.id).catch(() => {
+      setError('No pudimos sincronizar la sucursal operativa de esta solicitud.');
+    });
+  }, [activeSucursalId, allSucursales, selectSucursal, selectedRequest]);
 
   const filteredRequests = useMemo(() => {
     const normalized = search.trim().toLowerCase();

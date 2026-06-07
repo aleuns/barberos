@@ -10,12 +10,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicBookingRequestsPage, formatLocalDateInput, formatLocalTimeInput } from './PublicBookingRequestsPage';
 
-const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy } = vi.hoisted(() => ({
+const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, selectSucursalMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   patchMock: vi.fn(),
   setSelectedDateSpy: vi.fn(),
   refreshAgendaSpy: vi.fn(),
+  selectSucursalMock: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -32,8 +33,12 @@ vi.mock('../lib/auth', () => ({
     activeSucursalId: 'sucursal-1',
     allSucursales: false,
     impersonation: null,
-    sucursales: [{ id: 'sucursal-1', nombre: 'Casa Matriz Recoleta', activa: true }],
+    sucursales: [
+      { id: 'sucursal-1', nombre: 'Casa Matriz Recoleta', activa: true },
+      { id: 'sucursal-2', nombre: 'Sucursal Caballito', activa: true },
+    ],
     effectiveRole: 'OWNER',
+    selectSucursal: selectSucursalMock,
   }),
 }));
 
@@ -126,7 +131,7 @@ const waitingWhatsappRequest = {
   status: 'WAITING_WHATSAPP_CONFIRMATION',
   barber: { id: 'barbero-1', nombre: 'Luciano', apellido: 'Mena' },
   service: { id: 'service-1', nombre: 'Corte clásico', duracionMinutos: 30, precio: 12000 },
-  sucursal: { id: 'sucursal-1', nombre: 'Casa Matriz Recoleta' },
+  sucursal: { id: 'sucursal-2', nombre: 'Sucursal Caballito' },
   customer: { id: 'cliente-2', nombre: 'Camila', apellido: 'Torres', telefono: '+54 9 291 123 4567', email: 'camila@example.com' },
   notification: {
     whatsappUrl: 'https://wa.me/5492911234567?text=hola',
@@ -156,6 +161,8 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
+    selectSucursalMock.mockReset();
+    selectSucursalMock.mockResolvedValue(undefined);
 
     getMock.mockImplementation(async (url: string) => {
       if (url === '/public-booking-requests') {
@@ -319,6 +326,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     fireEvent.click(screen.getByText('Camila').closest('button') as HTMLButtonElement);
 
     await waitFor(() => expect(screen.queryByText(/Falta que envíe el mensaje por WhatsApp para continuar la conversación/i)).not.toBeNull());
+    await waitFor(() => expect(selectSucursalMock).toHaveBeenCalledWith('sucursal-2'));
     expect(screen.queryByText('BF-WAIT-001')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Copiar resumen' })).not.toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();

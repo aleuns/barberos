@@ -5,14 +5,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
 
-const { apiGetMock, apiPostMock, openMock, popupWindowMock } = vi.hoisted(() => ({
+const { apiGetMock, apiPostMock, openMock } = vi.hoisted(() => ({
   apiGetMock: vi.fn(),
   apiPostMock: vi.fn(),
   openMock: vi.fn(),
-  popupWindowMock: {
-    location: { href: '' },
-    close: vi.fn(),
-  },
 }));
 
 vi.mock('../lib/api', () => ({
@@ -269,9 +265,6 @@ describe('PublicLandingPage', () => {
     apiGetMock.mockReset();
     apiPostMock.mockReset();
     openMock.mockReset();
-    popupWindowMock.location.href = '';
-    popupWindowMock.close.mockReset();
-    openMock.mockReturnValue(popupWindowMock);
     vi.stubGlobal('open', openMock);
     Element.prototype.scrollIntoView = vi.fn();
   });
@@ -362,15 +355,79 @@ describe('PublicLandingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
 
     expect(await screen.findByText('Confirmá tu solicitud por WhatsApp')).toBeTruthy();
-    expect(openMock).toHaveBeenCalledWith('', '_blank');
-    expect(popupWindowMock.location.href).toBe('https://wa.me/5491155554444?text=Hola');
-    expect((screen.getByRole('link', { name: 'Enviar por WhatsApp' }) as HTMLAnchorElement).getAttribute('href')).toBe('https://wa.me/5491155554444?text=Hola');
+    const whatsappLink = screen.getByRole('link', { name: 'Enviar por WhatsApp' }) as HTMLAnchorElement;
+    expect(whatsappLink.getAttribute('href')).toBe('https://wa.me/5491155554444?text=Hola');
+    expect(whatsappLink.getAttribute('href')?.startsWith('https://wa.me/')).toBe(true);
+    expect(whatsappLink.getAttribute('href')?.startsWith('whatsapp://send')).toBe(false);
+    expect(openMock).not.toHaveBeenCalled();
     expect(screen.getByText('BF-ABC123')).toBeTruthy();
     expect(screen.getByText(/Código: BF-ABC123/)).toBeTruthy();
     expect(apiPostMock).toHaveBeenCalledTimes(1);
     expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/booking-requests', expect.objectContaining({
       customerPhone: '+54 9 291 123 4567',
     }));
+  });
+
+  it('si el backend devuelve un handoff inválido no renderiza un link roto y muestra un mensaje simple', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          opensWhatsappAtEnd: true,
+          whatsappDestination: 'ASSISTED',
+        },
+      },
+    });
+
+    apiPostMock.mockResolvedValue({
+      data: {
+        request: {
+          id: 'request_2',
+          status: 'WAITING_WHATSAPP_CONFIRMATION',
+          requestedStartsAt: '2026-06-10T10:00:00.000Z',
+          requestedEndsAt: '2026-06-10T10:30:00.000Z',
+          publicRef: 'BF-XYZ999',
+          publicRefExpiresAt: '2026-06-10T11:30:00.000Z',
+          whatsappHandoffStatus: 'WAITING',
+        },
+        branch: {
+          sucursalId: 'branch_1',
+          name: 'Sucursal Principal',
+        },
+        service: buildAvailabilityResponse().service,
+        services: buildAvailabilityResponse().services,
+        handoff: {
+          destination: 'ASSISTED',
+          publicRef: 'BF-XYZ999',
+          expiresAt: '2026-06-10T11:30:00.000Z',
+          whatsappPhone: '5491155554444',
+          whatsappMessage: 'Hola test',
+          whatsappUrl: 'whatsapp://send?phone=5491155554444&text=Hola%20test',
+        },
+      },
+    });
+
+    renderPublicLanding(response);
+
+    await openBookingFlow();
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
+
+    expect(await screen.findByText('Confirmá tu solicitud por WhatsApp')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Enviar por WhatsApp' })).toBeNull();
+    expect(screen.getByText('No pudimos preparar el enlace de WhatsApp. Probá nuevamente o contactá al negocio.')).toBeTruthy();
+    expect(openMock).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalled();
+
+    warnSpy.mockRestore();
   });
 
   it('no permite enviar solicitud con teléfono inválido como 555', async () => {
