@@ -271,6 +271,7 @@ async function validatePublicBookingRequestReferences(params: {
   barberiaId: string;
   serviceId: string;
   barberId: string | null;
+  sucursalId?: string | null;
 }) {
   const [service, barber] = await Promise.all([
     prisma.servicio.findFirst({
@@ -279,7 +280,12 @@ async function validatePublicBookingRequestReferences(params: {
     }),
     params.barberId
       ? prisma.barbero.findFirst({
-          where: { id: params.barberId, barberiaId: params.barberiaId, activo: true },
+          where: {
+            id: params.barberId,
+            barberiaId: params.barberiaId,
+            activo: true,
+            ...(params.sucursalId ? { sucursalId: params.sucursalId } : {}),
+          },
           include: { professionalServices: { select: { serviceId: true } } },
         })
       : Promise.resolve(null),
@@ -1094,6 +1100,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     return prisma.publicBookingRequest.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.sucursalId ?? undefined,
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
         status: statusFilter,
         requestedStartsAt: query.date ? { gte: toDayStart(query.date), lte: toDayEnd(query.date) } : undefined,
@@ -1170,7 +1177,6 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       where: {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
-        status: 'PENDING',
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       include: {
@@ -1180,7 +1186,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     });
 
     if (!bookingRequest) {
-      return reply.notFound('Solicitud pública no encontrada o ya no está pendiente.');
+      return reply.notFound('No encontramos esta solicitud. Volvé al listado y abrila nuevamente.');
+    }
+
+    if (!['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'].includes(bookingRequest.status)) {
+      return reply.badRequest('Esta solicitud ya no se puede editar porque ya fue resuelta.');
     }
 
     if (request.tenant?.role === 'BARBERO' && input.barberId && input.barberId !== request.tenant.barberoId) {
@@ -1195,6 +1205,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       barberiaId: request.tenant!.barberiaId,
       serviceId: input.serviceId,
       barberId: input.barberId,
+      sucursalId: bookingRequest.sucursal.id,
     });
 
     if (!service) {
@@ -1202,11 +1213,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     if (input.barberId && !barber) {
-      return reply.badRequest('Debes seleccionar un barbero válido de esta barbería.');
+      return reply.badRequest('El profesional seleccionado no atiende en la sucursal de esta solicitud.');
     }
 
     if (barber && !barber.professionalServices.some((item) => item.serviceId === service.id)) {
-      return reply.badRequest('El servicio elegido no está habilitado para el barbero seleccionado.');
+      return reply.badRequest('El servicio seleccionado no está disponible para este profesional.');
     }
 
     const requestedStartsAt = toDateTimeFromDateAndTime(input.requestedDate, input.horaInicio);
@@ -1398,7 +1409,6 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       where: {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
-        status: 'PENDING',
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       include: {
@@ -1411,7 +1421,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     });
 
     if (!bookingRequest) {
-      return reply.notFound('Solicitud pública no encontrada.');
+      return reply.notFound('No encontramos esta solicitud. Volvé al listado y abrila nuevamente.');
+    }
+
+    if (!['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'].includes(bookingRequest.status)) {
+      return reply.badRequest('Esta solicitud ya no se puede aprobar porque ya fue resuelta.');
     }
 
     if (!bookingRequest.barberId || !bookingRequest.customerId) {
@@ -1554,14 +1568,22 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       where: {
         id: params.id,
         barberiaId: request.tenant!.barberiaId,
-        status: 'PENDING',
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
       select: { id: true },
     });
 
     if (!bookingRequest) {
-      return reply.notFound('Solicitud pública no encontrada.');
+      return reply.notFound('No encontramos esta solicitud. Volvé al listado y abrila nuevamente.');
+    }
+
+    const currentRequest = await prisma.publicBookingRequest.findUnique({
+      where: { id: bookingRequest.id },
+      select: { status: true },
+    });
+
+    if (!currentRequest || !['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'].includes(currentRequest.status)) {
+      return reply.badRequest('Esta solicitud ya no se puede rechazar porque ya fue resuelta.');
     }
 
     await prisma.publicBookingRequest.update({

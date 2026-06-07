@@ -228,6 +228,8 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   const [preferences, setPreferences] = useState<NotificationPreferences>(() => loadNotificationPreferences());
   const bootstrappedRef = useRef(false);
   const seenUnreadIdsRef = useRef<Set<string>>(new Set());
+  const unreadCountRef = useRef(0);
+  const unreadCountsKeyRef = useRef(JSON.stringify(emptyCounts));
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioUnlockedRef = useRef(false);
   const toastTimeoutsRef = useRef<Map<string, number>>(new Map());
@@ -277,11 +279,19 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
         return current;
       }
 
-      setUnreadCount((value) => Math.max(0, value - 1));
-      setUnreadByArea((currentCounts) => ({
-        ...currentCounts,
-        [matched.area]: Math.max(0, currentCounts[matched.area] - 1),
-      }));
+      setUnreadCount((value) => {
+        const nextValue = Math.max(0, value - 1);
+        unreadCountRef.current = nextValue;
+        return nextValue;
+      });
+      setUnreadByArea((currentCounts) => {
+        const nextCounts = {
+          ...currentCounts,
+          [matched.area]: Math.max(0, currentCounts[matched.area] - 1),
+        };
+        unreadCountsKeyRef.current = JSON.stringify(nextCounts);
+        return nextCounts;
+      });
 
       return current.filter((item) => item.id !== notificationId);
     });
@@ -299,12 +309,17 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
         return current;
       }
 
-      setUnreadCount((value) => Math.max(0, value - matched.length));
+      setUnreadCount((value) => {
+        const nextValue = Math.max(0, value - matched.length);
+        unreadCountRef.current = nextValue;
+        return nextValue;
+      });
       setUnreadByArea((currentCounts) => {
         const nextCounts = { ...currentCounts };
         for (const item of matched) {
           nextCounts[item.area] = Math.max(0, nextCounts[item.area] - 1);
         }
+        unreadCountsKeyRef.current = JSON.stringify(nextCounts);
         return nextCounts;
       });
 
@@ -369,22 +384,9 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     }
   }, [dismissToast, markNotificationAsRead, navigate]);
 
-  const refreshNotifications = useCallback(async () => {
-    if (!canPollNotifications) {
-      setNotifications([]);
-      setUnreadCount(0);
-      setUnreadByArea(emptyCounts);
-      return;
-    }
-
-    const [countResponse, unreadResponse] = await Promise.all([
-      api.get<{ total: number; byArea: NotificationAreaCounts }>('/notifications/unread-count'),
-      api.get<AppNotification[]>('/notifications', { params: { limit: 12, status: 'unread' } }),
-    ]);
-
+  const syncUnreadNotifications = useCallback(async () => {
+    const unreadResponse = await api.get<AppNotification[]>('/notifications', { params: { limit: 12, status: 'unread' } });
     const nextUnread = unreadResponse.data ?? [];
-    setUnreadCount(countResponse.data.total ?? 0);
-    setUnreadByArea(countResponse.data.byArea ?? emptyCounts);
     setNotifications(nextUnread);
 
     const nextUnreadIds = new Set(nextUnread.map((item) => item.id));
@@ -408,7 +410,27 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
 
     setToasts((current) => stackMixedToasts(current, toastableNotifications, preferences.maxVisibleToasts));
     playSoftChime();
-  }, [canPollNotifications, playSoftChime, preferences]);
+  }, [playSoftChime, preferences]);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!canPollNotifications) {
+      setNotifications([]);
+      setUnreadCount(0);
+      setUnreadByArea(emptyCounts);
+      unreadCountRef.current = 0;
+      unreadCountsKeyRef.current = JSON.stringify(emptyCounts);
+      return;
+    }
+
+    const countResponse = await api.get<{ total: number; byArea: NotificationAreaCounts }>('/notifications/unread-count');
+    const nextTotal = countResponse.data.total ?? 0;
+    const nextByArea = countResponse.data.byArea ?? emptyCounts;
+    unreadCountRef.current = nextTotal;
+    unreadCountsKeyRef.current = JSON.stringify(nextByArea);
+    setUnreadCount(nextTotal);
+    setUnreadByArea(nextByArea);
+    await syncUnreadNotifications();
+  }, [canPollNotifications, syncUnreadNotifications]);
 
   useEffect(() => {
     if (!canPollNotifications) {
@@ -422,7 +444,22 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
 
     async function tick() {
       try {
-        await refreshNotifications();
+        const countResponse = await api.get<{ total: number; byArea: NotificationAreaCounts }>('/notifications/unread-count');
+        const nextTotal = countResponse.data.total ?? 0;
+        const nextByArea = countResponse.data.byArea ?? emptyCounts;
+        const nextByAreaKey = JSON.stringify(nextByArea);
+        const shouldRefreshUnread = !bootstrappedRef.current
+          || nextTotal !== unreadCountRef.current
+          || nextByAreaKey !== unreadCountsKeyRef.current;
+
+        unreadCountRef.current = nextTotal;
+        unreadCountsKeyRef.current = nextByAreaKey;
+        setUnreadCount(nextTotal);
+        setUnreadByArea(nextByArea);
+
+        if (shouldRefreshUnread) {
+          await syncUnreadNotifications();
+        }
       } catch {
         if (!cancelled) {
           setUnreadCount(0);
@@ -440,7 +477,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [canPollNotifications, refreshNotifications]);
+  }, [canPollNotifications, refreshNotifications, syncUnreadNotifications]);
 
   useEffect(() => {
     setToasts((current) => stackMixedToasts(current, [], preferences.maxVisibleToasts));

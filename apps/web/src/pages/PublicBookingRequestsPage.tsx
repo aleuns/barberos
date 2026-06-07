@@ -230,10 +230,23 @@ function mergeMessageWithRequestedServices(messageBody: string, services: string
   return trimmedBody || servicesSummary;
 }
 
+function humanizePublicBookingRequestError(error: unknown, fallback: string) {
+  if (axios.isAxiosError(error)) {
+    const backendMessage = typeof error.response?.data === 'object' && error.response?.data && 'message' in error.response.data
+      ? String(error.response.data.message ?? '').trim()
+      : '';
+
+    if (backendMessage) {
+      return backendMessage;
+    }
+  }
+
+  return humanizeApiError(error, { fallback });
+}
+
 export function PublicBookingRequestsPage() {
-  const { account, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole, selectSucursal } = useAuth();
+  const { account, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole } = useAuth();
   const { markEntityAsRead } = useNotifications();
-  const agenda = useAppointmentsBoard();
   const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [requests, setRequests] = useState<PublicBookingRequestRow[]>([]);
@@ -250,6 +263,7 @@ export function PublicBookingRequestsPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState<OverlapResponse | null>(null);
+  const agenda = useAppointmentsBoard({ sucursalIdOverride: selectedRequest?.sucursal.id ?? null });
 
   const activeBranch = useMemo(
     () => allSucursales
@@ -292,7 +306,7 @@ export function PublicBookingRequestsPage() {
       setRequests(nextRequests);
       setSelectedRequestId((current) => current && nextRequests.some((item) => item.id === current) ? current : null);
     } catch (loadError) {
-      setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar las solicitudes públicas.' }));
+      setError(humanizePublicBookingRequestError(loadError, 'No pudimos cargar las solicitudes públicas.'));
       setRequests([]);
       setSelectedRequestId(null);
     } finally {
@@ -325,7 +339,7 @@ export function PublicBookingRequestsPage() {
         }
       } catch (loadError) {
         if (!cancelled) {
-          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar el detalle de la solicitud.' }));
+          setError(humanizePublicBookingRequestError(loadError, 'No pudimos cargar el detalle de la solicitud.'));
           setSelectedRequest(null);
         }
       } finally {
@@ -352,16 +366,6 @@ export function PublicBookingRequestsPage() {
       agenda.setSelectedDate(nextDate);
     }
   }, [agenda, selectedRequest]);
-
-  useEffect(() => {
-    if (!selectedRequest?.sucursal.id || allSucursales || selectedRequest.sucursal.id === activeSucursalId) {
-      return;
-    }
-
-    void selectSucursal(selectedRequest.sucursal.id).catch(() => {
-      setError('No pudimos sincronizar la sucursal operativa de esta solicitud.');
-    });
-  }, [activeSucursalId, allSucursales, selectSucursal, selectedRequest]);
 
   const filteredRequests = useMemo(() => {
     const normalized = search.trim().toLowerCase();
@@ -459,7 +463,7 @@ export function PublicBookingRequestsPage() {
       setOverlapWarning(null);
       setSuccessMessage('Cambios de la solicitud guardados correctamente.');
     } catch (saveError) {
-      setError(humanizeApiError(saveError, { fallback: 'No pudimos guardar los cambios de la solicitud.' }));
+      setError(humanizePublicBookingRequestError(saveError, 'No pudimos guardar los cambios de la solicitud.'));
     } finally {
       setSavingRequest(false);
     }
@@ -496,7 +500,7 @@ export function PublicBookingRequestsPage() {
         }
       }
 
-      setError(humanizeApiError(approveError, { fallback: 'No pudimos aprobar la solicitud pública.' }));
+      setError(humanizePublicBookingRequestError(approveError, 'No pudimos aprobar la solicitud pública.'));
     } finally {
       setProcessingAction(null);
     }
@@ -522,7 +526,7 @@ export function PublicBookingRequestsPage() {
       }
       setOverlapWarning(null);
     } catch (rejectError) {
-      setError(humanizeApiError(rejectError, { fallback: 'No pudimos rechazar la solicitud pública.' }));
+      setError(humanizePublicBookingRequestError(rejectError, 'No pudimos rechazar la solicitud pública.'));
     } finally {
       setProcessingAction(null);
     }
@@ -550,7 +554,7 @@ export function PublicBookingRequestsPage() {
         }
 
         await navigator.clipboard.writeText(response.data.notification.messageText);
-        setSuccessMessage('No había WhatsApp válido. Copiamos el texto al portapapeles para envío manual.');
+        setError('No pudimos preparar el enlace de WhatsApp. Revisá la configuración o usá Copiar resumen.');
         return;
       }
 
@@ -563,7 +567,7 @@ export function PublicBookingRequestsPage() {
         setError(response.data.error ?? 'No se pudo reenviar el email por SMTP.');
       }
     } catch (notifyError) {
-      setError(humanizeApiError(notifyError, { fallback: 'No pudimos preparar la re-notificación para el cliente.' }));
+      setError(humanizePublicBookingRequestError(notifyError, 'No pudimos preparar la re-notificación para el cliente.'));
     } finally {
       setProcessingAction(null);
     }
@@ -573,6 +577,7 @@ export function PublicBookingRequestsPage() {
   const hasWhatsappTarget = Boolean(selectedNotification?.whatsappUrl || normalizeWhatsappPhone(requestForm.customerPhone));
   const hasEmailTarget = Boolean(requestForm.customerEmail);
   const isWaitingWhatsappConfirmation = selectedRequest?.status === 'WAITING_WHATSAPP_CONFIRMATION';
+  const canManageRequest = Boolean(selectedRequest && ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'].includes(selectedRequest.status));
   const selectedRequestServices = useMemo(
     () => selectedRequest ? extractRequestedServicesSummary(selectedRequest.message ?? '', selectedRequest.service.nombre) : [],
     [selectedRequest],
@@ -581,6 +586,29 @@ export function PublicBookingRequestsPage() {
     () => stripRequestedServicesSummary(requestForm.message),
     [requestForm.message],
   );
+  const approvalDisabledReason = useMemo(() => {
+    if (!selectedRequest) {
+      return null;
+    }
+
+    if (!canManageRequest) {
+      return 'Esta solicitud ya fue resuelta y no admite una nueva aprobación.';
+    }
+
+    if (!requestForm.serviceId) {
+      return 'Seleccioná un servicio principal antes de aprobar la solicitud.';
+    }
+
+    if (!requestForm.requestedDate || !requestForm.horaInicio || !requestForm.horaFin) {
+      return 'Completá fecha y horario antes de aprobar la solicitud.';
+    }
+
+    if (toMinutes(requestForm.horaFin) <= toMinutes(requestForm.horaInicio)) {
+      return 'La hora de fin debe ser mayor a la hora de inicio para aprobar la solicitud.';
+    }
+
+    return null;
+  }, [canManageRequest, requestForm.horaFin, requestForm.horaInicio, requestForm.requestedDate, requestForm.serviceId, selectedRequest]);
 
   async function handleCopySummary() {
     if (!selectedNotification?.messageText) {
@@ -612,6 +640,7 @@ export function PublicBookingRequestsPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Contexto activo</p>
           <p className="mt-2 font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
           <p className="mt-1 text-xs text-stone-500">La agenda y las acciones usan el mismo contexto operativo de sucursal.</p>
+          {selectedRequest?.sucursal ? <p className="mt-1 text-xs text-copper">Detalle bloqueado en: {selectedRequest.sucursal.nombre}</p> : null}
         </div>
       </div>
 
@@ -805,6 +834,11 @@ export function PublicBookingRequestsPage() {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700 sm:col-span-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Sucursal de la solicitud</p>
+                  <p className="mt-2 font-semibold text-ink">{selectedRequest.sucursal.nombre}</p>
+                  <p className="mt-1 text-xs text-stone-500">Este detalle mantiene la sucursal original de la solicitud y no se puede cambiar desde acá.</p>
+                </div>
                 <label className="text-sm text-stone-700">
                   <span className="mb-1 block font-medium">Profesional</span>
                   <select className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.barberId} onChange={(event) => setRequestForm((current) => ({ ...current, barberId: event.target.value }))}>
@@ -855,10 +889,10 @@ export function PublicBookingRequestsPage() {
                 <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveRequest()} disabled={savingRequest || !requestForm.serviceId || !requestForm.requestedDate || !requestForm.horaInicio || !requestForm.horaFin}>
                   {savingRequest ? 'Guardando...' : 'Guardar cambios'}
                 </button>
-                <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleApprove()} disabled={processingAction !== null || selectedRequest.status !== 'PENDING'}>
+                <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleApprove()} disabled={processingAction !== null || Boolean(approvalDisabledReason)}>
                   Aprobar y crear turno
                 </button>
-                <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleReject()} disabled={processingAction !== null || selectedRequest.status !== 'PENDING'}>
+                <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleReject()} disabled={processingAction !== null || !canManageRequest}>
                   Rechazar
                 </button>
                 <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleNotify('whatsapp')} disabled={processingAction !== null || !hasWhatsappTarget}>
@@ -868,6 +902,7 @@ export function PublicBookingRequestsPage() {
                   Reenviar email
                 </button>
               </div>
+              {approvalDisabledReason ? <p className="text-sm text-amber-700">{approvalDisabledReason}</p> : null}
             </div>
             ) : null}
           </section>
@@ -893,6 +928,7 @@ export function PublicBookingRequestsPage() {
                 <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
                   <p>Fecha sincronizada: <span className="font-semibold text-ink">{requestForm.requestedDate || agenda.selectedDate}</span></p>
                   <p className="mt-1">Barbero seleccionado: <span className="font-semibold text-ink">{selectedBarber ? `${selectedBarber.nombre} ${selectedBarber.apellido}` : 'No disponible'}</span></p>
+                  <p className="mt-1">Sucursal operativa: <span className="font-semibold text-ink">{selectedRequest?.sucursal.nombre ?? activeBranch?.nombre ?? 'No disponible'}</span></p>
                 </div>
 
                 <AppointmentsBoard

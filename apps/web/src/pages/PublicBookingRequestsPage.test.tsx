@@ -10,13 +10,16 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicBookingRequestsPage, formatLocalDateInput, formatLocalTimeInput } from './PublicBookingRequestsPage';
 
-const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, selectSucursalMock } = vi.hoisted(() => ({
+const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, authState } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   patchMock: vi.fn(),
   setSelectedDateSpy: vi.fn(),
   refreshAgendaSpy: vi.fn(),
-  selectSucursalMock: vi.fn(),
+  authState: {
+    activeSucursalId: 'sucursal-1',
+    allSucursales: false,
+  },
 }));
 
 vi.mock('../lib/api', () => ({
@@ -30,15 +33,14 @@ vi.mock('../lib/api', () => ({
 vi.mock('../lib/auth', () => ({
   useAuth: () => ({
     account: { businessName: 'BarberOS' },
-    activeSucursalId: 'sucursal-1',
-    allSucursales: false,
+    activeSucursalId: authState.activeSucursalId,
+    allSucursales: authState.allSucursales,
     impersonation: null,
     sucursales: [
       { id: 'sucursal-1', nombre: 'Casa Matriz Recoleta', activa: true },
       { id: 'sucursal-2', nombre: 'Sucursal Caballito', activa: true },
     ],
     effectiveRole: 'OWNER',
-    selectSucursal: selectSucursalMock,
   }),
 }));
 
@@ -60,30 +62,45 @@ vi.mock('../features/appointments/hooks/useAppointmentsBoard', async () => {
   const ReactModule = await import('react');
 
   return {
-    useAppointmentsBoard: () => {
+    useAppointmentsBoard: (options?: { sucursalIdOverride?: string | null }) => {
       const [selectedDate, setSelectedDate] = ReactModule.useState('2026-05-20');
+      const scopedSucursalId = options?.sucursalIdOverride ?? 'sucursal-1';
+      const scopedBarberos = scopedSucursalId === 'sucursal-2'
+        ? [{
+            id: 'barbero-2',
+            nombre: 'Mateo',
+            apellido: 'Suarez',
+            telefono: '5493333333302',
+            email: 'mateo@example.com',
+            fotoUrl: null,
+            colorCalendario: '#000000',
+            porcentajeComision: 0,
+            serviceIds: ['service-1'],
+            availability: [],
+          }]
+        : [{
+            id: 'barbero-1',
+            nombre: 'Luciano',
+            apellido: 'Mena',
+            telefono: '5493333333301',
+            email: 'luciano@example.com',
+            fotoUrl: null,
+            colorCalendario: '#000000',
+            porcentajeComision: 0,
+            serviceIds: ['service-1'],
+            availability: [],
+          }];
 
       return {
         activeBarberiaId: 'barberia-1',
-        activeSucursalId: 'sucursal-1',
+        activeSucursalId: scopedSucursalId,
         selectedDate,
         setSelectedDate: (value: string) => {
           setSelectedDateSpy(value);
           setSelectedDate(value);
         },
         turnos: [],
-        barberos: [{
-          id: 'barbero-1',
-          nombre: 'Luciano',
-          apellido: 'Mena',
-          telefono: '5493333333301',
-          email: 'luciano@example.com',
-          fotoUrl: null,
-          colorCalendario: '#000000',
-          porcentajeComision: 0,
-          serviceIds: ['service-1'],
-          availability: [],
-        }],
+        barberos: scopedBarberos,
         clientes: [],
         servicios: [{
           id: 'service-1',
@@ -129,7 +146,7 @@ const waitingWhatsappRequest = {
   requestedEndsAt: '2026-05-27T14:30:00.000Z',
   message: 'Solicitud desde la landing',
   status: 'WAITING_WHATSAPP_CONFIRMATION',
-  barber: { id: 'barbero-1', nombre: 'Luciano', apellido: 'Mena' },
+  barber: { id: 'barbero-2', nombre: 'Mateo', apellido: 'Suarez' },
   service: { id: 'service-1', nombre: 'Corte clásico', duracionMinutos: 30, precio: 12000 },
   sucursal: { id: 'sucursal-2', nombre: 'Sucursal Caballito' },
   customer: { id: 'cliente-2', nombre: 'Camila', apellido: 'Torres', telefono: '+54 9 291 123 4567', email: 'camila@example.com' },
@@ -161,8 +178,8 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
-    selectSucursalMock.mockReset();
-    selectSucursalMock.mockResolvedValue(undefined);
+    authState.activeSucursalId = 'sucursal-1';
+    authState.allSucursales = false;
 
     getMock.mockImplementation(async (url: string) => {
       if (url === '/public-booking-requests') {
@@ -247,6 +264,8 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
+    authState.activeSucursalId = 'sucursal-1';
+    authState.allSucursales = false;
 
     getMock.mockImplementation(async (url: string, config?: { params?: { status?: string } }) => {
       if (url === '/public-booking-requests') {
@@ -326,8 +345,12 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     fireEvent.click(screen.getByText('Camila').closest('button') as HTMLButtonElement);
 
     await waitFor(() => expect(screen.queryByText(/Falta que envíe el mensaje por WhatsApp para continuar la conversación/i)).not.toBeNull());
-    await waitFor(() => expect(selectSucursalMock).toHaveBeenCalledWith('sucursal-2'));
     expect(screen.queryByText('BF-WAIT-001')).not.toBeNull();
+    expect(screen.queryByText('Detalle bloqueado en: Sucursal Caballito')).not.toBeNull();
+    expect(screen.queryByText('Este detalle mantiene la sucursal original de la solicitud y no se puede cambiar desde acá.')).not.toBeNull();
+    expect((screen.getByLabelText('Profesional') as HTMLSelectElement).value).toBe('barbero-2');
+    expect(screen.queryByRole('option', { name: 'Mateo Suarez' })).not.toBeNull();
+    expect((screen.getByRole('button', { name: 'Aprobar y crear turno' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Copiar resumen' })).not.toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
   });

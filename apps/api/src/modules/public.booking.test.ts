@@ -178,12 +178,17 @@ async function createPublicBookingFixture(
   };
 }
 
-function ownerAuthHeader(app: Awaited<ReturnType<typeof buildServer>>, fixture: BookingFixture) {
+function ownerAuthHeader(
+  app: Awaited<ReturnType<typeof buildServer>>,
+  fixture: BookingFixture,
+  options?: { sucursalId?: string | null },
+) {
   const token = app.jwt.sign({
     sub: fixture.ownerId,
     email: fixture.ownerEmail,
     barberiaId: fixture.barberiaId,
     role: 'OWNER',
+    sucursalId: options?.sucursalId ?? undefined,
   });
 
   return {
@@ -203,14 +208,23 @@ async function setOverlapPolicy(barberiaId: string, policy: 'BLOCK' | 'WARN' | '
   });
 }
 
-async function createPendingBookingRequest(app: Awaited<ReturnType<typeof buildServer>>, fixture: BookingFixture, requestedStartsAt = '2026-05-21T10:00:00.000Z') {
+async function createPendingBookingRequest(
+  app: Awaited<ReturnType<typeof buildServer>>,
+  fixture: BookingFixture,
+  requestedStartsAt = '2026-05-21T10:00:00.000Z',
+  overrides?: {
+    sucursalId?: string;
+    barberId?: string;
+    serviceId?: string;
+  },
+) {
   const response = await app.inject({
     method: 'POST',
     url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
     payload: {
-      sucursalId: fixture.sucursalId,
-      barberId: fixture.barberoId,
-      serviceId: fixture.serviceAId,
+      sucursalId: overrides?.sucursalId ?? fixture.sucursalId,
+      barberId: overrides?.barberId ?? fixture.barberoId,
+      serviceId: overrides?.serviceId ?? fixture.serviceAId,
       requestedStartsAt,
       customerName: 'Valentina Rojas',
       customerPhone: '+54 9 291 123 4567',
@@ -630,6 +644,133 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
   }
 });
 
+test('GET /api/public-booking-requests respeta la sucursal activa del Owner', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.updateMany({
+      where: { id: { in: [fixture.barberoId, fixture.secondBarberoId!] } },
+      data: { activeForPublicBooking: true },
+    });
+
+    const principalRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const secondaryRequestId = await createPendingBookingRequest(
+      app,
+      fixture,
+      '2026-05-21T11:00:00.000Z',
+      { sucursalId: fixture.secondSucursalId!, barberId: fixture.secondBarberoId! },
+    );
+
+    const principalResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=ACTIVE',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: fixture.sucursalId }),
+    });
+
+    assert.equal(principalResponse.statusCode, 200);
+    assert.deepEqual(
+      (principalResponse.json() as Array<{ id: string }>).map((item) => item.id),
+      [principalRequestId],
+    );
+
+    const secondaryResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=ACTIVE',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: fixture.secondSucursalId! }),
+    });
+
+    assert.equal(secondaryResponse.statusCode, 200);
+    assert.deepEqual(
+      (secondaryResponse.json() as Array<{ id: string }>).map((item) => item.id),
+      [secondaryRequestId],
+    );
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PATCH /api/public-booking-requests/:id permite editar una solicitud esperando WhatsApp', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture);
+    await prisma.publicBookingRequest.update({
+      where: { id: requestId },
+      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
+    });
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/public-booking-requests/${requestId}`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {
+        customerName: 'Valentina Ajustada',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'valentina@example.com',
+        requestedDate: '2026-05-21',
+        horaInicio: '10:30',
+        horaFin: '11:00',
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        message: 'Reagendada desde el panel',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { customerName: string; status: string; requestedStartsAt: string };
+    assert.equal(body.customerName, 'Valentina Ajustada');
+    assert.equal(body.status, 'WAITING_WHATSAPP_CONFIRMATION');
+    assert.equal(body.requestedStartsAt, '2026-05-21T10:30:00.000Z');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PATCH /api/public-booking-requests/:id informa claramente cuando el profesional no atiende en la sucursal de la solicitud', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
+
+  try {
+    const requestId = await createPendingBookingRequest(app, fixture);
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/public-booking-requests/${requestId}`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {
+        customerName: 'Valentina Rojas',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'valentina@example.com',
+        requestedDate: '2026-05-21',
+        horaInicio: '10:00',
+        horaFin: '10:30',
+        barberId: fixture.secondBarberoId,
+        serviceId: fixture.serviceAId,
+        message: 'Solicitud desde la landing',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.json().message, 'El profesional seleccionado no atiende en la sucursal de esta solicitud.');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/booking-holds usa la duración combinada de varios servicios', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();
@@ -765,6 +906,51 @@ test('POST /api/public-booking-requests/:id/approve bloquea solicitud conflictiv
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
     assert.equal(request.status, 'PENDING');
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve permite aprobar una solicitud esperando WhatsApp', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture);
+    await prisma.publicBookingRequest.update({
+      where: { id: requestId },
+      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().request.status, 'APPROVED');
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

@@ -245,7 +245,7 @@ export function describeApiError(error: unknown, options: ErrorOptions = {}): Ap
     }
 
     if (status === 404) {
-      return { message: 'No encontramos la información que estás buscando.' };
+      return { message: backendMessage || 'No encontramos la información que estás buscando.' };
     }
 
     if (status === 409) {

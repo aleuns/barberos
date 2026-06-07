@@ -617,9 +617,13 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
   });
 
   app.get('/barberos', { preHandler: barberLookupAccess }, async (request) => {
+    const query = request.query as { sucursalId?: string };
+    const scopedSucursalId = request.tenant!.role === 'BARBERO'
+      ? request.tenant!.sucursalId
+      : query.sucursalId?.trim() || request.tenant!.sucursalId;
     const barberWhere = {
       barberiaId: request.tenant!.barberiaId,
-      ...(request.tenant!.sucursalId ? { sucursalId: request.tenant!.sucursalId } : {}),
+      ...(scopedSucursalId ? { sucursalId: scopedSucursalId } : {}),
       activo: true,
       id: request.tenant!.role === 'BARBERO' ? request.tenant!.barberoId ?? '__missing_barbero__' : undefined,
     };

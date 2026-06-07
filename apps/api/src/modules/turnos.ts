@@ -379,7 +379,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       throw app.httpErrors.forbidden('No pudimos vincular tu usuario con un barbero activo en esta barbería.');
     }
 
-    const query = request.query as { fecha?: string; desde?: string; hasta?: string; estado?: string; barberoId?: string };
+    const query = request.query as { fecha?: string; desde?: string; hasta?: string; estado?: string; barberoId?: string; sucursalId?: string };
+    const scopedSucursalId = request.tenant!.role === 'BARBERO'
+      ? request.tenant!.sucursalId
+      : query.sucursalId?.trim() || request.tenant!.sucursalId;
     const fechaFilter = query.fecha
       ? { gte: toDayStart(query.fecha), lt: toDayEnd(query.fecha) }
       : query.desde || query.hasta
@@ -392,6 +395,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     return prisma.turno.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
+        sucursalId: scopedSucursalId ?? undefined,
         fecha: fechaFilter,
         estado: query.estado as any,
         barberoId: scopedBarberoId ?? query.barberoId,

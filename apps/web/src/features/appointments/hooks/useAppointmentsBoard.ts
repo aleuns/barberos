@@ -97,6 +97,10 @@ export type AppointmentSaveResponse = AppointmentRecord & {
   notification?: AppointmentSaveNotification | null;
 };
 
+type UseAppointmentsBoardOptions = {
+  sucursalIdOverride?: string | null;
+};
+
 export function isAppointmentOverlapError(error: unknown): error is AppointmentOverlapError {
   return typeof error === 'object'
     && error !== null
@@ -133,7 +137,7 @@ function todayString() {
   return `${year}-${month}-${day}`;
 }
 
-export function useAppointmentsBoard() {
+export function useAppointmentsBoard(options: UseAppointmentsBoardOptions = {}) {
   const { activeBarberiaId, activeSucursalId } = useAuth();
   const [selectedDate, setSelectedDate] = useState(todayString);
   const [turnos, setTurnos] = useState<AppointmentRecord[]>([]);
@@ -142,6 +146,8 @@ export function useAppointmentsBoard() {
   const [servicios, setServicios] = useState<ServicioRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const effectiveSucursalId = options.sucursalIdOverride ?? activeSucursalId;
 
   const load = useCallback(async () => {
     if (!activeBarberiaId) {
@@ -157,8 +163,8 @@ export function useAppointmentsBoard() {
     setError(null);
     try {
       const [turnosRes, barberosRes, clientesRes, serviciosRes] = await Promise.all([
-        api.get('/turnos', { params: { fecha: selectedDate } }),
-        api.get('/barberos'),
+        api.get('/turnos', { params: { fecha: selectedDate, sucursalId: effectiveSucursalId ?? undefined } }),
+        api.get('/barberos', { params: { sucursalId: effectiveSucursalId ?? undefined } }),
         api.get('/clientes'),
         api.get('/servicios'),
       ]);
@@ -171,7 +177,7 @@ export function useAppointmentsBoard() {
     } finally {
       setLoading(false);
     }
-  }, [activeBarberiaId, activeSucursalId, selectedDate]);
+  }, [activeBarberiaId, effectiveSucursalId, selectedDate]);
 
   useEffect(() => {
     void load();
@@ -218,7 +224,7 @@ export function useAppointmentsBoard() {
 
   return {
     activeBarberiaId,
-    activeSucursalId,
+    activeSucursalId: effectiveSucursalId,
     selectedDate,
     setSelectedDate,
     turnos,
