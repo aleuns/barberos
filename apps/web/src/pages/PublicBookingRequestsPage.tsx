@@ -10,10 +10,12 @@ import { humanizeApiError } from '../lib/humanizeApiError';
 import { useNotifications } from '../lib/notifications';
 import { canAccessPermission } from '../lib/permissions';
 
-type PublicBookingRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+type PublicBookingRequestStatus = 'PENDING' | 'WAITING_WHATSAPP_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+type PublicBookingRequestFilter = 'ACTIVE' | PublicBookingRequestStatus | 'ALL';
 
 type PublicBookingRequestRow = {
   id: string;
+  publicRef?: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
@@ -94,8 +96,9 @@ type OverlapResponse = {
   }>;
 };
 
-const statusOptions: Array<{ value: PublicBookingRequestStatus | 'ALL'; label: string }> = [
-  { value: 'PENDING', label: 'Pendientes' },
+const statusOptions: Array<{ value: PublicBookingRequestFilter; label: string }> = [
+  { value: 'ACTIVE', label: 'Pendientes' },
+  { value: 'WAITING_WHATSAPP_CONFIRMATION', label: 'Esperando WhatsApp' },
   { value: 'APPROVED', label: 'Aprobadas' },
   { value: 'REJECTED', label: 'Rechazadas' },
   { value: 'CANCELLED', label: 'Canceladas' },
@@ -107,6 +110,8 @@ function formatRequestStatus(status: PublicBookingRequestStatus) {
   switch (status) {
     case 'PENDING':
       return 'Pendiente';
+    case 'WAITING_WHATSAPP_CONFIRMATION':
+      return 'Esperando WhatsApp';
     case 'APPROVED':
       return 'Aprobada';
     case 'REJECTED':
@@ -124,6 +129,8 @@ function statusClasses(status: PublicBookingRequestStatus) {
   switch (status) {
     case 'PENDING':
       return 'border-amber-200 bg-amber-50 text-amber-900';
+    case 'WAITING_WHATSAPP_CONFIRMATION':
+      return 'border-sky-200 bg-sky-50 text-sky-900';
     case 'APPROVED':
       return 'border-emerald-200 bg-emerald-50 text-emerald-900';
     case 'REJECTED':
@@ -233,7 +240,7 @@ export function PublicBookingRequestsPage() {
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<PublicBookingRequestDetail | null>(null);
   const [requestForm, setRequestForm] = useState<RequestFormState>(buildFormState(null));
-  const [statusFilter, setStatusFilter] = useState<PublicBookingRequestStatus | 'ALL'>('PENDING');
+  const [statusFilter, setStatusFilter] = useState<PublicBookingRequestFilter>('ACTIVE');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [loadingList, setLoadingList] = useState(true);
@@ -555,6 +562,7 @@ export function PublicBookingRequestsPage() {
   const selectedNotification = selectedRequest?.notification ?? null;
   const hasWhatsappTarget = Boolean(selectedNotification?.whatsappUrl || normalizeWhatsappPhone(requestForm.customerPhone));
   const hasEmailTarget = Boolean(requestForm.customerEmail);
+  const isWaitingWhatsappConfirmation = selectedRequest?.status === 'WAITING_WHATSAPP_CONFIRMATION';
   const selectedRequestServices = useMemo(
     () => selectedRequest ? extractRequestedServicesSummary(selectedRequest.message ?? '', selectedRequest.service.nombre) : [],
     [selectedRequest],
@@ -563,6 +571,20 @@ export function PublicBookingRequestsPage() {
     () => stripRequestedServicesSummary(requestForm.message),
     [requestForm.message],
   );
+
+  async function handleCopySummary() {
+    if (!selectedNotification?.messageText) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(selectedNotification.messageText);
+      setError(null);
+      setSuccessMessage('Resumen copiado al portapapeles para continuar la conversación.');
+    } catch {
+      setError('No pudimos copiar el resumen al portapapeles.');
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -691,6 +713,29 @@ export function PublicBookingRequestsPage() {
                 <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusClasses(selectedRequest.status)}`}>{formatRequestStatus(selectedRequest.status)}</span>
                 <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{selectedRequest.sucursal.nombre}</span>
               </div>
+
+              {isWaitingWhatsappConfirmation ? (
+                <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-4 text-sm text-sky-950">
+                  <p className="font-semibold">El cliente cargó la solicitud desde la landing. Falta que envíe el mensaje por WhatsApp para continuar la conversación.</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <p><span className="font-semibold">Código:</span> {selectedRequest.publicRef ?? 'Sin código visible'}</p>
+                    <p><span className="font-semibold">Teléfono:</span> {selectedRequest.customerPhone}</p>
+                    <p><span className="font-semibold">Fecha:</span> {formatRequestDateDisplay(selectedRequest.requestedStartsAt)}</p>
+                    <p><span className="font-semibold">Horario:</span> {formatLocalTimeInput(selectedRequest.requestedStartsAt)} - {formatLocalTimeInput(selectedRequest.requestedEndsAt)}</p>
+                    <p><span className="font-semibold">Servicio:</span> {selectedRequest.service.nombre}</p>
+                    <p><span className="font-semibold">Profesional:</span> {selectedRequest.barber ? `${selectedRequest.barber.nombre} ${selectedRequest.barber.apellido}` : 'Sin profesional asignado'}</p>
+                  </div>
+                  {selectedNotification?.messageText ? (
+                    <button
+                      type="button"
+                      className="mt-4 rounded-2xl border border-sky-300 bg-white px-4 py-2 text-sm font-semibold text-sky-900"
+                      onClick={() => void handleCopySummary()}
+                    >
+                      Copiar resumen
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
 
               {overlapWarning ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-900">

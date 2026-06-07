@@ -353,9 +353,10 @@ describe('PublicLandingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
 
     expect(await screen.findByText('Confirmá tu solicitud por WhatsApp')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Enviar por WhatsApp' })).toBeTruthy();
+    expect((screen.getByRole('link', { name: 'Enviar por WhatsApp' }) as HTMLAnchorElement).getAttribute('href')).toBe('https://wa.me/5491155554444?text=Hola');
     expect(screen.getByText('BF-ABC123')).toBeTruthy();
     expect(screen.getByText(/Código: BF-ABC123/)).toBeTruthy();
+    expect(apiPostMock).toHaveBeenCalledTimes(1);
     expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/booking-requests', expect.objectContaining({
       customerPhone: '+54 9 291 123 4567',
     }));

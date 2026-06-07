@@ -18,7 +18,7 @@ import { parseGalleryItems } from '../lib/landing-gallery';
 import { landingUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
 
 const publicBookingRequestsQuerySchema = z.object({
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
+  status: z.enum(['ACTIVE', 'PENDING', 'WAITING_WHATSAPP_CONFIRMATION', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
@@ -1088,11 +1088,14 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const query = publicBookingRequestsQuerySchema.parse(request.query ?? {});
+    const statusFilter = query.status === 'ACTIVE'
+      ? { in: ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] as const }
+      : query.status;
     return prisma.publicBookingRequest.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
-        status: query.status,
+        status: statusFilter,
         requestedStartsAt: query.date ? { gte: toDayStart(query.date), lte: toDayEnd(query.date) } : undefined,
       },
       include: {

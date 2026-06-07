@@ -579,6 +579,57 @@ test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicit
   }
 });
 
+test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y esperando WhatsApp', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const pendingRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const waitingRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T11:00:00.000Z');
+    const approvedRequestId = await createPendingBookingRequest(app, fixture, '2026-05-21T12:00:00.000Z');
+
+    await prisma.publicBookingRequest.update({
+      where: { id: waitingRequestId },
+      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
+    });
+
+    await prisma.publicBookingRequest.update({
+      where: { id: approvedRequestId },
+      data: { status: 'APPROVED' },
+    });
+
+    const activeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=ACTIVE',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(activeResponse.statusCode, 200);
+    assert.deepEqual(
+      (activeResponse.json() as Array<{ id: string; status: string }>).map((item) => ({ id: item.id, status: item.status })),
+      [
+        { id: pendingRequestId, status: 'PENDING' },
+        { id: waitingRequestId, status: 'WAITING_WHATSAPP_CONFIRMATION' },
+      ],
+    );
+
+    const waitingResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=WAITING_WHATSAPP_CONFIRMATION',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(waitingResponse.statusCode, 200);
+    assert.deepEqual(
+      (waitingResponse.json() as Array<{ id: string; status: string }>).map((item) => ({ id: item.id, status: item.status })),
+      [{ id: waitingRequestId, status: 'WAITING_WHATSAPP_CONFIRMATION' }],
+    );
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/booking-holds usa la duración combinada de varios servicios', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();

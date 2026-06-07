@@ -1122,19 +1122,24 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         </div>
 
         <div className="mt-5 flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              if (whatsappHandoff.whatsappUrl) {
-                window.open(whatsappHandoff.whatsappUrl, '_blank', 'noopener,noreferrer');
-              }
-            }}
-            disabled={!whatsappHandoff.whatsappUrl}
-            className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
-            style={{ backgroundColor: primaryColor }}
-          >
-            Enviar por WhatsApp
-          </button>
+          {whatsappHandoff.whatsappUrl ? (
+            <a
+              href={whatsappHandoff.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full px-5 py-3 text-sm font-semibold text-white"
+              style={{ backgroundColor: primaryColor }}
+            >
+              Enviar por WhatsApp
+            </a>
+          ) : (
+            <span
+              className="rounded-full px-5 py-3 text-sm font-semibold text-white opacity-45"
+              style={{ backgroundColor: primaryColor }}
+            >
+              Enviar por WhatsApp
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setBookingStep('selection')}
