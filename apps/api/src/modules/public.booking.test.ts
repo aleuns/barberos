@@ -545,6 +545,71 @@ test('GET /api/public/landing/by-slug/:slug/availability incluye horarios no dis
   }
 });
 
+test('GET /api/public/landing/by-slug/:slug/availability mantiene el día consultado y omite horarios ya pasados de hoy en Argentina', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+  const RealDate = Date;
+
+  class MockDate extends RealDate {
+    constructor(value?: string | number | Date) {
+      super(value ?? '2026-06-08T15:57:00.000Z');
+    }
+
+    static now() {
+      return new RealDate('2026-06-08T15:57:00.000Z').getTime();
+    }
+
+    static parse(value: string) {
+      return RealDate.parse(value);
+    }
+
+    static UTC(...args: Parameters<typeof Date.UTC>) {
+      return RealDate.UTC(...args);
+    }
+  }
+
+  try {
+    globalThis.Date = MockDate as DateConstructor;
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 1,
+        startTime: '12:00',
+        endTime: '15:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=2026-06-08&serviceId=${fixture.serviceAId}`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      slots: Array<{ horaInicio: string; horaFin: string; status: 'AVAILABLE' | 'UNAVAILABLE' }>;
+    };
+
+    assert.equal(body.slots.length > 0, true);
+    assert.equal(body.slots[0]?.horaInicio, '13:15');
+    assert.equal(body.slots.some((slot) => slot.horaInicio < '13:15'), false);
+  } finally {
+    globalThis.Date = RealDate;
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicitudes públicas pendientes', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');

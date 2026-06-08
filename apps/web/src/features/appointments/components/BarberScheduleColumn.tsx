@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, getLocalTimeMinutes } from '@barberos/shared';
 import { AppointmentCard } from './AppointmentCard';
 import type { AppointmentRecord, BarberRecord } from '../hooks/useAppointmentsBoard';
 import { buildAppointmentOverlapLayout } from '../utils/appointmentLayout';
@@ -27,15 +28,10 @@ export function BarberScheduleColumn({ barbero, date, slots, turnos, disabledSlo
   const [hoveredSlotIndex, setHoveredSlotIndex] = useState<number | null>(null);
 
   const todayKey = useMemo(() => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
   }, []);
   const nowMinutes = useMemo(() => {
-    const now = new Date();
-    return now.getHours() * 60 + now.getMinutes();
+    return getLocalTimeMinutes(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
   }, []);
 
   const slotVisuals = useMemo(() => slots.map((slot) => {

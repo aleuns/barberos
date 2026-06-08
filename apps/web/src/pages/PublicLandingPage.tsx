@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, formatLocalDateInputValue, normalizeInternationalPhone, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
@@ -263,17 +263,23 @@ type PublicBookingWhatsappHandoff = NonNullable<PublicBookingRequestResponse['ha
 const INVALID_PUBLIC_PHONE_MESSAGE = 'Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.';
 
 function getTodayString() {
-  return formatLocalDateInputValue(new Date());
+  return getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
+}
+
+function shiftDate(value: string, deltaDays: number) {
+  const date = new Date(`${value}T12:00:00`);
+  date.setDate(date.getDate() + deltaDays);
+  return getLocalDateString(date, DEFAULT_BUSINESS_TIME_ZONE);
 }
 
 function getUpcomingDateOptions(days = 7) {
-  const today = new Date();
+  const today = getTodayString();
   return Array.from({ length: days }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() + index);
+    const value = shiftDate(today, index);
+    const date = new Date(`${value}T12:00:00`);
 
     return {
-      value: formatLocalDateInputValue(date),
+      value,
       shortLabel: new Intl.DateTimeFormat('es-AR', {
         weekday: 'short',
         day: 'numeric',

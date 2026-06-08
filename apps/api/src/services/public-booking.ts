@@ -1,5 +1,5 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
-import { buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -513,8 +513,8 @@ function buildSlotsForProfessional(params: {
   const intervals = params.availability[weekday] ?? [];
   const slots: Array<{ horaInicio: string; horaFin: string; status: 'AVAILABLE' | 'UNAVAILABLE' }> = [];
   const now = params.now ?? new Date();
-  const isToday = toDateOnly(now) === params.date;
-  const minStart = isToday ? Math.ceil((now.getHours() * 60 + now.getMinutes() + params.incrementMinutes) / params.incrementMinutes) * params.incrementMinutes : null;
+  const isToday = getLocalDateString(now, DEFAULT_BUSINESS_TIME_ZONE) === params.date;
+  const minStart = isToday ? Math.ceil((getLocalTimeMinutes(now, DEFAULT_BUSINESS_TIME_ZONE) + params.incrementMinutes) / params.incrementMinutes) * params.incrementMinutes : null;
 
   for (const interval of intervals) {
     const intervalStart = toMinutes(interval.start);

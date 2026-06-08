@@ -65,6 +65,7 @@ vi.mock('../lib/auth', () => ({
     sucursales: [{ id: 'sucursal_1', nombre: 'Sucursal Principal', activa: true }],
     activeSucursalId: 'sucursal_1',
     allSucursales: false,
+    effectiveRole: 'OWNER',
   }),
 }));
 
@@ -75,7 +76,14 @@ vi.mock('../shared/i18n/i18n', () => ({
 }));
 
 vi.mock('../features/appointments/components/DayNavigator', () => ({
-  DayNavigator: () => <div data-testid="day-navigator" />,
+  DayNavigator: ({ date, onToday, onPrevDay, onNextDay }: { date: string; onToday: () => void; onPrevDay: () => void; onNextDay: () => void }) => (
+    <div data-testid="day-navigator">
+      <div>fecha:{date}</div>
+      <button type="button" onClick={onPrevDay}>Día anterior</button>
+      <button type="button" onClick={onToday}>Hoy</button>
+      <button type="button" onClick={onNextDay}>Día siguiente</button>
+    </div>
+  ),
 }));
 
 vi.mock('../features/appointments/components/AppointmentsBoard', () => ({
@@ -95,8 +103,8 @@ vi.mock('../features/appointments/components/AppointmentDialog', () => ({
     preset?: { fecha: string; horaInicio: string; horaFin: string; barberoId: string } | null;
     initialClienteId?: string | null;
     initialServicioId?: string | null;
-    onCreateCliente: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
-    onCreateServicio: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
+    onCreateCliente?: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
+    onCreateServicio?: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
   }) => open ? (
     <div data-testid="appointment-dialog">
       <div>inicio:{preset?.horaInicio ?? 'none'}</div>
@@ -104,7 +112,7 @@ vi.mock('../features/appointments/components/AppointmentDialog', () => ({
       <div>servicio:{initialServicioId ?? 'none'}</div>
       <button
         type="button"
-        onClick={() => onCreateCliente({
+        onClick={() => onCreateCliente?.({
           fecha: preset?.fecha ?? '',
           horaInicio: preset?.horaInicio ?? '',
           horaFin: preset?.horaFin ?? '',
@@ -116,7 +124,7 @@ vi.mock('../features/appointments/components/AppointmentDialog', () => ({
       </button>
       <button
         type="button"
-        onClick={() => onCreateServicio({
+        onClick={() => onCreateServicio?.({
           fecha: preset?.fecha ?? '',
           horaInicio: preset?.horaInicio ?? '',
           horaFin: preset?.horaFin ?? '',
@@ -194,8 +202,60 @@ describe('TurnosPage', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('La agenda de hoy ya cerró. Te mostramos el próximo día disponible para crear tu primer turno.')).toBeTruthy();
+    expect(screen.getByText('Hoy no quedan horarios futuros disponibles, pero el día actual sigue visible para revisión.')).toBeTruthy();
+    expect(agendaState.setSelectedDate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ir al próximo disponible' }));
     expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-02');
+  });
+
+  it('el botón Hoy vuelve al día local actual y no a mañana', () => {
+    const argentinaNow = new realDate('2026-06-08T15:57:00.000Z');
+    vi.setSystemTime(argentinaNow);
+    agendaState.selectedDate = '2026-06-09';
+    agendaState.barberos = [createDailyAvailabilityBarberoFixture()];
+
+    render(
+      <MemoryRouter>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hoy' }));
+
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-08');
+  });
+
+  it('permite volver al día actual desde mañana con Día anterior', () => {
+    const argentinaNow = new realDate('2026-06-08T15:57:00.000Z');
+    vi.setSystemTime(argentinaNow);
+    agendaState.selectedDate = '2026-06-09';
+    agendaState.barberos = [createDailyAvailabilityBarberoFixture()];
+
+    render(
+      <MemoryRouter>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Día anterior' }));
+
+    expect(agendaState.setSelectedDate).toHaveBeenCalledWith('2026-06-08');
+  });
+
+  it('mantiene visible el día actual aunque ya no queden slots futuros', () => {
+    const argentinaNow = new realDate('2026-06-08T23:32:00.000Z');
+    vi.setSystemTime(argentinaNow);
+    agendaState.selectedDate = '2026-06-08';
+    agendaState.barberos = [createDailyAvailabilityBarberoFixture()];
+
+    render(
+      <MemoryRouter>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('fecha:2026-06-08')).toBeTruthy();
+    expect(agendaState.setSelectedDate).not.toHaveBeenCalled();
   });
 
   it('reabre el modal desde query params, preselecciona entidades y limpia la URL', async () => {

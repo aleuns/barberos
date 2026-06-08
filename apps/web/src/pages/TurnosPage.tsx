@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatLocalDateInputValue } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, formatLocalDateInputValue, getLocalDateString, getLocalTimeMinutes } from '@barberos/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
 import { AppointmentColorLegendDialog } from '../features/appointments/components/AppointmentColorLegendDialog';
@@ -21,13 +21,13 @@ type DialogState = {
 };
 
 function shiftDate(date: string, deltaDays: number) {
-  const value = new Date(`${date}T00:00:00`);
+  const value = new Date(`${date}T12:00:00`);
   value.setDate(value.getDate() + deltaDays);
-  return formatLocalDateInputValue(value);
+  return getLocalDateString(value, DEFAULT_BUSINESS_TIME_ZONE);
 }
 
 function todayDateString() {
-  return formatLocalDateInputValue(new Date());
+  return getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
 }
 
 function getDayOfWeek(date: string) {
@@ -38,7 +38,7 @@ function hasAvailableSlotsForDate(barberos: BarberRecord[], date: string, option
   const slots = createTimeSlots();
   const dayOfWeek = getDayOfWeek(date);
   const todayDate = todayDateString();
-  const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+  const nowMinutes = getLocalTimeMinutes(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
 
   return barberos.some((barbero) => {
     const dayRanges = barbero.availability.filter((range) => range.dayOfWeek === dayOfWeek);
@@ -97,15 +97,13 @@ export function TurnosPage() {
     ? findNextDateWithAvailability(agenda.barberos, todayDate, { respectCurrentTime: true })
     : null;
   const firstUseOnPastDate = canShowFirstUseBanner && agenda.selectedDate < todayDate;
-  const firstUseNeedsNextAvailableDate = canShowFirstUseBanner
+  const firstUseTodayWithoutFutureSlots = canShowFirstUseBanner
     && agenda.selectedDate === todayDate
     && nextAvailableFromToday !== null
     && nextAvailableFromToday !== todayDate;
   const onboardingTargetDate = firstUseOnPastDate
     ? nextAvailableFromToday ?? todayDate
-    : firstUseNeedsNextAvailableDate
-      ? nextAvailableFromToday
-      : null;
+    : null;
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {
@@ -235,7 +233,7 @@ export function TurnosPage() {
         date={agenda.selectedDate}
         loading={agenda.loading}
         onDateChange={agenda.setSelectedDate}
-        onToday={() => agenda.setSelectedDate(formatLocalDateInputValue(new Date()))}
+        onToday={() => agenda.setSelectedDate(getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE))}
         onPrevDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}
         onNextDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}
         onScrollShortUp={() => scrollByMinutes(-SHORT_SCROLL_MINUTES)}
@@ -288,20 +286,28 @@ export function TurnosPage() {
               <h2 className="mt-2 font-display text-2xl text-emerald-950">
                 {firstUseOnPastDate
                   ? 'Estás viendo un día pasado. Te llevamos al próximo día disponible para crear tu primer turno.'
-                  : firstUseNeedsNextAvailableDate
-                    ? 'La agenda de hoy ya cerró. Te mostramos el próximo día disponible para crear tu primer turno.'
+                  : firstUseTodayWithoutFutureSlots
+                    ? 'Hoy no quedan horarios futuros disponibles, pero el día actual sigue visible para revisión.'
                     : 'Hacé click en un horario libre para crear tu primer turno.'}
               </h2>
               <p className="mt-2 text-sm text-emerald-900/80">
                 {firstUseOnPastDate
                   ? 'Los horarios de días anteriores quedan bloqueados. Te mostramos el próximo día con espacios utilizables para que puedas usar click o arrastre sobre la grilla.'
-                  : firstUseNeedsNextAvailableDate
-                    ? 'Como ya no quedan horarios futuros hoy, avanzamos automáticamente al próximo día con disponibilidad para que no quedes bloqueado.'
+                  : firstUseTodayWithoutFutureSlots
+                    ? 'Podés revisar la agenda de hoy y, si querés crear un turno nuevo, saltar manualmente al próximo día con disponibilidad.'
                     : 'La agenda ya te muestra qué espacios están disponibles, ocupados o bloqueados.'}
               </p>
             </div>
-            <button type="button" className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white" onClick={onboardingTargetDate ? () => agenda.setSelectedDate(onboardingTargetDate) : openFirstTurno}>
-              {onboardingTargetDate ? 'Ir al próximo disponible' : 'Crear turno'}
+            <button
+              type="button"
+              className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white"
+              onClick={onboardingTargetDate
+                ? () => agenda.setSelectedDate(onboardingTargetDate)
+                : firstUseTodayWithoutFutureSlots && nextAvailableFromToday
+                  ? () => agenda.setSelectedDate(nextAvailableFromToday)
+                  : openFirstTurno}
+            >
+              {onboardingTargetDate || (firstUseTodayWithoutFutureSlots && nextAvailableFromToday) ? 'Ir al próximo disponible' : 'Crear turno'}
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString } from '@barberos/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { humanizeApiError } from '../../../lib/humanizeApiError';
@@ -136,11 +137,7 @@ function extractAppointmentOverlapError(error: unknown): AppointmentOverlapError
 }
 
 function todayString() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
 }
 
 export function useAppointmentsBoard(options: UseAppointmentsBoardOptions = {}) {

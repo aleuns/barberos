@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
 
 const { apiGetMock, apiPostMock, openMock } = vi.hoisted(() => ({
@@ -269,6 +269,10 @@ describe('PublicLandingPage', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('usa el plan efectivo para el badge principal de la landing publica', () => {
     expect(resolvePublicLandingBadge({
       id: 'account_1',
@@ -519,5 +523,83 @@ describe('PublicLandingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
 
     expect(screen.getByRole('button', { name: 'Confirmar reserva' })).toBeTruthy();
+  });
+
+  it('usa la fecha local actual en la landing y muestra slots futuros del mismo día', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-06-08T15:57:00.000Z'));
+
+    const response = buildPublicLandingResponse();
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/public/landing/by-slug/josefina') {
+        return Promise.resolve({ data: response });
+      }
+
+      if (url.startsWith('/public/landing/by-slug/josefina/availability?')) {
+        expect(url).toContain('date=2026-06-08');
+        return Promise.resolve({
+          data: buildAvailabilityResponse({
+            slots: [{
+              horaInicio: '13:30',
+              horaFin: '14:00',
+              professionalId: 'professional_1',
+              professionalName: 'Lucia Gomez',
+              status: 'AVAILABLE',
+            }],
+          }),
+        });
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <PublicLandingPage publicSlug="josefina" />
+      </MemoryRouter>,
+    );
+
+    await screen.findAllByRole('button', { name: 'Reservar turno' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
+
+    expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-08');
+    expect((screen.getByLabelText('Fecha') as HTMLInputElement).min).toBe('2026-06-08');
+    expect(await screen.findByRole('button', { name: /13:30 - 14:00/i })).toBeTruthy();
+  });
+
+  it('mantiene hoy seleccionado aunque ya no queden horarios futuros y muestra no disponibilidad', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-06-08T23:32:00.000Z'));
+
+    const response = buildPublicLandingResponse();
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/public/landing/by-slug/josefina') {
+        return Promise.resolve({ data: response });
+      }
+
+      if (url.startsWith('/public/landing/by-slug/josefina/availability?')) {
+        expect(url).toContain('date=2026-06-08');
+        return Promise.resolve({ data: buildAvailabilityResponse({ slots: [] }) });
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <PublicLandingPage publicSlug="josefina" />
+      </MemoryRouter>,
+    );
+
+    await screen.findAllByRole('button', { name: 'Reservar turno' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Corte y lavado/i }));
+
+    expect((screen.getByLabelText('Fecha') as HTMLInputElement).value).toBe('2026-06-08');
+    expect(await screen.findByText('No hay horarios disponibles para esa fecha.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /10:00 - 10:30/i })).toBeNull();
   });
 });

@@ -12,12 +12,55 @@ function normalizeToken(value: string) {
     .toLowerCase();
 }
 
-export function formatLocalDateInputValue(value: Date | string | number) {
+export const DEFAULT_BUSINESS_TIME_ZONE = 'America/Argentina/Buenos_Aires';
+
+function resolveLocalDateTimeParts(date: Date, timeZone?: string) {
+  if (!timeZone) {
+    return {
+      year: String(date.getFullYear()),
+      month: String(date.getMonth() + 1).padStart(2, '0'),
+      day: String(date.getDate()).padStart(2, '0'),
+      hour: String(date.getHours()).padStart(2, '0'),
+      minute: String(date.getMinutes()).padStart(2, '0'),
+    };
+  }
+
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+
+  const parts = formatter.formatToParts(date);
+  const getPart = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+
+  return {
+    year: getPart('year'),
+    month: getPart('month'),
+    day: getPart('day'),
+    hour: getPart('hour'),
+    minute: getPart('minute'),
+  };
+}
+
+export function getLocalDateString(value: Date | string | number = new Date(), timeZone?: string) {
   const date = value instanceof Date ? value : new Date(value);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const parts = resolveLocalDateTimeParts(date, timeZone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function getLocalTimeMinutes(value: Date | string | number = new Date(), timeZone?: string) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = resolveLocalDateTimeParts(date, timeZone);
+  return Number(parts.hour) * 60 + Number(parts.minute);
+}
+
+export function formatLocalDateInputValue(value: Date | string | number) {
+  return getLocalDateString(value);
 }
 
 export function formatUtcDateInputValue(value: Date | string | number) {
