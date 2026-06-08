@@ -61,6 +61,7 @@ const publicBookingAccessTokenInclude = {
           estado: true,
           estadoAtencion: true,
           estadoCobro: true,
+          observaciones: true,
         },
       },
     },
@@ -103,6 +104,21 @@ function formatDate(value: Date) {
     month: '2-digit',
     year: 'numeric',
   }).format(value);
+}
+
+function appendObservation(existing: string | null | undefined, note: string) {
+  const trimmedExisting = existing?.trim() ?? '';
+  const trimmedNote = note.trim();
+
+  if (!trimmedNote) {
+    return trimmedExisting || null;
+  }
+
+  if (trimmedExisting.includes(trimmedNote)) {
+    return trimmedExisting;
+  }
+
+  return trimmedExisting ? `${trimmedExisting}\n\n${trimmedNote}` : trimmedNote;
 }
 
 function resolveCustomerPortalBaseUrl() {
@@ -156,7 +172,7 @@ function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
   return {
     canConfirm: !isClosed && !record.publicBookingRequest.customerConfirmedAt,
     canRequestChange: !isClosed,
-    canCancel: !isClosed && status !== 'CANCELLED',
+    canCancel: !isClosed && status !== 'CANCELLED' && !record.publicBookingRequest.customerCancelledAt,
     confirmLabel: 'Confirmar que me sirve',
     cancelLabel,
   };
@@ -432,13 +448,24 @@ export async function cancelPublicBookingFromCustomerPortal(rawToken: string) {
     ensureActionAllowed(record, 'cancel');
 
     const shouldCancelRequest = record.publicBookingRequest.status === 'PENDING';
+    const cancellationRequestedAt = new Date();
     await tx.publicBookingRequest.update({
       where: { id: record.publicBookingRequest.id },
       data: {
-        customerCancelledAt: new Date(),
+        customerCancelledAt: cancellationRequestedAt,
         status: shouldCancelRequest ? 'CANCELLED' : undefined,
       },
     });
+
+    if (!shouldCancelRequest && record.publicBookingRequest.approvedTurnoId) {
+      const note = `Cliente pidió cancelar desde portal público el ${formatDateTime(cancellationRequestedAt)}.`;
+      await tx.turno.update({
+        where: { id: record.publicBookingRequest.approvedTurnoId },
+        data: {
+          observaciones: appendObservation(record.publicBookingRequest.approvedTurno?.observaciones, note),
+        },
+      });
+    }
 
     await touchAccessToken(tx, record.id);
     await notifyCustomerAction(tx, record, {

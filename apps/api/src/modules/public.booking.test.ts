@@ -2021,3 +2021,76 @@ test('POST /api/public/booking-access/:token/confirm registra confirmación del 
     await app.close();
   }
 });
+
+test('POST /api/public/booking-access/:token/cancel sobre solicitud aprobada conserva el estado aprobado y deja traza en el turno', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+    const approveBody = approveResponse.json() as { turnoId: string };
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const cancelResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/cancel`,
+    });
+
+    assert.equal(cancelResponse.statusCode, 200);
+    const cancelBody = cancelResponse.json() as { actions: { canCancel: boolean }; booking: { status: string; customerActions: { cancelledAt?: string | null } } };
+    assert.equal(cancelBody.booking.status, 'APPROVED');
+    assert.ok(cancelBody.booking.customerActions.cancelledAt);
+    assert.equal(cancelBody.actions.canCancel, false);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(updatedRequest.status, 'APPROVED');
+    assert.ok(updatedRequest.customerCancelledAt);
+
+    const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: approveBody.turnoId } });
+    assert.ok(updatedTurno.observaciones?.includes('Cliente pidió cancelar desde portal público el'));
+
+    const notificationCount = await prisma.appNotification.count({
+      where: {
+        barberiaId: fixture.barberiaId,
+        entityId: requestId,
+        type: 'APPOINTMENT_REQUEST_UPDATED',
+      },
+    });
+    assert.ok(notificationCount > 0);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});

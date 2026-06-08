@@ -23,6 +23,9 @@ type PublicBookingRequestRow = {
   requestedEndsAt: string;
   message?: string | null;
   status: PublicBookingRequestStatus;
+  customerCancelledAt?: string | null;
+  customerChangeRequestedAt?: string | null;
+  customerChangeRequestMessage?: string | null;
   barber?: { id: string; nombre: string; apellido: string } | null;
   service: { id: string; nombre: string; duracionMinutos: number; precio: number };
   sucursal: { id: string; nombre: string };
@@ -158,6 +161,10 @@ export function formatLocalTimeInput(dateLike: string | Date) {
 function formatRequestDateDisplay(dateLike: string | Date) {
   const [year, month, day] = formatUtcDateInputValue(dateLike).split('-');
   return `${day}/${month}/${year}`;
+}
+
+function formatRequestDateTimeDisplay(dateLike: string | Date) {
+  return `${formatRequestDateDisplay(dateLike)} ${formatUtcTimeInputValue(dateLike)}`;
 }
 
 function buildFormState(request: PublicBookingRequestDetail | null): RequestFormState {
@@ -739,6 +746,9 @@ export function PublicBookingRequestsPage() {
                 >
                   <div>
                     <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusClasses(item.status)}`}>{formatRequestStatus(item.status)}</span>
+                    {item.customerCancelledAt && item.status !== 'CANCELLED' ? (
+                      <span className="mt-2 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-900">Cliente pidió cancelación</span>
+                    ) : null}
                   </div>
                   <div>
                     <p className="font-semibold text-ink">{item.customerName}</p>
@@ -783,7 +793,27 @@ export function PublicBookingRequestsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusClasses(selectedRequest.status)}`}>{formatRequestStatus(selectedRequest.status)}</span>
                 <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{selectedRequest.sucursal.nombre}</span>
+                {selectedRequest.customerCancelledAt && selectedRequest.status !== 'CANCELLED' ? <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">Cliente pidió cancelación</span> : null}
               </div>
+
+              {selectedRequest.customerCancelledAt ? (
+                <div className={`rounded-2xl border px-4 py-4 text-sm ${selectedRequest.status === 'CANCELLED' ? 'border-stone-200 bg-stone-50 text-stone-700' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
+                  <p className="font-semibold">
+                    {selectedRequest.status === 'CANCELLED'
+                      ? 'La cancelación fue registrada desde el portal del cliente.'
+                      : 'El cliente pidió cancelar este turno desde el portal público, pero la solicitud sigue aprobada hasta que la barbería la gestione.'}
+                  </p>
+                  <p className="mt-2">Registrado el {formatRequestDateTimeDisplay(selectedRequest.customerCancelledAt)}.</p>
+                </div>
+              ) : null}
+
+              {selectedRequest.customerChangeRequestedAt ? (
+                <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-4 text-sm text-sky-950">
+                  <p className="font-semibold">El cliente pidió reprogramar desde el portal público.</p>
+                  <p className="mt-2">Registrado el {formatRequestDateTimeDisplay(selectedRequest.customerChangeRequestedAt)}.</p>
+                  {selectedRequest.customerChangeRequestMessage ? <p className="mt-2 whitespace-pre-wrap">{selectedRequest.customerChangeRequestMessage}</p> : null}
+                </div>
+              ) : null}
 
               {isWaitingWhatsappConfirmation ? (
                 <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-4 text-sm text-sky-950">

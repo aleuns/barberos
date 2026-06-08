@@ -173,6 +173,13 @@ const approvedRequest = {
   status: 'APPROVED',
 } as const;
 
+const approvedCustomerCancellationRequest = {
+  ...approvedRequest,
+  id: 'request-approved-customer-cancel',
+  customerName: 'Josefina',
+  customerCancelledAt: '2026-05-28T13:45:00.000Z',
+} as const;
+
 const expiredRequest = {
   ...waitingWhatsappRequest,
   id: 'request-expired',
@@ -478,5 +485,39 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
 
     await waitFor(() => expect((screen.getByLabelText('Profesional') as HTMLSelectElement).value).toBe('barbero-2'));
     expect(screen.queryAllByText('Sucursal Caballito').length).toBeGreaterThan(0);
+  });
+
+  it('muestra cuando el cliente pidió cancelar una solicitud que sigue aprobada', async () => {
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
+      if (url === '/public-booking-requests') {
+        if (config?.params?.status === 'APPROVED') {
+          return { data: [approvedCustomerCancellationRequest] };
+        }
+
+        return { data: [] };
+      }
+
+      if (url === `/public-booking-requests/${approvedCustomerCancellationRequest.id}`) {
+        return { data: approvedCustomerCancellationRequest };
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aprobadas' }));
+
+    await waitFor(() => expect(screen.queryByText('Josefina')).not.toBeNull());
+    expect(screen.getAllByText('Cliente pidió cancelación').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByText('Josefina').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.queryByText('El cliente pidió cancelar este turno desde el portal público, pero la solicitud sigue aprobada hasta que la barbería la gestione.')).not.toBeNull());
+    expect(screen.queryByText('Registrado el 28/05/2026 13:45.')).not.toBeNull();
   });
 });
