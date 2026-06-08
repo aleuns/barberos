@@ -200,6 +200,27 @@ const expiredRequest = {
   status: 'EXPIRED',
 } as const;
 
+const activeLocalWhatsappRequest = {
+  ...waitingWhatsappRequest,
+  id: 'request-ruben-active-local',
+  customerName: 'Ruben',
+  requestedStartsAt: '2026-06-08T13:45:00.000Z',
+  requestedEndsAt: '2026-06-08T14:15:00.000Z',
+  sucursal: { id: 'sucursal-1', nombre: 'Casa Matriz Recoleta' },
+  barber: { id: 'barbero-1', nombre: 'Luciano', apellido: 'Mena' },
+} as const;
+
+const expiredLocalWhatsappRequest = {
+  ...waitingWhatsappRequest,
+  id: 'request-ruben-expired-local',
+  customerName: 'Ruben vencido',
+  requestedStartsAt: '2026-06-08T12:30:00.000Z',
+  requestedEndsAt: '2026-06-08T13:00:00.000Z',
+  status: 'EXPIRED',
+  sucursal: { id: 'sucursal-1', nombre: 'Casa Matriz Recoleta' },
+  barber: { id: 'barbero-1', nombre: 'Luciano', apellido: 'Mena' },
+} as const;
+
 const rejectedRequest = {
   ...timezoneRequest,
   id: 'request-rejected',
@@ -434,6 +455,87 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     expect(screen.queryByText('Carla')).toBeNull();
     expect(screen.queryByText('Lucia')).toBeNull();
     expect(screen.queryByText('Rocio')).toBeNull();
+  });
+
+  it('muestra una solicitud Esperando WhatsApp futura local en Pendientes y la deja fuera de Expiradas', async () => {
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
+      if (url !== '/public-booking-requests') {
+        throw new Error(`Unexpected GET ${url}`);
+      }
+
+      if (config?.params?.status === 'ACTIVE') {
+        return { data: [activeLocalWhatsappRequest] };
+      }
+
+      if (config?.params?.status === 'EXPIRED') {
+        return { data: [] };
+      }
+
+      if (typeof config?.params?.status === 'undefined') {
+        return { data: [activeLocalWhatsappRequest] };
+      }
+
+      return { data: [] };
+    });
+
+    authState.activeSucursalId = 'sucursal-1';
+    authState.allSucursales = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Ruben')).not.toBeNull());
+    expect(screen.getAllByText('Esperando WhatsApp').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expiradas' }));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'EXPIRED', date: undefined, sucursalId: 'sucursal-1' } }));
+    expect(screen.queryByText('Ruben')).toBeNull();
+  });
+
+  it('muestra una solicitud vencida local en Expiradas y la excluye de Pendientes, mientras Todas mantiene ambas', async () => {
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
+      if (url !== '/public-booking-requests') {
+        throw new Error(`Unexpected GET ${url}`);
+      }
+
+      if (config?.params?.status === 'ACTIVE') {
+        return { data: [activeLocalWhatsappRequest] };
+      }
+
+      if (config?.params?.status === 'EXPIRED') {
+        return { data: [expiredLocalWhatsappRequest] };
+      }
+
+      if (typeof config?.params?.status === 'undefined') {
+        return { data: [activeLocalWhatsappRequest, expiredLocalWhatsappRequest] };
+      }
+
+      return { data: [] };
+    });
+
+    authState.activeSucursalId = 'sucursal-1';
+    authState.allSucursales = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Ruben')).not.toBeNull());
+    expect(screen.queryByText('Ruben vencido')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expiradas' }));
+    await waitFor(() => expect(screen.queryByText('Ruben vencido')).not.toBeNull());
+    expect(screen.queryByText('Ruben')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Todas' }));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: undefined, date: undefined, sucursalId: 'sucursal-1' } }));
+    expect(screen.queryByText('Ruben')).not.toBeNull();
+    expect(screen.queryByText('Ruben vencido')).not.toBeNull();
   });
 
   it('todas respeta la sucursal activa y sólo mezcla sucursales cuando arriba está seleccionado Todas', async () => {

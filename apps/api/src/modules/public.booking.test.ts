@@ -1058,6 +1058,128 @@ test('cleanupExpiredOperationalPublicBookingRequests expira solicitudes operativ
   }
 });
 
+test('GET /api/public-booking-requests con status ACTIVE usa hora local operativa para WAITING_WHATSAPP_CONFIRMATION', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+  const RealDate = Date;
+
+  class MockDate extends RealDate {
+    constructor(value?: string | number | Date) {
+      super(value ?? '2026-06-08T16:30:00.000Z');
+    }
+
+    static now() {
+      return new RealDate('2026-06-08T16:30:00.000Z').getTime();
+    }
+
+    static parse(value: string) {
+      return RealDate.parse(value);
+    }
+
+    static UTC(...args: Parameters<typeof Date.UTC>) {
+      return RealDate.UTC(...args);
+    }
+  }
+
+  try {
+    globalThis.Date = MockDate as DateConstructor;
+
+    const futureWaitingId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
+    const overdueWaitingId = await createPendingBookingRequest(app, fixture, '2026-06-08T12:30:00.000Z');
+
+    await prisma.publicBookingRequest.update({
+      where: { id: futureWaitingId },
+      data: {
+        customerName: 'Ruben',
+        status: 'WAITING_WHATSAPP_CONFIRMATION',
+        requestedStartsAt: new Date('2026-06-08T13:45:00.000Z'),
+        requestedEndsAt: new Date('2026-06-08T14:15:00.000Z'),
+      },
+    });
+
+    await prisma.publicBookingRequest.update({
+      where: { id: overdueWaitingId },
+      data: {
+        customerName: 'Marta',
+        status: 'WAITING_WHATSAPP_CONFIRMATION',
+        requestedStartsAt: new Date('2026-06-08T12:30:00.000Z'),
+        requestedEndsAt: new Date('2026-06-08T13:00:00.000Z'),
+      },
+    });
+
+    const [activeResponse, expiredResponse] = await Promise.all([
+      app.inject({
+        method: 'GET',
+        url: '/api/public-booking-requests?status=ACTIVE',
+        headers: ownerAuthHeader(app, fixture),
+      }),
+      app.inject({
+        method: 'GET',
+        url: '/api/public-booking-requests?status=EXPIRED',
+        headers: ownerAuthHeader(app, fixture),
+      }),
+    ]);
+
+    assert.equal(activeResponse.statusCode, 200);
+    assert.equal(expiredResponse.statusCode, 200);
+
+    const activeRows = activeResponse.json() as Array<{ id: string; customerName: string; status: string }>;
+    const expiredRows = expiredResponse.json() as Array<{ id: string; customerName: string; status: string }>;
+
+    assert.equal(activeRows.some((item) => item.id === futureWaitingId && item.customerName === 'Ruben' && item.status === 'WAITING_WHATSAPP_CONFIRMATION'), true);
+    assert.equal(activeRows.some((item) => item.id === overdueWaitingId), false);
+    assert.equal(expiredRows.some((item) => item.id === futureWaitingId), false);
+    assert.equal(expiredRows.some((item) => item.id === overdueWaitingId && item.customerName === 'Marta'), true);
+  } finally {
+    globalThis.Date = RealDate;
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cleanupExpiredOperationalPublicBookingRequests usa hora local operativa para expirar solicitudes', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const stillActiveId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
+    const expiredId = await createPendingBookingRequest(app, fixture, '2026-06-08T12:30:00.000Z');
+
+    await prisma.publicBookingRequest.update({
+      where: { id: stillActiveId },
+      data: {
+        customerName: 'Ruben',
+        status: 'WAITING_WHATSAPP_CONFIRMATION',
+        requestedStartsAt: new Date('2026-06-08T13:45:00.000Z'),
+        requestedEndsAt: new Date('2026-06-08T14:15:00.000Z'),
+      },
+    });
+
+    await prisma.publicBookingRequest.update({
+      where: { id: expiredId },
+      data: {
+        customerName: 'Marta',
+        status: 'WAITING_WHATSAPP_CONFIRMATION',
+        requestedStartsAt: new Date('2026-06-08T12:30:00.000Z'),
+        requestedEndsAt: new Date('2026-06-08T13:00:00.000Z'),
+      },
+    });
+
+    await cleanupExpiredOperationalPublicBookingRequests(new Date('2026-06-08T16:30:00.000Z'));
+
+    const [stillActiveRequest, expiredRequest] = await Promise.all([
+      prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: stillActiveId } }),
+      prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: expiredId } }),
+    ]);
+
+    assert.equal(stillActiveRequest.status, 'WAITING_WHATSAPP_CONFIRMATION');
+    assert.equal(expiredRequest.status, 'EXPIRED');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('GET /api/public-booking-requests con status ALL respeta la sucursal activa', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');

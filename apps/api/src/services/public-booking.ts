@@ -1,5 +1,5 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
-import { DEFAULT_BUSINESS_TIME_ZONE, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -229,10 +229,12 @@ export async function cleanupExpiredWaitingPublicBookingRequests(now = new Date(
 }
 
 export async function cleanupExpiredOperationalPublicBookingRequests(now = new Date()) {
+  const businessNow = getBusinessNowForNaiveTimestamp(now, DEFAULT_BUSINESS_TIME_ZONE);
+
   await prisma.publicBookingRequest.updateMany({
     where: {
       status: { in: ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] },
-      requestedEndsAt: { lt: now },
+      requestedEndsAt: { lt: businessNow },
     },
     data: {
       status: 'EXPIRED',

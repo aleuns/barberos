@@ -22,6 +22,7 @@ function resolveLocalDateTimeParts(date: Date, timeZone?: string) {
       day: String(date.getDate()).padStart(2, '0'),
       hour: String(date.getHours()).padStart(2, '0'),
       minute: String(date.getMinutes()).padStart(2, '0'),
+      second: String(date.getSeconds()).padStart(2, '0'),
     };
   }
 
@@ -32,6 +33,7 @@ function resolveLocalDateTimeParts(date: Date, timeZone?: string) {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hourCycle: 'h23',
   });
 
@@ -44,6 +46,7 @@ function resolveLocalDateTimeParts(date: Date, timeZone?: string) {
     day: getPart('day'),
     hour: getPart('hour'),
     minute: getPart('minute'),
+    second: getPart('second'),
   };
 }
 
@@ -57,6 +60,20 @@ export function getLocalTimeMinutes(value: Date | string | number = new Date(), 
   const date = value instanceof Date ? value : new Date(value);
   const parts = resolveLocalDateTimeParts(date, timeZone);
   return Number(parts.hour) * 60 + Number(parts.minute);
+}
+
+export function getBusinessNowForNaiveTimestamp(value: Date | string | number = new Date(), timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = resolveLocalDateTimeParts(date, timeZone);
+  return new Date(Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+    0,
+  ));
 }
 
 export function formatLocalDateInputValue(value: Date | string | number) {

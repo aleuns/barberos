@@ -4,7 +4,7 @@ import { copyFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { appointmentSettingsSchema, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, appointmentSettingsSchema, getBusinessNowForNaiveTimestamp, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
@@ -1095,7 +1095,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     }
 
     const query = publicBookingRequestsQuerySchema.parse(request.query ?? {});
-    const now = new Date();
+    const businessNow = getBusinessNowForNaiveTimestamp(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
     const activePendingStatuses = ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] as const;
     const effectiveSucursalId = request.tenant!.sucursalId ?? query.sucursalId;
     let where: Prisma.PublicBookingRequestWhereInput = {
@@ -1109,7 +1109,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       where = {
         ...where,
         status: { in: [...activePendingStatuses] },
-        requestedEndsAt: { gte: now },
+        requestedEndsAt: { gte: businessNow },
       };
     } else if (query.status === 'EXPIRED') {
       where = {
@@ -1118,7 +1118,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           { status: 'EXPIRED' },
           {
             status: { in: [...activePendingStatuses] },
-            requestedEndsAt: { lt: now },
+            requestedEndsAt: { lt: businessNow },
           },
         ],
       };
