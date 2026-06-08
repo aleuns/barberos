@@ -154,6 +154,7 @@ const waitingWhatsappRequest = {
   service: { id: 'service-1', nombre: 'Corte clásico', duracionMinutos: 30, precio: 12000 },
   sucursal: { id: 'sucursal-2', nombre: 'Sucursal Caballito' },
   customer: { id: 'cliente-2', nombre: 'Camila', apellido: 'Torres', telefono: '+54 9 291 123 4567', email: 'camila@example.com' },
+  whatsappHandoffStatus: 'EXPIRED',
   notification: {
     whatsappUrl: 'https://wa.me/5492911234567?text=hola',
     emailUrl: null,
@@ -408,6 +409,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     expect(screen.getAllByText('Esperando WhatsApp').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Esperando WhatsApp' })).toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
+    expect(screen.queryByText('Expirada')).toBeNull();
     expect(screen.queryByText('Marta')).toBeNull();
     expect(screen.queryByText('Carla')).toBeNull();
     expect(screen.queryByText('Lucia')).toBeNull();

@@ -5,6 +5,7 @@ import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
 import { env } from '../lib/env';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
+import { cleanupExpiredOperationalPublicBookingRequests, cleanupExpiredWaitingPublicBookingRequests } from '../services/public-booking';
 import { secretService } from '../services/secret.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
@@ -549,6 +550,11 @@ test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicit
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
+    const futureBase = new Date();
+    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
+    futureBase.setUTCHours(10, 0, 0, 0);
+    const futureDate = futureBase.toISOString().slice(0, 10);
+
     await prisma.barbero.update({
       where: { id: fixture.barberoId },
       data: {
@@ -562,17 +568,17 @@ test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicit
       data: {
         barberiaId: fixture.barberiaId,
         professionalId: fixture.barberoId,
-        dayOfWeek: 4,
+        dayOfWeek: futureBase.getUTCDay(),
         startTime: '10:00',
         endTime: '11:00',
       },
     });
 
-    await createPendingBookingRequest(app, fixture);
+    await createPendingBookingRequest(app, fixture, futureBase.toISOString());
 
     const response = await app.inject({
       method: 'GET',
-      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=2026-05-21&serviceId=${fixture.serviceAId}`,
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/availability?barberId=${fixture.barberoId}&sucursalId=${fixture.sucursalId}&date=${futureDate}&serviceId=${fixture.serviceAId}`,
     });
 
     assert.equal(response.statusCode, 200);
@@ -646,6 +652,62 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
         { id: waitingRequestId, status: 'WAITING_WHATSAPP_CONFIRMATION' },
       ],
     );
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cleanupExpiredWaitingPublicBookingRequests vence solo el handoff y no expira la solicitud futura', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    const futureStart = new Date();
+    futureStart.setUTCDate(futureStart.getUTCDate() + 2);
+    futureStart.setUTCHours(14, 0, 0, 0);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: futureStart.toISOString(),
+        customerName: 'Lorelita',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'lorelita@example.com',
+        message: 'Quiero confirmar por WhatsApp.',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const requestId = response.json().request.id as string;
+
+    const expiryMoment = new Date();
+    expiryMoment.setUTCDate(expiryMoment.getUTCDate() + 1);
+
+    await prisma.publicBookingRequest.update({
+      where: { id: requestId },
+      data: {
+        status: 'WAITING_WHATSAPP_CONFIRMATION',
+        publicRef: 'BF-EXPIRE',
+        publicRefExpiresAt: new Date(expiryMoment.getTime() - 60_000),
+        whatsappHandoffStatus: 'WAITING',
+      },
+    });
+
+    await cleanupExpiredWaitingPublicBookingRequests(expiryMoment);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(request.status, 'WAITING_WHATSAPP_CONFIRMATION');
+    assert.equal(request.whatsappHandoffStatus, 'EXPIRED');
+    assert.ok(request.requestedEndsAt >= expiryMoment);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -783,6 +845,111 @@ test('GET /api/public-booking-requests con status EXPIRED incluye expiradas y ac
       [expiredRequestId, overdueActiveRequestId],
     );
     assert.ok(!(response.json() as Array<{ id: string }>).some((item) => item.id === futurePendingRequestId));
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public-booking-requests con status ACTIVE devuelve solicitud futura aunque el handoff esté expirado', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    const futureStart = new Date();
+    futureStart.setUTCDate(futureStart.getUTCDate() + 2);
+    futureStart.setUTCHours(14, 0, 0, 0);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: futureStart.toISOString(),
+        customerName: 'Loreley Maria Bolo',
+        customerPhone: '+54 9 291 555 4444',
+        customerEmail: 'loreley@example.com',
+        message: 'Necesito reprogramar por WhatsApp.',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const requestId = response.json().request.id as string;
+
+    const expiryMoment = new Date();
+    expiryMoment.setUTCDate(expiryMoment.getUTCDate() + 1);
+
+    await prisma.publicBookingRequest.update({
+      where: { id: requestId },
+      data: {
+        status: 'WAITING_WHATSAPP_CONFIRMATION',
+        publicRef: 'BF-LORELY',
+        publicRefExpiresAt: new Date(expiryMoment.getTime() - 60_000),
+        whatsappHandoffStatus: 'WAITING',
+      },
+    });
+
+    await cleanupExpiredWaitingPublicBookingRequests(expiryMoment);
+
+    const activeResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=ACTIVE',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(activeResponse.statusCode, 200);
+    const rows = activeResponse.json() as Array<{ id: string; status: string }>;
+    assert.ok(rows.some((item) => item.id === requestId && item.status === 'WAITING_WHATSAPP_CONFIRMATION'));
+
+    const expiredResponse = await app.inject({
+      method: 'GET',
+      url: '/api/public-booking-requests?status=EXPIRED',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(expiredResponse.statusCode, 200);
+    assert.ok(!(expiredResponse.json() as Array<{ id: string }>).some((item) => item.id === requestId));
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cleanupExpiredOperationalPublicBookingRequests expira solicitudes operativas sólo cuando requestedEndsAt ya pasó', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const pastStart = new Date();
+    pastStart.setUTCDate(pastStart.getUTCDate() - 2);
+    pastStart.setUTCHours(14, 0, 0, 0);
+    const overdueRequestId = await createPendingBookingRequest(app, fixture, pastStart.toISOString());
+
+    const futureStart = new Date();
+    futureStart.setUTCDate(futureStart.getUTCDate() + 2);
+    futureStart.setUTCHours(14, 0, 0, 0);
+    const futureRequestId = await createPendingBookingRequest(app, fixture, futureStart.toISOString());
+
+    await prisma.publicBookingRequest.update({
+      where: { id: futureRequestId },
+      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
+    });
+
+    await cleanupExpiredOperationalPublicBookingRequests(new Date());
+
+    const [overdueRequest, futureRequest] = await Promise.all([
+      prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: overdueRequestId } }),
+      prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: futureRequestId } }),
+    ]);
+
+    assert.equal(overdueRequest.status, 'EXPIRED');
+    assert.equal(futureRequest.status, 'WAITING_WHATSAPP_CONFIRMATION');
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

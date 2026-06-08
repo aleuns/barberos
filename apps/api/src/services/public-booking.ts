@@ -220,12 +220,30 @@ export async function cleanupExpiredWaitingPublicBookingRequests(now = new Date(
     where: {
       status: 'WAITING_WHATSAPP_CONFIRMATION',
       publicRefExpiresAt: { lt: now },
+      whatsappHandoffStatus: 'WAITING',
     },
     data: {
-      status: 'EXPIRED',
       whatsappHandoffStatus: 'EXPIRED',
     },
   });
+}
+
+export async function cleanupExpiredOperationalPublicBookingRequests(now = new Date()) {
+  await prisma.publicBookingRequest.updateMany({
+    where: {
+      status: { in: ['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'] },
+      requestedEndsAt: { lt: now },
+    },
+    data: {
+      status: 'EXPIRED',
+    },
+  });
+}
+
+export async function runPublicBookingMaintenance(now = new Date()) {
+  await cleanupExpiredPublicBookingHolds();
+  await cleanupExpiredWaitingPublicBookingRequests(now);
+  await cleanupExpiredOperationalPublicBookingRequests(now);
 }
 
 function extractSettings(settings: BarberiaSettings | null | undefined): PublicBookingSettingsSnapshot {
@@ -728,8 +746,7 @@ export async function getPublicAvailability(params: {
   barberId?: string | null;
   anyBarber?: boolean;
 }) {
-  await cleanupExpiredPublicBookingHolds();
-  await cleanupExpiredWaitingPublicBookingRequests();
+  await runPublicBookingMaintenance();
 
   const branch = resolveBranchRequirement(params.landing, params.sucursalId);
   if (!branch) {
@@ -1139,7 +1156,7 @@ export async function createPublicBookingRequest(params: {
   preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
   anyBarber?: boolean;
 }) {
-  await cleanupExpiredWaitingPublicBookingRequests();
+  await runPublicBookingMaintenance();
   validatePublicCustomerPhone(params.customerPhone);
 
   const availability = await getPublicAvailability({
@@ -1340,7 +1357,7 @@ export async function handleIncomingWhatsappAssistedBookingMessage(input: {
   threadId: string;
   occurredAt: Date;
 }) {
-  await cleanupExpiredWaitingPublicBookingRequests(input.occurredAt);
+  await runPublicBookingMaintenance(input.occurredAt);
 
   const text = input.text?.trim() ?? '';
   const normalizedPhone = normalizeIncomingWhatsappPhone(input.phoneNumber ?? input.waId);
