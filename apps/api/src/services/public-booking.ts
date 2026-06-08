@@ -1228,17 +1228,15 @@ export async function createPublicBookingRequest(params: {
       },
     });
 
-    if (!assistedWhatsappFlow) {
-      await createAppointmentRequestNotifications(tx, {
-        barberiaId: params.landing.barberiaId,
-        cuentaId: params.landing.barberia.cuenta?.id ?? null,
-        requestId: request.id,
-        customerName: request.customerName,
-        serviceName: request.service.nombre,
-        barberName: request.barber ? `${request.barber.nombre} ${request.barber.apellido}`.trim() : null,
-        requestedStartsAt: request.requestedStartsAt,
-      });
-    }
+    await createAppointmentRequestNotifications(tx, {
+      barberiaId: params.landing.barberiaId,
+      cuentaId: params.landing.barberia.cuenta?.id ?? null,
+      requestId: request.id,
+      customerName: request.customerName,
+      serviceName: request.service.nombre,
+      barberName: request.barber ? `${request.barber.nombre} ${request.barber.apellido}`.trim() : null,
+      requestedStartsAt: request.requestedStartsAt,
+    });
 
     return request;
   });

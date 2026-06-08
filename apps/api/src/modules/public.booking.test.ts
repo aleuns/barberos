@@ -768,6 +768,43 @@ test('GET /api/public-booking-requests respeta la sucursal activa del Owner', as
   }
 });
 
+test('GET /api/notifications para Owner devuelve nueva solicitud pública aunque tenga otra sucursal activa', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
+
+  try {
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z', {
+      sucursalId: fixture.sucursalId,
+      barberId: fixture.barberoId,
+    });
+
+    const unreadCountResponse = await app.inject({
+      method: 'GET',
+      url: '/api/notifications/unread-count',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: fixture.secondSucursalId! }),
+    });
+
+    assert.equal(unreadCountResponse.statusCode, 200);
+    const unreadCountBody = unreadCountResponse.json() as { total: number; byArea: { appointmentRequests: number } };
+    assert.equal(unreadCountBody.total > 0, true);
+    assert.equal(unreadCountBody.byArea.appointmentRequests > 0, true);
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/notifications?limit=12&status=unread',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: fixture.secondSucursalId! }),
+    });
+
+    assert.equal(listResponse.statusCode, 200);
+    const listBody = listResponse.json() as Array<{ type: string; entityId: string; title: string; area: string }>;
+    assert.equal(listBody.some((item) => item.type === 'APPOINTMENT_REQUEST_CREATED' && item.entityId === requestId), true);
+    assert.equal(listBody.some((item) => item.title === 'Nueva solicitud de turno' && item.area === 'appointmentRequests'), true);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('GET /api/public-booking-requests con todas las sucursales devuelve las sucursales permitidas', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
@@ -1593,7 +1630,13 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en 
     assert.equal(request.status, 'WAITING_WHATSAPP_CONFIRMATION');
     assert.equal(request.whatsappHandoffStatus, 'WAITING');
     assert.equal(request.contactPhoneNormalized, '+5492911234567');
-    assert.equal(await prisma.appNotification.count({ where: { entityId: request.id } }), 0);
+    const notifications = await prisma.appNotification.findMany({
+      where: { entityId: request.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.equal(notifications.length > 0, true);
+    assert.equal(notifications[0]?.type, 'APPOINTMENT_REQUEST_CREATED');
+    assert.equal(notifications[0]?.title, 'Nueva solicitud de turno');
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
