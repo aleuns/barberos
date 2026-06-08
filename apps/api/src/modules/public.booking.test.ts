@@ -5,6 +5,7 @@ import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
 import { env } from '../lib/env';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
+import { formatNaiveDateInputValue } from '@barberos/shared';
 import { cleanupExpiredOperationalPublicBookingRequests, cleanupExpiredWaitingPublicBookingRequests } from '../services/public-booking';
 import { secretService } from '../services/secret.service';
 import { systemSettingsService } from '../services/system-settings.service';
@@ -1615,14 +1616,14 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública s
       data: {
         barberiaId: fixture.barberiaId,
         professionalId: fixture.barberoId,
-        dayOfWeek: 4,
-        startTime: '10:00',
-        endTime: '12:00',
+        dayOfWeek: 1,
+        startTime: '13:00',
+        endTime: '15:00',
       },
     });
 
     await setOverlapPolicy(fixture.barberiaId, 'ALLOW');
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T11:00:00.000Z');
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
 
     const response = await app.inject({
       method: 'POST',
@@ -1634,12 +1635,72 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública s
     assert.equal(response.statusCode, 200);
     const body = response.json() as { turnoId: string };
     const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turnoId } });
-    assert.equal(turno.horaInicio, '11:00');
-    assert.equal(turno.horaFin, '11:30');
+    assert.equal(formatNaiveDateInputValue(turno.fecha), '2026-06-08');
+    assert.equal(turno.horaInicio, '13:45');
+    assert.equal(turno.horaFin, '14:15');
+    assert.equal(turno.estado, 'CONFIRMADO');
+    assert.equal(turno.source, 'PUBLIC_LANDING');
 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
     assert.equal(request.status, 'APPROVED');
+    assert.equal(request.approvedTurnoId, turno.id);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve conserva la hora local operativa sin restar el offset de Argentina', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 1,
+        startTime: '13:00',
+        endTime: '15:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as { turnoId: string };
+
+    const turnosResponse = await app.inject({
+      method: 'GET',
+      url: '/api/turnos?fecha=2026-06-08',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(turnosResponse.statusCode, 200);
+    const turnos = turnosResponse.json() as Array<{ id: string; horaInicio: string; horaFin: string; estado: string; source?: string }>;
+    const approvedTurno = turnos.find((item) => item.id === body.turnoId);
+
+    assert.ok(approvedTurno);
+    assert.equal(approvedTurno?.horaInicio, '13:45');
+    assert.equal(approvedTurno?.horaFin, '14:15');
+    assert.equal(approvedTurno?.estado, 'CONFIRMADO');
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

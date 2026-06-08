@@ -1,5 +1,5 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
-import { DEFAULT_BUSINESS_TIME_ZONE, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildNaiveDateStartValue, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatNaiveTimeInputValue, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -1076,9 +1076,9 @@ export async function confirmPublicAutoBooking(params: {
         clienteId: cliente.id,
         barberoId: hold.barberId,
         servicioId: hold.serviceId,
-        fecha: new Date(`${toDateOnly(hold.startsAt)}T00:00:00`),
-        horaInicio: formatUtcTimeInputValue(hold.startsAt),
-        horaFin: formatUtcTimeInputValue(hold.endsAt),
+        fecha: buildNaiveDateStartValue(toDateOnly(hold.startsAt)),
+        horaInicio: formatNaiveTimeInputValue(hold.startsAt),
+        horaFin: formatNaiveTimeInputValue(hold.endsAt),
         estado: settings.publicBookingDefaultAppointmentStatus,
         estadoAtencion: 'PENDIENTE',
         estadoCobro: 'PENDIENTE',
@@ -1096,7 +1096,7 @@ export async function confirmPublicAutoBooking(params: {
             clienteId: cliente.id,
             turnoId: turno.id,
             barberoId: hold.barberId,
-            fecha: new Date(`${toDateOnly(hold.startsAt)}T00:00:00`),
+            fecha: buildNaiveDateStartValue(toDateOnly(hold.startsAt)),
             estado: 'BORRADOR',
             subtotal: selection.totalEstimatedPrice,
             descuentoTotal: 0,

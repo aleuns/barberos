@@ -95,6 +95,18 @@ export function formatUtcTimeInputValue(value: Date | string | number) {
   return `${hours}:${minutes}`;
 }
 
+export function formatNaiveDateInputValue(value: Date | string | number) {
+  return formatUtcDateInputValue(value);
+}
+
+export function formatNaiveTimeInputValue(value: Date | string | number) {
+  return formatUtcTimeInputValue(value);
+}
+
+export function buildNaiveDateStartValue(date: string) {
+  return new Date(`${date}T00:00:00.000Z`);
+}
+
 export function buildUtcDateTimeValue(date: string, time: string) {
   return `${date}T${time}:00.000Z`;
 }

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString } from '@barberos/shared';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
@@ -149,6 +149,7 @@ export function useAppointmentsBoard(options: UseAppointmentsBoardOptions = {}) 
   const [servicios, setServicios] = useState<ServicioRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   const effectiveSucursalId = options.sucursalIdOverride ?? activeSucursalId;
 
@@ -162,8 +163,11 @@ export function useAppointmentsBoard(options: UseAppointmentsBoardOptions = {}) 
       return;
     }
 
+    const loadRequestId = loadRequestIdRef.current + 1;
+    loadRequestIdRef.current = loadRequestId;
     setLoading(true);
     setError(null);
+    setTurnos([]);
     try {
       const [turnosRes, barberosRes, clientesRes, serviciosRes] = await Promise.all([
         api.get('/turnos', { params: { fecha: selectedDate, sucursalId: effectiveSucursalId ?? undefined } }),
@@ -171,14 +175,25 @@ export function useAppointmentsBoard(options: UseAppointmentsBoardOptions = {}) 
         api.get('/clientes'),
         api.get('/servicios'),
       ]);
+
+      if (loadRequestIdRef.current !== loadRequestId) {
+        return;
+      }
+
       setTurnos(turnosRes.data);
       setBarberos(barberosRes.data);
       setClientes(clientesRes.data);
       setServicios(serviciosRes.data);
     } catch (loadError) {
+      if (loadRequestIdRef.current !== loadRequestId) {
+        return;
+      }
+
       setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la agenda. Intentá nuevamente en unos minutos.' }));
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === loadRequestId) {
+        setLoading(false);
+      }
     }
   }, [activeBarberiaId, effectiveSucursalId, selectedDate]);
 

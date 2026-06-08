@@ -455,6 +455,14 @@ export function PublicBookingRequestsPage() {
     () => detailBarberos.find((item) => item.id === requestForm.barberId) ?? null,
     [detailBarberos, requestForm.barberId],
   );
+  const isAgendaSynced = useMemo(() => {
+    if (!selectedRequest || !requestForm.requestedDate) {
+      return false;
+    }
+
+    return agenda.activeSucursalId === selectedRequest.sucursal.id
+      && agenda.selectedDate === requestForm.requestedDate;
+  }, [agenda.activeSucursalId, agenda.selectedDate, requestForm.requestedDate, selectedRequest]);
   const availableServices = useMemo(() => {
     if (!selectedBarber) {
       return agenda.servicios;
@@ -463,12 +471,12 @@ export function PublicBookingRequestsPage() {
     return agenda.servicios.filter((item) => selectedBarber.serviceIds.includes(item.id));
   }, [agenda.servicios, selectedBarber]);
   const boardTurnos = useMemo<AppointmentRecord[]>(() => {
-    if (!requestForm.barberId) {
+    if (!requestForm.barberId || !isAgendaSynced) {
       return [];
     }
 
     return agenda.turnos.filter((item) => item.barbero.id === requestForm.barberId);
-  }, [agenda.turnos, requestForm.barberId]);
+  }, [agenda.turnos, isAgendaSynced, requestForm.barberId]);
 
   async function handleSaveRequest() {
     if (!selectedRequestId) {
@@ -494,6 +502,12 @@ export function PublicBookingRequestsPage() {
       setRequestForm(buildFormState(response.data));
       setRequests((current) => current.map((item) => item.id === response.data.id ? response.data : item));
       await loadRequests();
+      const nextDate = formatLocalDateInput(response.data.requestedStartsAt);
+      if (agenda.selectedDate !== nextDate) {
+        agenda.setSelectedDate(nextDate);
+      } else {
+        await agenda.refresh();
+      }
       setOverlapWarning(null);
       setSuccessMessage('Cambios de la solicitud guardados correctamente.');
     } catch (saveError) {
@@ -523,6 +537,7 @@ export function PublicBookingRequestsPage() {
         setRequests((current) => current.map((item) => item.id === selectedRequestId ? { ...item, status: 'APPROVED' as const } : item));
       }
       setOverlapWarning(null);
+      await loadRequests();
       await agenda.refresh();
       setSuccessMessage(response.data.turnSave?.message ?? `Turno creado correctamente (ID: ${response.data.turnoId}).`);
     } catch (approveError) {
@@ -999,10 +1014,11 @@ export function PublicBookingRequestsPage() {
                 </div>
 
                 <AppointmentsBoard
+                  key={`${selectedRequest?.sucursal.id ?? 'no-branch'}:${agenda.selectedDate}:${requestForm.barberId}`}
                   barberos={visibleBarberos}
                   turnos={boardTurnos}
                   date={agenda.selectedDate}
-                  loading={agenda.loading}
+                  loading={agenda.loading || !isAgendaSynced}
                   containerRef={boardContainerRef}
                   onOpenCreate={() => undefined}
                   onOpenEdit={() => undefined}

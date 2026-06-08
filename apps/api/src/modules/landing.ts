@@ -4,7 +4,7 @@ import { copyFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { DEFAULT_BUSINESS_TIME_ZONE, appointmentSettingsSchema, getBusinessNowForNaiveTimestamp, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, appointmentSettingsSchema, buildNaiveDateStartValue, formatNaiveDateInputValue, formatNaiveTimeInputValue, getBusinessNowForNaiveTimestamp, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
@@ -157,16 +157,11 @@ function toDateTimeFromDateAndTime(date: string, time: string) {
 }
 
 function formatLocalDateInput(value: Date) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return formatNaiveDateInputValue(value);
 }
 
 function formatLocalTimeInput(value: Date) {
-  const hours = String(value.getHours()).padStart(2, '0');
-  const minutes = String(value.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
+  return formatNaiveTimeInputValue(value);
 }
 
 function buildPublicBookingNotificationPayload(input: {
@@ -1499,10 +1494,10 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           clienteId: approvedCustomerId,
           barberoId: approvedBarberId,
           servicioId: bookingRequest.serviceId,
-          fecha: new Date(`${requestedDate}T00:00:00`),
+          fecha: buildNaiveDateStartValue(requestedDate),
           horaInicio: requestedStartTime,
           horaFin: requestedEndTime,
-          estado: settings.publicBookingDefaultAppointmentStatus,
+          estado: 'CONFIRMADO',
           estadoAtencion: 'PENDIENTE',
           estadoCobro: 'PENDIENTE',
           precioEstimado: bookingRequest.service.precio,
@@ -1519,7 +1514,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
             clienteId: approvedCustomerId,
             turnoId: createdTurno.id,
             barberoId: approvedBarberId,
-            fecha: new Date(`${requestedDate}T00:00:00`),
+            fecha: buildNaiveDateStartValue(requestedDate),
             estado: 'BORRADOR',
             subtotal: bookingRequest.service.precio,
             descuentoTotal: 0,

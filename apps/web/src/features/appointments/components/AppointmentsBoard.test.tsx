@@ -170,4 +170,26 @@ describe('AppointmentsBoard', () => {
     expect(screen.getByText('Ale')).toBeTruthy();
     expect(screen.queryByText('Rodolfo Moreno')).toBeNull();
   });
+
+  it('muestra el turno aprobado con horario confirmado sin restar offset', () => {
+    render(
+      <AppointmentsBoard
+        barberos={[barberoFixture]}
+        turnos={[createTurnoFixture({
+          horaInicio: '13:45',
+          horaFin: '14:15',
+          estado: 'CONFIRMADO',
+          customerDisplayName: 'Ruben',
+        })]}
+        date={nextAvailableDate}
+        loading={false}
+        containerRef={{ current: null }}
+        onOpenCreate={vi.fn()}
+        onOpenEdit={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Ruben')).toBeTruthy();
+    expect(screen.getByText('13:45 - 14:15')).toBeTruthy();
+  });
 });

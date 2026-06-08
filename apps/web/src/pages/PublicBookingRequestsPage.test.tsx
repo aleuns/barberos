@@ -10,12 +10,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicBookingRequestsPage, formatLocalDateInput, formatLocalTimeInput } from './PublicBookingRequestsPage';
 
-const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, authState } = vi.hoisted(() => ({
+const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, authState, agendaStore } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   patchMock: vi.fn(),
   setSelectedDateSpy: vi.fn(),
   refreshAgendaSpy: vi.fn(),
+  agendaStore: {
+    turnosByKey: {} as Record<string, Array<Record<string, unknown>>>,
+  },
   authState: {
     loading: false,
     activeBarberiaId: 'barberia-1',
@@ -59,7 +62,11 @@ vi.mock('../lib/permissions', () => ({
 }));
 
 vi.mock('../features/appointments/components/AppointmentsBoard', () => ({
-  AppointmentsBoard: ({ date }: { date: string }) => <div data-testid="appointments-board">agenda:{date}</div>,
+  AppointmentsBoard: ({ date, turnos, loading }: { date: string; turnos: Array<{ customerDisplayName?: string; cliente?: { nombre?: string; apellido?: string } }>; loading: boolean }) => (
+    <div data-testid="appointments-board">
+      agenda:{date}|loading:{String(loading)}|clientes:{turnos.map((turno) => turno.customerDisplayName ?? `${turno.cliente?.nombre ?? ''} ${turno.cliente?.apellido ?? ''}`.trim()).join(',')}
+    </div>
+  ),
 }));
 
 vi.mock('../features/appointments/hooks/useAppointmentsBoard', async () => {
@@ -68,6 +75,7 @@ vi.mock('../features/appointments/hooks/useAppointmentsBoard', async () => {
   return {
     useAppointmentsBoard: (options?: { sucursalIdOverride?: string | null }) => {
       const [selectedDate, setSelectedDate] = ReactModule.useState('2026-05-20');
+      const [, setRevision] = ReactModule.useState(0);
       const scopedSucursalId = options?.sucursalIdOverride ?? 'sucursal-1';
       const scopedBarberos = scopedSucursalId === 'sucursal-2'
         ? [{
@@ -94,6 +102,7 @@ vi.mock('../features/appointments/hooks/useAppointmentsBoard', async () => {
             serviceIds: ['service-1'],
             availability: [],
           }];
+      const turnos = agendaStore.turnosByKey[`${scopedSucursalId}:${selectedDate}`] ?? [];
 
       return {
         activeBarberiaId: 'barberia-1',
@@ -103,7 +112,7 @@ vi.mock('../features/appointments/hooks/useAppointmentsBoard', async () => {
           setSelectedDateSpy(value);
           setSelectedDate(value);
         },
-        turnos: [],
+        turnos,
         barberos: scopedBarberos,
         clientes: [],
         servicios: [{
@@ -114,7 +123,10 @@ vi.mock('../features/appointments/hooks/useAppointmentsBoard', async () => {
         }],
         loading: false,
         error: null,
-        refresh: refreshAgendaSpy,
+        refresh: async () => {
+          refreshAgendaSpy();
+          setRevision((value) => value + 1);
+        },
         saveTurno: vi.fn(),
         changeTurnoEstado: vi.fn(),
         markAtendido: vi.fn(),
@@ -235,6 +247,47 @@ const cancelledRequest = {
   status: 'CANCELLED',
 } as const;
 
+function createAgendaTurnoFixture(partial?: Partial<Record<string, unknown>>) {
+  return {
+    id: 'turno-1',
+    fecha: '2026-06-08T00:00:00.000Z',
+    horaInicio: '13:45',
+    horaFin: '14:15',
+    estado: 'CONFIRMADO',
+    estadoAtencion: 'PENDIENTE',
+    estadoCobro: 'PENDIENTE',
+    precioEstimado: 12000,
+    precioFinal: null,
+    observaciones: null,
+    movimientoCajaId: null,
+    customerDisplayName: 'Ruben',
+    linkedCustomerName: 'Ruben Landing',
+    publicBookingRequest: { id: 'request-ruben-approved', customerName: 'Ruben' },
+    cliente: {
+      id: 'cliente-1',
+      nombre: 'Ruben',
+      apellido: 'Landing',
+      telefono: '4534534',
+      email: 'ruben@example.com',
+    },
+    barbero: {
+      id: 'barbero-1',
+      nombre: 'Luciano',
+      apellido: 'Mena',
+      telefono: '5493333333301',
+      email: 'luciano@example.com',
+      fotoUrl: null,
+      colorCalendario: '#000000',
+      porcentajeComision: 0,
+      serviceIds: ['service-1'],
+      availability: [],
+    },
+    servicio: { id: 'service-1', nombre: 'Corte clásico', precio: 12000, duracionMinutos: 30 },
+    movimientoCaja: null,
+    ...partial,
+  };
+}
+
 describe('PublicBookingRequestsPage timezone handling', () => {
   const originalTimezone = process.env.TZ;
 
@@ -245,6 +298,7 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
+    agendaStore.turnosByKey = {};
     authState.loading = false;
     authState.activeBarberiaId = 'barberia-1';
     authState.activeSucursalId = 'sucursal-1';
@@ -303,7 +357,11 @@ describe('PublicBookingRequestsPage timezone handling', () => {
   });
 
   it('keeps the approved request visible and refreshes the side agenda after creating the appointment', async () => {
-    postMock.mockResolvedValue({ data: { ok: true, turnoId: 'turno-1' } });
+    agendaStore.turnosByKey['sucursal-1:2026-05-26'] = [];
+    postMock.mockImplementation(async () => {
+      agendaStore.turnosByKey['sucursal-1:2026-05-26'] = [createAgendaTurnoFixture({ id: 'turno-1', fecha: '2026-05-26T00:00:00.000Z', horaInicio: '02:15', horaFin: '02:45', customerDisplayName: 'Juan' })];
+      return { data: { ok: true, turnoId: 'turno-1' } };
+    });
 
     render(
       <MemoryRouter initialEntries={['/app/solicitudes']}>
@@ -319,9 +377,66 @@ describe('PublicBookingRequestsPage timezone handling', () => {
 
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(`/public-booking-requests/${timezoneRequest.id}/approve`, {}));
     await waitFor(() => expect(refreshAgendaSpy).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('clientes:Juan'));
     expect(screen.queryByText('Solicitud seleccionada')).not.toBeNull();
     expect(screen.queryByText('Aprobada')).not.toBeNull();
     expect(screen.queryByTestId('appointments-board')).not.toBeNull();
+  });
+
+  it('refreshes the embedded agenda after saving the request', async () => {
+    agendaStore.turnosByKey['sucursal-1:2026-05-26'] = [createAgendaTurnoFixture({ id: 'turno-antes', fecha: '2026-05-26T00:00:00.000Z', horaInicio: '02:15', horaFin: '02:45', customerDisplayName: 'Juan' })];
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+    await waitFor(() => expect(refreshAgendaSpy).toHaveBeenCalled());
+  });
+
+  it('shows only the synchronized branch/day appointments and drops stale names from previous agenda state', async () => {
+    agendaStore.turnosByKey['sucursal-1:2026-05-20'] = [createAgendaTurnoFixture({ id: 'turno-julian', customerDisplayName: 'Julian', cliente: { id: 'cliente-julian', nombre: 'Julian', apellido: 'Viejo' } })];
+    agendaStore.turnosByKey['sucursal-1:2026-06-08'] = [createAgendaTurnoFixture({ id: 'turno-ruben', customerDisplayName: 'Ruben', cliente: { id: 'cliente-ruben', nombre: 'Ruben', apellido: 'Landing' } })];
+
+    getMock.mockImplementation(async (url: string) => {
+      if (url === '/public-booking-requests') {
+        return { data: [activeLocalWhatsappRequest] };
+      }
+
+      if (url === `/public-booking-requests/${activeLocalWhatsappRequest.id}`) {
+        return {
+          data: {
+            ...activeLocalWhatsappRequest,
+            status: 'APPROVED',
+            barber: { id: 'barbero-1', nombre: 'Luciano', apellido: 'Mena' },
+          },
+        };
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Ruben')).not.toBeNull());
+    fireEvent.click(screen.getByText('Ruben').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(setSelectedDateSpy).toHaveBeenCalledWith('2026-06-08'));
+    await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('clientes:Ruben'));
+    expect(screen.getByTestId('appointments-board').textContent).not.toContain('Julian');
+    expect(screen.getByTestId('appointments-board').textContent).not.toContain('Ale');
   });
 });
 
@@ -333,6 +448,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     patchMock.mockReset();
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
+    agendaStore.turnosByKey = {};
     authState.loading = false;
     authState.activeBarberiaId = 'barberia-1';
     authState.activeSucursalId = 'sucursal-1';
