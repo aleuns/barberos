@@ -19,7 +19,7 @@ export function AppointmentCard({ turno, layout: providedLayout, onClick }: Appo
   const visualState = getAppointmentVisualState(turno);
   const styles = appointmentVisualStyles[visualState];
   const compact = layout.height < 72;
-  const clientName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+  const clientName = turno.customerDisplayName?.trim() || `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
   const clientPhone = turno.cliente.telefono?.trim() ?? '';
 
   return (

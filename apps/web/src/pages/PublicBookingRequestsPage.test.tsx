@@ -180,6 +180,19 @@ const approvedCustomerCancellationRequest = {
   customerCancelledAt: '2026-05-28T13:45:00.000Z',
 } as const;
 
+const linkedCustomerDifferentNameRequest = {
+  ...approvedRequest,
+  id: 'request-linked-customer-different-name',
+  customerName: 'Ale',
+  customer: {
+    id: 'cliente-linked-1',
+    nombre: 'Rodolfo',
+    apellido: 'Moreno',
+    telefono: '+54 9 291 123 4567',
+    email: 'josefinamorenobolo@gmail.com',
+  },
+} as const;
+
 const expiredRequest = {
   ...waitingWhatsappRequest,
   id: 'request-expired',
@@ -519,5 +532,40 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
 
     await waitFor(() => expect(screen.queryByText('El cliente pidió cancelar este turno desde el portal público, pero la solicitud sigue aprobada hasta que la barbería la gestione.')).not.toBeNull());
     expect(screen.queryByText('Registrado el 28/05/2026 13:45.')).not.toBeNull();
+  });
+
+  it('muestra customerName como principal y el cliente vinculado como dato secundario cuando difieren', async () => {
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
+      if (url === '/public-booking-requests') {
+        if (config?.params?.status === 'APPROVED') {
+          return { data: [linkedCustomerDifferentNameRequest] };
+        }
+
+        return { data: [] };
+      }
+
+      if (url === `/public-booking-requests/${linkedCustomerDifferentNameRequest.id}`) {
+        return { data: linkedCustomerDifferentNameRequest };
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aprobadas' }));
+
+    await waitFor(() => expect(screen.queryByText('Ale')).not.toBeNull());
+    expect(screen.queryByText('Rodolfo Moreno')).toBeNull();
+
+    fireEvent.click(screen.getByText('Ale').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.queryByDisplayValue('Ale')).not.toBeNull());
+    expect(screen.queryByText(/Cliente vinculado/)).not.toBeNull();
+    expect(screen.queryByText(/Rodolfo Moreno/)).not.toBeNull();
   });
 });

@@ -939,7 +939,11 @@ export function PublicBookingRequestsPage() {
 
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
                 <p>Duración solicitada: <span className="font-semibold text-ink">{Math.max(toMinutes(requestForm.horaFin) - toMinutes(requestForm.horaInicio), 0)} min</span></p>
-                <p className="mt-1">Cliente vinculado: <span className="font-semibold text-ink">{selectedRequest.customer ? `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}` : 'Sin cliente interno asociado'}</span></p>
+                <p className="mt-1">
+                  {selectedRequest.customer && `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}`.trim() !== selectedRequest.customerName.trim()
+                    ? 'Cliente vinculado'
+                    : 'Cliente interno asociado'}: <span className="font-semibold text-ink">{selectedRequest.customer ? `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}` : 'Sin cliente interno asociado'}</span>
+                </p>
                 {missingDetailBarber ? <p className="mt-2 text-xs text-amber-700">El profesional de esta solicitud no está disponible en la sucursal seleccionada.</p> : null}
                 {selectedRequest.notification?.messageText ? <p className="mt-2 text-xs text-stone-500">La re-notificación usa un mensaje prearmado con la última versión del turno.</p> : null}
                 {selectedRequest.notification?.replyToConfigured

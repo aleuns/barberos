@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
 import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, normalizeWhatsappPhone, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
 import { z } from 'zod';
@@ -63,17 +64,69 @@ function deriveCobroEstado(input: { estado: z.infer<typeof turnoEstadoSchema>; m
   return input.current ?? 'PENDIENTE';
 }
 
+const turnoInclude = {
+  cliente: true,
+  barbero: true,
+  servicio: true,
+  movimientoCaja: true,
+  approvedPublicBookingRequest: {
+    select: {
+      id: true,
+      customerName: true,
+    },
+  },
+} satisfies Prisma.TurnoInclude;
+
+type TurnoWithRelations = Prisma.TurnoGetPayload<{
+  include: typeof turnoInclude;
+}>;
+
+function resolveTurnoCustomerDisplayName(turno: Pick<TurnoWithRelations, 'cliente' | 'approvedPublicBookingRequest'>) {
+  const requestCustomerName = turno.approvedPublicBookingRequest?.customerName?.trim();
+  if (requestCustomerName) {
+    return requestCustomerName;
+  }
+
+  return `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+}
+
+function resolveTurnoLinkedCustomerName(turno: Pick<TurnoWithRelations, 'cliente' | 'approvedPublicBookingRequest'>) {
+  const linkedCustomerName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+  const displayCustomerName = resolveTurnoCustomerDisplayName(turno);
+
+  if (!linkedCustomerName || linkedCustomerName === displayCustomerName) {
+    return null;
+  }
+
+  return linkedCustomerName;
+}
+
+function serializeTurno(turno: TurnoWithRelations) {
+  return {
+    ...turno,
+    customerDisplayName: resolveTurnoCustomerDisplayName(turno),
+    linkedCustomerName: resolveTurnoLinkedCustomerName(turno),
+    publicBookingRequest: turno.approvedPublicBookingRequest
+      ? {
+          id: turno.approvedPublicBookingRequest.id,
+          customerName: turno.approvedPublicBookingRequest.customerName,
+        }
+      : null,
+  };
+}
+
 function buildTurnUpdateNotification(turno: {
   cliente: { nombre: string; apellido: string; telefono?: string | null; email?: string | null };
   barbero: { nombre: string; apellido: string };
   servicio: { nombre: string };
+  approvedPublicBookingRequest?: { customerName: string } | null;
   fecha: Date;
   horaInicio: string;
   horaFin: string;
   estado: string;
   observaciones?: string | null;
 }) {
-  const clientName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+  const clientName = turno.approvedPublicBookingRequest?.customerName?.trim() || `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
   const professionalName = `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim();
   const formattedDate = new Intl.DateTimeFormat('es-AR', {
     day: '2-digit',
@@ -392,7 +445,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
           }
         : undefined;
 
-    return prisma.turno.findMany({
+    const turnos = await prisma.turno.findMany({
       where: {
         barberiaId: request.tenant!.barberiaId,
         sucursalId: scopedSucursalId ?? undefined,
@@ -400,9 +453,11 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         estado: query.estado as any,
         barberoId: scopedBarberoId ?? query.barberoId,
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
       orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { createdAt: 'asc' }],
     });
+
+    return turnos.map(serializeTurno);
   });
 
   app.post('/turnos', { preHandler: appointmentAccess }, async (request, reply) => {
@@ -485,11 +540,11 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         precioFinal: input.precioFinal || null,
         observaciones: input.observaciones || null,
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
 
     return reply.code(201).send({
-      ...turno,
+      ...serializeTurno(turno),
       notification: buildTurnUpdateNotification(turno),
     });
   });
@@ -503,10 +558,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         barberiaId: request.tenant!.barberiaId,
         barberoId: scopedBarberoId ?? undefined,
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
     if (!turno) return reply.notFound('Turno no encontrado');
-    return turno;
+    return serializeTurno(turno);
   });
 
   async function updateTurno(request: any, reply: any) {
@@ -613,11 +668,11 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         barberoId: merged.barberoId,
         servicioId: merged.servicioId,
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
 
     return {
-      ...turno,
+      ...serializeTurno(turno),
       notification: buildTurnUpdateNotification(turno),
     };
   }
@@ -652,10 +707,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     const turno = await prisma.turno.update({
       where: { id: current.id },
       data: { estado, estadoAtencion, estadoCobro },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
 
-    return turno;
+    return serializeTurno(turno);
   });
 
   app.post('/turnos/:id/marcar-atendido', { preHandler: appointmentAccess }, async (request, reply) => {
@@ -667,7 +722,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         barberiaId: request.tenant!.barberiaId,
         barberoId: scopedBarberoId ?? undefined,
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
 
     if (!current) {
@@ -681,10 +736,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         estadoAtencion: 'ATENDIDO',
         estadoCobro: current.movimientoCajaId ? 'COBRADO' : 'PENDIENTE',
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
 
-    return turno;
+    return serializeTurno(turno);
   });
 
   app.delete('/turnos/:id', { preHandler: appointmentAccess }, async (request, reply) => {
@@ -718,7 +773,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         barberiaId,
         barberoId: scopedBarberoId ?? undefined,
       },
-      include: { cliente: true, barbero: true, servicio: true, movimientoCaja: true },
+      include: turnoInclude,
     });
 
     if (!turno) return reply.notFound('Turno no encontrado');

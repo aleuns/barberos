@@ -892,8 +892,6 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
       where: { id: existing.id },
       data: {
         cuentaId: params.accountId,
-        nombre: existing.nombre || nombre,
-        apellido: existing.apellido || apellido,
         telefono: phone,
         normalizedPhone,
         email: email ?? existing.email,

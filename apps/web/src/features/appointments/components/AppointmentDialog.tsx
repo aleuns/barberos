@@ -172,6 +172,8 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
     });
   }, [availableCatalogServices, form.servicioId, initialServicioId, inlineServicios, selectedBarber, turno]);
   const selectedService = useMemo(() => availableCatalogServices.find((item) => item.id === form.servicioId) ?? null, [availableCatalogServices, form.servicioId]);
+  const publicRequestCustomerName = turno?.publicBookingRequest?.customerName?.trim() || null;
+  const linkedCustomerName = turno?.linkedCustomerName?.trim() || null;
   const duration = Math.max(parseTimeToMinutes(form.horaFin) - parseTimeToMinutes(form.horaInicio), 0);
   const clienteOptions = useMemo(() => availableClientes.map((cliente) => ({ value: cliente.id, label: `${cliente.nombre} ${cliente.apellido}` })), [availableClientes]);
   const servicioOptions = useMemo(() => availableServices.map((servicio) => ({ value: servicio.id, label: servicio.nombre })), [availableServices]);
@@ -461,6 +463,8 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
                 <p>Duración calculada: <span className="font-semibold text-ink">{duration} min</span></p>
                 <p>Precio sugerido: <span className="font-semibold text-ink">$ {selectedService?.precio ?? turno?.precioEstimado ?? 0}</span></p>
                 {turno?.movimientoCaja ? <p>Movimiento de caja: <span className="font-semibold text-ink">{turno.movimientoCaja.id}</span></p> : <p>Movimiento de caja: <span className="font-semibold text-ink">Sin generar</span></p>}
+                {publicRequestCustomerName ? <p>Cliente de la solicitud: <span className="font-semibold text-ink">{publicRequestCustomerName}</span></p> : null}
+                {linkedCustomerName ? <p>Cliente vinculado: <span className="font-semibold text-ink">{linkedCustomerName}</span></p> : null}
                 {turno?.cliente.telefono ? <p>Teléfono cliente: <span className="font-semibold text-ink">{turno.cliente.telefono}</span></p> : null}
               </div>
               <label className="block text-sm text-stone-700"><span className="mb-2 block">Precio final</span><input type="number" min={0} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.precioFinal} onChange={(event) => setForm((current) => ({ ...current, precioFinal: event.target.value }))} /></label>

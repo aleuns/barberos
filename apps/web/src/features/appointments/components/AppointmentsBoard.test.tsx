@@ -143,4 +143,31 @@ describe('AppointmentsBoard', () => {
     expect(screen.getAllByTitle('Solicitud pendiente de aprobación').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Horario disponible a las 09:00. Click para crear turno.' })).toBeNull();
   });
+
+  it('muestra en agenda el nombre declarado en la solicitud pública como cliente principal', () => {
+    render(
+      <AppointmentsBoard
+        barberos={[barberoFixture]}
+        turnos={[createTurnoFixture({
+          customerDisplayName: 'Ale',
+          linkedCustomerName: 'Rodolfo Moreno',
+          cliente: {
+            id: 'cliente_1',
+            nombre: 'Rodolfo',
+            apellido: 'Moreno',
+            telefono: '2914000000',
+            email: null,
+          },
+        })]}
+        date={nextAvailableDate}
+        loading={false}
+        containerRef={{ current: null }}
+        onOpenCreate={vi.fn()}
+        onOpenEdit={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Ale')).toBeTruthy();
+    expect(screen.queryByText('Rodolfo Moreno')).toBeNull();
+  });
 });

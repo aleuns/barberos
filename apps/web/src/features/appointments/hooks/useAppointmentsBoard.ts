@@ -78,6 +78,12 @@ export type AppointmentRecord = {
   precioFinal?: number | null;
   observaciones?: string | null;
   movimientoCajaId?: string | null;
+  customerDisplayName?: string;
+  linkedCustomerName?: string | null;
+  publicBookingRequest?: {
+    id: string;
+    customerName: string;
+  } | null;
   createdAt?: string;
   updatedAt?: string;
   cliente: ClienteRecord;

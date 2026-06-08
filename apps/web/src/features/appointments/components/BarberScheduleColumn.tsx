@@ -43,6 +43,9 @@ export function BarberScheduleColumn({ barbero, date, slots, turnos, disabledSlo
     const slotEnd = slot.minutes + 15;
     const overlappingAppointments = turnos.filter((turno) => parseTimeToMinutes(turno.horaInicio) < slotEnd && parseTimeToMinutes(turno.horaFin) > slotStart);
     const primaryAppointment = overlappingAppointments[0] ?? null;
+    const primaryCustomerName = primaryAppointment
+      ? primaryAppointment.customerDisplayName?.trim() || `${primaryAppointment.cliente.nombre} ${primaryAppointment.cliente.apellido}`.trim()
+      : null;
     const primaryVisualState = primaryAppointment ? getAppointmentVisualState(primaryAppointment) : null;
     const isBlocked = disabledSlotIndexSet.has(slot.index) || primaryVisualState === 'bloqueado';
     const isPending = primaryVisualState === 'pendiente';
@@ -59,10 +62,10 @@ export function BarberScheduleColumn({ barbero, date, slots, turnos, disabledSlo
       ariaLabel = `Horario disponible a las ${slot.time}. Click para crear turno.`;
     } else if (isPending && primaryAppointment) {
       title = 'Solicitud pendiente de aprobación';
-      ariaLabel = `Horario con solicitud pendiente a las ${slot.time}. ${primaryAppointment.cliente.nombre} ${primaryAppointment.cliente.apellido}.`;
+      ariaLabel = `Horario con solicitud pendiente a las ${slot.time}. ${primaryCustomerName}.`;
     } else if (isOccupied && primaryAppointment) {
-      title = `${primaryAppointment.cliente.nombre} ${primaryAppointment.cliente.apellido} · ${primaryAppointment.servicio.nombre}`;
-      ariaLabel = `Horario ocupado a las ${slot.time} por ${primaryAppointment.cliente.nombre} ${primaryAppointment.cliente.apellido}.`;
+      title = `${primaryCustomerName} · ${primaryAppointment.servicio.nombre}`;
+      ariaLabel = `Horario ocupado a las ${slot.time} por ${primaryCustomerName}.`;
     } else if (isPast) {
       title = `Horario pasado a las ${slot.time}`;
       ariaLabel = title;

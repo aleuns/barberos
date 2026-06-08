@@ -1643,6 +1643,172 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en 
   }
 });
 
+test('POST /api/public/landing/by-slug/:slug/booking-requests conserva customerName aunque vincule un cliente existente', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const existingCustomer = await prisma.cliente.create({
+      data: {
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Rodolfo',
+        apellido: 'Moreno',
+        telefono: '+54 9 291 123 4567',
+        normalizedPhone: '+5492911234567',
+        email: 'josefinamorenobolo@gmail.com',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: '2026-05-22T10:00:00.000Z',
+        customerName: 'Ale',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'josefinamorenobolo@gmail.com',
+        message: 'Reserva pública para otra persona',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as { request: { id: string; customerName: string } };
+    assert.equal(body.request.customerName, 'Ale');
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: body.request.id } });
+    assert.equal(request.customerName, 'Ale');
+    assert.equal(request.customerId, existingCustomer.id);
+
+    const persistedCustomer = await prisma.cliente.findUniqueOrThrow({ where: { id: existingCustomer.id } });
+    assert.equal(persistedCustomer.nombre, 'Rodolfo');
+    assert.equal(persistedCustomer.apellido, 'Moreno');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public-booking-requests/:id/approve expone en el turno el nombre declarado en la solicitud pública', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const existingCustomer = await prisma.cliente.create({
+      data: {
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Rodolfo',
+        apellido: 'Moreno',
+        telefono: '+54 9 291 123 4567',
+        normalizedPhone: '+5492911234567',
+        email: 'josefinamorenobolo@gmail.com',
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: '2026-05-22T10:00:00.000Z',
+        customerName: 'Ale',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'josefinamorenobolo@gmail.com',
+        message: 'Reserva pública para otra persona',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(createResponse.statusCode, 201);
+    const createBody = createResponse.json() as { request: { id: string } };
+
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${createBody.request.id}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+
+    const turnosResponse = await app.inject({
+      method: 'GET',
+      url: '/api/turnos?fecha=2026-05-22',
+      headers: ownerAuthHeader(app, fixture),
+    });
+
+    assert.equal(turnosResponse.statusCode, 200);
+    const turnos = turnosResponse.json() as Array<{
+      cliente: { id: string; nombre: string; apellido: string };
+      customerDisplayName?: string;
+      linkedCustomerName?: string | null;
+      publicBookingRequest?: { id: string; customerName: string } | null;
+    }>;
+    assert.equal(turnos.length, 1);
+    assert.equal(turnos[0]?.cliente.id, existingCustomer.id);
+    assert.equal(turnos[0]?.cliente.nombre, 'Rodolfo');
+    assert.equal(turnos[0]?.customerDisplayName, 'Ale');
+    assert.equal(turnos[0]?.linkedCustomerName, 'Rodolfo Moreno');
+    assert.equal(turnos[0]?.publicBookingRequest?.customerName, 'Ale');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/booking-requests rechaza teléfono corto inválido', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');

@@ -408,6 +408,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       return reply.code(201).send({
         request: {
           id: result.request.id,
+          customerName: result.request.customerName,
           status: result.request.status,
           requestedStartsAt: result.request.requestedStartsAt,
           requestedEndsAt: result.request.requestedEndsAt,
