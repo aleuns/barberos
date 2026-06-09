@@ -423,6 +423,16 @@ function buildDirectWhatsappUrl(phone?: string | null) {
   return normalizedPhone ? `https://wa.me/${normalizedPhone}` : null;
 }
 
+function openWhatsappUrl(url: string) {
+  const popup = typeof globalThis.open === 'function'
+    ? globalThis.open(url, '_blank', 'noopener,noreferrer')
+    : null;
+
+  if (!popup) {
+    window.location.href = url;
+  }
+}
+
 function isValidWhatsappHandoffUrl(value: string | null | undefined) {
   return typeof value === 'string' && value.startsWith('https://wa.me/');
 }
@@ -717,7 +727,9 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     anyBarber,
   ]);
 
-  const whatsappUrl = useMemo(() => {
+  const selectedDateLabel = useMemo(() => formatDateLabel(selectedDate), [selectedDate]);
+
+  function buildBusinessWhatsappConversationUrl(input?: { publicRef?: string | null; dateLabel?: string | null; timeLabel?: string | null }) {
     if (!opensWhatsappAtEnd || bookingConfig.whatsappDestination !== 'BUSINESS' || !bookingConfig.whatsapp || selectedServices.length === 0) {
       return null;
     }
@@ -731,13 +743,16 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       branchName: selectedBranch?.name ?? null,
       branchAddress: selectedBranch?.address ?? null,
       branchPhone: selectedBranch?.phone ?? null,
+      dateLabel: input?.dateLabel ?? selectedDateLabel,
+      timeLabel: input?.timeLabel ?? selectedSlot?.horaInicio ?? null,
+      publicRef: input?.publicRef ?? null,
     });
 
     return buildWhatsappBookingUrl(
       bookingConfig.whatsapp,
       [bookingConfig.whatsappText?.trim(), customer.message.trim(), message].filter(Boolean).join('\n\n'),
     );
-  }, [opensWhatsappAtEnd, anyBarber, bookingConfig.whatsapp, bookingConfig.whatsappDestination, bookingConfig.whatsappText, customer.customerName, customer.message, selectedBranch, selectedProfessional, selectedServices, selectedServiceSummary.totalDurationMinutes, selectedServiceSummary.totalEstimatedPrice]);
+  }
 
   function hasRequiredCustomerFields() {
     if (!customer.customerName.trim()) {
@@ -1183,6 +1198,11 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         return;
       }
 
+      if (opensWhatsappAtEnd && bookingConfig.whatsappDestination === 'BUSINESS' && !bookingConfig.whatsapp) {
+        setSubmitError('Configurá el WhatsApp del negocio.');
+        return;
+      }
+
       if (activeMode === 'CALENDAR_AUTO') {
         const holdResponse = await api.post<PublicBookingHoldResponse>(`/public/landing/by-slug/${data.account.publicSlug}/booking-holds`, {
           serviceId: selectedService.serviceId,
@@ -1205,7 +1225,15 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
           preferredChannel: null,
         });
 
-        if (usesBusinessWhatsappAtEnd && whatsappUrl) {
+        const businessWhatsappUrl = usesBusinessWhatsappAtEnd
+          ? buildBusinessWhatsappConversationUrl({
+              dateLabel: bookingResponse.data.turno.date,
+              timeLabel: bookingResponse.data.turno.horaInicio,
+            })
+          : null;
+
+        if (usesBusinessWhatsappAtEnd && businessWhatsappUrl) {
+          openWhatsappUrl(businessWhatsappUrl);
           setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Te abrimos WhatsApp para continuar la conversación.`);
         } else {
           setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}.`);
@@ -1240,7 +1268,14 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         return;
       }
 
-      if (usesBusinessWhatsappAtEnd && whatsappUrl) {
+      const businessWhatsappUrl = usesBusinessWhatsappAtEnd
+        ? buildBusinessWhatsappConversationUrl({
+            publicRef: requestResponse.data.request.publicRef ?? null,
+          })
+        : null;
+
+      if (usesBusinessWhatsappAtEnd && businessWhatsappUrl) {
+        openWhatsappUrl(businessWhatsappUrl);
         setSuccessMessage('Solicitud enviada. Te abrimos WhatsApp para continuar la conversación con el negocio.');
         resetBookingSelection();
         return;

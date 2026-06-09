@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
@@ -265,12 +265,14 @@ describe('PublicLandingPage', () => {
     apiGetMock.mockReset();
     apiPostMock.mockReset();
     openMock.mockReset();
-    vi.stubGlobal('open', openMock);
+    openMock.mockImplementation(() => ({ closed: false } as Window));
+    vi.spyOn(window, 'open').mockImplementation(((...args: Parameters<typeof window.open>) => openMock(...args)) as typeof window.open);
     Element.prototype.scrollIntoView = vi.fn();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('usa el plan efectivo para el badge principal de la landing publica', () => {
@@ -370,6 +372,102 @@ describe('PublicLandingPage', () => {
     expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/booking-requests', expect.objectContaining({
       customerPhone: '+54 9 291 123 4567',
     }));
+  });
+
+  it('en BUSINESS guarda la solicitud y abre wa.me del negocio sin depender del flujo asistido', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          opensWhatsappAtEnd: true,
+          whatsappDestination: 'BUSINESS',
+          whatsapp: '+54 291 5044843',
+          whatsappText: 'Mensaje inicial del negocio.',
+        },
+      },
+    });
+
+    apiPostMock.mockResolvedValue({
+      data: {
+        request: {
+          id: 'request_business_1',
+          status: 'PENDING',
+          requestedStartsAt: '2026-06-10T10:00:00.000Z',
+          requestedEndsAt: '2026-06-10T10:30:00.000Z',
+          publicRef: 'BF-NEG123',
+          publicRefExpiresAt: null,
+          whatsappHandoffStatus: 'NONE',
+        },
+        branch: {
+          sucursalId: 'branch_1',
+          name: 'Sucursal Principal',
+        },
+        service: buildAvailabilityResponse().service,
+        services: buildAvailabilityResponse().services,
+        handoff: null,
+      },
+    });
+
+    renderPublicLanding(response);
+
+    await openBookingFlow();
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.change(screen.getByPlaceholderText('Mensaje o nota'), { target: { value: 'Prefiero por la mañana.' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Confirmá tu solicitud por WhatsApp')).toBeNull();
+    await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+    const openedUrl = openMock.mock.calls[0]?.[0] as string;
+    expect(openedUrl.startsWith('https://wa.me/5492915044843?text=')).toBe(true);
+    const decodedMessage = decodeURIComponent(openedUrl.split('?text=')[1] ?? '');
+    expect(decodedMessage).toContain('Hola, acabo de solicitar un turno desde la landing.');
+    expect(decodedMessage).toContain('Cliente: Camila Torres');
+    expect(decodedMessage).toContain('Servicios: Corte y lavado');
+    expect(decodedMessage).toContain('Profesional: Lucia Gomez');
+    expect(decodedMessage).toContain('Sucursal: Sucursal Principal');
+    expect(decodedMessage).toContain('Fecha:');
+    expect(decodedMessage).toContain('Horario: 10:00');
+    expect(decodedMessage).toContain('Referencia: BF-NEG123');
+    expect(decodedMessage).toContain('Mensaje inicial del negocio.');
+    expect(decodedMessage).toContain('Prefiero por la mañana.');
+  });
+
+  it('en BUSINESS muestra una validacion clara si falta el WhatsApp del negocio', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          opensWhatsappAtEnd: true,
+          whatsappDestination: 'BUSINESS',
+          whatsapp: '',
+        },
+      },
+    });
+
+    renderPublicLanding(response);
+
+    await openBookingFlow();
+    fireEvent.change(screen.getByPlaceholderText('Nombre y apellido'), { target: { value: 'Camila Torres' } });
+    fireEvent.change(screen.getByPlaceholderText('Ej: +54 9 291 123 4567'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Acepto recibir avisos relacionados con esta reserva/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar resumen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preparar WhatsApp' }));
+
+    expect(await screen.findByText('Configurá el WhatsApp del negocio.')).toBeTruthy();
+    expect(apiPostMock).not.toHaveBeenCalled();
+    expect(openMock).not.toHaveBeenCalled();
   });
 
   it('si el backend devuelve un handoff inválido no renderiza un link roto y muestra un mensaje simple', async () => {

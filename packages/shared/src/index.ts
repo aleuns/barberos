@@ -840,7 +840,16 @@ export function isValidInternationalPhone(value: string | null | undefined) {
 
 export function toWhatsappDigits(phoneE164: string | null | undefined) {
   const normalized = normalizeInternationalPhone(phoneE164);
-  return normalized ? normalized.slice(1) : null;
+  if (!normalized) {
+    return null;
+  }
+
+  const digits = normalized.slice(1);
+  if (digits.startsWith('54') && !digits.startsWith('549')) {
+    return `549${digits.slice(2)}`;
+  }
+
+  return digits;
 }
 
 export function normalizeWhatsappPhone(value: string | null | undefined) {
@@ -856,6 +865,9 @@ type WhatsappBookingMessageParams = {
   branchName?: string | null;
   branchAddress?: string | null;
   branchPhone?: string | null;
+  dateLabel?: string | null;
+  timeLabel?: string | null;
+  publicRef?: string | null;
 };
 
 type WhatsappBookingHandoffMessageParams = {
@@ -870,7 +882,7 @@ type WhatsappBookingHandoffMessageParams = {
 
 export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams) {
   const lines = [
-    'Hola, quiero coordinar una reserva desde la landing.',
+    'Hola, acabo de solicitar un turno desde la landing.',
     params.customerName?.trim() ? `Cliente: ${params.customerName.trim()}` : null,
     `Profesional: ${params.professionalName}`,
     `Servicios: ${params.serviceNames.join(', ')}`,
@@ -879,6 +891,9 @@ export function buildWhatsappBookingMessage(params: WhatsappBookingMessageParams
     params.branchName ? `Sucursal: ${params.branchName}` : null,
     params.branchAddress ? `Direccion: ${params.branchAddress}` : null,
     params.branchPhone ? `Telefono sucursal: ${params.branchPhone}` : null,
+    params.dateLabel ? `Fecha: ${params.dateLabel}` : null,
+    params.timeLabel ? `Horario: ${params.timeLabel}` : null,
+    params.publicRef ? `Referencia: ${params.publicRef}` : null,
   ].filter((line): line is string => Boolean(line));
 
   return lines.join('\n');

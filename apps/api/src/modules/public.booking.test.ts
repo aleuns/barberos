@@ -1891,6 +1891,80 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en 
   }
 });
 
+test('POST /api/public/landing/by-slug/:slug/booking-requests en BUSINESS guarda la solicitud sin requerir handoff asistido', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    await prisma.landingConfig.update({
+      where: { barberiaId: fixture.barberiaId },
+      data: {
+        bookingMode: 'WHATSAPP',
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'BUSINESS',
+        bookingWhatsapp: '+54 9 291 5044843',
+      },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 3,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        customerName: 'Camila Torres',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'camila@example.com',
+        message: 'Quiero seguir por WhatsApp del negocio.',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        preferredChannel: 'WHATSAPP',
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      request: { id: string; status: string; publicRef: string | null; whatsappHandoffStatus: string | null };
+      handoff: unknown;
+    };
+
+    assert.equal(body.request.status, 'PENDING');
+    assert.equal(body.request.whatsappHandoffStatus, 'NONE');
+    assert.equal(body.request.publicRef, null);
+    assert.equal(body.handoff, null);
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: body.request.id } });
+    assert.equal(request.status, 'PENDING');
+    assert.equal(request.whatsappHandoffStatus, 'NONE');
+    assert.equal(request.contactPhoneNormalized, '+5492911234567');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/booking-requests conserva customerName aunque vincule un cliente existente', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');

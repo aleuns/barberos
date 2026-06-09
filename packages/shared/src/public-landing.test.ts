@@ -59,6 +59,7 @@ test('normalizeInternationalPhone exige E.164 y normaliza formato visual', () =>
 test('normalizeWhatsappPhone y toWhatsappDigits generan dígitos para wa.me desde E.164', () => {
   assert.equal(normalizeWhatsappPhone('+54 9 11 5555-4444'), '5491155554444');
   assert.equal(toWhatsappDigits('+54 9 11 5555-4444'), '5491155554444');
+  assert.equal(normalizeWhatsappPhone('+54 291 5044843'), '5492915044843');
   assert.equal(normalizeWhatsappPhone('11-5555'), null);
 });
 
@@ -68,22 +69,31 @@ test('isValidInternationalPhone detecta teléfonos internacionales válidos', ()
   assert.equal(isValidInternationalPhone('+54 9 291 ABC 4567'), false);
 });
 
-test('buildWhatsappBookingMessage incluye profesional, servicios, duración, total y sucursal', () => {
+test('buildWhatsappBookingMessage incluye datos de la solicitud publica y referencia cuando existe', () => {
   const message = buildWhatsappBookingMessage({
+    customerName: 'Camila Torres',
     professionalName: 'Lucia Perez',
     serviceNames: ['Corte', 'Barba'],
     totalDurationMinutes: 50,
     totalEstimatedPrice: 20000,
     branchName: 'Sucursal Centro',
     branchAddress: 'Avenida Siempreviva 742',
+    dateLabel: 'martes 10 de junio',
+    timeLabel: '10:00',
+    publicRef: 'BF-ABC123',
   });
 
+  assert.match(message, /Hola, acabo de solicitar un turno desde la landing\./);
+  assert.match(message, /Camila Torres/);
   assert.match(message, /Lucia Perez/);
   assert.match(message, /Corte, Barba/);
   assert.match(message, /50 min/);
   assert.match(message, /\$20000/);
   assert.match(message, /Sucursal Centro/);
   assert.match(message, /Avenida Siempreviva 742/);
+  assert.match(message, /martes 10 de junio/);
+  assert.match(message, /10:00/);
+  assert.match(message, /BF-ABC123/);
 });
 
 test('buildWhatsappBookingUrl arma un enlace wa.me con mensaje codificado', () => {
