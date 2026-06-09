@@ -12,7 +12,7 @@ const socialLinks = (url: string) => [
 export function ShareSection() {
   const [copied, setCopied] = useState(false);
 
-  const shareUrl = typeof window !== 'undefined' ? window.location.href : 'http://localhost:5175';
+  const shareUrl = typeof window !== 'undefined' ? window.location.href : 'https://barberos.fashion';
 
   const handleShare = async () => {
     if (navigator.share) {
@@ -38,7 +38,7 @@ export function ShareSection() {
           <div className="grid gap-8 lg:grid-cols-[1fr,auto] lg:items-center">
             <div>
               <p className="text-xs uppercase tracking-[0.3em] text-gold/75">Compartir</p>
-              <h2 className="mt-3 font-display text-4xl text-ivory">Comparti Barberos con otro dueno de barberia</h2>
+              <h2 className="mt-3 font-display text-4xl text-ivory">Comparti BarberOS.Fashion con Peluquerías, Barberías y Salones</h2>
               <p className="mt-4 max-w-2xl text-base leading-8 text-mist">Sistema online para gestionar turnos, caja, ventas e inventario de barberias, sin instalar nada y con acceso desde cualquier lugar.</p>
             </div>
 
