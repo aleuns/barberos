@@ -442,7 +442,7 @@ export function PublicBookingRequestsPage() {
       return;
     }
 
-    if (requests.some((item) => item.id === requestedRequestId) && selectedRequestId !== requestedRequestId) {
+    if (selectedRequestId !== requestedRequestId) {
       setSelectedRequestId(requestedRequestId);
     }
   }, [requestedRequestId, requests, selectedRequestId]);

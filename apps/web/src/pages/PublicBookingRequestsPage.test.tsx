@@ -446,6 +446,30 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     expect(screen.getByTestId('appointments-board').textContent).not.toContain('Julian');
     expect(screen.getByTestId('appointments-board').textContent).not.toContain('Ale');
   });
+
+  it('abre el detalle desde requestId aunque la solicitud aprobada no esté en la lista del filtro actual', async () => {
+    getMock.mockImplementation(async (url: string) => {
+      if (url === '/public-booking-requests') {
+        return { data: [] };
+      }
+
+      if (url === `/public-booking-requests/${approvedRequest.id}`) {
+        return { data: approvedRequest };
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/app/solicitudes?requestId=${approvedRequest.id}`]}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Solicitud seleccionada')).not.toBeNull());
+    expect(screen.queryByDisplayValue('Lucia')).not.toBeNull();
+    expect(screen.queryByText('Aprobada')).not.toBeNull();
+  });
 });
 
 describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, normalizeWhatsappPhone, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
+import { atencionEstadoSchema, buildNaiveDateStartValue, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, normalizeWhatsappPhone, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
@@ -27,12 +27,12 @@ const turnoPatchRequestSchema = z.object({
 });
 
 function toDayStart(value: string) {
-  return new Date(`${value.slice(0, 10)}T00:00:00`);
+  return buildNaiveDateStartValue(value.slice(0, 10));
 }
 
 function toDayEnd(value: string) {
   const end = toDayStart(value);
-  end.setDate(end.getDate() + 1);
+  end.setUTCDate(end.getUTCDate() + 1);
   return end;
 }
 
