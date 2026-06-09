@@ -248,6 +248,7 @@ const cancelledRequest = {
 } as const;
 
 let currentTimezoneRequestDetail: Record<string, unknown> = timezoneRequest;
+let currentWaitingRequestDetail: Record<string, unknown> = waitingWhatsappRequest;
 
 function createAgendaTurnoFixture(partial?: Partial<Record<string, unknown>>) {
   return {
@@ -460,6 +461,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     authState.activeBarberiaId = 'barberia-1';
     authState.activeSucursalId = 'sucursal-1';
     authState.allSucursales = false;
+    currentWaitingRequestDetail = waitingWhatsappRequest;
 
     getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
       if (url === '/public-booking-requests') {
@@ -510,7 +512,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
       }
 
       if (url === `/public-booking-requests/${waitingWhatsappRequest.id}`) {
-        return { data: waitingWhatsappRequest };
+        return { data: currentWaitingRequestDetail };
       }
 
       if (url === `/public-booking-requests/${timezoneRequest.id}`) {
@@ -723,6 +725,142 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
 
     await waitFor(() => expect((screen.getByLabelText('Profesional') as HTMLSelectElement).value).toBe('barbero-2'));
     expect(screen.queryAllByText('Sucursal Caballito').length).toBeGreaterThan(0);
+  });
+
+  it('al seleccionar una solicitud de otra sucursal y profesional sincroniza la agenda derecha a ese contexto', async () => {
+    agendaStore.turnosByKey['sucursal-1:2026-05-20'] = [createAgendaTurnoFixture({ id: 'turno-anterior', customerDisplayName: 'Julian', cliente: { id: 'cliente-julian', nombre: 'Julian', apellido: 'Anterior' } })];
+    agendaStore.turnosByKey['sucursal-2:2026-05-27'] = [createAgendaTurnoFixture({
+      id: 'turno-camila',
+      fecha: '2026-05-27T00:00:00.000Z',
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      customerDisplayName: 'Camila',
+      cliente: { id: 'cliente-camila', nombre: 'Camila', apellido: 'Torres' },
+      barbero: {
+        id: 'barbero-2',
+        nombre: 'Mateo',
+        apellido: 'Suarez',
+        telefono: '5493333333302',
+        email: 'mateo@example.com',
+        fotoUrl: null,
+        colorCalendario: '#000000',
+        porcentajeComision: 0,
+        serviceIds: ['service-1'],
+        availability: [],
+      },
+    })];
+
+    authState.allSucursales = true;
+    authState.activeSucursalId = null;
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Camila')).not.toBeNull());
+    fireEvent.click(screen.getByText('Camila').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(setSelectedDateSpy).toHaveBeenCalledWith('2026-05-27'));
+    await waitFor(() => expect(refreshAgendaSpy).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('agenda:2026-05-27'));
+    expect(screen.getByTestId('appointments-board').textContent).toContain('clientes:Camila');
+    expect(screen.getByTestId('appointments-board').textContent).not.toContain('Julian');
+  });
+
+  it('permite aprobar una solicitud waiting WhatsApp con handoff WAITING y muestra el turno real en la agenda derecha', async () => {
+    const waitingPendingRequest = {
+      ...waitingWhatsappRequest,
+      whatsappHandoffStatus: 'WAITING',
+      requestedStartsAt: '2026-06-09T10:30:00.000Z',
+      requestedEndsAt: '2026-06-09T11:00:00.000Z',
+      customerName: 'Esteban',
+    } as const;
+
+    currentWaitingRequestDetail = waitingPendingRequest;
+    agendaStore.turnosByKey['sucursal-2:2026-06-09'] = [];
+
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
+      if (url === '/public-booking-requests') {
+        if (config?.params?.status === 'ACTIVE') {
+          return { data: [waitingPendingRequest] };
+        }
+
+        return { data: [] };
+      }
+
+      if (url === `/public-booking-requests/${waitingWhatsappRequest.id}`) {
+        return { data: currentWaitingRequestDetail };
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    postMock.mockImplementation(async (url: string) => {
+      if (url === `/public-booking-requests/${waitingWhatsappRequest.id}/approve`) {
+        currentWaitingRequestDetail = {
+          ...waitingPendingRequest,
+          status: 'APPROVED',
+          approvedTurnoId: 'turno-esteban',
+        };
+        agendaStore.turnosByKey['sucursal-2:2026-06-09'] = [createAgendaTurnoFixture({
+          id: 'turno-esteban',
+          fecha: '2026-06-09T00:00:00.000Z',
+          horaInicio: '10:30',
+          horaFin: '11:00',
+          customerDisplayName: 'Esteban',
+          cliente: { id: 'cliente-esteban', nombre: 'Esteban', apellido: 'Landing' },
+          publicBookingRequest: { id: waitingPendingRequest.id, customerName: 'Esteban' },
+          barbero: {
+            id: 'barbero-2',
+            nombre: 'Mateo',
+            apellido: 'Suarez',
+            telefono: '5493333333302',
+            email: 'mateo@example.com',
+            fotoUrl: null,
+            colorCalendario: '#000000',
+            porcentajeComision: 0,
+            serviceIds: ['service-1'],
+            availability: [],
+          },
+        })];
+
+        return {
+          data: {
+            ok: true,
+            turnoId: 'turno-esteban',
+            turnSave: {
+              success: true,
+              message: 'La solicitud fue aprobada y el turno se guardó correctamente.',
+            },
+          },
+        };
+      }
+
+      return { data: { ok: true } };
+    });
+
+    authState.activeSucursalId = 'sucursal-2';
+    authState.allSucursales = false;
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Esteban')).not.toBeNull());
+    fireEvent.click(screen.getByText('Esteban').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Aprobar y crear turno' })).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Aprobar y crear turno' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(`/public-booking-requests/${waitingWhatsappRequest.id}/approve`, {}));
+    await waitFor(() => expect(refreshAgendaSpy).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('agenda:2026-06-09'));
+    expect(screen.getByTestId('appointments-board').textContent).toContain('clientes:Esteban');
+    expect(screen.queryByText('Aprobada')).not.toBeNull();
   });
 
   it('muestra cuando el cliente pidió cancelar una solicitud que sigue aprobada', async () => {

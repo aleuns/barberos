@@ -269,6 +269,7 @@ export function PublicBookingRequestsPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState<OverlapResponse | null>(null);
+  const [agendaRefreshPending, setAgendaRefreshPending] = useState(false);
   const agenda = useAppointmentsBoard({ sucursalIdOverride: selectedRequest?.sucursal.id ?? null });
 
   const activeBranch = useMemo(
@@ -334,6 +335,7 @@ export function PublicBookingRequestsPage() {
       setSelectedRequest(response.data);
       setRequestForm(buildFormState(response.data));
       setOverlapWarning(null);
+      setAgendaRefreshPending(true);
       return response.data;
     } catch (loadError) {
       setError(humanizePublicBookingRequestError(loadError, 'No pudimos cargar el detalle de la solicitud.'));
@@ -389,6 +391,32 @@ export function PublicBookingRequestsPage() {
       agenda.setSelectedDate(nextDate);
     }
   }, [agenda, selectedRequest]);
+
+  useEffect(() => {
+    if (!agendaRefreshPending || !selectedRequest) {
+      return;
+    }
+
+    const nextDate = formatLocalDateInput(selectedRequest.requestedStartsAt);
+    if (agenda.activeSucursalId !== selectedRequest.sucursal.id || agenda.selectedDate !== nextDate) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function refreshSyncedAgenda() {
+      await agenda.refresh();
+      if (!cancelled) {
+        setAgendaRefreshPending(false);
+      }
+    }
+
+    void refreshSyncedAgenda();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [agenda.activeSucursalId, agenda.refresh, agenda.selectedDate, agendaRefreshPending, selectedRequest]);
 
   const filteredRequests = useMemo(() => {
     const normalized = search.trim().toLowerCase();
@@ -505,13 +533,12 @@ export function PublicBookingRequestsPage() {
       });
       setSelectedRequest(response.data);
       setRequestForm(buildFormState(response.data));
+      setAgendaRefreshPending(true);
       setRequests((current) => current.map((item) => item.id === response.data.id ? response.data : item));
       await loadRequests();
       const nextDate = formatLocalDateInput(response.data.requestedStartsAt);
       if (agenda.selectedDate !== nextDate) {
         agenda.setSelectedDate(nextDate);
-      } else {
-        await agenda.refresh();
       }
       setOverlapWarning(null);
       setSuccessMessage('Cambios de la solicitud guardados correctamente.');
@@ -539,7 +566,6 @@ export function PublicBookingRequestsPage() {
       if (nextDate && agenda.selectedDate !== nextDate) {
         agenda.setSelectedDate(nextDate);
       }
-      await agenda.refresh();
       setSuccessMessage(response.data.turnSave?.message ?? `Turno creado correctamente (ID: ${response.data.turnoId}).`);
     } catch (approveError) {
       if (axios.isAxiosError(approveError) && approveError.response?.status === 409) {
