@@ -325,6 +325,25 @@ export function PublicBookingRequestsPage() {
     }
   }, [activeSucursalId, allSucursales, dateFilter, isRequestsContextReady, statusFilter]);
 
+  const loadSelectedRequestDetail = useCallback(async (requestId: string) => {
+    setLoadingDetail(true);
+    setError(null);
+
+    try {
+      const response = await api.get<PublicBookingRequestDetail>(`/public-booking-requests/${requestId}`);
+      setSelectedRequest(response.data);
+      setRequestForm(buildFormState(response.data));
+      setOverlapWarning(null);
+      return response.data;
+    } catch (loadError) {
+      setError(humanizePublicBookingRequestError(loadError, 'No pudimos cargar el detalle de la solicitud.'));
+      setSelectedRequest(null);
+      return null;
+    } finally {
+      setLoadingDetail(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isRequestsContextReady) {
       setLoadingList(true);
@@ -343,27 +362,13 @@ export function PublicBookingRequestsPage() {
       return;
     }
 
+    const currentSelectedRequestId = selectedRequestId;
     let cancelled = false;
 
     async function loadRequestDetail() {
-      try {
-        setLoadingDetail(true);
-        setError(null);
-        const response = await api.get<PublicBookingRequestDetail>(`/public-booking-requests/${selectedRequestId}`);
-        if (!cancelled) {
-          setSelectedRequest(response.data);
-          setRequestForm(buildFormState(response.data));
-          setOverlapWarning(null);
-        }
-      } catch (loadError) {
-        if (!cancelled) {
-          setError(humanizePublicBookingRequestError(loadError, 'No pudimos cargar el detalle de la solicitud.'));
-          setSelectedRequest(null);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingDetail(false);
-        }
+      const detail = await loadSelectedRequestDetail(currentSelectedRequestId);
+      if (cancelled && detail) {
+        return;
       }
     }
 
@@ -372,7 +377,7 @@ export function PublicBookingRequestsPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedRequestId]);
+  }, [loadSelectedRequestDetail, selectedRequestId]);
 
   useEffect(() => {
     if (!selectedRequest) {
@@ -527,17 +532,13 @@ export function PublicBookingRequestsPage() {
       setError(null);
       setSuccessMessage(null);
       const response = await api.post<PublicBookingApproveResponse>(`/public-booking-requests/${selectedRequestId}/approve`, forceOverlap ? { forceOverlap: true } : {});
-      if (selectedRequest) {
-        const approvedRequest = {
-          ...selectedRequest,
-          status: 'APPROVED' as const,
-        };
-
-        setSelectedRequest(approvedRequest);
-        setRequests((current) => current.map((item) => item.id === selectedRequestId ? { ...item, status: 'APPROVED' as const } : item));
-      }
       setOverlapWarning(null);
       await loadRequests();
+      const refreshedDetail = await loadSelectedRequestDetail(selectedRequestId);
+      const nextDate = refreshedDetail ? formatLocalDateInput(refreshedDetail.requestedStartsAt) : requestForm.requestedDate;
+      if (nextDate && agenda.selectedDate !== nextDate) {
+        agenda.setSelectedDate(nextDate);
+      }
       await agenda.refresh();
       setSuccessMessage(response.data.turnSave?.message ?? `Turno creado correctamente (ID: ${response.data.turnoId}).`);
     } catch (approveError) {

@@ -247,6 +247,8 @@ const cancelledRequest = {
   status: 'CANCELLED',
 } as const;
 
+let currentTimezoneRequestDetail: Record<string, unknown> = timezoneRequest;
+
 function createAgendaTurnoFixture(partial?: Partial<Record<string, unknown>>) {
   return {
     id: 'turno-1',
@@ -299,6 +301,7 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     setSelectedDateSpy.mockReset();
     refreshAgendaSpy.mockReset();
     agendaStore.turnosByKey = {};
+    currentTimezoneRequestDetail = timezoneRequest;
     authState.loading = false;
     authState.activeBarberiaId = 'barberia-1';
     authState.activeSucursalId = 'sucursal-1';
@@ -310,7 +313,7 @@ describe('PublicBookingRequestsPage timezone handling', () => {
       }
 
       if (url === `/public-booking-requests/${timezoneRequest.id}`) {
-        return { data: timezoneRequest };
+        return { data: currentTimezoneRequestDetail };
       }
 
       throw new Error(`Unexpected GET ${url}`);
@@ -359,6 +362,10 @@ describe('PublicBookingRequestsPage timezone handling', () => {
   it('keeps the approved request visible and refreshes the side agenda after creating the appointment', async () => {
     agendaStore.turnosByKey['sucursal-1:2026-05-26'] = [];
     postMock.mockImplementation(async () => {
+      currentTimezoneRequestDetail = {
+        ...timezoneRequest,
+        status: 'APPROVED',
+      };
       agendaStore.turnosByKey['sucursal-1:2026-05-26'] = [createAgendaTurnoFixture({ id: 'turno-1', fecha: '2026-05-26T00:00:00.000Z', horaInicio: '02:15', horaFin: '02:45', customerDisplayName: 'Juan' })];
       return { data: { ok: true, turnoId: 'turno-1' } };
     });
