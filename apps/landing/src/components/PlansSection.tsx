@@ -1,12 +1,12 @@
 import { normalizeReferralCode, type AccountPlan } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  buildLandingPlans,
   fallbackLandingPlanPriceCatalog,
   formatPlanCurrency,
   getPlanCycleTotal,
   getPlanMonthlyDisplay,
   getPlanSavingsPercentage,
-  plans,
   resolveLandingPlanPriceCatalog,
   type LandingBillingCycle,
   type LandingApiPlanItem,
@@ -73,8 +73,9 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
   const [billingCycle, setBillingCycle] = useState<LandingBillingCycle>('monthly');
   const [expandedPlanId, setExpandedPlanId] = useState<LandingPlanId | null>(null);
   const [pricingCatalog, setPricingCatalog] = useState(fallbackLandingPlanPriceCatalog);
+  const [landingPlans, setLandingPlans] = useState<LandingPlan[]>(() => buildLandingPlans());
   const [pricingSource, setPricingSource] = useState<'api' | 'fallback'>('fallback');
-  const maxSavings = useMemo(() => Math.max(...plans.map((plan) => getPlanSavingsPercentage(pricingCatalog, plan.id))), [pricingCatalog]);
+  const maxSavings = useMemo(() => Math.max(...landingPlans.map((plan) => getPlanSavingsPercentage(pricingCatalog, plan.id))), [landingPlans, pricingCatalog]);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,10 +93,12 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
         }
 
         setPricingCatalog(resolveLandingPlanPriceCatalog(payload.plans ?? []));
+        setLandingPlans(buildLandingPlans(payload.plans ?? []));
         setPricingSource('api');
       } catch {
         if (!cancelled) {
           setPricingCatalog(fallbackLandingPlanPriceCatalog);
+          setLandingPlans(buildLandingPlans());
           setPricingSource('fallback');
         }
       }
@@ -149,7 +152,7 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
             </div>
 
             <div className="mt-6 grid gap-4 lg:grid-cols-3">
-              {plans.map((plan) => {
+              {landingPlans.map((plan) => {
                 const pricing = renderPriceBlock(pricingCatalog, plan, billingCycle, true);
                 const isExpanded = expandedPlanId === plan.id;
                 const normalizedReferralCode = normalizeReferralCode(referralCode);

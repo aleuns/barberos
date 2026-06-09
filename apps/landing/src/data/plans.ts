@@ -4,11 +4,13 @@ import {
   getPlanCyclePrice,
   getPlanMonthlyEquivalentPrice,
   readPlanPriceCatalogFromEnv,
+  type AccountFeature,
   type AccountPlan,
   type PlanPriceCatalog,
   type PlanPriceBillingCycle,
 } from '@barberos/shared';
 import { appRegisterUrl } from './config';
+import { buildCommercialRegisterHref } from './register';
 
 export type LandingBillingCycle = PlanPriceBillingCycle;
 export type LandingPlanId = keyof typeof landingPlanAccountMap;
@@ -39,6 +41,15 @@ export type PlanComparisonGroup = {
 
 export type LandingApiPlanItem = {
   code: AccountPlan;
+  name?: string | null;
+  description?: string | null;
+  active?: boolean;
+  publiclyAvailable?: boolean;
+  sortOrder?: number;
+  maxBranches?: number | null;
+  maxBarbers?: number | null;
+  maxUsers?: number | null;
+  featuresJson?: unknown;
   amount?: number;
   monthlyAmount?: number;
   annualAmount?: number;
@@ -54,53 +65,169 @@ const landingPlanAccountMap = {
   multi_branch: 'MULTI_BRANCH',
 } as const satisfies Record<string, AccountPlan>;
 
-export const fallbackLandingPlanPriceCatalog = readPlanPriceCatalogFromEnv(import.meta.env as Record<string, string | number | undefined>);
+const accountPlanLandingMap = {
+  INITIAL: 'initial',
+  PROFESSIONAL: 'professional',
+  MULTI_BRANCH: 'multi_branch',
+} as const satisfies Record<AccountPlan, LandingPlanId>;
 
-export const plans: LandingPlan[] = [
-  {
-    id: 'initial',
+const planPresentation = {
+  initial: {
     eyebrow: 'Prueba gratis',
     badge: '30 días',
-    name: 'Probar gratis',
-    description: 'Acceso inicial a Professional por 30 días con LANDING30, sin tarjeta para empezar y sin tocar pagos durante la prueba.',
-    compactDescription: 'Professional por 30 días para probar la operación real.',
-    limits: ['Acceso inicial a Professional por 30 días', '1 Cuenta y 1 Dueño', '1 Sucursal operativa', 'Hasta 5 profesionales durante la prueba'],
-    includes: ['Agenda completa', 'Ventas, caja e inventario', 'Clientes y turnos online', 'Onboarding completo', 'Sin tarjeta para empezar'],
-    compactHighlights: ['Professional por 30 días', 'Sin tarjeta para empezar', 'Agenda completa', 'Ventas y caja'],
-    href: `${appRegisterUrl}?plan=pro&code=LANDING30`,
-    cta: 'Probar Pro gratis',
+    featuredLabel: undefined,
     featured: false,
+    cta: 'Probar Pro gratis',
   },
-  {
-    id: 'professional',
+  professional: {
     eyebrow: 'Profesional',
     badge: 'Más elegido',
     featuredLabel: 'Recomendado',
-    name: 'Profesional',
-    description: 'El plan recomendado para una sucursal y hasta 5 profesionales, facturación operativa y turnos online.',
-    compactDescription: 'Para salones que ya trabajan con equipo.',
-    limits: ['1 Cuenta y 1 Dueño', '1 Sucursal', 'Hasta 5 profesionales', 'Hasta 5 usuarios adicionales', 'Clientes y turnos mensuales ilimitados razonables'],
-    includes: ['Dashboard Owner y Profesional', 'Agenda completa y calendario por profesional', 'Productos, inventario, facturador y ventas', 'Caja diaria/mensual y cuentas corrientes', 'Compras, proveedores y notas de venta', 'Logo propio, color principal y link público de turnos'],
-    compactHighlights: ['1 salón', 'Hasta 3 profesionales', 'Ventas y caja', 'Reportes', 'Soporte prioritario'],
-    href: `${appRegisterUrl}?plan=professional`,
-    cta: 'Contratar',
     featured: true,
+    cta: 'Contratar PRO',
   },
-  {
-    id: 'multi_branch',
+  multi_branch: {
     eyebrow: 'Multi Sucursal',
     badge: 'Escala',
+    featuredLabel: undefined,
+    featured: false,
+    cta: 'Contratar Multi Sucursal',
+  },
+} as const satisfies Record<LandingPlanId, Omit<LandingPlan, 'id' | 'name' | 'description' | 'compactDescription' | 'limits' | 'includes' | 'compactHighlights' | 'href'>>;
+
+const fallbackPlanContent = {
+  initial: {
+    name: 'Probar gratis',
+    description: 'Acceso inicial a Professional por 30 días con LANDING30, sin tarjeta para empezar y sin tocar pagos durante la prueba.',
+  },
+  professional: {
+    name: 'Profesional',
+    description: 'El plan recomendado para una sucursal y hasta 5 profesionales, facturación operativa y turnos online.',
+  },
+  multi_branch: {
     name: 'Multi Sucursal',
     description: 'Para negocios con más de un local, operación consolidada y configuración avanzada por Sucursal.',
-    compactDescription: 'Para negocios con varias sedes.',
-    limits: ['1 Cuenta y 1 Dueño', 'Hasta 3 o 5 Sucursales', 'Hasta 15 profesionales', 'Hasta 20 usuarios adicionales', 'Clientes y turnos mensuales ilimitados'],
-    includes: ['Todo Profesional', 'Agenda, caja e inventario por sucursal', 'Dashboard consolidado y por sucursal', 'Profesionales habilitados en una o más sucursales', 'Reportes comparativos entre sucursales', 'Permisos avanzados y turnos online con selección de sucursal'],
-    compactHighlights: ['Hasta 3 sucursales', 'Hasta 10 profesionales', 'Reportes por sucursal', 'Control centralizado', 'Soporte prioritario'],
-    href: `${appRegisterUrl}?plan=multi`,
-    cta: 'Contratar',
-    featured: false,
   },
-];
+} as const satisfies Record<LandingPlanId, { name: string; description: string }>;
+
+const accountFeatureLabels: Record<AccountFeature, string> = {
+  ADVANCED_INVENTORY: 'Inventario avanzado',
+  PURCHASING: 'Compras y proveedores',
+  CUSTOM_BRANDING: 'Branding personalizado',
+  PUBLIC_BOOKING: 'Reservas públicas online',
+  MULTI_BRANCH: 'Operación multi sucursal',
+  ACCOUNT_LANDING: 'Landing pública incluida',
+  PROFESSIONAL_SERVICE_ASSIGNMENT: 'Asignación por profesional',
+  MULTI_BRANCH_LANDING: 'Landing multi sucursal',
+};
+
+export const fallbackLandingPlanPriceCatalog = readPlanPriceCatalogFromEnv(import.meta.env as Record<string, string | number | undefined>);
+
+function normalizePlanFeatures(features: unknown): AccountFeature[] {
+  if (!Array.isArray(features)) {
+    return [];
+  }
+
+  return features.filter((feature): feature is AccountFeature => typeof feature === 'string' && feature in accountFeatureLabels);
+}
+
+function buildPlanLimits(plan: Pick<LandingApiPlanItem, 'code' | 'maxBranches' | 'maxBarbers' | 'maxUsers'>) {
+  const limits: string[] = [];
+
+  if (plan.code === 'INITIAL') {
+    limits.push('Acceso inicial a Professional por 30 días');
+  }
+
+  if (plan.maxBranches !== undefined) {
+    limits.push(plan.maxBranches === null ? 'Sucursales ilimitadas' : `${plan.maxBranches} ${plan.maxBranches === 1 ? 'Sucursal' : 'Sucursales'}`);
+  }
+
+  if (plan.maxBarbers !== undefined) {
+    limits.push(plan.maxBarbers === null ? 'Profesionales ilimitados' : `Hasta ${plan.maxBarbers} ${plan.maxBarbers === 1 ? 'profesional' : 'profesionales'}`);
+  }
+
+  if (plan.maxUsers !== undefined && plan.maxUsers !== null) {
+    limits.push(`Hasta ${plan.maxUsers} usuarios adicionales`);
+  }
+
+  return limits;
+}
+
+function buildPlanIncludes(plan: Pick<LandingApiPlanItem, 'featuresJson'>) {
+  const features = normalizePlanFeatures(plan.featuresJson);
+  return features.map((feature) => accountFeatureLabels[feature]);
+}
+
+function buildPlanHighlights(plan: Pick<LandingApiPlanItem, 'maxBranches' | 'maxBarbers' | 'featuresJson'>) {
+  const highlights: string[] = [];
+
+  if (plan.maxBranches !== undefined) {
+    highlights.push(plan.maxBranches === null ? 'Sucursales ilimitadas' : `${plan.maxBranches} ${plan.maxBranches === 1 ? 'salón' : 'salones'}`);
+  }
+
+  if (plan.maxBarbers !== undefined) {
+    highlights.push(plan.maxBarbers === null ? 'Profesionales ilimitados' : `Hasta ${plan.maxBarbers} profesionales`);
+  }
+
+  highlights.push(...buildPlanIncludes(plan).slice(0, 3));
+
+  return highlights.slice(0, 5);
+}
+
+function buildPlanHref(planId: LandingPlanId) {
+  if (planId === 'initial') {
+    return buildCommercialRegisterHref({ plan: 'PROFESSIONAL' });
+  }
+
+  if (planId === 'professional') {
+    return `${appRegisterUrl}?plan=professional`;
+  }
+
+  return `${appRegisterUrl}?plan=multi`;
+}
+
+export function buildLandingPlans(items?: LandingApiPlanItem[] | null) {
+  const apiPlans = (items ?? [])
+    .filter((item) => item.publiclyAvailable !== false && item.active !== false)
+    .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0));
+
+  const sourcePlans = apiPlans.length
+    ? apiPlans
+    : (Object.entries(landingPlanAccountMap).map(([planId, code], index) => ({
+        code,
+        name: fallbackPlanContent[planId as LandingPlanId].name,
+        description: fallbackPlanContent[planId as LandingPlanId].description,
+        publiclyAvailable: true,
+        active: true,
+        sortOrder: index + 1,
+      })) as LandingApiPlanItem[]);
+
+  return sourcePlans.map((item) => {
+    const planId = accountPlanLandingMap[item.code];
+    const presentation = planPresentation[planId];
+    const fallback = fallbackPlanContent[planId];
+    const description = item.description?.trim() || fallback.description;
+    const includes = buildPlanIncludes(item);
+    const limits = buildPlanLimits(item);
+    const compactHighlights = buildPlanHighlights(item);
+
+    return {
+      id: planId,
+      eyebrow: presentation.eyebrow,
+      badge: presentation.badge,
+      featuredLabel: presentation.featuredLabel,
+      name: item.name?.trim() || fallback.name,
+      description,
+      compactDescription: description,
+      limits,
+      includes,
+      compactHighlights,
+      href: buildPlanHref(planId),
+      cta: presentation.cta,
+      featured: presentation.featured,
+    } satisfies LandingPlan;
+  });
+}
 
 export const planComparisonGroups: PlanComparisonGroup[] = [
   {
@@ -118,8 +245,8 @@ export const planComparisonGroups: PlanComparisonGroup[] = [
         label: 'Profesionales incluidos',
         values: {
           initial: '1 profesional',
-          professional: 'Hasta 3 profesionales',
-          multi_branch: 'Hasta 10 profesionales',
+          professional: 'Hasta 5 profesionales',
+          multi_branch: 'Hasta 20 profesionales',
         },
       },
       {
