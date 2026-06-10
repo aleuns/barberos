@@ -51,7 +51,9 @@ const { agendaState, navigateMock } = vi.hoisted(() => ({
 const { mobileChromeState } = vi.hoisted(() => ({
   mobileChromeState: {
     latest: null as null | {
+      actions?: unknown;
       filtersSheet?: {
+        open?: boolean;
         activeCount?: number;
         onClear?: () => void;
       };
@@ -311,6 +313,22 @@ describe('TurnosPage', () => {
     expect(mobileChromeState.latest?.filtersSheet?.activeCount).toBe(1);
     mobileChromeState.latest?.filtersSheet?.onClear?.();
     expect(agendaState.setSelectedDate).not.toHaveBeenCalled();
+  });
+
+  it('oculta la barra mobile de agenda mientras el dialogo de turno esta abierto', async () => {
+    vi.useRealTimers();
+    stubMatchMedia(true);
+    agendaState.selectedDate = '2026-06-04';
+
+    render(
+      <MemoryRouter initialEntries={['/app/turnos?openNewAppointment=1&appointmentDate=2026-06-04&appointmentStart=10:00&appointmentEnd=10:30&appointmentBarberId=barbero_1']}>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('appointment-dialog')).toBeTruthy();
+    expect(mobileChromeState.latest?.actions).toBeUndefined();
+    expect(mobileChromeState.latest?.filtersSheet?.open).toBe(false);
   });
 
   it('reabre el modal desde query params, preselecciona entidades y limpia la URL', async () => {

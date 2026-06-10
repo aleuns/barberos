@@ -114,6 +114,7 @@ export function TurnosPage() {
     [agenda.selectedDate],
   );
   const mobileFiltersActiveCount = agenda.selectedDate !== todayDate ? 1 : 0;
+  const mobileEditMode = isMobileLayout && Boolean(dialogState);
   const handleTodayNavigation = useMemo(
     () => () => agenda.setSelectedDate(getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE)),
     [agenda.setSelectedDate],
@@ -124,6 +125,12 @@ export function TurnosPage() {
       setDraftFilterDate(agenda.selectedDate);
     }
   }, [agenda.selectedDate, filtersOpen]);
+
+  useEffect(() => {
+    if (mobileEditMode && filtersOpen) {
+      setFiltersOpen(false);
+    }
+  }, [filtersOpen, mobileEditMode]);
 
   const mobileFiltersContent = useMemo(() => (
     <div className="space-y-4">
@@ -176,7 +183,7 @@ export function TurnosPage() {
 
     return {
       title: isProfessionalPortal ? 'Mis turnos' : 'Turnos',
-      actions: (
+      actions: mobileEditMode ? undefined : (
         <>
           <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}>
             ‹
@@ -202,7 +209,7 @@ export function TurnosPage() {
         </>
       ),
       filtersSheet: {
-        open: filtersOpen,
+        open: mobileEditMode ? false : filtersOpen,
         title: 'Filtros de agenda',
         description: 'Cambios de fecha, navegación rápida y referencias visuales sin volver al top.',
         content: mobileFiltersContent,
@@ -221,7 +228,7 @@ export function TurnosPage() {
         clearDisabled: draftFilterDate === todayDate,
       },
     };
-  }, [agenda.activeBarberiaId, agenda.selectedDate, agenda.setSelectedDate, compactDateLabel, draftFilterDate, filtersOpen, handleTodayNavigation, isMobileLayout, isProfessionalPortal, mobileFiltersActiveCount, mobileFiltersContent, todayDate]);
+  }, [agenda.activeBarberiaId, agenda.selectedDate, agenda.setSelectedDate, compactDateLabel, draftFilterDate, filtersOpen, handleTodayNavigation, isMobileLayout, isProfessionalPortal, mobileEditMode, mobileFiltersActiveCount, mobileFiltersContent, todayDate]);
 
   useMobileOperationalChrome(mobileChromeConfig);
 

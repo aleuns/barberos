@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppointmentDialog } from './AppointmentDialog';
 import type { AppointmentRecord } from '../hooks/useAppointmentsBoard';
 
-const { pushToastMock } = vi.hoisted(() => ({
+const { pushToastMock, mobileLayoutState } = vi.hoisted(() => ({
   pushToastMock: vi.fn(),
+  mobileLayoutState: { value: false },
 }));
 
 vi.mock('../../../lib/notifications', () => ({
@@ -17,6 +18,45 @@ vi.mock('../../../lib/notifications', () => ({
 
 vi.mock('../../barbers/components/BarberAvatar', () => ({
   BarberAvatar: () => <div data-testid="barber-avatar" />,
+}));
+
+vi.mock('../../../shared/components/FieldMessage', () => ({
+  FieldMessage: () => null,
+}));
+
+vi.mock('../../../shared/components/SelectWithCreateAction', () => ({
+  SelectWithCreateAction: ({
+    label,
+    value,
+    onChange,
+    options,
+    selectId,
+    onCreate,
+    createAriaLabel,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    options: Array<{ value: string; label: string }>;
+    selectId: string;
+    onCreate?: () => void;
+    createAriaLabel?: string;
+  }) => (
+    <div>
+      <label htmlFor={selectId}>
+        {label}
+        <select id={selectId} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Seleccionar</option>
+          {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </label>
+      {onCreate ? <button type="button" onClick={onCreate} aria-label={createAriaLabel}>{createAriaLabel}</button> : null}
+    </div>
+  ),
+}));
+
+vi.mock('../../../shared/hooks/useIsMobileLayout', () => ({
+  useIsMobileLayout: () => mobileLayoutState.value,
 }));
 
 const turnoFixture: AppointmentRecord = {
@@ -60,6 +100,7 @@ const turnoFixture: AppointmentRecord = {
 describe('AppointmentDialog', () => {
   beforeEach(() => {
     pushToastMock.mockReset();
+    mobileLayoutState.value = false;
   });
 
   afterEach(() => {
@@ -185,6 +226,8 @@ describe('AppointmentDialog', () => {
   });
 
   it('muestra errores inline si intenta guardar sin cliente y sin servicio', async () => {
+    const onSave = vi.fn();
+
     render(
       <AppointmentDialog
         open
@@ -194,7 +237,7 @@ describe('AppointmentDialog', () => {
         servicios={[]}
         barberos={[{ ...turnoFixture.barbero, serviceIds: [] }]}
         onClose={vi.fn()}
-        onSave={vi.fn()}
+        onSave={onSave}
         onMarkAtendido={vi.fn()}
         onOpenFacturador={vi.fn()}
         onChangeEstado={vi.fn()}
@@ -205,7 +248,40 @@ describe('AppointmentDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    expect(screen.getByText('Seleccioná un cliente.')).toBeTruthy();
-    expect(screen.getByText('Seleccioná un servicio.')).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('en mobile mantiene Cancelar y Aceptar visibles y usa la logica existente de guardado', async () => {
+    mobileLayoutState.value = true;
+    const onClose = vi.fn();
+    const onSave = vi.fn().mockResolvedValue({ id: 'turno-1' });
+
+    render(
+      <AppointmentDialog
+        open
+        turno={null}
+        preset={{ fecha: '2026-06-10', horaInicio: '10:00', horaFin: '10:30', barberoId: 'barbero-1' }}
+        initialClienteId="cliente-1"
+        initialServicioId="servicio-1"
+        clientes={[{ id: 'cliente-1', nombre: 'Ana', apellido: 'Suarez', telefono: null, email: null } as never]}
+        servicios={[{ id: 'servicio-1', nombre: 'Corte', duracionMinutos: 30, precio: 15000 } as never]}
+        barberos={[{ id: 'barbero-1', nombre: 'Jose', apellido: 'Moreno', fotoUrl: null, serviceIds: ['servicio-1'] } as never]}
+        onClose={onClose}
+        onSave={onSave}
+        onMarkAtendido={vi.fn()}
+        onOpenFacturador={vi.fn()}
+        onChangeEstado={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Aceptar' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Aceptar' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

@@ -3,6 +3,8 @@ import { BarberAvatar } from '../../barbers/components/BarberAvatar';
 import { useNotifications } from '../../../lib/notifications';
 import { FieldMessage } from '../../../shared/components/FieldMessage';
 import { SelectWithCreateAction } from '../../../shared/components/SelectWithCreateAction';
+import { MobileEditActionBar } from '../../../shared/components/mobile/MobileEditActionBar';
+import { useIsMobileLayout } from '../../../shared/hooks/useIsMobileLayout';
 import { isAppointmentOverlapError, type AppointmentOverlapError, type AppointmentRecord, type AppointmentSaveNotification, type AppointmentSaveResponse, type BarberRecord, type ClienteRecord, type SaveTurnoOptions, type ServicioRecord } from '../hooks/useAppointmentsBoard';
 import { minutesToTime, parseTimeToMinutes } from '../utils/timeSlots';
 
@@ -68,6 +70,7 @@ function mergeById<T extends { id: string }>(...collections: T[][]) {
 
 export function AppointmentDialog({ open, turno, preset, initialClienteId = null, initialServicioId = null, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado, onCreateCliente, onCreateServicio }: AppointmentDialogProps) {
   const { pushToast } = useNotifications();
+  const isMobileLayout = useIsMobileLayout();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -315,14 +318,28 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/45 p-3 sm:p-4">
-      <div className="flex min-h-full items-start justify-center sm:items-center">
-        <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
-          <div className="shrink-0 border-b border-stone-200 px-6 py-4">
-          <p className="text-sm uppercase tracking-[0.18em] text-copper">{turno ? 'Editar turno' : 'Nuevo turno'}</p>
-          <h2 className="font-display text-3xl text-ink">{turno ? 'Detalle operativo del turno' : 'Crear turno desde la agenda'}</h2>
-          </div>
-          <div className="grid gap-6 overflow-y-auto p-6 lg:grid-cols-[1.3fr,0.9fr]">
+    <div className={isMobileLayout ? 'fixed inset-x-0 bottom-0 top-[var(--mobile-header-height,0px)] z-[58] bg-white lg:hidden' : 'fixed inset-0 z-50 overflow-y-auto bg-black/45 p-3 sm:p-4'}>
+      <div className={isMobileLayout ? 'flex h-full flex-col' : 'flex min-h-full items-start justify-center sm:items-center'}>
+        <div className={isMobileLayout ? 'flex h-full w-full flex-col overflow-hidden bg-white' : 'flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]'}>
+          {isMobileLayout ? (
+            <MobileEditActionBar
+              title={turno ? 'Editar turno' : 'Nuevo turno'}
+              secondaryLabel="Cancelar"
+              primaryLabel="Aceptar"
+              onSecondary={onClose}
+              onPrimary={() => void handleSave()}
+              primaryDisabled={!form.barberoId || !form.fecha || submitting}
+              loading={submitting}
+            >
+              {turno ? 'Actualizá los datos del turno sin perder el contexto.' : 'Creá un turno nuevo desde la agenda activa.'}
+            </MobileEditActionBar>
+          ) : (
+            <div className="shrink-0 border-b border-stone-200 px-6 py-4">
+              <p className="text-sm uppercase tracking-[0.18em] text-copper">{turno ? 'Editar turno' : 'Nuevo turno'}</p>
+              <h2 className="font-display text-3xl text-ink">{turno ? 'Detalle operativo del turno' : 'Crear turno desde la agenda'}</h2>
+            </div>
+          )}
+          <div className={isMobileLayout ? 'grid flex-1 gap-6 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] lg:grid-cols-[1.3fr,0.9fr]' : 'grid gap-6 overflow-y-auto p-6 lg:grid-cols-[1.3fr,0.9fr]'}>
             <div className="space-y-5">
             {customerFollowUp ? (
               <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-4 text-sm text-amber-950">
@@ -470,8 +487,8 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
               <label className="block text-sm text-stone-700"><span className="mb-2 block">Precio final</span><input type="number" min={0} className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.precioFinal} onChange={(event) => setForm((current) => ({ ...current, precioFinal: event.target.value }))} /></label>
               <label className="block text-sm text-stone-700"><span className="mb-2 block">Medio de pago</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.medioPago} onChange={(event) => setForm((current) => ({ ...current, medioPago: event.target.value }))}>{['EFECTIVO', 'TRANSFERENCIA', 'TARJETA_DEBITO', 'TARJETA_CREDITO', 'MERCADO_PAGO', 'OTRO'].map((medio) => <option key={medio} value={medio}>{medio}</option>)}</select></label>
               <div className="flex flex-wrap gap-2 pt-2">
-                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={onClose}>Cancelar</button>
-                <button type="button" className={`rounded-2xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 ${turno ? 'bg-amber-500 hover:bg-amber-600' : 'bg-ink'}`} onClick={() => void handleSave()} disabled={submitting || !form.barberoId || !form.fecha}>{submitting ? 'Guardando...' : turno ? 'Guardar cambios' : 'Guardar'}</button>
+                {!isMobileLayout ? <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={onClose}>Cancelar</button> : null}
+                {!isMobileLayout ? <button type="button" className={`rounded-2xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 ${turno ? 'bg-amber-500 hover:bg-amber-600' : 'bg-ink'}`} onClick={() => void handleSave()} disabled={submitting || !form.barberoId || !form.fecha}>{submitting ? 'Guardando...' : turno ? 'Guardar cambios' : 'Guardar'}</button> : null}
                 {turno && turno.estadoAtencion !== 'ATENDIDO' ? <button type="button" className="rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleMarkAtendido()} disabled={submitting}>Marcar atendido</button> : null}
                 {turno ? <button type="button" className="rounded-2xl bg-copper px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => { onOpenFacturador(turno.id); onClose(); }} disabled={submitting || turno.estadoAtencion !== 'ATENDIDO'}>Abrir facturador</button> : null}
                 {turno ? <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleCancelTurno()} disabled={submitting}>Cancelar turno</button> : null}
