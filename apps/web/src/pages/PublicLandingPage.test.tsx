@@ -251,6 +251,23 @@ function renderPublicLanding(response: ReturnType<typeof buildPublicLandingRespo
   );
 }
 
+function stubMatchMedia(matches: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn().mockImplementation(() => ({
+      matches,
+      media: '(max-width: 1023px)',
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
 async function openBookingFlow() {
   await screen.findAllByRole('button', { name: 'Reservar turno' });
   fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
@@ -265,6 +282,7 @@ describe('PublicLandingPage', () => {
     apiGetMock.mockReset();
     apiPostMock.mockReset();
     openMock.mockReset();
+    stubMatchMedia(false);
     openMock.mockImplementation(() => ({ closed: false } as Window));
     vi.spyOn(window, 'open').mockImplementation(((...args: Parameters<typeof window.open>) => openMock(...args)) as typeof window.open);
     Element.prototype.scrollIntoView = vi.fn();
@@ -304,6 +322,37 @@ describe('PublicLandingPage', () => {
       title: 'Reserva para aprobar',
       badge: 'Solicitud para aprobar',
     });
+  });
+
+  it('en mobile divide la reserva en 4 pasos y no renderiza todo junto', async () => {
+    stubMatchMedia(true);
+    renderPublicLanding(buildPublicLandingResponse());
+
+    await screen.findAllByRole('button', { name: 'Reservar turno' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reservar turno' })[0]);
+
+    expect(screen.getByText('Paso 1 de 4')).toBeTruthy();
+    expect(screen.getByText('Barberos y profesionales')).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Nombre y apellido')).toBeNull();
+    expect(screen.queryByLabelText('WhatsApp o teléfono')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Lucia Gomez/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+
+    expect(screen.getByText('Paso 2 de 4')).toBeTruthy();
+    const serviceCheckbox = screen.getByRole('checkbox', { name: /Corte y lavado/i }) as HTMLInputElement;
+    fireEvent.click(serviceCheckbox);
+    expect(serviceCheckbox.checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+
+    expect(screen.getByText('Paso 3 de 4')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: /10:00 - 10:30/i }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
+    expect(screen.getByText('Paso 2 de 4')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: /Corte y lavado/i }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('mantiene servicios y horarios en solicitud para aprobar con WhatsApp asistido y muestra el handoff solo después de guardar', async () => {

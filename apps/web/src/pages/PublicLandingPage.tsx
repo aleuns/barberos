@@ -5,6 +5,7 @@ import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
 type BookingMode = 'WHATSAPP' | 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
+type MobileBookingStep = 'barber' | 'services' | 'datetime' | 'summary';
 
 type PublicLandingResponse = {
   account: {
@@ -262,6 +263,45 @@ type PublicBookingWhatsappHandoff = NonNullable<PublicBookingRequestResponse['ha
 
 const INVALID_PUBLIC_PHONE_MESSAGE = 'Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.';
 
+const mobileBookingSteps: MobileBookingStep[] = ['barber', 'services', 'datetime', 'summary'];
+
+const mobileBookingStepLabels: Record<MobileBookingStep, string> = {
+  barber: 'Barberos y profesionales',
+  services: 'Servicios seleccionados',
+  datetime: 'Día y horarios',
+  summary: 'Resumen y envío',
+};
+
+function useIsMobileLayout() {
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+
+    return window.matchMedia('(max-width: 1023px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+
+    const mediaQuery = window.matchMedia('(max-width: 1023px)');
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+
+    setIsMobile(mediaQuery.matches);
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', onChange);
+      return () => mediaQuery.removeEventListener('change', onChange);
+    }
+
+    mediaQuery.addListener(onChange);
+    return () => mediaQuery.removeListener(onChange);
+  }, []);
+
+  return isMobile;
+}
+
 function getTodayString() {
   return getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE);
 }
@@ -474,6 +514,7 @@ function SocialLinks({
 }
 
 function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingResponse; primaryColor: string }) {
+  const isMobileLayout = useIsMobileLayout();
   const bookingConfig = data.landing.booking;
   const settings = bookingConfig.settings;
   const activeMode = bookingConfig.mode;
@@ -502,6 +543,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [anyBarber, setAnyBarber] = useState(false);
   const [bookingStep, setBookingStep] = useState<'selection' | 'confirm' | 'handoff'>('selection');
+  const [mobileBookingStep, setMobileBookingStep] = useState<MobileBookingStep>('barber');
   const [availability, setAvailability] = useState<PublicAvailabilityResponse | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
@@ -619,14 +661,20 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     if (bookingStep === 'confirm') {
       setBookingStep('selection');
     }
-  }, [availability, bookingStep, selectedSlotKey]);
+    if (isMobileLayout && mobileBookingStep === 'summary') {
+      setMobileBookingStep('datetime');
+    }
+  }, [availability, bookingStep, isMobileLayout, mobileBookingStep, selectedSlotKey]);
 
   useEffect(() => {
     setSelectedSlotKey('');
     setSuccessMessage(null);
     setSubmitError(null);
     setBookingStep('selection');
-  }, [selectedDate]);
+    if (isMobileLayout && mobileBookingStep === 'summary') {
+      setMobileBookingStep('datetime');
+    }
+  }, [isMobileLayout, mobileBookingStep, selectedDate]);
 
   useEffect(() => {
     setSelectedSlotKey('');
@@ -634,7 +682,22 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setSubmitError(null);
     setBookingStep('selection');
     setUnavailableSlotsByDate({});
-  }, [selectedBranchId, selectedProfessionalId, anyBarber, selectedServiceIds]);
+    if (!isMobileLayout) {
+      return;
+    }
+
+    if (!selectedProfessionalId) {
+      setMobileBookingStep('barber');
+      return;
+    }
+
+    if (selectedServiceIds.length === 0) {
+      setMobileBookingStep('services');
+      return;
+    }
+
+    setMobileBookingStep((current) => (current === 'summary' ? 'datetime' : current));
+  }, [anyBarber, isMobileLayout, selectedBranchId, selectedProfessionalId, selectedServiceIds]);
 
   useEffect(() => {
     if (!selectedBranchId && bookableBranches[0]) {
@@ -790,6 +853,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setSelectedSlotKey('');
     setAnyBarber(false);
     setBookingStep('selection');
+    setMobileBookingStep('barber');
     setAvailability(null);
     setAvailabilityError(null);
     setUnavailableSlotsByDate({});
@@ -815,247 +879,407 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     return true;
   }
 
-  function renderSelectionStep() {
+  function canContinueFromStep(step: MobileBookingStep) {
+    if (step === 'barber') {
+      return Boolean(selectedProfessional);
+    }
+
+    if (step === 'services') {
+      return selectedServices.length > 0;
+    }
+
+    if (step === 'datetime') {
+      return Boolean(selectedSlot);
+    }
+
+    return canAdvanceToConfirm;
+  }
+
+  function goToNextMobileStep() {
+    const currentIndex = mobileBookingSteps.indexOf(mobileBookingStep);
+    if (currentIndex === -1 || currentIndex === mobileBookingSteps.length - 1 || !canContinueFromStep(mobileBookingStep)) {
+      return;
+    }
+
+    setMobileBookingStep(mobileBookingSteps[currentIndex + 1]);
+  }
+
+  function goToPreviousMobileStep() {
+    const currentIndex = mobileBookingSteps.indexOf(mobileBookingStep);
+    if (currentIndex <= 0) {
+      return;
+    }
+
+    setMobileBookingStep(mobileBookingSteps[currentIndex - 1]);
+  }
+
+  function renderProfessionalSelectionSection() {
     return (
-      <div className="grid gap-4 lg:grid-cols-[0.42fr,0.58fr]">
-        <div className="space-y-3">
-          {professionalsByBranch.map(({ branch, professionals }) => (
-            <section key={branch.sucursalId} className="rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedBranchId(branch.sucursalId);
-                  if (selectedProfessionalId && selectedProfessional?.sucursalId !== branch.sucursalId) {
-                    setSelectedProfessionalId('');
-                    setSelectedServiceIds([]);
-                  }
-                }}
-                className={`w-full rounded-[1.25rem] border px-4 py-4 text-left ${selectedBranchId === branch.sucursalId ? 'border-transparent text-white' : 'border-white/10 text-stone-200'}`}
-                style={selectedBranchId === branch.sucursalId ? { backgroundColor: primaryColor } : undefined}
-              >
-                <span className="block text-base font-semibold">{branch.name}</span>
-                {branch.address ? <span className="mt-1 block text-xs opacity-75">{branch.address}</span> : null}
-                {branch.phone ? <span className="mt-1 block text-xs opacity-75">{branch.phone}</span> : null}
-              </button>
+      <div className="min-w-0 space-y-3">
+        {professionalsByBranch.map(({ branch, professionals }) => (
+          <section key={branch.sucursalId} className="min-w-0 overflow-hidden rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedBranchId(branch.sucursalId);
+                if (selectedProfessionalId && selectedProfessional?.sucursalId !== branch.sucursalId) {
+                  setSelectedProfessionalId('');
+                  setSelectedServiceIds([]);
+                }
+              }}
+              className={`w-full rounded-[1.25rem] border px-4 py-4 text-left ${selectedBranchId === branch.sucursalId ? 'border-transparent text-white' : 'border-white/10 text-stone-200'}`}
+              style={selectedBranchId === branch.sucursalId ? { backgroundColor: primaryColor } : undefined}
+            >
+              <span className="block break-words text-base font-semibold">{branch.name}</span>
+              {branch.address ? <span className="mt-1 block break-words text-xs opacity-75">{branch.address}</span> : null}
+              {branch.phone ? <span className="mt-1 block break-all text-xs opacity-75">{branch.phone}</span> : null}
+            </button>
 
-              <div className="mt-3 space-y-2">
-                {professionals.map((professional) => {
-                  const isSelected = selectedProfessionalId === professional.professionalId;
-                  return (
-                    <button
-                      key={professional.professionalId}
-                      type="button"
-                      onClick={() => handleSelectProfessional(professional)}
-                      className={`flex w-full items-center gap-3 rounded-[1.25rem] border px-3 py-3 text-left ${isSelected ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'}`}
-                      style={isSelected ? { backgroundColor: hexToRgba(primaryColor, 0.95) } : undefined}
-                    >
-                      {professional.photoUrl ? (
-                        <img src={resolveAssetUrl(professional.photoUrl) ?? undefined} alt={professional.displayName} className="h-16 w-16 rounded-[1rem] object-cover" />
-                      ) : (
-                        <div className="grid h-16 w-16 place-items-center rounded-[1rem] bg-white/10 text-sm font-semibold text-white/80">
-                          {getInitials(professional.displayName) || 'BR'}
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <span className="block text-sm font-semibold">{professional.displayName}</span>
-                        <span className="mt-1 block text-xs opacity-80">{professional.publicRole || 'Especialidad no definida'}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-
-        <div className="space-y-4 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
-          <div>
-            <p className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">Servicios</p>
-            {!selectedProfessional ? (
-              <div className="mb-3 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-stone-300">
-                Primero seleccioná un barbero para ver los servicios disponibles.
-              </div>
-            ) : null}
-            <div className="grid gap-2">
-              {professionalServices.map((service) => {
-                const checked = selectedServiceIds.includes(service.serviceId);
+            <div className="mt-3 space-y-2">
+              {professionals.map((professional) => {
+                const isSelected = selectedProfessionalId === professional.professionalId;
                 return (
-                  <label
-                    key={service.serviceId}
-                    className={`flex items-start gap-3 rounded-2xl border px-4 py-3 ${checked ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'} ${selectedProfessional ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
-                    style={checked ? { backgroundColor: primaryColor } : undefined}
+                  <button
+                    key={professional.professionalId}
+                    type="button"
+                    onClick={() => handleSelectProfessional(professional)}
+                    className={`flex w-full min-w-0 items-center gap-3 rounded-[1.25rem] border px-3 py-3 text-left ${isSelected ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'}`}
+                    style={isSelected ? { backgroundColor: hexToRgba(primaryColor, 0.95) } : undefined}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={!selectedProfessional}
-                      onChange={() => toggleSelectedService(service.serviceId)}
-                      className="mt-1"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold">{service.name}</span>
-                      <span className="mt-1 block text-xs opacity-80">
-                        {service.durationMinutes} min{bookingConfig.showPrices && service.showPricePublicly ? ` · ${formatCurrency(service.publicPrice)}` : ''}
-                      </span>
-                    </span>
-                  </label>
+                    {professional.photoUrl ? (
+                      <img src={resolveAssetUrl(professional.photoUrl) ?? undefined} alt={professional.displayName} className="h-16 w-16 shrink-0 rounded-[1rem] object-cover" />
+                    ) : (
+                      <div className="grid h-16 w-16 shrink-0 place-items-center rounded-[1rem] bg-white/10 text-sm font-semibold text-white/80">
+                        {getInitials(professional.displayName) || 'BR'}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <span className="block break-words text-sm font-semibold">{professional.displayName}</span>
+                      <span className="mt-1 block break-words text-xs opacity-80">{professional.publicRole || 'Especialidad no definida'}</span>
+                    </div>
+                  </button>
                 );
               })}
             </div>
-            {selectedProfessional && professionalServices.length === 0 ? (
-              <p className="mt-3 text-xs text-stone-300">Este barbero no tiene servicios compatibles para reservar.</p>
-            ) : null}
-            {selectedServices.length > 1 ? (
-              <p className="mt-3 text-xs text-stone-300">
-                {selectedServices.length} servicios seleccionados · {selectedServiceSummary.totalDurationMinutes} min
-                {bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
-              </p>
-            ) : null}
-          </div>
+          </section>
+        ))}
+      </div>
+    );
+  }
 
-          {selectedServices.length > 0 ? (
-            <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
-              <div>
-                <label className="text-xs uppercase tracking-[0.18em] text-white/45" htmlFor="public-booking-date">
-                  Fecha
-                </label>
-                <input
-                  id="public-booking-date"
-                  type="date"
-                  min={getTodayString()}
-                  value={selectedDate}
-                  onChange={(event) => setSelectedDate(event.target.value)}
-                  className="mt-2 w-full rounded-2xl border border-white/10 bg-[#100d0c] px-4 py-3 text-sm text-white outline-none"
-                />
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {upcomingDateOptions.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setSelectedDate(option.value)}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${selectedDate === option.value ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-300'}`}
-                      style={selectedDate === option.value ? { backgroundColor: primaryColor } : undefined}
-                    >
-                      {option.shortLabel}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-2 text-xs text-stone-300">{formatDateLabel(selectedDate)}</p>
-              </div>
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs uppercase tracking-[0.18em] text-white/45">Horarios</p>
-                  {availabilityLoading ? <span className="text-xs text-white/60">Calculando...</span> : null}
-                </div>
-                {availabilityError ? <p className="mt-3 text-sm text-rose-300">{availabilityError}</p> : null}
-                {submitError && !selectedSlot ? <p className="mt-3 text-sm text-rose-300">{submitError}</p> : null}
-                {!availabilityLoading && !availabilityError && availability && visibleSlots.length === 0 ? (
-                  <p className="mt-3 text-sm text-stone-300">No hay horarios disponibles para esa fecha.</p>
-                ) : null}
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {visibleSlots.map((slot) => {
-                    const slotKey = `${slot.professionalId}:${slot.horaInicio}`;
-                    const isUnavailable = slot.unavailable;
-                    return (
-                      <button
-                        key={slotKey}
-                        type="button"
-                        onClick={() => {
-                          if (!isUnavailable) {
-                            setSubmitError(null);
-                            setSelectedSlotKey(slotKey);
-                          }
-                        }}
-                        disabled={isUnavailable}
-                        className={`rounded-2xl border px-4 py-3 text-left text-sm disabled:cursor-not-allowed ${isUnavailable ? 'border-stone-500/40 bg-stone-700/30 text-stone-400' : selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-200'}`}
-                        style={!isUnavailable && selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
-                      >
-                        <span className="block font-semibold">{slot.horaInicio} - {slot.horaFin}</span>
-                        <span className="mt-1 block text-xs opacity-75">{slot.professionalName}</span>
-                        {isUnavailable ? <span className="mt-2 block text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-400">No disponible</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+  function renderServicesSelectionSection() {
+    return (
+      <div className="min-w-0 space-y-4 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
+        <div>
+          <p className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">Servicios</p>
+          {!selectedProfessional ? (
+            <div className="mb-3 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-stone-300">
+              Primero seleccioná un barbero para ver los servicios disponibles.
             </div>
           ) : null}
-
-            {Boolean(selectedServices.length > 0 && selectedSlot) ? (
-            <div className="space-y-3 rounded-[1.25rem] border border-white/10 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-white/45">Tus datos</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input
-                  value={customer.customerName}
-                  onChange={(event) => setCustomer((current) => ({ ...current, customerName: event.target.value }))}
-                  placeholder="Nombre y apellido"
-                  className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
-                />
-                <input
-                  value={customer.customerPhone}
-                  onChange={(event) => {
-                    setSubmitError((current) => current === INVALID_PUBLIC_PHONE_MESSAGE ? null : current);
-                    setCustomer((current) => ({ ...current, customerPhone: event.target.value }));
-                  }}
-                  aria-label="WhatsApp o teléfono"
-                  placeholder="Ej: +54 9 291 123 4567"
-                  className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
-                />
-                <input
-                  type="email"
-                  value={customer.customerEmail}
-                  onChange={(event) => setCustomer((current) => ({ ...current, customerEmail: event.target.value }))}
-                  placeholder="Email"
-                  className="rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
-                />
-                <textarea
-                  value={customer.message}
-                  onChange={(event) => setCustomer((current) => ({ ...current, message: event.target.value }))}
-                  placeholder="Mensaje o nota"
-                  className="min-h-[100px] rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
-                />
-              </div>
-
-              <label className="flex items-center gap-3 text-sm text-stone-200">
-                <input
-                  type="checkbox"
-                  checked={customer.acceptsTransactionalNotifications}
-                  onChange={(event) => setCustomer((current) => ({ ...current, acceptsTransactionalNotifications: event.target.checked }))}
-                />
-                Acepto recibir avisos relacionados con esta reserva.
-              </label>
-              {settings.publicBookingAskMarketingConsent ? (
-                <label className="flex items-center gap-3 text-sm text-stone-200">
+          <div className="grid gap-2">
+            {professionalServices.map((service) => {
+              const checked = selectedServiceIds.includes(service.serviceId);
+              return (
+                <label
+                  key={service.serviceId}
+                  className={`flex min-w-0 items-start gap-3 rounded-2xl border px-4 py-3 ${checked ? 'border-transparent text-white' : 'border-white/10 bg-[#171513] text-stone-200'} ${selectedProfessional ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+                  style={checked ? { backgroundColor: primaryColor } : undefined}
+                >
                   <input
                     type="checkbox"
-                    checked={customer.acceptsMarketingNotifications}
-                    onChange={(event) => setCustomer((current) => ({ ...current, acceptsMarketingNotifications: event.target.checked }))}
+                    checked={checked}
+                    disabled={!selectedProfessional}
+                    onChange={() => toggleSelectedService(service.serviceId)}
+                    className="mt-1 shrink-0"
                   />
-                  Quiero recibir promociones y novedades.
+                  <span className="min-w-0">
+                    <span className="block break-words text-sm font-semibold">{service.name}</span>
+                    <span className="mt-1 block break-words text-xs opacity-80">
+                      {service.durationMinutes} min{bookingConfig.showPrices && service.showPricePublicly ? ` · ${formatCurrency(service.publicPrice)}` : ''}
+                    </span>
+                  </span>
                 </label>
-              ) : null}
-
-              <p className="text-xs text-stone-300">Ingresá el número con código de país y área.</p>
-
-              {submitError ? <p className="text-sm text-rose-300">{submitError}</p> : null}
-              {successMessage ? <p className="text-sm text-emerald-300">{successMessage}</p> : null}
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (!validateCustomerPhone()) {
-                    return;
-                  }
-                  setBookingStep('confirm');
-                }}
-                disabled={!canAdvanceToConfirm}
-                className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
-                style={{ backgroundColor: primaryColor }}
-              >
-                Revisar resumen
-              </button>
-            </div>
+              );
+            })}
+          </div>
+          {selectedProfessional && professionalServices.length === 0 ? (
+            <p className="mt-3 text-xs text-stone-300">Este barbero no tiene servicios compatibles para reservar.</p>
           ) : null}
+          {selectedServices.length > 1 ? (
+            <p className="mt-3 break-words text-xs text-stone-300">
+              {selectedServices.length} servicios seleccionados · {selectedServiceSummary.totalDurationMinutes} min
+              {bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  function renderDateTimeSelectionSection() {
+    return (
+      <div className="min-w-0 space-y-3 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+        <div>
+          <label className="text-xs uppercase tracking-[0.18em] text-white/45" htmlFor="public-booking-date">
+            Fecha
+          </label>
+          <input
+            id="public-booking-date"
+            type="date"
+            min={getTodayString()}
+            value={selectedDate}
+            onChange={(event) => setSelectedDate(event.target.value)}
+            className="mt-2 w-full rounded-2xl border border-white/10 bg-[#100d0c] px-4 py-3 text-sm text-white outline-none"
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            {upcomingDateOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setSelectedDate(option.value)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${selectedDate === option.value ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-300'}`}
+                style={selectedDate === option.value ? { backgroundColor: primaryColor } : undefined}
+              >
+                {option.shortLabel}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 break-words text-xs text-stone-300">{formatDateLabel(selectedDate)}</p>
+        </div>
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Horarios</p>
+            {availabilityLoading ? <span className="text-xs text-white/60">Calculando...</span> : null}
+          </div>
+          {availabilityError ? <p className="mt-3 text-sm text-rose-300">{availabilityError}</p> : null}
+          {submitError && !selectedSlot ? <p className="mt-3 text-sm text-rose-300">{submitError}</p> : null}
+          {!availabilityLoading && !availabilityError && availability && visibleSlots.length === 0 ? (
+            <p className="mt-3 text-sm text-stone-300">No hay horarios disponibles para esa fecha.</p>
+          ) : null}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {visibleSlots.map((slot) => {
+              const slotKey = `${slot.professionalId}:${slot.horaInicio}`;
+              const isUnavailable = slot.unavailable;
+              return (
+                <button
+                  key={slotKey}
+                  type="button"
+                  onClick={() => {
+                    if (!isUnavailable) {
+                      setSubmitError(null);
+                      setSelectedSlotKey(slotKey);
+                    }
+                  }}
+                  disabled={isUnavailable}
+                  className={`min-w-0 rounded-2xl border px-4 py-3 text-left text-sm disabled:cursor-not-allowed ${isUnavailable ? 'border-stone-500/40 bg-stone-700/30 text-stone-400' : selectedSlotKey === slotKey ? 'border-transparent text-white' : 'border-white/10 bg-[#100d0c] text-stone-200'}`}
+                  style={!isUnavailable && selectedSlotKey === slotKey ? { backgroundColor: primaryColor } : undefined}
+                >
+                  <span className="block break-words font-semibold">{slot.horaInicio} - {slot.horaFin}</span>
+                  <span className="mt-1 block break-words text-xs opacity-75">{slot.professionalName}</span>
+                  {isUnavailable ? <span className="mt-2 block text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-400">No disponible</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function renderCustomerFormSection(mode: 'desktop' | 'mobile') {
+    return (
+      <div className="min-w-0 space-y-3 rounded-[1.25rem] border border-white/10 bg-white/5 p-4">
+        <p className="text-xs uppercase tracking-[0.18em] text-white/45">Tus datos</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <input
+            value={customer.customerName}
+            onChange={(event) => setCustomer((current) => ({ ...current, customerName: event.target.value }))}
+            placeholder="Nombre y apellido"
+            className="min-w-0 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
+          />
+          <input
+            value={customer.customerPhone}
+            onChange={(event) => {
+              setSubmitError((current) => current === INVALID_PUBLIC_PHONE_MESSAGE ? null : current);
+              setCustomer((current) => ({ ...current, customerPhone: event.target.value }));
+            }}
+            aria-label="WhatsApp o teléfono"
+            placeholder="Ej: +54 9 291 123 4567"
+            className="min-w-0 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
+          />
+          <input
+            type="email"
+            value={customer.customerEmail}
+            onChange={(event) => setCustomer((current) => ({ ...current, customerEmail: event.target.value }))}
+            placeholder="Email"
+            className="min-w-0 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none"
+          />
+          <textarea
+            value={customer.message}
+            onChange={(event) => setCustomer((current) => ({ ...current, message: event.target.value }))}
+            placeholder="Mensaje o nota"
+            className="min-h-[100px] min-w-0 rounded-2xl border border-white/10 bg-[#171513] px-4 py-3 text-sm text-white outline-none sm:col-span-2"
+          />
+        </div>
+
+        <label className="flex items-center gap-3 text-sm text-stone-200">
+          <input
+            type="checkbox"
+            checked={customer.acceptsTransactionalNotifications}
+            onChange={(event) => setCustomer((current) => ({ ...current, acceptsTransactionalNotifications: event.target.checked }))}
+          />
+          Acepto recibir avisos relacionados con esta reserva.
+        </label>
+        {settings.publicBookingAskMarketingConsent ? (
+          <label className="flex items-center gap-3 text-sm text-stone-200">
+            <input
+              type="checkbox"
+              checked={customer.acceptsMarketingNotifications}
+              onChange={(event) => setCustomer((current) => ({ ...current, acceptsMarketingNotifications: event.target.checked }))}
+            />
+            Quiero recibir promociones y novedades.
+          </label>
+        ) : null}
+
+        <p className="text-xs text-stone-300">Ingresá el número con código de país y área.</p>
+
+        {submitError ? <p className="text-sm text-rose-300">{submitError}</p> : null}
+        {successMessage ? <p className="text-sm text-emerald-300">{successMessage}</p> : null}
+
+        {mode === 'desktop' ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (!validateCustomerPhone()) {
+                return;
+              }
+              setBookingStep('confirm');
+            }}
+            disabled={!canAdvanceToConfirm}
+            className="rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
+            style={{ backgroundColor: primaryColor }}
+          >
+            Revisar resumen
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              void handleSubmitBooking();
+            }}
+            disabled={submitting || !canAdvanceToConfirm}
+            className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
+            style={{ backgroundColor: primaryColor }}
+          >
+            {submitting ? 'Procesando...' : activeMode === 'CALENDAR_AUTO' ? 'Confirmar reserva' : opensWhatsappAtEnd ? 'Enviar por WhatsApp' : 'Enviar solicitud'}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  function renderSummaryCards() {
+    return (
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="min-w-0 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Profesional</p>
+          <p className="mt-2 break-words text-lg font-semibold text-white">{selectedProfessional?.displayName}</p>
+          <p className="mt-1 break-words text-sm text-white/70">{selectedProfessional?.publicRole || 'Especialidad no definida'}</p>
+        </div>
+        <div className="min-w-0 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Sucursal</p>
+          <p className="mt-2 break-words text-lg font-semibold text-white">{selectedBranch?.name ?? 'Sin sucursal'}</p>
+          {selectedBranch?.address ? <p className="mt-1 break-words text-sm text-white/70">{selectedBranch.address}</p> : null}
+          {selectedBranch?.phone ? <p className="mt-1 break-all text-sm text-white/70">{selectedBranch.phone}</p> : null}
+        </div>
+        <div className="min-w-0 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Servicio</p>
+          <p className="mt-2 break-words text-lg font-semibold text-white">{selectedServices.map((service) => service.name).join(' + ')}</p>
+          <p className="mt-1 break-words text-sm text-white/70">
+            {selectedServices.length > 0 ? `${selectedServiceSummary.totalDurationMinutes} min` : ''}
+            {selectedServices.length > 0 && bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
+          </p>
+          <p className="mt-3 break-words text-sm text-white/80">
+            {selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : 'Sin horario'}
+          </p>
+        </div>
+        <div className="min-w-0 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4 md:col-span-2">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Cliente</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <p className="break-words text-sm text-white"><span className="text-white/50">Nombre:</span> {customer.customerName || 'Sin completar'}</p>
+            <p className="break-all text-sm text-white"><span className="text-white/50">Teléfono:</span> {customer.customerPhone || 'No informado'}</p>
+            <p className="break-all text-sm text-white"><span className="text-white/50">Email:</span> {customer.customerEmail || 'No informado'}</p>
+            <p className="break-words text-sm text-white"><span className="text-white/50">Modo:</span> {getBookingModeLabel(opensWhatsappAtEnd ? 'WHATSAPP' : activeMode)}</p>
+          </div>
+          {customer.message ? <p className="mt-3 break-words text-sm text-white/80">{customer.message}</p> : null}
+        </div>
+      </div>
+    );
+  }
+
+  function renderMobileBookingWizard() {
+    const currentStepNumber = mobileBookingSteps.indexOf(mobileBookingStep) + 1;
+
+    return (
+      <div className="space-y-4 lg:hidden">
+        <div className="rounded-[1.25rem] border border-white/10 bg-white/5 p-4">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Paso {currentStepNumber} de 4</p>
+          <h3 className="mt-2 text-lg font-semibold text-white">{mobileBookingStepLabels[mobileBookingStep]}</h3>
+        </div>
+
+        {mobileBookingStep === 'barber' ? renderProfessionalSelectionSection() : null}
+        {mobileBookingStep === 'services' ? renderServicesSelectionSection() : null}
+        {mobileBookingStep === 'datetime' ? renderDateTimeSelectionSection() : null}
+        {mobileBookingStep === 'summary' ? (
+          <div className="space-y-4">
+            <div className="rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
+              <p className="text-xs uppercase tracking-[0.18em] text-white/45">Resumen</p>
+              <div className="mt-4">{renderSummaryCards()}</div>
+            </div>
+            {renderCustomerFormSection('mobile')}
+          </div>
+        ) : null}
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+          {mobileBookingStep !== 'barber' ? (
+            <button
+              type="button"
+              onClick={goToPreviousMobileStep}
+              className="w-full rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-white sm:w-auto"
+            >
+              Atrás
+            </button>
+          ) : null}
+          {mobileBookingStep !== 'summary' ? (
+            <button
+              type="button"
+              onClick={goToNextMobileStep}
+              disabled={!canContinueFromStep(mobileBookingStep)}
+              className="w-full rounded-full px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45 sm:ml-auto sm:w-auto"
+              style={{ backgroundColor: primaryColor }}
+            >
+              Continuar
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  function renderSelectionStep() {
+    if (isMobileLayout) {
+      return renderMobileBookingWizard();
+    }
+
+    return (
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.42fr),minmax(0,0.58fr)]">
+        {renderProfessionalSelectionSection()}
+
+        <div className="min-w-0 space-y-4 rounded-[1.5rem] border border-white/10 bg-white/5 p-4">
+          {renderServicesSelectionSection()}
+          {selectedServices.length > 0 ? renderDateTimeSelectionSection() : null}
+          {Boolean(selectedServices.length > 0 && selectedSlot) ? renderCustomerFormSection('desktop') : null}
         </div>
       </div>
     );
@@ -1065,40 +1289,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     return (
       <div className="rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
         <p className="text-xs uppercase tracking-[0.18em] text-white/45">Resumen</p>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
-            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Profesional</p>
-            <p className="mt-2 text-lg font-semibold text-white">{selectedProfessional?.displayName}</p>
-            <p className="mt-1 text-sm text-white/70">{selectedProfessional?.publicRole || 'Especialidad no definida'}</p>
-          </div>
-          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
-            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Sucursal</p>
-            <p className="mt-2 text-lg font-semibold text-white">{selectedBranch?.name ?? 'Sin sucursal'}</p>
-            {selectedBranch?.address ? <p className="mt-1 text-sm text-white/70">{selectedBranch.address}</p> : null}
-            {selectedBranch?.phone ? <p className="mt-1 text-sm text-white/70">{selectedBranch.phone}</p> : null}
-          </div>
-          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
-            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Servicio</p>
-            <p className="mt-2 text-lg font-semibold text-white">{selectedServices.map((service) => service.name).join(' + ')}</p>
-            <p className="mt-1 text-sm text-white/70">
-              {selectedServices.length > 0 ? `${selectedServiceSummary.totalDurationMinutes} min` : ''}
-              {selectedServices.length > 0 && bookingConfig.showPrices ? ` · ${formatCurrency(selectedServiceSummary.totalEstimatedPrice)}` : ''}
-            </p>
-            <p className="mt-3 text-sm text-white/80">
-              {selectedSlot ? `${selectedDate} · ${selectedSlot.horaInicio}` : 'Sin horario'}
-            </p>
-          </div>
-          <div className="rounded-[1.25rem] border border-white/10 bg-[#171513] p-4 md:col-span-2">
-            <p className="text-xs uppercase tracking-[0.18em] text-white/45">Cliente</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <p className="text-sm text-white"><span className="text-white/50">Nombre:</span> {customer.customerName}</p>
-              <p className="text-sm text-white"><span className="text-white/50">Teléfono:</span> {customer.customerPhone || 'No informado'}</p>
-              <p className="text-sm text-white"><span className="text-white/50">Email:</span> {customer.customerEmail || 'No informado'}</p>
-              <p className="text-sm text-white"><span className="text-white/50">Modo:</span> {getBookingModeLabel(opensWhatsappAtEnd ? 'WHATSAPP' : activeMode)}</p>
-            </div>
-            {customer.message ? <p className="mt-3 text-sm text-white/80">{customer.message}</p> : null}
-          </div>
-        </div>
+        <div className="mt-4">{renderSummaryCards()}</div>
 
         {submitError ? <p className="mt-4 text-sm text-rose-300">{submitError}</p> : null}
         {successMessage ? <p className="mt-4 text-sm text-emerald-300">{successMessage}</p> : null}
