@@ -321,26 +321,21 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
     <div className={isMobileLayout ? 'fixed inset-x-0 bottom-0 top-[var(--mobile-header-height,0px)] z-[58] bg-white lg:hidden' : 'fixed inset-0 z-50 overflow-y-auto bg-black/45 p-3 sm:p-4'}>
       <div className={isMobileLayout ? 'flex h-full flex-col' : 'flex min-h-full items-start justify-center sm:items-center'}>
         <div className={isMobileLayout ? 'flex h-full w-full flex-col overflow-hidden bg-white' : 'flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[2rem] bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]'}>
-          {isMobileLayout ? (
-            <MobileEditActionBar
-              title={turno ? 'Editar turno' : 'Nuevo turno'}
-              secondaryLabel="Cancelar"
-              primaryLabel="Aceptar"
-              onSecondary={onClose}
-              onPrimary={() => void handleSave()}
-              primaryDisabled={!form.barberoId || !form.fecha || submitting}
-              loading={submitting}
-            >
-              {turno ? 'Actualizá los datos del turno sin perder el contexto.' : 'Creá un turno nuevo desde la agenda activa.'}
-            </MobileEditActionBar>
-          ) : (
+          {isMobileLayout ? null : (
             <div className="shrink-0 border-b border-stone-200 px-6 py-4">
               <p className="text-sm uppercase tracking-[0.18em] text-copper">{turno ? 'Editar turno' : 'Nuevo turno'}</p>
               <h2 className="font-display text-3xl text-ink">{turno ? 'Detalle operativo del turno' : 'Crear turno desde la agenda'}</h2>
             </div>
           )}
-          <div className={isMobileLayout ? 'grid flex-1 gap-6 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] lg:grid-cols-[1.3fr,0.9fr]' : 'grid gap-6 overflow-y-auto p-6 lg:grid-cols-[1.3fr,0.9fr]'}>
+          <div className={isMobileLayout ? 'grid flex-1 gap-6 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)] lg:grid-cols-[1.3fr,0.9fr]' : 'grid gap-6 overflow-y-auto p-6 lg:grid-cols-[1.3fr,0.9fr]' }>
             <div className="space-y-5">
+            {isMobileLayout ? (
+              <div className="space-y-1 border-b border-stone-200 pb-4">
+                <p className="text-sm uppercase tracking-[0.18em] text-copper">{turno ? 'Editar turno' : 'Nuevo turno'}</p>
+                <h2 className="font-display text-3xl text-ink">{turno ? 'Detalle operativo del turno' : 'Crear turno desde la agenda'}</h2>
+                <p className="text-sm text-stone-500">{turno ? 'Actualizá los datos del turno sin perder el contexto.' : 'Creá un turno nuevo desde la agenda activa.'}</p>
+              </div>
+            ) : null}
             {customerFollowUp ? (
               <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-4 text-sm text-amber-950">
                 <p className="font-semibold">Falta avisarle al cliente sobre la modificación</p>
@@ -495,6 +490,16 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
               </div>
             </div>
           </div>
+          {isMobileLayout ? (
+            <MobileEditActionBar
+              secondaryLabel="Cancelar"
+              primaryLabel="Aceptar"
+              onSecondary={onClose}
+              onPrimary={() => void handleSave()}
+              primaryDisabled={!form.barberoId || !form.fecha || submitting}
+              loading={submitting}
+            />
+          ) : null}
         </div>
       </div>
     </div>

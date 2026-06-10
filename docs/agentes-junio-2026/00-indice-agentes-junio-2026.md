@@ -49,6 +49,13 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
    - Reglas de destinatarios, privacidad, badge, toast, navegación y deduplicación.
    - Criterios para futuros eventos sin crear sistemas paralelos.
 
+8. `08-politica-mobile-operativa.md`
+   - Política mobile operativa global a partir del piloto de Turnos.
+   - Jerarquía fija entre navegación, contexto, acciones, contenido y edición.
+   - Componentes base reutilizables para mobile.
+   - Z-index recomendados, reglas por tipo de pantalla y orden de migración.
+   - Prioridad de expansión según uso operativo real y navegación visible.
+
 ## Reglas generales consolidadas
 
 - No tocar pagos, Mercado Pago, Rebill ni provider selection salvo pedido explícito.
@@ -61,7 +68,9 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
   - `BenefitAssignment` registra el beneficio aplicado.
   - `AccountAccessOverlay` representa el efecto técnico de acceso.
 - Diseñar UI mobile-first.
+- Para pantallas operativas mobile, mantener la jerarquía global documentada en `08-politica-mobile-operativa.md` antes de introducir variaciones locales.
 - No agrandar slices de trabajo sin necesidad.
 - Priorizar validaciones focales antes de builds o suites amplias.
 - No crear sistemas paralelos de notificaciones cuando ya exista `AppNotification`.
 - Mantener separados los eventos tenant (`barberiaId` requerido) de los eventos plataforma (`barberiaId = null`).
+- Tratar la política mobile operativa como regla global de sistema, no como mejoras sueltas por pantalla.

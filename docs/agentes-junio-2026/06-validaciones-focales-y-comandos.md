@@ -191,6 +191,59 @@ Validar:
 - privacidad de metadata y UI;
 - no mezclar toast con validaciones inline.
 
+### Política mobile operativa
+
+Para slices mobile operativos como Turnos, Solicitudes, Ventas, Clientes o Barberos, validar como mínimo:
+
+#### Tests focales
+
+```bash
+npm run test -w @barberos/web -- src/features/appointments/components/AppointmentDialog.test.tsx src/pages/TurnosPage.test.tsx
+```
+
+Adaptar el set al módulo tocado, pero mantener el mismo principio:
+
+- test del contenedor o página;
+- test del diálogo o formulario mobile si existe;
+- test del layout o chrome global si cambia capas o drawers.
+
+#### Build recomendado
+
+```bash
+npm run build -w @barberos/web
+```
+
+#### Validación responsive mínima
+
+Verificar en navegador real o automatizado:
+
+- `360px`;
+- `390px`;
+- `430px`.
+
+Controlar en cada viewport:
+
+- menú global accesible desde cualquier scroll;
+- contexto activo visible y usable;
+- filtros en bottom sheet con backdrop;
+- `Limpiar`, `Cancelar` y `Aplicar` visibles en filtros;
+- draft separado de filtros aplicados;
+- footer sticky de edición con `Cancelar` y `Guardar` o `Aceptar` o `Confirmar` visibles;
+- footer pegado abajo y no flotando en una zona intermedia del formulario;
+- último campo visible sin quedar tapado gracias al padding inferior del contenido;
+- action bar normal de pantalla oculta o fuera de prioridad mientras se edita;
+- ausencia de intercepción táctil por `z-index` del header, contexto o drawer.
+
+#### Qué no ampliar en este tipo de tarea
+
+- backend;
+- Prisma;
+- pagos;
+- Mercado Pago;
+- Rebill;
+- provider selection;
+- lógica de negocio del módulo.
+
 ## Entregable estándar para Copilot
 
 Todo cierre debe informar:
