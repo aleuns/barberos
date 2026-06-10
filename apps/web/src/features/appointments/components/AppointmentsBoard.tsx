@@ -56,8 +56,8 @@ export function AppointmentsBoard({ barberos, turnos, date, loading, containerRe
     <div className="rounded-[2rem] border border-stone-200 bg-white shadow-sm">
       <div ref={containerRef} className="max-h-[72vh] overflow-auto rounded-[2rem]">
         <div className="min-w-full" style={{ minWidth: timeColumnWidth + barberos.length * barberColumnWidth }}>
-          <div className="sticky top-0 z-30 grid border-b border-stone-200 bg-white" style={{ gridTemplateColumns }}>
-            <div className="sticky left-0 z-40 flex min-h-24 items-center border-r border-stone-200 bg-white px-2 py-4 sm:px-4">
+          <div className="grid border-b border-stone-200 bg-white lg:sticky lg:top-0 lg:z-30" style={{ gridTemplateColumns }}>
+            <div className="sticky left-0 z-10 flex min-h-24 items-center border-r border-stone-200 bg-white px-2 py-4 sm:px-4 lg:z-40">
               <div>
                 <p className="text-xs uppercase tracking-[0.18em] text-copper">Horas</p>
               </div>

@@ -1,5 +1,5 @@
 import { Menu } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { AppSidebar } from './AppSidebar';
 import { useAuth } from '../lib/auth';
@@ -31,6 +31,11 @@ function AppLayoutContent() {
     : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
   const mobileTitle = mobileChrome?.title ?? 'Operaciones';
   const contextSummary = `${activeAccount?.nombre ?? 'Cuenta seleccionada'} / ${activeBranch?.nombre ?? 'Sucursal no disponible'}`;
+  const mobileOperationalVars = useMemo(() => ({
+    '--mobile-header-height': '7.5rem',
+    '--mobile-actions-height': mobileChrome?.actions ? '4.5rem' : '0px',
+    '--mobile-sticky-offset': mobileChrome?.actions ? 'calc(7.5rem + 4.5rem)' : '7.5rem',
+  }) as CSSProperties, [mobileChrome?.actions]);
 
   async function handleStopOwnerImpersonation() {
     await stopOwnerImpersonation();
@@ -47,7 +52,7 @@ function AppLayoutContent() {
           onCloseMobile={() => setSidebarMobileOpen(false)}
         />
 
-        <div className="min-w-0 flex-1 xl:pl-0">
+        <div className="min-w-0 flex-1 xl:pl-0" style={mobileOperationalVars}>
           {localSuperadminTwoFactorBypassEnabled ? (
             <div className="border-b border-red-200 bg-red-50 px-6 py-2 text-xs font-medium text-red-900 md:text-sm">
               <p><span className="font-semibold uppercase tracking-[0.14em]">Bypass local de 2FA activo</span> <span aria-hidden="true">—</span> La restricción obligatoria de 2FA para Superadmin está deshabilitada por configuración local de desarrollo.</p>
@@ -78,7 +83,7 @@ function AppLayoutContent() {
           ) : (
             <>
               {isMobileLayout && showOperationalContextSelectors ? (
-                <div className="sticky top-0 z-30 lg:hidden">
+                <div className="sticky top-0 z-[60] lg:hidden">
                   <MobileOperationalHeader
                     title={mobileTitle}
                     contextSummary={contextSummary}
