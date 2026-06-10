@@ -147,12 +147,30 @@ function LocationProbe() {
   return <div data-testid="location-search">{location.search || 'empty'}</div>;
 }
 
+function stubMatchMedia(matches: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn().mockImplementation(() => ({
+      matches,
+      media: '(max-width: 1023px)',
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
 describe('TurnosPage', () => {
   const mockedNow = new realDate('2026-06-02T10:00:00.000Z');
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(mockedNow);
+    stubMatchMedia(false);
     agendaState.selectedDate = '2026-06-01';
     agendaState.barberos = [createBarberoFixture()];
     agendaState.setSelectedDate.mockReset();
@@ -256,6 +274,22 @@ describe('TurnosPage', () => {
 
     expect(screen.getByText('fecha:2026-06-08')).toBeTruthy();
     expect(agendaState.setSelectedDate).not.toHaveBeenCalled();
+  });
+
+  it('en mobile no rompe el slice piloto y mantiene la agenda accesible', () => {
+    stubMatchMedia(true);
+    agendaState.selectedDate = '2026-06-08';
+    agendaState.barberos = [createDailyAvailabilityBarberoFixture()];
+
+    render(
+      <MemoryRouter>
+        <TurnosPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('appointments-board')).toBeTruthy();
+    expect(screen.getByText('Disponible')).toBeTruthy();
+    expect(screen.queryByText('Estás viendo un día pasado. Te llevamos al próximo día disponible para crear tu primer turno.')).toBeNull();
   });
 
   it('reabre el modal desde query params, preselecciona entidades y limpia la URL', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_BUSINESS_TIME_ZONE, formatLocalDateInputValue, getLocalDateString, getLocalTimeMinutes } from '@barberos/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
@@ -11,7 +11,9 @@ import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, crea
 import { useAuth } from '../lib/auth';
 import { canAccessPermission } from '../lib/permissions';
 import { buildTurnosCreateResourceUrl } from '../lib/turnosReturn';
+import { useIsMobileLayout } from '../shared/hooks/useIsMobileLayout';
 import { useI18n } from '../shared/i18n/i18n';
+import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalChromeContext';
 
 type DialogState = {
   turno?: AppointmentRecord | null;
@@ -79,10 +81,13 @@ export function TurnosPage() {
   const agenda = useAppointmentsBoard();
   const { sucursales, activeSucursalId, allSucursales, effectiveRole } = useAuth();
   const navigate = useNavigate();
+  const isMobileLayout = useIsMobileLayout();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useI18n();
   const [dialogState, setDialogState] = useState<DialogState | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftFilterDate, setDraftFilterDate] = useState(() => todayDateString());
   const [pendingScrollTop, setPendingScrollTop] = useState<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const slotCount = createTimeSlots().length;
@@ -104,6 +109,110 @@ export function TurnosPage() {
   const onboardingTargetDate = firstUseOnPastDate
     ? nextAvailableFromToday ?? todayDate
     : null;
+  const compactDateLabel = useMemo(
+    () => new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(new Date(`${agenda.selectedDate}T00:00:00`)),
+    [agenda.selectedDate],
+  );
+  const mobileFiltersActiveCount = agenda.selectedDate !== todayDate ? 1 : 0;
+  const handleTodayNavigation = useMemo(
+    () => () => agenda.setSelectedDate(getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE)),
+    [agenda.setSelectedDate],
+  );
+
+  useEffect(() => {
+    setDraftFilterDate(agenda.selectedDate);
+  }, [agenda.selectedDate]);
+
+  const mobileFiltersContent = useMemo(() => (
+    <div className="space-y-4">
+      <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+        <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Fecha</span>
+        <input
+          type="date"
+          value={draftFilterDate}
+          onChange={(event) => setDraftFilterDate(event.target.value)}
+          className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-ink outline-none"
+        />
+      </label>
+
+      <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Navegación de agenda</p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={onboardingTargetDate ? () => agenda.setSelectedDate(onboardingTargetDate) : handleTodayNavigation}>
+            Ir a hoy
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => scrollHalfDay(-1)}>
+            Media jornada arriba
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => scrollHalfDay(1)}>
+            Media jornada abajo
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setLegendOpen(true)}>
+            Ver referencias
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Estados</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {appointmentLegendItems.map((item) => (
+            <span key={item.key} className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700">
+              <span className={`h-2.5 w-2.5 rounded-full ${item.dotClassName}`} />
+              {item.label}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  ), [draftFilterDate, handleTodayNavigation, onboardingTargetDate]);
+
+  const mobileChromeConfig = useMemo(() => {
+    if (!isMobileLayout || !agenda.activeBarberiaId) {
+      return null;
+    }
+
+    return {
+      title: isProfessionalPortal ? 'Mis turnos' : 'Turnos',
+      actions: (
+        <>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}>
+            ‹
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={handleTodayNavigation}>
+            Hoy
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}>
+            ›
+          </button>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => setFiltersOpen(true)}>
+            {compactDateLabel}
+          </button>
+          <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={() => setFiltersOpen(true)}>
+            Filtros{mobileFiltersActiveCount ? ` (${mobileFiltersActiveCount})` : ''}
+          </button>
+        </>
+      ),
+      filtersSheet: {
+        open: filtersOpen,
+        title: 'Filtros de agenda',
+        description: 'Cambios de fecha, navegación rápida y referencias visuales sin volver al top.',
+        content: mobileFiltersContent,
+        activeCount: mobileFiltersActiveCount,
+        onApply: () => agenda.setSelectedDate(draftFilterDate),
+        onClear: () => {
+          setDraftFilterDate(todayDate);
+          agenda.setSelectedDate(todayDate);
+        },
+        onClose: () => {
+          setFiltersOpen(false);
+          setDraftFilterDate(agenda.selectedDate);
+        },
+      },
+    };
+  }, [agenda.activeBarberiaId, agenda.selectedDate, agenda.setSelectedDate, compactDateLabel, draftFilterDate, filtersOpen, handleTodayNavigation, isMobileLayout, isProfessionalPortal, mobileFiltersActiveCount, mobileFiltersContent, todayDate]);
+
+  useMobileOperationalChrome(mobileChromeConfig);
 
   useEffect(() => {
     if (pendingScrollTop !== null && scrollContainerRef.current) {
@@ -213,7 +322,7 @@ export function TurnosPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
+      <div className="hidden rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm lg:block">
         <p className="text-sm uppercase tracking-[0.18em] text-copper">{isProfessionalPortal ? 'Agenda profesional' : 'Agenda operativa'}</p>
         <h1 className="mt-2 font-display text-4xl text-ink">{isProfessionalPortal ? 'Mis turnos' : 'Turnos y agenda'}</h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">
@@ -223,29 +332,31 @@ export function TurnosPage() {
         </p>
       </div>
 
-      <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm">
+      <div className="hidden rounded-[1.75rem] border border-stone-200 bg-white px-5 py-4 shadow-sm lg:block">
         <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Sucursal activa</p>
         <p className="mt-2 text-lg font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
         <p className="mt-1 text-sm text-stone-600">{isProfessionalPortal ? 'Tu agenda diaria se recarga con el contexto activo de esta sucursal.' : 'La agenda diaria y la disponibilidad se recargan con el contexto de esta sucursal.'}</p>
       </div>
 
-      <DayNavigator
-        date={agenda.selectedDate}
-        loading={agenda.loading}
-        onDateChange={agenda.setSelectedDate}
-        onToday={() => agenda.setSelectedDate(getLocalDateString(new Date(), DEFAULT_BUSINESS_TIME_ZONE))}
-        onPrevDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}
-        onNextDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}
-        onScrollShortUp={() => scrollByMinutes(-SHORT_SCROLL_MINUTES)}
-        onScrollShortDown={() => scrollByMinutes(SHORT_SCROLL_MINUTES)}
-        onScrollHalfUp={() => scrollHalfDay(-1)}
-        onScrollHalfDown={() => scrollHalfDay(1)}
-        onOpenLegend={() => setLegendOpen(true)}
-      />
+      <div className="hidden lg:block">
+        <DayNavigator
+          date={agenda.selectedDate}
+          loading={agenda.loading}
+          onDateChange={agenda.setSelectedDate}
+          onToday={handleTodayNavigation}
+          onPrevDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, -1))}
+          onNextDay={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}
+          onScrollShortUp={() => scrollByMinutes(-SHORT_SCROLL_MINUTES)}
+          onScrollShortDown={() => scrollByMinutes(SHORT_SCROLL_MINUTES)}
+          onScrollHalfUp={() => scrollHalfDay(-1)}
+          onScrollHalfDown={() => scrollHalfDay(1)}
+          onOpenLegend={() => setLegendOpen(true)}
+        />
+      </div>
 
       {agenda.error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{agenda.error}</div> : null}
 
-      <div className="rounded-[1.75rem] border border-stone-200 bg-white px-5 py-3 shadow-sm">
+      <div className="hidden rounded-[1.75rem] border border-stone-200 bg-white px-5 py-3 shadow-sm lg:block">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <p className="text-xs uppercase tracking-[0.18em] text-copper">Referencia visual</p>
           <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700" onClick={() => setLegendOpen(true)}>
@@ -278,7 +389,7 @@ export function TurnosPage() {
         </div>
       </div>
 
-      {canShowFirstUseBanner ? (
+      {!isMobileLayout && canShowFirstUseBanner ? (
         <div className="rounded-[1.75rem] border border-emerald-200 bg-emerald-50 px-5 py-4 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -322,6 +433,30 @@ export function TurnosPage() {
         onOpenCreate={(preset) => setDialogState({ preset })}
         onOpenEdit={(turno) => setDialogState({ turno })}
       />
+
+      {isMobileLayout && canShowFirstUseBanner ? (
+        <div className="rounded-[1.5rem] border border-emerald-200 bg-emerald-50 px-4 py-4 shadow-sm lg:hidden">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-700">Primer uso</p>
+          <p className="mt-2 text-sm font-medium text-emerald-950">
+            {firstUseOnPastDate
+              ? 'Estás viendo un día pasado. Saltá al próximo día disponible para crear tu primer turno.'
+              : firstUseTodayWithoutFutureSlots
+                ? 'Hoy no quedan horarios futuros. Podés saltar al próximo día disponible.'
+                : 'Tocá un horario libre de la agenda para crear tu primer turno.'}
+          </p>
+          <button
+            type="button"
+            className="mt-3 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white"
+            onClick={onboardingTargetDate
+              ? () => agenda.setSelectedDate(onboardingTargetDate)
+              : firstUseTodayWithoutFutureSlots && nextAvailableFromToday
+                ? () => agenda.setSelectedDate(nextAvailableFromToday)
+                : openFirstTurno}
+          >
+            {onboardingTargetDate || (firstUseTodayWithoutFutureSlots && nextAvailableFromToday) ? 'Ir al próximo disponible' : 'Crear turno'}
+          </button>
+        </div>
+      ) : null}
 
       <AppointmentDialog
         open={Boolean(dialogState)}

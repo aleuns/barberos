@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout } from './AppLayout';
+import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalChromeContext';
 
 const { authState } = vi.hoisted(() => ({
   authState: {
@@ -58,6 +59,44 @@ vi.mock('../shared/i18n/i18n', () => ({
   }),
 }));
 
+function stubMatchMedia(matches: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn().mockImplementation(() => ({
+      matches,
+      media: '(max-width: 1023px)',
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
+function MobileOperationalTestPage() {
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
+  const mobileChrome = React.useMemo(() => ({
+    title: 'Turnos',
+    actions: <button type="button" onClick={() => setFiltersOpen(true)}>Filtros</button>,
+    filtersSheet: {
+      open: filtersOpen,
+      title: 'Filtros de agenda',
+      description: 'Controles mobile de agenda',
+      content: <div>Contenido filtros</div>,
+      onApply: () => undefined,
+      onClear: () => undefined,
+      onClose: () => setFiltersOpen(false),
+    },
+  }), [filtersOpen]);
+
+  useMobileOperationalChrome(mobileChrome);
+
+  return <div>Contenido turnos</div>;
+}
+
 describe('AppLayout Superadmin global', () => {
   afterEach(() => {
     authState.user = {
@@ -80,6 +119,7 @@ describe('AppLayout Superadmin global', () => {
     authState.selectBarberia.mockClear();
     authState.selectSucursal.mockClear();
     authState.stopOwnerImpersonation.mockClear();
+    stubMatchMedia(false);
     cleanup();
   });
 
@@ -161,5 +201,55 @@ describe('AppLayout Superadmin global', () => {
     fireEvent.change(screen.getByDisplayValue('Barberia Uno'), { target: { value: 'barberia-2' } });
 
     expect(authState.selectBarberia).toHaveBeenCalledWith('barberia-2');
+  });
+
+  it('renderiza el header mobile operativo sticky con contexto y acciones de pantalla', async () => {
+    stubMatchMedia(true);
+    authState.canAccessSystem = false;
+    authState.showOperationalContextSelectors = true;
+    authState.localSuperadminTwoFactorBypassEnabled = false;
+    authState.activeBarberiaId = 'barberia-1';
+    authState.activeSucursalId = 'sucursal-1';
+    authState.barberias = [
+      { id: 'barberia-1', nombre: 'Moreno\'s', rol: 'OWNER', activa: true },
+      { id: 'barberia-2', nombre: 'Noble Fade', rol: 'OWNER', activa: true },
+    ];
+    authState.sucursales = [
+      { id: 'sucursal-1', nombre: 'Caballito', activa: true },
+      { id: 'sucursal-2', nombre: 'Flores', activa: true },
+    ];
+    authState.user = {
+      id: 'owner-1',
+      nombre: 'Josefina',
+      apellido: 'Moreno',
+      email: 'owner@example.com',
+      platformRole: 'USER',
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/app/turnos']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/app/turnos" element={<MobileOperationalTestPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByRole('button', { name: 'Abrir navegación' }).length).toBeGreaterThan(0);
+    expect(screen.getByText('Turnos')).not.toBeNull();
+    expect(screen.getByText("Moreno's / Caballito")).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Moreno's · Caballito/i })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Filtros' })).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Moreno's · Caballito/i }));
+    const contextDialog = await screen.findByRole('dialog', { name: 'Cambiar contexto operativo' });
+    expect(contextDialog).not.toBeNull();
+    fireEvent.change(within(contextDialog).getAllByDisplayValue("Moreno's")[0], { target: { value: 'barberia-2' } });
+    expect(authState.selectBarberia).toHaveBeenCalledWith('barberia-2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    expect(await screen.findByRole('dialog', { name: 'Filtros de agenda' })).not.toBeNull();
+    expect(screen.getByText('Contenido filtros')).not.toBeNull();
   });
 });
