@@ -4,7 +4,10 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { buildTurnosReturnUrl } from '../lib/turnosReturn';
+import { MobileEditActionBar } from '../shared/components/mobile/MobileEditActionBar';
 import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
+import { useIsMobileLayout } from '../shared/hooks/useIsMobileLayout';
+import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalChromeContext';
 
 type ClienteRecord = {
   id: string;
@@ -53,9 +56,12 @@ export function ClientesPage() {
   const { sucursales, activeSucursalId, allSucursales } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const isMobileLayout = useIsMobileLayout();
   const [items, setItems] = useState<ClienteRecord[]>([]);
   const [commercialItems, setCommercialItems] = useState<ClienteComercialRecord[]>([]);
   const [search, setSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftSearch, setDraftSearch] = useState('');
   const [form, setForm] = useState({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +71,7 @@ export function ClientesPage() {
   const [abmFormVisible, setAbmFormVisible] = useState(false);
   const shouldReturnToTurnos = searchParams.get('returnTo') === 'turnos';
   const shouldOpenForm = searchParams.get('openForm') === '1';
+  const mobileEditMode = isMobileLayout && abmFormVisible;
   const activeBranch = useMemo(
     () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
     [activeSucursalId, allSucursales, sucursales],
@@ -99,6 +106,68 @@ export function ClientesPage() {
     }
   }, [shouldOpenForm, shouldReturnToTurnos]);
 
+  useEffect(() => {
+    if (!filtersOpen) {
+      setDraftSearch(search);
+    }
+  }, [filtersOpen, search]);
+
+  function openClientForm() {
+    setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
+    setAbmFormVisible(true);
+  }
+
+  useMobileOperationalChrome(useMemo(() => {
+    if (!isMobileLayout) {
+      return null;
+    }
+
+    return {
+      title: mobileEditMode ? (form.id ? 'Editar cliente' : 'Nuevo cliente') : 'Clientes',
+      actions: mobileEditMode ? undefined : (
+        <>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+            setDraftSearch(search);
+            setFiltersOpen(true);
+          }}>
+            Filtros{search.trim() ? ' (1)' : ''}
+          </button>
+          <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={openClientForm}>
+            Nuevo cliente
+          </button>
+        </>
+      ),
+      filtersSheet: mobileEditMode ? null : {
+        open: filtersOpen,
+        title: 'Filtros de clientes',
+        description: 'Buscá por nombre, teléfono o email sin volver al listado.',
+        content: (
+          <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar cliente</span>
+            <input
+              type="search"
+              value={draftSearch}
+              onChange={(event) => setDraftSearch(event.target.value)}
+              className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+              placeholder="Nombre, teléfono o email"
+            />
+          </label>
+        ),
+        activeCount: search.trim() ? 1 : 0,
+        onApply: () => {
+          setSearch(draftSearch);
+          setFiltersOpen(false);
+        },
+        onClear: () => setDraftSearch(''),
+        onClose: () => {
+          setDraftSearch(search);
+          setFiltersOpen(false);
+        },
+        clearDisabled: !draftSearch.trim(),
+      },
+    };
+  }, [draftSearch, filtersOpen, form.id, isMobileLayout, mobileEditMode, search]));
+
   function navigateBackToTurnos(createdClientId?: string | null) {
     navigate(buildTurnosReturnUrl({
       createdClientId,
@@ -112,8 +181,17 @@ export function ClientesPage() {
     }));
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  function closeClientForm() {
+    if (shouldReturnToTurnos) {
+      navigateBackToTurnos();
+      return;
+    }
+
+    setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
+    setAbmFormVisible(false);
+  }
+
+  async function submitClientForm() {
     setError(null);
     try {
       const payload = { nombre: form.nombre, apellido: form.apellido, telefono: form.telefono, email: form.email };
@@ -136,6 +214,11 @@ export function ClientesPage() {
     } catch (submitError) {
       setError(humanizeApiError(submitError, { fallback: 'No pudimos guardar el cliente. Revisá los datos e intentá nuevamente.' }));
     }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await submitClientForm();
   }
 
   async function handleDelete(id: string) {
@@ -242,10 +325,7 @@ export function ClientesPage() {
     {
       id: 'nuevo-cliente',
       label: 'Nuevo cliente',
-      onClick: () => {
-        setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' });
-        setAbmFormVisible(true);
-      },
+      onClick: openClientForm,
       variant: 'primary',
     },
   ], []);
@@ -266,12 +346,14 @@ export function ClientesPage() {
               : 'Padrón compartido de toda la cuenta con actividad comercial consolidada entre sucursales.'}
           </p>
         </div>
-        <input
-          className="rounded-2xl border border-stone-300 bg-white px-4 py-3"
-          placeholder="Buscar cliente"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        {!isMobileLayout ? (
+          <input
+            className="rounded-2xl border border-stone-300 bg-white px-4 py-3"
+            placeholder="Buscar cliente"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        ) : null}
       </div>
 
       {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
@@ -379,11 +461,11 @@ export function ClientesPage() {
         <form onSubmit={handleSubmit} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-2xl text-ink">{form.id ? 'Editar cliente' : 'Nuevo cliente'}</h2>
-            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { if (shouldReturnToTurnos) { navigateBackToTurnos(); return; } setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
+            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={closeClientForm}>
               Volver al padrón
             </button>
           </div>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div className={`mt-4 grid gap-3 md:grid-cols-2 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : ''}`}>
             <label className="block text-sm text-stone-700">
               <span className="mb-2 block">Nombre</span>
               <input required value={form.nombre} onChange={(event) => setForm((current) => ({ ...current, nombre: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
@@ -401,12 +483,23 @@ export function ClientesPage() {
               <input required type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
             </label>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">{form.id ? 'Guardar cambios' : 'Guardar'}</button>
-            <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => { if (shouldReturnToTurnos) { navigateBackToTurnos(); return; } setForm({ id: '', nombre: '', apellido: '', telefono: '', email: '' }); setAbmFormVisible(false); }}>
-              Cancelar
-            </button>
-          </div>
+          {!isMobileLayout ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">{form.id ? 'Guardar cambios' : 'Guardar'}</button>
+              <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={closeClientForm}>
+                Cancelar
+              </button>
+            </div>
+          ) : null}
+          {isMobileLayout ? (
+            <MobileEditActionBar
+              fixedBottom
+              secondaryLabel="Cancelar"
+              primaryLabel={form.id ? 'Guardar cambios' : 'Guardar'}
+              onSecondary={closeClientForm}
+              onPrimary={() => void submitClientForm()}
+            />
+          ) : null}
         </form>
       ) : (
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -422,10 +515,10 @@ export function ClientesPage() {
             emptyDescription="Cuando registres clientes, van a aparecer en este padrón compartido."
             noResultsTitle="No encontramos clientes con ese filtro."
             noResultsDescription="Probá ajustando la búsqueda actual."
-            searchValue={search}
-            searchPlaceholder="Buscar por nombre, teléfono o email"
-            onSearchChange={setSearch}
-            toolbarActions={rosterToolbarActions}
+            searchValue={isMobileLayout ? undefined : search}
+            searchPlaceholder={isMobileLayout ? undefined : 'Buscar por nombre, teléfono o email'}
+            onSearchChange={isMobileLayout ? undefined : setSearch}
+            toolbarActions={isMobileLayout ? undefined : rosterToolbarActions}
             rowActions={rosterActions}
             sort={gridSort}
             onSortChange={setGridSort}

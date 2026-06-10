@@ -17,6 +17,7 @@ import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiErr
 import { resolveInsightsRole } from '../lib/insights';
 import { canAccessPermission } from '../lib/permissions';
 import { DataGrid, type DataGridColumn, type DataGridRowAction, type DataGridSortState, type DataGridToolbarAction } from '../shared/components/DataGrid';
+import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalChromeContext';
 
 function formatSaleDate(value: string) {
   return new Intl.DateTimeFormat('es-AR', {
@@ -206,6 +207,9 @@ export function VentasPage() {
   const [turnoSummary, setTurnoSummary] = useState<any>(null);
   const [openingCashConfigured, setOpeningCashConfigured] = useState<boolean | null>(null);
   const [scope, setScope] = useState<'active' | 'account'>('active');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [draftScope, setDraftScope] = useState<'active' | 'account'>('active');
+  const [draftHistorySearch, setDraftHistorySearch] = useState('');
   const [editorVisible, setEditorVisible] = useState(() => Boolean(searchParams.get('turnoId')) || searchParams.get('new') === '1');
   const [mobileMode, setMobileMode] = useState<MobileSalesMode>(() => Boolean(searchParams.get('turnoId')) || searchParams.get('new') === '1' ? 'editor' : 'list');
   const [mobileStep, setMobileStep] = useState<MobileInvoiceStep>('header');
@@ -235,6 +239,7 @@ export function VentasPage() {
   const isTurnoFlow = Boolean(searchParams.get('turnoId')) || Boolean(turnoSummary);
   const isEditorMode = editorVisible || isTurnoFlow;
   const isMobileEditor = isMobileLayout && mobileMode === 'editor';
+  const mobileHistoryFiltersActiveCount = (scope !== 'active' ? 1 : 0) + (historySearch.trim() ? 1 : 0);
   const mobileStepIndex = (['header', 'items', 'payments', 'summary'] as MobileInvoiceStep[]).findIndex((step) => step === mobileStep);
   const customerName = useMemo(() => {
     const customer = clientes.find((item) => item.id === ventaForm.clienteId);
@@ -412,6 +417,13 @@ export function VentasPage() {
       variant: 'primary',
     },
   ], [isMobileLayout, searchParams]);
+
+  useEffect(() => {
+    if (!mobileFiltersOpen) {
+      setDraftScope(scope);
+      setDraftHistorySearch(historySearch);
+    }
+  }, [historySearch, mobileFiltersOpen, scope]);
   const proceedDisabledReason = activeStep === 'payments'
     ? validatePayments(subtotal, allPayments)
     : activeStep === 'items'
@@ -511,12 +523,12 @@ export function VentasPage() {
       emptyDescription="Cuando atiendas un turno o cobres un servicio, la operación aparecerá acá. Podés empezar registrando una venta manual."
       noResultsTitle="No encontramos resultados con esos filtros."
       noResultsDescription={`Probá con otro seeker o ampliamos el rango. Por ahora se muestran los ultimos 45 dias hasta ${historyDateTo}.`}
-      searchValue={historySearch}
-      searchPlaceholder={historySearchPlaceholderByTarget[historySearchTarget]}
-      onSearchChange={setHistorySearch}
+      searchValue={isMobileLayout ? undefined : historySearch}
+      searchPlaceholder={isMobileLayout ? undefined : historySearchPlaceholderByTarget[historySearchTarget]}
+      onSearchChange={isMobileLayout ? undefined : setHistorySearch}
       searchTargetColumnId={historySearchTarget === 'all' ? null : historySearchTarget}
-      onSearchTargetChange={(columnId) => setHistorySearchTarget((columnId as HistorySearchTarget | null) ?? 'all')}
-      toolbarActions={historyToolbarActions}
+      onSearchTargetChange={isMobileLayout ? undefined : (columnId) => setHistorySearchTarget((columnId as HistorySearchTarget | null) ?? 'all')}
+      toolbarActions={isMobileLayout ? undefined : historyToolbarActions}
       rowActions={historyRowActions}
       sort={historySort}
       onSortChange={setHistorySort}
@@ -533,7 +545,7 @@ export function VentasPage() {
       }}
       density="compact"
       rowActionsWrap={false}
-      hasActiveFilters={hasActiveHistoryFilters}
+      hasActiveFilters={hasActiveHistoryFilters || scope !== 'active'}
       mobileCardTitle={(venta) => resolveCustomerLabel(venta)}
       mobileCardDescription={(venta) => `${formatSaleDate(venta.fecha)} · ${venta.estado}`}
     />
@@ -594,8 +606,9 @@ export function VentasPage() {
         />
       ) : (
         <>
-          <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm">{editorStepContent}</div>
+          <div className="rounded-3xl border border-stone-200 bg-white p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)] shadow-sm">{editorStepContent}</div>
           <StepActionBar
+            stickyMobile
             leftAction={{ label: mobileStep === 'header' ? exitEditorLabel : 'Atrás', onClick: mobileStep === 'header' ? exitEditor : handleMobileBack }}
             secondaryAction={{ label: 'Guardar borrador', onClick: () => void handleSaveDraft(), disabled: submitting || isReadOnlySale, tone: 'accent' }}
             primaryAction={{ label: 'Siguiente', onClick: handleMobileNext, disabled: submitting }}
@@ -663,6 +676,74 @@ export function VentasPage() {
       setMobileStep('header');
     }
   }, [searchParams]);
+
+  useMobileOperationalChrome(useMemo(() => {
+    if (!isMobileLayout) {
+      return null;
+    }
+
+    return {
+      title: isMobileEditor ? 'Facturador' : 'Ventas',
+      actions: isMobileEditor ? undefined : (
+        <>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+            setDraftScope(scope);
+            setDraftHistorySearch(historySearch);
+            setMobileFiltersOpen(true);
+          }}>
+            Filtros{mobileHistoryFiltersActiveCount ? ` (${mobileHistoryFiltersActiveCount})` : ''}
+          </button>
+          <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={openNewSale}>
+            Nueva venta
+          </button>
+        </>
+      ),
+      filtersSheet: isMobileEditor ? null : {
+        open: mobileFiltersOpen,
+        title: 'Historial de ventas',
+        description: 'Buscá ventas y ajustá el alcance del historial sin volver al listado.',
+        content: (
+          <div className="space-y-4">
+            <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar</span>
+              <input
+                type="search"
+                value={draftHistorySearch}
+                onChange={(event) => setDraftHistorySearch(event.target.value)}
+                className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+                placeholder={historySearchPlaceholderByTarget[historySearchTarget]}
+              />
+            </label>
+            {canUseAccountScope ? (
+              <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Alcance</span>
+                <select value={draftScope} onChange={(event) => setDraftScope(event.target.value as 'active' | 'account')} className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-ink outline-none">
+                  <option value="active">Historial de sucursal activa</option>
+                  <option value="account">Historial de toda la cuenta</option>
+                </select>
+              </label>
+            ) : null}
+          </div>
+        ),
+        activeCount: mobileHistoryFiltersActiveCount,
+        onApply: () => {
+          setScope(draftScope);
+          setHistorySearch(draftHistorySearch);
+          setMobileFiltersOpen(false);
+        },
+        onClear: () => {
+          setDraftScope('active');
+          setDraftHistorySearch('');
+        },
+        onClose: () => {
+          setDraftScope(scope);
+          setDraftHistorySearch(historySearch);
+          setMobileFiltersOpen(false);
+        },
+        clearDisabled: draftScope === 'active' && !draftHistorySearch.trim(),
+      },
+    };
+  }, [canUseAccountScope, draftHistorySearch, draftScope, historySearch, historySearchTarget, isMobileEditor, isMobileLayout, mobileFiltersOpen, mobileHistoryFiltersActiveCount, openNewSale, scope]));
 
   useEffect(() => {
     setHistoryPage(1);
@@ -1164,15 +1245,17 @@ export function VentasPage() {
               : 'Guiá la carga por pasos y mantené el resumen de la operación siempre a la vista para cobrar con claridad.'}
           </p>
         </div>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          {canUseAccountScope ? (
+        {!isMobileLayout ? (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            {canUseAccountScope ? (
             <select className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" value={scope} onChange={(e) => setScope(e.target.value as 'active' | 'account')}>
               <option value="active">Historial de sucursal activa</option>
               <option value="account">Historial de toda la cuenta</option>
             </select>
-          ) : null}
-          {!isMobileLayout && isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={exitEditor}>{exitEditorLabel}</button> : null}
-        </div>
+            ) : null}
+            {!isMobileLayout && isEditorMode ? <button className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={exitEditor}>{exitEditorLabel}</button> : null}
+          </div>
+        ) : null}
       </div>
 
       {error ? <DismissibleErrorNotice error={error} onDismiss={() => setError(null)} /> : null}

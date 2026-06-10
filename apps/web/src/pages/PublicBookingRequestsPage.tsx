@@ -9,6 +9,9 @@ import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { useNotifications } from '../lib/notifications';
 import { canAccessPermission } from '../lib/permissions';
+import { MobileEditActionBar } from '../shared/components/mobile/MobileEditActionBar';
+import { useIsMobileLayout } from '../shared/hooks/useIsMobileLayout';
+import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalChromeContext';
 
 type PublicBookingRequestStatus = 'PENDING' | 'WAITING_WHATSAPP_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 type PublicBookingRequestFilter = 'ACTIVE' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED' | 'ALL';
@@ -252,6 +255,7 @@ function humanizePublicBookingRequestError(error: unknown, fallback: string) {
 
 export function PublicBookingRequestsPage() {
   const { account, activeBarberiaId, activeSucursalId, allSucursales, impersonation, sucursales, effectiveRole, loading: authLoading } = useAuth();
+  const isMobileLayout = useIsMobileLayout();
   const { markEntityAsRead } = useNotifications();
   const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -262,6 +266,10 @@ export function PublicBookingRequestsPage() {
   const [statusFilter, setStatusFilter] = useState<PublicBookingRequestFilter>('ACTIVE');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftStatusFilter, setDraftStatusFilter] = useState<PublicBookingRequestFilter>('ACTIVE');
+  const [draftSearch, setDraftSearch] = useState('');
+  const [draftDateFilter, setDraftDateFilter] = useState('');
   const [loadingList, setLoadingList] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [savingRequest, setSavingRequest] = useState(false);
@@ -280,6 +288,8 @@ export function PublicBookingRequestsPage() {
   );
   const canManagePublicBookingSettings = canAccessPermission(effectiveRole, 'settings');
   const requestedRequestId = searchParams.get('requestId');
+  const mobileDetailMode = isMobileLayout && Boolean(selectedRequestId);
+  const mobileFiltersActiveCount = (statusFilter !== 'ACTIVE' ? 1 : 0) + (search.trim() ? 1 : 0) + (dateFilter ? 1 : 0);
   const isRequestsContextReady = !authLoading
     && Boolean(activeBarberiaId)
     && (allSucursales || sucursales.length === 0 || Boolean(activeSucursalId));
@@ -293,6 +303,85 @@ export function PublicBookingRequestsPage() {
     }, { replace: true });
   }, [setSearchParams]);
 
+  useMobileOperationalChrome(useMemo(() => {
+    if (!isMobileLayout) {
+      return null;
+    }
+
+    return {
+      title: mobileDetailMode ? 'Solicitud' : 'Solicitudes',
+      actions: mobileDetailMode ? undefined : (
+        <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={() => {
+          setDraftStatusFilter(statusFilter);
+          setDraftSearch(search);
+          setDraftDateFilter(dateFilter);
+          setFiltersOpen(true);
+        }}>
+          Filtros{mobileFiltersActiveCount ? ` (${mobileFiltersActiveCount})` : ''}
+        </button>
+      ),
+      filtersSheet: mobileDetailMode ? null : {
+        open: filtersOpen,
+        title: 'Filtros de solicitudes',
+        description: 'Refiná la bandeja por texto, estado y fecha antes de abrir un caso.',
+        content: (
+          <div className="space-y-4">
+            <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar</span>
+              <input
+                type="search"
+                className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+                placeholder="Cliente, teléfono, servicio, barbero o sucursal"
+                value={draftSearch}
+                onChange={(event) => setDraftSearch(event.target.value)}
+              />
+            </label>
+
+            <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Estado</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {statusOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`rounded-full px-3 py-2 text-xs font-semibold ${draftStatusFilter === option.value ? 'bg-ink text-white' : 'border border-stone-200 bg-white text-stone-700'}`}
+                    onClick={() => setDraftStatusFilter(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Fecha</span>
+              <input type="date" className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" value={draftDateFilter} onChange={(event) => setDraftDateFilter(event.target.value)} />
+            </label>
+          </div>
+        ),
+        activeCount: mobileFiltersActiveCount,
+        onApply: () => {
+          setStatusFilter(draftStatusFilter);
+          setSearch(draftSearch);
+          setDateFilter(draftDateFilter);
+          setFiltersOpen(false);
+        },
+        onClear: () => {
+          setDraftStatusFilter('ACTIVE');
+          setDraftSearch('');
+          setDraftDateFilter('');
+        },
+        onClose: () => {
+          setDraftStatusFilter(statusFilter);
+          setDraftSearch(search);
+          setDraftDateFilter(dateFilter);
+          setFiltersOpen(false);
+        },
+        clearDisabled: draftStatusFilter === 'ACTIVE' && !draftSearch.trim() && !draftDateFilter,
+      },
+    };
+  }, [dateFilter, draftDateFilter, draftSearch, draftStatusFilter, filtersOpen, isMobileLayout, mobileDetailMode, mobileFiltersActiveCount, search, statusFilter]));
+
   const closeRequest = useCallback(() => {
     setSelectedRequestId(null);
     setSearchParams((current) => {
@@ -301,6 +390,14 @@ export function PublicBookingRequestsPage() {
       return next;
     }, { replace: true });
   }, [setSearchParams]);
+
+  useEffect(() => {
+    if (!filtersOpen) {
+      setDraftStatusFilter(statusFilter);
+      setDraftSearch(search);
+      setDraftDateFilter(dateFilter);
+    }
+  }, [dateFilter, filtersOpen, search, statusFilter]);
 
   const loadRequests = useCallback(async () => {
     if (!isRequestsContextReady) {
@@ -741,31 +838,35 @@ export function PublicBookingRequestsPage() {
               </span>
             </div>
 
-            <input
-              type="search"
-              className="w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm"
-              placeholder="Buscar por cliente, teléfono, servicio, barbero o sucursal"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+            {!isMobileLayout ? (
+              <>
+                <input
+                  type="search"
+                  className="w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm"
+                  placeholder="Buscar por cliente, teléfono, servicio, barbero o sucursal"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
 
-            <div className="flex flex-wrap gap-2">
-              {statusOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`rounded-full px-3 py-2 text-xs font-semibold ${statusFilter === option.value ? 'bg-ink text-white' : 'border border-stone-200 bg-stone-50 text-stone-700'}`}
-                  onClick={() => setStatusFilter(option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+                <div className="flex flex-wrap gap-2">
+                  {statusOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`rounded-full px-3 py-2 text-xs font-semibold ${statusFilter === option.value ? 'bg-ink text-white' : 'border border-stone-200 bg-stone-50 text-stone-700'}`}
+                      onClick={() => setStatusFilter(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
 
-            <label className="text-sm text-stone-700">
-              <span className="mb-2 block font-medium">Filtrar por fecha</span>
-              <input type="date" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
-            </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block font-medium">Filtrar por fecha</span>
+                  <input type="date" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} />
+                </label>
+              </>
+            ) : null}
           </div>
 
           <div className="mt-4 overflow-hidden rounded-2xl border border-stone-200">
@@ -831,7 +932,7 @@ export function PublicBookingRequestsPage() {
             {loadingDetail ? <div className="mt-6 text-sm text-stone-500">Cargando detalle...</div> : null}
 
             {selectedRequest ? (
-              <div className="mt-5 space-y-4">
+              <div className={`mt-5 space-y-4 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : ''}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusClasses(selectedRequest.status)}`}>{formatRequestStatus(selectedRequest.status)}</span>
                 <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{selectedRequest.sucursal.nombre}</span>
@@ -995,12 +1096,16 @@ export function PublicBookingRequestsPage() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveRequest()} disabled={savingRequest || !requestForm.serviceId || !requestForm.requestedDate || !requestForm.horaInicio || !requestForm.horaFin}>
+                {!isMobileLayout ? (
+                  <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleSaveRequest()} disabled={savingRequest || !requestForm.serviceId || !requestForm.requestedDate || !requestForm.horaInicio || !requestForm.horaFin}>
                   {savingRequest ? 'Guardando...' : 'Guardar cambios'}
-                </button>
-                <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleApprove()} disabled={processingAction !== null || Boolean(approvalDisabledReason)}>
+                  </button>
+                ) : null}
+                {!isMobileLayout ? (
+                  <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void handleApprove()} disabled={processingAction !== null || Boolean(approvalDisabledReason)}>
                   Aprobar y crear turno
-                </button>
+                  </button>
+                ) : null}
                 <button type="button" className="rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 disabled:opacity-60" onClick={() => void handleReject()} disabled={processingAction !== null || !canManageRequest}>
                   Rechazar
                 </button>
@@ -1012,6 +1117,17 @@ export function PublicBookingRequestsPage() {
                 </button>
               </div>
               {approvalDisabledReason ? <p className="text-sm text-amber-700">{approvalDisabledReason}</p> : null}
+              {isMobileLayout ? (
+                <MobileEditActionBar
+                  fixedBottom
+                  secondaryLabel={savingRequest ? 'Guardando...' : 'Guardar'}
+                  primaryLabel="Aprobar"
+                  onSecondary={() => void handleSaveRequest()}
+                  onPrimary={() => void handleApprove()}
+                  primaryDisabled={processingAction !== null || Boolean(approvalDisabledReason)}
+                  loading={processingAction === 'approve'}
+                />
+              ) : null}
             </div>
             ) : null}
           </section>

@@ -5,7 +5,10 @@ import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { describeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
+import { MobileEditActionBar } from '../shared/components/mobile/MobileEditActionBar';
+import { useIsMobileLayout } from '../shared/hooks/useIsMobileLayout';
 import { useI18n } from '../shared/i18n/i18n';
+import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalChromeContext';
 
 type Barber = {
   id: string;
@@ -150,9 +153,12 @@ type ViewMode = 'list' | 'form' | 'services';
 export function BarberosPage() {
   useI18n();
   const { sucursales, activeSucursalId, account, user } = useAuth();
+  const isMobileLayout = useIsMobileLayout();
   const [barberos, setBarberos] = useState<Barber[]>([]);
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftSearch, setDraftSearch] = useState('');
   const [selectedBarberId, setSelectedBarberId] = useState<string | null>(null);
   const [form, setForm] = useState<BarberFormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -268,6 +274,64 @@ export function BarberosPage() {
   );
 
   const editingBarber = editingId ? barberos.find((barbero) => barbero.id === editingId) ?? null : null;
+  const mobileEditMode = isMobileLayout && viewMode === 'form';
+
+  useEffect(() => {
+    if (!filtersOpen) {
+      setDraftSearch(search);
+    }
+  }, [filtersOpen, search]);
+
+  useMobileOperationalChrome(useMemo(() => {
+    if (!isMobileLayout) {
+      return null;
+    }
+
+    return {
+      title: mobileEditMode ? (editingId ? 'Editar profesional' : 'Nuevo profesional') : 'Profesionales',
+      actions: mobileEditMode || viewMode !== 'list' ? undefined : (
+        <>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+            setDraftSearch(search);
+            setFiltersOpen(true);
+          }}>
+            Filtros{search.trim() ? ' (1)' : ''}
+          </button>
+          <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={startCreating}>
+            Nuevo profesional
+          </button>
+        </>
+      ),
+      filtersSheet: mobileEditMode || viewMode !== 'list' ? null : {
+        open: filtersOpen,
+        title: 'Filtros del equipo',
+        description: 'Buscá rápido dentro del padrón profesional de la sucursal activa.',
+        content: (
+          <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar profesional</span>
+            <input
+              type="search"
+              value={draftSearch}
+              onChange={(event) => setDraftSearch(event.target.value)}
+              className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+              placeholder="Nombre y apellido"
+            />
+          </label>
+        ),
+        activeCount: search.trim() ? 1 : 0,
+        onApply: () => {
+          setSearch(draftSearch);
+          setFiltersOpen(false);
+        },
+        onClear: () => setDraftSearch(''),
+        onClose: () => {
+          setDraftSearch(search);
+          setFiltersOpen(false);
+        },
+        clearDisabled: !draftSearch.trim(),
+      },
+    };
+  }, [draftSearch, editingId, filtersOpen, isMobileLayout, mobileEditMode, search, viewMode]));
 
   const editingBarberHasActiveAccess = editingBarber?.accessStatus === 'LINKED';
 
@@ -372,8 +436,7 @@ export function BarberosPage() {
     }
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function submitBarberForm() {
     setSaving(true);
     setError(null);
     let successNotice: string | null = null;
@@ -419,6 +482,11 @@ export function BarberosPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await submitBarberForm();
   }
 
   async function handleDisable(id: string) {
@@ -690,8 +758,8 @@ export function BarberosPage() {
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar profesional" value={search} onChange={(event) => setSearch(event.target.value)} />
-          {viewMode === 'list' ? (
+          {!isMobileLayout ? <input className="rounded-2xl border border-stone-300 bg-white px-4 py-3" placeholder="Buscar profesional" value={search} onChange={(event) => setSearch(event.target.value)} /> : null}
+          {!isMobileLayout && viewMode === 'list' ? (
             <button type="button" className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white" onClick={startCreating}>
               Nuevo profesional
             </button>
@@ -723,26 +791,27 @@ export function BarberosPage() {
             </button>
           </div>
 
-          <ProfilePhotoUploader
-            nombre={form.nombre || editingBarber?.nombre || 'Profesional'}
-            apellido={form.apellido || editingBarber?.apellido || 'Nuevo'}
-            currentPhotoUrl={removePhoto ? null : editingBarber?.fotoUrl}
-            previewUrl={pendingPhotoPreview}
-            onPhotoChange={(file, previewUrl) => {
-              setPendingPhotoFile(file);
-              setPendingPhotoPreview(previewUrl);
-              setRemovePhoto(false);
-            }}
-            onRemove={() => {
-              setPendingPhotoFile(null);
-              setPendingPhotoPreview(null);
-              setRemovePhoto(true);
-            }}
-            disabled={saving}
-            fileNameBase="barbero"
-          />
+          <div className={isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : ''}>
+            <ProfilePhotoUploader
+              nombre={form.nombre || editingBarber?.nombre || 'Profesional'}
+              apellido={form.apellido || editingBarber?.apellido || 'Nuevo'}
+              currentPhotoUrl={removePhoto ? null : editingBarber?.fotoUrl}
+              previewUrl={pendingPhotoPreview}
+              onPhotoChange={(file, previewUrl) => {
+                setPendingPhotoFile(file);
+                setPendingPhotoPreview(previewUrl);
+                setRemovePhoto(false);
+              }}
+              onRemove={() => {
+                setPendingPhotoFile(null);
+                setPendingPhotoPreview(null);
+                setRemovePhoto(true);
+              }}
+              disabled={saving}
+              fileNameBase="barbero"
+            />
 
-          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm text-stone-700">
               <span className="mb-2 block">Nombre</span>
               <input required className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.nombre} onChange={(event) => setForm((current) => ({ ...current, nombre: event.target.value }))} />
@@ -846,26 +915,40 @@ export function BarberosPage() {
                 placeholder="Ej: Peluquero, Colorista, Manicurista"
               />
             </label>
+            </div>
+
+            <label className="mt-5 block text-sm text-stone-700">
+              <span className="mb-2 block">Presentación corta</span>
+              <textarea
+                className="min-h-24 w-full rounded-2xl border border-stone-300 px-4 py-3"
+                value={form.bioShort}
+                onChange={(event) => setForm((current) => ({ ...current, bioShort: event.target.value }))}
+                placeholder="Texto breve para mostrar en la landing pública del profesional."
+              />
+            </label>
+
+            <label className="mt-5 block text-sm text-stone-700">
+              <span className="mb-2 block">Observaciones</span>
+              <textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.observaciones} onChange={(event) => setForm((current) => ({ ...current, observaciones: event.target.value }))} />
+            </label>
+
+            {!isMobileLayout ? (
+              <button className="mt-5 rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60" disabled={saving}>
+                {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Crear profesional'}
+              </button>
+            ) : null}
           </div>
-
-          <label className="block text-sm text-stone-700">
-            <span className="mb-2 block">Presentación corta</span>
-            <textarea
-              className="min-h-24 w-full rounded-2xl border border-stone-300 px-4 py-3"
-              value={form.bioShort}
-              onChange={(event) => setForm((current) => ({ ...current, bioShort: event.target.value }))}
-              placeholder="Texto breve para mostrar en la landing pública del profesional."
+          {isMobileLayout ? (
+            <MobileEditActionBar
+              fixedBottom
+              secondaryLabel="Cancelar"
+              primaryLabel={editingId ? 'Guardar cambios' : 'Crear profesional'}
+              onSecondary={closeForm}
+              onPrimary={() => void submitBarberForm()}
+              primaryDisabled={saving}
+              loading={saving}
             />
-          </label>
-
-          <label className="block text-sm text-stone-700">
-            <span className="mb-2 block">Observaciones</span>
-            <textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={form.observaciones} onChange={(event) => setForm((current) => ({ ...current, observaciones: event.target.value }))} />
-          </label>
-
-          <button className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60" disabled={saving}>
-            {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Crear profesional'}
-          </button>
+          ) : null}
         </form>
       ) : null}
 

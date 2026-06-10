@@ -15,6 +15,7 @@ const { apiGetMock, apiPostMock, apiPatchMock, authState, viewportState } = vi.h
     activeBarberiaId: 'barberia_1',
     sucursales: [{ id: 'sucursal_1', nombre: 'Sucursal Centro', activa: true }],
     activeSucursalId: 'sucursal_1',
+    effectiveRole: 'OWNER',
     user: { platformRole: 'USER' },
     allSucursales: false,
     isPlatformSuperadmin: false,
@@ -243,10 +244,9 @@ describe('VentasPage responsive UX', () => {
 
   it('en mobile navega Encabezado -> Ítems -> Cobros -> Resumen, vuelve atrás y puede volver a ventas', async () => {
     setViewport(true);
-    renderVentasPage();
+    renderVentasPage('/app/ventas?new=1');
 
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Nueva venta' }).length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Nueva venta' })[0]);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Paso 1: Encabezado' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect(screen.getByRole('heading', { name: 'Paso 2: Items' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Items' })).toBeTruthy();
