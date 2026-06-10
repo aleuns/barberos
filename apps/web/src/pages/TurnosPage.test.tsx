@@ -48,6 +48,17 @@ const { agendaState, navigateMock } = vi.hoisted(() => ({
   navigateMock: vi.fn(),
 }));
 
+const { mobileChromeState } = vi.hoisted(() => ({
+  mobileChromeState: {
+    latest: null as null | {
+      filtersSheet?: {
+        activeCount?: number;
+        onClear?: () => void;
+      };
+    },
+  },
+}));
+
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
@@ -73,6 +84,12 @@ vi.mock('../shared/i18n/i18n', () => ({
   useI18n: () => ({
     t: (value: string) => value,
   }),
+}));
+
+vi.mock('../shared/mobile/MobileOperationalChromeContext', () => ({
+  useMobileOperationalChrome: (config: unknown) => {
+    mobileChromeState.latest = config as typeof mobileChromeState.latest;
+  },
 }));
 
 vi.mock('../features/appointments/components/DayNavigator', () => ({
@@ -175,6 +192,7 @@ describe('TurnosPage', () => {
     agendaState.barberos = [createBarberoFixture()];
     agendaState.setSelectedDate.mockReset();
     navigateMock.mockReset();
+    mobileChromeState.latest = null;
   });
 
   afterEach(() => {
@@ -290,6 +308,9 @@ describe('TurnosPage', () => {
     expect(screen.getByTestId('appointments-board')).toBeTruthy();
     expect(screen.getByText('Disponible')).toBeTruthy();
     expect(screen.queryByText('Estás viendo un día pasado. Te llevamos al próximo día disponible para crear tu primer turno.')).toBeNull();
+    expect(mobileChromeState.latest?.filtersSheet?.activeCount).toBe(1);
+    mobileChromeState.latest?.filtersSheet?.onClear?.();
+    expect(agendaState.setSelectedDate).not.toHaveBeenCalled();
   });
 
   it('reabre el modal desde query params, preselecciona entidades y limpia la URL', async () => {

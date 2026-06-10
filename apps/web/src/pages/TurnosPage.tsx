@@ -120,8 +120,10 @@ export function TurnosPage() {
   );
 
   useEffect(() => {
-    setDraftFilterDate(agenda.selectedDate);
-  }, [agenda.selectedDate]);
+    if (!filtersOpen) {
+      setDraftFilterDate(agenda.selectedDate);
+    }
+  }, [agenda.selectedDate, filtersOpen]);
 
   const mobileFiltersContent = useMemo(() => (
     <div className="space-y-4">
@@ -138,7 +140,7 @@ export function TurnosPage() {
       <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Navegación de agenda</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={onboardingTargetDate ? () => agenda.setSelectedDate(onboardingTargetDate) : handleTodayNavigation}>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setDraftFilterDate(onboardingTargetDate ?? todayDate)}>
             Ir a hoy
           </button>
           <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => scrollHalfDay(-1)}>
@@ -165,7 +167,7 @@ export function TurnosPage() {
         </div>
       </div>
     </div>
-  ), [draftFilterDate, handleTodayNavigation, onboardingTargetDate]);
+  ), [draftFilterDate, onboardingTargetDate, todayDate]);
 
   const mobileChromeConfig = useMemo(() => {
     if (!isMobileLayout || !agenda.activeBarberiaId) {
@@ -185,10 +187,16 @@ export function TurnosPage() {
           <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => agenda.setSelectedDate(shiftDate(agenda.selectedDate, 1))}>
             ›
           </button>
-          <button type="button" className="rounded-2xl border border-stone-300 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => setFiltersOpen(true)}>
+          <button type="button" className="rounded-2xl border border-stone-300 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+            setDraftFilterDate(agenda.selectedDate);
+            setFiltersOpen(true);
+          }}>
             {compactDateLabel}
           </button>
-          <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={() => setFiltersOpen(true)}>
+          <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={() => {
+            setDraftFilterDate(agenda.selectedDate);
+            setFiltersOpen(true);
+          }}>
             Filtros{mobileFiltersActiveCount ? ` (${mobileFiltersActiveCount})` : ''}
           </button>
         </>
@@ -199,15 +207,18 @@ export function TurnosPage() {
         description: 'Cambios de fecha, navegación rápida y referencias visuales sin volver al top.',
         content: mobileFiltersContent,
         activeCount: mobileFiltersActiveCount,
-        onApply: () => agenda.setSelectedDate(draftFilterDate),
+        onApply: () => {
+          agenda.setSelectedDate(draftFilterDate);
+          setFiltersOpen(false);
+        },
         onClear: () => {
           setDraftFilterDate(todayDate);
-          agenda.setSelectedDate(todayDate);
         },
         onClose: () => {
           setFiltersOpen(false);
           setDraftFilterDate(agenda.selectedDate);
         },
+        clearDisabled: draftFilterDate === todayDate,
       },
     };
   }, [agenda.activeBarberiaId, agenda.selectedDate, agenda.setSelectedDate, compactDateLabel, draftFilterDate, filtersOpen, handleTodayNavigation, isMobileLayout, isProfessionalPortal, mobileFiltersActiveCount, mobileFiltersContent, todayDate]);

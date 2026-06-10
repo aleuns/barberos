@@ -78,23 +78,38 @@ function stubMatchMedia(matches: boolean) {
 
 function MobileOperationalTestPage() {
   const [filtersOpen, setFiltersOpen] = React.useState(false);
+  const [draftValue, setDraftValue] = React.useState('2026-06-01');
+  const [appliedValue, setAppliedValue] = React.useState('2026-06-01');
   const mobileChrome = React.useMemo(() => ({
     title: 'Turnos',
-    actions: <button type="button" onClick={() => setFiltersOpen(true)}>Filtros</button>,
+    actions: <button type="button" onClick={() => { setDraftValue(appliedValue); setFiltersOpen(true); }}>Filtros{appliedValue !== '2026-06-01' ? ' (1)' : ''}</button>,
     filtersSheet: {
       open: filtersOpen,
       title: 'Filtros de agenda',
       description: 'Controles mobile de agenda',
-      content: <div>Contenido filtros</div>,
-      onApply: () => undefined,
-      onClear: () => undefined,
-      onClose: () => setFiltersOpen(false),
+      content: (
+        <label>
+          Fecha
+          <input aria-label="Fecha" type="date" value={draftValue} onChange={(event) => setDraftValue(event.target.value)} />
+        </label>
+      ),
+      activeCount: appliedValue !== '2026-06-01' ? 1 : 0,
+      onApply: () => {
+        setAppliedValue(draftValue);
+        setFiltersOpen(false);
+      },
+      onClear: () => setDraftValue('2026-06-01'),
+      onClose: () => {
+        setDraftValue(appliedValue);
+        setFiltersOpen(false);
+      },
+      clearDisabled: draftValue === '2026-06-01',
     },
-  }), [filtersOpen]);
+  }), [appliedValue, draftValue, filtersOpen]);
 
   useMobileOperationalChrome(mobileChrome);
 
-  return <div>Contenido turnos</div>;
+  return <div>Aplicada:{appliedValue}</div>;
 }
 
 describe('AppLayout Superadmin global', () => {
@@ -250,6 +265,19 @@ describe('AppLayout Superadmin global', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
     expect(await screen.findByRole('dialog', { name: 'Filtros de agenda' })).not.toBeNull();
-    expect(screen.getByText('Contenido filtros')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Limpiar' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Aplicar' })).not.toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Fecha'), { target: { value: '2026-06-02' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog', { name: 'Filtros de agenda' })).toBeNull();
+    expect(screen.getByText('Aplicada:2026-06-01')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
+    fireEvent.change(screen.getByLabelText('Fecha'), { target: { value: '2026-06-02' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(screen.getByText('Aplicada:2026-06-02')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Filtros (1)' })).not.toBeNull();
   });
 });

@@ -11,6 +11,7 @@ export type MobileFiltersSheetConfig = {
   onClose: () => void;
   applyLabel?: string;
   clearLabel?: string;
+  cancelLabel?: string;
   clearDisabled?: boolean;
 };
 

@@ -195,6 +195,7 @@ function AppLayoutContent() {
               onClear={mobileChrome.filtersSheet.onClear}
               applyLabel={mobileChrome.filtersSheet.applyLabel}
               clearLabel={mobileChrome.filtersSheet.clearLabel}
+              cancelLabel={mobileChrome.filtersSheet.cancelLabel}
               clearDisabled={mobileChrome.filtersSheet.clearDisabled}
             >
               {mobileChrome.filtersSheet.content}
