@@ -192,6 +192,16 @@ const approvedCustomerCancellationRequest = {
   customerCancelledAt: '2026-05-28T13:45:00.000Z',
 } as const;
 
+const reprogramPendingRequest = {
+  ...approvedRequest,
+  id: 'request-approved-change-pending',
+  customerName: 'Ramon Gimenez',
+  status: 'PENDING',
+  approvedTurnoId: 'turno-ramon',
+  customerChangeRequestedAt: '2026-05-29T16:30:00.000Z',
+  customerChangeRequestMessage: 'Necesito correrlo para más tarde.',
+} as const;
+
 const linkedCustomerDifferentNameRequest = {
   ...approvedRequest,
   id: 'request-linked-customer-different-name',
@@ -351,10 +361,13 @@ describe('PublicBookingRequestsPage timezone handling', () => {
 
     fireEvent.click(requestRow);
 
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Solicitud de Juan' })).not.toBeNull());
+    expect(screen.queryByText('Agenda de Luciano Mena')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Editar solicitud' }));
+
     await waitFor(() => expect(screen.queryByDisplayValue('2026-05-26')).not.toBeNull());
     expect(screen.queryByDisplayValue('02:15')).not.toBeNull();
     expect(screen.queryByDisplayValue('02:45')).not.toBeNull();
-    expect(screen.queryByText(/Fecha sincronizada:/)).not.toBeNull();
     expect(screen.queryByText('2026-05-26')).not.toBeNull();
     await waitFor(() => expect(setSelectedDateSpy).toHaveBeenCalledWith('2026-05-26'));
     await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('agenda:2026-05-26'));
@@ -386,7 +399,7 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(`/public-booking-requests/${timezoneRequest.id}/approve`, {}));
     await waitFor(() => expect(refreshAgendaSpy).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('clientes:Juan'));
-    expect(screen.queryByText('Solicitud seleccionada')).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Solicitud de Juan' })).not.toBeNull();
     expect(screen.queryByText('Aprobada')).not.toBeNull();
     expect(screen.queryByTestId('appointments-board')).not.toBeNull();
   });
@@ -402,6 +415,9 @@ describe('PublicBookingRequestsPage timezone handling', () => {
 
     await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
     fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar solicitud' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Editar solicitud' }));
 
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -466,8 +482,8 @@ describe('PublicBookingRequestsPage timezone handling', () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(screen.queryByText('Solicitud seleccionada')).not.toBeNull());
-    expect(screen.queryByDisplayValue('Lucia')).not.toBeNull();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Solicitud de Lucia' })).not.toBeNull());
+    expect(screen.queryByText('Lucia')).not.toBeNull();
     expect(screen.queryByText('Aprobada')).not.toBeNull();
   });
 });
@@ -584,7 +600,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     expect(screen.queryByText('Juan')).toBeNull();
   });
 
-  it('muestra pendientes con Pendiente y Esperando WhatsApp, sin filtro separado ni estados vencidos/terminales', async () => {
+  it('muestra pendientes operativos sin separar Esperando WhatsApp como estado principal', async () => {
     authState.allSucursales = true;
     authState.activeSucursalId = null;
 
@@ -596,7 +612,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
 
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'ACTIVE', date: undefined, sucursalId: undefined } }));
     expect(screen.getAllByText('Pendiente').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Esperando WhatsApp').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Esperando WhatsApp')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Esperando WhatsApp' })).toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
     expect(screen.queryByText('Expirada')).toBeNull();
@@ -637,7 +653,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     );
 
     await waitFor(() => expect(screen.queryByText('Ruben')).not.toBeNull());
-    expect(screen.getAllByText('Esperando WhatsApp').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Pendiente').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Expiradas' }));
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'EXPIRED', date: undefined, sucursalId: 'sucursal-1' } }));
@@ -729,12 +745,11 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/public-booking-requests', { params: { status: 'ACTIVE', date: undefined, sucursalId: undefined } }));
     fireEvent.click(screen.getByText('Camila').closest('button') as HTMLButtonElement);
 
-    await waitFor(() => expect(screen.queryByText(/Falta que envíe el mensaje por WhatsApp para continuar la conversación/i)).not.toBeNull());
-    expect(screen.queryByText('BF-WAIT-001')).not.toBeNull();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Solicitud de Camila' })).not.toBeNull());
+    expect(screen.queryByText(/Pendiente · Sucursal Caballito/i)).not.toBeNull();
+    expect(screen.queryByText('Comunicación')).not.toBeNull();
+    expect(screen.queryByText('WhatsApp:')).not.toBeNull();
     expect(screen.queryByText('Detalle bloqueado en: Sucursal Caballito')).not.toBeNull();
-    expect(screen.queryByText('Este detalle mantiene la sucursal original de la solicitud y no se puede cambiar desde acá.')).not.toBeNull();
-    expect((screen.getByLabelText('Profesional') as HTMLSelectElement).value).toBe('barbero-2');
-    expect(screen.queryByRole('option', { name: 'Mateo Suarez' })).not.toBeNull();
     expect((screen.getByRole('button', { name: 'Aprobar y crear turno' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Copiar resumen' })).not.toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
@@ -747,8 +762,44 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Editar solicitud' }));
     await waitFor(() => expect((screen.getByLabelText('Profesional') as HTMLSelectElement).value).toBe('barbero-2'));
     expect(screen.queryAllByText('Sucursal Caballito').length).toBeGreaterThan(0);
+  });
+
+  it('muestra una solicitud con pedido de reprogramación como pendiente y la deja en pendientes', async () => {
+    getMock.mockImplementation(async (url: string, config?: { params?: { status?: string; sucursalId?: string } }) => {
+      if (url === '/public-booking-requests') {
+        if (config?.params?.status === 'ACTIVE') {
+          return { data: [reprogramPendingRequest] };
+        }
+
+        return { data: [] };
+      }
+
+      if (url === `/public-booking-requests/${reprogramPendingRequest.id}`) {
+        return { data: reprogramPendingRequest };
+      }
+
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Ramon Gimenez')).not.toBeNull());
+    expect(screen.getByRole('heading', { name: 'Solicitudes pendientes' })).toBeTruthy();
+    expect(screen.getAllByText('Pendiente').length).toBeGreaterThan(0);
+    expect(screen.getByText('Pidió reprogramar')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Ramon Gimenez').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.queryByText('El cliente pidió reprogramar desde el portal.')).not.toBeNull());
+    expect(screen.queryByText('Registrado el 29/05/2026 16:30.')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Editar solicitud' })).toBeTruthy();
   });
 
   it('al seleccionar una solicitud de otra sucursal y profesional sincroniza la agenda derecha a ese contexto', async () => {
@@ -911,13 +962,14 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     );
 
     fireEvent.click(await screen.findByRole('button', { name: 'Aprobadas' }));
+    expect(screen.getByRole('heading', { name: 'Solicitudes aprobadas' })).toBeTruthy();
 
     await waitFor(() => expect(screen.queryByText('Josefina')).not.toBeNull());
     expect(screen.getAllByText('Cliente pidió cancelación').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByText('Josefina').closest('button') as HTMLButtonElement);
 
-    await waitFor(() => expect(screen.queryByText('El cliente pidió cancelar este turno desde el portal público, pero la solicitud sigue aprobada hasta que la barbería la gestione.')).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText('El cliente pidió cancelar desde el portal.')).not.toBeNull());
     expect(screen.queryByText('Registrado el 28/05/2026 13:45.')).not.toBeNull();
   });
 
@@ -950,6 +1002,7 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     expect(screen.queryByText('Rodolfo Moreno')).toBeNull();
 
     fireEvent.click(screen.getByText('Ale').closest('button') as HTMLButtonElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar solicitud' }));
 
     await waitFor(() => expect(screen.queryByDisplayValue('Ale')).not.toBeNull());
     expect(screen.queryByText(/Cliente vinculado/)).not.toBeNull();

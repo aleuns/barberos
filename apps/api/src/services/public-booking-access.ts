@@ -418,6 +418,7 @@ export async function requestPublicBookingCustomerChange(
     await tx.publicBookingRequest.update({
       where: { id: record.publicBookingRequest.id },
       data: {
+        status: 'PENDING',
         customerChangeRequestedAt: new Date(),
         customerChangeRequestMessage: message,
         customerChangeRequestedDatePreference: input.requestedDate?.trim() || null,

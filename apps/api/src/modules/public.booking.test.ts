@@ -2625,3 +2625,65 @@ test('POST /api/public/booking-access/:token/cancel sobre solicitud aprobada con
     await app.close();
   }
 });
+
+test('POST /api/public/booking-access/:token/request-change sobre solicitud aprobada la devuelve a PENDING', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const requestChangeResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/request-change`,
+      payload: {
+        message: 'Necesito reprogramar por un cambio personal.',
+      },
+    });
+
+    assert.equal(requestChangeResponse.statusCode, 200);
+    const responseBody = requestChangeResponse.json() as { booking: { status: string; customerActions: { changeRequestedAt?: string | null } } };
+    assert.equal(responseBody.booking.status, 'PENDING');
+    assert.ok(responseBody.booking.customerActions.changeRequestedAt);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(updatedRequest.status, 'PENDING');
+    assert.ok(updatedRequest.customerChangeRequestedAt);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
