@@ -23,6 +23,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../lib/auth';
@@ -431,121 +432,125 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
   const superadminName = user ? `${user.nombre} ${user.apellido}`.trim() : 'Administrador Sistema';
   const activeSuperadminAccount = barberias.find((item) => item.id === activeBarberiaId) ?? null;
 
-  if (canAccessSystem) {
+  function renderSidebarFrame(content: ReactNode, mode: 'desktop' | 'mobile') {
+    return (
+      <aside className={`app-sidebar ${mode === 'desktop' ? 'app-sidebar-desktop' : 'app-sidebar-mobile'} ${collapsed ? 'app-sidebar-collapsed' : ''} ${mode === 'mobile' && mobileOpen ? 'app-sidebar-open' : ''}`}>
+        {content}
+      </aside>
+    );
+  }
+
+  function renderSuperadminSidebarContent() {
     return (
       <>
-        <div className={`sidebar-backdrop ${mobileOpen ? 'sidebar-backdrop-open' : ''}`} onClick={onCloseMobile} aria-hidden={!mobileOpen} />
-        <aside className={`app-sidebar ${collapsed ? 'app-sidebar-collapsed' : ''} ${mobileOpen ? 'app-sidebar-open' : ''}`}>
-          <div className="sidebar-header-row">
-            <BrandLogo collapsed={collapsed} />
-            <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
-              {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-            </button>
-            <button type="button" onClick={onCloseMobile} className="sidebar-icon-button xl:hidden" aria-label={t('common.aria.closeNavigation')}>
-              <X size={18} />
-            </button>
+        <div className="sidebar-header-row">
+          <BrandLogo collapsed={collapsed} />
+          <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button type="button" onClick={onCloseMobile} className="sidebar-icon-button xl:hidden" aria-label={t('common.aria.closeNavigation')}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <nav className="sidebar-scroll mt-8 flex-1 space-y-3 overflow-y-auto pr-2">
+          <div className="space-y-3">
+            <SidebarGroupBlock
+              group={superadminDashboardGroup}
+              collapsed={collapsed}
+              expanded={Boolean(superadminDashboardExpanded)}
+              onToggle={() => toggleGroup(superadminDashboardGroup.key)}
+              onNavigate={() => {
+                if (collapsed) {
+                  onToggleCollapse();
+                  return;
+                }
+                handleNavigate();
+              }}
+            />
           </div>
 
-          <nav className="sidebar-scroll mt-8 flex-1 space-y-3 overflow-y-auto pr-2">
-            <div className="space-y-3">
-              <SidebarGroupBlock
-                group={superadminDashboardGroup}
-                collapsed={collapsed}
-                expanded={Boolean(superadminDashboardExpanded)}
-                onToggle={() => toggleGroup(superadminDashboardGroup.key)}
-                onNavigate={() => {
-                  if (collapsed) {
-                    onToggleCollapse();
-                    return;
-                  }
-                  handleNavigate();
-                }}
-              />
+          <div className="sidebar-divider" />
+
+          <div className="space-y-2">
+            <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+            <SidebarLeafLink key="superadmin-usuarios" item={{ key: 'superadmin-usuarios', label: 'Usuarios', path: '/app/sistema/usuarios', icon: <Users size={18} />, activePaths: ['/app/sistema/usuarios'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+            <SidebarLeafLink key="superadmin-beneficios" item={{ key: 'superadmin-beneficios', label: 'Beneficios', path: '/app/sistema/beneficios', icon: <Gift size={18} />, activePaths: ['/app/sistema/beneficios'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+            <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referentes', path: '/app/sistema/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+            <SidebarLeafLink key="superadmin-notificaciones" item={{ key: 'superadmin-notificaciones', label: 'Notificaciones', path: '/app/sistema/notificaciones', icon: <Bell size={18} />, activePaths: ['/app/sistema/notificaciones'] }} collapsed={collapsed} onNavigate={handleNavigate} />
+          </div>
+
+          <div className="sidebar-divider" />
+
+          <div className="space-y-3">
+            <SidebarGroupBlock
+              group={superadminConfigurationGroup}
+              collapsed={collapsed}
+              expanded={Boolean(superadminConfigurationExpanded)}
+              onToggle={() => toggleGroup(superadminConfigurationGroup.key)}
+              onNavigate={() => {
+                if (collapsed) {
+                  onToggleCollapse();
+                  return;
+                }
+                handleNavigate();
+              }}
+            />
+          </div>
+        </nav>
+
+        <div className="border-t border-white/10 pt-4">
+          {collapsed ? (
+            <div className="flex flex-col items-center gap-2">
+              <Link
+                to="/app/configuracion/seguridad"
+                title="Cuenta"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-stone-100 transition hover:bg-white/10"
+                onClick={handleNavigate}
+              >
+                <UserCircle2 size={16} />
+              </Link>
+              <button
+                type="button"
+                title="Salir"
+                onClick={logout}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-stone-100 transition hover:bg-white/10"
+              >
+                <LogOut size={16} />
+              </button>
             </div>
-
-            <div className="sidebar-divider" />
-
-            <div className="space-y-2">
-              <SidebarLeafLink key="superadmin-cuentas" item={{ key: 'superadmin-cuentas', label: 'Cuentas', path: '/app/sistema/cuentas', icon: <Users size={18} />, activePaths: ['/app/sistema/cuentas'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-              <SidebarLeafLink key="superadmin-usuarios" item={{ key: 'superadmin-usuarios', label: 'Usuarios', path: '/app/sistema/usuarios', icon: <Users size={18} />, activePaths: ['/app/sistema/usuarios'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-              <SidebarLeafLink key="superadmin-beneficios" item={{ key: 'superadmin-beneficios', label: 'Beneficios', path: '/app/sistema/beneficios', icon: <Gift size={18} />, activePaths: ['/app/sistema/beneficios'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-              <SidebarLeafLink key="superadmin-referidos" item={{ key: 'superadmin-referidos', label: 'Referentes', path: '/app/sistema/referidos', icon: <Gift size={18} />, activePaths: ['/app/sistema/referidos'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-              <SidebarLeafLink key="superadmin-notificaciones" item={{ key: 'superadmin-notificaciones', label: 'Notificaciones', path: '/app/sistema/notificaciones', icon: <Bell size={18} />, activePaths: ['/app/sistema/notificaciones'] }} collapsed={collapsed} onNavigate={handleNavigate} />
-            </div>
-
-            <div className="sidebar-divider" />
-
-            <div className="space-y-3">
-              <SidebarGroupBlock
-                group={superadminConfigurationGroup}
-                collapsed={collapsed}
-                expanded={Boolean(superadminConfigurationExpanded)}
-                onToggle={() => toggleGroup(superadminConfigurationGroup.key)}
-                onNavigate={() => {
-                  if (collapsed) {
-                    onToggleCollapse();
-                    return;
-                  }
-                  handleNavigate();
-                }}
-              />
-            </div>
-          </nav>
-
-          <div className="border-t border-white/10 pt-4">
-            {collapsed ? (
-              <div className="flex flex-col items-center gap-2">
+          ) : (
+            <div className="rounded-3xl border border-white/10 bg-white/5 px-4 py-3 text-stone-100">
+              <p className="text-sm font-semibold leading-5">Superadmin · {superadminName}</p>
+              <p className="mt-1 text-xs text-stone-400">{activeSuperadminAccount?.nombre ?? 'Sin cuenta activa'}</p>
+              <div className="mt-3 flex gap-2">
                 <Link
                   to="/app/configuracion/seguridad"
-                  title="Cuenta"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-stone-100 transition hover:bg-white/10"
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-stone-100 transition hover:bg-white/10"
                   onClick={handleNavigate}
                 >
-                  <UserCircle2 size={16} />
+                  <UserCircle2 size={14} />
+                  Cuenta
                 </Link>
                 <button
                   type="button"
-                  title="Salir"
                   onClick={logout}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-stone-100 transition hover:bg-white/10"
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-stone-100 transition hover:bg-white/10"
                 >
-                  <LogOut size={16} />
+                  <LogOut size={14} />
+                  Salir
                 </button>
               </div>
-            ) : (
-              <div className="rounded-3xl border border-white/10 bg-white/5 px-4 py-3 text-stone-100">
-                <p className="text-sm font-semibold leading-5">Superadmin · {superadminName}</p>
-                <p className="mt-1 text-xs text-stone-400">{activeSuperadminAccount?.nombre ?? 'Sin cuenta activa'}</p>
-                <div className="mt-3 flex gap-2">
-                  <Link
-                    to="/app/configuracion/seguridad"
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-stone-100 transition hover:bg-white/10"
-                    onClick={handleNavigate}
-                  >
-                    <UserCircle2 size={14} />
-                    Cuenta
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={logout}
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-stone-100 transition hover:bg-white/10"
-                  >
-                    <LogOut size={14} />
-                    Salir
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </aside>
+            </div>
+          )}
+        </div>
       </>
     );
   }
 
-  return (
-    <>
-      <div className={`sidebar-backdrop ${mobileOpen ? 'sidebar-backdrop-open' : ''}`} onClick={onCloseMobile} aria-hidden={!mobileOpen} />
-      <aside className={`app-sidebar ${collapsed ? 'app-sidebar-collapsed' : ''} ${mobileOpen ? 'app-sidebar-open' : ''}`}>
+  function renderOperationalSidebarContent() {
+    return (
+      <>
         <div className="sidebar-header-row">
           <BrandLogo collapsed={collapsed} />
           <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
@@ -592,7 +597,23 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
             ))}
           </div>
         </nav>
-      </aside>
+      </>
+    );
+  }
+
+  const sidebarContent = canAccessSystem ? renderSuperadminSidebarContent() : renderOperationalSidebarContent();
+  const mobileSidebarLayer = mobileOpen ? createPortal(
+    <>
+      <div className={`sidebar-backdrop ${mobileOpen ? 'sidebar-backdrop-open' : ''}`} onClick={onCloseMobile} aria-hidden={!mobileOpen} />
+      {renderSidebarFrame(sidebarContent, 'mobile')}
+    </>,
+    document.body,
+  ) : null;
+
+  return (
+    <>
+      {renderSidebarFrame(sidebarContent, 'desktop')}
+      {mobileSidebarLayer}
     </>
   );
 }

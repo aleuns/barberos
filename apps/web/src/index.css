@@ -27,7 +27,15 @@ a {
 
 @layer components {
   .app-sidebar {
-    @apply fixed inset-y-0 left-0 z-40 flex w-[310px] max-w-[86vw] -translate-x-full flex-col border-r border-white/10 bg-[#0b0b0b] px-2.5 py-6 text-white shadow-[0_30px_80px_rgba(0,0,0,0.55)] transition duration-300 xl:sticky xl:top-0 xl:h-screen xl:translate-x-0;
+    @apply flex flex-col border-r border-white/10 bg-[#0b0b0b] px-2.5 py-6 text-white shadow-[0_30px_80px_rgba(0,0,0,0.55)] transition duration-300;
+  }
+
+  .app-sidebar-desktop {
+    @apply hidden xl:sticky xl:top-0 xl:flex xl:h-screen xl:w-[310px] xl:translate-x-0;
+  }
+
+  .app-sidebar-mobile {
+    @apply fixed inset-y-0 left-0 z-[110] w-[min(84vw,340px)] -translate-x-full xl:hidden;
   }
 
   .app-sidebar-open {
@@ -39,7 +47,7 @@ a {
   }
 
   .sidebar-backdrop {
-    @apply pointer-events-none fixed inset-0 z-30 bg-black/55 opacity-0 transition xl:hidden;
+    @apply pointer-events-none fixed inset-0 z-[100] bg-black/55 opacity-0 transition xl:hidden;
   }
 
   .sidebar-backdrop-open {

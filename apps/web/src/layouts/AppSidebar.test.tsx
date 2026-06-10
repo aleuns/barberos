@@ -264,4 +264,26 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Notificaciones')).toBeNull();
     expect(screen.queryByText('Compras')).toBeNull();
   });
+
+  it('renderiza el drawer mobile como capa global por portal y bloquea scroll del body', () => {
+    render(
+      <MemoryRouter initialEntries={['/app/turnos']}>
+        <AppSidebar collapsed={false} mobileOpen onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    expect(document.body.style.overflow).toBe('hidden');
+
+    const closeButtons = screen.getAllByRole('button', { name: 'common.aria.closeNavigation' });
+    const mobileCloseButton = closeButtons.find((button) => button.closest('aside')?.className.includes('app-sidebar-mobile'));
+    const mobileAside = mobileCloseButton?.closest('aside');
+    const backdrop = document.body.querySelector('.sidebar-backdrop');
+
+    expect(mobileAside).not.toBeNull();
+    expect(mobileAside?.parentElement).toBe(document.body);
+    expect(mobileAside?.className.includes('app-sidebar-mobile')).toBe(true);
+    expect(mobileAside?.className.includes('app-sidebar-open')).toBe(true);
+    expect(backdrop?.parentElement).toBe(document.body);
+    expect(backdrop?.className.includes('sidebar-backdrop-open')).toBe(true);
+  });
 });
