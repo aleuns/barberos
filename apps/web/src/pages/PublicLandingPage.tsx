@@ -671,10 +671,10 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setSuccessMessage(null);
     setSubmitError(null);
     setBookingStep('selection');
-    if (isMobileLayout && mobileBookingStep === 'summary') {
-      setMobileBookingStep('datetime');
+    if (isMobileLayout) {
+      setMobileBookingStep((current) => (current === 'summary' ? 'datetime' : current));
     }
-  }, [isMobileLayout, mobileBookingStep, selectedDate]);
+  }, [isMobileLayout, selectedDate]);
 
   useEffect(() => {
     setSelectedSlotKey('');

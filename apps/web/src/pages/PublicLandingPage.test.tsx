@@ -350,6 +350,13 @@ describe('PublicLandingPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /10:00 - 10:30/i }));
     await waitFor(() => expect((screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement).disabled).toBe(false));
 
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    await waitFor(() => expect(screen.getByText('Paso 4 de 4')).toBeTruthy());
+    expect(screen.getByPlaceholderText('Nombre y apellido')).toBeTruthy();
+    expect(screen.getByLabelText('WhatsApp o teléfono')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
+    expect(screen.getByText('Paso 3 de 4')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Atrás' }));
     expect(screen.getByText('Paso 2 de 4')).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: /Corte y lavado/i }) as HTMLInputElement).checked).toBe(true);
