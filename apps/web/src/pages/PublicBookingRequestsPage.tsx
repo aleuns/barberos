@@ -361,8 +361,6 @@ export function PublicBookingRequestsPage() {
   const isRequestsContextReady = !authLoading
     && Boolean(activeBarberiaId)
     && (allSucursales || sucursales.length === 0 || Boolean(activeSucursalId));
-  const currentScreenTitle = 'Solicitudes publicas';
-
   const openRequest = useCallback((requestId: string) => {
     setSelectedRequestId(requestId);
     setSearchParams((current) => {
@@ -891,24 +889,23 @@ export function PublicBookingRequestsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-sm uppercase tracking-[0.2em] text-copper">Reservas públicas</p>
-          <h1 className="font-display text-4xl text-ink">{currentScreenTitle}</h1>
-          <p className="mt-2 text-sm text-stone-600">
-            {impersonation?.active
-              ? `Estás viendo la misma bandeja operativa que usa el Owner de ${impersonation.targetBusinessName ?? account?.businessName ?? 'esta cuenta'}.`
-              : selectedRequest
-                ? `${operationalStatus?.label ?? 'Solicitud'} · ${selectedRequest.sucursal.nombre}`
+      {!selectedRequestId ? (
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-sm uppercase tracking-[0.2em] text-copper">Reservas públicas</p>
+            <h1 className="font-display text-4xl text-ink">Solicitudes publicas</h1>
+            <p className="mt-2 text-sm text-stone-600">
+              {impersonation?.active
+                ? `Estás viendo la misma bandeja operativa que usa el Owner de ${impersonation.targetBusinessName ?? account?.businessName ?? 'esta cuenta'}.`
                 : 'Mostrá sólo lo necesario para decidir qué solicitud requiere acción.'}
-          </p>
+            </p>
+          </div>
+          <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600 shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Sucursal activa</p>
+            <p className="mt-2 font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
+          </div>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600 shadow-sm">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Sucursal activa</p>
-          <p className="mt-2 font-semibold text-ink">{activeBranch?.nombre ?? 'Sucursal no disponible'}</p>
-          {selectedRequest?.sucursal ? <p className="mt-1 text-xs text-copper">Detalle bloqueado en: {selectedRequest.sucursal.nombre}</p> : null}
-        </div>
-      </div>
+      ) : null}
 
       {error ? <div className="rounded-3xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">{error}</div> : null}
       {successMessage ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">{successMessage}</div> : null}

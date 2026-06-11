@@ -746,10 +746,13 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     fireEvent.click(screen.getByText('Camila').closest('button') as HTMLButtonElement);
 
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Solicitud de Camila' })).not.toBeNull());
-    expect(screen.queryByText(/Pendiente · Sucursal Caballito/i)).not.toBeNull();
+    expect(screen.queryAllByText('Pendiente').length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('Sucursal Caballito').length).toBeGreaterThan(0);
     expect(screen.queryByText('Comunicación')).not.toBeNull();
     expect(screen.queryByText('WhatsApp:')).not.toBeNull();
-    expect(screen.queryByText('Detalle bloqueado en: Sucursal Caballito')).not.toBeNull();
+    expect(screen.queryByText('Reservas públicas')).toBeNull();
+    expect(screen.queryByText('Solicitudes publicas')).toBeNull();
+    expect(screen.queryByText('Sucursal activa')).toBeNull();
     expect((screen.getByRole('button', { name: 'Aprobar y crear turno' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Copiar resumen' })).not.toBeNull();
     expect(screen.queryByText('WAITING_WHATSAPP_CONFIRMATION')).toBeNull();
