@@ -361,9 +361,7 @@ export function PublicBookingRequestsPage() {
   const isRequestsContextReady = !authLoading
     && Boolean(activeBarberiaId)
     && (allSucursales || sucursales.length === 0 || Boolean(activeSucursalId));
-  const currentScreenTitle = selectedRequest
-    ? `Solicitud de ${selectedRequest.customerName}`
-    : formatRequestFilterTitle(statusFilter);
+  const currentScreenTitle = 'Solicitudes publicas';
 
   const openRequest = useCallback((requestId: string) => {
     setSelectedRequestId(requestId);
@@ -921,11 +919,69 @@ export function PublicBookingRequestsPage() {
             <div>
               <p className="text-sm uppercase tracking-[0.18em] text-copper">Bandeja</p>
               <h2 className="font-display text-2xl text-ink">{formatRequestFilterTitle(statusFilter)}</h2>
-              <p className="mt-2 text-sm text-stone-600">{loadingList ? 'Actualizando solicitudes…' : `${filteredRequests.length} ${filteredRequests.length === 1 ? 'caso visible' : 'casos visibles'} para el filtro actual.`}</p>
+              <p className="mt-2 text-sm text-stone-600">{loadingList ? 'Actualizando solicitudes...' : `${filteredRequests.length} ${filteredRequests.length === 1 ? 'caso visible' : 'casos visibles'} para el filtro actual.`}</p>
             </div>
           </div>
 
-          {loadingList ? <div className="px-4 py-6 text-sm text-stone-500">Cargando solicitudes…</div> : null}
+          {!isMobileLayout ? (
+            <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+              <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar</span>
+                <input
+                  type="search"
+                  className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+                  placeholder="Cliente, teléfono, servicio, barbero o sucursal"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+
+              <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Fecha</span>
+                <input
+                  type="date"
+                  className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none"
+                  value={dateFilter}
+                  onChange={(event) => setDateFilter(event.target.value)}
+                />
+              </label>
+
+              <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4 lg:col-span-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Estado</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {statusOptions.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`rounded-full px-3 py-2 text-xs font-semibold ${statusFilter === option.value ? 'bg-ink text-white' : 'border border-stone-200 bg-white text-stone-700'}`}
+                          onClick={() => setStatusFilter(option.value)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-60"
+                    disabled={statusFilter === 'ACTIVE' && !search.trim() && !dateFilter}
+                    onClick={() => {
+                      setStatusFilter('ACTIVE');
+                      setSearch('');
+                      setDateFilter('');
+                    }}
+                  >
+                    Limpiar filtros
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {loadingList ? <div className="px-4 py-6 text-sm text-stone-500">Cargando solicitudes...</div> : null}
           {!loadingList && filteredRequests.length === 0 ? <div className="px-4 py-6 text-sm text-stone-500">No hay solicitudes para los filtros actuales.</div> : null}
 
           {!loadingList && filteredRequests.length > 0 ? (
@@ -947,7 +1003,11 @@ export function PublicBookingRequestsPage() {
                           <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${requestOperationalStatus.className}`}>{requestOperationalStatus.label}</span>
                           <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{request.sucursal.nombre}</span>
                         </div>
-                        <p className="mt-2 text-sm text-stone-600">{formatRequestDateDisplay(request.requestedStartsAt)} · {formatLocalTimeInput(request.requestedStartsAt)} - {formatLocalTimeInput(request.requestedEndsAt)}</p>
+                        <p className="mt-2 text-sm text-stone-600">
+                          <span>{formatRequestDateDisplay(request.requestedStartsAt)}</span>
+                          <span>{' · '}</span>
+                          <span>{formatLocalTimeInput(request.requestedStartsAt)} - {formatLocalTimeInput(request.requestedEndsAt)}</span>
+                        </p>
                         <p className="mt-1 text-sm text-stone-600">{request.barber ? `${request.barber.nombre} ${request.barber.apellido}` : 'Sin profesional'} · {request.service.nombre}</p>
                         {request.customerChangeRequestedAt ? <p className="mt-2 text-sm font-medium text-sky-700">Pidió reprogramar</p> : null}
                         {request.customerCancelledAt && request.status !== 'CANCELLED' ? <p className="mt-2 text-sm font-medium text-amber-700">Cliente pidió cancelación</p> : null}
@@ -964,7 +1024,7 @@ export function PublicBookingRequestsPage() {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
           <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
             {!selectedRequest ? (
-              <div className="px-4 py-8 text-sm text-stone-500">Cargando solicitud…</div>
+              <div className="px-4 py-8 text-sm text-stone-500">Cargando solicitud...</div>
             ) : (
               <div className={`space-y-4 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]' : ''}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
@@ -1070,12 +1130,12 @@ export function PublicBookingRequestsPage() {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {canManageRequest ? (
+                      {selectedRequest ? (
                         <button type="button" className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => setIsEditingRequest(true)}>
                           Editar solicitud
                         </button>
                       ) : null}
-                      {!isMobileLayout ? (
+                      {!isMobileLayout && primaryActionLabel !== 'Editar solicitud' ? (
                         <button type="button" className="rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => canResolveWithCurrentApproveFlow ? void handleApprove() : setIsEditingRequest(true)} disabled={processingAction !== null || Boolean(canResolveWithCurrentApproveFlow && approvalDisabledReason)}>
                           {primaryActionLabel}
                         </button>
@@ -1103,6 +1163,12 @@ export function PublicBookingRequestsPage() {
                         <input className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.customerEmail} onChange={(event) => setRequestForm((current) => ({ ...current, customerEmail: event.target.value }))} />
                       </label>
                     </div>
+
+                    {selectedRequest.customer && `${selectedRequest.customer.nombre} ${selectedRequest.customer.apellido}`.trim() !== selectedRequest.customerName.trim() ? (
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                        Cliente vinculado: <span className="font-semibold text-ink">{selectedRequest.customer.nombre} {selectedRequest.customer.apellido}</span>
+                      </div>
+                    ) : null}
 
                     <div className="grid gap-3 sm:grid-cols-3">
                       <label className="text-sm text-stone-700">
@@ -1180,7 +1246,7 @@ export function PublicBookingRequestsPage() {
                   <MobileEditActionBar
                     fixedBottom
                     secondaryLabel={isEditingRequest ? (savingRequest ? 'Guardando...' : 'Guardar') : 'Editar'}
-                    primaryLabel={isEditingRequest ? 'Cerrar' : primaryActionLabel}
+                    primaryLabel={isEditingRequest ? 'Cerrar' : (primaryActionLabel === 'Aprobar y crear turno' ? 'Aprobar' : primaryActionLabel)}
                     onSecondary={() => {
                       if (isEditingRequest) {
                         void handleSaveRequest();
@@ -1215,7 +1281,11 @@ export function PublicBookingRequestsPage() {
             <div>
               <p className="text-sm uppercase tracking-[0.18em] text-copper">Agenda</p>
               <h2 className="font-display text-2xl text-ink">Agenda de {selectedBarber ? `${selectedBarber.nombre} ${selectedBarber.apellido}` : 'profesional'}</h2>
-              <p className="mt-2 text-sm text-stone-600">{requestForm.requestedDate || agenda.selectedDate} · {selectedRequest?.sucursal.nombre ?? activeBranch?.nombre ?? 'Sin sucursal'}</p>
+              <p className="mt-2 text-sm text-stone-600">
+                <span>{requestForm.requestedDate || agenda.selectedDate}</span>
+                <span>{' · '}</span>
+                <span>{selectedRequest?.sucursal.nombre ?? activeBranch?.nombre ?? 'Sin sucursal'}</span>
+              </p>
             </div>
             {canManagePublicBookingSettings ? (
               <Link to="/app/configuracion/reservas-publicas" className="text-sm font-semibold text-copper underline underline-offset-4">
