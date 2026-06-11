@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Prisma, TwoFactorMethod } from '@prisma/client';
-import { INITIAL_TRIAL_DAYS, JwtPayload, loginSchema, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
+import { INITIAL_TRIAL_DAYS, JwtPayload, loginSchema, normalizeMarketingCampaignCode, registerSchema, revokeTrustedDeviceSchema, trustedDeviceHeaderName, twoFactorTotpSetupConfirmSchema, twoFactorVerifySchema } from '@barberos/shared';
 import { z } from 'zod';
 import { buildAccessDecision } from '../lib/account-access';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -29,6 +29,11 @@ let phoneVerificationStorageWarningLogged = false;
 const PHONE_VERIFICATION_TTL_MINUTES = 10;
 const PHONE_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
 const PHONE_VERIFICATION_MAX_ATTEMPTS = 5;
+
+function trimToNullable(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
 
 const activeAccessOverlaysInclude: Prisma.Cuenta$accessOverlaysArgs = {
   where: { status: 'ACTIVE' },
@@ -1265,6 +1270,86 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             ? 'Registramos tu cuenta, pero el código promocional ya no estaba disponible.'
             : 'Registramos tu cuenta, pero el beneficio comercial asociado al código de invitación ya no estaba disponible.',
         };
+      }
+    }
+
+    if (createdAccountId) {
+      const campaignLookupCode = normalizeMarketingCampaignCode(input.campaignCode ?? input.utmCampaign ?? '');
+
+      try {
+        const [campaign, prospect, referralCode, benefitCode] = await Promise.all([
+          campaignLookupCode
+            ? prisma.marketingCampaign.findUnique({
+              where: { code: campaignLookupCode },
+              select: { id: true },
+            })
+            : Promise.resolve(null),
+          input.prospectId
+            ? prisma.marketingProspect.findUnique({
+              where: { id: input.prospectId },
+              select: { id: true },
+            })
+            : Promise.resolve(null),
+          input.referralCode
+            ? prisma.referralCode.findUnique({
+              where: { code: input.referralCode },
+              select: { id: true },
+            })
+            : Promise.resolve(null),
+          input.benefitCode
+            ? prisma.benefitCode.findUnique({
+              where: { code: input.benefitCode },
+              select: { id: true },
+            })
+            : Promise.resolve(null),
+        ]);
+
+        if (
+          campaignLookupCode
+          || input.prospectId
+          || input.referralCode
+          || input.benefitCode
+          || input.utmSource
+          || input.utmMedium
+          || input.utmCampaign
+          || input.utmContent
+          || input.utmTerm
+        ) {
+          await prisma.marketingAttribution.upsert({
+            where: { accountId: createdAccountId },
+            update: {
+              prospectId: prospect?.id ?? null,
+              campaignId: campaign?.id ?? null,
+              referralCodeId: referralCode?.id ?? null,
+              benefitCodeId: benefitCode?.id ?? null,
+              rawCampaignCode: campaignLookupCode || null,
+              rawReferralCode: input.referralCode ?? null,
+              rawBenefitCode: input.benefitCode ?? null,
+              utmSource: trimToNullable(input.utmSource),
+              utmMedium: trimToNullable(input.utmMedium),
+              utmCampaign: trimToNullable(input.utmCampaign),
+              utmContent: trimToNullable(input.utmContent),
+              utmTerm: trimToNullable(input.utmTerm),
+            },
+            create: {
+              accountId: createdAccountId,
+              prospectId: prospect?.id ?? null,
+              campaignId: campaign?.id ?? null,
+              referralCodeId: referralCode?.id ?? null,
+              benefitCodeId: benefitCode?.id ?? null,
+              rawCampaignCode: campaignLookupCode || null,
+              rawReferralCode: input.referralCode ?? null,
+              rawBenefitCode: input.benefitCode ?? null,
+              utmSource: trimToNullable(input.utmSource),
+              utmMedium: trimToNullable(input.utmMedium),
+              utmCampaign: trimToNullable(input.utmCampaign),
+              utmContent: trimToNullable(input.utmContent),
+              utmTerm: trimToNullable(input.utmTerm),
+            },
+          });
+        }
+      } catch {
+        // Attribution must remain observational and never block account creation.
       }
     }
 

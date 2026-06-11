@@ -1,8 +1,8 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
-import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { accountPlanSchema, accountPlanToPaidPlanId, buildRegisterPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
 import { buildAccessDecision } from '../lib/account-access';
@@ -402,6 +402,55 @@ const benefitCodeApplyByCodeSchema = benefitCodeApplySchema.extend({
   code: z.string().trim().min(1).max(40),
 });
 
+const marketingCampaignQuerySchema = z.object({
+  q: z.string().trim().min(1).optional(),
+  status: z.nativeEnum(MarketingCampaignStatus).optional(),
+});
+
+const marketingCampaignCreateSchema = z.object({
+  code: z.string().trim().min(2).max(80),
+  name: z.string().trim().min(2).max(140),
+  description: z.string().trim().max(1000).nullable().optional(),
+  status: z.nativeEnum(MarketingCampaignStatus).default(MarketingCampaignStatus.DRAFT),
+  channel: z.string().trim().max(80).nullable().optional(),
+  utmSource: z.string().trim().max(120).nullable().optional(),
+  utmMedium: z.string().trim().max(120).nullable().optional(),
+  landingPath: z.string().trim().max(300).nullable().optional(),
+  defaultBenefitCodeId: z.string().trim().min(1).nullable().optional(),
+  startsAt: z.string().trim().datetime().nullable().optional(),
+  endsAt: z.string().trim().datetime().nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+const marketingCampaignUpdateSchema = marketingCampaignCreateSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
+});
+
+const marketingProspectQuerySchema = z.object({
+  q: z.string().trim().min(1).optional(),
+  status: z.nativeEnum(MarketingProspectStatus).optional(),
+  campaignId: z.string().trim().min(1).optional(),
+});
+
+const marketingProspectCreateSchema = z.object({
+  fullName: z.string().trim().min(2).max(160),
+  businessName: z.string().trim().max(160).nullable().optional(),
+  instagram: z.string().trim().max(160).nullable().optional(),
+  city: z.string().trim().max(120).nullable().optional(),
+  whatsapp: z.string().trim().max(40).nullable().optional(),
+  email: z.string().trim().email().nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+  campaignId: z.string().trim().min(1).nullable().optional(),
+  source: z.nativeEnum(MarketingProspectSource).default(MarketingProspectSource.MANUAL),
+  status: z.nativeEnum(MarketingProspectStatus).default(MarketingProspectStatus.NEW),
+});
+
+const marketingProspectUpdateSchema = marketingProspectCreateSchema.partial().extend({
+  convertedAccountId: z.string().trim().min(1).nullable().optional(),
+}).refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
+});
+
 type BenefitAssignmentListStatus = z.infer<typeof benefitAssignmentsQuerySchema>['status'];
 
 type BenefitActorSummary = {
@@ -421,6 +470,25 @@ function normalizeBenefitTemplateCode(value: string) {
 
 function addDays(date: Date, days: number) {
   return new Date(date.getTime() + (days * 24 * 60 * 60 * 1000));
+}
+
+function buildMarketingCampaignSharePath(input: {
+  campaignCode: string;
+  defaultBenefitCode?: {
+    code: string;
+    template?: { effectivePlan: AccountPlan | null } | null;
+  } | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+}) {
+  return buildRegisterPath({
+    plan: input.defaultBenefitCode?.template?.effectivePlan ?? 'PROFESSIONAL',
+    benefitCode: input.defaultBenefitCode?.code ?? undefined,
+    campaignCode: input.campaignCode,
+    utmSource: input.utmSource,
+    utmMedium: input.utmMedium,
+    utmCampaign: input.campaignCode,
+  });
 }
 
 function getEffectiveBenefitLifecycleStatus(input: {
@@ -3288,6 +3356,544 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     const actorMap = await loadBenefitActorMap([revoked.grantedByUserId, revoked.revokedByUserId ?? '']);
 
     return serializeBenefitAssignment(revoked as never, new Date(), actorMap);
+  });
+
+  app.get('/system/marketing/campaigns', systemAccess, async (request) => {
+    const query = marketingCampaignQuerySchema.parse(request.query ?? {});
+    const search = query.q?.trim();
+    const items = await prisma.marketingCampaign.findMany({
+      where: {
+        status: query.status,
+        ...(search
+          ? {
+            OR: [
+              { code: { contains: search, mode: 'insensitive' } },
+              { name: { contains: search, mode: 'insensitive' } },
+              { description: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+          : {}),
+      },
+      include: {
+        defaultBenefitCode: {
+          select: {
+            id: true,
+            code: true,
+            template: {
+              select: {
+                id: true,
+                name: true,
+                effectivePlan: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            prospects: true,
+            attributions: true,
+          },
+        },
+      },
+      orderBy: [
+        { createdAt: 'desc' },
+        { code: 'asc' },
+      ],
+      take: 100,
+    });
+
+    return {
+      items: items.map((item) => ({
+        id: item.id,
+        code: item.code,
+        name: item.name,
+        description: item.description,
+        status: item.status,
+        channel: item.channel,
+        utmSource: item.utmSource,
+        utmMedium: item.utmMedium,
+        landingPath: item.landingPath,
+        sharePath: buildMarketingCampaignSharePath({
+          campaignCode: item.code,
+          defaultBenefitCode: item.defaultBenefitCode,
+          utmSource: item.utmSource,
+          utmMedium: item.utmMedium,
+        }),
+        startsAt: item.startsAt,
+        endsAt: item.endsAt,
+        notes: item.notes,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        defaultBenefitCode: item.defaultBenefitCode,
+        counts: item._count,
+      })),
+    };
+  });
+
+  app.post('/system/marketing/campaigns', systemAccess, async (request, reply) => {
+    const input = marketingCampaignCreateSchema.parse(request.body ?? {});
+    const code = normalizeMarketingCampaignCode(input.code);
+
+    if (!code) {
+      return reply.badRequest('El código de campaña es inválido.');
+    }
+
+    const defaultBenefitCode = input.defaultBenefitCodeId
+      ? await prisma.benefitCode.findUnique({
+        where: { id: input.defaultBenefitCodeId },
+        select: {
+          id: true,
+          code: true,
+          template: {
+            select: {
+              effectivePlan: true,
+            },
+          },
+        },
+      })
+      : null;
+
+    if (input.defaultBenefitCodeId && !defaultBenefitCode) {
+      return reply.notFound('No encontramos el BenefitCode seleccionado para la campaña.');
+    }
+
+    const created = await prisma.marketingCampaign.create({
+      data: {
+        code,
+        name: input.name,
+        description: input.description ?? null,
+        status: input.status,
+        channel: input.channel ?? null,
+        utmSource: input.utmSource ?? null,
+        utmMedium: input.utmMedium ?? null,
+        landingPath: input.landingPath ?? null,
+        sharePath: buildMarketingCampaignSharePath({
+          campaignCode: code,
+          defaultBenefitCode,
+          utmSource: input.utmSource ?? null,
+          utmMedium: input.utmMedium ?? null,
+        }),
+        defaultBenefitCodeId: defaultBenefitCode?.id ?? null,
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        notes: input.notes ?? null,
+        createdByUserId: request.authUser!.id,
+        updatedByUserId: request.authUser!.id,
+      },
+      include: {
+        defaultBenefitCode: {
+          select: {
+            id: true,
+            code: true,
+            template: {
+              select: {
+                id: true,
+                name: true,
+                effectivePlan: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            prospects: true,
+            attributions: true,
+          },
+        },
+      },
+    });
+
+    reply.code(201);
+    return {
+      id: created.id,
+      code: created.code,
+      name: created.name,
+      description: created.description,
+      status: created.status,
+      channel: created.channel,
+      utmSource: created.utmSource,
+      utmMedium: created.utmMedium,
+      landingPath: created.landingPath,
+      sharePath: created.sharePath,
+      startsAt: created.startsAt,
+      endsAt: created.endsAt,
+      notes: created.notes,
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+      defaultBenefitCode: created.defaultBenefitCode,
+      counts: created._count,
+    };
+  });
+
+  app.patch('/system/marketing/campaigns/:campaignId', systemAccess, async (request, reply) => {
+    const params = request.params as { campaignId?: string };
+    const campaignId = params.campaignId?.trim();
+
+    if (!campaignId) {
+      return reply.badRequest('Falta la campaña a actualizar.');
+    }
+
+    const input = marketingCampaignUpdateSchema.parse(request.body ?? {});
+    const current = await prisma.marketingCampaign.findUnique({
+      where: { id: campaignId },
+      include: {
+        defaultBenefitCode: {
+          select: {
+            id: true,
+            code: true,
+            template: {
+              select: {
+                effectivePlan: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!current) {
+      return reply.notFound('No encontramos la campaña solicitada.');
+    }
+
+    const nextCode = input.code === undefined ? current.code : normalizeMarketingCampaignCode(input.code);
+    if (!nextCode) {
+      return reply.badRequest('El código de campaña es inválido.');
+    }
+
+    const defaultBenefitCode = input.defaultBenefitCodeId === undefined
+      ? current.defaultBenefitCode
+      : input.defaultBenefitCodeId
+        ? await prisma.benefitCode.findUnique({
+          where: { id: input.defaultBenefitCodeId },
+          select: {
+            id: true,
+            code: true,
+            template: {
+              select: {
+                effectivePlan: true,
+              },
+            },
+          },
+        })
+        : null;
+
+    if (input.defaultBenefitCodeId && !defaultBenefitCode) {
+      return reply.notFound('No encontramos el BenefitCode seleccionado para la campaña.');
+    }
+
+    const updated = await prisma.marketingCampaign.update({
+      where: { id: campaignId },
+      data: {
+        code: nextCode,
+        name: input.name,
+        description: input.description === undefined ? undefined : input.description ?? null,
+        status: input.status,
+        channel: input.channel === undefined ? undefined : input.channel ?? null,
+        utmSource: input.utmSource === undefined ? undefined : input.utmSource ?? null,
+        utmMedium: input.utmMedium === undefined ? undefined : input.utmMedium ?? null,
+        landingPath: input.landingPath === undefined ? undefined : input.landingPath ?? null,
+        sharePath: buildMarketingCampaignSharePath({
+          campaignCode: nextCode,
+          defaultBenefitCode,
+          utmSource: input.utmSource === undefined ? current.utmSource : input.utmSource ?? null,
+          utmMedium: input.utmMedium === undefined ? current.utmMedium : input.utmMedium ?? null,
+        }),
+        defaultBenefitCodeId: input.defaultBenefitCodeId === undefined ? undefined : defaultBenefitCode?.id ?? null,
+        startsAt: input.startsAt === undefined ? undefined : input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt === undefined ? undefined : input.endsAt ? new Date(input.endsAt) : null,
+        notes: input.notes === undefined ? undefined : input.notes ?? null,
+        updatedByUserId: request.authUser!.id,
+      },
+      include: {
+        defaultBenefitCode: {
+          select: {
+            id: true,
+            code: true,
+            template: {
+              select: {
+                id: true,
+                name: true,
+                effectivePlan: true,
+              },
+            },
+          },
+        },
+        _count: {
+          select: {
+            prospects: true,
+            attributions: true,
+          },
+        },
+      },
+    });
+
+    return {
+      id: updated.id,
+      code: updated.code,
+      name: updated.name,
+      description: updated.description,
+      status: updated.status,
+      channel: updated.channel,
+      utmSource: updated.utmSource,
+      utmMedium: updated.utmMedium,
+      landingPath: updated.landingPath,
+      sharePath: updated.sharePath,
+      startsAt: updated.startsAt,
+      endsAt: updated.endsAt,
+      notes: updated.notes,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+      defaultBenefitCode: updated.defaultBenefitCode,
+      counts: updated._count,
+    };
+  });
+
+  app.get('/system/marketing/prospects', systemAccess, async (request) => {
+    const query = marketingProspectQuerySchema.parse(request.query ?? {});
+    const search = query.q?.trim();
+    const items = await prisma.marketingProspect.findMany({
+      where: {
+        status: query.status,
+        campaignId: query.campaignId,
+        ...(search
+          ? {
+            OR: [
+              { fullName: { contains: search, mode: 'insensitive' } },
+              { businessName: { contains: search, mode: 'insensitive' } },
+              { instagram: { contains: search, mode: 'insensitive' } },
+              { city: { contains: search, mode: 'insensitive' } },
+              { email: { contains: search, mode: 'insensitive' } },
+              { whatsapp: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+          : {}),
+      },
+      include: {
+        campaign: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            status: true,
+          },
+        },
+        convertedAccount: {
+          select: {
+            id: true,
+            businessName: true,
+          },
+        },
+      },
+      orderBy: [
+        { createdAt: 'desc' },
+      ],
+      take: 100,
+    });
+
+    return {
+      items,
+    };
+  });
+
+  app.post('/system/marketing/prospects', systemAccess, async (request, reply) => {
+    const input = marketingProspectCreateSchema.parse(request.body ?? {});
+
+    if (input.campaignId) {
+      const campaign = await prisma.marketingCampaign.findUnique({
+        where: { id: input.campaignId },
+        select: { id: true },
+      });
+
+      if (!campaign) {
+        return reply.notFound('No encontramos la campaña seleccionada para el prospecto.');
+      }
+    }
+
+    const now = new Date();
+    const created = await prisma.marketingProspect.create({
+      data: {
+        fullName: input.fullName,
+        businessName: input.businessName ?? null,
+        instagram: input.instagram ?? null,
+        city: input.city ?? null,
+        whatsapp: input.whatsapp ?? null,
+        email: input.email ?? null,
+        notes: input.notes ?? null,
+        campaignId: input.campaignId ?? null,
+        source: input.source,
+        status: input.status,
+        contactedAt: input.status === 'CONTACTED' ? now : null,
+        qualifiedAt: input.status === 'QUALIFIED' ? now : null,
+        convertedAt: input.status === 'CONVERTED' ? now : null,
+        discardedAt: input.status === 'DISCARDED' ? now : null,
+      },
+      include: {
+        campaign: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            status: true,
+          },
+        },
+        convertedAccount: {
+          select: {
+            id: true,
+            businessName: true,
+          },
+        },
+      },
+    });
+
+    reply.code(201);
+    return created;
+  });
+
+  app.patch('/system/marketing/prospects/:prospectId', systemAccess, async (request, reply) => {
+    const params = request.params as { prospectId?: string };
+    const prospectId = params.prospectId?.trim();
+
+    if (!prospectId) {
+      return reply.badRequest('Falta el prospecto a actualizar.');
+    }
+
+    const input = marketingProspectUpdateSchema.parse(request.body ?? {});
+    const current = await prisma.marketingProspect.findUnique({
+      where: { id: prospectId },
+      select: {
+        id: true,
+        contactedAt: true,
+        qualifiedAt: true,
+        convertedAt: true,
+        discardedAt: true,
+      },
+    });
+
+    if (!current) {
+      return reply.notFound('No encontramos el prospecto solicitado.');
+    }
+
+    if (input.campaignId) {
+      const campaign = await prisma.marketingCampaign.findUnique({
+        where: { id: input.campaignId },
+        select: { id: true },
+      });
+
+      if (!campaign) {
+        return reply.notFound('No encontramos la campaña seleccionada para el prospecto.');
+      }
+    }
+
+    if (input.convertedAccountId) {
+      const account = await prisma.cuenta.findUnique({
+        where: { id: input.convertedAccountId },
+        select: { id: true },
+      });
+
+      if (!account) {
+        return reply.notFound('No encontramos la cuenta seleccionada para convertir el prospecto.');
+      }
+    }
+
+    const now = new Date();
+    const updated = await prisma.marketingProspect.update({
+      where: { id: prospectId },
+      data: {
+        fullName: input.fullName,
+        businessName: input.businessName === undefined ? undefined : input.businessName ?? null,
+        instagram: input.instagram === undefined ? undefined : input.instagram ?? null,
+        city: input.city === undefined ? undefined : input.city ?? null,
+        whatsapp: input.whatsapp === undefined ? undefined : input.whatsapp ?? null,
+        email: input.email === undefined ? undefined : input.email ?? null,
+        notes: input.notes === undefined ? undefined : input.notes ?? null,
+        campaignId: input.campaignId === undefined ? undefined : input.campaignId ?? null,
+        source: input.source,
+        status: input.status,
+        convertedAccountId: input.convertedAccountId === undefined ? undefined : input.convertedAccountId ?? null,
+        contactedAt: input.status === 'CONTACTED' && !current.contactedAt ? now : undefined,
+        qualifiedAt: input.status === 'QUALIFIED' && !current.qualifiedAt ? now : undefined,
+        convertedAt: input.status === 'CONVERTED' && !current.convertedAt ? now : undefined,
+        discardedAt: input.status === 'DISCARDED' && !current.discardedAt ? now : undefined,
+      },
+      include: {
+        campaign: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            status: true,
+          },
+        },
+        convertedAccount: {
+          select: {
+            id: true,
+            businessName: true,
+          },
+        },
+      },
+    });
+
+    return updated;
+  });
+
+  app.get('/system/marketing/attributions', systemAccess, async () => {
+    const items = await prisma.marketingAttribution.findMany({
+      include: {
+        campaign: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            status: true,
+          },
+        },
+        referralCode: {
+          select: {
+            id: true,
+            code: true,
+          },
+        },
+        benefitCode: {
+          select: {
+            id: true,
+            code: true,
+            template: {
+              select: {
+                id: true,
+                name: true,
+                effectivePlan: true,
+              },
+            },
+          },
+        },
+        prospect: {
+          select: {
+            id: true,
+            fullName: true,
+            status: true,
+          },
+        },
+        account: {
+          select: {
+            id: true,
+            businessName: true,
+            owner: {
+              select: {
+                email: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+      take: 100,
+    });
+
+    return {
+      items,
+    };
   });
 
   app.get('/system/version', systemAccess, async () => {

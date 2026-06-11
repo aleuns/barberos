@@ -130,6 +130,16 @@ export function normalizeBenefitCode(value: string) {
     .replace(/[^A-Z0-9_-]/g, '');
 }
 
+export function normalizeMarketingCampaignCode(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/[^A-Z0-9_-]/g, '');
+}
+
 export function resolveRegisterPlanParam(value?: string | null): z.infer<typeof accountPlanSchema> | null {
   if (!value) {
     return null;
@@ -170,7 +180,16 @@ export function buildRegisterPlanParam(plan: z.infer<typeof accountPlanSchema>) 
   }
 }
 
-export function buildRegisterPath(options: { plan: z.infer<typeof accountPlanSchema>; referralCode?: string | null; benefitCode?: string | null }) {
+export function buildRegisterPath(options: {
+  plan: z.infer<typeof accountPlanSchema>;
+  referralCode?: string | null;
+  benefitCode?: string | null;
+  campaignCode?: string | null;
+  prospectId?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+}) {
   const params = new URLSearchParams();
   params.set('plan', buildRegisterPlanParam(options.plan));
 
@@ -182,6 +201,31 @@ export function buildRegisterPath(options: { plan: z.infer<typeof accountPlanSch
   const benefitCode = normalizeBenefitCode(options.benefitCode ?? '');
   if (benefitCode) {
     params.set('code', benefitCode);
+  }
+
+  const campaignCode = normalizeMarketingCampaignCode(options.campaignCode ?? '');
+  if (campaignCode) {
+    params.set('campaign', campaignCode);
+  }
+
+  const prospectId = options.prospectId?.trim();
+  if (prospectId) {
+    params.set('prospect', prospectId);
+  }
+
+  const utmSource = options.utmSource?.trim();
+  if (utmSource) {
+    params.set('utm_source', utmSource);
+  }
+
+  const utmMedium = options.utmMedium?.trim();
+  if (utmMedium) {
+    params.set('utm_medium', utmMedium);
+  }
+
+  const utmCampaign = options.utmCampaign?.trim();
+  if (utmCampaign) {
+    params.set('utm_campaign', utmCampaign);
   }
 
   return `/register?${params.toString()}`;
@@ -207,12 +251,26 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
     : search;
   const referralCode = normalizeReferralCode(params.get('ref') ?? '');
   const benefitCode = normalizeBenefitCode(params.get('code') ?? params.get('promo') ?? '');
+  const campaignCode = normalizeMarketingCampaignCode(params.get('campaign') ?? params.get('utm_campaign') ?? '');
+  const prospectId = params.get('prospect')?.trim() ?? '';
   const plan = resolveRegisterPlanParam(params.get('plan'));
+  const utmSource = params.get('utm_source')?.trim() ?? '';
+  const utmMedium = params.get('utm_medium')?.trim() ?? '';
+  const utmCampaign = params.get('utm_campaign')?.trim() ?? '';
+  const utmContent = params.get('utm_content')?.trim() ?? '';
+  const utmTerm = params.get('utm_term')?.trim() ?? '';
 
   return {
     plan,
     referralCode,
     benefitCode,
+    campaignCode,
+    prospectId,
+    utmSource,
+    utmMedium,
+    utmCampaign,
+    utmContent,
+    utmTerm,
     redirectTo: null,
   };
 }
@@ -669,6 +727,16 @@ export const registerSchema = z.object({
     const normalized = normalizeBenefitCode(value ?? '');
     return normalized.length > 0 ? normalized : undefined;
   }).optional(),
+  campaignCode: z.union([z.string(), z.undefined()]).transform((value) => {
+    const normalized = normalizeMarketingCampaignCode(value ?? '');
+    return normalized.length > 0 ? normalized : undefined;
+  }).optional(),
+  prospectId: z.string().trim().min(1).optional(),
+  utmSource: z.string().trim().max(120).optional(),
+  utmMedium: z.string().trim().max(120).optional(),
+  utmCampaign: z.string().trim().max(120).optional(),
+  utmContent: z.string().trim().max(120).optional(),
+  utmTerm: z.string().trim().max(120).optional(),
 });
 
 export const createMercadoPagoSubscriptionSchema = z.object({

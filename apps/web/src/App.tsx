@@ -58,6 +58,7 @@ import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
 import { SystemAuditPage } from './pages/SystemAuditPage';
 import { SystemReferralsPage } from './pages/SystemReferralsPage';
+import { SystemMarketingPage } from './pages/SystemMarketingPage';
 import { SystemPlaceholderPage } from './pages/SystemPlaceholderPage';
 import { AccountUsersPage } from './pages/AccountUsersPage';
 import { resolveHostLandingSlug } from './lib/publicLandingRouting';
@@ -285,6 +286,7 @@ export default function App() {
           <Route path="sistema/cuentas" element={<SuperadminGate><SystemAccountsPage /></SuperadminGate>} />
           <Route path="sistema/usuarios" element={<SuperadminGate><SystemUsersPage /></SuperadminGate>} />
           <Route path="sistema/beneficios" element={<SuperadminGate><SystemBenefitsPage /></SuperadminGate>} />
+          <Route path="sistema/marketing" element={<SuperadminGate><SystemMarketingPage /></SuperadminGate>} />
           <Route path="sistema/planes" element={<Navigate to="/app/sistema/configuraciones/planes" replace />} />
           <Route path="sistema/providers-saas" element={<Navigate to="/app/sistema/configuraciones/providers-saas" replace />} />
           <Route path="sistema/mensajeria" element={<Navigate to="/app/sistema/configuraciones/mensajeria" replace />} />

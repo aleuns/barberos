@@ -200,7 +200,25 @@ type AuthContextValue = AuthState & {
   login: (email: string, password: string) => Promise<LoginResult>;
   verifyTwoFactor: (payload: { challengeId: string; code: string; trustDevice?: boolean; deviceLabel?: string | null }) => Promise<SessionPayload>;
   resendTwoFactorEmail: (challengeId: string) => Promise<{ resent: boolean; expiresAt: string; maskedEmail?: string | null }>;
-  register: (payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string; benefitCode?: string }) => Promise<SessionPayload>;
+  register: (payload: {
+    nombre: string;
+    apellido: string;
+    email: string;
+    telefono: string;
+    businessName: string;
+    countryCode: string;
+    plan: AccountPlan;
+    password: string;
+    referralCode?: string;
+    benefitCode?: string;
+    campaignCode?: string;
+    prospectId?: string;
+    utmSource?: string;
+    utmMedium?: string;
+    utmCampaign?: string;
+    utmContent?: string;
+    utmTerm?: string;
+  }) => Promise<SessionPayload>;
   applySessionPayload: (payload: SessionPayload) => void;
   createBarberia: (payload: { nombre: string; telefono?: string; direccion?: string; email?: string; pais?: string; ciudad?: string }) => Promise<{ id: string; nombre: string }>;
   logout: () => void;
@@ -307,7 +325,25 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return data;
   }
 
-  async function register(payload: { nombre: string; apellido: string; email: string; telefono: string; businessName: string; countryCode: string; plan: AccountPlan; password: string; referralCode?: string; benefitCode?: string }) {
+  async function register(payload: {
+    nombre: string;
+    apellido: string;
+    email: string;
+    telefono: string;
+    businessName: string;
+    countryCode: string;
+    plan: AccountPlan;
+    password: string;
+    referralCode?: string;
+    benefitCode?: string;
+    campaignCode?: string;
+    prospectId?: string;
+    utmSource?: string;
+    utmMedium?: string;
+    utmCampaign?: string;
+    utmContent?: string;
+    utmTerm?: string;
+  }) {
     const { data } = await api.post<SessionPayload>('/auth/register', payload);
     applySession(data);
     return data;

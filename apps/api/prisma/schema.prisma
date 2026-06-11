@@ -175,6 +175,28 @@ enum ReferralPointLedgerType {
   REVERSED
 }
 
+enum MarketingCampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum MarketingProspectStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  DISCARDED
+}
+
+enum MarketingProspectSource {
+  MANUAL
+  PUBLIC_CONTACT
+  IMPORT
+  OTHER
+}
+
 enum PaymentProvider {
   MERCADO_PAGO
   REBILL
@@ -654,6 +676,8 @@ model Cuenta {
   subscriptionChanges AccountSubscriptionChange[]
   subscriptionEvents SubscriptionEvent[]
   appNotifications   AppNotification[]
+  marketingProspects MarketingProspect[]
+  marketingAttribution MarketingAttribution?
   barberAccesses     BarberAccess[]
   barberInvitations  BarberInvitation[]
 
@@ -820,7 +844,9 @@ model BenefitCode {
   template          BenefitTemplate    @relation(fields: [benefitTemplateId], references: [id], onDelete: Cascade)
   assignedReferrer  ReferralReferrer?  @relation(fields: [assignedReferrerId], references: [id], onDelete: SetNull)
   defaultForReferralCodes ReferralCode[] @relation("ReferralCodeDefaultBenefit")
+  defaultForMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignDefaultBenefit")
   assignments       BenefitAssignment[]
+  marketingAttributions MarketingAttribution[] @relation("MarketingAttributionBenefitCode")
 
   @@index([benefitTemplateId, status])
   @@index([assignedReferrerId, status])
@@ -979,6 +1005,7 @@ model ReferralCode {
   account       Cuenta?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
   defaultBenefitCode BenefitCode?     @relation("ReferralCodeDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
   referrals     Referral[]
+  marketingAttributions MarketingAttribution[]
 
   @@index([active])
   @@index([referrerType])
@@ -1066,6 +1093,95 @@ model ReferralRewardPolicy {
   updatedAt             DateTime                  @updatedAt
 
   @@index([referrerType, triggerEvent, status])
+}
+
+model MarketingCampaign {
+  id                   String                  @id @default(cuid())
+  code                 String                  @unique
+  name                 String
+  description          String?
+  status               MarketingCampaignStatus @default(DRAFT)
+  channel              String?
+  utmSource            String?
+  utmMedium            String?
+  landingPath          String?
+  sharePath            String?
+  defaultBenefitCodeId String?
+  startsAt             DateTime?
+  endsAt               DateTime?
+  metadataJson         Json?
+  notes                String?
+  createdByUserId      String?
+  updatedByUserId      String?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  defaultBenefitCode   BenefitCode?            @relation("MarketingCampaignDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
+  prospects            MarketingProspect[]
+  attributions         MarketingAttribution[]
+
+  @@index([status, createdAt])
+  @@index([defaultBenefitCodeId])
+  @@index([startsAt, endsAt])
+}
+
+model MarketingProspect {
+  id                 String                  @id @default(cuid())
+  campaignId         String?
+  convertedAccountId String?
+  status             MarketingProspectStatus @default(NEW)
+  source             MarketingProspectSource @default(MANUAL)
+  fullName           String
+  businessName       String?
+  instagram          String?
+  city               String?
+  whatsapp           String?
+  email              String?
+  notes              String?
+  contactedAt        DateTime?
+  qualifiedAt        DateTime?
+  convertedAt        DateTime?
+  discardedAt        DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  campaign           MarketingCampaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  convertedAccount   Cuenta?                 @relation(fields: [convertedAccountId], references: [id], onDelete: SetNull)
+  attributions       MarketingAttribution[]
+
+  @@index([status, createdAt])
+  @@index([campaignId, status, createdAt])
+  @@index([convertedAccountId])
+  @@index([email])
+  @@index([instagram])
+}
+
+model MarketingAttribution {
+  id              String             @id @default(cuid())
+  accountId       String             @unique
+  prospectId      String?
+  campaignId      String?
+  referralCodeId  String?
+  benefitCodeId   String?
+  rawCampaignCode String?
+  rawReferralCode String?
+  rawBenefitCode  String?
+  utmSource       String?
+  utmMedium       String?
+  utmCampaign     String?
+  utmContent      String?
+  utmTerm         String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  account         Cuenta             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  prospect        MarketingProspect? @relation(fields: [prospectId], references: [id], onDelete: SetNull)
+  campaign        MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  referralCode    ReferralCode?      @relation(fields: [referralCodeId], references: [id], onDelete: SetNull)
+  benefitCode     BenefitCode?       @relation("MarketingAttributionBenefitCode", fields: [benefitCodeId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, createdAt])
+  @@index([prospectId])
+  @@index([referralCodeId])
+  @@index([benefitCodeId])
+  @@index([utmCampaign, createdAt])
 }
 
 model AccountAddonSubscription {

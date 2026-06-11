@@ -56,6 +56,11 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
    - Z-index recomendados, reglas por tipo de pantalla y orden de migración.
    - Prioridad de expansión según uso operativo real y navegación visible.
 
+9. `09-marketing-campaigns-atribucion.md`
+   - Primer slice implementado de `MarketingCampaign` y `MarketingProspect`.
+   - Atribución mínima persistida en register con `campaign`, `ref`, `code` y `utm_*`.
+   - Rutas y UI mínimas de Superadmin para operar marketing sin tocar pagos ni overlays.
+
 ## Reglas generales consolidadas
 
 - No tocar pagos, Mercado Pago, Rebill ni provider selection salvo pedido explícito.

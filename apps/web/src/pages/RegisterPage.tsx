@@ -326,6 +326,13 @@ export function RegisterPage() {
         countryCode: normalizedCountryCode,
         referralCode: normalizeReferralCode(form.referralCode) || undefined,
         benefitCode: normalizeBenefitCode(form.benefitCode) || undefined,
+        campaignCode: registerEntry.campaignCode || undefined,
+        prospectId: registerEntry.prospectId || undefined,
+        utmSource: registerEntry.utmSource || undefined,
+        utmMedium: registerEntry.utmMedium || undefined,
+        utmCampaign: registerEntry.utmCampaign || undefined,
+        utmContent: registerEntry.utmContent || undefined,
+        utmTerm: registerEntry.utmTerm || undefined,
       });
       redirectScheduled = navigateAfterRegister(session);
     } catch (error) {
