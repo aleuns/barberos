@@ -354,6 +354,11 @@ export function SystemMarketingPage() {
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
+  function clearFeedback() {
+    setError(null);
+    setSavedMessage(null);
+  }
+
   function mergeRecordById<T extends { id: string; createdAt: string }>(items: T[], record: T) {
     return [record, ...items.filter((item) => item.id !== record.id)]
       .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
@@ -366,7 +371,7 @@ export function SystemMarketingPage() {
         api.get<{ items: MarketingCampaign[] }>('/system/marketing/campaigns'),
         api.get<{ items: MarketingProspect[] }>('/system/marketing/prospects'),
         api.get<{ items: MarketingAttribution[] }>('/system/marketing/attributions'),
-        api.get<{ items: BenefitCodeOption[] }>('/system/benefits/codes?scope=CAMPAIGN'),
+        api.get<{ items: BenefitCodeOption[] }>('/system/benefits/codes'),
       ]);
 
       setCampaigns(campaignsData.items);
@@ -465,16 +470,19 @@ export function SystemMarketingPage() {
   }
 
   function openProspectDetail(prospectId: string) {
+    clearFeedback();
     setEditingProspectId(null);
     setSelectedProspectId(prospectId);
   }
 
   function openCampaignDetail(campaignId: string) {
+    clearFeedback();
     setEditingCampaignId(null);
     setSelectedCampaignId(campaignId);
   }
 
   function startCreateProspect() {
+    clearFeedback();
     setSection('prospects');
     setSelectedProspectId(null);
     setEditingProspectId(NEW_RECORD_ID);
@@ -482,6 +490,7 @@ export function SystemMarketingPage() {
   }
 
   function startEditProspect(prospect: MarketingProspect) {
+    clearFeedback();
     setSection('prospects');
     setSelectedProspectId(null);
     setEditingProspectId(prospect.id);
@@ -503,11 +512,13 @@ export function SystemMarketingPage() {
   }
 
   function closeProspectEditor() {
+    clearFeedback();
     setEditingProspectId(null);
     setProspectForm(emptyProspectForm);
   }
 
   function startCreateCampaign() {
+    clearFeedback();
     setSection('campaigns');
     setSelectedCampaignId(null);
     setEditingCampaignId(NEW_RECORD_ID);
@@ -515,6 +526,7 @@ export function SystemMarketingPage() {
   }
 
   function startEditCampaign(campaign: MarketingCampaign) {
+    clearFeedback();
     setSection('campaigns');
     setSelectedCampaignId(null);
     setEditingCampaignId(campaign.id);
@@ -535,6 +547,7 @@ export function SystemMarketingPage() {
   }
 
   function closeCampaignEditor() {
+    clearFeedback();
     setEditingCampaignId(null);
     setCampaignForm(emptyCampaignForm);
   }
@@ -558,7 +571,7 @@ export function SystemMarketingPage() {
 
     try {
       const payload = {
-        fullName: prospectForm.fullName.trim() || prospectForm.businessName.trim(),
+        fullName: prospectForm.businessName.trim(),
         businessName: prospectForm.businessName || null,
         businessType: prospectForm.businessType || null,
         instagram: prospectForm.instagram || null,
@@ -583,6 +596,7 @@ export function SystemMarketingPage() {
         setEditingProspectId(null);
         setProspectForm(emptyProspectForm);
         setSelectedProspectId(created.id);
+        setError(null);
         setSavedMessage('Prospecto guardado correctamente.');
       }
     } catch (submitError) {
@@ -623,6 +637,7 @@ export function SystemMarketingPage() {
         setEditingCampaignId(null);
         setCampaignForm(emptyCampaignForm);
         setSelectedCampaignId(created.id);
+        setError(null);
         setSavedMessage('Campaña guardada correctamente.');
       }
     } catch (submitError) {
@@ -862,8 +877,14 @@ export function SystemMarketingPage() {
 
       <section className="rounded-[1.75rem] border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap gap-3">
-          <button type="button" className={sectionButtonClass(section === 'prospects')} onClick={() => setSection('prospects')}>Prospectos</button>
-          <button type="button" className={sectionButtonClass(section === 'campaigns')} onClick={() => setSection('campaigns')}>Campañas</button>
+          <button type="button" className={sectionButtonClass(section === 'prospects')} onClick={() => {
+            clearFeedback();
+            setSection('prospects');
+          }}>Prospectos</button>
+          <button type="button" className={sectionButtonClass(section === 'campaigns')} onClick={() => {
+            clearFeedback();
+            setSection('campaigns');
+          }}>Campañas</button>
         </div>
 
         {section === 'prospects' ? (
@@ -961,7 +982,7 @@ export function SystemMarketingPage() {
               <DetailShell eyebrow="Prospecto" title={editingProspectId === NEW_RECORD_ID ? 'Nuevo prospecto' : 'Editar prospecto'} description="Lead operativo mínimo para saber a quién se escribió, qué link recibió y si terminó registrándose." onBack={closeProspectEditor}>
                 <form onSubmit={(event) => { event.preventDefault(); void submitProspectForm(); }} className={`space-y-4 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]' : ''}`}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value, fullName: current.fullName || event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value, fullName: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Tipo de negocio</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessType} onChange={(event) => setProspectForm((current) => ({ ...current, businessType: event.target.value }))} placeholder="Barbería, salón, estudio..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Instagram</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.instagram} onChange={(event) => setProspectForm((current) => ({ ...current, instagram: event.target.value }))} placeholder="@barberia o https://instagram.com/..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">WhatsApp</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.whatsapp} onChange={(event) => setProspectForm((current) => ({ ...current, whatsapp: event.target.value }))} /></label>
