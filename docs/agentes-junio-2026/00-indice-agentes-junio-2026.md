@@ -8,11 +8,11 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
 
 ## Documentos incluidos
 
-1. `01-beneficios-landing30-trial-professional.md`
-   - Cambio conceptual del alta pública.
-   - `LANDING30` como `BenefitCode` de plataforma.
-   - Trial público Professional por 30 días.
-   - Separación entre plan real, plan efectivo y overlay.
+1. `01-adquisicion-beneficios-campanas-y-landing30.md`
+   - Estado actual de `LANDING30`, beneficios, overlays y `effectivePlan`.
+   - Relación entre referidos, `BenefitCode`, atribución y alta pública.
+   - Brechas actuales de campañas, UTM y prospectos.
+   - Modelo futuro propuesto de marketing y adquisición.
 
 2. `02-superadmin-beneficios-templates-codigos-asignaciones.md`
    - Edición de `BenefitTemplate`.
