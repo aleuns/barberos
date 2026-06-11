@@ -175,19 +175,19 @@ describe('ProductosPage', () => {
     await waitFor(() => expect(patchMock).toHaveBeenCalledWith('/productos/prod_1', {
       nombre: 'Shampoo Repair Pro',
       marca: 'Wella',
-      descripcion: null,
+      descripcion: '',
       categoria: 'Shampoo',
       tipoInventario: 'RETAIL',
       proveedorPrincipalId: 'prov_1',
-      codigoInterno: null,
-      codigoBarras: null,
+      codigoInterno: '',
+      codigoBarras: '',
       unidadMedida: 'UNIDAD',
       precioCompra: 12000,
       precioVenta: 18000,
       stockInicial: 0,
       stockMinimo: 2,
       stockMaximo: 15,
-      ubicacion: null,
+      ubicacion: '',
       fechaVencimiento: null,
       activo: true,
       permiteVenta: true,
@@ -201,5 +201,49 @@ describe('ProductosPage', () => {
       title: 'Producto actualizado',
       message: 'Shampoo Repair Pro quedo guardado en productos.',
     });
+  });
+
+  it('crea un producto nuevo con opcionales vacios sin enviar null en strings no nullable', async () => {
+    setViewport(1280);
+    setupApi([], []);
+    postMock.mockResolvedValue({ data: {} });
+
+    render(
+      <MemoryRouter initialEntries={['/app/productos']}>
+        <ProductosPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nuevo producto' }));
+
+    fireEvent.change(screen.getByLabelText('Nombre *'), { target: { value: 'Shampoo Wellapon' } });
+    fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'Wellapon' } });
+    fireEvent.change(screen.getByLabelText('Categoria *'), { target: { value: 'Shampoo' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear producto' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/productos', {
+      nombre: 'Shampoo Wellapon',
+      marca: 'Wellapon',
+      descripcion: '',
+      categoria: 'Shampoo',
+      tipoInventario: 'RETAIL',
+      proveedorPrincipalId: null,
+      codigoInterno: '',
+      codigoBarras: '',
+      unidadMedida: 'UNIDAD',
+      precioCompra: 0,
+      precioVenta: 0,
+      stockInicial: 0,
+      stockMinimo: 0,
+      stockMaximo: null,
+      ubicacion: '',
+      fechaVencimiento: null,
+      activo: true,
+      permiteVenta: true,
+      controlaStock: true,
+      esConsumoInterno: false,
+      observaciones: null,
+    }));
   });
 });
