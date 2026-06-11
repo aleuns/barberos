@@ -1132,8 +1132,11 @@ model MarketingProspect {
   source             MarketingProspectSource @default(MANUAL)
   fullName           String
   businessName       String?
+  businessType       String?
   instagram          String?
   city               String?
+  province           String?
+  country            String?
   whatsapp           String?
   email              String?
   notes              String?

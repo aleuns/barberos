@@ -54,8 +54,11 @@ type MarketingProspect = {
   id: string;
   fullName: string;
   businessName: string | null;
+  businessType: string | null;
   instagram: string | null;
   city: string | null;
+  province: string | null;
+  country: string | null;
   whatsapp: string | null;
   email: string | null;
   notes: string | null;
@@ -132,14 +135,19 @@ type CampaignForm = {
   utmMedium: string;
   landingPath: string;
   defaultBenefitCodeId: string;
+  startsAt: string;
+  endsAt: string;
   notes: string;
 };
 
 type ProspectForm = {
   fullName: string;
   businessName: string;
+  businessType: string;
   instagram: string;
   city: string;
+  province: string;
+  country: string;
   whatsapp: string;
   email: string;
   notes: string;
@@ -160,14 +168,19 @@ const emptyCampaignForm: CampaignForm = {
   utmMedium: '',
   landingPath: '',
   defaultBenefitCodeId: '',
+  startsAt: '',
+  endsAt: '',
   notes: '',
 };
 
 const emptyProspectForm: ProspectForm = {
   fullName: '',
   businessName: '',
+  businessType: '',
   instagram: '',
   city: '',
+  province: '',
+  country: '',
   whatsapp: '',
   email: '',
   notes: '',
@@ -248,6 +261,34 @@ function normalizeInstagramLabel(value?: string | null) {
     .replace(/\/$/, '');
 }
 
+function toDateTimeLocalValue(value?: string | null) {
+  if (!value) {
+    return '';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const offset = date.getTimezoneOffset();
+  const local = new Date(date.getTime() - offset * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function toIsoDateTimeOrNull(value: string) {
+  if (!value.trim()) {
+    return null;
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  return date.toISOString();
+}
+
 function DetailShell({
   eyebrow,
   title,
@@ -311,6 +352,12 @@ export function SystemMarketingPage() {
   const [copiedCampaignId, setCopiedCampaignId] = useState<string | null>(null);
   const [copiedProspectId, setCopiedProspectId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+
+  function mergeRecordById<T extends { id: string; createdAt: string }>(items: T[], record: T) {
+    return [record, ...items.filter((item) => item.id !== record.id)]
+      .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
+  }
 
   async function loadData() {
     setLoading(true);
@@ -441,8 +488,11 @@ export function SystemMarketingPage() {
     setProspectForm({
       fullName: prospect.fullName,
       businessName: prospect.businessName || '',
+      businessType: prospect.businessType || '',
       instagram: prospect.instagram || '',
       city: prospect.city || '',
+      province: prospect.province || '',
+      country: prospect.country || '',
       whatsapp: prospect.whatsapp || '',
       email: prospect.email || '',
       notes: prospect.notes || '',
@@ -478,6 +528,8 @@ export function SystemMarketingPage() {
       utmMedium: campaign.utmMedium || '',
       landingPath: campaign.landingPath || '',
       defaultBenefitCodeId: campaign.defaultBenefitCode?.id || '',
+      startsAt: toDateTimeLocalValue(campaign.startsAt),
+      endsAt: toDateTimeLocalValue(campaign.endsAt),
       notes: campaign.notes || '',
     });
   }
@@ -502,13 +554,17 @@ export function SystemMarketingPage() {
   async function submitProspectForm() {
     setSavingProspect(true);
     setError(null);
+    setSavedMessage(null);
 
     try {
       const payload = {
-        fullName: prospectForm.fullName,
+        fullName: prospectForm.fullName.trim() || prospectForm.businessName.trim(),
         businessName: prospectForm.businessName || null,
+        businessType: prospectForm.businessType || null,
         instagram: prospectForm.instagram || null,
         city: prospectForm.city || null,
+        province: prospectForm.province || null,
+        country: prospectForm.country || null,
         whatsapp: prospectForm.whatsapp || null,
         email: prospectForm.email || null,
         notes: prospectForm.notes || null,
@@ -519,12 +575,16 @@ export function SystemMarketingPage() {
 
       if (editingProspectId && editingProspectId !== NEW_RECORD_ID) {
         await api.patch(`/system/marketing/prospects/${editingProspectId}`, payload);
+        closeProspectEditor();
+        await loadData();
       } else {
-        await api.post('/system/marketing/prospects', payload);
+        const { data: created } = await api.post<MarketingProspect>('/system/marketing/prospects', payload);
+        setProspects((current) => mergeRecordById(current, created));
+        setEditingProspectId(null);
+        setProspectForm(emptyProspectForm);
+        setSelectedProspectId(created.id);
+        setSavedMessage('Prospecto guardado correctamente.');
       }
-
-      closeProspectEditor();
-      await loadData();
     } catch (submitError) {
       setError(humanizeApiError(submitError, { fallback: editingProspectId === NEW_RECORD_ID ? 'No pudimos crear el prospecto.' : 'No pudimos actualizar el prospecto.' }));
     } finally {
@@ -535,6 +595,7 @@ export function SystemMarketingPage() {
   async function submitCampaignForm() {
     setSavingCampaign(true);
     setError(null);
+    setSavedMessage(null);
 
     try {
       const payload = {
@@ -547,17 +608,23 @@ export function SystemMarketingPage() {
         utmMedium: campaignForm.utmMedium || null,
         landingPath: campaignForm.landingPath || null,
         defaultBenefitCodeId: campaignForm.defaultBenefitCodeId || null,
+        startsAt: toIsoDateTimeOrNull(campaignForm.startsAt),
+        endsAt: toIsoDateTimeOrNull(campaignForm.endsAt),
         notes: campaignForm.notes || null,
       };
 
       if (editingCampaignId && editingCampaignId !== NEW_RECORD_ID) {
         await api.patch(`/system/marketing/campaigns/${editingCampaignId}`, payload);
+        closeCampaignEditor();
+        await loadData();
       } else {
-        await api.post('/system/marketing/campaigns', payload);
+        const { data: created } = await api.post<MarketingCampaign>('/system/marketing/campaigns', payload);
+        setCampaigns((current) => mergeRecordById(current, created));
+        setEditingCampaignId(null);
+        setCampaignForm(emptyCampaignForm);
+        setSelectedCampaignId(created.id);
+        setSavedMessage('Campaña guardada correctamente.');
       }
-
-      closeCampaignEditor();
-      await loadData();
     } catch (submitError) {
       setError(humanizeApiError(submitError, { fallback: editingCampaignId === NEW_RECORD_ID ? 'No pudimos crear la campaña.' : 'No pudimos actualizar la campaña.' }));
     } finally {
@@ -790,6 +857,7 @@ export function SystemMarketingPage() {
       <SystemBreadcrumb items={['Superadmin', 'Operación', 'Marketing']} />
       <SystemPageHeader title="Marketing" description="Vista operativa mobile-first para saber rápido a quién se escribió, con qué campaña, qué beneficio se compartió y quién terminó registrándose." />
 
+      {savedMessage ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{savedMessage}</div> : null}
       {error ? <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
 
       <section className="rounded-[1.75rem] border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
@@ -802,6 +870,14 @@ export function SystemMarketingPage() {
           <div className="mt-4 space-y-4">
             {prospectListMode ? (
               <>
+                <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+                  <div>
+                    <h2 className="font-display text-2xl text-ink">Prospectos</h2>
+                    <p className="mt-1 text-sm text-stone-600">Lista operativa para saber a quién se escribió, desde qué campaña y quién terminó registrándose.</p>
+                  </div>
+                  {!isMobileLayout ? <button type="button" onClick={startCreateProspect} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white">Nuevo prospecto</button> : null}
+                </div>
+
                 <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
                   <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>
                   <input type="search" value={prospectSearch} onChange={(event) => setProspectSearch(event.target.value)} className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" placeholder="Nombre comercial, Instagram o ciudad" />
@@ -885,25 +961,27 @@ export function SystemMarketingPage() {
               <DetailShell eyebrow="Prospecto" title={editingProspectId === NEW_RECORD_ID ? 'Nuevo prospecto' : 'Editar prospecto'} description="Lead operativo mínimo para saber a quién se escribió, qué link recibió y si terminó registrándose." onBack={closeProspectEditor}>
                 <form onSubmit={(event) => { event.preventDefault(); void submitProspectForm(); }} className={`space-y-4 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]' : ''}`}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre de contacto</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.fullName} onChange={(event) => setProspectForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value, fullName: current.fullName || event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Tipo de negocio</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessType} onChange={(event) => setProspectForm((current) => ({ ...current, businessType: event.target.value }))} placeholder="Barbería, salón, estudio..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Instagram</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.instagram} onChange={(event) => setProspectForm((current) => ({ ...current, instagram: event.target.value }))} placeholder="@barberia o https://instagram.com/..." /></label>
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">Ciudad</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.city} onChange={(event) => setProspectForm((current) => ({ ...current, city: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">WhatsApp</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.whatsapp} onChange={(event) => setProspectForm((current) => ({ ...current, whatsapp: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Email</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.email} onChange={(event) => setProspectForm((current) => ({ ...current, email: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Ciudad</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.city} onChange={(event) => setProspectForm((current) => ({ ...current, city: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Provincia</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.province} onChange={(event) => setProspectForm((current) => ({ ...current, province: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">País</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.country} onChange={(event) => setProspectForm((current) => ({ ...current, country: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Estado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.status} onChange={(event) => setProspectForm((current) => ({ ...current, status: event.target.value as ProspectStatus }))}><option value="NEW">Nuevo</option><option value="CONTACTED">Contactado</option><option value="QUALIFIED">Interesado</option><option value="CONVERTED">Registrado</option><option value="DISCARDED">Descartado</option></select></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Origen</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.source} onChange={(event) => setProspectForm((current) => ({ ...current, source: event.target.value as ProspectSource }))}><option value="MANUAL">Manual</option><option value="PUBLIC_CONTACT">Contacto público</option><option value="IMPORT">Importado</option><option value="OTHER">Otro</option></select></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Campaña</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.campaignId} onChange={(event) => setProspectForm((current) => ({ ...current, campaignId: event.target.value }))}><option value="">Sin campaña</option>{campaignOptions.map((campaign) => <option key={campaign.value} value={campaign.value}>{campaign.label}</option>)}</select></label>
-                    <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Notas</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.notes} onChange={(event) => setProspectForm((current) => ({ ...current, notes: event.target.value }))} /></label>
+                    <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Observaciones</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.notes} onChange={(event) => setProspectForm((current) => ({ ...current, notes: event.target.value }))} /></label>
                   </div>
                   {!isMobileLayout ? (
                     <div className="flex flex-wrap gap-3">
                       <button type="button" onClick={closeProspectEditor} className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700">Cancelar</button>
-                      <button type="submit" disabled={savingProspect || !prospectForm.fullName.trim()} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{savingProspect ? 'Guardando...' : editingProspectId === NEW_RECORD_ID ? 'Crear prospecto' : 'Guardar cambios'}</button>
+                      <button type="submit" disabled={savingProspect || !prospectForm.businessName.trim()} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{savingProspect ? 'Guardando...' : editingProspectId === NEW_RECORD_ID ? 'Crear prospecto' : 'Guardar cambios'}</button>
                     </div>
                   ) : null}
                 </form>
-                {isMobileLayout ? <MobileEditActionBar secondaryLabel="Cancelar" primaryLabel={editingProspectId === NEW_RECORD_ID ? 'Crear' : 'Guardar'} onSecondary={closeProspectEditor} onPrimary={() => void submitProspectForm()} primaryDisabled={!prospectForm.fullName.trim() || savingProspect} loading={savingProspect} fixedBottom /> : null}
+                {isMobileLayout ? <MobileEditActionBar secondaryLabel="Cancelar" primaryLabel={editingProspectId === NEW_RECORD_ID ? 'Crear' : 'Guardar'} onSecondary={closeProspectEditor} onPrimary={() => void submitProspectForm()} primaryDisabled={!prospectForm.businessName.trim() || savingProspect} loading={savingProspect} fixedBottom /> : null}
               </DetailShell>
             ) : selectedProspect ? (
               <DetailShell eyebrow="Prospecto" title={selectedProspect.businessName || selectedProspect.fullName} description={`Campaña ${selectedProspect.campaign ? `${selectedProspect.campaign.code} · ${selectedProspect.campaign.name}` : 'sin campaña'} · ${resolveProspectRegistered(selectedProspect) ? 'registrado' : 'sin registro'}`} onBack={() => setSelectedProspectId(null)}>
@@ -954,6 +1032,14 @@ export function SystemMarketingPage() {
           <div className="mt-4 space-y-4">
             {campaignListMode ? (
               <>
+                <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+                  <div>
+                    <h2 className="font-display text-2xl text-ink">Campañas</h2>
+                    <p className="mt-1 text-sm text-stone-600">Lista simple para crear, activar y compartir campañas sin abrir una grilla compleja.</p>
+                  </div>
+                  {!isMobileLayout ? <button type="button" onClick={startCreateCampaign} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white">Nueva campaña</button> : null}
+                </div>
+
                 <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
                   <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>
                   <input type="search" value={campaignSearch} onChange={(event) => setCampaignSearch(event.target.value)} className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" placeholder="Nombre o código" />
@@ -1013,6 +1099,8 @@ export function SystemMarketingPage() {
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Canal</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.channel} onChange={(event) => setCampaignForm((current) => ({ ...current, channel: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">UTM source</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.utmSource} onChange={(event) => setCampaignForm((current) => ({ ...current, utmSource: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">UTM medium</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.utmMedium} onChange={(event) => setCampaignForm((current) => ({ ...current, utmMedium: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Fecha inicio</span><input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.startsAt} onChange={(event) => setCampaignForm((current) => ({ ...current, startsAt: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Fecha fin</span><input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.endsAt} onChange={(event) => setCampaignForm((current) => ({ ...current, endsAt: event.target.value }))} /></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">BenefitCode asociado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.defaultBenefitCodeId} onChange={(event) => setCampaignForm((current) => ({ ...current, defaultBenefitCodeId: event.target.value }))}><option value="">Sin BenefitCode</option>{benefitCodes.map((benefitCode) => <option key={benefitCode.id} value={benefitCode.id}>{benefitCode.code} · {benefitCode.template.name}</option>)}</select></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Landing path</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.landingPath} onChange={(event) => setCampaignForm((current) => ({ ...current, landingPath: event.target.value }))} /></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Descripción</span><textarea className="min-h-24 w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.description} onChange={(event) => setCampaignForm((current) => ({ ...current, description: event.target.value }))} /></label>
