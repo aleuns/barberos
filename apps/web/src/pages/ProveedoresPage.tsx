@@ -200,12 +200,12 @@ export function ProveedoresPage() {
     event.preventDefault();
     const payload = {
       nombre: form.nombre,
-      cuit: form.cuit || null,
-      condicionIva: form.condicionIva || null,
-      telefono: form.telefono || null,
-      email: form.email || null,
-      direccion: form.direccion || null,
-      contacto: form.contacto || null,
+      cuit: form.cuit || '',
+      condicionIva: form.condicionIva || '',
+      telefono: form.telefono || '',
+      email: form.email || '',
+      direccion: form.direccion || '',
+      contacto: form.contacto || '',
       observaciones: form.observaciones || null,
       activo: true,
     };
