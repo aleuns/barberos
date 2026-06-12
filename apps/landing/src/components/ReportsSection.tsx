@@ -1,5 +1,14 @@
+import { CalendarCheck2, CircleDollarSign, PackageSearch, TrendingUp } from 'lucide-react';
 import { reportCards } from '../data/features';
+import { MobileAutoCarousel } from './MobileAutoCarousel';
 import { SectionHeading } from './SectionHeading';
+
+const summaryMetrics = [
+  { icon: CalendarCheck2, label: 'Turnos de hoy', value: '42', hint: '4 barberos con agenda completa' },
+  { icon: CircleDollarSign, label: 'Caja del dia', value: '$286.400', hint: 'Ingresos y egresos claros' },
+  { icon: PackageSearch, label: 'Stock bajo', value: '7', hint: 'Alertas antes de quedarte sin producto' },
+  { icon: TrendingUp, label: 'Ventas del mes', value: '$3.8M', hint: 'Ticket promedio y medios de cobro' },
+] as const;
 
 function MiniChart({ values }: { values: readonly number[] }) {
   return (
@@ -19,26 +28,53 @@ export function ReportsSection() {
           eyebrow="Indicadores y reportes"
           title="Para la toma de decisiones"
           description="Gráficos para ver ingresos, rendimiento e inventario sin depender de planillas paralelas."
-          align="center"
+          align="left"
         />
 
-        <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {reportCards.map((card) => (
-            <article key={card.title} className="rounded-[1.6rem] border border-white/8 bg-white/[0.03] p-4 shadow-panel sm:p-5">
-              <p className="text-xs uppercase tracking-[0.3em] text-gold/75">KPI</p>
-              <h3 className="mt-2 font-display text-[1.8rem] text-ivory sm:text-3xl">{card.title}</h3>
-              <MiniChart values={card.chart} />
-              <ul className="mt-4 space-y-2 text-sm leading-6 text-mist">
-                {card.stats.map((stat) => (
-                  <li key={stat} className="flex items-center justify-between gap-4 border-b border-white/6 pb-2 last:border-b-0 last:pb-0">
-                    <span>{stat}</span>
-                    <span className="rounded-full bg-white/[0.05] px-3 py-1 text-xs uppercase tracking-[0.18em] text-gold">Ver</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ))}
-        </div>
+        <MobileAutoCarousel
+          ariaLabel="Indicadores y reportes destacados"
+          className="mt-8"
+          desktopTrackClassName="md:grid md:grid-cols-[minmax(0,1.08fr)_minmax(18rem,0.92fr)] md:items-start md:gap-5"
+        >
+          <div className="grid gap-4 xl:grid-cols-3">
+            {reportCards.map((card) => (
+              <article key={card.title} className="rounded-[1.6rem] border border-white/8 bg-white/[0.03] p-4 shadow-panel sm:p-5">
+                <p className="text-xs uppercase tracking-[0.3em] text-gold/75">KPI</p>
+                <h3 className="mt-2 font-display text-[1.8rem] text-ivory sm:text-3xl">{card.title}</h3>
+                <MiniChart values={card.chart} />
+                <ul className="mt-4 space-y-2 text-sm leading-6 text-mist">
+                  {card.stats.map((stat) => (
+                    <li key={stat} className="flex items-center justify-between gap-4 border-b border-white/6 pb-2 last:border-b-0 last:pb-0">
+                      <span>{stat}</span>
+                      <span className="rounded-full bg-white/[0.05] px-3 py-1 text-xs uppercase tracking-[0.18em] text-gold">Ver</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-2 md:auto-rows-fr">
+            {summaryMetrics.map((metric) => {
+              const Icon = metric.icon;
+
+              return (
+                <article key={metric.label} className="rounded-[1.6rem] border border-white/8 bg-white/[0.03] p-4 shadow-panel sm:p-5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.26em] text-mist/70">{metric.label}</p>
+                      <p className="mt-2 font-display text-3xl text-ivory sm:text-[2.3rem]">{metric.value}</p>
+                      <p className="mt-2 text-sm leading-6 text-mist">{metric.hint}</p>
+                    </div>
+                    <span className="rounded-2xl border border-gold/20 bg-gold/10 p-3 text-gold">
+                      <Icon size={20} />
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </MobileAutoCarousel>
       </div>
     </section>
   );

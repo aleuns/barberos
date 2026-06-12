@@ -1,12 +1,6 @@
-import { ArrowRight, CalendarCheck2, CircleDollarSign, Clock3, PackageSearch, Search, Settings2, TrendingUp } from 'lucide-react';
+import { ArrowRight, Clock3 } from 'lucide-react';
 import { buildCommercialRegisterHref } from '../data/register';
-
-const metrics = [
-  { icon: CalendarCheck2, label: 'Turnos de hoy', value: '42', hint: '4 barberos con agenda completa' },
-  { icon: CircleDollarSign, label: 'Caja del dia', value: '$286.400', hint: 'Ingresos y egresos claros' },
-  { icon: PackageSearch, label: 'Stock bajo', value: '7', hint: 'Alertas antes de quedarte sin producto' },
-  { icon: TrendingUp, label: 'Ventas del mes', value: '$3.8M', hint: 'Ticket promedio y medios de cobro' },
-] as const;
+import { MobileAutoCarousel } from './MobileAutoCarousel';
 
 const timeSlots = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00', '17:00'] as const;
 
@@ -62,7 +56,7 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
           <span className="inline-flex items-center rounded-full border border-gold/30 bg-gold/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em] text-gold">
             Sistema online para Peluquerías, barberías y centros de estética.
           </span>
-          <h1 className="mt-8 max-w-3xl font-display text-5xl leading-[0.96] text-ivory sm:text-6xl lg:text-7xl">
+          <h1 className="mt-8 max-w-3xl font-display text-[2.9rem] leading-[0.9] text-ivory sm:text-6xl sm:leading-[0.94] lg:text-7xl">
             Tu salón siempre ordenado, siempre bajo control.
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-8 text-mist sm:text-xl">
@@ -120,7 +114,11 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
                     ))}
                     </div>
 
-                    <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
+                    <MobileAutoCarousel
+                      ariaLabel="Vista de agenda por profesional"
+                      className="min-w-0"
+                      desktopTrackClassName="md:grid md:grid-cols-2 md:gap-3"
+                    >
                       {landingAgendaColumns.map((column) => (
                         <div key={column.barber} className="rounded-[1.2rem] border border-white/10 bg-white/[0.035] shadow-[0_10px_22px_rgba(0,0,0,0.22)]">
                           <div className="flex items-center gap-2 border-b border-white/8 px-2.5 py-2.5 sm:px-3 sm:py-3">
@@ -153,7 +151,7 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
                           </div>
                         </div>
                       ))}
-                    </div>
+                    </MobileAutoCarousel>
                   </div>
 
                   <div className="landing-hero-selection hidden lg:block" />
@@ -241,28 +239,6 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
             </div>
           </div>
 
-        </div>
-
-        <div className="lg:col-span-2">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {metrics.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.label} className="rounded-3xl border border-white/10 bg-white/[0.03] p-4 shadow-panel backdrop-blur">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-xs uppercase tracking-[0.26em] text-mist/70">{item.label}</p>
-                      <p className="mt-2 font-display text-3xl text-ivory">{item.value}</p>
-                      <p className="mt-2 text-sm text-mist">{item.hint}</p>
-                    </div>
-                    <span className="rounded-2xl border border-gold/20 bg-gold/10 p-3 text-gold">
-                      <Icon size={20} />
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
         </div>
       </div>
     </section>

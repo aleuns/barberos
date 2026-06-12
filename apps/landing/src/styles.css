@@ -98,6 +98,19 @@ img {
 .landing-hero-demo {
   min-height: 15.75rem;
 }
+@media (max-width: 767px) {
+  .landing-hero-demo {
+    min-height: 13.5rem;
+  }
+
+  .landing-hero-board {
+    animation: none;
+  }
+
+  .landing-hero-appointment {
+    animation-duration: 10s;
+  }
+}
 
 .landing-hero-board {
   transform-origin: center top;
@@ -106,6 +119,16 @@ img {
 
 .landing-hero-appointment {
   animation: landing-appointment-glow 8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero-board,
+  .landing-hero-appointment,
+  .landing-hero-selection,
+  .landing-hero-cursor,
+  .landing-hero-dialog {
+    animation: none;
+  }
 }
 
 .landing-hero-selection {
