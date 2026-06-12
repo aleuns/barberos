@@ -189,6 +189,9 @@ export function buildRegisterPath(options: {
   utmSource?: string | null;
   utmMedium?: string | null;
   utmCampaign?: string | null;
+  utmContent?: string | null;
+  utmTerm?: string | null;
+  fbclid?: string | null;
 }) {
   const params = new URLSearchParams();
   params.set('plan', buildRegisterPlanParam(options.plan));
@@ -228,6 +231,21 @@ export function buildRegisterPath(options: {
     params.set('utm_campaign', utmCampaign);
   }
 
+  const utmContent = options.utmContent?.trim();
+  if (utmContent) {
+    params.set('utm_content', utmContent);
+  }
+
+  const utmTerm = options.utmTerm?.trim();
+  if (utmTerm) {
+    params.set('utm_term', utmTerm);
+  }
+
+  const fbclid = options.fbclid?.trim();
+  if (fbclid) {
+    params.set('fbclid', fbclid);
+  }
+
   return `/register?${params.toString()}`;
 }
 
@@ -259,6 +277,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   const utmCampaign = params.get('utm_campaign')?.trim() ?? '';
   const utmContent = params.get('utm_content')?.trim() ?? '';
   const utmTerm = params.get('utm_term')?.trim() ?? '';
+  const fbclid = params.get('fbclid')?.trim() ?? '';
 
   return {
     plan,
@@ -271,8 +290,256 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
     utmCampaign,
     utmContent,
     utmTerm,
+    fbclid,
     redirectTo: null,
   };
+}
+
+type MetaPixelPrimitive = string | number | boolean;
+type MetaPixelParamValue = MetaPixelPrimitive | MetaPixelPrimitive[];
+type MetaPixelParams = Record<string, MetaPixelParamValue>;
+type MetaPixelTrackOptions = {
+  eventId?: string;
+  custom?: boolean;
+  debug?: boolean;
+  dedupeKey?: string;
+};
+type MetaPixelPageViewOptions = {
+  path?: string;
+  search?: string;
+  debug?: boolean;
+  eventId?: string;
+};
+type MetaPixelInitOptions = {
+  debug?: boolean;
+};
+type MetaPixelFunction = ((...args: unknown[]) => void) & {
+  callMethod?: (...args: unknown[]) => void;
+  loaded?: boolean;
+  push?: (...args: unknown[]) => number;
+  queue?: unknown[][];
+  version?: string;
+};
+
+declare global {
+  interface Window {
+    fbq?: MetaPixelFunction;
+    _fbq?: MetaPixelFunction;
+    __barberosMetaPixelState?: {
+      initializedPixelIds: Set<string>;
+      seenEventKeys: Set<string>;
+      lastPageViewKey: string | null;
+    };
+  }
+}
+
+const metaPixelScriptUrl = 'https://connect.facebook.net/en_US/fbevents.js';
+const metaPixelStandardEvents = new Set(['PageView', 'ViewContent', 'Lead', 'CompleteRegistration', 'StartTrial']);
+
+function getMetaPixelState() {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  if (!window.__barberosMetaPixelState) {
+    window.__barberosMetaPixelState = {
+      initializedPixelIds: new Set<string>(),
+      seenEventKeys: new Set<string>(),
+      lastPageViewKey: null,
+    };
+  }
+
+  return window.__barberosMetaPixelState;
+}
+
+function logMetaPixel(debug: boolean | undefined, message: string, details?: Record<string, unknown>) {
+  if (!debug || typeof console === 'undefined') {
+    return;
+  }
+
+  console.info('[meta-pixel]', message, details ?? {});
+}
+
+function getMetaPixelFunction() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+
+  if (window.fbq) {
+    return window.fbq;
+  }
+
+  const fbq: MetaPixelFunction = (...args: unknown[]) => {
+    if (typeof fbq.callMethod === 'function') {
+      fbq.callMethod(...args);
+      return;
+    }
+
+    fbq.queue?.push(args);
+  };
+
+  fbq.queue = [];
+  fbq.loaded = true;
+  fbq.version = '2.0';
+  fbq.push = (...args: unknown[]) => fbq.queue?.push(args) ?? 0;
+
+  window.fbq = fbq;
+  if (!window._fbq) {
+    window._fbq = fbq;
+  }
+
+  return fbq;
+}
+
+function sanitizeMetaPixelParams(params?: Record<string, unknown>) {
+  const sanitized: MetaPixelParams = {};
+
+  if (!params) {
+    return sanitized;
+  }
+
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined) {
+      continue;
+    }
+
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed) {
+        sanitized[key] = trimmed;
+      }
+      continue;
+    }
+
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      sanitized[key] = value;
+      continue;
+    }
+
+    if (Array.isArray(value)) {
+      const arrayValue = value
+        .filter((entry): entry is MetaPixelPrimitive => (
+          typeof entry === 'string'
+          || typeof entry === 'number'
+          || typeof entry === 'boolean'
+        ))
+        .map((entry) => (typeof entry === 'string' ? entry.trim() : entry))
+        .filter((entry) => entry !== '');
+
+      if (arrayValue.length > 0) {
+        sanitized[key] = arrayValue;
+      }
+    }
+  }
+
+  return sanitized;
+}
+
+export function createMetaEventId(name: string) {
+  const normalizedName = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'event';
+  const randomPart = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
+  return `${normalizedName}_${randomPart}`;
+}
+
+export function initMetaPixel(pixelId: string, options?: MetaPixelInitOptions) {
+  const normalizedPixelId = pixelId.trim();
+  if (!normalizedPixelId || typeof window === 'undefined' || typeof document === 'undefined') {
+    return false;
+  }
+
+  const state = getMetaPixelState();
+  const fbq = getMetaPixelFunction();
+  if (!state || !fbq) {
+    return false;
+  }
+
+  if (!document.querySelector('script[data-meta-pixel="true"]')) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = metaPixelScriptUrl;
+    script.dataset.metaPixel = 'true';
+    document.head.appendChild(script);
+  }
+
+  if (state.initializedPixelIds.has(normalizedPixelId)) {
+    logMetaPixel(options?.debug, 'init skipped', { pixelId: normalizedPixelId });
+    return true;
+  }
+
+  fbq('init', normalizedPixelId);
+  state.initializedPixelIds.add(normalizedPixelId);
+  logMetaPixel(options?.debug, 'initialized', { pixelId: normalizedPixelId });
+  return true;
+}
+
+export function trackMetaEvent(name: string, params?: Record<string, unknown>, options?: MetaPixelTrackOptions) {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  const state = getMetaPixelState();
+  const fbq = window.fbq ?? getMetaPixelFunction();
+  if (!state || !fbq) {
+    return null;
+  }
+
+  if (options?.dedupeKey && state.seenEventKeys.has(options.dedupeKey)) {
+    logMetaPixel(options.debug, 'event skipped', { name, dedupeKey: options.dedupeKey });
+    return null;
+  }
+
+  const eventId = options?.eventId ?? createMetaEventId(name);
+  const sanitizedParams = sanitizeMetaPixelParams(params);
+  const method = !options?.custom && metaPixelStandardEvents.has(name) ? 'track' : 'trackCustom';
+
+  fbq(method, name, sanitizedParams, { eventID: eventId });
+
+  if (options?.dedupeKey) {
+    state.seenEventKeys.add(options.dedupeKey);
+  }
+
+  logMetaPixel(options?.debug, 'tracked', {
+    name,
+    eventId,
+    method,
+    keys: Object.keys(sanitizedParams),
+  });
+
+  return eventId;
+}
+
+export function trackMetaPageView(options?: MetaPixelPageViewOptions) {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  const state = getMetaPixelState();
+  if (!state) {
+    return null;
+  }
+
+  const path = options?.path ?? window.location.pathname;
+  const search = options?.search ?? window.location.search;
+  const pageKey = `${path}${search}`;
+
+  if (state.lastPageViewKey === pageKey) {
+    logMetaPixel(options?.debug, 'pageview skipped', { pageKey });
+    return null;
+  }
+
+  state.lastPageViewKey = pageKey;
+
+  return trackMetaEvent('PageView', {
+    path,
+    search: search || undefined,
+  }, {
+    debug: options?.debug,
+    eventId: options?.eventId,
+    dedupeKey: `pageview:${pageKey}`,
+  });
 }
 
 export const DEFAULT_BILLING_COUNTRY = 'AR' as const;

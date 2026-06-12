@@ -1,4 +1,4 @@
-import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -124,6 +124,7 @@ export function RegisterPage() {
   }>({ status: initialBenefitCode ? 'checking' : 'idle', message: '' });
   const [registerNotice, setRegisterNotice] = useState<{ tone: 'success' | 'warning'; message: string } | null>(null);
   const [invitationEditorOpen, setInvitationEditorOpen] = useState(false);
+  const metaDebug = import.meta.env.DEV;
 
   const activeInvitationCode = normalizeReferralCode(form.referralCode);
 
@@ -132,6 +133,14 @@ export function RegisterPage() {
       plan,
       referralCode: initialReferralCode || undefined,
       benefitCode: initialBenefitCode || undefined,
+      campaignCode: registerEntry.campaignCode || undefined,
+      prospectId: registerEntry.prospectId || undefined,
+      utmSource: registerEntry.utmSource || undefined,
+      utmMedium: registerEntry.utmMedium || undefined,
+      utmCampaign: registerEntry.utmCampaign || undefined,
+      utmContent: registerEntry.utmContent || undefined,
+      utmTerm: registerEntry.utmTerm || undefined,
+      fbclid: registerEntry.fbclid || undefined,
     }));
   }
 
@@ -140,6 +149,14 @@ export function RegisterPage() {
       plan: 'PROFESSIONAL',
       referralCode: initialReferralCode || undefined,
       benefitCode: initialBenefitCode || publicProfessionalTrialBenefitCode,
+      campaignCode: registerEntry.campaignCode || undefined,
+      prospectId: registerEntry.prospectId || undefined,
+      utmSource: registerEntry.utmSource || undefined,
+      utmMedium: registerEntry.utmMedium || undefined,
+      utmCampaign: registerEntry.utmCampaign || undefined,
+      utmContent: registerEntry.utmContent || undefined,
+      utmTerm: registerEntry.utmTerm || undefined,
+      fbclid: registerEntry.fbclid || undefined,
     }));
   }
 
@@ -334,6 +351,42 @@ export function RegisterPage() {
         utmContent: registerEntry.utmContent || undefined,
         utmTerm: registerEntry.utmTerm || undefined,
       });
+      const resolvedBenefitCode = session.registerBenefitCode?.code ?? normalizeBenefitCode(form.benefitCode) ?? undefined;
+
+      trackMetaEvent('CompleteRegistration', {
+        source_app: 'web',
+        register_plan: form.plan,
+        country_code: normalizedCountryCode,
+        benefit_code: resolvedBenefitCode,
+        referral_present: Boolean(normalizeReferralCode(form.referralCode)),
+        campaign_code: registerEntry.campaignCode || undefined,
+        utm_source: registerEntry.utmSource || undefined,
+        utm_medium: registerEntry.utmMedium || undefined,
+        utm_campaign: registerEntry.utmCampaign || undefined,
+      }, {
+        debug: metaDebug,
+      });
+
+      const benefitCode = session.registerBenefitCode?.applied
+        ? session.registerBenefitCode.code
+        : resolvedBenefitCode;
+      const qualifiesForTrial = session.account?.subscription?.status === 'TRIAL'
+        || session.accessDecision?.reason === 'ACCESS_OVERLAY'
+        || benefitCode === publicProfessionalTrialBenefitCode;
+
+      if (qualifiesForTrial) {
+        trackMetaEvent('StartTrial', {
+          source_app: 'web',
+          register_plan: form.plan,
+          subscription_status: session.account?.subscription?.status || undefined,
+          access_reason: session.accessDecision?.reason || undefined,
+          benefit_code: benefitCode || undefined,
+          redirect_to: session.accessDecision?.redirectTo || undefined,
+        }, {
+          debug: metaDebug,
+        });
+      }
+
       redirectScheduled = navigateAfterRegister(session);
     } catch (error) {
       const descriptor = describeApiError(error, { fallback: t('auth.register.fallback') });

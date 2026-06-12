@@ -1574,7 +1574,26 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
     plan: 'PROFESSIONAL',
     referralCode: registerEntry.referralCode || undefined,
     benefitCode: registerEntry.benefitCode || undefined,
-  }), [registerEntry.benefitCode, registerEntry.referralCode]);
+    campaignCode: registerEntry.campaignCode || undefined,
+    prospectId: registerEntry.prospectId || undefined,
+    utmSource: registerEntry.utmSource || undefined,
+    utmMedium: registerEntry.utmMedium || undefined,
+    utmCampaign: registerEntry.utmCampaign || undefined,
+    utmContent: registerEntry.utmContent || undefined,
+    utmTerm: registerEntry.utmTerm || undefined,
+    fbclid: registerEntry.fbclid || undefined,
+  }), [
+    registerEntry.benefitCode,
+    registerEntry.campaignCode,
+    registerEntry.fbclid,
+    registerEntry.prospectId,
+    registerEntry.referralCode,
+    registerEntry.utmCampaign,
+    registerEntry.utmContent,
+    registerEntry.utmMedium,
+    registerEntry.utmSource,
+    registerEntry.utmTerm,
+  ]);
 
   useEffect(() => {
     if (!resolvedSlug) {

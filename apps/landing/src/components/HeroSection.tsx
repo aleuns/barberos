@@ -64,7 +64,7 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
           </p>
 
           <div className="mt-10 flex flex-col gap-4 sm:flex-row">
-            <a href={registerHref} className="inline-flex items-center justify-center gap-2 rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
+            <a href={registerHref} data-meta-cta-location="hero_primary" data-meta-register-plan="PROFESSIONAL" className="inline-flex items-center justify-center gap-2 rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
               Probar gratis <ArrowRight size={18} />
             </a>
             <a href="#planes" className="inline-flex items-center justify-center rounded-full border border-white/15 px-7 py-4 text-sm font-semibold text-ivory transition hover:border-gold/40 hover:bg-white/5">

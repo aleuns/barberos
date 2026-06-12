@@ -102,13 +102,20 @@ El archivo `.env.example` está ordenado por secciones:
 Variables importantes:
 
 - `DATABASE_URL`, `JWT_SECRET`, `PORT`, `APP_ENV`
-- `WEB_ORIGIN`, `WEB_ORIGINS`, `VITE_API_URL`, `VITE_APP_ENV`
+- `WEB_ORIGIN`, `WEB_ORIGINS`, `VITE_API_URL`, `VITE_APP_ENV`, `VITE_META_PIXEL_ID`
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`, `DEV_PASSWORD`
 - `BACKUP_*`
 - `PLAN_*`
 - `MERCADOPAGO_*`
 - `SYSTEM_SECRET_ENCRYPTION_KEY`, `MP_STRICT_CREDENTIAL_VALIDATION`
 - `SMTP_*`, `EMAIL_VERIFICATION_URL`
+
+### Meta Pixel
+
+- `VITE_META_PIXEL_ID` expone el Pixel browser-side para `apps/landing` y `apps/web`.
+- Si queda vacío, no se carga el pixel ni se envían eventos.
+- Esta fase sólo usa browser pixel y deja `event_id` listo para una deduplicación futura con Conversions API.
+- No enviar datos sensibles o personales: email plano, teléfono, nombre completo, dirección, DNI o CUIT.
 
 ### Mercado Pago: DB cifrada y fallback
 

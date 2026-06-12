@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Outlet, useParams } from 'react-router-dom';
+import { MemoryRouter, Outlet, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -118,6 +118,12 @@ vi.mock('./pages/SystemReferralsDashboardPage', () => ({
   SystemReferralsDashboardPage: () => <div data-testid="system-referrals-dashboard-page">referidos-dashboard</div>,
 }));
 
+function LocationProbe() {
+  const location = useLocation();
+
+  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
+}
+
 vi.mock('./pages/SystemRisksPage', () => ({
   SystemRisksPage: () => <div data-testid="system-risks-page">riesgos</div>,
 }));
@@ -140,6 +146,7 @@ vi.mock('./pages/SystemSecurityPage', () => ({
 
 describe('App public landing routing', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
     vi_resolveHostLandingSlugMock.mockReset();
     authState.token = null;
     authState.loading = false;
@@ -166,6 +173,7 @@ describe('App public landing routing', () => {
 
   afterEach(() => {
     cleanup();
+    delete (window as Window & { fbq?: unknown }).fbq;
   });
 
   it('renderiza la landing publica para un host publico y no muestra login', () => {
@@ -263,6 +271,24 @@ describe('App public landing routing', () => {
 
     expect(screen.queryByTestId('login-page')).toBeNull();
     expect(document.body.textContent?.includes('Promo EXPO2026')).toBe(true);
+  });
+
+  it('preserva fbclid y utm avanzados al elegir plan en registro publico', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/register?utm_source=meta&utm_medium=paid_social&utm_campaign=winter&utm_content=hero-video&utm_term=barber-software&fbclid=fbclid-123&code=LANDING30']}>
+        <App />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Probar Professional gratis/i }));
+
+    expect(screen.getByDisplayValue('LANDING30')).not.toBeNull();
+    expect(screen.getByTestId('location-probe').textContent?.includes('utm_content=hero-video')).toBe(true);
+    expect(screen.getByTestId('location-probe').textContent?.includes('utm_term=barber-software')).toBe(true);
+    expect(screen.getByTestId('location-probe').textContent?.includes('fbclid=fbclid-123')).toBe(true);
   });
 
   it('renderiza registro público con benefit code y lo valida', async () => {
@@ -473,6 +499,9 @@ describe('App public landing routing', () => {
 
   it('prioriza accessDecision del backend después del alta con benefitCode', async () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    const fbq = vi.fn();
+    vi.stubEnv('VITE_META_PIXEL_ID', '1410850501093945');
+    Object.assign(window, { fbq });
     authState.register.mockImplementation(async () => {
       authState.token = 'token';
       authState.barberias = [];
@@ -487,6 +516,8 @@ describe('App public landing routing', () => {
         },
         accessDecision: {
           canAccessDashboard: true,
+          status: 'TRIAL',
+          reason: 'ACCESS_OVERLAY',
           redirectTo: '/app',
         },
         registerBenefitCode: {
@@ -503,8 +534,8 @@ describe('App public landing routing', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Probás Professional gratis por 30 días. Luego seguís con el plan Professional mensual según la regla comercial vigente.')).not.toBeNull();
-    expect(screen.getByText('Acceso inicial: Professional por 30 días')).not.toBeNull();
+    expect(screen.getByText('Probás Professional gratis por 30 días.')).not.toBeNull();
+    expect(screen.getByText('Acceso inicial: Professional')).not.toBeNull();
 
     fireEvent.change(screen.getByPlaceholderText('auth.register.firstNamePlaceholder'), { target: { value: 'Ana' } });
     fireEvent.change(screen.getByPlaceholderText('auth.register.lastNamePlaceholder'), { target: { value: 'Owner' } });
@@ -520,6 +551,9 @@ describe('App public landing routing', () => {
       plan: 'PROFESSIONAL',
       benefitCode: 'LANDING30',
     }));
+    expect(fbq).toHaveBeenCalledWith('init', '1410850501093945');
+    expect(fbq).toHaveBeenCalledWith('track', 'CompleteRegistration', expect.objectContaining({ register_plan: 'PROFESSIONAL', benefit_code: 'LANDING30' }), expect.objectContaining({ eventID: expect.any(String) }));
+    expect(fbq).toHaveBeenCalledWith('track', 'StartTrial', expect.objectContaining({ access_reason: 'ACCESS_OVERLAY', benefit_code: 'LANDING30' }), expect.objectContaining({ eventID: expect.any(String) }));
     await waitFor(() => expect(screen.queryByTestId('onboarding-page')).not.toBeNull());
   });
 

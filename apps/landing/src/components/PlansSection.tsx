@@ -209,6 +209,8 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
 
                     <a
                       href={registerHref}
+                      data-meta-cta-location={`plans_${plan.id}`}
+                      data-meta-register-plan={plan.id === 'multi_branch' ? 'MULTI_BRANCH' : 'PROFESSIONAL'}
                       className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-gold px-5 py-3.5 text-sm font-semibold uppercase tracking-[0.05em] text-obsidian transition hover:bg-sand sm:text-base"
                     >
                       {plan.cta}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveRegisterEntry } from '@barberos/shared';
 import App, { buildCommercialRegisterHref, buildRegisterHref } from './App';
@@ -24,6 +24,7 @@ const referralPayload = {
 describe('Landing referral CTA', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     window.history.replaceState({}, '', '/r/ACTIVO60');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
@@ -33,6 +34,7 @@ describe('Landing referral CTA', () => {
 
   afterEach(() => {
     cleanup();
+    delete (window as Window & { fbq?: unknown }).fbq;
   });
 
   it('renderiza el CTA de alta real desde /r/:code con host local y referral preservado', async () => {
@@ -112,6 +114,48 @@ describe('Landing referral CTA', () => {
 
     const url = new URL(href!);
     expect(resolveRegisterEntry(url.searchParams).benefitCode).toBe('SIMON2026');
+  });
+
+  it('preserva utm_content, utm_term y fbclid hacia registro', async () => {
+    window.history.replaceState({}, '', '/?utm_source=meta&utm_medium=paid_social&utm_campaign=winter&utm_content=hero-video&utm_term=barber-software&fbclid=fbclid-123&code=LANDING30');
+
+    render(<App />);
+
+    const registerCtas = await waitFor(() => screen.getAllByRole('link', { name: /Probar gratis/i }));
+    const href = registerCtas[0]?.getAttribute('href');
+
+    expect(href).not.toBeNull();
+
+    const url = new URL(href!);
+    expect(url.searchParams.get('utm_content')).toBe('hero-video');
+    expect(url.searchParams.get('utm_term')).toBe('barber-software');
+    expect(url.searchParams.get('fbclid')).toBe('fbclid-123');
+  });
+
+  it('inicializa Meta Pixel, envía PageView y trackea el CTA principal', async () => {
+    const fbq = vi.fn();
+    vi.stubEnv('VITE_META_PIXEL_ID', '1410850501093945');
+    window.history.replaceState({}, '', '/');
+    Object.assign(window, { fbq });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(fbq).toHaveBeenCalledWith('init', '1410850501093945');
+    });
+    expect(fbq).toHaveBeenCalledWith('track', 'PageView', expect.objectContaining({ path: '/' }), expect.objectContaining({ eventID: expect.any(String) }));
+    expect(fbq).toHaveBeenCalledWith('trackCustom', 'landing_viewed', expect.objectContaining({ landing_variant: 'commercial' }), expect.objectContaining({ eventID: expect.any(String) }));
+
+    fireEvent.click((await waitFor(() => screen.getAllByRole('link', { name: /Probar gratis/i })))[0]!);
+
+    expect(fbq.mock.calls.some((call) => (
+      call[0] === 'trackCustom'
+      && call[1] === 'cta_clicked'
+      && typeof call[2] === 'object'
+      && call[2] !== null
+      && 'register_plan' in (call[2] as Record<string, unknown>)
+      && (call[2] as Record<string, unknown>).register_plan === 'PROFESSIONAL'
+    ))).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
+import { initMetaPixel, trackMetaPageView } from '@barberos/shared';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { useAuth } from './lib/auth';
@@ -236,6 +237,47 @@ function ReportsGate({ children }: { children: JSX.Element }) {
   return children;
 }
 
+function shouldTrackMetaPath(pathname: string, hostLandingSlug: string | null) {
+  if (hostLandingSlug) {
+    return true;
+  }
+
+  return pathname === '/login'
+    || pathname === '/register'
+    || pathname === '/registro'
+    || pathname.startsWith('/payment/')
+    || pathname.startsWith('/landing/')
+    || pathname.startsWith('/turnos/')
+    || pathname.startsWith('/booking/');
+}
+
+function MetaPixelTracker({ hostLandingSlug }: { hostLandingSlug: string | null }) {
+  const location = useLocation();
+  const metaPixelId = (import.meta.env.VITE_META_PIXEL_ID as string | undefined)?.trim() ?? '';
+
+  useEffect(() => {
+    if (!metaPixelId) {
+      return;
+    }
+
+    initMetaPixel(metaPixelId, { debug: import.meta.env.DEV });
+  }, [metaPixelId]);
+
+  useEffect(() => {
+    if (!metaPixelId || !shouldTrackMetaPath(location.pathname, hostLandingSlug)) {
+      return;
+    }
+
+    trackMetaPageView({
+      path: location.pathname,
+      search: location.search,
+      debug: import.meta.env.DEV,
+    });
+  }, [hostLandingSlug, location.pathname, location.search, metaPixelId]);
+
+  return null;
+}
+
 export default function App() {
   const hostLandingSlug = typeof window !== 'undefined'
     ? resolveHostLandingSlug(window.location.hostname)
@@ -243,29 +285,34 @@ export default function App() {
 
   if (hostLandingSlug) {
     return (
-      <Routes>
-        <Route path="*" element={<PublicLandingPage publicSlug={hostLandingSlug} />} />
-      </Routes>
+      <>
+        <MetaPixelTracker hostLandingSlug={hostLandingSlug} />
+        <Routes>
+          <Route path="*" element={<PublicLandingPage publicSlug={hostLandingSlug} />} />
+        </Routes>
+      </>
     );
   }
 
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/smoke-login" element={smokeLoginEnabled && SmokeLoginPage ? <Suspense fallback={<div className="grid min-h-screen place-items-center text-stone-500">Cargando...</div>}><SmokeLoginPage /></Suspense> : <Navigate to="/login" replace />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/registro" element={<RegisterPage />} />
-      <Route path="/payment/success" element={<PaymentSuccessPage />} />
-      <Route path="/payment/pending" element={<PaymentPendingPage />} />
-      <Route path="/payment/mercadopago/return" element={<PaymentMercadoPagoReturnPage />} />
-      <Route path="/payment/failure" element={<PaymentFailurePage />} />
-      <Route path="/payment/suspended" element={<PaymentSuspendedPage />} />
-      <Route path="/payment/cancelled" element={<PaymentCancelledPage />} />
-      <Route path="verify-email" element={<VerifyEmailPage />} />
-      <Route path="/landing/:publicSlug" element={<PublicLandingPage />} />
-      <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
-      <Route path="/booking/:token" element={<PublicBookingCustomerPortalPage />} />
-      <Route path="/app" element={<Protected />}>
+    <>
+      <MetaPixelTracker hostLandingSlug={null} />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/smoke-login" element={smokeLoginEnabled && SmokeLoginPage ? <Suspense fallback={<div className="grid min-h-screen place-items-center text-stone-500">Cargando...</div>}><SmokeLoginPage /></Suspense> : <Navigate to="/login" replace />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/registro" element={<RegisterPage />} />
+        <Route path="/payment/success" element={<PaymentSuccessPage />} />
+        <Route path="/payment/pending" element={<PaymentPendingPage />} />
+        <Route path="/payment/mercadopago/return" element={<PaymentMercadoPagoReturnPage />} />
+        <Route path="/payment/failure" element={<PaymentFailurePage />} />
+        <Route path="/payment/suspended" element={<PaymentSuspendedPage />} />
+        <Route path="/payment/cancelled" element={<PaymentCancelledPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
+        <Route path="/landing/:publicSlug" element={<PublicLandingPage />} />
+        <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
+        <Route path="/booking/:token" element={<PublicBookingCustomerPortalPage />} />
+        <Route path="/app" element={<Protected />}>
         <Route element={<SecuritySetupGate />}>
           <Route index element={<AppEntry />} />
           <Route path="onboarding" element={<OnboardingGate><OnboardingPage /></OnboardingGate>} />
@@ -333,8 +380,9 @@ export default function App() {
             <Route path="usuarios" element={<RoleGate permission="settings"><AccountUsersPage /></RoleGate>} />
           </Route>
         </Route>
-      </Route>
-      <Route path="*" element={<Navigate to="/app" replace />} />
-    </Routes>
+        </Route>
+        <Route path="*" element={<Navigate to="/app" replace />} />
+      </Routes>
+    </>
   );
 }

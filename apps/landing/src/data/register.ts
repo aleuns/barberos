@@ -1,7 +1,39 @@
-import { buildRegisterPath, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
 import { appRegisterUrl } from './config';
 
 export const landingCommercialBenefitCode = 'LANDING30';
+
+function resolveCurrentAttribution() {
+  if (typeof window === 'undefined') {
+    return {
+      referralCode: undefined,
+      benefitCode: undefined,
+      campaignCode: undefined,
+      prospectId: undefined,
+      utmSource: undefined,
+      utmMedium: undefined,
+      utmCampaign: undefined,
+      utmContent: undefined,
+      utmTerm: undefined,
+      fbclid: undefined,
+    };
+  }
+
+  const entry = resolveRegisterEntry(window.location.search);
+
+  return {
+    referralCode: entry.referralCode || undefined,
+    benefitCode: entry.benefitCode || undefined,
+    campaignCode: entry.campaignCode || undefined,
+    prospectId: entry.prospectId || undefined,
+    utmSource: entry.utmSource || undefined,
+    utmMedium: entry.utmMedium || undefined,
+    utmCampaign: entry.utmCampaign || undefined,
+    utmContent: entry.utmContent || undefined,
+    utmTerm: entry.utmTerm || undefined,
+    fbclid: entry.fbclid || undefined,
+  };
+}
 
 export function buildCommercialRegisterHref(
   options?: {
@@ -9,12 +41,29 @@ export function buildCommercialRegisterHref(
     benefitCode?: string | null;
     plan?: AccountPlan;
     baseUrl?: string;
+    campaignCode?: string | null;
+    prospectId?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
+    utmContent?: string | null;
+    utmTerm?: string | null;
+    fbclid?: string | null;
   },
 ) {
+  const currentAttribution = resolveCurrentAttribution();
   const registerUrl = new URL(buildRegisterPath({
     plan: options?.plan ?? 'PROFESSIONAL',
-    referralCode: options?.referralCode,
-    benefitCode: options?.benefitCode ?? landingCommercialBenefitCode,
+    referralCode: options?.referralCode ?? currentAttribution.referralCode,
+    benefitCode: options?.benefitCode ?? currentAttribution.benefitCode ?? landingCommercialBenefitCode,
+    campaignCode: options?.campaignCode ?? currentAttribution.campaignCode,
+    prospectId: options?.prospectId ?? currentAttribution.prospectId,
+    utmSource: options?.utmSource ?? currentAttribution.utmSource,
+    utmMedium: options?.utmMedium ?? currentAttribution.utmMedium,
+    utmCampaign: options?.utmCampaign ?? currentAttribution.utmCampaign,
+    utmContent: options?.utmContent ?? currentAttribution.utmContent,
+    utmTerm: options?.utmTerm ?? currentAttribution.utmTerm,
+    fbclid: options?.fbclid ?? currentAttribution.fbclid,
   }), options?.baseUrl ?? appRegisterUrl);
 
   return registerUrl.toString();

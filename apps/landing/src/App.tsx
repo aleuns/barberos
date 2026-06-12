@@ -1,4 +1,4 @@
-import { buildRegisterPath, normalizeBenefitCode, normalizeReferralCode } from '@barberos/shared';
+import { buildRegisterPath, initMetaPixel, normalizeBenefitCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, trackMetaPageView } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
@@ -69,9 +69,21 @@ function getFallbackMercadoPagoReturnPayload(): MercadoPagoReturnPayload {
 }
 
 export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl) {
+  const currentAttribution = typeof window === 'undefined'
+    ? null
+    : resolveRegisterEntry(window.location.search);
   const registerUrl = new URL(buildRegisterPath({
     plan: 'INITIAL',
     referralCode,
+    benefitCode: currentAttribution?.benefitCode || undefined,
+    campaignCode: currentAttribution?.campaignCode || undefined,
+    prospectId: currentAttribution?.prospectId || undefined,
+    utmSource: currentAttribution?.utmSource || undefined,
+    utmMedium: currentAttribution?.utmMedium || undefined,
+    utmCampaign: currentAttribution?.utmCampaign || undefined,
+    utmContent: currentAttribution?.utmContent || undefined,
+    utmTerm: currentAttribution?.utmTerm || undefined,
+    fbclid: currentAttribution?.fbclid || undefined,
   }), baseUrl);
   return registerUrl.toString();
 }
@@ -247,7 +259,7 @@ function ReferralHero({ payload }: { payload: ReferralPublicPayload }) {
             Este acceso llega desde {payload.publicName}. El beneficio se aplica al alta con el código {payload.code} y siempre respeta el mejor beneficio comercial disponible.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a href={registerHref} className="inline-flex items-center justify-center rounded-2xl bg-[#36a700] px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.06em] text-white transition hover:bg-[#309300]">
+            <a href={registerHref} data-meta-cta-location="referral_hero_primary" data-meta-register-plan="INITIAL" className="inline-flex items-center justify-center rounded-2xl bg-[#36a700] px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.06em] text-white transition hover:bg-[#309300]">
               Crear cuenta con referido
             </a>
             <a href="#planes" className="inline-flex items-center justify-center rounded-2xl border border-white/15 bg-white/5 px-6 py-3.5 text-sm font-semibold uppercase tracking-[0.06em] text-ivory transition hover:bg-white/10">
@@ -319,7 +331,7 @@ function ReferralWidget({ payload }: { payload: ReferralPublicPayload | null }) 
                 <a href={payload.publicLink} className="inline-flex items-center justify-center rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-sm font-semibold text-ivory transition hover:bg-white/15">
                   Ver detalle
                 </a>
-                <a href={registerHref} className="inline-flex items-center justify-center rounded-2xl bg-[#36a700] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#309300]">
+                <a href={registerHref} data-meta-cta-location="referral_widget_primary" data-meta-register-plan="INITIAL" className="inline-flex items-center justify-center rounded-2xl bg-[#36a700] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#309300]">
                   Crear cuenta
                 </a>
               </div>
@@ -337,6 +349,79 @@ export default function App() {
   const route = useLandingRoute();
   const [payload, setPayload] = useState<ReferralPublicPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(route.mode !== 'default');
+  const metaPixelId = (import.meta.env.VITE_META_PIXEL_ID as string | undefined)?.trim() ?? '';
+
+  useEffect(() => {
+    if (!metaPixelId) {
+      return;
+    }
+
+    initMetaPixel(metaPixelId, { debug: import.meta.env.DEV });
+  }, [metaPixelId]);
+
+  useEffect(() => {
+    if (!metaPixelId || typeof window === 'undefined') {
+      return;
+    }
+
+    trackMetaPageView({
+      path: window.location.pathname,
+      search: window.location.search,
+      debug: import.meta.env.DEV,
+    });
+
+    if (route.mode !== 'default' && route.mode !== 'referral') {
+      return;
+    }
+
+    trackMetaEvent('landing_viewed', {
+      source_app: 'landing',
+      landing_variant: route.mode === 'referral' ? 'referral' : 'commercial',
+      benefit_code: route.benefitCode || undefined,
+      referral_present: Boolean(route.referralCode),
+      path: window.location.pathname,
+    }, {
+      custom: true,
+      debug: import.meta.env.DEV,
+      dedupeKey: `landing_viewed:${window.location.pathname}${window.location.search}`,
+    });
+  }, [metaPixelId, route.benefitCode, route.mode, route.referralCode]);
+
+  useEffect(() => {
+    if (!metaPixelId || typeof document === 'undefined') {
+      return;
+    }
+
+    const handleCtaClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+
+      const anchor = target.closest<HTMLAnchorElement>('a[data-meta-cta-location]');
+      if (!anchor) {
+        return;
+      }
+
+      trackMetaEvent('cta_clicked', {
+        source_app: 'landing',
+        cta_location: anchor.dataset.metaCtaLocation,
+        register_plan: anchor.dataset.metaRegisterPlan,
+        destination_path: anchor.pathname || undefined,
+        benefit_code: route.benefitCode || undefined,
+        referral_present: Boolean(route.referralCode),
+      }, {
+        custom: true,
+        debug: import.meta.env.DEV,
+      });
+    };
+
+    document.addEventListener('click', handleCtaClick, true);
+
+    return () => {
+      document.removeEventListener('click', handleCtaClick, true);
+    };
+  }, [metaPixelId, route.benefitCode, route.referralCode]);
 
   useEffect(() => {
     if (route.mode === 'default' || route.mode === 'paymentReturn') {

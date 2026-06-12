@@ -39,7 +39,7 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
         </nav>
 
         <div className="hidden items-center gap-3 lg:flex">
-          <a href={primaryCta} className="rounded-full border border-gold/40 px-5 py-2.5 text-sm font-semibold text-ivory transition hover:border-gold hover:bg-gold/10">
+          <a href={primaryCta} data-meta-cta-location="navbar_primary" data-meta-register-plan="PROFESSIONAL" className="rounded-full border border-gold/40 px-5 py-2.5 text-sm font-semibold text-ivory transition hover:border-gold hover:bg-gold/10">
             Probar gratis
           </a>
           <a href={appLoginUrl} className="rounded-full bg-gold px-5 py-2.5 text-sm font-semibold text-obsidian transition hover:bg-sand">
@@ -72,7 +72,7 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
             ))}
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <a href={primaryCta} className="rounded-full border border-gold/40 px-5 py-3 text-center text-sm font-semibold text-ivory" onClick={() => setOpen(false)}>
+            <a href={primaryCta} data-meta-cta-location="navbar_mobile_primary" data-meta-register-plan="PROFESSIONAL" className="rounded-full border border-gold/40 px-5 py-3 text-center text-sm font-semibold text-ivory" onClick={() => setOpen(false)}>
               Probar gratis
             </a>
             <a href={appLoginUrl} className="rounded-full bg-gold px-5 py-3 text-center text-sm font-semibold text-obsidian" onClick={() => setOpen(false)}>
