@@ -289,6 +289,11 @@ function toIsoDateTimeOrNull(value: string) {
   return date.toISOString();
 }
 
+function normalizeMarketingUtmMedium(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.toLowerCase() : null;
+}
+
 function DetailShell({
   eyebrow,
   title,
@@ -457,7 +462,7 @@ export function SystemMarketingPage() {
         campaignCode: campaign.code,
         prospectId: prospect.id,
         utmSource: campaign.utmSource ?? undefined,
-        utmMedium: campaign.utmMedium ?? undefined,
+        utmMedium: normalizeMarketingUtmMedium(campaign.utmMedium) ?? undefined,
         utmCampaign: campaign.code,
       });
     }
@@ -571,7 +576,7 @@ export function SystemMarketingPage() {
 
     try {
       const payload = {
-        fullName: prospectForm.businessName.trim(),
+        fullName: prospectForm.fullName.trim(),
         businessName: prospectForm.businessName || null,
         businessType: prospectForm.businessType || null,
         instagram: prospectForm.instagram || null,
@@ -619,7 +624,7 @@ export function SystemMarketingPage() {
         status: campaignForm.status,
         channel: campaignForm.channel || null,
         utmSource: campaignForm.utmSource || null,
-        utmMedium: campaignForm.utmMedium || null,
+        utmMedium: normalizeMarketingUtmMedium(campaignForm.utmMedium),
         landingPath: campaignForm.landingPath || null,
         defaultBenefitCodeId: campaignForm.defaultBenefitCodeId || null,
         startsAt: toIsoDateTimeOrNull(campaignForm.startsAt),
@@ -982,7 +987,8 @@ export function SystemMarketingPage() {
               <DetailShell eyebrow="Prospecto" title={editingProspectId === NEW_RECORD_ID ? 'Nuevo prospecto' : 'Editar prospecto'} description="Lead operativo mínimo para saber a quién se escribió, qué link recibió y si terminó registrándose." onBack={closeProspectEditor}>
                 <form onSubmit={(event) => { event.preventDefault(); void submitProspectForm(); }} className={`space-y-4 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]' : ''}`}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value, fullName: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Contacto / responsable</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.fullName} onChange={(event) => setProspectForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Tipo de negocio</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessType} onChange={(event) => setProspectForm((current) => ({ ...current, businessType: event.target.value }))} placeholder="Barbería, salón, estudio..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Instagram</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.instagram} onChange={(event) => setProspectForm((current) => ({ ...current, instagram: event.target.value }))} placeholder="@barberia o https://instagram.com/..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">WhatsApp</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.whatsapp} onChange={(event) => setProspectForm((current) => ({ ...current, whatsapp: event.target.value }))} /></label>
@@ -998,11 +1004,11 @@ export function SystemMarketingPage() {
                   {!isMobileLayout ? (
                     <div className="flex flex-wrap gap-3">
                       <button type="button" onClick={closeProspectEditor} className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700">Cancelar</button>
-                      <button type="submit" disabled={savingProspect || !prospectForm.businessName.trim()} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{savingProspect ? 'Guardando...' : editingProspectId === NEW_RECORD_ID ? 'Crear prospecto' : 'Guardar cambios'}</button>
+                      <button type="submit" disabled={savingProspect || !prospectForm.fullName.trim() || !prospectForm.businessName.trim()} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{savingProspect ? 'Guardando...' : editingProspectId === NEW_RECORD_ID ? 'Crear prospecto' : 'Guardar cambios'}</button>
                     </div>
                   ) : null}
                 </form>
-                {isMobileLayout ? <MobileEditActionBar secondaryLabel="Cancelar" primaryLabel={editingProspectId === NEW_RECORD_ID ? 'Crear' : 'Guardar'} onSecondary={closeProspectEditor} onPrimary={() => void submitProspectForm()} primaryDisabled={!prospectForm.businessName.trim() || savingProspect} loading={savingProspect} fixedBottom /> : null}
+                {isMobileLayout ? <MobileEditActionBar secondaryLabel="Cancelar" primaryLabel={editingProspectId === NEW_RECORD_ID ? 'Crear' : 'Guardar'} onSecondary={closeProspectEditor} onPrimary={() => void submitProspectForm()} primaryDisabled={!prospectForm.fullName.trim() || !prospectForm.businessName.trim() || savingProspect} loading={savingProspect} fixedBottom /> : null}
               </DetailShell>
             ) : selectedProspect ? (
               <DetailShell eyebrow="Prospecto" title={selectedProspect.businessName || selectedProspect.fullName} description={`Campaña ${selectedProspect.campaign ? `${selectedProspect.campaign.code} · ${selectedProspect.campaign.name}` : 'sin campaña'} · ${resolveProspectRegistered(selectedProspect) ? 'registrado' : 'sin registro'}`} onBack={() => setSelectedProspectId(null)}>
@@ -1119,7 +1125,7 @@ export function SystemMarketingPage() {
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Estado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.status} onChange={(event) => setCampaignForm((current) => ({ ...current, status: event.target.value as CampaignStatus }))}><option value="DRAFT">Draft</option><option value="ACTIVE">Activa</option><option value="PAUSED">Pausada</option><option value="ARCHIVED">Archivada</option></select></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Canal</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.channel} onChange={(event) => setCampaignForm((current) => ({ ...current, channel: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">UTM source</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.utmSource} onChange={(event) => setCampaignForm((current) => ({ ...current, utmSource: event.target.value }))} /></label>
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">UTM medium</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.utmMedium} onChange={(event) => setCampaignForm((current) => ({ ...current, utmMedium: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">UTM medium</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.utmMedium} onChange={(event) => setCampaignForm((current) => ({ ...current, utmMedium: event.target.value.toLowerCase() }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Fecha inicio</span><input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.startsAt} onChange={(event) => setCampaignForm((current) => ({ ...current, startsAt: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Fecha fin</span><input type="datetime-local" className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.endsAt} onChange={(event) => setCampaignForm((current) => ({ ...current, endsAt: event.target.value }))} /></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">BenefitCode asociado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={campaignForm.defaultBenefitCodeId} onChange={(event) => setCampaignForm((current) => ({ ...current, defaultBenefitCodeId: event.target.value }))}><option value="">Sin BenefitCode</option>{benefitCodes.map((benefitCode) => <option key={benefitCode.id} value={benefitCode.id}>{benefitCode.code} · {benefitCode.template.name}</option>)}</select></label>

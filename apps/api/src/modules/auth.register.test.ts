@@ -112,6 +112,7 @@ async function cleanupRegisterResult(ids: { userId?: string; accountId?: string 
   }
 
   if (ids.accountId) {
+    await prisma.marketingAttribution.deleteMany({ where: { accountId: ids.accountId } });
     await prisma.accountAccessOverlay.deleteMany({ where: { accountId: ids.accountId } });
     await prisma.benefitAssignment.deleteMany({ where: { accountId: ids.accountId } });
     await prisma.referralPointLedger.deleteMany({ where: { accountId: ids.accountId } });
@@ -124,6 +125,56 @@ async function cleanupRegisterResult(ids: { userId?: string; accountId?: string 
 
   if (ids.userId) {
     await prisma.usuario.deleteMany({ where: { id: ids.userId } });
+  }
+}
+
+async function createMarketingCampaignFixture(input: {
+  code?: string;
+  name?: string;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  defaultBenefitCodeId?: string | null;
+}) {
+  return prisma.marketingCampaign.create({
+    data: {
+      code: input.code ?? `CAMPAIGN_${Math.random().toString(36).slice(2, 8)}`.toUpperCase(),
+      name: input.name ?? 'Campaña test registro',
+      status: 'ACTIVE',
+      utmSource: input.utmSource ?? 'instagram',
+      utmMedium: input.utmMedium ?? 'DM',
+      defaultBenefitCodeId: input.defaultBenefitCodeId ?? null,
+    },
+  });
+}
+
+async function createMarketingProspectFixture(input: {
+  campaignId?: string | null;
+  fullName?: string;
+  businessName?: string | null;
+  convertedAt?: Date | null;
+  convertedAccountId?: string | null;
+  status?: 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'DISCARDED';
+}) {
+  return prisma.marketingProspect.create({
+    data: {
+      fullName: input.fullName ?? 'Sofia Prospecto',
+      businessName: input.businessName ?? 'Sofia Barber Studio',
+      campaignId: input.campaignId ?? null,
+      status: input.status ?? 'NEW',
+      convertedAt: input.convertedAt ?? null,
+      convertedAccountId: input.convertedAccountId ?? null,
+      source: 'MANUAL',
+    },
+  });
+}
+
+async function cleanupMarketingFixtures(input: { campaignId?: string | null; prospectId?: string | null }) {
+  if (input.prospectId) {
+    await prisma.marketingProspect.deleteMany({ where: { id: input.prospectId } });
+  }
+
+  if (input.campaignId) {
+    await prisma.marketingCampaign.deleteMany({ where: { id: input.campaignId } });
   }
 }
 
@@ -606,6 +657,178 @@ test('register does not hardcode LANDING30 for PROFESSIONAL when the DB template
     assert.equal(overlays, 0);
   } finally {
     await cleanupRegisterResult(createdIds);
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register links prospect to created account and persists attribution with normalized utm medium', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture({
+    code: 'LANDING30',
+    scope: 'CAMPAIGN',
+    durationDays: 30,
+    effectivePlan: 'PROFESSIONAL',
+  });
+  const campaign = await createMarketingCampaignFixture({
+    code: 'BAHIA2026',
+    name: 'Bahia Lanzamiento 2026',
+    utmSource: 'instagram',
+    utmMedium: 'DM',
+    defaultBenefitCodeId: benefitFixture.codeId,
+  });
+  const prospect = await createMarketingProspectFixture({ campaignId: campaign.id });
+  const email = `register-marketing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Marketing Prospecto',
+        countryCode: 'AR',
+        plan: 'PROFESSIONAL',
+        password: 'secret123',
+        campaignCode: 'BAHIA2026',
+        prospectId: prospect.id,
+        benefitCode: 'LANDING30',
+        utmSource: 'instagram',
+        utmMedium: 'DM',
+        utmCampaign: 'BAHIA2026',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string };
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    const attribution = await prisma.marketingAttribution.findUniqueOrThrow({
+      where: { accountId: body.account!.id },
+      select: {
+        accountId: true,
+        prospectId: true,
+        campaignId: true,
+        benefitCodeId: true,
+        rawCampaignCode: true,
+        rawBenefitCode: true,
+        utmSource: true,
+        utmMedium: true,
+        utmCampaign: true,
+      },
+    });
+
+    assert.equal(attribution.accountId, body.account!.id);
+    assert.equal(attribution.prospectId, prospect.id);
+    assert.equal(attribution.campaignId, campaign.id);
+    assert.equal(attribution.benefitCodeId, benefitFixture.codeId);
+    assert.equal(attribution.rawCampaignCode, 'BAHIA2026');
+    assert.equal(attribution.rawBenefitCode, 'LANDING30');
+    assert.equal(attribution.utmSource, 'instagram');
+    assert.equal(attribution.utmMedium, 'dm');
+    assert.equal(attribution.utmCampaign, 'BAHIA2026');
+
+    const convertedProspect = await prisma.marketingProspect.findUniqueOrThrow({
+      where: { id: prospect.id },
+      select: {
+        status: true,
+        convertedAt: true,
+        convertedAccountId: true,
+      },
+    });
+
+    assert.equal(convertedProspect.status, 'CONVERTED');
+    assert.equal(convertedProspect.convertedAccountId, body.account!.id);
+    assert.ok(convertedProspect.convertedAt instanceof Date);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupMarketingFixtures({ prospectId: prospect.id, campaignId: campaign.id });
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register keeps succeeding when marketing prospect conversion update fails', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture({
+    code: 'LANDING30',
+    scope: 'CAMPAIGN',
+    durationDays: 30,
+    effectivePlan: 'PROFESSIONAL',
+  });
+  const campaign = await createMarketingCampaignFixture({
+    code: 'BAHIA2026',
+    name: 'Bahia Lanzamiento 2026',
+    utmSource: 'instagram',
+    utmMedium: 'DM',
+    defaultBenefitCodeId: benefitFixture.codeId,
+  });
+  const prospect = await createMarketingProspectFixture({ campaignId: campaign.id });
+  const email = `register-marketing-nonblocking-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+  const originalUpdate = prisma.marketingProspect.update.bind(prisma.marketingProspect);
+  let shouldFailUpdate = true;
+  prisma.marketingProspect.update = (async (...args: Parameters<typeof prisma.marketingProspect.update>) => {
+    if (shouldFailUpdate) {
+      shouldFailUpdate = false;
+      throw new Error('forced marketing prospect update failure');
+    }
+
+    return originalUpdate(...args);
+  }) as unknown as typeof prisma.marketingProspect.update;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Marketing Non Blocking',
+        countryCode: 'AR',
+        plan: 'PROFESSIONAL',
+        password: 'secret123',
+        campaignCode: 'BAHIA2026',
+        prospectId: prospect.id,
+        benefitCode: 'LANDING30',
+        utmSource: 'instagram',
+        utmMedium: 'DM',
+        utmCampaign: 'BAHIA2026',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string };
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    const attribution = await prisma.marketingAttribution.findUnique({
+      where: { accountId: body.account!.id },
+      select: { accountId: true, prospectId: true },
+    });
+    assert.equal(attribution?.accountId, body.account!.id);
+    assert.equal(attribution?.prospectId, prospect.id);
+
+    const untouchedProspect = await prisma.marketingProspect.findUniqueOrThrow({
+      where: { id: prospect.id },
+      select: { convertedAccountId: true },
+    });
+    assert.equal(untouchedProspect.convertedAccountId, null);
+  } finally {
+    prisma.marketingProspect.update = originalUpdate;
+    await cleanupRegisterResult(createdIds);
+    await cleanupMarketingFixtures({ prospectId: prospect.id, campaignId: campaign.id });
     await cleanupBenefitCodeFixture(benefitFixture);
     await app.close();
   }

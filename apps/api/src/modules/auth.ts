@@ -35,6 +35,39 @@ function trimToNullable(value?: string | null) {
   return trimmed ? trimmed : null;
 }
 
+function normalizeMarketingUtmMedium(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.toLowerCase() : null;
+}
+
+async function markMarketingProspectConverted(input: {
+  prospectId: string;
+  accountId: string;
+}) {
+  const current = await prisma.marketingProspect.findUnique({
+    where: { id: input.prospectId },
+    select: {
+      id: true,
+      status: true,
+      convertedAt: true,
+      convertedAccountId: true,
+    },
+  });
+
+  if (!current) {
+    return;
+  }
+
+  await prisma.marketingProspect.update({
+    where: { id: current.id },
+    data: {
+      status: current.status === 'CONVERTED' ? undefined : 'CONVERTED',
+      convertedAt: current.convertedAt ?? new Date(),
+      convertedAccountId: current.convertedAccountId ?? input.accountId,
+    },
+  });
+}
+
 const activeAccessOverlaysInclude: Prisma.Cuenta$accessOverlaysArgs = {
   where: { status: 'ACTIVE' },
   orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
@@ -1326,7 +1359,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               rawReferralCode: input.referralCode ?? null,
               rawBenefitCode: input.benefitCode ?? null,
               utmSource: trimToNullable(input.utmSource),
-              utmMedium: trimToNullable(input.utmMedium),
+              utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
               utmCampaign: trimToNullable(input.utmCampaign),
               utmContent: trimToNullable(input.utmContent),
               utmTerm: trimToNullable(input.utmTerm),
@@ -1341,7 +1374,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               rawReferralCode: input.referralCode ?? null,
               rawBenefitCode: input.benefitCode ?? null,
               utmSource: trimToNullable(input.utmSource),
-              utmMedium: trimToNullable(input.utmMedium),
+              utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
               utmCampaign: trimToNullable(input.utmCampaign),
               utmContent: trimToNullable(input.utmContent),
               utmTerm: trimToNullable(input.utmTerm),
@@ -1350,6 +1383,17 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         }
       } catch {
         // Attribution must remain observational and never block account creation.
+      }
+
+      if (input.prospectId) {
+        try {
+          await markMarketingProspectConverted({
+            prospectId: input.prospectId,
+            accountId: createdAccountId,
+          });
+        } catch {
+          // Prospect conversion must remain observational and never block account creation.
+        }
       }
     }
 

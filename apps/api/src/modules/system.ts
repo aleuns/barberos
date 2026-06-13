@@ -489,9 +489,14 @@ function buildMarketingCampaignSharePath(input: {
     benefitCode: input.defaultBenefitCode?.code ?? undefined,
     campaignCode: input.campaignCode,
     utmSource: input.utmSource,
-    utmMedium: input.utmMedium,
+    utmMedium: normalizeMarketingUtmMedium(input.utmMedium) ?? undefined,
     utmCampaign: input.campaignCode,
   });
+}
+
+function normalizeMarketingUtmMedium(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.toLowerCase() : null;
 }
 
 function getEffectiveBenefitLifecycleStatus(input: {
@@ -3414,7 +3419,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         status: item.status,
         channel: item.channel,
         utmSource: item.utmSource,
-        utmMedium: item.utmMedium,
+        utmMedium: normalizeMarketingUtmMedium(item.utmMedium),
         landingPath: item.landingPath,
         sharePath: buildMarketingCampaignSharePath({
           campaignCode: item.code,
@@ -3468,13 +3473,13 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         status: input.status,
         channel: input.channel ?? null,
         utmSource: input.utmSource ?? null,
-        utmMedium: input.utmMedium ?? null,
+        utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
         landingPath: input.landingPath ?? null,
         sharePath: buildMarketingCampaignSharePath({
           campaignCode: code,
           defaultBenefitCode,
           utmSource: input.utmSource ?? null,
-          utmMedium: input.utmMedium ?? null,
+          utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
         }),
         defaultBenefitCodeId: defaultBenefitCode?.id ?? null,
         startsAt: input.startsAt ? new Date(input.startsAt) : null,
@@ -3515,7 +3520,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       status: created.status,
       channel: created.channel,
       utmSource: created.utmSource,
-      utmMedium: created.utmMedium,
+      utmMedium: normalizeMarketingUtmMedium(created.utmMedium),
       landingPath: created.landingPath,
       sharePath: created.sharePath,
       startsAt: created.startsAt,
@@ -3593,13 +3598,13 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         status: input.status,
         channel: input.channel === undefined ? undefined : input.channel ?? null,
         utmSource: input.utmSource === undefined ? undefined : input.utmSource ?? null,
-        utmMedium: input.utmMedium === undefined ? undefined : input.utmMedium ?? null,
+        utmMedium: input.utmMedium === undefined ? undefined : normalizeMarketingUtmMedium(input.utmMedium),
         landingPath: input.landingPath === undefined ? undefined : input.landingPath ?? null,
         sharePath: buildMarketingCampaignSharePath({
           campaignCode: nextCode,
           defaultBenefitCode,
           utmSource: input.utmSource === undefined ? current.utmSource : input.utmSource ?? null,
-          utmMedium: input.utmMedium === undefined ? current.utmMedium : input.utmMedium ?? null,
+          utmMedium: input.utmMedium === undefined ? current.utmMedium : normalizeMarketingUtmMedium(input.utmMedium),
         }),
         defaultBenefitCodeId: input.defaultBenefitCodeId === undefined ? undefined : defaultBenefitCode?.id ?? null,
         startsAt: input.startsAt === undefined ? undefined : input.startsAt ? new Date(input.startsAt) : null,
@@ -3638,7 +3643,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       status: updated.status,
       channel: updated.channel,
       utmSource: updated.utmSource,
-      utmMedium: updated.utmMedium,
+      utmMedium: normalizeMarketingUtmMedium(updated.utmMedium),
       landingPath: updated.landingPath,
       sharePath: updated.sharePath,
       startsAt: updated.startsAt,
