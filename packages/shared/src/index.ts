@@ -249,6 +249,100 @@ export function buildRegisterPath(options: {
   return `/register?${params.toString()}`;
 }
 
+function normalizeMarketingLandingPath(value?: string | null) {
+  const trimmed = value?.trim();
+
+  if (!trimmed) {
+    return '/';
+  }
+
+  let pathname = trimmed;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      pathname = new URL(trimmed).pathname;
+    } catch {
+      pathname = trimmed;
+    }
+  }
+
+  pathname = pathname.split('?')[0]?.split('#')[0]?.trim() || '/';
+
+  if (!pathname.startsWith('/')) {
+    pathname = `/${pathname}`;
+  }
+
+  if (pathname === '/register' || pathname === '/registro') {
+    return '/';
+  }
+
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
+export function buildMarketingLandingPath(options: {
+  landingPath?: string | null;
+  benefitCode?: string | null;
+  campaignCode?: string | null;
+  prospectId?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  utmContent?: string | null;
+  utmTerm?: string | null;
+  fbclid?: string | null;
+}) {
+  const params = new URLSearchParams();
+
+  const benefitCode = normalizeBenefitCode(options.benefitCode ?? '');
+  if (benefitCode) {
+    params.set('code', benefitCode);
+  }
+
+  const campaignCode = normalizeMarketingCampaignCode(options.campaignCode ?? '');
+  if (campaignCode) {
+    params.set('campaign', campaignCode);
+  }
+
+  const prospectId = options.prospectId?.trim();
+  if (prospectId) {
+    params.set('prospect', prospectId);
+  }
+
+  const utmSource = options.utmSource?.trim();
+  if (utmSource) {
+    params.set('utm_source', utmSource);
+  }
+
+  const utmMedium = options.utmMedium?.trim();
+  if (utmMedium) {
+    params.set('utm_medium', utmMedium);
+  }
+
+  const utmCampaign = options.utmCampaign?.trim();
+  if (utmCampaign) {
+    params.set('utm_campaign', utmCampaign);
+  }
+
+  const utmContent = options.utmContent?.trim();
+  if (utmContent) {
+    params.set('utm_content', utmContent);
+  }
+
+  const utmTerm = options.utmTerm?.trim();
+  if (utmTerm) {
+    params.set('utm_term', utmTerm);
+  }
+
+  const fbclid = options.fbclid?.trim();
+  if (fbclid) {
+    params.set('fbclid', fbclid);
+  }
+
+  const pathname = normalizeMarketingLandingPath(options.landingPath);
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+
 export function buildReferralInvitationPath(referralCode?: string | null) {
   const normalizedCode = normalizeReferralCode(referralCode ?? '');
   if (!normalizedCode) {

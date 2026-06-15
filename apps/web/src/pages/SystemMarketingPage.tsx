@@ -1,4 +1,4 @@
-import { buildRegisterPath } from '@barberos/shared';
+import { buildMarketingLandingPath } from '@barberos/shared';
 import { ArrowLeft, Copy, Eye, Filter, Pause, Pencil, Play, Search } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
@@ -456,8 +456,8 @@ export function SystemMarketingPage() {
     const campaign = prospect.campaignId ? campaignsById.get(prospect.campaignId) ?? null : null;
 
     if (campaign) {
-      return buildRegisterPath({
-        plan: campaign.defaultBenefitCode?.template.effectivePlan ?? 'PROFESSIONAL',
+      return buildMarketingLandingPath({
+        landingPath: campaign.landingPath,
         benefitCode: campaign.defaultBenefitCode?.code ?? undefined,
         campaignCode: campaign.code,
         prospectId: prospect.id,
@@ -467,7 +467,7 @@ export function SystemMarketingPage() {
       });
     }
 
-    return `/register?prospect=${encodeURIComponent(prospect.id)}`;
+    return buildMarketingLandingPath({ prospectId: prospect.id });
   }
 
   function buildProspectShareUrl(prospect: MarketingProspect) {

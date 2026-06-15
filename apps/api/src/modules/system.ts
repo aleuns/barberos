@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, buildRegisterPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
 import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -476,6 +476,7 @@ function addDays(date: Date, days: number) {
 }
 
 function buildMarketingCampaignSharePath(input: {
+  landingPath?: string | null;
   campaignCode: string;
   defaultBenefitCode?: {
     code: string;
@@ -484,8 +485,8 @@ function buildMarketingCampaignSharePath(input: {
   utmSource?: string | null;
   utmMedium?: string | null;
 }) {
-  return buildRegisterPath({
-    plan: input.defaultBenefitCode?.template?.effectivePlan ?? 'PROFESSIONAL',
+  return buildMarketingLandingPath({
+    landingPath: input.landingPath,
     benefitCode: input.defaultBenefitCode?.code ?? undefined,
     campaignCode: input.campaignCode,
     utmSource: input.utmSource,
@@ -3422,6 +3423,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         utmMedium: normalizeMarketingUtmMedium(item.utmMedium),
         landingPath: item.landingPath,
         sharePath: buildMarketingCampaignSharePath({
+          landingPath: item.landingPath,
           campaignCode: item.code,
           defaultBenefitCode: item.defaultBenefitCode,
           utmSource: item.utmSource,
@@ -3476,6 +3478,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
         landingPath: input.landingPath ?? null,
         sharePath: buildMarketingCampaignSharePath({
+          landingPath: input.landingPath ?? null,
           campaignCode: code,
           defaultBenefitCode,
           utmSource: input.utmSource ?? null,
@@ -3601,6 +3604,7 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         utmMedium: input.utmMedium === undefined ? undefined : normalizeMarketingUtmMedium(input.utmMedium),
         landingPath: input.landingPath === undefined ? undefined : input.landingPath ?? null,
         sharePath: buildMarketingCampaignSharePath({
+          landingPath: input.landingPath === undefined ? current.landingPath : input.landingPath ?? null,
           campaignCode: nextCode,
           defaultBenefitCode,
           utmSource: input.utmSource === undefined ? current.utmSource : input.utmSource ?? null,

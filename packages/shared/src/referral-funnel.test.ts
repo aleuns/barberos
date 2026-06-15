@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildMarketingLandingPath,
   buildReferralInvitationPath,
   buildReferralPlanSelectionPath,
   buildRegisterPath,
@@ -39,4 +40,20 @@ test('buildRegisterPath construye links de planes preservando ref cuando existe'
 test('buildReferralInvitationPath apunta a la landing y no directo al registro', () => {
   assert.equal(buildReferralInvitationPath('ATLASBARBE'), '/?ref=ATLASBARBE');
   assert.equal(buildReferralPlanSelectionPath('ATLASBARBE'), '/?ref=ATLASBARBE#planes');
+});
+
+test('buildMarketingLandingPath arma links compartibles sobre la landing publica', () => {
+  assert.equal(buildMarketingLandingPath({
+    landingPath: null,
+    benefitCode: 'landing30',
+    campaignCode: 'bahia2026',
+    prospectId: 'prospect-1',
+    utmSource: 'instagram',
+    utmMedium: 'dm',
+    utmCampaign: 'BAHIA2026',
+    utmContent: 'hero-video',
+    utmTerm: 'barber software',
+  }), '/?code=LANDING30&campaign=BAHIA2026&prospect=prospect-1&utm_source=instagram&utm_medium=dm&utm_campaign=BAHIA2026&utm_content=hero-video&utm_term=barber+software');
+  assert.equal(buildMarketingLandingPath({ landingPath: '/register', campaignCode: 'BAHIA2026' }), '/?campaign=BAHIA2026');
+  assert.equal(buildMarketingLandingPath({ landingPath: '/promo/bahia' }), '/promo/bahia');
 });

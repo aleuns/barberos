@@ -36,7 +36,7 @@ const campaignsResponse = {
     utmSource: 'instagram',
     utmMedium: 'DM',
     landingPath: null,
-    sharePath: '/register?plan=pro&code=LANDING30&campaign=BAHIA2026&utm_source=instagram&utm_medium=dm&utm_campaign=BAHIA2026',
+    sharePath: '/?code=LANDING30&campaign=BAHIA2026&utm_source=instagram&utm_medium=dm&utm_campaign=BAHIA2026',
     startsAt: null,
     endsAt: null,
     notes: null,
@@ -231,7 +231,7 @@ describe('SystemMarketingPage', () => {
     const copiedUrl = String(writeTextMock.mock.calls[0][0]);
     const parsed = new URL(copiedUrl);
 
-    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://barberos.fashion/register');
+    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://barberos.fashion/');
     expect(parsed.searchParams.get('campaign')).toBe('BAHIA2026');
     expect(parsed.searchParams.get('code')).toBe('LANDING30');
     expect(parsed.searchParams.get('prospect')).toBe('prospect-1');
@@ -240,5 +240,33 @@ describe('SystemMarketingPage', () => {
     expect(parsed.searchParams.get('utm_campaign')).toBe('BAHIA2026');
     expect(parsed.searchParams.get('utm_content')).toBeNull();
     expect(parsed.searchParams.get('utm_term')).toBeNull();
+  });
+
+  it('copia link de campaña al home publico y no directo a register', async () => {
+    setupDefaultGet();
+    writeTextMock.mockResolvedValue(undefined);
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Marketing' })).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Campañas' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nueva campaña' })).not.toBeNull());
+
+    const campaignCard = await waitFor(() => screen.getByText('Código: BAHIA2026').closest('article'));
+    expect(campaignCard).not.toBeNull();
+
+    fireEvent.click(within(campaignCard!).getByRole('button', { name: 'Copiar link' }));
+
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalled());
+    const copiedUrl = String(writeTextMock.mock.calls[0][0]);
+    const parsed = new URL(copiedUrl);
+
+    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://barberos.fashion/');
+    expect(parsed.searchParams.get('plan')).toBeNull();
+    expect(parsed.searchParams.get('code')).toBe('LANDING30');
+    expect(parsed.searchParams.get('campaign')).toBe('BAHIA2026');
+    expect(parsed.searchParams.get('utm_source')).toBe('instagram');
+    expect(parsed.searchParams.get('utm_medium')).toBe('dm');
+    expect(parsed.searchParams.get('utm_campaign')).toBe('BAHIA2026');
   });
 });
