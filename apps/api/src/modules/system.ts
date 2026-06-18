@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
-import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
 import { buildAccessDecision } from '../lib/account-access';
@@ -37,6 +37,10 @@ import {
 } from '../services/subscription-provider-selection.service';
 import { getPlatformAccountsSummary, getPlatformBarbershopsPerformance, getPlatformDashboardSummary, getPlatformReferralsSummary, getPlatformRevenueMonthly, getPlatformRisksSummary, getPlatformSubscriptionsSummary, resolvePlatformDashboardDefaultMonths } from '../services/platform-dashboard.service';
 import { recordAccountSubscriptionChange } from '../services/account-subscription.service';
+import { listGeoCities, listGeoProvinces } from '../services/geo-market.service';
+import { listMarketingDiscoveryRuns, listMarketingOutreachQueueItems, runMarketingDiscovery, updateMarketingOutreachQueueItem } from '../services/marketing-discovery.service';
+import { createMarketingMessageTemplate, listMarketingMessageTemplates, normalizeMarketingMessageTemplateCode, updateMarketingMessageTemplate, validateMarketingTemplateVariables } from '../services/marketing-message-template.service';
+import { listRenderedMarketingOutreachQueueItems } from '../services/marketing-outreach-render.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 import { applyBenefitCodeToAccount, getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow, normalizeBenefitCode, validateBenefitCodeFormat, type BenefitCodeValidationError } from '../services/benefit-codes.service';
@@ -428,8 +432,15 @@ const marketingCampaignUpdateSchema = marketingCampaignCreateSchema.partial().re
 
 const marketingProspectQuerySchema = z.object({
   q: z.string().trim().min(1).optional(),
+  search: z.string().trim().min(1).optional(),
   status: z.nativeEnum(MarketingProspectStatus).optional(),
   campaignId: z.string().trim().min(1).optional(),
+  source: z.nativeEnum(MarketingProspectSource).optional(),
+  geoCityId: z.string().trim().min(1).optional(),
+  city: z.string().trim().min(1).optional(),
+  province: z.string().trim().min(1).optional(),
+  businessType: z.string().trim().min(1).optional(),
+  hasContact: z.coerce.boolean().optional(),
 });
 
 const marketingProspectCreateSchema = z.object({
@@ -452,6 +463,64 @@ const marketingProspectUpdateSchema = marketingProspectCreateSchema.partial().ex
   convertedAccountId: z.string().trim().min(1).nullable().optional(),
 }).refine((value) => Object.keys(value).length > 0, {
   message: 'Debés enviar al menos un cambio.',
+});
+
+const marketingGeoCitiesQuerySchema = z.object({
+  provinceId: z.string().trim().min(1).optional(),
+  eligibleOnly: z.coerce.boolean().optional(),
+  discoveryStatus: z.nativeEnum(MarketingCityDiscoveryStatus).optional(),
+  outreachStatus: z.nativeEnum(MarketingCityOutreachStatus).optional(),
+  search: z.string().trim().min(1).optional(),
+});
+
+const marketingDiscoveryRunsQuerySchema = z.object({
+  cityId: z.string().trim().min(1).optional(),
+  status: z.nativeEnum(MarketingDiscoveryRunStatus).optional(),
+  mode: z.nativeEnum(MarketingDiscoveryRunMode).optional(),
+});
+
+const marketingOutreachQueueQuerySchema = z.object({
+  cityId: z.string().trim().min(1).optional(),
+  campaignId: z.string().trim().min(1).optional(),
+  discoveryRunId: z.string().trim().min(1).optional(),
+  status: z.enum(['PENDING', 'PROCESSING', 'SENT', 'FAILED', 'SKIPPED', 'CANCELLED']).optional(),
+  channel: z.enum(['WHATSAPP', 'PHONE', 'INSTAGRAM', 'EMAIL']).optional(),
+  search: z.string().trim().min(1).optional(),
+});
+
+const marketingOutreachQueueStatusUpdateSchema = z.object({
+  status: z.enum(['PENDING', 'PROCESSING', 'SENT', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  errorMessage: z.string().trim().max(1000).nullable().optional(),
+});
+
+const marketingMessageTemplateCreateSchema = z.object({
+  code: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(2).max(160),
+  channel: z.nativeEnum(MarketingOutreachChannel),
+  active: z.boolean().default(true),
+  isDefault: z.boolean().default(false),
+  subjectTemplate: z.string().trim().max(200).nullable().optional(),
+  bodyTemplate: z.string().trim().min(1).max(4000),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+const marketingMessageTemplateUpdateSchema = marketingMessageTemplateCreateSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
+});
+
+const marketingDiscoveryRunCreateSchema = z.object({
+  campaignId: z.string().trim().min(1).nullable().optional(),
+  benefitCodeId: z.string().trim().min(1).nullable().optional(),
+  messageTemplateId: z.string().trim().min(1).nullable().optional(),
+  messageTemplateIdsByChannel: z.object({
+    WHATSAPP: z.string().trim().min(1).nullable().optional(),
+    PHONE: z.string().trim().min(1).nullable().optional(),
+    INSTAGRAM: z.string().trim().min(1).nullable().optional(),
+    EMAIL: z.string().trim().min(1).nullable().optional(),
+  }).partial().optional(),
+  createOutreachQueue: z.boolean().default(false),
+  force: z.boolean().default(false),
+  reason: z.string().trim().min(3).max(1000).nullable().optional(),
 });
 
 type BenefitAssignmentListStatus = z.infer<typeof benefitAssignmentsQuerySchema>['status'];
@@ -3367,6 +3436,279 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return serializeBenefitAssignment(revoked as never, new Date(), actorMap);
   });
 
+  app.get('/system/marketing/geo/provinces', systemAccess, async () => {
+    const items = await listGeoProvinces();
+
+    return {
+      items: items.map((item) => ({
+        id: item.id,
+        countryCode: item.countryCode,
+        code: item.code,
+        name: item.name,
+        slug: item.slug,
+        georefId: item.georefId,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        counts: {
+          cities: item._count.cities,
+        },
+      })),
+    };
+  });
+
+  app.get('/system/marketing/geo/cities', systemAccess, async (request) => {
+    const query = marketingGeoCitiesQuerySchema.parse(request.query ?? {});
+    const items = await listGeoCities({
+      provinceId: query.provinceId,
+      eligibleOnly: query.eligibleOnly,
+      discoveryStatus: query.discoveryStatus,
+      outreachStatus: query.outreachStatus,
+      search: query.search,
+      take: 500,
+    });
+
+    return {
+      items: items.map((item) => ({
+        id: item.id,
+        countryCode: item.countryCode,
+        name: item.name,
+        slug: item.slug,
+        georefId: item.georefId,
+        indecCode: item.indecCode,
+        population: item.population,
+        populationYear: item.populationYear,
+        populationSource: item.populationSource,
+        eligibleForLaunch: item.eligibleForLaunch,
+        marketTier: item.marketTier,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        discoveryStatus: item.discoveryStatus,
+        discoveredAt: item.discoveredAt,
+        discoveryForcedAt: item.discoveryForcedAt,
+        discoveryRunCount: item.discoveryRunCount,
+        outreachStatus: item.outreachStatus,
+        outreachStartedAt: item.outreachStartedAt,
+        outreachExhaustedAt: item.outreachExhaustedAt,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        province: item.province,
+      })),
+    };
+  });
+
+  app.post('/system/marketing/discovery/cities/:cityId/run', systemAccess, async (request, reply) => {
+    const params = request.params as { cityId?: string };
+    const cityId = params.cityId?.trim();
+
+    if (!cityId) {
+      return reply.badRequest('Falta la ciudad a procesar.');
+    }
+
+    const input = marketingDiscoveryRunCreateSchema.parse(request.body ?? {});
+
+    try {
+      const run = await runMarketingDiscovery({
+        cityId,
+        campaignId: input.campaignId ?? null,
+        benefitCodeId: input.benefitCodeId ?? null,
+        messageTemplateId: input.messageTemplateId ?? null,
+        messageTemplateIdsByChannel: input.messageTemplateIdsByChannel,
+        createOutreachQueue: input.createOutreachQueue,
+        force: input.force,
+        reason: input.reason ?? null,
+        requestedByUserId: request.authUser!.id,
+      });
+
+      reply.code(201);
+      return run;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'DISCOVERY_FAILED';
+      const statusCode = typeof (error as { statusCode?: number }).statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : 500;
+
+      return reply.code(statusCode).send({
+        error: message,
+        message,
+      });
+    }
+  });
+
+  app.get('/system/marketing/discovery-runs', systemAccess, async (request) => {
+    const query = marketingDiscoveryRunsQuerySchema.parse(request.query ?? {});
+    const items = await listMarketingDiscoveryRuns(query);
+
+    return {
+      items,
+    };
+  });
+
+  app.get('/system/marketing/outreach-queue', systemAccess, async (request) => {
+    const query = marketingOutreachQueueQuerySchema.parse(request.query ?? {});
+    const items = await listMarketingOutreachQueueItems(query);
+
+    return {
+      items,
+    };
+  });
+
+  app.get('/system/marketing/outreach-queue/rendered', systemAccess, async (request) => {
+    const query = marketingOutreachQueueQuerySchema.parse(request.query ?? {});
+    const items = await listRenderedMarketingOutreachQueueItems(query);
+
+    return {
+      items,
+    };
+  });
+
+  app.get('/system/marketing/message-templates', systemAccess, async () => {
+    const items = await listMarketingMessageTemplates();
+
+    return {
+      items,
+    };
+  });
+
+  app.post('/system/marketing/message-templates', systemAccess, async (request, reply) => {
+    const input = marketingMessageTemplateCreateSchema.parse(request.body ?? {});
+    const validation = validateMarketingTemplateVariables({
+      subjectTemplate: input.subjectTemplate ?? null,
+      bodyTemplate: input.bodyTemplate,
+    });
+
+    if (!validation.valid) {
+      return reply.badRequest(`Variables no permitidas: ${validation.invalidVariables.join(', ')}`);
+    }
+
+    try {
+      const created = await createMarketingMessageTemplate({
+        code: input.code,
+        name: input.name,
+        channel: input.channel,
+        active: input.active,
+        isDefault: input.isDefault,
+        subjectTemplate: input.subjectTemplate ?? null,
+        bodyTemplate: input.bodyTemplate,
+        notes: input.notes ?? null,
+      });
+
+      reply.code(201);
+      return created;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return reply.badRequest('Ya existe un template con ese código.');
+      }
+
+      const message = error instanceof Error ? error.message : 'MARKETING_MESSAGE_TEMPLATE_CREATE_FAILED';
+      const statusCode = typeof (error as { statusCode?: number }).statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : 500;
+
+      if (message === 'INVALID_TEMPLATE_CODE') {
+        return reply.badRequest('El código del template es inválido.');
+      }
+
+      if (message === 'BODY_TEMPLATE_REQUIRED') {
+        return reply.badRequest('El bodyTemplate no puede estar vacío.');
+      }
+
+      return reply.code(statusCode).send({ error: message, message });
+    }
+  });
+
+  app.patch('/system/marketing/message-templates/:templateId', systemAccess, async (request, reply) => {
+    const params = request.params as { templateId?: string };
+    const templateId = params.templateId?.trim();
+
+    if (!templateId) {
+      return reply.badRequest('Falta el template de marketing a actualizar.');
+    }
+
+    const input = marketingMessageTemplateUpdateSchema.parse(request.body ?? {});
+    if (input.code !== undefined && !normalizeMarketingMessageTemplateCode(input.code)) {
+      return reply.badRequest('El código del template es inválido.');
+    }
+
+    const validation = validateMarketingTemplateVariables({
+      subjectTemplate: input.subjectTemplate,
+      bodyTemplate: input.bodyTemplate ?? 'placeholder',
+    });
+
+    if (input.bodyTemplate !== undefined && !input.bodyTemplate.trim()) {
+      return reply.badRequest('El bodyTemplate no puede estar vacío.');
+    }
+
+    if (!validation.valid) {
+      return reply.badRequest(`Variables no permitidas: ${validation.invalidVariables.join(', ')}`);
+    }
+
+    try {
+      return await updateMarketingMessageTemplate({
+        templateId,
+        code: input.code,
+        name: input.name,
+        channel: input.channel,
+        active: input.active,
+        isDefault: input.isDefault,
+        subjectTemplate: input.subjectTemplate,
+        bodyTemplate: input.bodyTemplate,
+        notes: input.notes,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return reply.badRequest('Ya existe un template con ese código.');
+      }
+
+      const message = error instanceof Error ? error.message : 'MARKETING_MESSAGE_TEMPLATE_UPDATE_FAILED';
+      const statusCode = typeof (error as { statusCode?: number }).statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : 500;
+
+      if (message === 'INVALID_TEMPLATE_CODE') {
+        return reply.badRequest('El código del template es inválido.');
+      }
+
+      if (message === 'BODY_TEMPLATE_REQUIRED') {
+        return reply.badRequest('El bodyTemplate no puede estar vacío.');
+      }
+
+      if (message === 'TEMPLATE_NOT_FOUND') {
+        return reply.notFound('No encontramos el template solicitado.');
+      }
+
+      return reply.code(statusCode).send({ error: message, message });
+    }
+  });
+
+  app.patch('/system/marketing/outreach-queue/:itemId/status', systemAccess, async (request, reply) => {
+    const params = request.params as { itemId?: string };
+    const itemId = params.itemId?.trim();
+
+    if (!itemId) {
+      return reply.badRequest('Falta el item de outreach a actualizar.');
+    }
+
+    const input = marketingOutreachQueueStatusUpdateSchema.parse(request.body ?? {});
+
+    try {
+      return await updateMarketingOutreachQueueItem({
+        itemId,
+        status: input.status,
+        errorMessage: input.errorMessage ?? null,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'OUTREACH_QUEUE_UPDATE_FAILED';
+      const statusCode = typeof (error as { statusCode?: number }).statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : 500;
+
+      return reply.code(statusCode).send({
+        error: message,
+        message,
+      });
+    }
+  });
+
   app.get('/system/marketing/campaigns', systemAccess, async (request) => {
     const query = marketingCampaignQuerySchema.parse(request.query ?? {});
     const search = query.q?.trim();
@@ -3662,11 +4004,17 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/marketing/prospects', systemAccess, async (request) => {
     const query = marketingProspectQuerySchema.parse(request.query ?? {});
-    const search = query.q?.trim();
+    const search = query.search?.trim() ?? query.q?.trim();
     const items = await prisma.marketingProspect.findMany({
       where: {
         status: query.status,
         campaignId: query.campaignId,
+        source: query.source,
+        geoCityId: query.geoCityId,
+        businessType: query.businessType,
+        hasContact: query.hasContact,
+        city: query.city ? { contains: query.city, mode: 'insensitive' } : undefined,
+        province: query.province ? { contains: query.province, mode: 'insensitive' } : undefined,
         ...(search
           ? {
             OR: [
@@ -3687,6 +4035,18 @@ export async function registerSystemRoutes(app: FastifyInstance) {
             code: true,
             name: true,
             status: true,
+          },
+        },
+        geoCity: {
+          select: {
+            id: true,
+            name: true,
+            province: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
           },
         },
         convertedAccount: {

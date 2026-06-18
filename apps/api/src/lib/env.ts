@@ -164,6 +164,9 @@ const envSchema = z.object({
   WHATSAPP_WEBHOOK_URL: z.string().url().optional(),
   SYSTEM_SECRET_ENCRYPTION_KEY: z.string().min(16).optional(),
   EMAIL_VERIFICATION_URL: z.string().url().optional(),
+  MARKETING_DISCOVERY_PROVIDER: z.enum(['MOCK', 'GOOGLE_PLACES']).optional(),
+  GOOGLE_PLACES_API_KEY: z.string().min(1).optional(),
+  GOOGLE_PLACES_BASE_URL: z.string().url().optional(),
   PLAN_INITIAL_MONTHLY: z.string().optional(),
   PLAN_INITIAL_ANNUAL: z.string().optional(),
   PLAN_PROFESSIONAL_MONTHLY: z.string().optional(),
@@ -274,6 +277,9 @@ export const env = {
   WHATSAPP_APP_SECRET: parsedEnv.WHATSAPP_APP_SECRET,
   WHATSAPP_WEBHOOK_URL: parsedEnv.WHATSAPP_WEBHOOK_URL ?? (parsedEnv.API_PUBLIC_URL ? `${parsedEnv.API_PUBLIC_URL}/api/communications/whatsapp/webhook` : undefined),
   EMAIL_VERIFICATION_URL: parsedEnv.EMAIL_VERIFICATION_URL ?? `${parsedEnv.WEB_ORIGIN}/verify-email`,
+  MARKETING_DISCOVERY_PROVIDER: parsedEnv.MARKETING_DISCOVERY_PROVIDER ?? 'MOCK',
+  GOOGLE_PLACES_API_KEY: parsedEnv.GOOGLE_PLACES_API_KEY,
+  GOOGLE_PLACES_BASE_URL: parsedEnv.GOOGLE_PLACES_BASE_URL ?? 'https://places.googleapis.com/v1',
 };
 
 export const envDiagnostics = {

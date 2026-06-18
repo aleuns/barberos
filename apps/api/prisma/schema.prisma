@@ -194,7 +194,64 @@ enum MarketingProspectSource {
   MANUAL
   PUBLIC_CONTACT
   IMPORT
+  GOOGLE_PLACES
   OTHER
+}
+
+enum MarketingMarketTier {
+  MICRO
+  SMALL
+  MEDIUM
+  LARGE
+  STRATEGIC
+}
+
+enum MarketingCityDiscoveryStatus {
+  NOT_DISCOVERED
+  DISCOVERY_RUNNING
+  IMPORTED
+  FAILED
+}
+
+enum MarketingCityOutreachStatus {
+  NOT_STARTED
+  READY
+  CONTACTING
+  PAUSED
+  EXHAUSTED
+}
+
+enum MarketingDiscoverySource {
+  GOOGLE_PLACES
+}
+
+enum MarketingDiscoveryRunMode {
+  INITIAL
+  FORCED_REFRESH
+  CRON
+}
+
+enum MarketingDiscoveryRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum MarketingOutreachChannel {
+  WHATSAPP
+  PHONE
+  INSTAGRAM
+  EMAIL
+}
+
+enum MarketingOutreachQueueStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+  CANCELLED
 }
 
 enum PaymentProvider {
@@ -847,6 +904,7 @@ model BenefitCode {
   defaultForMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignDefaultBenefit")
   assignments       BenefitAssignment[]
   marketingAttributions MarketingAttribution[] @relation("MarketingAttributionBenefitCode")
+  marketingOutreachQueueItems MarketingOutreachQueueItem[]
 
   @@index([benefitTemplateId, status])
   @@index([assignedReferrerId, status])
@@ -1095,6 +1153,58 @@ model ReferralRewardPolicy {
   @@index([referrerType, triggerEvent, status])
 }
 
+model GeoProvince {
+  id          String   @id @default(cuid())
+  countryCode String   @default("AR")
+  code        String?
+  name        String
+  slug        String   @unique
+  georefId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  cities      GeoCity[]
+
+  @@index([countryCode])
+  @@index([name])
+}
+
+model GeoCity {
+  id                  String                       @id @default(cuid())
+  countryCode         String                       @default("AR")
+  provinceId          String
+  name                String
+  slug                String
+  georefId            String?
+  indecCode           String?
+  population          Int?
+  populationYear      Int?
+  populationSource    String?
+  eligibleForLaunch   Boolean                      @default(false)
+  marketTier          MarketingMarketTier         @default(SMALL)
+  latitude            Float?
+  longitude           Float?
+  discoveryStatus     MarketingCityDiscoveryStatus @default(NOT_DISCOVERED)
+  discoveredAt        DateTime?
+  discoveryForcedAt   DateTime?
+  discoveryRunCount   Int                          @default(0)
+  outreachStatus      MarketingCityOutreachStatus @default(NOT_STARTED)
+  outreachStartedAt   DateTime?
+  outreachExhaustedAt DateTime?
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  province            GeoProvince                  @relation(fields: [provinceId], references: [id])
+  discoveryRuns       MarketingDiscoveryRun[]
+  prospects           MarketingProspect[]
+  outreachQueueItems  MarketingOutreachQueueItem[]
+
+  @@unique([provinceId, slug])
+  @@index([eligibleForLaunch])
+  @@index([population])
+  @@index([discoveryStatus])
+  @@index([outreachStatus])
+  @@index([latitude, longitude])
+}
+
 model MarketingCampaign {
   id                   String                  @id @default(cuid())
   code                 String                  @unique
@@ -1118,21 +1228,85 @@ model MarketingCampaign {
   defaultBenefitCode   BenefitCode?            @relation("MarketingCampaignDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
   prospects            MarketingProspect[]
   attributions         MarketingAttribution[]
+  discoveryRuns        MarketingDiscoveryRun[]
+  outreachQueueItems   MarketingOutreachQueueItem[]
 
   @@index([status, createdAt])
   @@index([defaultBenefitCodeId])
   @@index([startsAt, endsAt])
 }
 
+model MarketingMessageTemplate {
+  id              String                       @id @default(cuid())
+  code            String                       @unique
+  name            String
+  channel         MarketingOutreachChannel
+  active          Boolean                      @default(true)
+  isDefault       Boolean                      @default(false)
+  subjectTemplate String?
+  bodyTemplate    String
+  notes           String?
+  createdAt       DateTime                     @default(now())
+  updatedAt       DateTime                     @updatedAt
+  queueItems      MarketingOutreachQueueItem[]
+
+  @@index([channel, active, isDefault])
+}
+
+model MarketingDiscoveryRun {
+  id                String                      @id @default(cuid())
+  cityId            String
+  campaignId        String?
+  source            MarketingDiscoverySource    @default(GOOGLE_PLACES)
+  mode              MarketingDiscoveryRunMode   @default(INITIAL)
+  status            MarketingDiscoveryRunStatus @default(PENDING)
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  forcedReason      String?
+  requestedByUserId String?
+  totalResults      Int                         @default(0)
+  prospectsCreated  Int                         @default(0)
+  prospectsQueued   Int                         @default(0)
+  duplicatesSkipped Int                         @default(0)
+  noContactSkipped  Int                         @default(0)
+  errorsCount       Int                         @default(0)
+  queryConfigJson   Json
+  metadataJson      Json?
+  errorMessage      String?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+  city              GeoCity                     @relation(fields: [cityId], references: [id])
+  campaign          MarketingCampaign?          @relation(fields: [campaignId], references: [id])
+  prospects         MarketingProspect[]
+  outreachQueueItems MarketingOutreachQueueItem[]
+
+  @@index([cityId])
+  @@index([campaignId])
+  @@index([status])
+  @@index([mode])
+}
+
 model MarketingProspect {
   id                 String                  @id @default(cuid())
   campaignId         String?
   convertedAccountId String?
+  geoCityId          String?
+  discoveryRunId     String?
   status             MarketingProspectStatus @default(NEW)
   source             MarketingProspectSource @default(MANUAL)
   fullName           String
   businessName       String?
   businessType       String?
+  sourceExternalId   String?
+  sourceUrl          String?
+  address            String?
+  phone              String?
+  website            String?
+  latitude           Float?
+  longitude          Float?
+  rating             Float?
+  reviewsCount       Int?
+  hasContact         Boolean                 @default(false)
   instagram          String?
   city               String?
   province           String?
@@ -1148,13 +1322,60 @@ model MarketingProspect {
   updatedAt          DateTime                @updatedAt
   campaign           MarketingCampaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   convertedAccount   Cuenta?                 @relation(fields: [convertedAccountId], references: [id], onDelete: SetNull)
+  geoCity            GeoCity?                @relation(fields: [geoCityId], references: [id], onDelete: SetNull)
+  discoveryRun       MarketingDiscoveryRun?  @relation(fields: [discoveryRunId], references: [id], onDelete: SetNull)
   attributions       MarketingAttribution[]
+  outreachQueueItems MarketingOutreachQueueItem[]
 
   @@index([status, createdAt])
   @@index([campaignId, status, createdAt])
   @@index([convertedAccountId])
   @@index([email])
   @@index([instagram])
+  @@index([geoCityId])
+  @@index([discoveryRunId])
+  @@index([sourceExternalId])
+  @@index([hasContact])
+  @@index([latitude, longitude])
+  @@index([phone])
+  @@index([website])
+}
+
+model MarketingOutreachQueueItem {
+  id                String                       @id @default(cuid())
+  cityId            String
+  prospectId        String
+  discoveryRunId    String?
+  campaignId        String?
+  benefitCodeId     String?
+  channel           MarketingOutreachChannel
+  status            MarketingOutreachQueueStatus @default(PENDING)
+  priority          Int                          @default(100)
+  contactValue      String
+  messageTemplateId String?
+  queuedAt          DateTime                     @default(now())
+  processingAt      DateTime?
+  sentAt            DateTime?
+  failedAt          DateTime?
+  cancelledAt       DateTime?
+  errorMessage      String?
+  metadataJson      Json?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  city              GeoCity                      @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  prospect          MarketingProspect            @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  discoveryRun      MarketingDiscoveryRun?       @relation(fields: [discoveryRunId], references: [id], onDelete: SetNull)
+  campaign          MarketingCampaign?           @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  benefitCode       BenefitCode?                 @relation(fields: [benefitCodeId], references: [id], onDelete: SetNull)
+  messageTemplate   MarketingMessageTemplate?    @relation(fields: [messageTemplateId], references: [id], onDelete: SetNull)
+
+  @@unique([prospectId])
+  @@index([cityId, status, queuedAt])
+  @@index([discoveryRunId])
+  @@index([campaignId, status])
+  @@index([benefitCodeId])
+  @@index([messageTemplateId])
+  @@index([channel, status])
 }
 
 model MarketingAttribution {

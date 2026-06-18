@@ -1,0 +1,26 @@
+{
+  "source": "GOOGLE_PLACES",
+  "countryCode": "AR",
+  "terms": [
+    {
+      "businessType": "HAIR_SALON",
+      "queries": ["peluqueria", "peluqueria unisex", "salon de belleza"]
+    },
+    {
+      "businessType": "BARBERSHOP",
+      "queries": ["barberia", "barber shop", "barbershop"]
+    },
+    {
+      "businessType": "BEAUTY_CENTER",
+      "queries": ["centro de estetica", "estetica", "cosmetologia", "depilacion"]
+    },
+    {
+      "businessType": "NAILS",
+      "queries": ["nails", "unas", "unas esculpidas", "manicura"]
+    },
+    {
+      "businessType": "BEAUTY_SUPPLIER",
+      "queries": ["distribuidora peluqueria", "productos de peluqueria", "cosmetica profesional"]
+    }
+  ]
+}

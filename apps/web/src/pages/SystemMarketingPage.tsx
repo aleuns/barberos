@@ -11,11 +11,17 @@ import { SystemBreadcrumb, SystemPageHeader, formatDateTime } from './SystemShar
 
 type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
 type ProspectStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'CONVERTED' | 'DISCARDED';
-type ProspectSource = 'MANUAL' | 'PUBLIC_CONTACT' | 'IMPORT' | 'OTHER';
-type Section = 'prospects' | 'campaigns';
+type ProspectSource = 'MANUAL' | 'PUBLIC_CONTACT' | 'IMPORT' | 'GOOGLE_PLACES' | 'OTHER';
+type CityDiscoveryStatus = 'NOT_DISCOVERED' | 'DISCOVERY_RUNNING' | 'IMPORTED' | 'FAILED';
+type CityOutreachStatus = 'NOT_STARTED' | 'READY' | 'CONTACTING' | 'PAUSED' | 'EXHAUSTED';
+type DiscoveryRunMode = 'INITIAL' | 'FORCED_REFRESH' | 'CRON';
+type DiscoveryRunStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+type Section = 'prospects' | 'campaigns' | 'cities' | 'templates';
 type ProspectStatusFilter = 'ALL' | ProspectStatus;
 type CampaignStatusFilter = 'ALL' | CampaignStatus;
 type ProspectRegisteredFilter = 'ALL' | 'YES' | 'NO';
+type ProspectSourceFilter = 'ALL' | ProspectSource;
+type ProspectHasContactFilter = 'ALL' | 'YES' | 'NO';
 
 type BenefitCodeOption = {
   id: string;
@@ -55,12 +61,22 @@ type MarketingProspect = {
   fullName: string;
   businessName: string | null;
   businessType: string | null;
+  phone?: string | null;
   instagram: string | null;
   city: string | null;
   province: string | null;
   country: string | null;
   whatsapp: string | null;
   email: string | null;
+  hasContact?: boolean;
+  geoCity?: {
+    id: string;
+    name: string;
+    province: {
+      id: string;
+      name: string;
+    };
+  } | null;
   notes: string | null;
   source: ProspectSource;
   status: ProspectStatus;
@@ -79,6 +95,110 @@ type MarketingProspect = {
   qualifiedAt: string | null;
   convertedAt: string | null;
   discardedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type MarketingDiscoveryRun = {
+  id: string;
+  source: 'GOOGLE_PLACES';
+  mode: DiscoveryRunMode;
+  status: DiscoveryRunStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  forcedReason: string | null;
+  totalResults: number;
+  prospectsCreated: number;
+  prospectsQueued: number;
+  duplicatesSkipped: number;
+  noContactSkipped: number;
+  errorsCount: number;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+  city: {
+    id: string;
+    name: string;
+    province: {
+      id: string;
+      name: string;
+      slug: string;
+    };
+  };
+  campaign: {
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+  } | null;
+};
+
+type MarketingOutreachQueueItem = {
+  id: string;
+  queueItemId: string;
+  prospectId: string;
+  businessName: string;
+  city: string | null;
+  province: string | null;
+  channel: 'WHATSAPP' | 'PHONE' | 'INSTAGRAM' | 'EMAIL';
+  status: 'PENDING' | 'PROCESSING' | 'SENT' | 'FAILED' | 'SKIPPED' | 'CANCELLED';
+  contactValue: string;
+  queuedAt: string;
+  processingAt: string | null;
+  sentAt: string | null;
+  failedAt: string | null;
+  cancelledAt: string | null;
+  errorMessage: string | null;
+  campaignCode: string | null;
+  benefitCode: string | null;
+  shareLink: string;
+  renderedMessage: string;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  cityRecord: {
+    id: string;
+    name: string;
+    province: {
+      id: string;
+      name: string;
+      slug: string;
+    };
+  };
+  prospect: {
+    id: string;
+    fullName: string;
+    businessName: string | null;
+    source: ProspectSource;
+    status: ProspectStatus;
+    whatsapp: string | null;
+    phone: string | null;
+    instagram: string | null;
+    email: string | null;
+  };
+  campaign: {
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+  } | null;
+  template: {
+    id: string;
+    name: string;
+    body: string;
+  };
+};
+
+type MarketingMessageTemplate = {
+  id: string;
+  code: string;
+  name: string;
+  channel: 'WHATSAPP' | 'PHONE' | 'INSTAGRAM' | 'EMAIL';
+  active: boolean;
+  isDefault: boolean;
+  subjectTemplate: string | null;
+  bodyTemplate: string;
+  notes: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -125,6 +245,52 @@ type MarketingAttribution = {
   };
 };
 
+type GeoProvince = {
+  id: string;
+  countryCode: string;
+  code: string | null;
+  name: string;
+  slug: string;
+  georefId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  counts: {
+    cities: number;
+  };
+};
+
+type GeoCity = {
+  id: string;
+  countryCode: string;
+  name: string;
+  slug: string;
+  georefId: string | null;
+  indecCode: string | null;
+  population: number | null;
+  populationYear: number | null;
+  populationSource: string | null;
+  eligibleForLaunch: boolean;
+  marketTier: 'MICRO' | 'SMALL' | 'MEDIUM' | 'LARGE' | 'STRATEGIC';
+  latitude: number | null;
+  longitude: number | null;
+  discoveryStatus: CityDiscoveryStatus;
+  discoveredAt: string | null;
+  discoveryForcedAt: string | null;
+  discoveryRunCount: number;
+  outreachStatus: CityOutreachStatus;
+  outreachStartedAt: string | null;
+  outreachExhaustedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  province: {
+    id: string;
+    name: string;
+    slug: string;
+    code: string | null;
+    countryCode: string;
+  };
+};
+
 type CampaignForm = {
   code: string;
   name: string;
@@ -154,6 +320,17 @@ type ProspectForm = {
   source: ProspectSource;
   status: ProspectStatus;
   campaignId: string;
+};
+
+type TemplateForm = {
+  code: string;
+  name: string;
+  channel: MarketingMessageTemplate['channel'];
+  active: boolean;
+  isDefault: boolean;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  notes: string;
 };
 
 const NEW_RECORD_ID = '__new__';
@@ -187,6 +364,17 @@ const emptyProspectForm: ProspectForm = {
   source: 'MANUAL',
   status: 'NEW',
   campaignId: '',
+};
+
+const emptyTemplateForm: TemplateForm = {
+  code: '',
+  name: '',
+  channel: 'WHATSAPP',
+  active: true,
+  isDefault: false,
+  subjectTemplate: '',
+  bodyTemplate: 'Hola {{businessName}}, te comparto {{shareLink}}',
+  notes: '',
 };
 
 function statusTone(status: string) {
@@ -250,6 +438,72 @@ function campaignStatusLabel(status: CampaignStatus) {
   }
 }
 
+function cityDiscoveryStatusLabel(status: CityDiscoveryStatus) {
+  switch (status) {
+    case 'NOT_DISCOVERED':
+      return 'No corrida';
+    case 'DISCOVERY_RUNNING':
+      return 'Corriendo';
+    case 'IMPORTED':
+      return 'Importada';
+    case 'FAILED':
+      return 'Falló';
+    default:
+      return status;
+  }
+}
+
+function cityOutreachStatusLabel(status: CityOutreachStatus) {
+  switch (status) {
+    case 'NOT_STARTED':
+      return 'No iniciado';
+    case 'READY':
+      return 'Lista';
+    case 'CONTACTING':
+      return 'Contactando';
+    case 'PAUSED':
+      return 'Pausado';
+    case 'EXHAUSTED':
+      return 'Agotado';
+    default:
+      return status;
+  }
+}
+
+function outreachQueueStatusLabel(status: MarketingOutreachQueueItem['status']) {
+  switch (status) {
+    case 'PENDING':
+      return 'Pendiente';
+    case 'PROCESSING':
+      return 'En proceso';
+    case 'SENT':
+      return 'Enviado';
+    case 'FAILED':
+      return 'Fallido';
+    case 'SKIPPED':
+      return 'Omitido';
+    case 'CANCELLED':
+      return 'Cancelado';
+    default:
+      return status;
+  }
+}
+
+function outreachQueueChannelLabel(channel: MarketingOutreachQueueItem['channel']) {
+  switch (channel) {
+    case 'WHATSAPP':
+      return 'WhatsApp';
+    case 'PHONE':
+      return 'Teléfono';
+    case 'INSTAGRAM':
+      return 'Instagram';
+    case 'EMAIL':
+      return 'Email';
+    default:
+      return channel;
+  }
+}
+
 function normalizeInstagramLabel(value?: string | null) {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -294,6 +548,15 @@ function normalizeMarketingUtmMedium(value?: string | null) {
   return trimmed ? trimmed.toLowerCase() : null;
 }
 
+function renderMarketingTemplatePreview(value: string) {
+  return value.replace(/{{\s*businessName\s*}}/g, 'Barberia Demo')
+    .replace(/{{\s*city\s*}}/g, 'Bahia Blanca')
+    .replace(/{{\s*province\s*}}/g, 'Buenos Aires')
+    .replace(/{{\s*campaignName\s*}}/g, 'Launch')
+    .replace(/{{\s*benefitCode\s*}}/g, 'PROMO60')
+    .replace(/{{\s*shareLink\s*}}/g, 'https://barberos.fashion/landing/barberias?code=PROMO60');
+}
+
 function DetailShell({
   eyebrow,
   title,
@@ -330,17 +593,42 @@ export function SystemMarketingPage() {
   const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
   const [prospects, setProspects] = useState<MarketingProspect[]>([]);
   const [attributions, setAttributions] = useState<MarketingAttribution[]>([]);
+  const [discoveryRuns, setDiscoveryRuns] = useState<MarketingDiscoveryRun[]>([]);
+  const [outreachQueueItems, setOutreachQueueItems] = useState<MarketingOutreachQueueItem[]>([]);
+  const [messageTemplates, setMessageTemplates] = useState<MarketingMessageTemplate[]>([]);
+  const [provinces, setProvinces] = useState<GeoProvince[]>([]);
+  const [cities, setCities] = useState<GeoCity[]>([]);
   const [benefitCodes, setBenefitCodes] = useState<BenefitCodeOption[]>([]);
   const [campaignForm, setCampaignForm] = useState<CampaignForm>(emptyCampaignForm);
   const [prospectForm, setProspectForm] = useState<ProspectForm>(emptyProspectForm);
+  const [templateForm, setTemplateForm] = useState<TemplateForm>(emptyTemplateForm);
   const [campaignSearch, setCampaignSearch] = useState('');
   const [prospectSearch, setProspectSearch] = useState('');
+  const [citySearch, setCitySearch] = useState('');
+  const [templateSearch, setTemplateSearch] = useState('');
+  const [outreachQueueSearch, setOutreachQueueSearch] = useState('');
   const [prospectStatusFilter, setProspectStatusFilter] = useState<ProspectStatusFilter>('ALL');
   const [prospectCampaignFilter, setProspectCampaignFilter] = useState<string>('ALL');
   const [prospectRegisteredFilter, setProspectRegisteredFilter] = useState<ProspectRegisteredFilter>('ALL');
+  const [prospectSourceFilter, setProspectSourceFilter] = useState<ProspectSourceFilter>('ALL');
+  const [prospectProvinceFilter, setProspectProvinceFilter] = useState<string>('ALL');
+  const [prospectBusinessTypeFilter, setProspectBusinessTypeFilter] = useState<string>('ALL');
+  const [prospectHasContactFilter, setProspectHasContactFilter] = useState<ProspectHasContactFilter>('ALL');
+  const [cityProvinceFilter, setCityProvinceFilter] = useState<string>('ALL');
+  const [cityDiscoveryFilter, setCityDiscoveryFilter] = useState<'ALL' | CityDiscoveryStatus>('ALL');
+  const [cityEligibleFilter, setCityEligibleFilter] = useState<'ALL' | 'YES' | 'NO'>('ALL');
+  const [outreachQueueCityFilter, setOutreachQueueCityFilter] = useState<string>('ALL');
+  const [outreachQueueCampaignFilter, setOutreachQueueCampaignFilter] = useState<string>('ALL');
+  const [outreachQueueChannelFilter, setOutreachQueueChannelFilter] = useState<'ALL' | MarketingOutreachQueueItem['channel']>('ALL');
+  const [outreachQueueStatusFilter, setOutreachQueueStatusFilter] = useState<'ALL' | MarketingOutreachQueueItem['status']>('ALL');
+  const [selectedDiscoveryTemplateIdsByChannel, setSelectedDiscoveryTemplateIdsByChannel] = useState<Partial<Record<MarketingMessageTemplate['channel'], string>>>({});
   const [draftProspectStatusFilter, setDraftProspectStatusFilter] = useState<ProspectStatusFilter>('ALL');
   const [draftProspectCampaignFilter, setDraftProspectCampaignFilter] = useState<string>('ALL');
   const [draftProspectRegisteredFilter, setDraftProspectRegisteredFilter] = useState<ProspectRegisteredFilter>('ALL');
+  const [draftProspectSourceFilter, setDraftProspectSourceFilter] = useState<ProspectSourceFilter>('ALL');
+  const [draftProspectProvinceFilter, setDraftProspectProvinceFilter] = useState<string>('ALL');
+  const [draftProspectBusinessTypeFilter, setDraftProspectBusinessTypeFilter] = useState<string>('ALL');
+  const [draftProspectHasContactFilter, setDraftProspectHasContactFilter] = useState<ProspectHasContactFilter>('ALL');
   const [campaignStatusFilter, setCampaignStatusFilter] = useState<CampaignStatusFilter>('ALL');
   const [draftCampaignStatusFilter, setDraftCampaignStatusFilter] = useState<CampaignStatusFilter>('ALL');
   const [prospectFiltersOpen, setProspectFiltersOpen] = useState(false);
@@ -349,13 +637,20 @@ export function SystemMarketingPage() {
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [editingProspectId, setEditingProspectId] = useState<string | null>(null);
   const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [previewTemplateId, setPreviewTemplateId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [savingProspect, setSavingProspect] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [runningCityId, setRunningCityId] = useState<string | null>(null);
+  const [updatingOutreachQueueItemId, setUpdatingOutreachQueueItemId] = useState<string | null>(null);
   const [updatingProspectId, setUpdatingProspectId] = useState<string | null>(null);
   const [updatingCampaignId, setUpdatingCampaignId] = useState<string | null>(null);
   const [copiedCampaignId, setCopiedCampaignId] = useState<string | null>(null);
   const [copiedProspectId, setCopiedProspectId] = useState<string | null>(null);
+  const [copiedOutreachLinkItemId, setCopiedOutreachLinkItemId] = useState<string | null>(null);
+  const [copiedOutreachMessageItemId, setCopiedOutreachMessageItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
@@ -372,17 +667,27 @@ export function SystemMarketingPage() {
   async function loadData() {
     setLoading(true);
     try {
-      const [{ data: campaignsData }, { data: prospectsData }, { data: attributionsData }, { data: benefitsData }] = await Promise.all([
+      const [{ data: campaignsData }, { data: prospectsData }, { data: attributionsData }, { data: benefitsData }, { data: provincesData }, { data: citiesData }, { data: discoveryRunsData }, { data: outreachQueueData }, { data: messageTemplatesData }] = await Promise.all([
         api.get<{ items: MarketingCampaign[] }>('/system/marketing/campaigns'),
         api.get<{ items: MarketingProspect[] }>('/system/marketing/prospects'),
         api.get<{ items: MarketingAttribution[] }>('/system/marketing/attributions'),
         api.get<{ items: BenefitCodeOption[] }>('/system/benefits/codes'),
+        api.get<{ items: GeoProvince[] }>('/system/marketing/geo/provinces'),
+        api.get<{ items: GeoCity[] }>('/system/marketing/geo/cities'),
+        api.get<{ items: MarketingDiscoveryRun[] }>('/system/marketing/discovery-runs'),
+        api.get<{ items: MarketingOutreachQueueItem[] }>('/system/marketing/outreach-queue/rendered'),
+        api.get<{ items: MarketingMessageTemplate[] }>('/system/marketing/message-templates'),
       ]);
 
       setCampaigns(campaignsData.items);
       setProspects(prospectsData.items);
       setAttributions(attributionsData.items);
       setBenefitCodes(benefitsData.items);
+      setProvinces(provincesData.items);
+      setCities(citiesData.items);
+      setDiscoveryRuns(discoveryRunsData.items);
+      setOutreachQueueItems(outreachQueueData.items);
+      setMessageTemplates(messageTemplatesData.items);
       setError(null);
     } catch (loadError) {
       setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar Marketing.' }));
@@ -400,8 +705,12 @@ export function SystemMarketingPage() {
       setDraftProspectStatusFilter(prospectStatusFilter);
       setDraftProspectCampaignFilter(prospectCampaignFilter);
       setDraftProspectRegisteredFilter(prospectRegisteredFilter);
+      setDraftProspectSourceFilter(prospectSourceFilter);
+      setDraftProspectProvinceFilter(prospectProvinceFilter);
+      setDraftProspectBusinessTypeFilter(prospectBusinessTypeFilter);
+      setDraftProspectHasContactFilter(prospectHasContactFilter);
     }
-  }, [prospectCampaignFilter, prospectFiltersOpen, prospectRegisteredFilter, prospectStatusFilter]);
+  }, [prospectBusinessTypeFilter, prospectCampaignFilter, prospectFiltersOpen, prospectHasContactFilter, prospectProvinceFilter, prospectRegisteredFilter, prospectSourceFilter, prospectStatusFilter]);
 
   useEffect(() => {
     if (!campaignFiltersOpen) {
@@ -415,6 +724,55 @@ export function SystemMarketingPage() {
   );
 
   const campaignsById = useMemo(() => new Map(campaigns.map((campaign) => [campaign.id, campaign])), [campaigns]);
+  const messageTemplatesByChannel = useMemo(() => {
+    const map = new Map<MarketingMessageTemplate['channel'], MarketingMessageTemplate[]>();
+    for (const template of messageTemplates.filter((item) => item.active)) {
+      const current = map.get(template.channel) ?? [];
+      current.push(template);
+      map.set(template.channel, current);
+    }
+    return map;
+  }, [messageTemplates]);
+  const prospectProvinceOptions = useMemo(() => Array.from(new Set(prospects.map((prospect) => prospect.province?.trim()).filter(Boolean) as string[])).sort((left, right) => left.localeCompare(right)), [prospects]);
+  const prospectBusinessTypeOptions = useMemo(() => Array.from(new Set(prospects.map((prospect) => prospect.businessType?.trim()).filter(Boolean) as string[])).sort((left, right) => left.localeCompare(right)), [prospects]);
+  const latestDiscoveryRunByCityId = useMemo(() => {
+    const map = new Map<string, MarketingDiscoveryRun>();
+    for (const run of discoveryRuns) {
+      if (!map.has(run.city.id)) {
+        map.set(run.city.id, run);
+      }
+    }
+    return map;
+  }, [discoveryRuns]);
+  const outreachQueueItemsByCityId = useMemo(() => {
+    const map = new Map<string, MarketingOutreachQueueItem[]>();
+
+    for (const item of outreachQueueItems) {
+      const current = map.get(item.cityRecord.id) ?? [];
+      if (current.length < 5) {
+        current.push(item);
+        map.set(item.cityRecord.id, current);
+      }
+    }
+
+    return map;
+  }, [outreachQueueItems]);
+  const filteredOutreachQueueItems = useMemo(() => {
+    const search = outreachQueueSearch.trim().toLowerCase();
+
+    return outreachQueueItems.filter((item) => {
+      const matchesSearch = !search || [item.businessName, item.city, item.province, item.campaignCode].some((value) => value?.toLowerCase().includes(search));
+      const matchesCity = outreachQueueCityFilter === 'ALL' || item.cityRecord.id === outreachQueueCityFilter;
+      const matchesCampaign = outreachQueueCampaignFilter === 'ALL' || item.campaign?.id === outreachQueueCampaignFilter;
+      const matchesChannel = outreachQueueChannelFilter === 'ALL' || item.channel === outreachQueueChannelFilter;
+      const matchesStatus = outreachQueueStatusFilter === 'ALL' || item.status === outreachQueueStatusFilter;
+      return matchesSearch && matchesCity && matchesCampaign && matchesChannel && matchesStatus;
+    });
+  }, [outreachQueueCampaignFilter, outreachQueueChannelFilter, outreachQueueCityFilter, outreachQueueItems, outreachQueueSearch, outreachQueueStatusFilter]);
+  const filteredMessageTemplates = useMemo(() => {
+    const search = templateSearch.trim().toLowerCase();
+    return messageTemplates.filter((template) => !search || [template.code, template.name, template.channel].some((value) => value.toLowerCase().includes(search)));
+  }, [messageTemplates, templateSearch]);
 
   const selectedProspect = useMemo(
     () => (selectedProspectId ? prospects.find((prospect) => prospect.id === selectedProspectId) ?? null : null),
@@ -486,6 +844,91 @@ export function SystemMarketingPage() {
     setSelectedCampaignId(campaignId);
   }
 
+  function openCityProspects(city: GeoCity) {
+    clearFeedback();
+    setProspectSearch(city.name);
+    setSection('prospects');
+  }
+
+  async function handleRunCityDiscovery(city: GeoCity, force: boolean, createOutreachQueue: boolean) {
+    setRunningCityId(city.id);
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      const reason = force
+        ? window.prompt('Motivo de la corrida forzada', 'Buscar nuevos negocios luego de prueba inicial')?.trim() || ''
+        : '';
+
+      if (force && !reason) {
+        setError('La corrida forzada requiere un motivo.');
+        return;
+      }
+
+      await api.post(`/system/marketing/discovery/cities/${city.id}/run`, {
+        force,
+        reason: force ? reason : undefined,
+        createOutreachQueue,
+        messageTemplateIdsByChannel: createOutreachQueue ? selectedDiscoveryTemplateIdsByChannel : undefined,
+      });
+
+      await loadData();
+      setSavedMessage(createOutreachQueue
+        ? `Discovery manual lanzado para ${city.name} y la cola de outreach quedó preparada.`
+        : `Discovery manual lanzado para ${city.name}.`);
+    } catch (runError) {
+      setError(humanizeApiError(runError, { fallback: 'No pudimos correr el discovery de la ciudad.' }));
+    } finally {
+      setRunningCityId((current) => (current === city.id ? null : current));
+    }
+  }
+
+  async function handleUpdateOutreachQueueItemStatus(item: MarketingOutreachQueueItem, status: MarketingOutreachQueueItem['status'], presetErrorMessage?: string | null) {
+    setUpdatingOutreachQueueItemId(item.id);
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      const errorMessage = presetErrorMessage !== undefined
+        ? presetErrorMessage
+        : status === 'FAILED' || status === 'SKIPPED' || status === 'CANCELLED'
+          ? window.prompt('Motivo opcional para el cambio de estado', item.errorMessage || '')?.trim() || ''
+          : '';
+
+      await api.patch(`/system/marketing/outreach-queue/${item.id}/status`, {
+        status,
+        errorMessage: errorMessage || null,
+      });
+
+      await loadData();
+      setSavedMessage(`Outreach actualizado para ${item.prospect.businessName || item.prospect.fullName}.`);
+    } catch (updateError) {
+      setError(humanizeApiError(updateError, { fallback: 'No pudimos actualizar el item de outreach.' }));
+    } finally {
+      setUpdatingOutreachQueueItemId((current) => (current === item.id ? null : current));
+    }
+  }
+
+  async function handleCopyOutreachLink(item: MarketingOutreachQueueItem) {
+    await navigator.clipboard.writeText(item.shareLink);
+    setCopiedOutreachLinkItemId(item.id);
+    window.setTimeout(() => setCopiedOutreachLinkItemId((current) => (current === item.id ? null : current)), 1200);
+  }
+
+  async function handleCopyOutreachMessage(item: MarketingOutreachQueueItem) {
+    await navigator.clipboard.writeText(item.renderedMessage);
+    setCopiedOutreachMessageItemId(item.id);
+    window.setTimeout(() => setCopiedOutreachMessageItemId((current) => (current === item.id ? null : current)), 1200);
+  }
+
+  async function handleMarkOutreachManualRequired(item: MarketingOutreachQueueItem) {
+    await handleUpdateOutreachQueueItemStatus(item, 'SKIPPED', 'MANUAL_REQUIRED');
+  }
+
+  async function handleMarkOutreachDoNotContact(item: MarketingOutreachQueueItem) {
+    await handleUpdateOutreachQueueItemStatus(item, 'CANCELLED', 'DO_NOT_CONTACT');
+  }
+
   function startCreateProspect() {
     clearFeedback();
     setSection('prospects');
@@ -555,6 +998,116 @@ export function SystemMarketingPage() {
     clearFeedback();
     setEditingCampaignId(null);
     setCampaignForm(emptyCampaignForm);
+  }
+
+  function startCreateTemplate() {
+    clearFeedback();
+    setSection('templates');
+    setEditingTemplateId(NEW_RECORD_ID);
+    setPreviewTemplateId(null);
+    setTemplateForm(emptyTemplateForm);
+  }
+
+  function startEditTemplate(template: MarketingMessageTemplate) {
+    clearFeedback();
+    setSection('templates');
+    setEditingTemplateId(template.id);
+    setPreviewTemplateId(null);
+    setTemplateForm({
+      code: template.code,
+      name: template.name,
+      channel: template.channel,
+      active: template.active,
+      isDefault: template.isDefault,
+      subjectTemplate: template.subjectTemplate || '',
+      bodyTemplate: template.bodyTemplate,
+      notes: template.notes || '',
+    });
+  }
+
+  function closeTemplateEditor() {
+    clearFeedback();
+    setEditingTemplateId(null);
+    setTemplateForm(emptyTemplateForm);
+  }
+
+  async function submitTemplateForm() {
+    setSavingTemplate(true);
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      const payload = {
+        code: templateForm.code,
+        name: templateForm.name,
+        channel: templateForm.channel,
+        active: templateForm.active,
+        isDefault: templateForm.isDefault,
+        subjectTemplate: templateForm.subjectTemplate || null,
+        bodyTemplate: templateForm.bodyTemplate,
+        notes: templateForm.notes || null,
+      };
+
+      if (editingTemplateId && editingTemplateId !== NEW_RECORD_ID) {
+        await api.patch(`/system/marketing/message-templates/${editingTemplateId}`, payload);
+        closeTemplateEditor();
+        await loadData();
+      } else {
+        const { data: created } = await api.post<MarketingMessageTemplate>('/system/marketing/message-templates', payload);
+        setMessageTemplates((current) => mergeRecordById(current, created));
+        setEditingTemplateId(null);
+        setTemplateForm(emptyTemplateForm);
+        setPreviewTemplateId(created.id);
+        setSavedMessage('Template guardado correctamente.');
+      }
+    } catch (submitError) {
+      setError(humanizeApiError(submitError, { fallback: editingTemplateId === NEW_RECORD_ID ? 'No pudimos crear el template.' : 'No pudimos actualizar el template.' }));
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function handleToggleTemplateActive(template: MarketingMessageTemplate) {
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      await api.patch(`/system/marketing/message-templates/${template.id}`, { active: !template.active });
+      await loadData();
+    } catch (updateError) {
+      setError(humanizeApiError(updateError, { fallback: 'No pudimos actualizar el estado del template.' }));
+    }
+  }
+
+  async function handleSetTemplateDefault(template: MarketingMessageTemplate) {
+    if (template.isDefault) {
+      return;
+    }
+
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      await api.patch(`/system/marketing/message-templates/${template.id}`, { isDefault: true, active: true });
+      await loadData();
+    } catch (updateError) {
+      setError(humanizeApiError(updateError, { fallback: 'No pudimos marcar el template como default.' }));
+    }
+  }
+
+  function handleDiscoveryTemplateSelection(channel: MarketingMessageTemplate['channel'], templateId: string) {
+    setSelectedDiscoveryTemplateIdsByChannel((current) => {
+      if (!templateId) {
+        const next = { ...current };
+        delete next[channel];
+        return next;
+      }
+
+      return {
+        ...current,
+        [channel]: templateId,
+      };
+    });
   }
 
   async function handleCopyCampaignLink(campaign: MarketingCampaign) {
@@ -693,16 +1246,22 @@ export function SystemMarketingPage() {
 
     return prospects.filter((prospect) => {
       const registered = resolveProspectRegistered(prospect);
-      const matchesSearch = !search || [prospect.businessName, prospect.instagram, prospect.city, prospect.fullName].some((value) => value?.toLowerCase().includes(search));
+      const matchesSearch = !search || [prospect.businessName, prospect.instagram, prospect.city, prospect.fullName, prospect.province, prospect.businessType].some((value) => value?.toLowerCase().includes(search));
       const matchesStatus = prospectStatusFilter === 'ALL' || prospect.status === prospectStatusFilter;
       const matchesCampaign = prospectCampaignFilter === 'ALL' || prospect.campaignId === prospectCampaignFilter;
+      const matchesSource = prospectSourceFilter === 'ALL' || prospect.source === prospectSourceFilter;
+      const matchesProvince = prospectProvinceFilter === 'ALL' || prospect.province === prospectProvinceFilter;
+      const matchesBusinessType = prospectBusinessTypeFilter === 'ALL' || prospect.businessType === prospectBusinessTypeFilter;
+      const matchesHasContact = prospectHasContactFilter === 'ALL'
+        || (prospectHasContactFilter === 'YES' && Boolean(prospect.hasContact))
+        || (prospectHasContactFilter === 'NO' && !prospect.hasContact);
       const matchesRegistered = prospectRegisteredFilter === 'ALL'
         || (prospectRegisteredFilter === 'YES' && registered)
         || (prospectRegisteredFilter === 'NO' && !registered);
 
-      return matchesSearch && matchesStatus && matchesCampaign && matchesRegistered;
+      return matchesSearch && matchesStatus && matchesCampaign && matchesSource && matchesProvince && matchesBusinessType && matchesHasContact && matchesRegistered;
     });
-  }, [attributions, prospectCampaignFilter, prospectRegisteredFilter, prospectSearch, prospectStatusFilter, prospects]);
+  }, [attributions, prospectBusinessTypeFilter, prospectCampaignFilter, prospectHasContactFilter, prospectProvinceFilter, prospectRegisteredFilter, prospectSearch, prospectSourceFilter, prospectStatusFilter, prospects]);
 
   const filteredCampaigns = useMemo(() => {
     const search = campaignSearch.trim().toLowerCase();
@@ -714,12 +1273,27 @@ export function SystemMarketingPage() {
     });
   }, [campaignSearch, campaignStatusFilter, campaigns]);
 
+  const filteredCities = useMemo(() => {
+    const search = citySearch.trim().toLowerCase();
+
+    return cities.filter((city) => {
+      const matchesSearch = !search || [city.name, city.province.name, city.slug].some((value) => value.toLowerCase().includes(search));
+      const matchesProvince = cityProvinceFilter === 'ALL' || city.province.id === cityProvinceFilter;
+      const matchesDiscovery = cityDiscoveryFilter === 'ALL' || city.discoveryStatus === cityDiscoveryFilter;
+      const matchesEligible = cityEligibleFilter === 'ALL'
+        || (cityEligibleFilter === 'YES' && city.eligibleForLaunch)
+        || (cityEligibleFilter === 'NO' && !city.eligibleForLaunch);
+
+      return matchesSearch && matchesProvince && matchesDiscovery && matchesEligible;
+    });
+  }, [cities, cityDiscoveryFilter, cityEligibleFilter, cityProvinceFilter, citySearch]);
+
   const selectedCampaignProspects = useMemo(
     () => (selectedCampaign ? prospects.filter((prospect) => prospect.campaignId === selectedCampaign.id) : []),
     [prospects, selectedCampaign],
   );
 
-  const prospectFiltersActiveCount = Number(prospectStatusFilter !== 'ALL') + Number(prospectCampaignFilter !== 'ALL') + Number(prospectRegisteredFilter !== 'ALL');
+  const prospectFiltersActiveCount = Number(prospectStatusFilter !== 'ALL') + Number(prospectCampaignFilter !== 'ALL') + Number(prospectRegisteredFilter !== 'ALL') + Number(prospectSourceFilter !== 'ALL') + Number(prospectProvinceFilter !== 'ALL') + Number(prospectBusinessTypeFilter !== 'ALL') + Number(prospectHasContactFilter !== 'ALL');
   const campaignFiltersActiveCount = Number(campaignStatusFilter !== 'ALL');
   const prospectListMode = !selectedProspectId && !editingProspectId;
   const campaignListMode = !selectedCampaignId && !editingCampaignId;
@@ -730,9 +1304,9 @@ export function SystemMarketingPage() {
         return null;
       }
 
-      const listMode = section === 'prospects' ? prospectListMode : campaignListMode;
-      const filtersOpen = section === 'prospects' ? prospectFiltersOpen : campaignFiltersOpen;
-      const activeCount = section === 'prospects' ? prospectFiltersActiveCount : campaignFiltersActiveCount;
+      const listMode = section === 'prospects' ? prospectListMode : section === 'campaigns' ? campaignListMode : section === 'templates' ? !editingTemplateId : true;
+      const filtersOpen = section === 'prospects' ? prospectFiltersOpen : section === 'campaigns' ? campaignFiltersOpen : false;
+      const activeCount = section === 'prospects' ? prospectFiltersActiveCount : section === 'campaigns' ? campaignFiltersActiveCount : 0;
 
       const prospectFiltersContent = (
         <div className="space-y-4">
@@ -758,6 +1332,49 @@ export function SystemMarketingPage() {
               ))}
             </select>
           </label>
+
+          <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Origen</span>
+            <select className="mt-3 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" value={draftProspectSourceFilter} onChange={(event) => setDraftProspectSourceFilter(event.target.value as ProspectSourceFilter)}>
+              <option value="ALL">Todos los orígenes</option>
+              <option value="MANUAL">Manual</option>
+              <option value="PUBLIC_CONTACT">Contacto público</option>
+              <option value="IMPORT">Importado</option>
+              <option value="GOOGLE_PLACES">Google Places</option>
+              <option value="OTHER">Otro</option>
+            </select>
+          </label>
+
+          <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Provincia</span>
+            <select className="mt-3 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" value={draftProspectProvinceFilter} onChange={(event) => setDraftProspectProvinceFilter(event.target.value)}>
+              <option value="ALL">Todas las provincias</option>
+              {prospectProvinceOptions.map((province) => (
+                <option key={province} value={province}>{province}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Tipo</span>
+            <select className="mt-3 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" value={draftProspectBusinessTypeFilter} onChange={(event) => setDraftProspectBusinessTypeFilter(event.target.value)}>
+              <option value="ALL">Todos los tipos</option>
+              {prospectBusinessTypeOptions.map((businessType) => (
+                <option key={businessType} value={businessType}>{businessType}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Contacto</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(['ALL', 'YES', 'NO'] as const).map((option) => (
+                <button key={option} type="button" className={filterChipClass(draftProspectHasContactFilter === option)} onClick={() => setDraftProspectHasContactFilter(option)}>
+                  {option === 'ALL' ? 'Todos' : option === 'YES' ? 'Con contacto' : 'Sin contacto'}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Registrado</p>
@@ -794,38 +1411,48 @@ export function SystemMarketingPage() {
             : selectedProspectId
               ? 'Detalle prospecto'
               : 'Prospectos'
-          : editingCampaignId
-            ? (editingCampaignId === NEW_RECORD_ID ? 'Nueva campaña' : 'Editar campaña')
-            : selectedCampaignId
-              ? 'Detalle campaña'
-              : 'Campañas',
-        actions: listMode ? (
+          : section === 'campaigns'
+            ? editingCampaignId
+              ? (editingCampaignId === NEW_RECORD_ID ? 'Nueva campaña' : 'Editar campaña')
+              : selectedCampaignId
+                ? 'Detalle campaña'
+                : 'Campañas'
+            : section === 'templates'
+              ? editingTemplateId
+                ? (editingTemplateId === NEW_RECORD_ID ? 'Nuevo template' : 'Editar template')
+                : 'Templates'
+              : 'Ciudades',
+        actions: listMode && section !== 'cities' ? (
           <>
-            <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
-              if (section === 'prospects') {
-                setProspectFiltersOpen(true);
-              } else {
-                setCampaignFiltersOpen(true);
-              }
-            }}>
-              Filtros{activeCount ? ` (${activeCount})` : ''}
-            </button>
+            {section !== 'templates' ? (
+              <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
+                if (section === 'prospects') {
+                  setProspectFiltersOpen(true);
+                } else {
+                  setCampaignFiltersOpen(true);
+                }
+              }}>
+                Filtros{activeCount ? ` (${activeCount})` : ''}
+              </button>
+            ) : null}
             <button type="button" className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white" onClick={() => {
               if (section === 'prospects') {
                 startCreateProspect();
-              } else {
+              } else if (section === 'campaigns') {
                 startCreateCampaign();
+              } else {
+                startCreateTemplate();
               }
             }}>
-              {section === 'prospects' ? 'Nuevo prospecto' : 'Nueva campaña'}
+              {section === 'prospects' ? 'Nuevo prospecto' : section === 'campaigns' ? 'Nueva campaña' : 'Nuevo template'}
             </button>
           </>
         ) : undefined,
-        filtersSheet: !listMode ? null : {
+        filtersSheet: !listMode || section === 'cities' || section === 'templates' ? null : {
           open: filtersOpen,
           title: section === 'prospects' ? 'Filtros de prospectos' : 'Filtros de campañas',
           description: section === 'prospects'
-            ? 'Sólo dejamos los tres filtros que responden las preguntas de negocio del primer slice.'
+            ? 'Ahora podés acotar discovery por origen, provincia, tipo y disponibilidad de contacto además del estado comercial.'
             : 'Campañas mantiene una lista simple: nombre, código, estado y beneficio asociado.',
           content: section === 'prospects' ? prospectFiltersContent : campaignFiltersContent,
           activeCount,
@@ -834,6 +1461,10 @@ export function SystemMarketingPage() {
               setProspectStatusFilter(draftProspectStatusFilter);
               setProspectCampaignFilter(draftProspectCampaignFilter);
               setProspectRegisteredFilter(draftProspectRegisteredFilter);
+              setProspectSourceFilter(draftProspectSourceFilter);
+              setProspectProvinceFilter(draftProspectProvinceFilter);
+              setProspectBusinessTypeFilter(draftProspectBusinessTypeFilter);
+              setProspectHasContactFilter(draftProspectHasContactFilter);
               setProspectFiltersOpen(false);
             } else {
               setCampaignStatusFilter(draftCampaignStatusFilter);
@@ -845,6 +1476,10 @@ export function SystemMarketingPage() {
               setDraftProspectStatusFilter('ALL');
               setDraftProspectCampaignFilter('ALL');
               setDraftProspectRegisteredFilter('ALL');
+              setDraftProspectSourceFilter('ALL');
+              setDraftProspectProvinceFilter('ALL');
+              setDraftProspectBusinessTypeFilter('ALL');
+              setDraftProspectHasContactFilter('ALL');
             } else {
               setDraftCampaignStatusFilter('ALL');
             }
@@ -854,6 +1489,10 @@ export function SystemMarketingPage() {
               setDraftProspectStatusFilter(prospectStatusFilter);
               setDraftProspectCampaignFilter(prospectCampaignFilter);
               setDraftProspectRegisteredFilter(prospectRegisteredFilter);
+              setDraftProspectSourceFilter(prospectSourceFilter);
+              setDraftProspectProvinceFilter(prospectProvinceFilter);
+              setDraftProspectBusinessTypeFilter(prospectBusinessTypeFilter);
+              setDraftProspectHasContactFilter(prospectHasContactFilter);
               setProspectFiltersOpen(false);
             } else {
               setDraftCampaignStatusFilter(campaignStatusFilter);
@@ -861,11 +1500,11 @@ export function SystemMarketingPage() {
             }
           },
           clearDisabled: section === 'prospects'
-            ? draftProspectStatusFilter === 'ALL' && draftProspectCampaignFilter === 'ALL' && draftProspectRegisteredFilter === 'ALL'
+            ? draftProspectStatusFilter === 'ALL' && draftProspectCampaignFilter === 'ALL' && draftProspectRegisteredFilter === 'ALL' && draftProspectSourceFilter === 'ALL' && draftProspectProvinceFilter === 'ALL' && draftProspectBusinessTypeFilter === 'ALL' && draftProspectHasContactFilter === 'ALL'
             : draftCampaignStatusFilter === 'ALL',
         },
       };
-    }, [campaignFiltersActiveCount, campaignFiltersOpen, campaignListMode, campaignOptions, campaignStatusFilter, draftCampaignStatusFilter, draftProspectCampaignFilter, draftProspectRegisteredFilter, draftProspectStatusFilter, editingCampaignId, editingProspectId, isMobileLayout, prospectCampaignFilter, prospectFiltersActiveCount, prospectFiltersOpen, prospectListMode, prospectRegisteredFilter, prospectStatusFilter, section, selectedCampaignId, selectedProspectId]),
+    }, [campaignFiltersActiveCount, campaignFiltersOpen, campaignListMode, campaignOptions, campaignStatusFilter, draftCampaignStatusFilter, draftProspectBusinessTypeFilter, draftProspectCampaignFilter, draftProspectHasContactFilter, draftProspectProvinceFilter, draftProspectRegisteredFilter, draftProspectSourceFilter, draftProspectStatusFilter, editingCampaignId, editingProspectId, editingTemplateId, isMobileLayout, prospectBusinessTypeOptions, prospectCampaignFilter, prospectFiltersActiveCount, prospectFiltersOpen, prospectHasContactFilter, prospectListMode, prospectProvinceFilter, prospectProvinceOptions, prospectRegisteredFilter, prospectSourceFilter, prospectStatusFilter, section, selectedCampaignId, selectedProspectId]),
   );
 
   if (loading) {
@@ -890,6 +1529,14 @@ export function SystemMarketingPage() {
             clearFeedback();
             setSection('campaigns');
           }}>Campañas</button>
+          <button type="button" className={sectionButtonClass(section === 'cities')} onClick={() => {
+            clearFeedback();
+            setSection('cities');
+          }}>Ciudades</button>
+          <button type="button" className={sectionButtonClass(section === 'templates')} onClick={() => {
+            clearFeedback();
+            setSection('templates');
+          }}>Templates</button>
         </div>
 
         {section === 'prospects' ? (
@@ -911,7 +1558,7 @@ export function SystemMarketingPage() {
 
                 {!isMobileLayout ? (
                   <div className="hidden rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4 lg:block">
-                    <div className="grid gap-3 lg:grid-cols-3">
+                    <div className="grid gap-3 lg:grid-cols-3 xl:grid-cols-4">
                       <label className="text-sm text-stone-700">
                         <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Estado</span>
                         <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={prospectStatusFilter} onChange={(event) => setProspectStatusFilter(event.target.value as ProspectStatusFilter)}>
@@ -940,6 +1587,43 @@ export function SystemMarketingPage() {
                           <option value="NO">No</option>
                         </select>
                       </label>
+                      <label className="text-sm text-stone-700">
+                        <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Origen</span>
+                        <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={prospectSourceFilter} onChange={(event) => setProspectSourceFilter(event.target.value as ProspectSourceFilter)}>
+                          <option value="ALL">Todos</option>
+                          <option value="MANUAL">Manual</option>
+                          <option value="PUBLIC_CONTACT">Contacto público</option>
+                          <option value="IMPORT">Importado</option>
+                          <option value="GOOGLE_PLACES">Google Places</option>
+                          <option value="OTHER">Otro</option>
+                        </select>
+                      </label>
+                      <label className="text-sm text-stone-700">
+                        <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Provincia</span>
+                        <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={prospectProvinceFilter} onChange={(event) => setProspectProvinceFilter(event.target.value)}>
+                          <option value="ALL">Todas</option>
+                          {prospectProvinceOptions.map((province) => (
+                            <option key={province} value={province}>{province}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-sm text-stone-700">
+                        <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Tipo</span>
+                        <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={prospectBusinessTypeFilter} onChange={(event) => setProspectBusinessTypeFilter(event.target.value)}>
+                          <option value="ALL">Todos</option>
+                          {prospectBusinessTypeOptions.map((businessType) => (
+                            <option key={businessType} value={businessType}>{businessType}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-sm text-stone-700">
+                        <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Contacto</span>
+                        <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={prospectHasContactFilter} onChange={(event) => setProspectHasContactFilter(event.target.value as ProspectHasContactFilter)}>
+                          <option value="ALL">Todos</option>
+                          <option value="YES">Con contacto</option>
+                          <option value="NO">Sin contacto</option>
+                        </select>
+                      </label>
                     </div>
                   </div>
                 ) : null}
@@ -958,6 +1642,9 @@ export function SystemMarketingPage() {
                             </div>
                             <p className="mt-2 text-sm text-stone-600">Campaña: {prospect.campaign ? `${prospect.campaign.code} · ${prospect.campaign.name}` : 'Sin campaña asociada'}</p>
                             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-stone-500">
+                              <span>Tipo: {prospect.businessType || 'Sin tipo'}</span>
+                              <span>Source: {prospect.source}</span>
+                              <span>Contacto: {prospect.hasContact ? 'Sí' : 'No'}</span>
                               <span>Instagram: {normalizeInstagramLabel(prospect.instagram)}</span>
                               <span>Ciudad: {prospect.city || 'Sin ciudad'}</span>
                               <span>Último contacto: {formatDateTime(resolveProspectLastContact(prospect))}</span>
@@ -997,7 +1684,7 @@ export function SystemMarketingPage() {
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Provincia</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.province} onChange={(event) => setProspectForm((current) => ({ ...current, province: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">País</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.country} onChange={(event) => setProspectForm((current) => ({ ...current, country: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Estado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.status} onChange={(event) => setProspectForm((current) => ({ ...current, status: event.target.value as ProspectStatus }))}><option value="NEW">Nuevo</option><option value="CONTACTED">Contactado</option><option value="QUALIFIED">Interesado</option><option value="CONVERTED">Registrado</option><option value="DISCARDED">Descartado</option></select></label>
-                    <label className="text-sm text-stone-700"><span className="mb-2 block">Origen</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.source} onChange={(event) => setProspectForm((current) => ({ ...current, source: event.target.value as ProspectSource }))}><option value="MANUAL">Manual</option><option value="PUBLIC_CONTACT">Contacto público</option><option value="IMPORT">Importado</option><option value="OTHER">Otro</option></select></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Origen</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.source} onChange={(event) => setProspectForm((current) => ({ ...current, source: event.target.value as ProspectSource }))}><option value="MANUAL">Manual</option><option value="PUBLIC_CONTACT">Contacto público</option><option value="IMPORT">Importado</option><option value="GOOGLE_PLACES">Google Places</option><option value="OTHER">Otro</option></select></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Campaña</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.campaignId} onChange={(event) => setProspectForm((current) => ({ ...current, campaignId: event.target.value }))}><option value="">Sin campaña</option>{campaignOptions.map((campaign) => <option key={campaign.value} value={campaign.value}>{campaign.label}</option>)}</select></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Observaciones</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.notes} onChange={(event) => setProspectForm((current) => ({ ...current, notes: event.target.value }))} /></label>
                   </div>
@@ -1054,6 +1741,356 @@ export function SystemMarketingPage() {
                 </div>
               </DetailShell>
             ) : null}
+          </div>
+        ) : section === 'cities' ? (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+              <div>
+                <h2 className="font-display text-2xl text-ink">Ciudades</h2>
+                <p className="mt-1 text-sm text-stone-600">Base geográfica inicial para discovery: población, latitud, longitud y estado operativo por localidad.</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
+                Provincias: <span className="font-semibold text-ink">{provinces.length}</span> · Ciudades: <span className="font-semibold text-ink">{cities.length}</span>
+              </div>
+            </div>
+
+            <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+              <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>
+              <input type="search" value={citySearch} onChange={(event) => setCitySearch(event.target.value)} className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" placeholder="Ciudad, provincia o slug" />
+            </label>
+
+            <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4">
+              <div className="grid gap-3 lg:grid-cols-3">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Provincia</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={cityProvinceFilter} onChange={(event) => setCityProvinceFilter(event.target.value)}>
+                    <option value="ALL">Todas</option>
+                    {provinces.map((province) => (
+                      <option key={province.id} value={province.id}>{province.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Discovery</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={cityDiscoveryFilter} onChange={(event) => setCityDiscoveryFilter(event.target.value as 'ALL' | CityDiscoveryStatus)}>
+                    <option value="ALL">Todos</option>
+                    <option value="NOT_DISCOVERED">No corrida</option>
+                    <option value="DISCOVERY_RUNNING">Corriendo</option>
+                    <option value="IMPORTED">Importada</option>
+                    <option value="FAILED">Falló</option>
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Elegible</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={cityEligibleFilter} onChange={(event) => setCityEligibleFilter(event.target.value as 'ALL' | 'YES' | 'NO')}>
+                    <option value="ALL">Todas</option>
+                    <option value="YES">Sí</option>
+                    <option value="NO">No</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-xl text-ink">Templates para nuevas colas</h3>
+                  <p className="mt-1 text-sm text-stone-600">Selección opcional por canal para las acciones Discovery + cola y Forzar + cola.</p>
+                </div>
+                <button type="button" onClick={() => setSelectedDiscoveryTemplateIdsByChannel({})} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50">Limpiar selección</button>
+              </div>
+
+              <div className="mt-4 grid gap-3 lg:grid-cols-4">
+                {(['WHATSAPP', 'PHONE', 'INSTAGRAM', 'EMAIL'] as const).map((channel) => {
+                  const templates = messageTemplatesByChannel.get(channel) ?? [];
+                  return (
+                    <label key={channel} className="text-sm text-stone-700">
+                      <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">{outreachQueueChannelLabel(channel)}</span>
+                      <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={selectedDiscoveryTemplateIdsByChannel[channel] || ''} onChange={(event) => handleDiscoveryTemplateSelection(channel, event.target.value)}>
+                        <option value="">Default activo</option>
+                        {templates.map((template) => (
+                          <option key={template.id} value={template.id}>{template.code} · {template.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-xl text-ink">Outreach queue</h3>
+                  <p className="mt-1 text-sm text-stone-600">Acciones manuales sobre la cola renderizada desde templates, con link y mensaje listos para copiar.</p>
+                </div>
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
+                  Items: <span className="font-semibold text-ink">{filteredOutreachQueueItems.length}</span>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 lg:grid-cols-5">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Ciudad</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={outreachQueueCityFilter} onChange={(event) => setOutreachQueueCityFilter(event.target.value)}>
+                    <option value="ALL">Todas</option>
+                    {cities.map((city) => (
+                      <option key={city.id} value={city.id}>{city.name} · {city.province.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Campaña</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={outreachQueueCampaignFilter} onChange={(event) => setOutreachQueueCampaignFilter(event.target.value)}>
+                    <option value="ALL">Todas</option>
+                    {campaignOptions.map((campaign) => (
+                      <option key={campaign.value} value={campaign.value}>{campaign.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Canal</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={outreachQueueChannelFilter} onChange={(event) => setOutreachQueueChannelFilter(event.target.value as 'ALL' | MarketingOutreachQueueItem['channel'])}>
+                    <option value="ALL">Todos</option>
+                    <option value="WHATSAPP">WhatsApp</option>
+                    <option value="PHONE">Teléfono</option>
+                    <option value="INSTAGRAM">Instagram</option>
+                    <option value="EMAIL">Email</option>
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Estado</span>
+                  <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={outreachQueueStatusFilter} onChange={(event) => setOutreachQueueStatusFilter(event.target.value as 'ALL' | MarketingOutreachQueueItem['status'])}>
+                    <option value="ALL">Todos</option>
+                    <option value="PENDING">Pendiente</option>
+                    <option value="PROCESSING">En proceso</option>
+                    <option value="SENT">Enviado</option>
+                    <option value="FAILED">Fallido</option>
+                    <option value="SKIPPED">Manual required</option>
+                    <option value="CANCELLED">No contactar</option>
+                  </select>
+                </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Negocio</span>
+                  <input type="search" value={outreachQueueSearch} onChange={(event) => setOutreachQueueSearch(event.target.value)} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" placeholder="Buscar negocio" />
+                </label>
+              </div>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
+                  <thead>
+                    <tr>
+                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Negocio</th>
+                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Ciudad</th>
+                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Campaña</th>
+                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Canal</th>
+                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Estado</th>
+                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredOutreachQueueItems.map((item) => (
+                      <tr key={item.id} className="align-top">
+                        <td className="border-b border-stone-100 px-3 py-3">
+                          <div className="font-semibold text-ink">{item.businessName}</div>
+                          <div className="mt-1 text-[11px] text-stone-500">{item.contactValue}</div>
+                        </td>
+                        <td className="border-b border-stone-100 px-3 py-3">{item.city || item.cityRecord.name} · {item.province || item.cityRecord.province.name}</td>
+                        <td className="border-b border-stone-100 px-3 py-3">{item.campaignCode || 'Sin campaña'}</td>
+                        <td className="border-b border-stone-100 px-3 py-3">{outreachQueueChannelLabel(item.channel)}</td>
+                        <td className="border-b border-stone-100 px-3 py-3">
+                          <span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${statusTone(item.status === 'SENT' ? 'CONVERTED' : item.status === 'PROCESSING' ? 'CONTACTED' : item.status === 'FAILED' || item.status === 'CANCELLED' ? 'DISCARDED' : 'NEW')}`}>{outreachQueueStatusLabel(item.status)}</span>
+                        </td>
+                        <td className="border-b border-stone-100 px-3 py-3">
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => void handleCopyOutreachLink(item)} className="inline-flex items-center gap-1 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Copy size={12} /> Copiar link</button>
+                            <button type="button" onClick={() => void handleCopyOutreachMessage(item)} className="inline-flex items-center gap-1 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Copy size={12} /> Copiar mensaje</button>
+                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleUpdateOutreachQueueItemStatus(item, 'SENT')} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Marcar enviado</button>
+                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleUpdateOutreachQueueItemStatus(item, 'FAILED')} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Marcar fallido</button>
+                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleMarkOutreachManualRequired(item)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Manual required</button>
+                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleMarkOutreachDoNotContact(item)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">No contactar</button>
+                          </div>
+                          {copiedOutreachLinkItemId === item.id ? <p className="mt-2 text-[11px] text-emerald-700">Link copiado.</p> : null}
+                          {copiedOutreachMessageItemId === item.id ? <p className="mt-2 text-[11px] text-emerald-700">Mensaje copiado.</p> : null}
+                          <p className="mt-2 line-clamp-2 max-w-[36rem] text-[11px] text-stone-500">{item.renderedMessage}</p>
+                          {item.errorMessage ? <p className="mt-2 text-[11px] text-rose-700">{item.errorMessage}</p> : null}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredOutreachQueueItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-6 text-sm text-stone-500">No hay items de outreach para los filtros actuales.</td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <div className="space-y-3">
+              {filteredCities.map((city) => {
+                const latestRun = latestDiscoveryRunByCityId.get(city.id) ?? null;
+                const cityQueueItems = outreachQueueItemsByCityId.get(city.id) ?? [];
+
+                return (
+                <article key={city.id} className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm transition hover:border-stone-300">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-base font-semibold text-ink">{city.name}</p>
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${city.eligibleForLaunch ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-stone-200 bg-stone-50 text-stone-700'}`}>{city.eligibleForLaunch ? 'Elegible' : 'No elegible'}</span>
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(city.discoveryStatus === 'FAILED' ? 'DISCARDED' : city.discoveryStatus === 'IMPORTED' ? 'CONVERTED' : city.discoveryStatus === 'DISCOVERY_RUNNING' ? 'CONTACTED' : 'NEW')}`}>{cityDiscoveryStatusLabel(city.discoveryStatus)}</span>
+                        <span className="inline-flex rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{cityOutreachStatusLabel(city.outreachStatus)}</span>
+                      </div>
+                      <p className="mt-2 text-sm text-stone-600">{city.province.name} · Tier {city.marketTier} · {city.population ? city.population.toLocaleString('es-AR') : 'Sin población'}</p>
+                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-stone-500">
+                        <span>Lat/Lng: {city.latitude ?? 's/d'} / {city.longitude ?? 's/d'}</span>
+                        <span>Runs: {city.discoveryRunCount}</span>
+                        <span>Último discovery: {city.discoveredAt ? formatDateTime(city.discoveredAt) : 'Nunca'}</span>
+                      </div>
+                      {latestRun ? (
+                        <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-xs text-stone-600">
+                          <div className="flex flex-wrap gap-x-4 gap-y-2">
+                            <span>Run: {latestRun.status}</span>
+                            <span>Modo: {latestRun.mode}</span>
+                            <span>Resultados: {latestRun.totalResults}</span>
+                            <span>Prospectos: {latestRun.prospectsCreated}</span>
+                            <span>Encolados: {latestRun.prospectsQueued}</span>
+                            <span>Duplicados: {latestRun.duplicatesSkipped}</span>
+                            <span>Sin contacto: {latestRun.noContactSkipped}</span>
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                            <span>Creado: {formatDateTime(latestRun.createdAt)}</span>
+                            {latestRun.finishedAt ? <span>Finalizado: {formatDateTime(latestRun.finishedAt)}</span> : null}
+                            {latestRun.forcedReason ? <span>Motivo force: {latestRun.forcedReason}</span> : null}
+                          </div>
+                          {latestRun.errorMessage ? <p className="mt-2 text-rose-700">{latestRun.errorMessage}</p> : null}
+                        </div>
+                      ) : null}
+                      {cityQueueItems.length > 0 ? <p className="mt-4 text-xs text-stone-500">Cola visible abajo en tabla: {cityQueueItems.length} items recientes para esta ciudad.</p> : null}
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {city.discoveryStatus === 'NOT_DISCOVERED' ? (
+                      <>
+                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, false, false)} className="inline-flex items-center gap-2 rounded-2xl bg-stone-950 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Ejecutar discovery'}</button>
+                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, false, true)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Discovery + cola'}</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, true, false)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Forzar nueva busqueda'}</button>
+                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, true, true)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Forzar + cola'}</button>
+                      </>
+                    )}
+                    <button type="button" onClick={() => openCityProspects(city)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"><Eye size={12} /> Ver prospectos</button>
+                    <span className="inline-flex items-center rounded-2xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-500">La cola prioriza WhatsApp, luego telefono, Instagram y email.</span>
+                  </div>
+                </article>
+                );
+              })}
+              {filteredCities.length === 0 ? <div className="rounded-[1.5rem] border border-dashed border-stone-300 bg-stone-50 px-4 py-6 text-sm text-stone-500">No hay ciudades para los filtros actuales.</div> : null}
+            </div>
+          </div>
+        ) : section === 'templates' ? (
+          <div className="mt-4 space-y-4">
+            {editingTemplateId ? (
+              <DetailShell eyebrow="Template" title={editingTemplateId === NEW_RECORD_ID ? 'Nuevo template' : 'Editar template'} description="Mensajes mínimos por canal para outreach manual desde discovery." onBack={closeTemplateEditor}>
+                <form onSubmit={(event) => { event.preventDefault(); void submitTemplateForm(); }} className={`space-y-4 ${isMobileLayout ? 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]' : ''}`}>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Código</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={templateForm.code} onChange={(event) => setTemplateForm((current) => ({ ...current, code: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={templateForm.name} onChange={(event) => setTemplateForm((current) => ({ ...current, name: event.target.value }))} /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Canal</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={templateForm.channel} onChange={(event) => setTemplateForm((current) => ({ ...current, channel: event.target.value as MarketingMessageTemplate['channel'] }))}><option value="WHATSAPP">WhatsApp</option><option value="PHONE">Teléfono</option><option value="INSTAGRAM">Instagram</option><option value="EMAIL">Email</option></select></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Asunto</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={templateForm.subjectTemplate} onChange={(event) => setTemplateForm((current) => ({ ...current, subjectTemplate: event.target.value }))} placeholder="Opcional para email" /></label>
+                    <label className="flex items-center gap-3 rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-medium text-stone-700"><input type="checkbox" checked={templateForm.active} onChange={(event) => setTemplateForm((current) => ({ ...current, active: event.target.checked }))} /> Activo</label>
+                    <label className="flex items-center gap-3 rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-medium text-stone-700"><input type="checkbox" checked={templateForm.isDefault} onChange={(event) => setTemplateForm((current) => ({ ...current, isDefault: event.target.checked }))} /> Default del canal</label>
+                    <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Mensaje</span><textarea className="min-h-32 w-full rounded-2xl border border-stone-300 px-4 py-3" value={templateForm.bodyTemplate} onChange={(event) => setTemplateForm((current) => ({ ...current, bodyTemplate: event.target.value }))} /></label>
+                    <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Notas</span><textarea className="min-h-24 w-full rounded-2xl border border-stone-300 px-4 py-3" value={templateForm.notes} onChange={(event) => setTemplateForm((current) => ({ ...current, notes: event.target.value }))} /></label>
+                  </div>
+
+                  <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Preview</p>
+                    {templateForm.subjectTemplate.trim() ? <p className="mt-3 text-sm text-stone-700"><span className="font-semibold text-ink">Asunto:</span> {renderMarketingTemplatePreview(templateForm.subjectTemplate)}</p> : null}
+                    <p className="mt-3 whitespace-pre-wrap text-sm text-stone-700">{renderMarketingTemplatePreview(templateForm.bodyTemplate)}</p>
+                  </div>
+
+                  {!isMobileLayout ? (
+                    <div className="flex flex-wrap gap-3">
+                      <button type="button" onClick={closeTemplateEditor} className="rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700">Cancelar</button>
+                      <button type="submit" disabled={savingTemplate || !templateForm.code.trim() || !templateForm.name.trim() || !templateForm.bodyTemplate.trim()} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{savingTemplate ? 'Guardando...' : editingTemplateId === NEW_RECORD_ID ? 'Crear template' : 'Guardar cambios'}</button>
+                    </div>
+                  ) : null}
+                </form>
+                {isMobileLayout ? <MobileEditActionBar secondaryLabel="Cancelar" primaryLabel={editingTemplateId === NEW_RECORD_ID ? 'Crear' : 'Guardar'} onSecondary={closeTemplateEditor} onPrimary={() => void submitTemplateForm()} primaryDisabled={!templateForm.code.trim() || !templateForm.name.trim() || !templateForm.bodyTemplate.trim() || savingTemplate} loading={savingTemplate} fixedBottom /> : null}
+              </DetailShell>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+                  <div>
+                    <h2 className="font-display text-2xl text-ink">Templates</h2>
+                    <p className="mt-1 text-sm text-stone-600">Administración mínima de mensajes por canal para discovery y outreach manual.</p>
+                  </div>
+                  {!isMobileLayout ? <button type="button" onClick={startCreateTemplate} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white">Nuevo template</button> : null}
+                </div>
+
+                <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
+                  <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>
+                  <input type="search" value={templateSearch} onChange={(event) => setTemplateSearch(event.target.value)} className="mt-2 w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" placeholder="Código, nombre o canal" />
+                </label>
+
+                <div className="overflow-x-auto rounded-[1.5rem] border border-stone-200 bg-white shadow-sm">
+                  <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
+                    <thead>
+                      <tr>
+                        <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Código</th>
+                        <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Canal</th>
+                        <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Estado</th>
+                        <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Mensaje</th>
+                        <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredMessageTemplates.map((template) => (
+                        <tr key={template.id} className="align-top">
+                          <td className="border-b border-stone-100 px-3 py-3">
+                            <div className="font-semibold text-ink">{template.code}</div>
+                            <div className="mt-1 text-[11px] text-stone-500">{template.name}</div>
+                          </td>
+                          <td className="border-b border-stone-100 px-3 py-3">{outreachQueueChannelLabel(template.channel)}</td>
+                          <td className="border-b border-stone-100 px-3 py-3">
+                            <div className="flex flex-wrap gap-2">
+                              <span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${template.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-stone-200 bg-stone-50 text-stone-700'}`}>{template.active ? 'Activo' : 'Inactivo'}</span>
+                              {template.isDefault ? <span className="inline-flex rounded-full border border-copper/30 bg-copper/10 px-2 py-1 text-[10px] font-semibold text-copper">Default</span> : null}
+                            </div>
+                          </td>
+                          <td className="border-b border-stone-100 px-3 py-3">
+                            <p className="line-clamp-2 max-w-[32rem] text-[11px] text-stone-600">{template.bodyTemplate}</p>
+                          </td>
+                          <td className="border-b border-stone-100 px-3 py-3">
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" onClick={() => startEditTemplate(template)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Pencil size={12} /> Editar</button>
+                              <button type="button" onClick={() => setPreviewTemplateId((current) => current === template.id ? null : template.id)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Eye size={12} /> Preview</button>
+                              <button type="button" onClick={() => void handleToggleTemplateActive(template)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">{template.active ? 'Desactivar' : 'Activar'}</button>
+                              <button type="button" disabled={template.isDefault} onClick={() => void handleSetTemplateDefault(template)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">Marcar default</button>
+                            </div>
+                            {previewTemplateId === template.id ? (
+                              <div className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-[11px] text-stone-700">
+                                {template.subjectTemplate ? <p><span className="font-semibold text-ink">Asunto:</span> {renderMarketingTemplatePreview(template.subjectTemplate)}</p> : null}
+                                <p className="mt-2 whitespace-pre-wrap">{renderMarketingTemplatePreview(template.bodyTemplate)}</p>
+                              </div>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredMessageTemplates.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-3 py-6 text-sm text-stone-500">No hay templates para los filtros actuales.</td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <div className="mt-4 space-y-4">
