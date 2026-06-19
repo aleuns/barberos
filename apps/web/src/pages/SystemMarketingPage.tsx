@@ -1,6 +1,7 @@
 import { buildMarketingLandingPath } from '@barberos/shared';
 import { ArrowLeft, Copy, Eye, Filter, Pause, Pencil, Play, Search } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { buildMarketingSiteUrl } from '../lib/marketingSite';
@@ -16,7 +17,7 @@ type CityDiscoveryStatus = 'NOT_DISCOVERED' | 'DISCOVERY_RUNNING' | 'IMPORTED' |
 type CityOutreachStatus = 'NOT_STARTED' | 'READY' | 'CONTACTING' | 'PAUSED' | 'EXHAUSTED';
 type DiscoveryRunMode = 'INITIAL' | 'FORCED_REFRESH' | 'CRON';
 type DiscoveryRunStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
-type Section = 'prospects' | 'campaigns' | 'cities' | 'templates';
+type Section = 'prospects' | 'campaigns' | 'cities' | 'templates' | 'outreach';
 type ProspectStatusFilter = 'ALL' | ProspectStatus;
 type CampaignStatusFilter = 'ALL' | CampaignStatus;
 type ProspectRegisteredFilter = 'ALL' | 'YES' | 'NO';
@@ -624,6 +625,8 @@ function DetailShell({
 }
 
 export function SystemMarketingPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const isMobileLayout = useIsMobileLayout();
   const [section, setSection] = useState<Section>('prospects');
   const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
@@ -693,6 +696,7 @@ export function SystemMarketingPage() {
   const [geoImportMinPopulation, setGeoImportMinPopulation] = useState('10000');
   const [geoImportResetOperationalStatuses, setGeoImportResetOperationalStatuses] = useState(false);
   const [geoImportRunningPhase, setGeoImportRunningPhase] = useState<'dry-run' | 'import' | null>(null);
+  const isGeoImporterView = location.pathname === '/app/sistema/marketing/importador-geografico';
 
   function clearFeedback() {
     setError(null);
@@ -739,6 +743,12 @@ export function SystemMarketingPage() {
   useEffect(() => {
     void loadData();
   }, []);
+
+  useEffect(() => {
+    if (isGeoImporterView) {
+      setSection('cities');
+    }
+  }, [isGeoImporterView]);
 
   useEffect(() => {
     if (!prospectFiltersOpen) {
@@ -968,6 +978,24 @@ export function SystemMarketingPage() {
     await handleGeoImportArgentina(false);
   }
 
+  function openGeoImporterView() {
+    clearFeedback();
+    void navigate('/app/sistema/marketing/importador-geografico');
+  }
+
+  function closeGeoImporterView() {
+    clearFeedback();
+    void navigate('/app/sistema/marketing');
+  }
+
+  function openOutreachSection() {
+    clearFeedback();
+    setSection('outreach');
+    if (isGeoImporterView) {
+      void navigate('/app/sistema/marketing');
+    }
+  }
+
   async function handleUpdateOutreachQueueItemStatus(item: MarketingOutreachQueueItem, status: MarketingOutreachQueueItem['status'], presetErrorMessage?: string | null) {
     setUpdatingOutreachQueueItemId(item.id);
     setError(null);
@@ -1180,6 +1208,29 @@ export function SystemMarketingPage() {
     }
   }
 
+  async function handleSaveTemplateDefaults() {
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      for (const channel of outreachChannelOptions) {
+        const targetId = templateDefaultsDraft[channel] || null;
+        const currentId = defaultTemplateByChannel.get(channel)?.id || null;
+
+        if (!targetId || targetId === currentId) {
+          continue;
+        }
+
+        await api.patch(`/system/marketing/message-templates/${targetId}`, { isDefault: true, active: true });
+      }
+
+      await loadData();
+      setSavedMessage('Defaults por canal guardados correctamente.');
+    } catch (updateError) {
+      setError(humanizeApiError(updateError, { fallback: 'No pudimos guardar los defaults por canal.' }));
+    }
+  }
+
   function handleDiscoveryTemplateSelection(channel: MarketingMessageTemplate['channel'], templateId: string) {
     setSelectedDiscoveryTemplateIdsByChannel((current) => {
       if (!templateId) {
@@ -1377,7 +1428,45 @@ export function SystemMarketingPage() {
     eligible: cities.filter((city) => city.eligibleForLaunch).length,
     withoutPopulation: cities.filter((city) => city.population == null).length,
     processed: cities.filter((city) => city.discoveryRunCount > 0 || city.discoveryStatus !== 'NOT_DISCOVERED' || city.outreachStatus !== 'NOT_STARTED').length,
+    pendingDiscovery: cities.filter((city) => city.discoveryStatus === 'NOT_DISCOVERED').length,
+    contacting: cities.filter((city) => city.outreachStatus === 'READY' || city.outreachStatus === 'CONTACTING').length,
+    exhausted: cities.filter((city) => city.outreachStatus === 'EXHAUSTED').length,
   }), [cities]);
+
+  const filteredCitiesWithPopulation = useMemo(() => {
+    const minimumPopulation = Number.parseInt(geoImportMinPopulation.trim(), 10);
+    const hasMinimumPopulation = Number.isFinite(minimumPopulation) && minimumPopulation > 0;
+
+    return filteredCities.filter((city) => !hasMinimumPopulation || (city.population ?? 0) >= minimumPopulation);
+  }, [filteredCities, geoImportMinPopulation]);
+
+  const outreachChannelOptions = useMemo(() => ['WHATSAPP', 'PHONE', 'INSTAGRAM', 'EMAIL'] as const, []);
+  const defaultTemplateByChannel = useMemo(() => {
+    const map = new Map<MarketingMessageTemplate['channel'], MarketingMessageTemplate>();
+    for (const template of messageTemplates) {
+      if (template.isDefault) {
+        map.set(template.channel, template);
+      }
+    }
+    return map;
+  }, [messageTemplates]);
+  const [templateDefaultsDraft, setTemplateDefaultsDraft] = useState<Partial<Record<MarketingMessageTemplate['channel'], string>>>({});
+
+  useEffect(() => {
+    setTemplateDefaultsDraft({
+      WHATSAPP: defaultTemplateByChannel.get('WHATSAPP')?.id || '',
+      PHONE: defaultTemplateByChannel.get('PHONE')?.id || '',
+      INSTAGRAM: defaultTemplateByChannel.get('INSTAGRAM')?.id || '',
+      EMAIL: defaultTemplateByChannel.get('EMAIL')?.id || '',
+    });
+  }, [defaultTemplateByChannel]);
+
+  const templateDefaultsDirty = useMemo(() => (
+    (templateDefaultsDraft.WHATSAPP || '') !== (defaultTemplateByChannel.get('WHATSAPP')?.id || '')
+    || (templateDefaultsDraft.PHONE || '') !== (defaultTemplateByChannel.get('PHONE')?.id || '')
+    || (templateDefaultsDraft.INSTAGRAM || '') !== (defaultTemplateByChannel.get('INSTAGRAM')?.id || '')
+    || (templateDefaultsDraft.EMAIL || '') !== (defaultTemplateByChannel.get('EMAIL')?.id || '')
+  ), [defaultTemplateByChannel, templateDefaultsDraft]);
 
   const selectedCampaignProspects = useMemo(
     () => (selectedCampaign ? prospects.filter((prospect) => prospect.campaignId === selectedCampaign.id) : []),
@@ -1508,12 +1597,14 @@ export function SystemMarketingPage() {
               : selectedCampaignId
                 ? 'Detalle campaña'
                 : 'Campañas'
+            : section === 'outreach'
+              ? 'Outreach'
             : section === 'templates'
               ? editingTemplateId
                 ? (editingTemplateId === NEW_RECORD_ID ? 'Nuevo template' : 'Editar template')
                 : 'Templates'
               : 'Ciudades',
-        actions: listMode && section !== 'cities' ? (
+        actions: listMode && section !== 'cities' && section !== 'outreach' ? (
           <>
             {section !== 'templates' ? (
               <button type="button" className="rounded-2xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700" onClick={() => {
@@ -1531,15 +1622,17 @@ export function SystemMarketingPage() {
                 startCreateProspect();
               } else if (section === 'campaigns') {
                 startCreateCampaign();
-              } else {
+              } else if (section === 'templates') {
                 startCreateTemplate();
+              } else {
+                startCreateCampaign();
               }
             }}>
               {section === 'prospects' ? 'Nuevo prospecto' : section === 'campaigns' ? 'Nueva campaña' : 'Nuevo template'}
             </button>
           </>
         ) : undefined,
-        filtersSheet: !listMode || section === 'cities' || section === 'templates' ? null : {
+        filtersSheet: !listMode || section === 'cities' || section === 'templates' || section === 'outreach' ? null : {
           open: filtersOpen,
           title: section === 'prospects' ? 'Filtros de prospectos' : 'Filtros de campañas',
           description: section === 'prospects'
@@ -1604,12 +1697,13 @@ export function SystemMarketingPage() {
 
   return (
     <div className="space-y-5">
-      <SystemBreadcrumb items={['Superadmin', 'Operación', 'Marketing']} />
-      <SystemPageHeader title="Marketing" description="Vista operativa mobile-first para saber rápido a quién se escribió, con qué campaña, qué beneficio se compartió y quién terminó registrándose." />
+      <SystemBreadcrumb items={isGeoImporterView ? ['Superadmin', 'Operación', 'Marketing', 'Importador geográfico'] : ['Superadmin', 'Operación', 'Marketing']} />
+      <SystemPageHeader title={isGeoImporterView ? 'Importador geográfico' : 'Marketing'} description={isGeoImporterView ? 'Herramienta administrativa separada para importar localidades sin mezclar la operación diaria de ciudades, templates y outreach.' : 'Vista operativa mobile-first para saber rápido a quién se escribió, con qué campaña, qué beneficio se compartió y quién terminó registrándose.'} />
 
       {savedMessage ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{savedMessage}</div> : null}
       {error ? <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
 
+      {!isGeoImporterView ? (
       <section className="rounded-[1.75rem] border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap gap-3">
           <button type="button" className={sectionButtonClass(section === 'prospects')} onClick={() => {
@@ -1628,9 +1722,78 @@ export function SystemMarketingPage() {
             clearFeedback();
             setSection('templates');
           }}>Templates</button>
+          <button type="button" className={sectionButtonClass(section === 'outreach')} onClick={() => {
+            openOutreachSection();
+          }}>Outreach</button>
         </div>
+      </section>
+      ) : null}
 
-        {section === 'prospects' ? (
+        {isGeoImporterView ? (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-white px-4 py-4 shadow-sm">
+              <div>
+                <h2 className="font-display text-2xl text-ink">Importador geográfico</h2>
+                <p className="mt-1 text-sm text-stone-600">Carga localidades de Argentina y actualiza la base geográfica existente. La elegibilidad se trabaja después desde Ciudades.</p>
+              </div>
+              <button type="button" onClick={closeGeoImporterView} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50"><ArrowLeft size={14} /> Volver a Ciudades</button>
+            </div>
+
+            <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
+              <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">Provincias relevadas: <span className="font-semibold text-ink">{geoImportPreview?.summary.provincesDiscovered ?? provinces.length}</span></div>
+                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">Localidades relevadas: <span className="font-semibold text-ink">{geoImportPreview?.summary.citiesDiscovered ?? cities.length}</span></div>
+                <label className="flex items-center gap-3 rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-medium text-stone-700 xl:col-span-1">
+                  <input type="checkbox" checked={geoImportResetOperationalStatuses} onChange={(event) => setGeoImportResetOperationalStatuses(event.target.checked)} /> Resetear estados operativos
+                </label>
+                <div className="flex flex-wrap gap-3 xl:justify-end">
+                  <button type="button" disabled={geoImportRunningPhase !== null} onClick={() => void handleGeoImportArgentina(true)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60"><Play size={14} /> {geoImportRunningPhase === 'dry-run' ? 'Ejecutando preview...' : 'Preview importación'}</button>
+                  <button type="button" disabled={geoImportRunningPhase !== null || geoImportPreview == null} onClick={() => void handleConfirmGeoImportArgentina()} className="inline-flex items-center gap-2 rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{geoImportRunningPhase === 'import' ? 'Importando...' : 'Importar localidades Argentina'}</button>
+                </div>
+              </div>
+
+              {geoImportPreview ? (
+                <details className="mt-4 rounded-[1.25rem] border border-stone-200 bg-stone-50 p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-ink">Detalle técnico del preview</summary>
+                  <div className="mt-4 space-y-4 text-sm text-stone-600">
+                    <div className="grid gap-3 lg:grid-cols-4">
+                      <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3">Catálogo con match: <span className="font-semibold text-ink">{geoImportPreview.summary.catalogMatched}</span></div>
+                      <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3">Catálogo ambiguo: <span className="font-semibold text-ink">{geoImportPreview.summary.catalogAmbiguous}</span></div>
+                      <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3">Población matched: <span className="font-semibold text-ink">{geoImportPreview.summary.populationMatched}</span></div>
+                      <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3">Población faltante/ambigua: <span className="font-semibold text-ink">{geoImportPreview.summary.populationMissing + geoImportPreview.summary.populationAmbiguous}</span></div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
+                        <thead>
+                          <tr>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Provincia</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Localidad</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">INDEC</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Población</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Tier</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Escritura</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {geoImportPreview.sampleCities.map((item) => (
+                            <tr key={`${item.province}-${item.city}-${item.indecCode || item.georefId || 'sin-codigo'}`}>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.province}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.city}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.indecCode || 'Sin match'}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.population != null ? item.population.toLocaleString('es-AR') : 'Sin población'}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.marketTier}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.existing ? 'Actualiza' : 'Crea'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </details>
+              ) : null}
+            </section>
+          </div>
+        ) : section === 'prospects' ? (
           <div className="mt-4 space-y-4">
             {prospectListMode ? (
               <>
@@ -1838,82 +2001,18 @@ export function SystemMarketingPage() {
             <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
               <div>
                 <h2 className="font-display text-2xl text-ink">Ciudades</h2>
-                <p className="mt-1 text-sm text-stone-600">Base geográfica inicial para discovery: población, latitud, longitud y estado operativo por localidad.</p>
+                <p className="mt-1 text-sm text-stone-600">Localidades importadas y su estado territorial para discovery y outreach.</p>
               </div>
-              <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
-                Provincias: <span className="font-semibold text-ink">{provinces.length}</span> · Ciudades: <span className="font-semibold text-ink">{cities.length}</span> · Elegibles: <span className="font-semibold text-ink">{citySummary.eligible}</span> · Sin población: <span className="font-semibold text-ink">{citySummary.withoutPopulation}</span> · Ya procesadas: <span className="font-semibold text-ink">{citySummary.processed}</span>
+              <div className="flex flex-wrap gap-3">
+                <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Provincias: <span className="font-semibold text-ink">{provinces.length}</span></div>
+                <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Localidades: <span className="font-semibold text-ink">{cities.length}</span></div>
+                <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Elegibles: <span className="font-semibold text-ink">{citySummary.eligible}</span></div>
+                <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Pendientes discovery: <span className="font-semibold text-ink">{citySummary.pendingDiscovery}</span></div>
+                <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">En contacto: <span className="font-semibold text-ink">{citySummary.contacting}</span></div>
+                <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Agotadas: <span className="font-semibold text-ink">{citySummary.exhausted}</span></div>
               </div>
+              <button type="button" onClick={openGeoImporterView} className="rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50">Ir al importador geográfico</button>
             </div>
-
-            <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xl text-ink">Importación Argentina</h3>
-                  <p className="mt-1 text-sm text-stone-600">Ejecuta un preview backend-driven y, si el resultado cierra, confirma la carga real preservando estados operativos salvo que indiques lo contrario.</p>
-                </div>
-                {provinces.length === 0 || cities.length === 0 ? <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">No hay base geográfica cargada. Ejecutá importación Argentina.</span> : null}
-              </div>
-
-              <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,14rem)_minmax(0,16rem)_auto_auto] lg:items-end">
-                <label className="text-sm text-stone-700">
-                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Población mínima</span>
-                  <input type="number" min={0} step={1000} value={geoImportMinPopulation} onChange={(event) => setGeoImportMinPopulation(event.target.value)} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" />
-                </label>
-                <label className="flex items-center gap-3 rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-medium text-stone-700">
-                  <input type="checkbox" checked={geoImportResetOperationalStatuses} onChange={(event) => setGeoImportResetOperationalStatuses(event.target.checked)} /> Resetear estados operativos
-                </label>
-                <button type="button" disabled={geoImportRunningPhase !== null} onClick={() => void handleGeoImportArgentina(true)} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60"><Play size={14} /> {geoImportRunningPhase === 'dry-run' ? 'Ejecutando dry run...' : 'Preview importación'}</button>
-                <button type="button" disabled={geoImportRunningPhase !== null || geoImportPreview == null} onClick={() => void handleConfirmGeoImportArgentina()} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{geoImportRunningPhase === 'import' ? 'Importando...' : 'Importar localidades Argentina'}</button>
-              </div>
-
-              {geoImportPreview ? (
-                <div className="mt-4 space-y-4 rounded-[1.25rem] border border-stone-200 bg-stone-50 p-4">
-                  <div className="grid gap-3 lg:grid-cols-4">
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Provincias relevadas: <span className="font-semibold text-ink">{geoImportPreview.summary.provincesDiscovered}</span></div>
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Ciudades relevadas: <span className="font-semibold text-ink">{geoImportPreview.summary.citiesDiscovered}</span></div>
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Con población confiable: <span className="font-semibold text-ink">{geoImportPreview.summary.populationMatched}</span></div>
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Sin población o ambiguas: <span className="font-semibold text-ink">{geoImportPreview.summary.populationMissing + geoImportPreview.summary.populationAmbiguous}</span></div>
-                  </div>
-
-                  <div className="grid gap-3 lg:grid-cols-4">
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Crearía provincias: <span className="font-semibold text-ink">{geoImportPreview.summary.provincesCreated}</span></div>
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Actualizaría provincias: <span className="font-semibold text-ink">{geoImportPreview.summary.provincesUpdated}</span></div>
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Crearía ciudades: <span className="font-semibold text-ink">{geoImportPreview.summary.citiesCreated}</span></div>
-                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Actualizaría ciudades: <span className="font-semibold text-ink">{geoImportPreview.summary.citiesUpdated}</span></div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm font-semibold text-ink">Muestra del preview</h4>
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
-                        <thead>
-                          <tr>
-                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Provincia</th>
-                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Ciudad</th>
-                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">INDEC</th>
-                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Población</th>
-                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Tier</th>
-                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Estado</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {geoImportPreview.sampleCities.map((item) => (
-                            <tr key={`${item.province}-${item.city}-${item.indecCode || item.georefId || 'sin-codigo'}`}>
-                              <td className="border-b border-stone-100 px-3 py-3">{item.province}</td>
-                              <td className="border-b border-stone-100 px-3 py-3">{item.city}</td>
-                              <td className="border-b border-stone-100 px-3 py-3">{item.indecCode || 'Sin match'}</td>
-                              <td className="border-b border-stone-100 px-3 py-3">{item.population != null ? item.population.toLocaleString('es-AR') : 'Sin población'}</td>
-                              <td className="border-b border-stone-100 px-3 py-3">{item.marketTier}</td>
-                              <td className="border-b border-stone-100 px-3 py-3">{item.existing ? 'Actualiza' : 'Crea'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </section>
 
             <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
               <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>
@@ -1921,7 +2020,7 @@ export function SystemMarketingPage() {
             </label>
 
             <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4">
-              <div className="grid gap-3 lg:grid-cols-3">
+              <div className="grid gap-3 lg:grid-cols-4">
                 <label className="text-sm text-stone-700">
                   <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Provincia</span>
                   <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={cityProvinceFilter} onChange={(event) => setCityProvinceFilter(event.target.value)}>
@@ -1949,6 +2048,60 @@ export function SystemMarketingPage() {
                     <option value="NO">No</option>
                   </select>
                 </label>
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Población mínima</span>
+                  <input type="number" min={0} step={1000} value={geoImportMinPopulation} onChange={(event) => setGeoImportMinPopulation(event.target.value)} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" />
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {filteredCitiesWithPopulation.map((city) => {
+                const latestRun = latestDiscoveryRunByCityId.get(city.id) ?? null;
+                const cityQueueItems = outreachQueueItemsByCityId.get(city.id) ?? [];
+
+                return (
+                  <div key={city.id} className="overflow-x-auto rounded-[1.5rem] border border-stone-200 bg-white shadow-sm">
+                    <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
+                      <tbody>
+                        <tr className="align-top">
+                          <td className="border-b border-stone-100 px-3 py-3 font-semibold text-ink">{city.province.name}</td>
+                          <td className="border-b border-stone-100 px-3 py-3">
+                            <div className="font-semibold text-ink">{city.name}</div>
+                            <div className="mt-1 text-[11px] text-stone-500">Tier {city.marketTier}</div>
+                          </td>
+                          <td className="border-b border-stone-100 px-3 py-3">{city.population != null ? city.population.toLocaleString('es-AR') : 'Sin población'}</td>
+                          <td className="border-b border-stone-100 px-3 py-3">{city.eligibleForLaunch ? 'Sí' : 'No'}</td>
+                          <td className="border-b border-stone-100 px-3 py-3">{cityDiscoveryStatusLabel(city.discoveryStatus)}</td>
+                          <td className="border-b border-stone-100 px-3 py-3">{cityOutreachStatusLabel(city.outreachStatus)}</td>
+                          <td className="border-b border-stone-100 px-3 py-3">
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, false, true)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">Discovery + cola</button>
+                              <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, true, false)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">Forzar discovery</button>
+                              <button type="button" onClick={() => openCityProspects(city)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Eye size={12} /> Ver prospectos</button>
+                              <button type="button" onClick={openOutreachSection} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Eye size={12} /> Ver outreach</button>
+                            </div>
+                            {latestRun ? <p className="mt-2 text-[11px] text-stone-500">Último discovery: {formatDateTime(latestRun.createdAt)} · Prospectos: {latestRun.prospectsCreated} · Encolados: {latestRun.prospectsQueued}</p> : null}
+                            {cityQueueItems.length > 0 ? <p className="mt-2 text-[11px] text-stone-500">Items de outreach recientes: {cityQueueItems.length}</p> : null}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })}
+              {filteredCitiesWithPopulation.length === 0 ? <div className="rounded-[1.5rem] border border-dashed border-stone-300 bg-stone-50 px-4 py-6 text-sm text-stone-500">No hay ciudades para los filtros actuales.</div> : null}
+            </div>
+          </div>
+        ) : section === 'outreach' ? (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
+              <div>
+                <h2 className="font-display text-2xl text-ink">Outreach</h2>
+                <p className="mt-1 text-sm text-stone-600">Cola renderizada para ejecutar contactos manuales sin duplicar lógica de mensaje ni share link.</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
+                Items: <span className="font-semibold text-ink">{filteredOutreachQueueItems.length}</span>
               </div>
             </div>
 
@@ -1962,7 +2115,7 @@ export function SystemMarketingPage() {
               </div>
 
               <div className="mt-4 grid gap-3 lg:grid-cols-4">
-                {(['WHATSAPP', 'PHONE', 'INSTAGRAM', 'EMAIL'] as const).map((channel) => {
+                {outreachChannelOptions.map((channel) => {
                   const templates = messageTemplatesByChannel.get(channel) ?? [];
                   return (
                     <label key={channel} className="text-sm text-stone-700">
@@ -1979,18 +2132,8 @@ export function SystemMarketingPage() {
               </div>
             </section>
 
-            <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xl text-ink">Outreach queue</h3>
-                  <p className="mt-1 text-sm text-stone-600">Acciones manuales sobre la cola renderizada desde templates, con link y mensaje listos para copiar.</p>
-                </div>
-                <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
-                  Items: <span className="font-semibold text-ink">{filteredOutreachQueueItems.length}</span>
-                </div>
-              </div>
-
-              <div className="mt-4 grid gap-3 lg:grid-cols-5">
+            <div className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-4">
+              <div className="grid gap-3 lg:grid-cols-5">
                 <label className="text-sm text-stone-700">
                   <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Ciudad</span>
                   <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={outreachQueueCityFilter} onChange={(event) => setOutreachQueueCityFilter(event.target.value)}>
@@ -2036,120 +2179,58 @@ export function SystemMarketingPage() {
                   <input type="search" value={outreachQueueSearch} onChange={(event) => setOutreachQueueSearch(event.target.value)} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" placeholder="Buscar negocio" />
                 </label>
               </div>
+            </div>
 
-              <div className="mt-4 overflow-x-auto">
-                <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
-                  <thead>
-                    <tr>
-                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Negocio</th>
-                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Ciudad</th>
-                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Campaña</th>
-                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Canal</th>
-                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Estado</th>
-                      <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredOutreachQueueItems.map((item) => (
-                      <tr key={item.id} className="align-top">
-                        <td className="border-b border-stone-100 px-3 py-3">
-                          <div className="font-semibold text-ink">{item.businessName}</div>
-                          <div className="mt-1 text-[11px] text-stone-500">{item.contactValue}</div>
-                        </td>
-                        <td className="border-b border-stone-100 px-3 py-3">{item.city || item.cityRecord.name} · {item.province || item.cityRecord.province.name}</td>
-                        <td className="border-b border-stone-100 px-3 py-3">{item.campaignCode || 'Sin campaña'}</td>
-                        <td className="border-b border-stone-100 px-3 py-3">{outreachQueueChannelLabel(item.channel)}</td>
-                        <td className="border-b border-stone-100 px-3 py-3">
-                          <span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${statusTone(item.status === 'SENT' ? 'CONVERTED' : item.status === 'PROCESSING' ? 'CONTACTED' : item.status === 'FAILED' || item.status === 'CANCELLED' ? 'DISCARDED' : 'NEW')}`}>{outreachQueueStatusLabel(item.status)}</span>
-                        </td>
-                        <td className="border-b border-stone-100 px-3 py-3">
-                          <div className="flex flex-wrap gap-2">
-                            <button type="button" onClick={() => void handleCopyOutreachLink(item)} className="inline-flex items-center gap-1 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Copy size={12} /> Copiar link</button>
-                            <button type="button" onClick={() => void handleCopyOutreachMessage(item)} className="inline-flex items-center gap-1 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Copy size={12} /> Copiar mensaje</button>
-                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleUpdateOutreachQueueItemStatus(item, 'SENT')} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Marcar enviado</button>
-                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleUpdateOutreachQueueItemStatus(item, 'FAILED')} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Marcar fallido</button>
-                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleMarkOutreachManualRequired(item)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Manual required</button>
-                            <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleMarkOutreachDoNotContact(item)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">No contactar</button>
-                          </div>
-                          {copiedOutreachLinkItemId === item.id ? <p className="mt-2 text-[11px] text-emerald-700">Link copiado.</p> : null}
-                          {copiedOutreachMessageItemId === item.id ? <p className="mt-2 text-[11px] text-emerald-700">Mensaje copiado.</p> : null}
-                          <p className="mt-2 line-clamp-2 max-w-[36rem] text-[11px] text-stone-500">{item.renderedMessage}</p>
-                          {item.errorMessage ? <p className="mt-2 text-[11px] text-rose-700">{item.errorMessage}</p> : null}
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredOutreachQueueItems.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="px-3 py-6 text-sm text-stone-500">No hay items de outreach para los filtros actuales.</td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <div className="space-y-3">
-              {filteredCities.map((city) => {
-                const latestRun = latestDiscoveryRunByCityId.get(city.id) ?? null;
-                const cityQueueItems = outreachQueueItemsByCityId.get(city.id) ?? [];
-
-                return (
-                <article key={city.id} className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm transition hover:border-stone-300">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-base font-semibold text-ink">{city.name}</p>
-                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${city.eligibleForLaunch ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-stone-200 bg-stone-50 text-stone-700'}`}>{city.eligibleForLaunch ? 'Elegible' : 'No elegible'}</span>
-                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(city.discoveryStatus === 'FAILED' ? 'DISCARDED' : city.discoveryStatus === 'IMPORTED' ? 'CONVERTED' : city.discoveryStatus === 'DISCOVERY_RUNNING' ? 'CONTACTED' : 'NEW')}`}>{cityDiscoveryStatusLabel(city.discoveryStatus)}</span>
-                        <span className="inline-flex rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{cityOutreachStatusLabel(city.outreachStatus)}</span>
-                      </div>
-                      <p className="mt-2 text-sm text-stone-600">{city.province.name} · Tier {city.marketTier} · {city.population ? city.population.toLocaleString('es-AR') : 'Sin población'}</p>
-                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-stone-500">
-                        <span>Lat/Lng: {city.latitude ?? 's/d'} / {city.longitude ?? 's/d'}</span>
-                        <span>Runs: {city.discoveryRunCount}</span>
-                        <span>Último discovery: {city.discoveredAt ? formatDateTime(city.discoveredAt) : 'Nunca'}</span>
-                      </div>
-                      {latestRun ? (
-                        <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-xs text-stone-600">
-                          <div className="flex flex-wrap gap-x-4 gap-y-2">
-                            <span>Run: {latestRun.status}</span>
-                            <span>Modo: {latestRun.mode}</span>
-                            <span>Resultados: {latestRun.totalResults}</span>
-                            <span>Prospectos: {latestRun.prospectsCreated}</span>
-                            <span>Encolados: {latestRun.prospectsQueued}</span>
-                            <span>Duplicados: {latestRun.duplicatesSkipped}</span>
-                            <span>Sin contacto: {latestRun.noContactSkipped}</span>
-                          </div>
-                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
-                            <span>Creado: {formatDateTime(latestRun.createdAt)}</span>
-                            {latestRun.finishedAt ? <span>Finalizado: {formatDateTime(latestRun.finishedAt)}</span> : null}
-                            {latestRun.forcedReason ? <span>Motivo force: {latestRun.forcedReason}</span> : null}
-                          </div>
-                          {latestRun.errorMessage ? <p className="mt-2 text-rose-700">{latestRun.errorMessage}</p> : null}
+            <div className="overflow-x-auto rounded-[1.5rem] border border-stone-200 bg-white shadow-sm">
+              <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
+                <thead>
+                  <tr>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Negocio</th>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Ciudad</th>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Campaña</th>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Canal</th>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Estado</th>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Intentos</th>
+                    <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOutreachQueueItems.map((item) => (
+                    <tr key={item.id} className="align-top">
+                      <td className="border-b border-stone-100 px-3 py-3">
+                        <div className="font-semibold text-ink">{item.businessName}</div>
+                        <div className="mt-1 text-[11px] text-stone-500">{item.contactValue}</div>
+                      </td>
+                      <td className="border-b border-stone-100 px-3 py-3">{item.city || item.cityRecord.name} · {item.province || item.cityRecord.province.name}</td>
+                      <td className="border-b border-stone-100 px-3 py-3">{item.campaignCode || 'Sin campaña'}</td>
+                      <td className="border-b border-stone-100 px-3 py-3">{outreachQueueChannelLabel(item.channel)}</td>
+                      <td className="border-b border-stone-100 px-3 py-3">
+                        <span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold ${statusTone(item.status === 'SENT' ? 'CONVERTED' : item.status === 'PROCESSING' ? 'CONTACTED' : item.status === 'FAILED' || item.status === 'CANCELLED' ? 'DISCARDED' : 'NEW')}`}>{outreachQueueStatusLabel(item.status)}</span>
+                      </td>
+                      <td className="border-b border-stone-100 px-3 py-3">s/d</td>
+                      <td className="border-b border-stone-100 px-3 py-3">
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => void handleCopyOutreachLink(item)} className="inline-flex items-center gap-1 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Copy size={12} /> Copiar link</button>
+                          <button type="button" onClick={() => void handleCopyOutreachMessage(item)} className="inline-flex items-center gap-1 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Copy size={12} /> Copiar mensaje</button>
+                          <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleUpdateOutreachQueueItemStatus(item, 'SENT')} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Marcar enviado</button>
+                          <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleUpdateOutreachQueueItemStatus(item, 'FAILED')} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Marcar fallido</button>
+                          <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleMarkOutreachManualRequired(item)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">Manual required</button>
+                          <button type="button" disabled={updatingOutreachQueueItemId === item.id} onClick={() => void handleMarkOutreachDoNotContact(item)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">No contactar</button>
                         </div>
-                      ) : null}
-                      {cityQueueItems.length > 0 ? <p className="mt-4 text-xs text-stone-500">Cola visible abajo en tabla: {cityQueueItems.length} items recientes para esta ciudad.</p> : null}
-                    </div>
-                  </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {city.discoveryStatus === 'NOT_DISCOVERED' ? (
-                      <>
-                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, false, false)} className="inline-flex items-center gap-2 rounded-2xl bg-stone-950 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Ejecutar discovery'}</button>
-                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, false, true)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Discovery + cola'}</button>
-                      </>
-                    ) : (
-                      <>
-                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, true, false)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Forzar nueva busqueda'}</button>
-                        <button type="button" disabled={runningCityId === city.id} onClick={() => void handleRunCityDiscovery(city, true, true)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">{runningCityId === city.id ? 'Corriendo...' : 'Forzar + cola'}</button>
-                      </>
-                    )}
-                    <button type="button" onClick={() => openCityProspects(city)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"><Eye size={12} /> Ver prospectos</button>
-                    <span className="inline-flex items-center rounded-2xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-500">La cola prioriza WhatsApp, luego telefono, Instagram y email.</span>
-                  </div>
-                </article>
-                );
-              })}
-              {filteredCities.length === 0 ? <div className="rounded-[1.5rem] border border-dashed border-stone-300 bg-stone-50 px-4 py-6 text-sm text-stone-500">No hay ciudades para los filtros actuales.</div> : null}
+                        {copiedOutreachLinkItemId === item.id ? <p className="mt-2 text-[11px] text-emerald-700">Link copiado.</p> : null}
+                        {copiedOutreachMessageItemId === item.id ? <p className="mt-2 text-[11px] text-emerald-700">Mensaje copiado.</p> : null}
+                        <p className="mt-2 line-clamp-2 max-w-[36rem] text-[11px] text-stone-500">{item.renderedMessage}</p>
+                        {item.errorMessage ? <p className="mt-2 text-[11px] text-rose-700">{item.errorMessage}</p> : null}
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredOutreachQueueItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-6 text-sm text-stone-500">No hay items de outreach para los filtros actuales.</td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
             </div>
           </div>
         ) : section === 'templates' ? (
@@ -2188,10 +2269,37 @@ export function SystemMarketingPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3 rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-4">
                   <div>
                     <h2 className="font-display text-2xl text-ink">Templates</h2>
-                    <p className="mt-1 text-sm text-stone-600">Administración mínima de mensajes por canal para discovery y outreach manual.</p>
+                    <p className="mt-1 text-sm text-stone-600">Mensajes por canal y defaults operativos para la cola manual.</p>
                   </div>
                   {!isMobileLayout ? <button type="button" onClick={startCreateTemplate} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white">Nuevo template</button> : null}
                 </div>
+
+                <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-xl text-ink">Defaults por canal</h3>
+                      <p className="mt-1 text-sm text-stone-600">Definí qué template activo usar por defecto cuando se genera una cola nueva.</p>
+                    </div>
+                    <button type="button" disabled={!templateDefaultsDirty} onClick={() => void handleSaveTemplateDefaults()} className="rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">Guardar defaults</button>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 lg:grid-cols-4">
+                    {outreachChannelOptions.map((channel) => {
+                      const templates = messageTemplatesByChannel.get(channel) ?? [];
+                      return (
+                        <label key={channel} className="text-sm text-stone-700">
+                          <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">{outreachQueueChannelLabel(channel)}</span>
+                          <select className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3" value={templateDefaultsDraft[channel] || ''} onChange={(event) => setTemplateDefaultsDraft((current) => ({ ...current, [channel]: event.target.value }))}>
+                            <option value="">Sin default</option>
+                            {templates.map((template) => (
+                              <option key={template.id} value={template.id}>{template.code} · {template.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
 
                 <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
                   <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>
@@ -2231,7 +2339,6 @@ export function SystemMarketingPage() {
                               <button type="button" onClick={() => startEditTemplate(template)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Pencil size={12} /> Editar</button>
                               <button type="button" onClick={() => setPreviewTemplateId((current) => current === template.id ? null : template.id)} className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50"><Eye size={12} /> Preview</button>
                               <button type="button" onClick={() => void handleToggleTemplateActive(template)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50">{template.active ? 'Desactivar' : 'Activar'}</button>
-                              <button type="button" disabled={template.isDefault} onClick={() => void handleSetTemplateDefault(template)} className="rounded-2xl border border-stone-300 px-3 py-2 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60">Marcar default</button>
                             </div>
                             {previewTemplateId === template.id ? (
                               <div className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-[11px] text-stone-700">
@@ -2395,7 +2502,6 @@ export function SystemMarketingPage() {
             ) : null}
           </div>
         )}
-      </section>
 
       <section className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 px-4 py-4 text-sm text-stone-600 shadow-sm">
         <div className="flex items-start gap-3">
