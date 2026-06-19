@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { utils, write } from 'xlsx';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
@@ -228,6 +229,51 @@ test('no-superadmin no puede ejecutar el importador real de Argentina', async ()
 
     assert.equal(response.statusCode, 403);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('SUPERADMIN recibe un error explicito si la base geografica no fue desplegada', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const originalFindMany = prisma.geoProvince.findMany.bind(prisma.geoProvince);
+
+  try {
+    (prisma.geoProvince as any).findMany = async () => {
+      throw new Prisma.PrismaClientKnownRequestError(
+        'The table `public.GeoProvince` does not exist in the current database.',
+        {
+          code: 'P2021',
+          clientVersion: 'test',
+          meta: { modelName: 'GeoProvince', table: 'public.GeoProvince' },
+        },
+      );
+    };
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/system/marketing/geo/import-argentina',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {
+        dryRun: true,
+        minPopulation: 10000,
+        resetOperationalStatuses: false,
+        sampleSize: 10,
+      },
+    });
+
+    assert.equal(response.statusCode, 503);
+
+    const body = response.json();
+    assert.equal(body.error, 'GEO_MARKET_STORAGE_UNAVAILABLE');
+    assert.match(body.message, /20260618110000_add_marketing_geo_foundation/);
+  } finally {
+    (prisma.geoProvince as any).findMany = originalFindMany;
     await cleanupFixture(fixture);
     await app.close();
   }

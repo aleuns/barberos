@@ -2,6 +2,7 @@ import { MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingMar
 import { prisma } from '../lib/prisma';
 
 const MIN_ELIGIBLE_POPULATION = 10_000;
+let geoMarketStorageWarningLogged = false;
 
 type PreviewGeoSeed = {
   province: {
@@ -127,6 +128,27 @@ export function resolveCityEligibility(population?: number | null, minEligiblePo
   return typeof population === 'number' && population >= minEligiblePopulation;
 }
 
+export function isGeoMarketStorageUnavailable(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || !['P2021', 'P2022'].includes(error.code)) {
+    return false;
+  }
+
+  if (typeof error.meta?.modelName === 'string') {
+    return ['GeoProvince', 'GeoCity'].includes(error.meta.modelName);
+  }
+
+  return /GeoProvince|GeoCity/.test(error.message);
+}
+
+function logGeoMarketStorageWarning() {
+  if (geoMarketStorageWarningLogged) {
+    return;
+  }
+
+  geoMarketStorageWarningLogged = true;
+  console.warn('[geo-market] Geographic storage is unavailable. Returning empty geo lists until the database schema is updated.');
+}
+
 export function buildGeoCityWhere(input: {
   provinceId?: string;
   eligibleOnly?: boolean;
@@ -154,18 +176,27 @@ export function buildGeoCityWhere(input: {
 }
 
 export async function listGeoProvinces() {
-  return prisma.geoProvince.findMany({
-    include: {
-      _count: {
-        select: {
-          cities: true,
+  try {
+    return await prisma.geoProvince.findMany({
+      include: {
+        _count: {
+          select: {
+            cities: true,
+          },
         },
       },
-    },
-    orderBy: [
-      { name: 'asc' },
-    ],
-  });
+      orderBy: [
+        { name: 'asc' },
+      ],
+    });
+  } catch (error) {
+    if (isGeoMarketStorageUnavailable(error)) {
+      logGeoMarketStorageWarning();
+      return [];
+    }
+
+    throw error;
+  }
 }
 
 export async function listGeoCities(input: {
@@ -176,27 +207,36 @@ export async function listGeoCities(input: {
   search?: string;
   take?: number;
 }) {
-  return prisma.geoCity.findMany({
-    where: buildGeoCityWhere(input),
-    include: {
-      province: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          code: true,
-          countryCode: true,
+  try {
+    return await prisma.geoCity.findMany({
+      where: buildGeoCityWhere(input),
+      include: {
+        province: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            code: true,
+            countryCode: true,
+          },
         },
       },
-    },
-    orderBy: [
-      { eligibleForLaunch: 'desc' },
-      { population: 'desc' },
-      { province: { name: 'asc' } },
-      { name: 'asc' },
-    ],
-    take: input.take ?? 200,
-  });
+      orderBy: [
+        { eligibleForLaunch: 'desc' },
+        { population: 'desc' },
+        { province: { name: 'asc' } },
+        { name: 'asc' },
+      ],
+      take: input.take ?? 200,
+    });
+  } catch (error) {
+    if (isGeoMarketStorageUnavailable(error)) {
+      logGeoMarketStorageWarning();
+      return [];
+    }
+
+    throw error;
+  }
 }
 
 export async function bootstrapPreviewGeoMarket(input?: { resetOperationalStatuses?: boolean }) {

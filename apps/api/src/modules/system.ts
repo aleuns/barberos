@@ -38,7 +38,7 @@ import {
 import { getPlatformAccountsSummary, getPlatformBarbershopsPerformance, getPlatformDashboardSummary, getPlatformReferralsSummary, getPlatformRevenueMonthly, getPlatformRisksSummary, getPlatformSubscriptionsSummary, resolvePlatformDashboardDefaultMonths } from '../services/platform-dashboard.service';
 import { recordAccountSubscriptionChange } from '../services/account-subscription.service';
 import { importArgentinaGeoMarket } from '../services/geo-import-argentina.service';
-import { bootstrapPreviewGeoMarket, listGeoCities, listGeoProvinces } from '../services/geo-market.service';
+import { bootstrapPreviewGeoMarket, isGeoMarketStorageUnavailable, listGeoCities, listGeoProvinces } from '../services/geo-market.service';
 import { listMarketingDiscoveryRuns, listMarketingOutreachQueueItems, runMarketingDiscovery, updateMarketingOutreachQueueItem } from '../services/marketing-discovery.service';
 import { createMarketingMessageTemplate, listMarketingMessageTemplates, normalizeMarketingMessageTemplateCode, updateMarketingMessageTemplate, validateMarketingTemplateVariables } from '../services/marketing-message-template.service';
 import { listRenderedMarketingOutreachQueueItems } from '../services/marketing-outreach-render.service';
@@ -3508,52 +3508,74 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/system/marketing/geo/preview/bootstrap', systemAccess, async (request) => {
+  app.post('/system/marketing/geo/preview/bootstrap', systemAccess, async (request, reply) => {
     const input = marketingGeoPreviewBootstrapSchema.parse(request.body ?? {});
-    const result = await bootstrapPreviewGeoMarket({
-      resetOperationalStatuses: input.resetOperationalStatuses,
-    });
+    try {
+      const result = await bootstrapPreviewGeoMarket({
+        resetOperationalStatuses: input.resetOperationalStatuses,
+      });
 
-    return {
-      summary: result.summary,
-      items: result.items.map((item) => ({
-        id: item.id,
-        countryCode: item.countryCode,
-        name: item.name,
-        slug: item.slug,
-        georefId: item.georefId,
-        indecCode: item.indecCode,
-        population: item.population,
-        populationYear: item.populationYear,
-        populationSource: item.populationSource,
-        eligibleForLaunch: item.eligibleForLaunch,
-        marketTier: item.marketTier,
-        latitude: item.latitude,
-        longitude: item.longitude,
-        discoveryStatus: item.discoveryStatus,
-        discoveredAt: item.discoveredAt,
-        discoveryForcedAt: item.discoveryForcedAt,
-        discoveryRunCount: item.discoveryRunCount,
-        outreachStatus: item.outreachStatus,
-        outreachStartedAt: item.outreachStartedAt,
-        outreachExhaustedAt: item.outreachExhaustedAt,
-        createdAt: item.createdAt,
-        updatedAt: item.updatedAt,
-        province: item.province,
-      })),
-    };
+      return {
+        summary: result.summary,
+        items: result.items.map((item) => ({
+          id: item.id,
+          countryCode: item.countryCode,
+          name: item.name,
+          slug: item.slug,
+          georefId: item.georefId,
+          indecCode: item.indecCode,
+          population: item.population,
+          populationYear: item.populationYear,
+          populationSource: item.populationSource,
+          eligibleForLaunch: item.eligibleForLaunch,
+          marketTier: item.marketTier,
+          latitude: item.latitude,
+          longitude: item.longitude,
+          discoveryStatus: item.discoveryStatus,
+          discoveredAt: item.discoveredAt,
+          discoveryForcedAt: item.discoveryForcedAt,
+          discoveryRunCount: item.discoveryRunCount,
+          outreachStatus: item.outreachStatus,
+          outreachStartedAt: item.outreachStartedAt,
+          outreachExhaustedAt: item.outreachExhaustedAt,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+          province: item.province,
+        })),
+      };
+    } catch (error) {
+      if (isGeoMarketStorageUnavailable(error)) {
+        return reply.code(503).send({
+          error: 'GEO_MARKET_STORAGE_UNAVAILABLE',
+          message: 'La base geográfica no está disponible en esta base de datos. Aplicá la migración 20260618110000_add_marketing_geo_foundation y reintentá.',
+        });
+      }
+
+      throw error;
+    }
   });
 
-  app.post('/system/marketing/geo/import-argentina', systemAccess, async (request) => {
+  app.post('/system/marketing/geo/import-argentina', systemAccess, async (request, reply) => {
     const input = marketingGeoArgentinaImportSchema.parse(request.body ?? {});
-    const result = await importArgentinaGeoMarket({
-      dryRun: input.dryRun,
-      minPopulation: input.minPopulation,
-      resetOperationalStatuses: input.resetOperationalStatuses,
-      sampleSize: input.sampleSize,
-    });
+    try {
+      const result = await importArgentinaGeoMarket({
+        dryRun: input.dryRun,
+        minPopulation: input.minPopulation,
+        resetOperationalStatuses: input.resetOperationalStatuses,
+        sampleSize: input.sampleSize,
+      });
 
-    return result;
+      return result;
+    } catch (error) {
+      if (isGeoMarketStorageUnavailable(error)) {
+        return reply.code(503).send({
+          error: 'GEO_MARKET_STORAGE_UNAVAILABLE',
+          message: 'La base geográfica no está disponible en esta base de datos. Aplicá la migración 20260618110000_add_marketing_geo_foundation y reintentá.',
+        });
+      }
+
+      throw error;
+    }
   });
 
   app.post('/system/marketing/discovery/cities/:cityId/run', systemAccess, async (request, reply) => {
