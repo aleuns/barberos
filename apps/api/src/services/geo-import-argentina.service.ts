@@ -111,6 +111,7 @@ type PreparedCatalogRow = ArgentinaLocalityCatalogRow & {
 
 type PreparedLocality = {
   source: GeoRefCensusLocality;
+  sourceKey: string;
   provinceName: string;
   provinceKey: string;
   provinceGeorefId: string | null;
@@ -246,6 +247,13 @@ function prepareLocality(source: GeoRefCensusLocality): PreparedLocality | null 
 
   return {
     source,
+    sourceKey: [
+      normalizeLabel(provinceName),
+      normalizeLabel(cityName),
+      normalizeLabel(source.departamento?.nombre?.trim() || ''),
+      normalizeLabel(source.municipio?.nombre?.trim() || ''),
+      source.id?.trim() || '',
+    ].join('|'),
     provinceName,
     provinceKey: normalizeLabel(provinceName),
     provinceGeorefId: source.provincia?.id?.trim() || null,
@@ -258,6 +266,50 @@ function prepareLocality(source: GeoRefCensusLocality): PreparedLocality | null 
     latitude: typeof source.centroide?.lat === 'number' ? source.centroide.lat : null,
     longitude: typeof source.centroide?.lon === 'number' ? source.centroide.lon : null,
   };
+}
+
+function buildResolvedLocalitySlugMap(localities: PreparedLocality[]) {
+  const grouped = new Map<string, PreparedLocality[]>();
+
+  for (const locality of localities) {
+    const key = `${locality.provinceKey}|${locality.citySlug}`;
+    const current = grouped.get(key) ?? [];
+    current.push(locality);
+    grouped.set(key, current);
+  }
+
+  const resolved = new Map<string, string>();
+
+  for (const group of grouped.values()) {
+    if (group.length === 1) {
+      resolved.set(group[0].sourceKey, group[0].citySlug);
+      continue;
+    }
+
+    const usedSlugs = new Set<string>();
+    const sortedGroup = [...group].sort((left, right) => left.sourceKey.localeCompare(right.sourceKey));
+
+    for (const locality of sortedGroup) {
+      const candidateSlugs = [
+        locality.departmentKey ? `${locality.citySlug}-${locality.departmentKey}` : '',
+        locality.municipalityKey ? `${locality.citySlug}-${locality.municipalityKey}` : '',
+        locality.departmentKey || locality.municipalityKey
+          ? `${locality.citySlug}-${locality.departmentKey || 'sin-departamento'}-${locality.municipalityKey || 'sin-municipio'}`
+          : '',
+        locality.georefId ? `${locality.citySlug}-${locality.georefId}` : '',
+      ].filter(Boolean);
+
+      let slug = candidateSlugs.find((candidate) => !usedSlugs.has(candidate)) ?? `${locality.citySlug}-${usedSlugs.size + 1}`;
+      while (usedSlugs.has(slug)) {
+        slug = `${slug}-${usedSlugs.size + 1}`;
+      }
+
+      usedSlugs.add(slug);
+      resolved.set(locality.sourceKey, slug);
+    }
+  }
+
+  return resolved;
 }
 
 function buildUniquePopulationMap(rows: ArgentinaPopulationRow[]) {
@@ -420,6 +472,7 @@ export async function importArgentinaGeoMarket(input: ArgentinaGeoImportInput = 
       select: {
         id: true,
         slug: true,
+        georefId: true,
         provinceId: true,
         discoveryStatus: true,
         discoveryRunCount: true,
@@ -435,6 +488,7 @@ export async function importArgentinaGeoMarket(input: ArgentinaGeoImportInput = 
 
   const existingProvinceBySlug = new Map(existingProvinces.map((province) => [province.slug, province]));
   const existingCityByKey = new Map(existingCities.map((city) => [`${city.province.slug}|${city.slug}`, city]));
+  const existingCityByGeorefId = new Map(existingCities.filter((city) => city.georefId).map((city) => [city.georefId as string, city]));
 
   const preparedCatalog = catalogRows.map(prepareCatalogRow);
   const catalogRowsByKey = buildCatalogRowsByKey(preparedCatalog);
@@ -447,6 +501,8 @@ export async function importArgentinaGeoMarket(input: ArgentinaGeoImportInput = 
 
   const populationLookup = buildUniquePopulationMap(populationRows);
   const provinceByKey = new Map(sourceProvinces.map((province) => [normalizeLabel(province.nombre), province]));
+  const preparedLocalities = sourceLocalities.map(prepareLocality).filter((item): item is PreparedLocality => item != null);
+  const resolvedLocalitySlugBySourceKey = buildResolvedLocalitySlugMap(preparedLocalities);
 
   let provincesCreated = 0;
   let provincesUpdated = 0;
@@ -463,11 +519,7 @@ export async function importArgentinaGeoMarket(input: ArgentinaGeoImportInput = 
   const provinceIdBySlug = new Map<string, string>();
   const sampleCities: ArgentinaGeoImportSampleCity[] = [];
 
-  for (const sourceLocality of sourceLocalities) {
-    const locality = prepareLocality(sourceLocality);
-    if (!locality) {
-      continue;
-    }
+  for (const locality of preparedLocalities) {
 
     const sourceProvince = provinceByKey.get(locality.provinceKey);
     if (!sourceProvince) {
@@ -504,7 +556,10 @@ export async function importArgentinaGeoMarket(input: ArgentinaGeoImportInput = 
 
     const eligibleForLaunch = resolveCityEligibility(population, minPopulation);
     const marketTier = resolveMarketingMarketTier(population, minPopulation);
-    const existingCity = existingCityByKey.get(`${provinceSlug}|${locality.citySlug}`) ?? null;
+    const resolvedCitySlug = resolvedLocalitySlugBySourceKey.get(locality.sourceKey) ?? locality.citySlug;
+    const existingCity = (locality.georefId ? existingCityByGeorefId.get(locality.georefId) : null)
+      ?? existingCityByKey.get(`${provinceSlug}|${resolvedCitySlug}`)
+      ?? null;
 
     if (!existingProvince) {
       provincesCreated += 1;
@@ -535,84 +590,89 @@ export async function importArgentinaGeoMarket(input: ArgentinaGeoImportInput = 
       continue;
     }
 
-    let provinceId = provinceIdBySlug.get(provinceSlug) ?? existingProvince?.id;
+    try {
+      let provinceId = provinceIdBySlug.get(provinceSlug) ?? existingProvince?.id;
 
-    if (!provinceId) {
-      const createdProvince = await prisma.geoProvince.create({
-        data: {
-          countryCode: DEFAULT_COUNTRY_CODE,
-          code: provinceCodeByKey.get(locality.provinceKey) ?? null,
-          name: sourceProvince.nombre,
-          slug: provinceSlug,
-          georefId: sourceProvince.id?.trim() || locality.provinceGeorefId,
-        },
-        select: { id: true },
-      });
-      provinceId = createdProvince.id;
-    } else {
-      await prisma.geoProvince.update({
-        where: { id: provinceId },
-        data: {
-          countryCode: DEFAULT_COUNTRY_CODE,
-          code: provinceCodeByKey.get(locality.provinceKey) ?? null,
-          name: sourceProvince.nombre,
-          georefId: sourceProvince.id?.trim() || locality.provinceGeorefId,
-        },
-      });
+      if (!provinceId) {
+        const createdProvince = await prisma.geoProvince.create({
+          data: {
+            countryCode: DEFAULT_COUNTRY_CODE,
+            code: provinceCodeByKey.get(locality.provinceKey) ?? null,
+            name: sourceProvince.nombre,
+            slug: provinceSlug,
+            georefId: sourceProvince.id?.trim() || locality.provinceGeorefId,
+          },
+          select: { id: true },
+        });
+        provinceId = createdProvince.id;
+      } else {
+        await prisma.geoProvince.update({
+          where: { id: provinceId },
+          data: {
+            countryCode: DEFAULT_COUNTRY_CODE,
+            code: provinceCodeByKey.get(locality.provinceKey) ?? null,
+            name: sourceProvince.nombre,
+            georefId: sourceProvince.id?.trim() || locality.provinceGeorefId,
+          },
+        });
+      }
+
+      provinceIdBySlug.set(provinceSlug, provinceId);
+
+      const cityData: Prisma.GeoCityUncheckedCreateInput = {
+        provinceId,
+        countryCode: DEFAULT_COUNTRY_CODE,
+        name: locality.cityName,
+        slug: resolvedCitySlug,
+        georefId: locality.georefId,
+        indecCode: catalogRow?.localityCode ?? null,
+        population,
+        populationYear: population == null ? null : POPULATION_YEAR,
+        populationSource: population == null ? null : POPULATION_SOURCE,
+        eligibleForLaunch,
+        marketTier,
+        latitude: locality.latitude,
+        longitude: locality.longitude,
+      };
+
+      if (!existingCity) {
+        await prisma.geoCity.create({
+          data: cityData,
+        });
+      } else {
+        await prisma.geoCity.update({
+          where: { id: existingCity.id },
+          data: {
+            countryCode: cityData.countryCode,
+            name: cityData.name,
+            slug: cityData.slug,
+            georefId: cityData.georefId,
+            indecCode: cityData.indecCode,
+            population: cityData.population,
+            populationYear: cityData.populationYear,
+            populationSource: cityData.populationSource,
+            eligibleForLaunch: cityData.eligibleForLaunch,
+            marketTier: cityData.marketTier,
+            latitude: cityData.latitude,
+            longitude: cityData.longitude,
+            ...(resetOperationalStatuses
+              ? {
+                discoveryStatus: 'NOT_DISCOVERED',
+                discoveredAt: null,
+                discoveryForcedAt: null,
+                discoveryRunCount: 0,
+                outreachStatus: 'NOT_STARTED',
+                outreachStartedAt: null,
+                outreachExhaustedAt: null,
+              }
+              : {}),
+          },
+        });
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
+      throw new Error(`Fallo importando ${locality.provinceName} / ${locality.cityName} (${locality.georefId || 'sin-georef'}) con slug ${resolvedCitySlug}: ${detail}`);
     }
-
-    provinceIdBySlug.set(provinceSlug, provinceId);
-
-    const cityData: Prisma.GeoCityUncheckedCreateInput = {
-      provinceId,
-      countryCode: DEFAULT_COUNTRY_CODE,
-      name: locality.cityName,
-      slug: locality.citySlug,
-      georefId: locality.georefId,
-      indecCode: catalogRow?.localityCode ?? null,
-      population,
-      populationYear: population == null ? null : POPULATION_YEAR,
-      populationSource: population == null ? null : POPULATION_SOURCE,
-      eligibleForLaunch,
-      marketTier,
-      latitude: locality.latitude,
-      longitude: locality.longitude,
-    };
-
-    if (!existingCity) {
-      await prisma.geoCity.create({
-        data: cityData,
-      });
-      continue;
-    }
-
-    await prisma.geoCity.update({
-      where: { id: existingCity.id },
-      data: {
-        countryCode: cityData.countryCode,
-        name: cityData.name,
-        georefId: cityData.georefId,
-        indecCode: cityData.indecCode,
-        population: cityData.population,
-        populationYear: cityData.populationYear,
-        populationSource: cityData.populationSource,
-        eligibleForLaunch: cityData.eligibleForLaunch,
-        marketTier: cityData.marketTier,
-        latitude: cityData.latitude,
-        longitude: cityData.longitude,
-        ...(resetOperationalStatuses
-          ? {
-            discoveryStatus: 'NOT_DISCOVERED',
-            discoveredAt: null,
-            discoveryForcedAt: null,
-            discoveryRunCount: 0,
-            outreachStatus: 'NOT_STARTED',
-            outreachStartedAt: null,
-            outreachExhaustedAt: null,
-          }
-          : {}),
-      },
-    });
   }
 
   const summary: ArgentinaGeoImportSummary = {

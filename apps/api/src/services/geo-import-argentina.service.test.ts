@@ -12,6 +12,8 @@ const testCitySlugs = [
   'caba-comuna-1',
   'berisso',
   'la-plata',
+  'colpes-ambato',
+  'colpes-poman',
 ];
 
 const deps: ArgentinaGeoImportDependencies = {
@@ -210,4 +212,91 @@ test('import real crea ciudades, es idempotente y preserva estados si no se pide
 
   assert.equal(persistedCaba.discoveryStatus, 'IMPORTED');
   assert.equal(persistedCaba.discoveryRunCount, 4);
+});
+
+test('import real desambigua localidades repetidas dentro de la misma provincia', async () => {
+  const duplicateDeps: ArgentinaGeoImportDependencies = {
+    async loadGeoRefProvinces() {
+      return [
+        { id: '10', nombre: 'Catamarca' },
+      ];
+    },
+    async loadGeoRefCensusLocalities() {
+      return [
+        {
+          id: '10007020',
+          nombre: 'Colpes',
+          provincia: { id: '10', nombre: 'Catamarca' },
+          departamento: { id: '10007', nombre: 'Ambato' },
+          municipio: { id: '100007', nombre: 'La Puerta' },
+          centroide: { lat: -28.02, lon: -65.88 },
+        },
+        {
+          id: '10084030',
+          nombre: 'Colpes',
+          provincia: { id: '10', nombre: 'Catamarca' },
+          departamento: { id: '10084', nombre: 'Poman' },
+          municipio: { id: '100084', nombre: 'Saujil' },
+          centroide: { lat: -28.31, lon: -66.21 },
+        },
+      ];
+    },
+    async loadLocalityCatalog() {
+      return [
+        {
+          jurisdictionCode: '10',
+          jurisdictionName: 'Catamarca',
+          departmentCode: '10007',
+          departmentName: 'Ambato',
+          localityCode: '10007020',
+          localityName: 'Colpes',
+          governmentLocalCode: '100007',
+          governmentLocalName: 'La Puerta',
+        },
+        {
+          jurisdictionCode: '10',
+          jurisdictionName: 'Catamarca',
+          departmentCode: '10084',
+          departmentName: 'Poman',
+          localityCode: '10084030',
+          localityName: 'Colpes',
+          governmentLocalCode: '100084',
+          governmentLocalName: 'Saujil',
+        },
+      ];
+    },
+    async loadPopulationRows() {
+      return [
+        { label: 'Colpes', population: 1200 },
+        { label: 'Colpes', population: 1400 },
+      ];
+    },
+  };
+
+  const result = await importArgentinaGeoMarket({
+    dryRun: false,
+    minPopulation: 10_000,
+    resetOperationalStatuses: false,
+    sampleSize: 10,
+  }, duplicateDeps);
+
+  assert.equal(result.summary.citiesCreated, 2);
+
+  const persisted = await prisma.geoCity.findMany({
+    where: {
+      name: 'Colpes',
+      province: { slug: 'catamarca' },
+    },
+    select: {
+      georefId: true,
+      slug: true,
+    },
+    orderBy: {
+      slug: 'asc',
+    },
+  });
+
+  assert.equal(persisted.length, 2);
+  assert.deepEqual(persisted.map((item) => item.slug), ['colpes-ambato', 'colpes-poman']);
+  assert.deepEqual(persisted.map((item) => item.georefId), ['10007020', '10084030']);
 });
