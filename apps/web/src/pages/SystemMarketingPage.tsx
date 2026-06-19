@@ -291,6 +291,42 @@ type GeoCity = {
   };
 };
 
+type ArgentinaGeoImportSummary = {
+  dryRun: boolean;
+  minPopulation: number;
+  resetOperationalStatuses: boolean;
+  provincesDiscovered: number;
+  provincesCreated: number;
+  provincesUpdated: number;
+  citiesDiscovered: number;
+  citiesCreated: number;
+  citiesUpdated: number;
+  citiesSkippedMissingProvince: number;
+  catalogMatched: number;
+  catalogAmbiguous: number;
+  catalogMissing: number;
+  populationMatched: number;
+  populationAmbiguous: number;
+  populationMissing: number;
+  eligibleCities: number;
+};
+
+type ArgentinaGeoImportSampleCity = {
+  province: string;
+  city: string;
+  georefId: string | null;
+  indecCode: string | null;
+  population: number | null;
+  eligibleForLaunch: boolean;
+  marketTier: GeoCity['marketTier'];
+  existing: boolean;
+};
+
+type ArgentinaGeoImportResult = {
+  summary: ArgentinaGeoImportSummary;
+  sampleCities: ArgentinaGeoImportSampleCity[];
+};
+
 type CampaignForm = {
   code: string;
   name: string;
@@ -653,6 +689,10 @@ export function SystemMarketingPage() {
   const [copiedOutreachMessageItemId, setCopiedOutreachMessageItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [geoImportPreview, setGeoImportPreview] = useState<ArgentinaGeoImportResult | null>(null);
+  const [geoImportMinPopulation, setGeoImportMinPopulation] = useState('10000');
+  const [geoImportResetOperationalStatuses, setGeoImportResetOperationalStatuses] = useState(false);
+  const [geoImportRunningPhase, setGeoImportRunningPhase] = useState<'dry-run' | 'import' | null>(null);
 
   function clearFeedback() {
     setError(null);
@@ -881,6 +921,51 @@ export function SystemMarketingPage() {
     } finally {
       setRunningCityId((current) => (current === city.id ? null : current));
     }
+  }
+
+  async function handleGeoImportArgentina(dryRun: boolean) {
+    const minPopulation = Number.parseInt(geoImportMinPopulation.trim(), 10);
+
+    if (!Number.isFinite(minPopulation) || minPopulation < 0) {
+      setError('Indicá una población mínima válida para la importación geográfica.');
+      return;
+    }
+
+    setGeoImportRunningPhase(dryRun ? 'dry-run' : 'import');
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      const { data } = await api.post<ArgentinaGeoImportResult>('/system/marketing/geo/import-argentina', {
+        dryRun,
+        minPopulation,
+        resetOperationalStatuses: geoImportResetOperationalStatuses,
+        sampleSize: 12,
+      });
+
+      setGeoImportPreview(data);
+
+      if (dryRun) {
+        setSavedMessage(`Dry run listo. Ciudades relevadas: ${data.summary.citiesDiscovered}. Con población confiable: ${data.summary.populationMatched}.`);
+        return;
+      }
+
+      await loadData();
+      setSavedMessage(`Importación Argentina finalizada. Provincias creadas: ${data.summary.provincesCreated}. Ciudades creadas: ${data.summary.citiesCreated}.`);
+    } catch (importError) {
+      setError(humanizeApiError(importError, { fallback: dryRun ? 'No pudimos ejecutar el dry run geográfico.' : 'No pudimos importar la base geográfica de Argentina.' }));
+    } finally {
+      setGeoImportRunningPhase(null);
+    }
+  }
+
+  async function handleConfirmGeoImportArgentina() {
+    const accepted = window.confirm('Se va a ejecutar la importación real de localidades Argentina. Esto actualizará provincias y ciudades existentes.');
+    if (!accepted) {
+      return;
+    }
+
+    await handleGeoImportArgentina(false);
   }
 
   async function handleUpdateOutreachQueueItemStatus(item: MarketingOutreachQueueItem, status: MarketingOutreachQueueItem['status'], presetErrorMessage?: string | null) {
@@ -1287,6 +1372,12 @@ export function SystemMarketingPage() {
       return matchesSearch && matchesProvince && matchesDiscovery && matchesEligible;
     });
   }, [cities, cityDiscoveryFilter, cityEligibleFilter, cityProvinceFilter, citySearch]);
+
+  const citySummary = useMemo(() => ({
+    eligible: cities.filter((city) => city.eligibleForLaunch).length,
+    withoutPopulation: cities.filter((city) => city.population == null).length,
+    processed: cities.filter((city) => city.discoveryRunCount > 0 || city.discoveryStatus !== 'NOT_DISCOVERED' || city.outreachStatus !== 'NOT_STARTED').length,
+  }), [cities]);
 
   const selectedCampaignProspects = useMemo(
     () => (selectedCampaign ? prospects.filter((prospect) => prospect.campaignId === selectedCampaign.id) : []),
@@ -1750,9 +1841,79 @@ export function SystemMarketingPage() {
                 <p className="mt-1 text-sm text-stone-600">Base geográfica inicial para discovery: población, latitud, longitud y estado operativo por localidad.</p>
               </div>
               <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">
-                Provincias: <span className="font-semibold text-ink">{provinces.length}</span> · Ciudades: <span className="font-semibold text-ink">{cities.length}</span>
+                Provincias: <span className="font-semibold text-ink">{provinces.length}</span> · Ciudades: <span className="font-semibold text-ink">{cities.length}</span> · Elegibles: <span className="font-semibold text-ink">{citySummary.eligible}</span> · Sin población: <span className="font-semibold text-ink">{citySummary.withoutPopulation}</span> · Ya procesadas: <span className="font-semibold text-ink">{citySummary.processed}</span>
               </div>
             </div>
+
+            <section className="rounded-[1.5rem] border border-stone-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-xl text-ink">Importación Argentina</h3>
+                  <p className="mt-1 text-sm text-stone-600">Ejecuta un preview backend-driven y, si el resultado cierra, confirma la carga real preservando estados operativos salvo que indiques lo contrario.</p>
+                </div>
+                {provinces.length === 0 || cities.length === 0 ? <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">No hay base geográfica cargada. Ejecutá importación Argentina.</span> : null}
+              </div>
+
+              <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,14rem)_minmax(0,16rem)_auto_auto] lg:items-end">
+                <label className="text-sm text-stone-700">
+                  <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Población mínima</span>
+                  <input type="number" min={0} step={1000} value={geoImportMinPopulation} onChange={(event) => setGeoImportMinPopulation(event.target.value)} className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-sm text-ink outline-none" />
+                </label>
+                <label className="flex items-center gap-3 rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-medium text-stone-700">
+                  <input type="checkbox" checked={geoImportResetOperationalStatuses} onChange={(event) => setGeoImportResetOperationalStatuses(event.target.checked)} /> Resetear estados operativos
+                </label>
+                <button type="button" disabled={geoImportRunningPhase !== null} onClick={() => void handleGeoImportArgentina(true)} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60"><Play size={14} /> {geoImportRunningPhase === 'dry-run' ? 'Ejecutando dry run...' : 'Preview importación'}</button>
+                <button type="button" disabled={geoImportRunningPhase !== null || geoImportPreview == null} onClick={() => void handleConfirmGeoImportArgentina()} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-stone-950 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{geoImportRunningPhase === 'import' ? 'Importando...' : 'Importar localidades Argentina'}</button>
+              </div>
+
+              {geoImportPreview ? (
+                <div className="mt-4 space-y-4 rounded-[1.25rem] border border-stone-200 bg-stone-50 p-4">
+                  <div className="grid gap-3 lg:grid-cols-4">
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Provincias relevadas: <span className="font-semibold text-ink">{geoImportPreview.summary.provincesDiscovered}</span></div>
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Ciudades relevadas: <span className="font-semibold text-ink">{geoImportPreview.summary.citiesDiscovered}</span></div>
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Con población confiable: <span className="font-semibold text-ink">{geoImportPreview.summary.populationMatched}</span></div>
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Sin población o ambiguas: <span className="font-semibold text-ink">{geoImportPreview.summary.populationMissing + geoImportPreview.summary.populationAmbiguous}</span></div>
+                  </div>
+
+                  <div className="grid gap-3 lg:grid-cols-4">
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Crearía provincias: <span className="font-semibold text-ink">{geoImportPreview.summary.provincesCreated}</span></div>
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Actualizaría provincias: <span className="font-semibold text-ink">{geoImportPreview.summary.provincesUpdated}</span></div>
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Crearía ciudades: <span className="font-semibold text-ink">{geoImportPreview.summary.citiesCreated}</span></div>
+                    <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">Actualizaría ciudades: <span className="font-semibold text-ink">{geoImportPreview.summary.citiesUpdated}</span></div>
+                  </div>
+
+                  <div>
+                    <h4 className="text-sm font-semibold text-ink">Muestra del preview</h4>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="min-w-full border-separate border-spacing-0 text-left text-xs text-stone-600">
+                        <thead>
+                          <tr>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Provincia</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Ciudad</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">INDEC</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Población</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Tier</th>
+                            <th className="border-b border-stone-200 px-3 py-3 font-semibold text-stone-500">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {geoImportPreview.sampleCities.map((item) => (
+                            <tr key={`${item.province}-${item.city}-${item.indecCode || item.georefId || 'sin-codigo'}`}>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.province}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.city}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.indecCode || 'Sin match'}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.population != null ? item.population.toLocaleString('es-AR') : 'Sin población'}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.marketTier}</td>
+                              <td className="border-b border-stone-100 px-3 py-3">{item.existing ? 'Actualiza' : 'Crea'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </section>
 
             <label className="block rounded-[1.5rem] border border-stone-200 bg-stone-50 px-4 py-3">
               <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500"><Search size={14} /> Buscar</span>

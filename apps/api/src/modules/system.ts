@@ -37,7 +37,8 @@ import {
 } from '../services/subscription-provider-selection.service';
 import { getPlatformAccountsSummary, getPlatformBarbershopsPerformance, getPlatformDashboardSummary, getPlatformReferralsSummary, getPlatformRevenueMonthly, getPlatformRisksSummary, getPlatformSubscriptionsSummary, resolvePlatformDashboardDefaultMonths } from '../services/platform-dashboard.service';
 import { recordAccountSubscriptionChange } from '../services/account-subscription.service';
-import { listGeoCities, listGeoProvinces } from '../services/geo-market.service';
+import { importArgentinaGeoMarket } from '../services/geo-import-argentina.service';
+import { bootstrapPreviewGeoMarket, listGeoCities, listGeoProvinces } from '../services/geo-market.service';
 import { listMarketingDiscoveryRuns, listMarketingOutreachQueueItems, runMarketingDiscovery, updateMarketingOutreachQueueItem } from '../services/marketing-discovery.service';
 import { createMarketingMessageTemplate, listMarketingMessageTemplates, normalizeMarketingMessageTemplateCode, updateMarketingMessageTemplate, validateMarketingTemplateVariables } from '../services/marketing-message-template.service';
 import { listRenderedMarketingOutreachQueueItems } from '../services/marketing-outreach-render.service';
@@ -471,6 +472,17 @@ const marketingGeoCitiesQuerySchema = z.object({
   discoveryStatus: z.nativeEnum(MarketingCityDiscoveryStatus).optional(),
   outreachStatus: z.nativeEnum(MarketingCityOutreachStatus).optional(),
   search: z.string().trim().min(1).optional(),
+});
+
+const marketingGeoPreviewBootstrapSchema = z.object({
+  resetOperationalStatuses: z.boolean().default(false),
+});
+
+const marketingGeoArgentinaImportSchema = z.object({
+  dryRun: z.boolean().default(true),
+  minPopulation: z.number().int().nonnegative().default(10_000),
+  resetOperationalStatuses: z.boolean().default(false),
+  sampleSize: z.number().int().min(1).max(100).default(15),
 });
 
 const marketingDiscoveryRunsQuerySchema = z.object({
@@ -3494,6 +3506,54 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         province: item.province,
       })),
     };
+  });
+
+  app.post('/system/marketing/geo/preview/bootstrap', systemAccess, async (request) => {
+    const input = marketingGeoPreviewBootstrapSchema.parse(request.body ?? {});
+    const result = await bootstrapPreviewGeoMarket({
+      resetOperationalStatuses: input.resetOperationalStatuses,
+    });
+
+    return {
+      summary: result.summary,
+      items: result.items.map((item) => ({
+        id: item.id,
+        countryCode: item.countryCode,
+        name: item.name,
+        slug: item.slug,
+        georefId: item.georefId,
+        indecCode: item.indecCode,
+        population: item.population,
+        populationYear: item.populationYear,
+        populationSource: item.populationSource,
+        eligibleForLaunch: item.eligibleForLaunch,
+        marketTier: item.marketTier,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        discoveryStatus: item.discoveryStatus,
+        discoveredAt: item.discoveredAt,
+        discoveryForcedAt: item.discoveryForcedAt,
+        discoveryRunCount: item.discoveryRunCount,
+        outreachStatus: item.outreachStatus,
+        outreachStartedAt: item.outreachStartedAt,
+        outreachExhaustedAt: item.outreachExhaustedAt,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        province: item.province,
+      })),
+    };
+  });
+
+  app.post('/system/marketing/geo/import-argentina', systemAccess, async (request) => {
+    const input = marketingGeoArgentinaImportSchema.parse(request.body ?? {});
+    const result = await importArgentinaGeoMarket({
+      dryRun: input.dryRun,
+      minPopulation: input.minPopulation,
+      resetOperationalStatuses: input.resetOperationalStatuses,
+      sampleSize: input.sampleSize,
+    });
+
+    return result;
   });
 
   app.post('/system/marketing/discovery/cities/:cityId/run', systemAccess, async (request, reply) => {
