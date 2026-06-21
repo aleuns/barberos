@@ -1308,11 +1308,14 @@ model MarketingProspect {
   reviewsCount       Int?
   hasContact         Boolean                 @default(false)
   instagram          String?
+  facebookUrl        String?
+  tiktokUrl          String?
   city               String?
   province           String?
   country            String?
   whatsapp           String?
   email              String?
+  presentation       String?
   notes              String?
   contactedAt        DateTime?
   qualifiedAt        DateTime?

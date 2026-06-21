@@ -64,6 +64,9 @@ type MarketingProspect = {
   businessType: string | null;
   phone?: string | null;
   instagram: string | null;
+  website: string | null;
+  facebookUrl: string | null;
+  tiktokUrl: string | null;
   city: string | null;
   province: string | null;
   country: string | null;
@@ -78,6 +81,8 @@ type MarketingProspect = {
       name: string;
     };
   } | null;
+  sourceUrl: string | null;
+  presentation: string | null;
   notes: string | null;
   source: ProspectSource;
   status: ProspectStatus;
@@ -348,11 +353,15 @@ type ProspectForm = {
   businessName: string;
   businessType: string;
   instagram: string;
+  website: string;
+  facebookUrl: string;
+  tiktokUrl: string;
   city: string;
   province: string;
   country: string;
   whatsapp: string;
   email: string;
+  presentation: string;
   notes: string;
   source: ProspectSource;
   status: ProspectStatus;
@@ -392,11 +401,15 @@ const emptyProspectForm: ProspectForm = {
   businessName: '',
   businessType: '',
   instagram: '',
+  website: '',
+  facebookUrl: '',
+  tiktokUrl: '',
   city: '',
   province: '',
   country: '',
   whatsapp: '',
   email: '',
+  presentation: '',
   notes: '',
   source: 'MANUAL',
   status: 'NEW',
@@ -550,6 +563,45 @@ function normalizeInstagramLabel(value?: string | null) {
   return trimmed
     .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '@')
     .replace(/\/$/, '');
+}
+
+function normalizeExternalHref(value?: string | null, kind: 'generic' | 'instagram' = 'generic') {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const candidate = kind === 'instagram' && trimmed.startsWith('@')
+    ? `https://www.instagram.com/${trimmed.slice(1)}`
+    : /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : kind === 'generic'
+        ? `https://${trimmed}`
+        : trimmed;
+
+  try {
+    const url = new URL(candidate);
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      return null;
+    }
+
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function renderExternalLink(value: string | null | undefined, label: string, kind: 'generic' | 'instagram' = 'generic') {
+  const href = normalizeExternalHref(value, kind);
+  if (!href) {
+    return label;
+  }
+
+  return (
+    <a href={href} target="_blank" rel="noreferrer noopener" className="underline decoration-stone-300 underline-offset-2 hover:text-ink">
+      {label}
+    </a>
+  );
 }
 
 function toDateTimeLocalValue(value?: string | null) {
@@ -1060,11 +1112,15 @@ export function SystemMarketingPage() {
       businessName: prospect.businessName || '',
       businessType: prospect.businessType || '',
       instagram: prospect.instagram || '',
+      website: prospect.website || '',
+      facebookUrl: prospect.facebookUrl || '',
+      tiktokUrl: prospect.tiktokUrl || '',
       city: prospect.city || '',
       province: prospect.province || '',
       country: prospect.country || '',
       whatsapp: prospect.whatsapp || '',
       email: prospect.email || '',
+      presentation: prospect.presentation || '',
       notes: prospect.notes || '',
       source: prospect.source,
       status: prospect.status,
@@ -1269,11 +1325,15 @@ export function SystemMarketingPage() {
         businessName: prospectForm.businessName || null,
         businessType: prospectForm.businessType || null,
         instagram: prospectForm.instagram || null,
+        website: prospectForm.website || null,
+        facebookUrl: prospectForm.facebookUrl || null,
+        tiktokUrl: prospectForm.tiktokUrl || null,
         city: prospectForm.city || null,
         province: prospectForm.province || null,
         country: prospectForm.country || null,
         whatsapp: prospectForm.whatsapp || null,
         email: prospectForm.email || null,
+        presentation: prospectForm.presentation || null,
         notes: prospectForm.notes || null,
         source: prospectForm.source,
         status: prospectForm.status,
@@ -1899,7 +1959,8 @@ export function SystemMarketingPage() {
                               <span>Tipo: {prospect.businessType || 'Sin tipo'}</span>
                               <span>Source: {prospect.source}</span>
                               <span>Contacto: {prospect.hasContact ? 'Sí' : 'No'}</span>
-                              <span>Instagram: {normalizeInstagramLabel(prospect.instagram)}</span>
+                              <span>Instagram: {renderExternalLink(prospect.instagram, normalizeInstagramLabel(prospect.instagram), 'instagram')}</span>
+                              <span>Web: {renderExternalLink(prospect.website, prospect.website?.trim() || 'Sin web')}</span>
                               <span>Ciudad: {prospect.city || 'Sin ciudad'}</span>
                               <span>Último contacto: {formatDateTime(resolveProspectLastContact(prospect))}</span>
                             </div>
@@ -1932,6 +1993,9 @@ export function SystemMarketingPage() {
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Nombre comercial</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessName} onChange={(event) => setProspectForm((current) => ({ ...current, businessName: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Tipo de negocio</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.businessType} onChange={(event) => setProspectForm((current) => ({ ...current, businessType: event.target.value }))} placeholder="Barbería, salón, estudio..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Instagram</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.instagram} onChange={(event) => setProspectForm((current) => ({ ...current, instagram: event.target.value }))} placeholder="@barberia o https://instagram.com/..." /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Web</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.website} onChange={(event) => setProspectForm((current) => ({ ...current, website: event.target.value }))} placeholder="https://..." /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">Facebook</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.facebookUrl} onChange={(event) => setProspectForm((current) => ({ ...current, facebookUrl: event.target.value }))} placeholder="https://facebook.com/..." /></label>
+                    <label className="text-sm text-stone-700"><span className="mb-2 block">TikTok</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.tiktokUrl} onChange={(event) => setProspectForm((current) => ({ ...current, tiktokUrl: event.target.value }))} placeholder="https://tiktok.com/@..." /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">WhatsApp</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.whatsapp} onChange={(event) => setProspectForm((current) => ({ ...current, whatsapp: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Email</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.email} onChange={(event) => setProspectForm((current) => ({ ...current, email: event.target.value }))} /></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Ciudad</span><input className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.city} onChange={(event) => setProspectForm((current) => ({ ...current, city: event.target.value }))} /></label>
@@ -1940,6 +2004,7 @@ export function SystemMarketingPage() {
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Estado</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.status} onChange={(event) => setProspectForm((current) => ({ ...current, status: event.target.value as ProspectStatus }))}><option value="NEW">Nuevo</option><option value="CONTACTED">Contactado</option><option value="QUALIFIED">Interesado</option><option value="CONVERTED">Registrado</option><option value="DISCARDED">Descartado</option></select></label>
                     <label className="text-sm text-stone-700"><span className="mb-2 block">Origen</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.source} onChange={(event) => setProspectForm((current) => ({ ...current, source: event.target.value as ProspectSource }))}><option value="MANUAL">Manual</option><option value="PUBLIC_CONTACT">Contacto público</option><option value="IMPORT">Importado</option><option value="GOOGLE_PLACES">Google Places</option><option value="OTHER">Otro</option></select></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Campaña</span><select className="w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.campaignId} onChange={(event) => setProspectForm((current) => ({ ...current, campaignId: event.target.value }))}><option value="">Sin campaña</option>{campaignOptions.map((campaign) => <option key={campaign.value} value={campaign.value}>{campaign.label}</option>)}</select></label>
+                    <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Presentación</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.presentation} onChange={(event) => setProspectForm((current) => ({ ...current, presentation: event.target.value }))} /></label>
                     <label className="sm:col-span-2 text-sm text-stone-700"><span className="mb-2 block">Observaciones</span><textarea className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3" value={prospectForm.notes} onChange={(event) => setProspectForm((current) => ({ ...current, notes: event.target.value }))} /></label>
                   </div>
                   {!isMobileLayout ? (
@@ -1962,7 +2027,11 @@ export function SystemMarketingPage() {
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Resumen</p>
                     <div className="mt-3 space-y-2 text-sm text-stone-700">
                       <p><span className="font-semibold text-ink">Contacto:</span> {selectedProspect.fullName}</p>
-                      <p><span className="font-semibold text-ink">Instagram:</span> {normalizeInstagramLabel(selectedProspect.instagram)}</p>
+                      <p><span className="font-semibold text-ink">Instagram:</span> {renderExternalLink(selectedProspect.instagram, normalizeInstagramLabel(selectedProspect.instagram), 'instagram')}</p>
+                      <p><span className="font-semibold text-ink">Web:</span> {renderExternalLink(selectedProspect.website, selectedProspect.website?.trim() || 'Sin web')}</p>
+                      <p><span className="font-semibold text-ink">Facebook:</span> {renderExternalLink(selectedProspect.facebookUrl, selectedProspect.facebookUrl?.trim() || 'Sin Facebook')}</p>
+                      <p><span className="font-semibold text-ink">TikTok:</span> {renderExternalLink(selectedProspect.tiktokUrl, selectedProspect.tiktokUrl?.trim() || 'Sin TikTok')}</p>
+                      <p><span className="font-semibold text-ink">Ficha origen:</span> {renderExternalLink(selectedProspect.sourceUrl, selectedProspect.sourceUrl?.trim() || 'Sin fuente')}</p>
                       <p><span className="font-semibold text-ink">Ciudad:</span> {selectedProspect.city || 'Sin ciudad'}</p>
                       <p><span className="font-semibold text-ink">Último contacto:</span> {formatDateTime(resolveProspectLastContact(selectedProspect))}</p>
                     </div>
@@ -1992,6 +2061,10 @@ export function SystemMarketingPage() {
                     </select>
                   </div>
                   {copiedProspectId === selectedProspect.id ? <p className="mt-2 text-xs text-emerald-700">Link copiado.</p> : null}
+                </div>
+                <div className="rounded-[1.5rem] border border-stone-200 bg-white p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Presentación</p>
+                  <p className="mt-3 whitespace-pre-wrap text-sm text-stone-700">{selectedProspect.presentation?.trim() || 'Sin presentación cargada.'}</p>
                 </div>
               </DetailShell>
             ) : null}

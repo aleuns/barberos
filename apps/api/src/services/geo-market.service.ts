@@ -227,7 +227,7 @@ export async function listGeoCities(input: {
         { province: { name: 'asc' } },
         { name: 'asc' },
       ],
-      take: input.take ?? 200,
+      take: input.take,
     });
   } catch (error) {
     if (isGeoMarketStorageUnavailable(error)) {
