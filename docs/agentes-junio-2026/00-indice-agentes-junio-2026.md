@@ -61,6 +61,12 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
    - Atribución mínima persistida en register con `campaign`, `ref`, `code` y `utm_*`.
    - Rutas y UI mínimas de Superadmin para operar marketing sin tocar pagos ni overlays.
 
+10. `10-relevamiento-conversation-engine-devops-y-agentes.md`
+   - Estado real del `Conversation Engine` implementado en código.
+   - Evaluación de reutilización para Bot DevOps interno y agentes tipo Qwen/Copilot.
+   - Brechas de modelos, endpoints, UI y tests.
+   - Roadmap seguro para bitácoras, prompts, runner aislado y futuras aprobaciones.
+
 ## Reglas generales consolidadas
 
 - No tocar pagos, Mercado Pago, Rebill ni provider selection salvo pedido explícito.
