@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { env } from '../lib/env';
+import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { secretService } from './secret.service';
 import { systemSettingsService } from './system-settings.service';
@@ -498,15 +499,77 @@ function buildGraphApiUrl(path: string) {
   return `https://graph.facebook.com/v23.0/${path}`;
 }
 
-async function parseErrorMessage(response: Response) {
-  const rawBody = await response.text();
+function resolveOutboundRecipientAliases() {
+  const raw = env.WHATSAPP_OUTBOUND_RECIPIENT_ALIASES?.trim();
+  if (!raw) {
+    return {} as Record<string, string>;
+  }
 
   try {
-    const parsed = JSON.parse(rawBody) as { error?: { message?: string; code?: string | number } };
-    return parsed.error?.message ?? rawBody;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {} as Record<string, string>;
+    }
+
+    return Object.fromEntries(
+      Object.entries(parsed)
+        .flatMap(([source, target]) => {
+          const normalizedSource = normalizePhone(source);
+          const normalizedTarget = typeof target === 'string' ? normalizePhone(target) : null;
+          return normalizedSource && normalizedTarget ? [[normalizedSource, normalizedTarget]] : [];
+        }),
+    );
   } catch {
-    return rawBody;
+    return {} as Record<string, string>;
   }
+}
+
+function resolveOutboundRecipient(to: string) {
+  const normalized = normalizePhone(to);
+  if (!normalized) {
+    return to;
+  }
+
+  return resolveOutboundRecipientAliases()[normalized] ?? to;
+}
+
+async function parseMetaError(response: Response) {
+  const rawBody = await response.text();
+  const fallbackMessage = rawBody || response.statusText || 'Unknown Meta Cloud API error';
+
+  try {
+    const parsed = JSON.parse(rawBody) as {
+      error?: {
+        message?: string;
+        code?: string | number;
+        error_data?: {
+          details?: string;
+        };
+      };
+    };
+
+    return {
+      status: response.status,
+      code: parsed.error?.code ?? null,
+      message: parsed.error?.message ?? fallbackMessage,
+      details: parsed.error?.error_data?.details ?? null,
+    };
+  } catch {
+    return {
+      status: response.status,
+      code: null,
+      message: fallbackMessage,
+      details: null,
+    };
+  }
+}
+
+function formatMetaError(error: { status: number; code: string | number | null; message: string; details: string | null }) {
+  const headline = error.code === null
+    ? `WhatsApp Cloud API request failed with status ${error.status}`
+    : `WhatsApp Cloud API request failed with status ${error.status} (code ${error.code})`;
+  const detailLine = error.details && error.details !== error.message ? ` Details: ${error.details}` : '';
+  return `${headline}: ${error.message}${detailLine}`;
 }
 
 export async function validateWhatsAppConnection() {
@@ -524,7 +587,15 @@ export async function validateWhatsAppConnection() {
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
+    const metaError = await parseMetaError(response);
+    console.error('[whatsapp-config] Meta Cloud API error', {
+      context: 'validateWhatsAppConnection',
+      status: metaError.status,
+      code: metaError.code,
+      message: metaError.message,
+      details: metaError.details,
+    });
+    throw new Error(formatMetaError(metaError));
   }
 
   const body = await response.json() as {
@@ -562,6 +633,8 @@ export async function sendWhatsAppTestMessage(input: { to: string; message: stri
     throw error;
   }
 
+  const outboundRecipient = resolveOutboundRecipient(input.to);
+
   const response = await fetch(buildGraphApiUrl(`${encodeURIComponent(config.phoneNumberId)}/messages`), {
     method: 'POST',
     headers: {
@@ -571,7 +644,7 @@ export async function sendWhatsAppTestMessage(input: { to: string; message: stri
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: input.to,
+      to: outboundRecipient,
       type: 'text',
       text: {
         preview_url: false,
@@ -581,7 +654,17 @@ export async function sendWhatsAppTestMessage(input: { to: string; message: stri
   });
 
   if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
+    const metaError = await parseMetaError(response);
+    console.error('[whatsapp-config] Meta Cloud API error', {
+      context: 'sendWhatsAppTestMessage',
+      requestedRecipient: input.to,
+      outboundRecipient,
+      status: metaError.status,
+      code: metaError.code,
+      message: metaError.message,
+      details: metaError.details,
+    });
+    throw new Error(formatMetaError(metaError));
   }
 
   const body = await response.json() as {

@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { env } from '../lib/env';
-import { whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
+import { sendWhatsAppTestMessage, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
 
 type AssistedBookingFixture = {
   ownerId: string;
@@ -29,6 +29,7 @@ const originalWhatsAppEnv = {
   verifyToken: env.WHATSAPP_VERIFY_TOKEN,
   appSecret: env.WHATSAPP_APP_SECRET,
   webhookUrl: env.WHATSAPP_WEBHOOK_URL,
+  outboundRecipientAliases: env.WHATSAPP_OUTBOUND_RECIPIENT_ALIASES,
 };
 
 function signRawBody(rawBody: string, appSecret: string) {
@@ -86,6 +87,7 @@ function setWhatsAppEnv(appSecret: string) {
   env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
   env.WHATSAPP_APP_SECRET = appSecret;
   env.WHATSAPP_WEBHOOK_URL = 'https://example.com/api/communications/whatsapp/webhook';
+  env.WHATSAPP_OUTBOUND_RECIPIENT_ALIASES = undefined;
 }
 
 function restoreWhatsAppEnv() {
@@ -97,6 +99,7 @@ function restoreWhatsAppEnv() {
   env.WHATSAPP_VERIFY_TOKEN = originalWhatsAppEnv.verifyToken;
   env.WHATSAPP_APP_SECRET = originalWhatsAppEnv.appSecret;
   env.WHATSAPP_WEBHOOK_URL = originalWhatsAppEnv.webhookUrl;
+  env.WHATSAPP_OUTBOUND_RECIPIENT_ALIASES = originalWhatsAppEnv.outboundRecipientAliases;
 }
 
 async function latestAudit(action: string) {
@@ -255,6 +258,93 @@ test.after(async () => {
 
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
+});
+
+test('sendWhatsAppTestMessage aplica alias outbound configurado', async () => {
+  setWhatsAppEnv('1234567890abcdef1234567890abcdef');
+  env.WHATSAPP_OUTBOUND_RECIPIENT_ALIASES = '{"5492915044843":"54291155044843"}';
+
+  let sentBody: Record<string, unknown> | null = null;
+  globalThis.fetch = async (_input, init) => {
+    sentBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.alias' }], contacts: [{ wa_id: '54291155044843' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const result = await sendWhatsAppTestMessage({
+    to: '5492915044843',
+    message: 'hola',
+  });
+
+  assert.equal(sentBody?.['to'], '54291155044843');
+  assert.equal(result.waId, '54291155044843');
+});
+
+test('sendWhatsAppTestMessage sin alias no modifica destinatario', async () => {
+  setWhatsAppEnv('abcdef1234567890abcdef1234567890');
+
+  let sentBody: Record<string, unknown> | null = null;
+  globalThis.fetch = async (_input, init) => {
+    sentBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.no-alias' }], contacts: [{ wa_id: '5492915044843' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  await sendWhatsAppTestMessage({
+    to: '5492915044843',
+    message: 'hola',
+  });
+
+  assert.equal(sentBody?.['to'], '5492915044843');
+});
+
+test('sendWhatsAppTestMessage propaga error Meta 131030 con detalle útil y sin token', async () => {
+  setWhatsAppEnv('fedcba0987654321fedcba0987654321');
+
+  const originalConsoleError = console.error;
+  const logged: unknown[] = [];
+  console.error = (...args: unknown[]) => {
+    logged.push(args);
+  };
+
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: {
+      message: 'Recipient phone number not in allowed list.',
+      code: 131030,
+      error_data: {
+        details: 'The recipient phone number is not in the allowed list for this Meta test number.',
+      },
+    },
+  }), {
+    status: 400,
+    headers: { 'content-type': 'application/json' },
+  });
+
+  try {
+    await assert.rejects(
+      () => sendWhatsAppTestMessage({ to: '5492915044843', message: 'hola' }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /131030/);
+        assert.match(error.message, /Recipient phone number not in allowed list/);
+        assert.match(error.message, /allowed list for this Meta test number/);
+        assert.doesNotMatch(error.message, /whatsapp-access-token-test/);
+        return true;
+      },
+    );
+
+    assert.equal(logged.length > 0, true);
+    const serialized = JSON.stringify(logged);
+    assert.match(serialized, /131030/);
+    assert.match(serialized, /Recipient phone number not in allowed list/);
+    assert.doesNotMatch(serialized, /whatsapp-access-token-test/);
+  } finally {
+    console.error = originalConsoleError;
+  }
 });
 
 test('GET handshake devuelve hub.challenge cuando verify token coincide', async () => {
