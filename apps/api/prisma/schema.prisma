@@ -600,6 +600,69 @@ enum CommunicationWebhookProcessingStatus {
   FAILED
 }
 
+enum DevOpsAuthorizedSenderRole {
+  OWNER
+  APPROVER
+  VIEWER
+}
+
+enum DevOpsJobSource {
+  WHATSAPP
+}
+
+enum DevOpsJobStatus {
+  PENDING
+  CLAIMED
+  RUNNING_COPILOT
+  CHANGES_READY
+  BLOCKED_SENSITIVE_CHANGE
+  VALIDATING
+  VALIDATION_FAILED
+  READY_FOR_REVIEW
+  DEPLOY_APPROVAL_PENDING
+  DEPLOYING
+  DEPLOYED
+  FAILED
+  FAILED_DIRTY_REPO
+  FAILED_DEPLOY_NOT_CONFIGURED
+  CANCELLED
+}
+
+enum DevOpsJobRiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum DevOpsJobEventType {
+  CREATED
+  CLAIMED
+  STATUS_NOTE
+  COPILOT_STARTED
+  COPILOT_FINISHED
+  GUARDRAIL_BLOCKED
+  VALIDATION_RECORDED
+  REPORT_RECEIVED
+  CANCELLED
+  DEPLOY_APPROVAL_REQUESTED
+  DEPLOY_STARTED
+  DEPLOY_FINISHED
+  SYSTEM
+}
+
+enum DevOpsApprovalType {
+  FUNCTIONAL
+  DEPLOY
+}
+
+enum DevOpsApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 enum PublicBookingLeadStatus {
   NEW
   CONTACTED
@@ -2523,6 +2586,104 @@ model CommunicationWebhookEvent {
   @@index([processingStatus, receivedAt])
   @@index([providerEventId])
   @@index([phoneNumberId, receivedAt])
+}
+
+model DevOpsAuthorizedSender {
+  id         String                     @id @default(cuid())
+  phoneE164  String                     @unique
+  displayName String
+  role       DevOpsAuthorizedSenderRole @default(VIEWER)
+  active     Boolean                    @default(true)
+  createdAt  DateTime                   @default(now())
+  updatedAt  DateTime                   @updatedAt
+
+  @@index([active, role, createdAt])
+}
+
+model DevOpsWorker {
+  id               String      @id @default(cuid())
+  slug             String      @unique
+  displayName      String
+  machineName      String
+  repoPath         String
+  capabilitiesJson Json?
+  canDeploy        Boolean     @default(false)
+  active           Boolean     @default(true)
+  lastSeenAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  claimedJobs      DevOpsJob[] @relation("DevOpsJobClaimedByWorker")
+
+  @@index([active, slug])
+  @@index([active, lastSeenAt])
+}
+
+model DevOpsJob {
+  id                         String              @id @default(cuid())
+  code                       String              @unique
+  source                     DevOpsJobSource     @default(WHATSAPP)
+  requestedByPhone           String
+  requestedByPhoneNormalized String?
+  sourceThreadId             String?
+  sourceMessageId            String?
+  targetWorkerSlug           String?
+  claimedByWorkerId          String?
+  prompt                     String
+  normalizedPrompt           String
+  status                     DevOpsJobStatus     @default(PENDING)
+  riskLevel                  DevOpsJobRiskLevel  @default(LOW)
+  branchName                 String?
+  stdoutSnippet              String?
+  stderrSnippet              String?
+  exitCode                   Int?
+  changedFilesJson           Json?
+  diffStat                   String?
+  validationJson             Json?
+  deployRequestedAt          DateTime?
+  deployApprovedAt           DateTime?
+  deployStartedAt            DateTime?
+  deployFinishedAt           DateTime?
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
+  startedAt                  DateTime?
+  finishedAt                 DateTime?
+  claimedByWorker            DevOpsWorker?       @relation("DevOpsJobClaimedByWorker", fields: [claimedByWorkerId], references: [id], onDelete: SetNull)
+  events                     DevOpsJobEvent[]
+  approvals                  DevOpsApproval[]
+
+  @@index([status, createdAt])
+  @@index([targetWorkerSlug, status, createdAt])
+  @@index([claimedByWorkerId, status, createdAt])
+  @@index([requestedByPhoneNormalized, createdAt])
+}
+
+model DevOpsJobEvent {
+  id           String              @id @default(cuid())
+  jobId         String
+  type         DevOpsJobEventType
+  message      String
+  metadataJson Json?
+  createdAt    DateTime            @default(now())
+  job          DevOpsJob           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+  @@index([type, createdAt])
+}
+
+model DevOpsApproval {
+  id                        String               @id @default(cuid())
+  jobId                      String
+  type                      DevOpsApprovalType
+  status                    DevOpsApprovalStatus @default(PENDING)
+  requiredPhrase            String
+  approvedByPhone           String?
+  approvedByPhoneNormalized String?
+  approvedAt                DateTime?
+  createdAt                 DateTime             @default(now())
+  job                       DevOpsJob            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, type, createdAt])
+  @@index([status, createdAt])
 }
 
 model AuthChallenge {

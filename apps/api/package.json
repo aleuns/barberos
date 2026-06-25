@@ -31,6 +31,7 @@
     "seed:superadmin": "tsx prisma/seed-superadmin.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
     "seed:dev": "tsx prisma/seed-dev.ts",
+    "seed:devops": "tsx prisma/seed-devops.ts",
     "seed:cleanup-legacy-domain": "tsx prisma/cleanup-legacy-seed-domain.ts"
   },
   "dependencies": {

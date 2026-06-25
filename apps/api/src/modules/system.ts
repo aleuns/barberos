@@ -22,6 +22,7 @@ import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
 import { getMaskedWhatsAppRuntimeConfig, importWhatsAppConfigFromEnv, storeWhatsAppLastError, validateWhatsAppConnection, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
 import { getConversationEngineStatus, getConversationThreadMessages, getConversationThreadResolutionCandidates, listConversationThreads, resolveConversationThreadManually, sendConversationTextMessage } from '../services/conversation-engine.service';
+import { claimDevOpsJob, getDevOpsDeployApproval, getNextDevOpsJobForWorker, recordDevOpsJobEvent, recordDevOpsWorkerHeartbeat, reportDevOpsDeploy, reportDevOpsJobExecution, validateDevOpsWorkerToken } from '../services/devops.service';
 import {
   buildSubscriptionProviderSelectionContext,
   defaultSubscriptionProviderPolicy,
@@ -280,6 +281,46 @@ const resolveConversationThreadSchema = z.object({
   barberiaId: z.string().trim().min(1).nullable().optional(),
   sucursalId: z.string().trim().min(1).nullable().optional(),
   resolutionSource: z.string().trim().min(3).max(100).nullable().optional(),
+});
+
+const devOpsWorkerParamsSchema = z.object({
+  slug: z.string().trim().min(1),
+});
+
+const devOpsJobParamsSchema = z.object({
+  id: z.string().trim().min(1),
+});
+
+const devOpsWorkerHeartbeatSchema = z.object({
+  machineName: z.string().trim().min(1).optional(),
+  repoPath: z.string().trim().min(1).optional(),
+  capabilitiesJson: z.unknown().optional(),
+  canDeploy: z.boolean().optional(),
+});
+
+const devOpsJobEventSchema = z.object({
+  type: z.enum(['CREATED', 'CLAIMED', 'STATUS_NOTE', 'COPILOT_STARTED', 'COPILOT_FINISHED', 'GUARDRAIL_BLOCKED', 'VALIDATION_RECORDED', 'REPORT_RECEIVED', 'CANCELLED', 'DEPLOY_APPROVAL_REQUESTED', 'DEPLOY_STARTED', 'DEPLOY_FINISHED', 'SYSTEM']),
+  message: z.string().trim().min(1).max(1000),
+  metadataJson: z.unknown().optional(),
+});
+
+const devOpsJobReportSchema = z.object({
+  status: z.enum(['PENDING', 'CLAIMED', 'RUNNING_COPILOT', 'CHANGES_READY', 'BLOCKED_SENSITIVE_CHANGE', 'VALIDATING', 'VALIDATION_FAILED', 'READY_FOR_REVIEW', 'DEPLOY_APPROVAL_PENDING', 'DEPLOYING', 'DEPLOYED', 'FAILED', 'FAILED_DIRTY_REPO', 'FAILED_DEPLOY_NOT_CONFIGURED', 'CANCELLED']),
+  branchName: z.string().trim().min(1).nullable().optional(),
+  stdoutSnippet: z.string().trim().min(1).nullable().optional(),
+  stderrSnippet: z.string().trim().min(1).nullable().optional(),
+  exitCode: z.number().int().nullable().optional(),
+  changedFilesJson: z.unknown().optional(),
+  diffStat: z.string().trim().min(1).nullable().optional(),
+  validationJson: z.unknown().optional(),
+});
+
+const devOpsDeployReportSchema = z.object({
+  status: z.enum(['DEPLOYING', 'DEPLOYED', 'FAILED', 'FAILED_DEPLOY_NOT_CONFIGURED']),
+  stdoutSnippet: z.string().trim().min(1).nullable().optional(),
+  stderrSnippet: z.string().trim().min(1).nullable().optional(),
+  exitCode: z.number().int().nullable().optional(),
+  validationJson: z.unknown().optional(),
 });
 
 const systemUsersQuerySchema = z.object({
@@ -2050,6 +2091,148 @@ async function attachRebillConfigToPlans(items: Awaited<ReturnType<typeof listPl
 
 export async function registerSystemRoutes(app: FastifyInstance) {
   const systemAccess = { preHandler: [requireAuth, requireSuperadmin] };
+
+  async function requireDevOpsWorkerAccess(request: { headers: Record<string, unknown> }, slug: string) {
+    const rawHeader = request.headers['x-devops-worker-token'];
+    const token = typeof rawHeader === 'string'
+      ? rawHeader
+      : Array.isArray(rawHeader) && typeof rawHeader[0] === 'string'
+        ? rawHeader[0]
+        : undefined;
+
+    if (!validateDevOpsWorkerToken(slug, token)) {
+      const error = new Error('Unauthorized worker token');
+      (error as Error & { statusCode?: number }).statusCode = 401;
+      throw error;
+    }
+  }
+
+  app.post('/system/devops/workers/:slug/heartbeat', async (request) => {
+    const params = devOpsWorkerParamsSchema.parse(request.params ?? {});
+    await requireDevOpsWorkerAccess(request, params.slug);
+    const input = devOpsWorkerHeartbeatSchema.parse(request.body ?? {});
+    return recordDevOpsWorkerHeartbeat(params.slug, {
+      machineName: input.machineName,
+      repoPath: input.repoPath,
+      capabilitiesJson: (input.capabilitiesJson ?? undefined) as Prisma.InputJsonValue | undefined,
+      canDeploy: input.canDeploy,
+    });
+  });
+
+  app.get('/system/devops/workers/:slug/next', async (request, reply) => {
+    const params = devOpsWorkerParamsSchema.parse(request.params ?? {});
+    await requireDevOpsWorkerAccess(request, params.slug);
+
+    try {
+      const job = await getNextDevOpsJobForWorker(params.slug);
+      return { job };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'DEVOPS_WORKER_NOT_FOUND') {
+        return reply.code(404).send({ message: 'Worker DevOps no encontrado.' });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/system/devops/jobs/:id/claim', async (request, reply) => {
+    const params = devOpsJobParamsSchema.parse(request.params ?? {});
+    const body = devOpsWorkerParamsSchema.parse(request.body ?? {});
+    await requireDevOpsWorkerAccess(request, body.slug);
+
+    try {
+      return await claimDevOpsJob(params.id, body.slug);
+    } catch (error) {
+      if (error instanceof Error && ['DEVOPS_JOB_NOT_FOUND', 'DEVOPS_JOB_TARGET_MISMATCH'].includes(error.name)) {
+        return reply.code(404).send({ message: 'Job DevOps no disponible para ese worker.' });
+      }
+      if (error instanceof Error && ['DEVOPS_JOB_ALREADY_CLAIMED', 'DEVOPS_JOB_NOT_CLAIMABLE'].includes(error.name)) {
+        return reply.code(409).send({ message: 'El job DevOps ya no se puede reclamar.' });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/system/devops/jobs/:id/event', async (request, reply) => {
+    const params = devOpsJobParamsSchema.parse(request.params ?? {});
+    const query = devOpsWorkerParamsSchema.parse(request.query ?? {});
+    await requireDevOpsWorkerAccess(request, query.slug);
+    const input = devOpsJobEventSchema.parse(request.body ?? {});
+
+    try {
+      return await recordDevOpsJobEvent(params.id, query.slug, {
+        type: input.type,
+        message: input.message,
+        metadataJson: (input.metadataJson ?? undefined) as Prisma.InputJsonValue | undefined,
+      });
+    } catch (error) {
+      if (error instanceof Error && ['DEVOPS_JOB_NOT_FOUND', 'DEVOPS_JOB_CLAIM_MISMATCH'].includes(error.name)) {
+        return reply.code(409).send({ message: 'No pudimos registrar el evento del job.' });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/system/devops/jobs/:id/report', async (request, reply) => {
+    const params = devOpsJobParamsSchema.parse(request.params ?? {});
+    const query = devOpsWorkerParamsSchema.parse(request.query ?? {});
+    await requireDevOpsWorkerAccess(request, query.slug);
+    const input = devOpsJobReportSchema.parse(request.body ?? {});
+
+    try {
+      return await reportDevOpsJobExecution(params.id, query.slug, {
+        status: input.status,
+        branchName: input.branchName,
+        stdoutSnippet: input.stdoutSnippet,
+        stderrSnippet: input.stderrSnippet,
+        exitCode: input.exitCode,
+        changedFilesJson: (input.changedFilesJson ?? undefined) as Prisma.InputJsonValue | undefined,
+        diffStat: input.diffStat,
+        validationJson: (input.validationJson ?? undefined) as Prisma.InputJsonValue | undefined,
+      });
+    } catch (error) {
+      if (error instanceof Error && ['DEVOPS_JOB_NOT_FOUND', 'DEVOPS_JOB_CLAIM_MISMATCH'].includes(error.name)) {
+        return reply.code(409).send({ message: 'No pudimos guardar el reporte del job.' });
+      }
+      throw error;
+    }
+  });
+
+  app.get('/system/devops/jobs/:id/deploy-approval', async (request, reply) => {
+    const params = devOpsJobParamsSchema.parse(request.params ?? {});
+    const query = devOpsWorkerParamsSchema.parse(request.query ?? {});
+    await requireDevOpsWorkerAccess(request, query.slug);
+
+    try {
+      return await getDevOpsDeployApproval(params.id, query.slug);
+    } catch (error) {
+      if (error instanceof Error && ['DEVOPS_JOB_NOT_FOUND', 'DEVOPS_JOB_TARGET_MISMATCH'].includes(error.name)) {
+        return reply.code(404).send({ message: 'No pudimos resolver la aprobación de deploy.' });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/system/devops/jobs/:id/deploy-report', async (request, reply) => {
+    const params = devOpsJobParamsSchema.parse(request.params ?? {});
+    const query = devOpsWorkerParamsSchema.parse(request.query ?? {});
+    await requireDevOpsWorkerAccess(request, query.slug);
+    const input = devOpsDeployReportSchema.parse(request.body ?? {});
+
+    try {
+      return await reportDevOpsDeploy(params.id, query.slug, {
+        status: input.status,
+        stdoutSnippet: input.stdoutSnippet,
+        stderrSnippet: input.stderrSnippet,
+        exitCode: input.exitCode,
+        validationJson: (input.validationJson ?? undefined) as Prisma.InputJsonValue | undefined,
+      });
+    } catch (error) {
+      if (error instanceof Error && ['DEVOPS_JOB_NOT_FOUND', 'DEVOPS_JOB_CLAIM_MISMATCH', 'DEVOPS_WORKER_CANNOT_DEPLOY'].includes(error.name)) {
+        return reply.code(409).send({ message: 'No pudimos guardar el reporte de deploy.' });
+      }
+      throw error;
+    }
+  });
 
   app.get('/system/health', systemAccess, async () => {
     const [database, backups, payments, disk, activeAlerts] = await Promise.all([
