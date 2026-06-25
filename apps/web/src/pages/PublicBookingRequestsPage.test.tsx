@@ -10,6 +10,16 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicBookingRequestsPage, formatLocalDateInput, formatLocalTimeInput } from './PublicBookingRequestsPage';
 
+const mobileState = vi.hoisted(() => ({ isMobileLayout: false }));
+
+vi.mock('../shared/hooks/useIsMobileLayout', () => ({
+  useIsMobileLayout: () => mobileState.isMobileLayout,
+}));
+
+vi.mock('../shared/mobile/MobileOperationalChromeContext', () => ({
+  useMobileOperationalChrome: vi.fn(),
+}));
+
 const { getMock, postMock, patchMock, setSelectedDateSpy, refreshAgendaSpy, authState, agendaStore } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
@@ -1010,5 +1020,84 @@ describe('PublicBookingRequestsPage waiting WhatsApp workflow', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('Ale')).not.toBeNull());
     expect(screen.queryByText(/Cliente vinculado/)).not.toBeNull();
     expect(screen.queryByText(/Rodolfo Moreno/)).not.toBeNull();
+  });
+});
+
+describe('PublicBookingRequestsPage mobile layout', () => {
+  beforeEach(() => {
+    mobileState.isMobileLayout = true;
+    getMock.mockReset();
+    postMock.mockReset();
+    patchMock.mockReset();
+    authState.loading = false;
+    authState.activeBarberiaId = 'barberia-1';
+    authState.activeSucursalId = 'sucursal-1';
+    authState.allSucursales = false;
+    agendaStore.turnosByKey = {};
+
+    getMock.mockImplementation(async (url: string) => {
+      if (url === '/public-booking-requests') {
+        return { data: [timezoneRequest] };
+      }
+      if (url === `/public-booking-requests/${timezoneRequest.id}`) {
+        return { data: timezoneRequest };
+      }
+      throw new Error(`Unexpected GET ${url}`);
+    });
+    postMock.mockResolvedValue({ data: { ok: true, turnoId: 'turno-mobile-1' } });
+    patchMock.mockResolvedValue({ data: timezoneRequest });
+  });
+
+  afterEach(() => {
+    mobileState.isMobileLayout = false;
+    cleanup();
+  });
+
+  it('muestra MobileEditActionBar con botones Editar y Aprobar al seleccionar una solicitud pendiente', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Solicitud de Juan' })).not.toBeNull());
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeTruthy();
+  });
+
+  it('el botón secundario Editar activa el modo edición y cambia las etiquetas del MobileEditActionBar', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeTruthy();
+  });
+
+  it('el botón primario Aprobar dispara el flujo de aprobación', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aprobar' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Aprobar' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(`/public-booking-requests/${timezoneRequest.id}/approve`, {}));
   });
 });

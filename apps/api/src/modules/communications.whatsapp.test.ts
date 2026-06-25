@@ -18,6 +18,8 @@ type AssistedBookingFixture = {
   publicRef: string;
 };
 
+const originalFetch = globalThis.fetch;
+
 const originalWhatsAppEnv = {
   provider: env.WHATSAPP_PROVIDER,
   enabled: env.WHATSAPP_ENABLED,
@@ -68,6 +70,11 @@ async function cleanupWhatsAppConfig() {
   await prisma.communicationWebhookEvent.deleteMany();
   await prisma.conversationMessage.deleteMany();
   await prisma.conversationThread.deleteMany();
+  await prisma.devOpsApproval.deleteMany();
+  await prisma.devOpsJobEvent.deleteMany();
+  await prisma.devOpsJob.deleteMany();
+  await prisma.devOpsWorker.deleteMany();
+  await prisma.devOpsAuthorizedSender.deleteMany();
 }
 
 function setWhatsAppEnv(appSecret: string) {
@@ -202,8 +209,8 @@ async function createAssistedBookingFixture(): Promise<AssistedBookingFixture> {
       customerPhone: '5491166667777',
       contactPhoneNormalized: '5491166667777',
       customerEmail: 'camila@example.com',
-      requestedStartsAt: new Date('2026-05-20T15:00:00.000Z'),
-      requestedEndsAt: new Date('2026-05-20T15:30:00.000Z'),
+      requestedStartsAt: new Date('2026-07-20T15:00:00.000Z'),
+      requestedEndsAt: new Date('2026-07-20T15:30:00.000Z'),
       message: 'Solicitud desde la landing',
       status: 'WAITING_WHATSAPP_CONFIRMATION',
       source: 'PUBLIC_LANDING',
@@ -233,12 +240,21 @@ async function cleanupAssistedBookingFixture(fixture: AssistedBookingFixture) {
 test.beforeEach(async () => {
   restoreWhatsAppEnv();
   await cleanupWhatsAppConfig();
+  globalThis.fetch = async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.test' }], contacts: [{ wa_id: '5492915044843' }] }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
 });
 
 test.after(async () => {
   restoreWhatsAppEnv();
   await cleanupWhatsAppConfig();
+  globalThis.fetch = originalFetch;
   await prisma.$disconnect();
+});
+
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
 });
 
 test('GET handshake devuelve hub.challenge cuando verify token coincide', async () => {
@@ -471,6 +487,123 @@ test('POST firmado con mensaje inbound persiste CommunicationWebhookEvent y Conv
     assert.equal(storedEvent.externalContactId, '5491122334455');
     assert.equal(storedEvent.processingStatus, 'PROCESSED');
     assert.equal(storedMessage.textBody, 'Hola desde WhatsApp');
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST firmado con /dev autorizado crea DevOpsJob y responde por WhatsApp', async () => {
+  setWhatsAppEnv('aabbccddeeff00112233445566778899');
+  await prisma.devOpsAuthorizedSender.create({
+    data: {
+      phoneE164: '+5492915044843',
+      displayName: 'Alejandro DevOps',
+      role: 'OWNER',
+      active: true,
+    },
+  });
+  await prisma.devOpsWorker.create({
+    data: {
+      slug: 'barberos',
+      displayName: 'Barberos Local Worker',
+      machineName: 'local-barberos',
+      repoPath: '/home/alejandro/dev/barberos',
+      canDeploy: false,
+      active: true,
+    },
+  });
+
+  let outboundCalls = 0;
+  globalThis.fetch = async (_input, init) => {
+    outboundCalls += 1;
+    assert.equal(init?.method, 'POST');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.devops' }], contacts: [{ wa_id: '5492915044843' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const app = await buildServer();
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: '123456789' },
+              contacts: [{ wa_id: '5492915044843', profile: { name: 'Alejandro' } }],
+              messages: [{ id: 'wamid-inbound-dev-1', from: '5492915044843', timestamp: '1719180000', text: { body: '/dev @barberos revisar página pública y correr build focal' } }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const job = await prisma.devOpsJob.findFirstOrThrow({
+      where: { requestedByPhoneNormalized: '5492915044843' },
+      include: { events: true },
+    });
+    assert.equal(job.code, 'DEV-001');
+    assert.equal(job.targetWorkerSlug, 'barberos');
+    assert.equal(job.status, 'PENDING');
+    assert.equal(job.sourceMessageId !== null, true);
+    assert.equal(job.events[0]?.type, 'CREATED');
+    assert.equal(outboundCalls > 0, true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST firmado con /dev no autorizado no crea job y registra intento técnico', async () => {
+  setWhatsAppEnv('aabbccddeeff00112233445566778899');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: '123456789' },
+              contacts: [{ wa_id: '5491110001111', profile: { name: 'Intruso' } }],
+              messages: [{ id: 'wamid-inbound-dev-2', from: '5491110001111', timestamp: '1719180001', text: { body: '/dev tocar producción' } }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const jobs = await prisma.devOpsJob.count();
+    assert.equal(jobs, 0);
+    const audit = await latestAudit('DEVOPS_WHATSAPP_UNAUTHORIZED_ATTEMPT');
+    assert.ok(audit);
   } finally {
     await app.close();
   }

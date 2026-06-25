@@ -13,6 +13,9 @@
     "dev:api": "npm run dev -w @barberos/api",
     "dev:web": "npm run dev -w @barberos/web",
     "dev:landing": "npm run dev -w @barberos/landing",
+    "devops:worker": "tsx tools/devops-worker/worker.ts",
+    "devops:worker:barberos": "DEVOPS_WORKER_SLUG=barberos DEVOPS_REPO_PATH=/home/alejandro/dev/barberos npm run devops:worker",
+    "devops:worker:barber": "DEVOPS_WORKER_SLUG=barber DEVOPS_REPO_PATH=/home/alejandro/dev/barber npm run devops:worker",
     "build:landing": "npm run build -w @barberos/landing",
     "preview:landing": "npm run preview -w @barberos/landing",
     "mercadopago:whoami": "npm run mercadopago:whoami -w @barberos/api",
@@ -24,10 +27,12 @@
     "seed": "node -e \"console.error('Generic seed disabled. Use npm run seed:superadmin, npm run seed:demo or npm run seed:dev.'); process.exit(1)\"",
     "seed:superadmin": "npm run seed:superadmin -w @barberos/api",
     "seed:demo": "npm run seed:demo -w @barberos/api",
-    "seed:dev": "npm run seed:dev -w @barberos/api"
+    "seed:dev": "npm run seed:dev -w @barberos/api",
+    "seed:devops": "npm run seed:devops -w @barberos/api"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "tsx": "^4.19.4",
     "typescript": "^5.8.3"
   }
 }

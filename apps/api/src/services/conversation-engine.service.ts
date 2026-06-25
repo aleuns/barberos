@@ -3,6 +3,7 @@ import { CommunicationWebhookProcessingStatus, ConversationDirection, Conversati
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { resolveCommunicationProvider, type ConversationActorKind, type ConversationChannel, type ConversationProvider, type ConversationSendTextInput } from './communication-providers.service';
+import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleIncomingWhatsappAssistedBookingMessage } from './public-booking';
 import { systemSettingsService } from './system-settings.service';
 
@@ -1340,6 +1341,13 @@ export async function ingestWhatsAppWebhook(input: {
     });
 
     if (event.kind === 'message') {
+      await handleIncomingDevOpsWhatsAppCommand({
+        phoneNumber: event.phoneNumber ?? '',
+        text: event.text ?? '',
+        sourceThreadId: thread.id,
+        sourceMessageId: storedMessage.id,
+      });
+
       const bookingMatch = await handleIncomingWhatsappAssistedBookingMessage({
         text: event.text,
         phoneNumber: event.phoneNumber,
