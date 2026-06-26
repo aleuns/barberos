@@ -69,6 +69,10 @@ const basePortalResponse = {
     canCancel: true,
     confirmLabel: 'Confirmar que me sirve',
     cancelLabel: 'Cancelar solicitud',
+    changeMode: 'REQUEST_CHANGE',
+    rebookLabel: 'Reservar nuevo turno',
+    rebookPath: '/turnos/barberia-norte',
+    portalActionUnavailableReason: null,
   },
 } as const;
 
@@ -124,5 +128,102 @@ describe('PublicBookingCustomerPortalPage', () => {
 
     expect(screen.getByText('Avisamos al salón que este horario te sirve.')).not.toBeNull();
     expect(screen.getByText('Confirmaste que el horario te sirve.')).not.toBeNull();
+  });
+
+  it('presenta cambios de turno aprobados como cancelar y reservar otro con confirmación explícita', async () => {
+    apiGetMock.mockResolvedValue({
+      data: {
+        ...basePortalResponse,
+        booking: {
+          ...basePortalResponse.booking,
+          status: 'APPROVED',
+          approvedTurno: {
+            id: 'turno_1',
+            date: '2026-05-21T00:00:00.000Z',
+            dateLabel: '21/05/2026',
+            horaInicio: '10:00',
+            horaFin: '10:30',
+            estado: 'CONFIRMADO',
+            estadoAtencion: 'PENDIENTE',
+            estadoCobro: 'PENDIENTE',
+          },
+        },
+        actions: {
+          ...basePortalResponse.actions,
+          changeMode: 'CANCEL_AND_REBOOK',
+          cancelLabel: 'Cancelar turno',
+          rebookLabel: 'Reservar nuevo turno',
+          rebookPath: '/turnos/barberia-norte',
+        },
+      },
+    });
+
+    apiPostMock.mockResolvedValue({
+      data: {
+        ...basePortalResponse,
+        booking: {
+          ...basePortalResponse.booking,
+          status: 'CANCELLED',
+          approvedTurno: {
+            id: 'turno_1',
+            date: '2026-05-21T00:00:00.000Z',
+            dateLabel: '21/05/2026',
+            horaInicio: '10:00',
+            horaFin: '10:30',
+            estado: 'CANCELADO',
+            estadoAtencion: 'CANCELADO',
+            estadoCobro: 'NO_APLICA',
+          },
+          customerActions: {
+            ...basePortalResponse.booking.customerActions,
+            cancelledAt: '2026-05-20T12:00:00.000Z',
+          },
+        },
+        actions: {
+          ...basePortalResponse.actions,
+          canRequestChange: false,
+          canCancel: false,
+          changeMode: 'CANCEL_AND_REBOOK',
+          cancelLabel: 'Cancelar turno',
+          rebookLabel: 'Reservar nuevo turno',
+          rebookPath: '/turnos/barberia-norte',
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/booking/token-demo-12345678901234567890']}>
+        <Routes>
+          <Route path="/booking/:token" element={<PublicBookingCustomerPortalPage />} />
+          <Route path="/turnos/:accountSlug" element={<div>Reserva pública</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Barbería Norte')).not.toBeNull();
+    });
+
+    expect(screen.getByText('Para elegir otro horario, primero se cancelará este turno y después podrás hacer una nueva reserva desde la página del salón.')).not.toBeNull();
+
+    const actionButton = screen.getByRole('button', { name: 'Cancelar turno y seguir con una nueva reserva' }) as HTMLButtonElement;
+    expect(actionButton.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(actionButton.disabled).toBe(false);
+
+    fireEvent.click(actionButton);
+
+    await waitFor(() => {
+      expect(apiPostMock).toHaveBeenCalledWith('/public/booking-access/token-demo-12345678901234567890/request-change', {
+        message: '',
+        requestedDate: '',
+        requestedTime: '',
+        confirmCancellation: true,
+      });
+    });
+
+    expect(screen.getByText('Tu turno fue cancelado. Para elegir un nuevo horario, hacé una nueva reserva desde la página del salón.')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Reservar nuevo turno' }).getAttribute('href')).toBe('/turnos/barberia-norte');
   });
 });

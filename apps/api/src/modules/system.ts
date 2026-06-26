@@ -21,6 +21,8 @@ import { getRebillPlanConfig } from '../services/rebill-plan-config.service';
 import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
 import { getMaskedWhatsAppRuntimeConfig, importWhatsAppConfigFromEnv, storeWhatsAppLastError, validateWhatsAppConnection, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
+import { getPlatformWhatsAppCloudApiChecklist, getPlatformWhatsAppOperationalDiagnostic, getSystemWhatsAppChannelDetail, getSystemWhatsAppChannelDiagnostic, importPlatformWhatsAppChannelFromLegacyConfig, listSystemWhatsAppChannels } from '../services/whatsapp-channel.service';
+import { runAppointmentReminder24hSweep } from '../services/appointment-whatsapp-notifications.service';
 import { getConversationEngineStatus, getConversationThreadMessages, getConversationThreadResolutionCandidates, listConversationThreads, resolveConversationThreadManually, sendConversationTextMessage } from '../services/conversation-engine.service';
 import { claimDevOpsJob, getDevOpsDeployApproval, getNextDevOpsJobForWorker, recordDevOpsJobEvent, recordDevOpsWorkerHeartbeat, reportDevOpsDeploy, reportDevOpsJobExecution, validateDevOpsWorkerToken } from '../services/devops.service';
 import {
@@ -91,6 +93,11 @@ const updatePlanCatalogSchema = z.object({
       })),
     }),
   }).optional(),
+});
+
+const appointmentReminder24hRunSchema = z.object({
+  now: z.string().datetime().optional(),
+  limit: z.number().int().min(1).max(500).optional(),
 });
 
 const importPlanEnvSchema = z.object({
@@ -4803,6 +4810,83 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/communications/whatsapp/status', systemAccess, async () => {
     return getMaskedWhatsAppRuntimeConfig();
+  });
+
+  app.get('/system/communications/whatsapp/channels', systemAccess, async () => {
+    return {
+      items: await listSystemWhatsAppChannels(),
+    };
+  });
+
+  app.get('/system/communications/whatsapp/channels/:channelId', systemAccess, async (request, reply) => {
+    const params = z.object({ channelId: z.string().trim().min(1) }).parse(request.params ?? {});
+    const detail = await getSystemWhatsAppChannelDetail(params.channelId);
+
+    if (!detail) {
+      return reply.code(404).send({ message: 'No encontramos el canal WhatsApp solicitado.' });
+    }
+
+    return detail;
+  });
+
+  app.get('/system/communications/whatsapp/channels/:channelId/diagnostic', systemAccess, async (request, reply) => {
+    const params = z.object({ channelId: z.string().trim().min(1) }).parse(request.params ?? {});
+    const detail = await getSystemWhatsAppChannelDiagnostic(params.channelId);
+
+    if (!detail) {
+      return reply.code(404).send({ message: 'No encontramos el canal WhatsApp solicitado.' });
+    }
+
+    return detail;
+  });
+
+  app.post('/system/communications/whatsapp/channels/platform/import-legacy', systemAccess, async (request, reply) => {
+    try {
+      const channel = await importPlatformWhatsAppChannelFromLegacyConfig({
+        requestedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        channel,
+      };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'WHATSAPP_PLATFORM_IMPORT_INVALID') {
+        return reply.badRequest(error.message);
+      }
+
+      throw error;
+    }
+  });
+
+  app.get('/system/communications/whatsapp/platform/diagnostic', systemAccess, async (_request, reply) => {
+    const diagnostic = await getPlatformWhatsAppOperationalDiagnostic();
+
+    if (!diagnostic) {
+      return reply.code(404).send({ message: 'No encontramos configuracion institucional WhatsApp para BarberOS.' });
+    }
+
+    return diagnostic;
+  });
+
+  app.get('/system/communications/whatsapp/platform/checklist', systemAccess, async (_request, reply) => {
+    const checklist = await getPlatformWhatsAppCloudApiChecklist();
+
+    if (!checklist) {
+      return reply.code(404).send({ message: 'No encontramos configuracion institucional WhatsApp para BarberOS.' });
+    }
+
+    return checklist;
+  });
+
+  app.post('/system/communications/whatsapp/account/appointment-reminder-24h/run', systemAccess, async (request) => {
+    const input = appointmentReminder24hRunSchema.parse(request.body ?? {});
+
+    return runAppointmentReminder24hSweep({
+      now: input.now ? new Date(input.now) : undefined,
+      limit: input.limit,
+      requestedByUserId: request.authUser?.id ?? null,
+    });
   });
 
   app.get('/system/communications/whatsapp/events', systemAccess, async (request) => {

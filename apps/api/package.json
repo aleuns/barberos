@@ -19,6 +19,7 @@
     "mercadopago:payment-diagnostics": "tsx src/scripts/mercadopago-payment-diagnostics.ts",
     "geo:import:ar": "tsx src/scripts/import-geo-ar.ts",
     "rebill:reconcile-subscriptions": "tsx src/scripts/rebill-reconcile-subscriptions.ts",
+    "whatsapp:appointment-reminder-24h": "tsx src/scripts/run-appointment-reminder-24h.ts",
     "mercadopago:import-env": "tsx src/scripts/import-mercadopago-env.ts",
     "plan-prices:import-env": "tsx src/scripts/import-plan-prices-env.ts",
     "plan-prices:update": "tsx src/scripts/update-production-plan-prices.ts",

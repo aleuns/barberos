@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
+import type { PublicBookingWhatsappHandoffStatus } from '@prisma/client';
 import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
 import { env } from '../lib/env';
 import { buildServer } from '../server';
@@ -26,6 +27,78 @@ type BookingFixture = {
   serviceBId: string;
   landingSlug: string;
 };
+
+function addUtcMinutes(date: Date, minutes: number) {
+  return new Date(date.getTime() + minutes * 60_000);
+}
+
+function setUtcTime(date: Date, hour: number, minute = 0) {
+  const copy = new Date(date);
+  copy.setUTCHours(hour, minute, 0, 0);
+  return copy;
+}
+
+function getNextWeekdayStart(dayOfWeek: number, hour: number, minute = 0, minDaysAhead = 1) {
+  const candidate = new Date();
+  candidate.setUTCDate(candidate.getUTCDate() + minDaysAhead);
+  candidate.setUTCHours(hour, minute, 0, 0);
+
+  while (candidate.getUTCDay() !== dayOfWeek) {
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+
+  return candidate;
+}
+
+function getNextOperationalStart(hour: number, minute = 0, minDaysAhead = 1) {
+  const candidate = new Date();
+  candidate.setUTCDate(candidate.getUTCDate() + minDaysAhead);
+  candidate.setUTCHours(hour, minute, 0, 0);
+
+  while (candidate.getUTCDay() === 0 || candidate.getUTCDay() === 6) {
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+
+  return candidate;
+}
+
+function getPreviousOperationalStart(hour: number, minute = 0, minDaysBack = 1) {
+  const candidate = new Date();
+  candidate.setUTCDate(candidate.getUTCDate() - minDaysBack);
+  candidate.setUTCHours(hour, minute, 0, 0);
+
+  while (candidate.getUTCDay() === 0 || candidate.getUTCDay() === 6) {
+    candidate.setUTCDate(candidate.getUTCDate() - 1);
+  }
+
+  return candidate;
+}
+
+async function moveRequestToRequestedSlot(
+  requestId: string,
+  startsAt: Date,
+  durationMinutes = 30,
+  overrides?: {
+    status?: 'PENDING' | 'WAITING_WHATSAPP_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+    customerName?: string;
+    publicRef?: string | null;
+    publicRefExpiresAt?: Date | null;
+    whatsappHandoffStatus?: PublicBookingWhatsappHandoffStatus;
+  },
+) {
+  await prisma.publicBookingRequest.update({
+    where: { id: requestId },
+    data: {
+      requestedStartsAt: startsAt,
+      requestedEndsAt: addUtcMinutes(startsAt, durationMinutes),
+      status: overrides?.status,
+      customerName: overrides?.customerName,
+      publicRef: overrides?.publicRef,
+      publicRefExpiresAt: overrides?.publicRefExpiresAt,
+      whatsappHandoffStatus: overrides?.whatsappHandoffStatus,
+    },
+  });
+}
 
 async function createPublicBookingFixture(
   plan: 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH' = 'MULTI_BRANCH',
@@ -671,9 +744,7 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const futureBase = new Date();
-    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
-    futureBase.setUTCHours(14, 0, 0, 0);
+    const futureBase = getNextOperationalStart(14, 0, 2);
     const pendingRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
 
     const waitingDate = new Date(futureBase);
@@ -729,9 +800,7 @@ test('cleanupExpiredWaitingPublicBookingRequests vence solo el handoff y no expi
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
 
   try {
-    const futureStart = new Date();
-    futureStart.setUTCDate(futureStart.getUTCDate() + 2);
-    futureStart.setUTCHours(14, 0, 0, 0);
+    const futureStart = getNextOperationalStart(14, 0, 2);
 
     const response = await app.inject({
       method: 'POST',
@@ -785,9 +854,7 @@ test('GET /api/public-booking-requests respeta la sucursal activa del Owner', as
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
 
   try {
-    const futureBase = new Date();
-    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
-    futureBase.setUTCHours(14, 0, 0, 0);
+    const futureBase = getNextOperationalStart(14, 0, 2);
 
     await prisma.barbero.updateMany({
       where: { id: { in: [fixture.barberoId, fixture.secondBarberoId!] } },
@@ -912,29 +979,20 @@ test('GET /api/public-booking-requests con status EXPIRED incluye expiradas y ac
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const pastBase = new Date();
-    pastBase.setUTCDate(pastBase.getUTCDate() - 3);
-    pastBase.setUTCHours(14, 0, 0, 0);
-    const expiredRequestId = await createPendingBookingRequest(app, fixture, new Date(pastBase).toISOString());
+    const creationBase = getNextOperationalStart(14, 0, 2);
+    const expiredRequestId = await createPendingBookingRequest(app, fixture, creationBase.toISOString());
 
-    const overdueDate = new Date(pastBase);
-    overdueDate.setUTCHours(15, 0, 0, 0);
-    const overdueActiveRequestId = await createPendingBookingRequest(app, fixture, overdueDate.toISOString());
+    const secondaryCreationDate = setUtcTime(creationBase, 15, 0);
+    const overdueActiveRequestId = await createPendingBookingRequest(app, fixture, secondaryCreationDate.toISOString());
 
-    const futureDate = new Date();
-    futureDate.setUTCDate(futureDate.getUTCDate() + 2);
-    futureDate.setUTCHours(16, 0, 0, 0);
+    const futureDate = getNextOperationalStart(16, 0, 2);
     const futurePendingRequestId = await createPendingBookingRequest(app, fixture, futureDate.toISOString());
 
-    await prisma.publicBookingRequest.update({
-      where: { id: expiredRequestId },
-      data: { status: 'EXPIRED' },
-    });
+    const pastBase = getPreviousOperationalStart(14, 0, 3);
+    await moveRequestToRequestedSlot(expiredRequestId, pastBase, 30, { status: 'EXPIRED' });
 
-    await prisma.publicBookingRequest.update({
-      where: { id: overdueActiveRequestId },
-      data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
-    });
+    const overdueDate = setUtcTime(pastBase, 15, 0);
+    await moveRequestToRequestedSlot(overdueActiveRequestId, overdueDate, 30, { status: 'WAITING_WHATSAPP_CONFIRMATION' });
 
     const response = await app.inject({
       method: 'GET',
@@ -959,9 +1017,7 @@ test('GET /api/public-booking-requests con status ACTIVE devuelve solicitud futu
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
 
   try {
-    const futureStart = new Date();
-    futureStart.setUTCDate(futureStart.getUTCDate() + 2);
-    futureStart.setUTCHours(14, 0, 0, 0);
+    const futureStart = getNextOperationalStart(14, 0, 2);
 
     const response = await app.inject({
       method: 'POST',
@@ -1029,15 +1085,14 @@ test('cleanupExpiredOperationalPublicBookingRequests expira solicitudes operativ
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const pastStart = new Date();
-    pastStart.setUTCDate(pastStart.getUTCDate() - 2);
-    pastStart.setUTCHours(14, 0, 0, 0);
-    const overdueRequestId = await createPendingBookingRequest(app, fixture, pastStart.toISOString());
+    const creationBase = getNextOperationalStart(14, 0, 2);
+    const overdueRequestId = await createPendingBookingRequest(app, fixture, creationBase.toISOString());
 
-    const futureStart = new Date();
-    futureStart.setUTCDate(futureStart.getUTCDate() + 2);
-    futureStart.setUTCHours(14, 0, 0, 0);
+    const futureStart = setUtcTime(getNextOperationalStart(14, 0, 3), 15, 0);
     const futureRequestId = await createPendingBookingRequest(app, fixture, futureStart.toISOString());
+
+    const pastStart = getPreviousOperationalStart(14, 0, 2);
+    await moveRequestToRequestedSlot(overdueRequestId, pastStart);
 
     await prisma.publicBookingRequest.update({
       where: { id: futureRequestId },
@@ -1083,29 +1138,20 @@ test('GET /api/public-booking-requests con status ACTIVE usa hora local operativ
   }
 
   try {
+    const creationBase = getNextWeekdayStart(1, 13, 45, 2);
+    const futureWaitingId = await createPendingBookingRequest(app, fixture, creationBase.toISOString());
+    const overdueWaitingId = await createPendingBookingRequest(app, fixture, setUtcTime(creationBase, 15, 0).toISOString());
+
     globalThis.Date = MockDate as DateConstructor;
 
-    const futureWaitingId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
-    const overdueWaitingId = await createPendingBookingRequest(app, fixture, '2026-06-08T12:30:00.000Z');
-
-    await prisma.publicBookingRequest.update({
-      where: { id: futureWaitingId },
-      data: {
-        customerName: 'Ruben',
-        status: 'WAITING_WHATSAPP_CONFIRMATION',
-        requestedStartsAt: new Date('2026-06-08T13:45:00.000Z'),
-        requestedEndsAt: new Date('2026-06-08T14:15:00.000Z'),
-      },
+    await moveRequestToRequestedSlot(futureWaitingId, new Date('2026-06-08T13:45:00.000Z'), 30, {
+      customerName: 'Ruben',
+      status: 'WAITING_WHATSAPP_CONFIRMATION',
     });
 
-    await prisma.publicBookingRequest.update({
-      where: { id: overdueWaitingId },
-      data: {
-        customerName: 'Marta',
-        status: 'WAITING_WHATSAPP_CONFIRMATION',
-        requestedStartsAt: new Date('2026-06-08T12:30:00.000Z'),
-        requestedEndsAt: new Date('2026-06-08T13:00:00.000Z'),
-      },
+    await moveRequestToRequestedSlot(overdueWaitingId, new Date('2026-06-08T12:30:00.000Z'), 30, {
+      customerName: 'Marta',
+      status: 'WAITING_WHATSAPP_CONFIRMATION',
     });
 
     const [activeResponse, expiredResponse] = await Promise.all([
@@ -1143,27 +1189,18 @@ test('cleanupExpiredOperationalPublicBookingRequests usa hora local operativa pa
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const stillActiveId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
-    const expiredId = await createPendingBookingRequest(app, fixture, '2026-06-08T12:30:00.000Z');
+    const creationBase = getNextWeekdayStart(1, 13, 45, 2);
+    const stillActiveId = await createPendingBookingRequest(app, fixture, creationBase.toISOString());
+    const expiredId = await createPendingBookingRequest(app, fixture, setUtcTime(creationBase, 15, 0).toISOString());
 
-    await prisma.publicBookingRequest.update({
-      where: { id: stillActiveId },
-      data: {
-        customerName: 'Ruben',
-        status: 'WAITING_WHATSAPP_CONFIRMATION',
-        requestedStartsAt: new Date('2026-06-08T13:45:00.000Z'),
-        requestedEndsAt: new Date('2026-06-08T14:15:00.000Z'),
-      },
+    await moveRequestToRequestedSlot(stillActiveId, new Date('2026-06-08T13:45:00.000Z'), 30, {
+      customerName: 'Ruben',
+      status: 'WAITING_WHATSAPP_CONFIRMATION',
     });
 
-    await prisma.publicBookingRequest.update({
-      where: { id: expiredId },
-      data: {
-        customerName: 'Marta',
-        status: 'WAITING_WHATSAPP_CONFIRMATION',
-        requestedStartsAt: new Date('2026-06-08T12:30:00.000Z'),
-        requestedEndsAt: new Date('2026-06-08T13:00:00.000Z'),
-      },
+    await moveRequestToRequestedSlot(expiredId, new Date('2026-06-08T12:30:00.000Z'), 30, {
+      customerName: 'Marta',
+      status: 'WAITING_WHATSAPP_CONFIRMATION',
     });
 
     await cleanupExpiredOperationalPublicBookingRequests(new Date('2026-06-08T16:30:00.000Z'));
@@ -1186,9 +1223,7 @@ test('GET /api/public-booking-requests con status ALL respeta la sucursal activa
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
 
   try {
-    const futureBase = new Date();
-    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
-    futureBase.setUTCHours(14, 0, 0, 0);
+    const futureBase = getNextOperationalStart(14, 0, 2);
     const principalRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
 
     const secondaryDate = new Date(futureBase);
@@ -2002,6 +2037,8 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests conserva customerN
       },
     });
 
+    const requestedStart = getNextWeekdayStart(4, 10, 0, 2);
+
     const response = await app.inject({
       method: 'POST',
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
@@ -2009,7 +2046,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests conserva customerN
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        requestedStartsAt: '2026-05-22T10:00:00.000Z',
+        requestedStartsAt: requestedStart.toISOString(),
         customerName: 'Ale',
         customerPhone: '+54 9 291 123 4567',
         customerEmail: 'josefinamorenobolo@gmail.com',
@@ -2075,6 +2112,9 @@ test('POST /api/public-booking-requests/:id/approve expone en el turno el nombre
       },
     });
 
+    const requestedStart = getNextWeekdayStart(4, 10, 0, 2);
+    const requestedDate = formatNaiveDateInputValue(requestedStart);
+
     const createResponse = await app.inject({
       method: 'POST',
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-requests`,
@@ -2082,7 +2122,7 @@ test('POST /api/public-booking-requests/:id/approve expone en el turno el nombre
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        requestedStartsAt: '2026-05-22T10:00:00.000Z',
+        requestedStartsAt: requestedStart.toISOString(),
         customerName: 'Ale',
         customerPhone: '+54 9 291 123 4567',
         customerEmail: 'josefinamorenobolo@gmail.com',
@@ -2108,7 +2148,7 @@ test('POST /api/public-booking-requests/:id/approve expone en el turno el nombre
 
     const turnosResponse = await app.inject({
       method: 'GET',
-      url: '/api/turnos?fecha=2026-05-22',
+      url: `/api/turnos?fecha=${requestedDate}`,
       headers: ownerAuthHeader(app, fixture),
     });
 
@@ -2553,11 +2593,14 @@ test('POST /api/public/booking-access/:token/confirm registra confirmación del 
   }
 });
 
-test('POST /api/public/booking-access/:token/cancel sobre solicitud aprobada conserva el estado aprobado y deja traza en el turno', async () => {
+test('POST /api/public/booking-access/:token/cancel sobre turno aprobado cancela el turno real y la request queda cerrada', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
+    const requestedStartsAt = getNextOperationalStart(10, 0).toISOString();
+    const requestedDayOfWeek = new Date(requestedStartsAt).getUTCDay();
+
     await prisma.barbero.update({
       where: { id: fixture.barberoId },
       data: {
@@ -2571,13 +2614,13 @@ test('POST /api/public/booking-access/:token/cancel sobre solicitud aprobada con
       data: {
         barberiaId: fixture.barberiaId,
         professionalId: fixture.barberoId,
-        dayOfWeek: 4,
+        dayOfWeek: requestedDayOfWeek,
         startTime: '10:00',
         endTime: '12:00',
       },
     });
 
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const requestId = await createPendingBookingRequest(app, fixture, requestedStartsAt);
     const approveResponse = await app.inject({
       method: 'POST',
       url: `/api/public-booking-requests/${requestId}/approve`,
@@ -2601,16 +2644,19 @@ test('POST /api/public/booking-access/:token/cancel sobre solicitud aprobada con
 
     assert.equal(cancelResponse.statusCode, 200);
     const cancelBody = cancelResponse.json() as { actions: { canCancel: boolean }; booking: { status: string; customerActions: { cancelledAt?: string | null } } };
-    assert.equal(cancelBody.booking.status, 'APPROVED');
+    assert.equal(cancelBody.booking.status, 'CANCELLED');
     assert.ok(cancelBody.booking.customerActions.cancelledAt);
     assert.equal(cancelBody.actions.canCancel, false);
 
     const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.equal(updatedRequest.status, 'APPROVED');
+    assert.equal(updatedRequest.status, 'CANCELLED');
     assert.ok(updatedRequest.customerCancelledAt);
 
     const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: approveBody.turnoId } });
-    assert.ok(updatedTurno.observaciones?.includes('Cliente pidió cancelar desde portal público el'));
+    assert.equal(updatedTurno.estado, 'CANCELADO');
+    assert.equal(updatedTurno.estadoAtencion, 'CANCELADO');
+    assert.equal(updatedTurno.estadoCobro, 'NO_APLICA');
+    assert.ok(updatedTurno.observaciones?.includes('Cancelado por el cliente desde portal seguro'));
 
     const notificationCount = await prisma.appNotification.count({
       where: {
@@ -2626,7 +2672,125 @@ test('POST /api/public/booking-access/:token/cancel sobre solicitud aprobada con
   }
 });
 
-test('POST /api/public/booking-access/:token/request-change sobre solicitud aprobada la devuelve a PENDING', async () => {
+test('POST /api/public/booking-access/:token/request-change sobre turno aprobado cancela el turno real y devuelve CTA para reservar otro', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const requestedStartsAt = getNextOperationalStart(10, 0).toISOString();
+    const requestedDayOfWeek = new Date(requestedStartsAt).getUTCDay();
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: requestedDayOfWeek,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, requestedStartsAt);
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+    const approveBody = approveResponse.json() as { turnoId: string };
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const requestChangeResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/request-change`,
+      payload: {
+        confirmCancellation: true,
+      },
+    });
+
+    assert.equal(requestChangeResponse.statusCode, 200);
+    const responseBody = requestChangeResponse.json() as {
+      booking: {
+        status: string;
+        approvedTurno?: { estado?: string | null } | null;
+        customerActions: {
+          changeRequestedAt?: string | null;
+          cancelledAt?: string | null;
+        };
+      };
+      actions: {
+        canRequestChange: boolean;
+        rebookPath?: string | null;
+        rebookLabel?: string | null;
+      };
+    };
+    assert.equal(responseBody.booking.status, 'CANCELLED');
+    assert.equal(responseBody.booking.approvedTurno?.estado, 'CANCELADO');
+    assert.equal(responseBody.booking.customerActions.changeRequestedAt ?? null, null);
+    assert.ok(responseBody.booking.customerActions.cancelledAt);
+    assert.equal(responseBody.actions.canRequestChange, false);
+    assert.equal(responseBody.actions.rebookLabel, 'Reservar nuevo turno');
+    assert.ok(responseBody.actions.rebookPath?.startsWith('/turnos/'));
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(updatedRequest.status, 'CANCELLED');
+    assert.equal(updatedRequest.customerChangeRequestedAt, null);
+    assert.equal(updatedRequest.customerChangeRequestMessage, null);
+    assert.equal(updatedRequest.customerChangeRequestedDatePreference, null);
+    assert.equal(updatedRequest.customerChangeRequestedTimePreference, null);
+    assert.ok(updatedRequest.customerCancelledAt);
+
+    const approvedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: updatedRequest.approvedTurnoId! } });
+    assert.equal(approvedTurno.id, approveBody.turnoId);
+    assert.equal(approvedTurno.estado, 'CANCELADO');
+    assert.equal(approvedTurno.estadoAtencion, 'CANCELADO');
+    assert.equal(approvedTurno.estadoCobro, 'NO_APLICA');
+
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(await prisma.technicalAuditLog.count({
+      where: {
+        entityType: 'PublicBookingRequest',
+        entityId: requestId,
+        action: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CHANGE_REQUESTED',
+      },
+    }), 0);
+    assert.equal(await prisma.technicalAuditLog.count({
+      where: {
+        entityType: 'Turno',
+        entityId: approveBody.turnoId,
+        action: 'WHATSAPP_APPOINTMENT_RESCHEDULED_SENT',
+      },
+    }), 0);
+    assert.ok(await prisma.technicalAuditLog.count({
+      where: {
+        entityType: 'PublicBookingRequest',
+        entityId: requestId,
+        action: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED_FOR_REBOOK',
+      },
+    }) > 0);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/booking-access/:token/request-change sobre turno aprobado exige confirmación explícita antes de cancelar', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
@@ -2669,19 +2833,188 @@ test('POST /api/public/booking-access/:token/request-change sobre solicitud apro
     const requestChangeResponse = await app.inject({
       method: 'POST',
       url: `/api/public/booking-access/${issued.rawToken}/request-change`,
-      payload: {
-        message: 'Necesito reprogramar por un cambio personal.',
+      payload: {},
+    });
+
+    assert.equal(requestChangeResponse.statusCode, 422);
+    assert.match(requestChangeResponse.body, /confirmá la cancelación/i);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    assert.equal(updatedRequest.status, 'APPROVED');
+    assert.equal(updatedRequest.customerCancelledAt, null);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/booking-access/:token/request-change no permite repetir la acción si el turno ya fue cancelado', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const requestedStartsAt = getNextOperationalStart(10, 0).toISOString();
+    const requestedDayOfWeek = new Date(requestedStartsAt).getUTCDay();
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
       },
     });
 
-    assert.equal(requestChangeResponse.statusCode, 200);
-    const responseBody = requestChangeResponse.json() as { booking: { status: string; customerActions: { changeRequestedAt?: string | null } } };
-    assert.equal(responseBody.booking.status, 'PENDING');
-    assert.ok(responseBody.booking.customerActions.changeRequestedAt);
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: requestedDayOfWeek,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
 
-    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.equal(updatedRequest.status, 'PENDING');
-    assert.ok(updatedRequest.customerChangeRequestedAt);
+    const requestId = await createPendingBookingRequest(app, fixture, requestedStartsAt);
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/request-change`,
+      payload: { confirmCancellation: true },
+    });
+
+    assert.equal(firstResponse.statusCode, 200);
+
+    const secondResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/request-change`,
+      payload: { confirmCancellation: true },
+    });
+
+    assert.equal(secondResponse.statusCode, 409);
+    assert.match(secondResponse.body, /ya no admite acciones/i);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/booking-access/:token/request-change bloquea el flujo si el turno ya fue atendido', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+    const approveBody = approveResponse.json() as { turnoId: string };
+
+    await prisma.turno.update({
+      where: { id: approveBody.turnoId },
+      data: {
+        estado: 'ATENDIDO',
+        estadoAtencion: 'ATENDIDO',
+      },
+    });
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const requestChangeResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/request-change`,
+      payload: { confirmCancellation: true },
+    });
+
+    assert.equal(requestChangeResponse.statusCode, 409);
+    assert.match(requestChangeResponse.body, /ya fue atendido/i);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/booking-access/:token/request-change bloquea el flujo si el turno ya pasó', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    const requestedStartsAt = getPreviousOperationalStart(10, 0).toISOString();
+    const requestId = await createPendingBookingRequest(app, fixture, requestedStartsAt);
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+
+    assert.equal(approveResponse.statusCode, 200);
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      publicBookingRequestId: requestId,
+      metadata: { issuedFrom: 'TEST' },
+    }));
+
+    const requestChangeResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/request-change`,
+      payload: { confirmCancellation: true },
+    });
+
+    assert.equal(requestChangeResponse.statusCode, 409);
+    assert.match(requestChangeResponse.body, /ya pasó/i);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();

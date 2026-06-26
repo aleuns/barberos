@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
@@ -66,6 +66,10 @@ type PortalResponse = {
     canCancel: boolean;
     confirmLabel: string;
     cancelLabel: string;
+    changeMode?: 'REQUEST_CHANGE' | 'CANCEL_AND_REBOOK';
+    rebookLabel?: string | null;
+    rebookPath?: string | null;
+    portalActionUnavailableReason?: string | null;
   };
 };
 
@@ -113,6 +117,7 @@ export function PublicBookingCustomerPortalPage() {
   const [changeMessage, setChangeMessage] = useState('');
   const [requestedDate, setRequestedDate] = useState('');
   const [requestedTime, setRequestedTime] = useState('');
+  const [confirmCancelAndRebook, setConfirmCancelAndRebook] = useState(false);
 
   useEffect(() => {
     if (!token) {
@@ -167,20 +172,26 @@ export function PublicBookingCustomerPortalPage() {
               message: changeMessage,
               requestedDate,
               requestedTime,
+              confirmCancellation: portal?.actions.changeMode === 'CANCEL_AND_REBOOK' ? confirmCancelAndRebook : false,
             });
 
       setPortal(response.data);
       if (action === 'confirm') {
         setSuccessMessage('Avisamos al salón que este horario te sirve.');
       } else if (action === 'cancel') {
-        setSuccessMessage(response.data.booking.status === 'CANCELLED'
-          ? 'La solicitud quedó cancelada.'
-          : 'Avisamos al salón que querés cancelar este turno.');
+        setSuccessMessage(response.data.booking.approvedTurno?.estado === 'CANCELADO'
+          ? 'Tu turno fue cancelado.'
+          : response.data.booking.status === 'CANCELLED'
+            ? 'La solicitud quedó cancelada.'
+            : 'Avisamos al salón que querés cancelar este turno.');
       } else {
-        setSuccessMessage('Avisamos al salón que querés reprogramar.');
+        setSuccessMessage(response.data.booking.approvedTurno?.estado === 'CANCELADO'
+          ? 'Tu turno fue cancelado. Para elegir un nuevo horario, hacé una nueva reserva desde la página del salón.'
+          : 'Avisamos al salón que querés reprogramar.');
         setChangeMessage('');
         setRequestedDate('');
         setRequestedTime('');
+        setConfirmCancelAndRebook(false);
       }
     } catch (actionError) {
       setError(humanizeApiError(actionError, { fallback: 'No pudimos procesar esta acción pública.' }));
@@ -203,7 +214,7 @@ export function PublicBookingCustomerPortalPage() {
             {portal ? <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusClass(portal.booking.status)}`}>{statusLabel(portal.booking.status)}</span> : null}
           </div>
           <p className="mt-4 max-w-2xl text-sm leading-7 text-stone-600">
-            Desde este enlace podés confirmar si el horario te sirve, pedir un cambio o avisar que ya no lo necesitás. No hace falta iniciar sesión.
+            Desde este enlace podés confirmar el horario, cancelar el turno si ya no podés asistir o, si necesitás otro horario, seguir el flujo seguro para cancelar y reservar uno nuevo. No hace falta iniciar sesión.
           </p>
 
           {error ? <div className="mt-6 rounded-3xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">{error}</div> : null}
@@ -243,8 +254,14 @@ export function PublicBookingCustomerPortalPage() {
                 <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Acciones realizadas</p>
                 <div className="mt-3 space-y-2 text-sm text-stone-600">
                   <p>{portal.booking.customerActions.confirmedAt ? 'Confirmaste que el horario te sirve.' : 'Todavía no confirmaste este horario.'}</p>
-                  <p>{portal.booking.customerActions.changeRequestedAt ? 'Ya registramos un pedido de cambio.' : 'Todavía no pediste reprogramación.'}</p>
-                  <p>{portal.booking.customerActions.cancelledAt ? 'Ya registramos una cancelación o pedido de cancelación.' : 'No registramos cancelaciones todavía.'}</p>
+                  <p>{portal.actions.changeMode === 'CANCEL_AND_REBOOK'
+                    ? (portal.booking.customerActions.cancelledAt
+                      ? 'Este cambio se resolvió cancelando el turno para que puedas reservar uno nuevo.'
+                      : 'Si necesitás otro horario, primero vas a cancelar este turno y después podrás reservar uno nuevo desde la página del salón.')
+                    : (portal.booking.customerActions.changeRequestedAt
+                      ? 'Ya registramos un pedido de cambio desde este portal.'
+                      : 'Todavía no pediste reprogramación.')}</p>
+                  <p>{portal.booking.customerActions.cancelledAt ? (portal.booking.approvedTurno?.estado === 'CANCELADO' ? 'Este turno ya quedó cancelado.' : 'Ya registramos una cancelación.') : 'No registramos cancelaciones todavía.'}</p>
                 </div>
               </div>
             </section>
@@ -267,18 +284,53 @@ export function PublicBookingCustomerPortalPage() {
                   {processingAction === 'confirm' ? 'Confirmando...' : portal.actions.confirmLabel}
                 </button>
 
-                <div className="rounded-3xl border border-stone-200 bg-stone-50 px-4 py-4">
-                  <p className="text-sm font-semibold text-ink">Pedir cambio</p>
-                  <p className="mt-1 text-xs text-stone-500">Contanos qué necesitás mover y, si querés, dejá una nueva preferencia de fecha u horario.</p>
-                  <textarea className="mt-3 min-h-24 w-full rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-sm" value={changeMessage} onChange={(event) => setChangeMessage(event.target.value)} placeholder="Necesito moverlo al viernes por la tarde" />
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <input type="date" className="w-full rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-sm" value={requestedDate} onChange={(event) => setRequestedDate(event.target.value)} />
-                    <input type="time" className="w-full rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-sm" value={requestedTime} onChange={(event) => setRequestedTime(event.target.value)} />
+                {portal.actions.changeMode === 'CANCEL_AND_REBOOK' ? (
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 px-4 py-4">
+                    <p className="text-sm font-semibold text-ink">Necesito cambiar el turno</p>
+                    <p className="mt-1 text-xs text-stone-500">Para elegir otro horario, primero se cancelará este turno y después podrás hacer una nueva reserva desde la página del salón.</p>
+                    {portal.actions.portalActionUnavailableReason ? (
+                      <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs text-amber-900">
+                        {portal.actions.portalActionUnavailableReason}
+                      </div>
+                    ) : null}
+                    <label className="mt-3 flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-3 py-3 text-sm text-stone-700">
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-4 w-4 rounded border-stone-300"
+                        checked={confirmCancelAndRebook}
+                        onChange={(event) => setConfirmCancelAndRebook(event.target.checked)}
+                        disabled={!portal.actions.canRequestChange || processingAction !== null}
+                      />
+                      <span>Confirmo que quiero cancelar este turno para reservar uno nuevo.</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60"
+                      onClick={() => void runAction('request-change')}
+                      disabled={!portal.actions.canRequestChange || processingAction !== null || !confirmCancelAndRebook}
+                    >
+                      {processingAction === 'request-change' ? 'Procesando...' : 'Cancelar turno y seguir con una nueva reserva'}
+                    </button>
+                    {portal.booking.customerActions.cancelledAt && portal.actions.rebookPath ? (
+                      <Link to={portal.actions.rebookPath} className="mt-3 inline-flex w-full items-center justify-center rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">
+                        {portal.actions.rebookLabel ?? 'Reservar nuevo turno'}
+                      </Link>
+                    ) : null}
                   </div>
-                  <button type="button" className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void runAction('request-change')} disabled={!portal.actions.canRequestChange || processingAction !== null || changeMessage.trim().length < 3}>
-                    {processingAction === 'request-change' ? 'Enviando...' : 'Solicitar reprogramación'}
-                  </button>
-                </div>
+                ) : (
+                  <div className="rounded-3xl border border-stone-200 bg-stone-50 px-4 py-4">
+                    <p className="text-sm font-semibold text-ink">Pedir cambio</p>
+                    <p className="mt-1 text-xs text-stone-500">Contanos qué necesitás mover y, si querés, dejá una nueva preferencia de fecha u horario.</p>
+                    <textarea className="mt-3 min-h-24 w-full rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-sm" value={changeMessage} onChange={(event) => setChangeMessage(event.target.value)} placeholder="Necesito moverlo al viernes por la tarde" />
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <input type="date" className="w-full rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-sm" value={requestedDate} onChange={(event) => setRequestedDate(event.target.value)} />
+                      <input type="time" className="w-full rounded-2xl border border-stone-300 bg-white px-3 py-2.5 text-sm" value={requestedTime} onChange={(event) => setRequestedTime(event.target.value)} />
+                    </div>
+                    <button type="button" className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void runAction('request-change')} disabled={!portal.actions.canRequestChange || processingAction !== null || changeMessage.trim().length < 3}>
+                      {processingAction === 'request-change' ? 'Enviando...' : 'Solicitar reprogramación'}
+                    </button>
+                  </div>
+                )}
 
                 <button type="button" className="w-full rounded-2xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-700 disabled:opacity-60" onClick={() => void runAction('cancel')} disabled={!portal.actions.canCancel || processingAction !== null}>
                   {processingAction === 'cancel' ? 'Procesando...' : portal.actions.cancelLabel}

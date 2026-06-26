@@ -48,9 +48,10 @@ const publicBookingAccessTokenParamsSchema = z.object({
 });
 
 const publicBookingCustomerChangeRequestSchema = z.object({
-  message: z.string().trim().min(3).max(1000),
+  message: z.string().trim().max(1000).optional().default(''),
   requestedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')).nullable(),
   requestedTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal('')).nullable(),
+  confirmCancellation: z.boolean().optional().default(false),
 });
 
 function getPublicClientKey(request: { headers: Record<string, string | string[] | undefined>; ip: string }, scope: string) {
@@ -488,6 +489,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         message: input.message,
         requestedDate: input.requestedDate?.trim() || null,
         requestedTime: input.requestedTime?.trim() || null,
+        confirmCancellation: input.confirmCancellation,
       });
     } catch (error) {
       return sendPublicBookingPortalError(reply, error);

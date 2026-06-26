@@ -10,6 +10,7 @@ import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
 import { prisma } from '../lib/prisma';
 import { ensureBarberiaSettings } from '../services/public-booking';
+import { sendAppointmentConfirmedWhatsApp } from '../services/appointment-whatsapp-notifications.service';
 import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
@@ -1562,6 +1563,13 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         },
       },
     });
+
+    void sendAppointmentConfirmedWhatsApp({
+      turnoId: turno.id,
+      barberiaId: request.tenant!.barberiaId,
+      cuentaId: request.tenant!.accountId,
+      requestedByUserId: request.authUser!.id,
+    }).catch(() => undefined);
 
     return {
       ok: true,

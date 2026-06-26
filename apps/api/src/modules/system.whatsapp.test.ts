@@ -58,6 +58,7 @@ async function createFixture(): Promise<Fixture> {
 
 async function cleanupFixture(fixture: Fixture) {
   await prisma.communicationWebhookEvent.deleteMany();
+  await prisma.whatsAppChannel.deleteMany();
   await prisma.technicalAuditLog.deleteMany({
     where: {
       OR: [
@@ -77,10 +78,19 @@ async function cleanupFixture(fixture: Fixture) {
   });
   await prisma.systemSecret.deleteMany({
     where: {
-      environment: 'global',
-      key: {
-        startsWith: 'whatsapp.',
-      },
+      OR: [
+        {
+          environment: 'global',
+          key: {
+            startsWith: 'whatsapp.',
+          },
+        },
+        {
+          environment: {
+            startsWith: 'whatsapp-channel:',
+          },
+        },
+      ],
     },
   });
   await prisma.usuario.deleteMany({ where: { id: { in: [fixture.superadminId, fixture.ownerId] } } });
@@ -106,6 +116,17 @@ function setWhatsAppEnvDisabled() {
   env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
   env.WHATSAPP_APP_SECRET = '1234567890abcdef1234567890abcdef';
   env.WHATSAPP_WEBHOOK_URL = 'https://example.com/api/communications/whatsapp/webhook';
+}
+
+function setWhatsAppEnvOperational() {
+  env.WHATSAPP_PROVIDER = 'META_CLOUD';
+  env.WHATSAPP_ENABLED = true;
+  env.WHATSAPP_PHONE_NUMBER_ID = 'phone-number-test';
+  env.WHATSAPP_BUSINESS_ACCOUNT_ID = 'waba-test';
+  env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
+  env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
+  env.WHATSAPP_APP_SECRET = '1234567890abcdef1234567890abcdef';
+  env.WHATSAPP_WEBHOOK_URL = 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
 }
 
 function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: string; email: string; platformRole?: 'USER' | 'SUPERADMIN' }) {
@@ -257,6 +278,430 @@ test('GET /api/system/communications/whatsapp/events lista eventos con filtros s
     assert.equal('headers' in body.items[0], false);
     assert.equal('token' in body.items[0], false);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/channels lista canales enmascarados sin exponer secretos', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'PLATFORM',
+      useCase: 'PLATFORM_COMMERCIAL',
+      provider: 'META_CLOUD',
+      status: 'CONECTADO',
+      phoneNumberId: '9876543210',
+      wabaId: '123456789012345',
+      displayPhoneNumber: '+54 9 291 4444509',
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/channels',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.items.length, 1);
+    assert.equal(body.items[0].ownerType, 'PLATFORM');
+    assert.equal(body.items[0].displayPhoneNumber, '+54 9 291 4444509');
+    assert.equal(body.items[0].phoneNumberIdMasked, '9876***3210');
+    assert.equal(body.items[0].wabaIdMasked, '1234***2345');
+    assert.equal('phoneNumberId' in body.items[0], false);
+    assert.equal('wabaId' in body.items[0], false);
+    assert.equal('accessToken' in body.items[0], false);
+    assert.equal('verifyToken' in body.items[0], false);
+    assert.equal('appSecret' in body.items[0], false);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/system/communications/whatsapp/channels/platform/import-legacy crea o actualiza el canal institucional en forma idempotente', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+
+  try {
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/communications/whatsapp/channels/platform/import-legacy',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(firstResponse.statusCode, 200);
+    assert.equal(firstResponse.json().ok, true);
+
+    const secondResponse = await app.inject({
+      method: 'POST',
+      url: '/api/system/communications/whatsapp/channels/platform/import-legacy',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(secondResponse.statusCode, 200);
+    assert.equal(secondResponse.json().ok, true);
+
+    const channels = await prisma.whatsAppChannel.findMany({
+      where: {
+        ownerType: 'PLATFORM',
+        useCase: 'PLATFORM_COMMERCIAL',
+      },
+    });
+
+    assert.equal(channels.length, 1);
+    assert.equal(channels[0].accountId, null);
+    assert.equal(channels[0].barberiaId, null);
+    assert.equal(channels[0].status, 'CONECTADO');
+    assert.equal(channels[0].displayPhoneNumber, '+54 9 291 4444509');
+    assert.equal(channels[0].phoneNumberId, 'phone-number-test');
+    assert.equal(channels[0].wabaId, 'waba-test');
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/channels/platform devuelve detalle técnico enmascarado con fallback legacy', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/channels/platform',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.source, 'legacy_runtime');
+    assert.equal(body.ownerType, 'PLATFORM');
+    assert.equal(body.displayPhoneNumber, '+54 9 291 4444509');
+    assert.equal(body.usesLegacyFallback, true);
+    assert.equal(body.phoneNumberIdMasked, 'phon***test');
+    assert.equal(body.wabaIdMasked, 'waba***test');
+    assert.equal('phoneNumberId' in body, false);
+    assert.equal('wabaId' in body, false);
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/channels/platform/diagnostic informa canal institucional sin tenant y con fallback legacy', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+
+  try {
+    await app.inject({
+      method: 'POST',
+      url: '/api/system/communications/whatsapp/channels/platform/import-legacy',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/channels/platform/diagnostic',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.channel.ownerType, 'PLATFORM');
+    assert.equal(body.channel.accountId, null);
+    assert.equal(body.channel.barberiaId, null);
+    assert.equal(body.diagnostic.hasPhoneNumberId, true);
+    assert.equal(body.diagnostic.hasWabaId, true);
+    assert.equal(body.diagnostic.legacyConfigOperational, true);
+    assert.equal(body.diagnostic.usesLegacyFallback, false);
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/platform/diagnostic es solo SUPERADMIN', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/platform/diagnostic',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+      }),
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/platform/diagnostic no expone secretos y marca modo LEGACY_GLOBAL si no existe PLATFORM persistido', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/platform/diagnostic',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.mode, 'LEGACY_GLOBAL');
+    assert.equal(body.hasPersistedPlatformChannel, false);
+    assert.equal(body.ownerType, 'PLATFORM');
+    assert.equal(body.useCase, 'PLATFORM_COMMERCIAL');
+    assert.equal(body.status, 'CONECTADO');
+    assert.equal(body.displayPhoneNumber, '+54 9 291 4444509');
+    assert.equal(body.phoneNumberIdMasked, 'phon***test');
+    assert.equal(body.wabaIdMasked, 'waba***test');
+    assert.equal(body.accessTokenConfigured, true);
+    assert.equal(body.appSecretConfigured, true);
+    assert.equal(body.verifyTokenConfigured, true);
+    assert.equal(body.expectedWebhookUrl, 'https://api.barberos.fashion/api/communications/whatsapp/webhook');
+    assert.equal(body.channel.accountId, null);
+    assert.equal(body.channel.barberiaId, null);
+    assert.equal('accessToken' in body, false);
+    assert.equal('verifyToken' in body, false);
+    assert.equal('appSecret' in body, false);
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/platform/diagnostic marca modo PERSISTED_PLATFORM y muestra ultimo inbound y outbound', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+
+  const channel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'PLATFORM',
+      useCase: 'PLATFORM_COMMERCIAL',
+      provider: 'META_CLOUD',
+      status: 'CONECTADO',
+      phoneNumberId: 'phone-number-test',
+      wabaId: 'waba-test',
+      displayPhoneNumber: '+54 9 291 4444509',
+      accountId: null,
+      barberiaId: null,
+    },
+  });
+
+  const thread = await prisma.conversationThread.create({
+    data: {
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      whatsappChannelId: channel.id,
+      externalContactKey: `whatsapp:META_CLOUD:channel:${channel.id}:contact:5491111111111`,
+      externalContactId: '5491111111111',
+      participantPhone: '5491111111111',
+      participantNormalizedPhone: '5491111111111',
+      resolutionStatus: 'UNRESOLVED',
+      participantKind: 'UNKNOWN',
+    },
+  });
+
+  await prisma.communicationWebhookEvent.create({
+    data: {
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      eventType: 'MESSAGE_TEXT',
+      providerEventId: 'wamid-inbound-1',
+      whatsappChannelId: channel.id,
+      phoneNumberId: 'phone-number-test',
+      externalContactId: '5491111111111',
+      processingStatus: 'PROCESSED',
+      dedupeKey: 'phase2-platform-inbound-1',
+      rawBodyFingerprint: 'phase2-platform-inbound-fp-1',
+      receivedAt: new Date('2026-06-26T12:00:00.000Z'),
+      processedAt: new Date('2026-06-26T12:00:05.000Z'),
+    },
+  });
+
+  await prisma.conversationMessage.create({
+    data: {
+      threadId: thread.id,
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      direction: 'OUTBOUND',
+      kind: 'TEXT',
+      externalMessageId: 'wamid-outbound-1',
+      textBody: 'Prueba outbound institucional',
+      createdAt: new Date('2026-06-26T12:05:00.000Z'),
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/platform/diagnostic',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.mode, 'PERSISTED_PLATFORM');
+    assert.equal(body.hasPersistedPlatformChannel, true);
+    assert.equal(body.channel.accountId, null);
+    assert.equal(body.channel.barberiaId, null);
+    assert.equal(body.lastInbound.eventType, 'MESSAGE_TEXT');
+    assert.equal(body.lastInbound.receivedAt, '2026-06-26T12:00:00.000Z');
+    assert.equal(body.lastOutbound.createdAt, '2026-06-26T12:05:00.000Z');
+    assert.equal(body.lastOutbound.externalMessageIdMasked, 'wami***nd-1');
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/platform/checklist marca MISSING cuando falta phoneNumberId', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  env.WHATSAPP_PROVIDER = 'META_CLOUD';
+  env.WHATSAPP_ENABLED = true;
+  env.WHATSAPP_PHONE_NUMBER_ID = '';
+  env.WHATSAPP_BUSINESS_ACCOUNT_ID = 'waba-test';
+  env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
+  env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
+  env.WHATSAPP_APP_SECRET = '1234567890abcdef1234567890abcdef';
+  env.WHATSAPP_WEBHOOK_URL = 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/platform/checklist',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    const phoneNumberItem = body.items.find((item: { key: string }) => item.key === 'phone_number_id');
+    assert.equal(phoneNumberItem.status, 'MISSING');
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/system/communications/whatsapp/platform/checklist marca OK con configuracion minima mockeada', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: fixture.superadminId,
+      action: 'WHATSAPP_WEBHOOK_VERIFIED',
+      entityType: 'WhatsAppWebhook',
+      entityId: 'global',
+    },
+  });
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: fixture.superadminId,
+      action: 'WHATSAPP_WEBHOOK_RECEIVED',
+      entityType: 'WhatsAppWebhook',
+      entityId: 'global',
+      metadataJson: {
+        signatureValidated: true,
+      },
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/platform/checklist',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    const byKey = Object.fromEntries(body.items.map((item: { key: string; status: string }) => [item.key, item.status]));
+    assert.equal(body.mode, 'LEGACY_GLOBAL');
+    assert.equal(byKey.waba_id, 'OK');
+    assert.equal(byKey.phone_number_id, 'OK');
+    assert.equal(byKey.access_token, 'OK');
+    assert.equal(byKey.app_secret, 'OK');
+    assert.equal(byKey.verify_token, 'OK');
+    assert.equal(byKey.webhook_callback_url, 'OK');
+    assert.equal(byKey.webhook_get_verified, 'OK');
+    assert.equal(byKey.webhook_post_received, 'OK');
+    assert.equal(byKey.hmac_signature_validated, 'OK');
+    assert.equal(byKey.platform_not_tenant_owned, 'OK');
+  } finally {
+    restoreWhatsAppEnv();
     await cleanupFixture(fixture);
     await app.close();
   }

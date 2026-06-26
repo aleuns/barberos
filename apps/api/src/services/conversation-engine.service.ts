@@ -4,8 +4,10 @@ import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { resolveCommunicationProvider, type ConversationActorKind, type ConversationChannel, type ConversationProvider, type ConversationSendTextInput } from './communication-providers.service';
 import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
+import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { handleIncomingWhatsappAssistedBookingMessage } from './public-booking';
 import { systemSettingsService } from './system-settings.service';
+import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
   kind: 'message' | 'status' | 'raw';
@@ -58,6 +60,8 @@ type ResolutionCandidate = {
 };
 
 type ResolvedConversationContext = {
+  whatsappChannelId: string | null;
+  existingExternalContactKey?: string | null;
   externalContactKey: string;
   externalContactId: string | null;
   displayName: string | null;
@@ -78,6 +82,7 @@ type ConversationThreadSerialized = {
   id: string;
   channel: string;
   provider: string;
+  whatsappChannelId: string | null;
   externalContactKey: string;
   externalContactId: string | null;
   displayName: string | null;
@@ -119,10 +124,26 @@ function buildWebhookFingerprint(rawBody: string) {
 function buildExternalContactKey(input: {
   channel: ConversationChannel;
   provider: ConversationProvider;
+  whatsappChannelId?: string | null;
+  phoneNumberId?: string | null;
   externalContactId: string | null;
   normalizedPhone: string | null;
 }) {
-  return `${input.channel}:${input.provider}:${input.externalContactId ?? input.normalizedPhone ?? 'unknown'}`;
+  const contact = input.externalContactId ?? input.normalizedPhone ?? 'unknown';
+
+  if (input.channel === 'WHATSAPP') {
+    if (input.whatsappChannelId) {
+      return `whatsapp:${input.provider}:channel:${input.whatsappChannelId}:contact:${contact}`;
+    }
+
+    if (input.phoneNumberId) {
+      return `whatsapp:${input.provider}:phone:${input.phoneNumberId}:contact:${contact}`;
+    }
+
+    return `whatsapp:${input.provider}:legacy:contact:${contact}`;
+  }
+
+  return `${input.channel}:${input.provider}:${contact}`;
 }
 
 function toParticipantKind(value: ConversationActorKind) {
@@ -307,6 +328,7 @@ async function recordRawWhatsAppWebhookEvent(input: {
 
 async function recordIncomingWhatsAppWebhookEvent(input: {
   event: IncomingWhatsAppEvent;
+  whatsappChannelId: string | null;
   rawBodyFingerprint: string;
 }) {
   const dedupeKey = buildIncomingWhatsAppEventDedupeKey(input.event);
@@ -318,6 +340,7 @@ async function recordIncomingWhatsAppWebhookEvent(input: {
         provider: 'META_CLOUD',
         eventType: input.event.eventType,
         providerEventId: input.event.externalId,
+        whatsappChannelId: input.whatsappChannelId,
         phoneNumberId: input.event.phoneNumberId,
         externalContactId: input.event.phoneNumber ?? input.event.waId,
         occurredAt: input.event.occurredAt,
@@ -442,6 +465,7 @@ function serializeConversationThread(thread: {
   id: string;
   channel: string;
   provider: string;
+  whatsappChannelId: string | null;
   externalContactKey: string;
   externalContactId: string | null;
   displayName: string | null;
@@ -479,6 +503,7 @@ function serializeConversationThread(thread: {
     id: thread.id,
     channel: thread.channel,
     provider: thread.provider,
+    whatsappChannelId: thread.whatsappChannelId,
     externalContactKey: thread.externalContactKey,
     externalContactId: thread.externalContactId,
     displayName: thread.displayName,
@@ -523,6 +548,7 @@ async function resolveExistingThreadContext(externalContactKey: string) {
 
   return {
     externalContactKey: thread.externalContactKey,
+    whatsappChannelId: thread.whatsappChannelId,
     externalContactId: thread.externalContactId,
     displayName: thread.displayName,
     participantPhone: thread.participantPhone,
@@ -689,6 +715,9 @@ async function findResolutionCandidates(input: { rawPhone: string | null; normal
 async function resolveConversationContext(input: {
   channel: ConversationChannel;
   provider: ConversationProvider;
+  whatsappChannelId?: string | null;
+  phoneNumberId?: string | null;
+  existingExternalContactKey?: string | null;
   externalContactId: string | null;
   phoneNumber: string | null;
   displayName: string | null;
@@ -703,15 +732,18 @@ async function resolveConversationContext(input: {
   const rawPhone = normalizeNullableString(input.phoneNumber);
   const normalizedPhone = normalizePhone(rawPhone);
   const externalContactId = normalizeNullableString(input.externalContactId) ?? normalizedPhone;
-  const externalContactKey = buildExternalContactKey({
+  const externalContactKey = normalizeNullableString(input.existingExternalContactKey) ?? buildExternalContactKey({
     channel: input.channel,
     provider: input.provider,
+    whatsappChannelId: input.whatsappChannelId ?? null,
+    phoneNumberId: input.phoneNumberId ?? null,
     externalContactId,
     normalizedPhone,
   });
 
   if (input.participantUserId || input.clienteId || input.barberoId || input.cuentaId || input.barberiaId || input.sucursalId) {
     return {
+      whatsappChannelId: input.whatsappChannelId ?? null,
       externalContactKey,
       externalContactId,
       displayName: input.displayName,
@@ -744,6 +776,7 @@ async function resolveConversationContext(input: {
   if (candidates.length === 1) {
     const candidate = candidates[0];
     return {
+      whatsappChannelId: input.whatsappChannelId ?? null,
       externalContactKey,
       externalContactId,
       displayName: input.displayName,
@@ -763,6 +796,7 @@ async function resolveConversationContext(input: {
 
   if (candidates.length > 1) {
     return {
+      whatsappChannelId: input.whatsappChannelId ?? null,
       externalContactKey,
       externalContactId,
       displayName: input.displayName,
@@ -781,6 +815,7 @@ async function resolveConversationContext(input: {
   }
 
   return {
+    whatsappChannelId: input.whatsappChannelId ?? null,
     externalContactKey,
     externalContactId,
     displayName: input.displayName,
@@ -811,6 +846,7 @@ async function upsertConversationThread(input: ResolvedConversationContext & {
       displayName: input.displayName,
       participantPhone: input.participantPhone,
       participantNormalizedPhone: input.participantNormalizedPhone,
+      whatsappChannelId: input.whatsappChannelId,
       participantKind: toParticipantKind(input.actorKind),
       resolutionStatus: input.resolutionStatus,
       resolutionSource: input.resolutionSource,
@@ -827,6 +863,7 @@ async function upsertConversationThread(input: ResolvedConversationContext & {
     create: {
       channel: input.channel,
       provider: input.provider,
+      whatsappChannelId: input.whatsappChannelId,
       externalContactKey: input.externalContactKey,
       externalContactId: input.externalContactId,
       displayName: input.displayName,
@@ -846,6 +883,38 @@ async function upsertConversationThread(input: ResolvedConversationContext & {
       lastOutboundAt: input.direction === ConversationDirection.OUTBOUND ? input.occurredAt : null,
     },
   });
+}
+
+async function resolveOutboundThread(threadId: string) {
+  const thread = await prisma.conversationThread.findUnique({
+    where: { id: threadId },
+    select: {
+      id: true,
+      channel: true,
+      provider: true,
+      whatsappChannelId: true,
+      externalContactKey: true,
+      externalContactId: true,
+      displayName: true,
+      participantPhone: true,
+      participantNormalizedPhone: true,
+      participantKind: true,
+      participantUserId: true,
+      clienteId: true,
+      barberoId: true,
+      cuentaId: true,
+      barberiaId: true,
+      sucursalId: true,
+    },
+  });
+
+  if (!thread) {
+    const error = new Error('No encontramos el thread solicitado para enviar el mensaje.');
+    error.name = 'THREAD_NOT_FOUND';
+    throw error;
+  }
+
+  return thread;
 }
 
 async function persistConversationMessage(input: {
@@ -1289,8 +1358,10 @@ export async function ingestWhatsAppWebhook(input: {
   }
 
   for (const event of events) {
+    const resolvedWhatsAppChannel = await resolveIncomingWhatsAppChannelByPhoneNumberId(event.phoneNumberId);
     const webhookEvent = await recordIncomingWhatsAppWebhookEvent({
       event,
+      whatsappChannelId: resolvedWhatsAppChannel?.id ?? null,
       rawBodyFingerprint: fingerprint,
     });
 
@@ -1302,6 +1373,8 @@ export async function ingestWhatsAppWebhook(input: {
     const context = await resolveConversationContext({
       channel: 'WHATSAPP',
       provider: 'META_CLOUD',
+      whatsappChannelId: resolvedWhatsAppChannel?.id ?? null,
+      phoneNumberId: event.phoneNumberId,
       externalContactId: event.waId,
       phoneNumber: event.phoneNumber,
       displayName: event.displayName,
@@ -1348,42 +1421,89 @@ export async function ingestWhatsAppWebhook(input: {
         sourceMessageId: storedMessage.id,
       });
 
-      const bookingMatch = await handleIncomingWhatsappAssistedBookingMessage({
-        text: event.text,
-        phoneNumber: event.phoneNumber,
-        waId: event.waId,
-        threadId: thread.id,
-        occurredAt: event.occurredAt ?? occurredAt,
-      });
+      const isPlatformInstitutionalMessage = resolvedWhatsAppChannel?.ownerType === 'PLATFORM';
 
-      if (bookingMatch.kind === 'REQUEST_MATCHED') {
-        await prisma.conversationThread.update({
-          where: { id: thread.id },
-          data: {
-            participantKind: ConversationParticipantKind.CLIENTE,
-            resolutionStatus: ConversationResolutionStatus.RESOLVED,
-            resolutionSource: `PUBLIC_BOOKING_${bookingMatch.matchedBy}`,
-            clienteId: bookingMatch.customerId,
-            barberiaId: bookingMatch.barberiaId,
-            sucursalId: bookingMatch.sucursalId,
-          },
+      if (!isPlatformInstitutionalMessage) {
+        const bookingMatch = await handleIncomingWhatsappAssistedBookingMessage({
+          text: event.text,
+          phoneNumber: event.phoneNumber,
+          waId: event.waId,
+          threadId: thread.id,
+          occurredAt: event.occurredAt ?? occurredAt,
         });
 
-        await prisma.conversationMessage.update({
-          where: { id: storedMessage.id },
-          data: {
-            clienteId: bookingMatch.customerId,
-            barberiaId: bookingMatch.barberiaId,
-            sucursalId: bookingMatch.sucursalId,
-            payloadJson: {
-              waId: event.waId,
-              displayName: event.displayName,
-              resolutionStatus: 'RESOLVED',
+        if (bookingMatch.kind === 'REQUEST_MATCHED') {
+          await prisma.conversationThread.update({
+            where: { id: thread.id },
+            data: {
+              participantKind: ConversationParticipantKind.CLIENTE,
+              resolutionStatus: ConversationResolutionStatus.RESOLVED,
               resolutionSource: `PUBLIC_BOOKING_${bookingMatch.matchedBy}`,
-              publicBookingRequestId: bookingMatch.requestId,
-            } as Prisma.InputJsonValue,
-          },
+              clienteId: bookingMatch.customerId,
+              barberiaId: bookingMatch.barberiaId,
+              sucursalId: bookingMatch.sucursalId,
+            },
+          });
+
+          await prisma.conversationMessage.update({
+            where: { id: storedMessage.id },
+            data: {
+              clienteId: bookingMatch.customerId,
+              barberiaId: bookingMatch.barberiaId,
+              sucursalId: bookingMatch.sucursalId,
+              payloadJson: {
+                waId: event.waId,
+                displayName: event.displayName,
+                resolutionStatus: 'RESOLVED',
+                resolutionSource: `PUBLIC_BOOKING_${bookingMatch.matchedBy}`,
+                publicBookingRequestId: bookingMatch.requestId,
+              } as Prisma.InputJsonValue,
+            },
+          });
+        }
+      } else if (event.text) {
+        const botResult = await handleInstitutionalWhatsAppBotInbound({
+          threadId: thread.id,
+          messageId: storedMessage.id,
+          text: event.text,
+          phoneNumber: event.phoneNumber,
+          displayName: event.displayName,
         });
+
+        if (botResult.handled && botResult.reply && (event.phoneNumber ?? event.waId)) {
+          try {
+            await sendConversationTextMessage({
+              channel: 'WHATSAPP',
+              provider: 'META_CLOUD',
+              threadId: thread.id,
+              to: event.phoneNumber ?? event.waId!,
+              text: botResult.reply.text,
+              actorKind: 'ADMINISTRATOR',
+              requiredOwnerType: 'PLATFORM',
+              recipientScope: 'SAAS_ACCOUNT',
+              useCase: 'GENERAL',
+              metadata: {
+                source: 'institutional_whatsapp_bot',
+                replyKind: botResult.reply.kind,
+                ...botResult.reply.metadata,
+              },
+            });
+          } catch (error) {
+            await prisma.technicalAuditLog.create({
+              data: {
+                actorUserId: null,
+                action: 'INSTITUTIONAL_WHATSAPP_BOT_FAILED',
+                entityType: 'ConversationMessage',
+                entityId: storedMessage.id,
+                metadataJson: {
+                  threadId: thread.id,
+                  replyKind: botResult.reply.kind,
+                  message: error instanceof Error ? error.message : 'Unknown error',
+                },
+              },
+            });
+          }
+        }
       }
     }
 
@@ -1437,28 +1557,68 @@ export async function ingestWhatsAppWebhook(input: {
 }
 
 export async function sendConversationTextMessage(input: ConversationSendTextInput) {
-  const provider = resolveCommunicationProvider({
+  const existingThread = input.threadId ? await resolveOutboundThread(input.threadId) : null;
+  let provider = resolveCommunicationProvider({
     channel: input.channel,
     provider: input.provider ?? null,
   });
+  let providerInput: ConversationSendTextInput = input;
+  let resolvedChannelOwnerType: 'PLATFORM' | 'ACCOUNT' | null = null;
+
+  if (input.channel === 'WHATSAPP') {
+    const selectedChannelId = existingThread?.whatsappChannelId ?? null;
+
+    if (selectedChannelId) {
+      const runtime = await resolveOutgoingWhatsAppRuntimeByChannelId(selectedChannelId);
+      resolvedChannelOwnerType = runtime.channel.ownerType;
+
+      if (input.requiredOwnerType && runtime.channel.ownerType !== input.requiredOwnerType) {
+        const error = new Error(input.requiredOwnerType === 'ACCOUNT'
+          ? 'La comunicación requiere un canal ACCOUNT y el thread está asociado al canal institucional.'
+          : 'La comunicación requiere un canal PLATFORM y el thread no está asociado a ese tipo de canal.');
+        error.name = 'WHATSAPP_CHANNEL_OWNER_TYPE_MISMATCH';
+        throw error;
+      }
+
+      provider = resolveCommunicationProvider({
+        channel: input.channel,
+        provider: runtime.provider as ConversationProvider,
+      });
+      providerInput = {
+        ...input,
+        provider: runtime.provider as ConversationProvider,
+        whatsappRuntimeOverride: {
+          phoneNumberId: runtime.phoneNumberId,
+          accessToken: runtime.accessToken,
+        },
+      };
+    } else if (input.requiredOwnerType === 'ACCOUNT') {
+      const error = new Error('La comunicación requiere un canal ACCOUNT y el thread no tiene un canal WhatsApp asociado.');
+      error.name = 'WHATSAPP_ACCOUNT_CHANNEL_REQUIRED';
+      throw error;
+    }
+  }
 
   try {
-    const result = await provider.sendTextMessage(input);
+    const result = await provider.sendTextMessage(providerInput);
     const occurredAt = new Date();
     const context = await resolveConversationContext({
       channel: input.channel,
       provider: result.provider,
+      whatsappChannelId: existingThread?.whatsappChannelId ?? null,
+      existingExternalContactKey: existingThread?.externalContactKey ?? null,
       externalContactId: result.externalRecipientId ?? normalizePhone(input.to),
       phoneNumber: input.to,
-      displayName: null,
-      actorKindHint: input.actorKind ?? null,
-      participantUserId: input.participantUserId,
-      clienteId: input.clienteId,
-      barberoId: input.barberoId,
-      cuentaId: input.cuentaId,
-      barberiaId: input.barberiaId,
-      sucursalId: input.sucursalId,
+      displayName: existingThread?.displayName ?? null,
+      actorKindHint: input.actorKind ?? (existingThread?.participantKind as ConversationActorKind | null) ?? null,
+      participantUserId: input.participantUserId ?? existingThread?.participantUserId ?? null,
+      clienteId: input.clienteId ?? existingThread?.clienteId ?? null,
+      barberoId: input.barberoId ?? existingThread?.barberoId ?? null,
+      cuentaId: input.cuentaId ?? existingThread?.cuentaId ?? null,
+      barberiaId: input.barberiaId ?? existingThread?.barberiaId ?? null,
+      sucursalId: input.sucursalId ?? existingThread?.sucursalId ?? null,
     });
+    const messageActorKind = input.actorKind ?? context.actorKind;
 
     const thread = await upsertConversationThread({
       ...context,
@@ -1480,7 +1640,7 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
       payloadJson: {
         metadata: input.metadata ?? null,
       } as Prisma.InputJsonValue,
-      actorKind: context.actorKind,
+      actorKind: messageActorKind,
       participantUserId: context.participantUserId,
       clienteId: context.clienteId,
       barberoId: context.barberoId,
@@ -1500,6 +1660,8 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
           provider: result.provider,
           accepted: result.accepted,
           externalRecipientId: result.externalRecipientId,
+          whatsappChannelId: context.whatsappChannelId,
+          resolvedChannelOwnerType,
           actorKind: context.actorKind,
           threadId: thread.id,
           metadata: input.metadata ?? null,
@@ -1518,6 +1680,10 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
         metadataJson: {
           channel: input.channel,
           provider: input.provider ?? 'META_CLOUD',
+          threadId: input.threadId ?? null,
+          requiredOwnerType: input.requiredOwnerType ?? null,
+          recipientScope: input.recipientScope ?? null,
+          useCase: input.useCase ?? null,
           actorKind: input.actorKind ?? 'UNKNOWN',
           message: error instanceof Error ? error.message : 'Unknown error',
           metadata: input.metadata ?? null,

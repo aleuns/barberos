@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { normalizeWhatsappPhone } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestUpdatedNotifications } from './notifications';
+import { cancelTurnoWithSideEffects } from './turno-management.service';
 
 const CUSTOMER_PORTAL_TOKEN_BYTES = 24;
 const CUSTOMER_PORTAL_ROUTE = '/booking';
@@ -72,6 +73,8 @@ type PublicBookingAccessTokenRecord = Prisma.PublicBookingAccessTokenGetPayload<
   include: typeof publicBookingAccessTokenInclude;
 }>;
 
+type CustomerPortalChangeMode = 'REQUEST_CHANGE' | 'CANCEL_AND_REBOOK';
+
 export class PublicBookingCustomerPortalError extends Error {
   code: 'NOT_FOUND' | 'ACTION_NOT_ALLOWED' | 'INVALID_REQUEST';
   statusCode: number;
@@ -133,6 +136,53 @@ function resolveCustomerPortalBaseUrl() {
   return candidate!.replace(/\/+$/, '');
 }
 
+function resolvePublicRebookingPath(record: PublicBookingAccessTokenRecord) {
+  const accountSlug = record.publicBookingRequest.barberia.cuenta?.slug?.trim();
+  return accountSlug ? `/turnos/${accountSlug}` : null;
+}
+
+function buildApprovedTurnoEndsAt(turno: NonNullable<PublicBookingAccessTokenRecord['publicBookingRequest']['approvedTurno']>) {
+  const [hours, minutes] = turno.horaFin.split(':').map(Number);
+  return new Date(Date.UTC(
+    turno.fecha.getUTCFullYear(),
+    turno.fecha.getUTCMonth(),
+    turno.fecha.getUTCDate(),
+    Number.isFinite(hours) ? hours : 0,
+    Number.isFinite(minutes) ? minutes : 0,
+    0,
+    0,
+  ));
+}
+
+function resolveApprovedTurnoPortalUnavailableReason(record: PublicBookingAccessTokenRecord, now = new Date()) {
+  const approvedTurno = record.publicBookingRequest.approvedTurno;
+  if (!approvedTurno) {
+    return null;
+  }
+
+  if (approvedTurno.estado === 'CANCELADO') {
+    return 'Este turno ya fue cancelado y no admite más acciones desde el portal.';
+  }
+
+  if (approvedTurno.estado === 'NO_ASISTIO') {
+    return 'Este turno ya quedó cerrado y no admite más acciones desde el portal.';
+  }
+
+  if (approvedTurno.estado === 'ATENDIDO' || approvedTurno.estadoAtencion === 'ATENDIDO') {
+    return 'Este turno ya fue atendido y no admite cambios desde el portal.';
+  }
+
+  if (approvedTurno.estado === 'EN_ATENCION' || approvedTurno.estadoAtencion === 'EN_ATENCION') {
+    return 'Este turno ya está en atención y no admite cambios desde el portal.';
+  }
+
+  if (buildApprovedTurnoEndsAt(approvedTurno).getTime() <= now.getTime()) {
+    return 'Este turno ya pasó y no admite cambios desde el portal.';
+  }
+
+  return null;
+}
+
 function resolveWhatsappContact(record: PublicBookingAccessTokenRecord) {
   const rawPhone = record.publicBookingRequest.sucursal.publicWhatsappPhone
     ?? record.publicBookingRequest.barberia.landingConfig?.bookingWhatsapp
@@ -165,16 +215,23 @@ function resolveReplyToEmail(input: { publicEmail?: string | null; businessName?
 
 function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
   const status = record.publicBookingRequest.status;
-  const isClosed = status === 'REJECTED' || status === 'EXPIRED';
+  const isClosed = status === 'REJECTED' || status === 'EXPIRED' || status === 'CANCELLED';
   const isPending = status === 'PENDING';
-  const cancelLabel = isPending ? 'Cancelar solicitud' : 'Solicitar cancelación';
+  const hasApprovedTurn = Boolean(record.publicBookingRequest.approvedTurnoId);
+  const changeMode: CustomerPortalChangeMode = hasApprovedTurn ? 'CANCEL_AND_REBOOK' : 'REQUEST_CHANGE';
+  const portalActionUnavailableReason = hasApprovedTurn ? resolveApprovedTurnoPortalUnavailableReason(record) : null;
+  const cancelLabel = isPending && !hasApprovedTurn ? 'Cancelar solicitud' : 'Cancelar turno';
 
   return {
     canConfirm: !isClosed && !record.publicBookingRequest.customerConfirmedAt,
-    canRequestChange: !isClosed,
-    canCancel: !isClosed && status !== 'CANCELLED' && !record.publicBookingRequest.customerCancelledAt,
+    canRequestChange: !isClosed && !record.publicBookingRequest.customerCancelledAt && !portalActionUnavailableReason,
+    canCancel: !isClosed && !record.publicBookingRequest.customerCancelledAt && !portalActionUnavailableReason,
     confirmLabel: 'Confirmar que me sirve',
     cancelLabel,
+    changeMode,
+    rebookLabel: 'Reservar nuevo turno',
+    rebookPath: resolvePublicRebookingPath(record),
+    portalActionUnavailableReason,
   };
 }
 
@@ -291,9 +348,88 @@ function ensureActionAllowed(record: PublicBookingAccessTokenRecord, action: 'co
     throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'Esta solicitud ya no admite acciones desde el portal.', 409);
   }
 
+  if ((action === 'request-change' || action === 'cancel') && record.publicBookingRequest.customerCancelledAt) {
+    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'Esta solicitud ya no admite acciones desde el portal.', 409);
+  }
+
+  const portalActionUnavailableReason = resolveApprovedTurnoPortalUnavailableReason(record);
+  if ((action === 'request-change' || action === 'cancel') && portalActionUnavailableReason) {
+    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', portalActionUnavailableReason, 409);
+  }
+
   if (action === 'confirm' && record.publicBookingRequest.customerConfirmedAt) {
     throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'La solicitud ya fue confirmada desde este portal.', 409);
   }
+}
+
+async function cancelPublicBookingFromPortal(rawToken: string, mode: 'DIRECT_CANCEL' | 'CHANGE_AND_REBOOK') {
+  const record = await prisma.$transaction(async (tx) => {
+    const portalRecord = await requireActiveAccessToken(tx, rawToken);
+    ensureActionAllowed(portalRecord, 'cancel');
+
+    const shouldCancelApprovedTurn = Boolean(portalRecord.publicBookingRequest.approvedTurnoId);
+    const cancelledAt = new Date();
+
+    await tx.publicBookingRequest.update({
+      where: { id: portalRecord.publicBookingRequest.id },
+      data: {
+        customerCancelledAt: cancelledAt,
+        status: shouldCancelApprovedTurn || portalRecord.publicBookingRequest.status === 'PENDING'
+          ? 'CANCELLED'
+          : undefined,
+      },
+    });
+
+    await touchAccessToken(tx, portalRecord.id);
+    await notifyCustomerAction(tx, portalRecord, {
+      title: shouldCancelApprovedTurn
+        ? mode === 'CHANGE_AND_REBOOK'
+          ? 'Cliente canceló el turno para reservar otro horario'
+          : 'Cliente canceló un turno confirmado'
+        : 'Cliente canceló la solicitud',
+      message: shouldCancelApprovedTurn
+        ? mode === 'CHANGE_AND_REBOOK'
+          ? `${portalRecord.publicBookingRequest.customerName} canceló desde el portal público el turno confirmado para ${formatDateTime(portalRecord.publicBookingRequest.requestedStartsAt)} y seguirá con una nueva reserva desde la landing.`
+          : `${portalRecord.publicBookingRequest.customerName} canceló desde el portal público el turno confirmado para ${formatDateTime(portalRecord.publicBookingRequest.requestedStartsAt)}.`
+        : `${portalRecord.publicBookingRequest.customerName} canceló desde el portal público la solicitud para ${formatDateTime(portalRecord.publicBookingRequest.requestedStartsAt)}.`,
+      severity: 'ACTION_REQUIRED',
+      auditAction: shouldCancelApprovedTurn
+        ? mode === 'CHANGE_AND_REBOOK'
+          ? 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED_FOR_REBOOK'
+          : 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED_APPROVED_TURNO'
+        : 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED',
+      metadata: {
+        approvedTurnoId: portalRecord.publicBookingRequest.approvedTurnoId,
+        requestStatusUpdatedToCancelled: shouldCancelApprovedTurn || portalRecord.publicBookingRequest.status === 'PENDING',
+        mode,
+      },
+    });
+
+    return portalRecord;
+  });
+
+  if (record.publicBookingRequest.approvedTurnoId) {
+    const cancellationNote = mode === 'CHANGE_AND_REBOOK'
+      ? `Cancelado por el cliente desde portal seguro para reservar un nuevo horario el ${formatDateTime(new Date())}.`
+      : `Cancelado por el cliente desde portal seguro el ${formatDateTime(new Date())}.`;
+    await cancelTurnoWithSideEffects({
+      turnoId: record.publicBookingRequest.approvedTurnoId,
+      barberiaId: record.publicBookingRequest.barberiaId,
+      cuentaId: record.publicBookingRequest.barberia.cuenta?.id ?? null,
+      requestedByUserId: null,
+      observationNote: cancellationNote,
+      auditAction: mode === 'CHANGE_AND_REBOOK'
+        ? 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL_FOR_REBOOK'
+        : 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL',
+      auditMetadata: {
+        publicBookingRequestId: record.publicBookingRequest.id,
+        publicBookingAccessTokenId: record.id,
+        mode,
+      },
+    });
+  }
+
+  return getPublicBookingCustomerPortal(rawToken);
 }
 
 async function notifyCustomerAction(
@@ -401,12 +537,22 @@ export async function confirmPublicBookingCustomerPortal(rawToken: string) {
 export async function requestPublicBookingCustomerChange(
   rawToken: string,
   input: {
-    message: string;
+    message?: string;
     requestedDate?: string | null;
     requestedTime?: string | null;
+    confirmCancellation?: boolean;
   },
 ) {
-  const message = input.message.trim();
+  const currentRecord = await requireActiveAccessToken(prisma, rawToken);
+  if (currentRecord.publicBookingRequest.approvedTurnoId) {
+    if (!input.confirmCancellation) {
+      throw new PublicBookingCustomerPortalError('INVALID_REQUEST', 'Confirmá la cancelación del turno actual para reservar uno nuevo.', 422);
+    }
+
+    return cancelPublicBookingFromPortal(rawToken, 'CHANGE_AND_REBOOK');
+  }
+
+  const message = input.message?.trim() ?? '';
   if (message.length < 3) {
     throw new PublicBookingCustomerPortalError('INVALID_REQUEST', 'Describí brevemente el cambio que necesitás.', 422);
   }
@@ -436,6 +582,7 @@ export async function requestPublicBookingCustomerChange(
         message,
         requestedDate: input.requestedDate?.trim() || null,
         requestedTime: input.requestedTime?.trim() || null,
+        affectsApprovedTurno: false,
       },
     });
   });
@@ -444,46 +591,5 @@ export async function requestPublicBookingCustomerChange(
 }
 
 export async function cancelPublicBookingFromCustomerPortal(rawToken: string) {
-  await prisma.$transaction(async (tx) => {
-    const record = await requireActiveAccessToken(tx, rawToken);
-    ensureActionAllowed(record, 'cancel');
-
-    const shouldCancelRequest = record.publicBookingRequest.status === 'PENDING';
-    const cancellationRequestedAt = new Date();
-    await tx.publicBookingRequest.update({
-      where: { id: record.publicBookingRequest.id },
-      data: {
-        customerCancelledAt: cancellationRequestedAt,
-        status: shouldCancelRequest ? 'CANCELLED' : undefined,
-      },
-    });
-
-    if (!shouldCancelRequest && record.publicBookingRequest.approvedTurnoId) {
-      const note = `Cliente pidió cancelar desde portal público el ${formatDateTime(cancellationRequestedAt)}.`;
-      await tx.turno.update({
-        where: { id: record.publicBookingRequest.approvedTurnoId },
-        data: {
-          observaciones: appendObservation(record.publicBookingRequest.approvedTurno?.observaciones, note),
-        },
-      });
-    }
-
-    await touchAccessToken(tx, record.id);
-    await notifyCustomerAction(tx, record, {
-      title: shouldCancelRequest ? 'Cliente canceló la solicitud' : 'Cliente pidió cancelar un turno aprobado',
-      message: shouldCancelRequest
-        ? `${record.publicBookingRequest.customerName} canceló desde el portal público la solicitud para ${formatDateTime(record.publicBookingRequest.requestedStartsAt)}.`
-        : `${record.publicBookingRequest.customerName} pidió cancelar desde el portal público el turno aprobado para ${formatDateTime(record.publicBookingRequest.requestedStartsAt)}.`,
-      severity: 'ACTION_REQUIRED',
-      auditAction: shouldCancelRequest
-        ? 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED'
-        : 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLATION_REQUESTED',
-      metadata: {
-        approvedTurnoId: record.publicBookingRequest.approvedTurnoId,
-        requestStatusUpdatedToCancelled: shouldCancelRequest,
-      },
-    });
-  });
-
-  return getPublicBookingCustomerPortal(rawToken);
+  return cancelPublicBookingFromPortal(rawToken, 'DIRECT_CANCEL');
 }

@@ -1,5 +1,8 @@
 # Comunicación con clientes — Solicitudes públicas, email y portal seguro
 
+Actualización posterior:
+El criterio vigente sobre WhatsApp ACCOUNT, portal seguro, cancelación real y “cambiar turno = cancelar + reservar otro” está documentado en `11-whatsapp-account-turnos-y-portal-seguro.md`. Si hay diferencia entre este documento y el 11, tomar el 11 como criterio más reciente.
+
 ## Fecha de trabajo
 
 1 y 2 de junio de 2026.
@@ -159,4 +162,3 @@ Frontend:
 - Portal muestra resumen y acciones.
 - Acciones muestran feedback claro.
 - La UI no expone navegación interna.
-

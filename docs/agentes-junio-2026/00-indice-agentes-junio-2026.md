@@ -67,6 +67,13 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
    - Brechas de modelos, endpoints, UI y tests.
    - Roadmap seguro para bitácoras, prompts, runner aislado y futuras aprobaciones.
 
+11. `11-whatsapp-account-turnos-y-portal-seguro.md`
+   - Separación PLATFORM / ACCOUNT.
+   - Embedded Signup owner y canal WhatsApp del salón.
+   - Confirmación, reminder, cancelación y reprogramación por WhatsApp.
+   - Portal seguro: cancelar real y cambiar = cancelar + reservar otro.
+   - Reglas para no duplicar lógica ni generar mensajes WhatsApp innecesarios.
+
 ## Reglas generales consolidadas
 
 - No tocar pagos, Mercado Pago, Rebill ni provider selection salvo pedido explícito.

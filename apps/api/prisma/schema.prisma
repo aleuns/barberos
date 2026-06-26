@@ -563,6 +563,26 @@ enum AppNotificationArea {
   GENERAL
 }
 
+enum WhatsAppChannelOwnerType {
+  PLATFORM
+  ACCOUNT
+}
+
+enum WhatsAppChannelUseCase {
+  PLATFORM_COMMERCIAL
+  TENANT_BOOKING
+}
+
+enum WhatsAppChannelStatus {
+  NO_CONECTADO
+  CONECTANDO
+  CONECTADO
+  PENDIENTE_VERIFICACION
+  FALTA_METODO_PAGO
+  ERROR_PERMISOS
+  DESCONECTADO
+}
+
 enum ConversationChannelType {
   WHATSAPP
 }
@@ -800,6 +820,7 @@ model Cuenta {
   marketingAttribution MarketingAttribution?
   barberAccesses     BarberAccess[]
   barberInvitations  BarberInvitation[]
+  whatsappChannels   WhatsAppChannel[]
 
   @@index([isActive, deletedAt])
 }
@@ -1536,6 +1557,7 @@ model Barberia {
   appNotifications           AppNotification[]
   barberAccesses             BarberAccess[]
   barberInvitations          BarberInvitation[]
+  whatsappChannels           WhatsAppChannel[]
 
   @@index([cuentaId])
 }
@@ -2499,10 +2521,41 @@ model TechnicalAuditLog {
   @@index([actorUserId, createdAt])
 }
 
+model WhatsAppChannel {
+  id                 String                   @id @default(cuid())
+  ownerType          WhatsAppChannelOwnerType
+  useCase            WhatsAppChannelUseCase
+  provider           String                   @default("META_CLOUD")
+  status             WhatsAppChannelStatus    @default(NO_CONECTADO)
+  accountId          String?
+  barberiaId         String?
+  wabaId             String?
+  phoneNumberId      String?                  @unique
+  displayPhoneNumber String?
+  verifiedName       String?
+  connectedAt        DateTime?
+  disconnectedAt     DateTime?
+  webhookSubscribedAt DateTime?
+  lastError          String?
+  metadataJson       Json?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  account            Cuenta?                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  barberia           Barberia?                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  conversationThreads ConversationThread[]
+  webhookEvents      CommunicationWebhookEvent[]
+
+  @@index([ownerType, useCase, status])
+  @@index([accountId, status, createdAt])
+  @@index([barberiaId, status, createdAt])
+  @@index([wabaId])
+}
+
 model ConversationThread {
   id                         String                       @id @default(cuid())
   channel                    ConversationChannelType
   provider                   String
+  whatsappChannelId          String?
   externalContactKey         String                       @unique
   externalContactId          String?
   displayName                String?
@@ -2522,9 +2575,11 @@ model ConversationThread {
   lastMessageAt              DateTime?
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt
+  whatsappChannel            WhatsAppChannel?             @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
   messages                   ConversationMessage[]
 
   @@index([channel, provider, lastMessageAt])
+  @@index([whatsappChannelId, lastMessageAt])
   @@index([participantNormalizedPhone])
   @@index([participantKind, resolutionStatus])
   @@index([cuentaId, barberiaId, sucursalId])
@@ -2569,6 +2624,7 @@ model CommunicationWebhookEvent {
   provider         String
   eventType        String
   providerEventId  String?
+  whatsappChannelId String?
   phoneNumberId    String?
   externalContactId String?
   occurredAt       DateTime?
@@ -2581,10 +2637,12 @@ model CommunicationWebhookEvent {
   processedAt      DateTime?
   createdAt        DateTime                             @default(now())
   updatedAt        DateTime                             @updatedAt
+  whatsappChannel  WhatsAppChannel?                     @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
 
   @@index([channel, provider, receivedAt])
   @@index([processingStatus, receivedAt])
   @@index([providerEventId])
+  @@index([whatsappChannelId, receivedAt])
   @@index([phoneNumberId, receivedAt])
 }
 

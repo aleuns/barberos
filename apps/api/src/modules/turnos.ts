@@ -1,12 +1,29 @@
 import type { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { atencionEstadoSchema, buildNaiveDateStartValue, cobroEstadoSchema, formatLocalDateInputValue, medioPagoSchema, normalizeWhatsappPhone, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
+import { atencionEstadoSchema, buildNaiveDateStartValue, cobroEstadoSchema, medioPagoSchema, normalizeWhatsappPhone, turnoEstadoSchema, turnoPatchSchema, turnoSchema } from '@barberos/shared';
 import { z } from 'zod';
-import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
+import { sendAppointmentCancelledWhatsApp, sendAppointmentConfirmedWhatsApp, sendAppointmentRescheduledWhatsApp } from '../services/appointment-whatsapp-notifications.service';
+import { cancelTurnoWithSideEffects, deriveAtencionEstado, deriveCobroEstado } from '../services/turno-management.service';
+import {
+  assertTurnoFitsBarberoConfiguration,
+  buildInvalidTurnoReferenceMessage,
+  didOperationalRescheduleOccur,
+  enforceOverlapPolicy,
+  findTurnoForScopedUpdate,
+  turnoWithRelationsInclude,
+  type TurnoWithRelations,
+  TurnoUpdateConflictError,
+  TurnoUpdateValidationError,
+  validateAndApplyTurnoUpdate,
+  validateTimeRange,
+  validateTurnoReferences,
+} from '../services/turno-reschedule.service';
+
+const turnoInclude = turnoWithRelationsInclude;
 
 const appointmentStateSchema = z.object({
   estado: turnoEstadoSchema.optional(),
@@ -35,51 +52,6 @@ function toDayEnd(value: string) {
   end.setUTCDate(end.getUTCDate() + 1);
   return end;
 }
-
-function toMinutes(time: string) {
-  const [hours, minutes] = time.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
-function isQuarterHour(time: string) {
-  return Number.isInteger(toMinutes(time)) && toMinutes(time) % 15 === 0;
-}
-
-function hasOverlap(startA: string, endA: string, startB: string, endB: string) {
-  return toMinutes(startA) < toMinutes(endB) && toMinutes(endA) > toMinutes(startB);
-}
-
-function deriveAtencionEstado(estado: z.infer<typeof turnoEstadoSchema>, current?: z.infer<typeof atencionEstadoSchema>) {
-  if (estado === 'ATENDIDO') return 'ATENDIDO' as const;
-  if (estado === 'EN_ATENCION') return 'EN_ATENCION' as const;
-  if (estado === 'CANCELADO') return 'CANCELADO' as const;
-  if (estado === 'NO_ASISTIO') return 'NO_ASISTIO' as const;
-  if (estado === 'BLOQUEADO') return 'PENDIENTE' as const;
-  return current ?? 'PENDIENTE';
-}
-
-function deriveCobroEstado(input: { estado: z.infer<typeof turnoEstadoSchema>; movimientoCajaId?: string | null; current?: z.infer<typeof cobroEstadoSchema> }) {
-  if (input.movimientoCajaId) return 'COBRADO' as const;
-  if (input.estado === 'CANCELADO' || input.estado === 'NO_ASISTIO' || input.estado === 'BLOQUEADO') return 'NO_APLICA' as const;
-  return input.current ?? 'PENDIENTE';
-}
-
-const turnoInclude = {
-  cliente: true,
-  barbero: true,
-  servicio: true,
-  movimientoCaja: true,
-  approvedPublicBookingRequest: {
-    select: {
-      id: true,
-      customerName: true,
-    },
-  },
-} satisfies Prisma.TurnoInclude;
-
-type TurnoWithRelations = Prisma.TurnoGetPayload<{
-  include: typeof turnoInclude;
-}>;
 
 function resolveTurnoCustomerDisplayName(turno: Pick<TurnoWithRelations, 'cliente' | 'approvedPublicBookingRequest'>) {
   const requestCustomerName = turno.approvedPublicBookingRequest?.customerName?.trim();
@@ -160,258 +132,8 @@ function buildTurnUpdateNotification(turno: {
   };
 }
 
-async function assertNoOverlap(params: {
-  barberiaId: string;
-  barberoId: string;
-  fecha: string;
-  horaInicio: string;
-  horaFin: string;
-  excludeId?: string;
-}) {
-  const dayStart = toDayStart(params.fecha);
-  const dayEnd = toDayEnd(params.fecha);
-  const turnos = await prisma.turno.findMany({
-    where: {
-      barberiaId: params.barberiaId,
-      barberoId: params.barberoId,
-      id: params.excludeId ? { not: params.excludeId } : undefined,
-      fecha: { gte: dayStart, lt: dayEnd },
-      estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
-    },
-    select: { horaInicio: true, horaFin: true },
-  });
-
-  const conflict = turnos.some((turno) => hasOverlap(params.horaInicio, params.horaFin, turno.horaInicio, turno.horaFin));
-  if (conflict) {
-    throw new Error('El barbero ya tiene un turno en ese horario');
-  }
-}
-
-async function findOverlapConflicts(params: {
-  barberiaId: string;
-  barberoId: string;
-  fecha: string;
-  horaInicio: string;
-  horaFin: string;
-  excludeId?: string;
-}) {
-  const dayStart = toDayStart(params.fecha);
-  const dayEnd = toDayEnd(params.fecha);
-  const turnos = await prisma.turno.findMany({
-    where: {
-      barberiaId: params.barberiaId,
-      barberoId: params.barberoId,
-      id: params.excludeId ? { not: params.excludeId } : undefined,
-      fecha: { gte: dayStart, lt: dayEnd },
-      estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
-    },
-    include: {
-      cliente: { select: { nombre: true, apellido: true } },
-      servicio: { select: { nombre: true } },
-    },
-    orderBy: { horaInicio: 'asc' },
-  });
-
-  return turnos
-    .filter((turno) => hasOverlap(params.horaInicio, params.horaFin, turno.horaInicio, turno.horaFin))
-    .map((turno) => ({
-      id: turno.id,
-      horaInicio: turno.horaInicio,
-      horaFin: turno.horaFin,
-      estado: turno.estado,
-      servicio: turno.servicio.nombre,
-    }));
-}
-
-async function getAppointmentOverlapPolicy(barberiaId: string) {
-  const settings = await prisma.barberiaSettings.findUnique({
-    where: { barberiaId },
-    select: { appointmentOverlapPolicy: true },
-  });
-
-  return settings?.appointmentOverlapPolicy ?? 'BLOCK';
-}
-
-async function enforceOverlapPolicy(params: {
-  barberiaId: string;
-  barberoId: string;
-  fecha: string;
-  horaInicio: string;
-  horaFin: string;
-  excludeId?: string;
-  forceOverlap?: boolean;
-}) {
-  const conflicts = await findOverlapConflicts(params);
-  if (conflicts.length === 0) {
-    return null;
-  }
-
-  const policy = await getAppointmentOverlapPolicy(params.barberiaId);
-  if (policy === 'ALLOW') {
-    return null;
-  }
-
-  if (policy === 'WARN' && params.forceOverlap) {
-    return null;
-  }
-
-  return {
-    code: policy === 'WARN' ? 'APPOINTMENT_OVERLAP_WARNING' : 'APPOINTMENT_OVERLAP_BLOCKED',
-    message: policy === 'WARN'
-      ? 'Este turno se superpone con otro turno existente. ¿Querés guardarlo igual?'
-      : 'Este turno se superpone con otro turno existente y la configuración actual no permite solapamientos.',
-    overlap: true,
-    conflictingAppointments: conflicts,
-    overlapPolicy: policy,
-    canForce: policy === 'WARN',
-  };
-}
-
-async function validateTurnoReferences(input: { barberiaId: string; clienteId: string; barberoId: string; servicioId: string }) {
-  const [cliente, barbero, servicio] = await Promise.all([
-    prisma.cliente.findFirst({ where: { id: input.clienteId, barberiaId: input.barberiaId, activo: true } }),
-    prisma.barbero.findFirst({
-      where: { id: input.barberoId, barberiaId: input.barberiaId, activo: true },
-      include: {
-        professionalServices: {
-          select: { serviceId: true },
-        },
-        publicAvailability: {
-          select: {
-            dayOfWeek: true,
-            startTime: true,
-            endTime: true,
-          },
-        },
-        sucursal: {
-          select: {
-            publicOpeningHours: true,
-          },
-        },
-      },
-    }),
-    prisma.servicio.findFirst({ where: { id: input.servicioId, barberiaId: input.barberiaId, activo: true } }),
-  ]);
-
-  return { cliente, barbero, servicio };
-}
-
-function buildInvalidTurnoReferenceMessage(params: {
-  cliente: unknown;
-  barbero: unknown;
-  servicio: unknown;
-}) {
-  if (!params.barbero) {
-    return 'Debes seleccionar un barbero válido de esta barbería.';
-  }
-
-  if (!params.servicio) {
-    return 'Debes seleccionar un servicio válido de esta barbería.';
-  }
-
-  if (!params.cliente) {
-    return 'Debes seleccionar un cliente válido de esta barbería.';
-  }
-
-  return 'Cliente, barbero o servicio inválidos';
-}
-
-function validateTimeRange(input: { horaInicio: string; horaFin: string }) {
-  if (!isQuarterHour(input.horaInicio) || !isQuarterHour(input.horaFin)) {
-    throw new Error('Los turnos deben usar bloques de 15 minutos');
-  }
-
-  if (toMinutes(input.horaFin) <= toMinutes(input.horaInicio)) {
-    throw new Error('La hora de fin debe ser mayor a la hora de inicio');
-  }
-}
-
 function getScopedBarberoId(request: { tenant?: { role: string; barberoId: string | null } }) {
   return request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : null;
-}
-
-function parsePublicOpeningHours(publicOpeningHours: unknown) {
-  if (!publicOpeningHours || typeof publicOpeningHours !== 'object' || Array.isArray(publicOpeningHours)) {
-    return [] as Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
-  }
-
-  return Object.entries(publicOpeningHours as Record<string, unknown>).flatMap(([dayOfWeek, entries]) => {
-    if (!Array.isArray(entries)) {
-      return [];
-    }
-
-    return entries.flatMap((entry) => {
-      if (!entry || typeof entry !== 'object') {
-        return [];
-      }
-
-      const candidate = entry as Record<string, unknown>;
-      if (typeof candidate.start !== 'string' || typeof candidate.end !== 'string') {
-        return [];
-      }
-
-      return [{
-        dayOfWeek: Number(dayOfWeek),
-        startTime: candidate.start,
-        endTime: candidate.end,
-      }];
-    });
-  });
-}
-
-function getDefaultAvailability() {
-  return Object.entries(DEFAULT_PUBLIC_BOOKING_AVAILABILITY).flatMap(([dayOfWeek, ranges]) =>
-    ranges.map((range) => ({
-      dayOfWeek: Number(dayOfWeek),
-      startTime: range.start,
-      endTime: range.end,
-    })));
-}
-
-function isTimeRangeWithinAvailability(params: {
-  fecha: string;
-  horaInicio: string;
-  horaFin: string;
-  availability: Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
-}) {
-  const dayOfWeek = new Date(`${params.fecha}T12:00:00`).getDay();
-  const dayRanges = params.availability.filter((range) => range.dayOfWeek === dayOfWeek);
-
-  return dayRanges.some((range) => (
-    toMinutes(params.horaInicio) >= toMinutes(range.startTime)
-    && toMinutes(params.horaFin) <= toMinutes(range.endTime)
-  ));
-}
-
-function assertTurnoFitsBarberoConfiguration(params: {
-  fecha: string;
-  horaInicio: string;
-  horaFin: string;
-  servicioId: string;
-  barbero: {
-    professionalServices: Array<{ serviceId: string }>;
-    publicAvailability: Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
-    sucursal: { publicOpeningHours: unknown } | null;
-  };
-}) {
-  const assignedServiceIds = params.barbero.professionalServices.map((assignment) => assignment.serviceId);
-  if (assignedServiceIds.length > 0 && !assignedServiceIds.includes(params.servicioId)) {
-    throw new Error('El servicio elegido no está habilitado para este barbero.');
-  }
-
-  const availability = params.barbero.publicAvailability.length > 0
-    ? params.barbero.publicAvailability
-    : parsePublicOpeningHours(params.barbero.sucursal?.publicOpeningHours);
-
-  const effectiveAvailability = availability.length > 0 ? availability : getDefaultAvailability();
-  if (!isTimeRangeWithinAvailability({
-    fecha: params.fecha,
-    horaInicio: params.horaInicio,
-    horaFin: params.horaFin,
-    availability: effectiveAvailability,
-  })) {
-    throw new Error('El horario elegido queda fuera de la agenda habilitada para este barbero.');
-  }
 }
 
 export async function registerTurnoRoutes(app: FastifyInstance) {
@@ -540,8 +262,17 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         precioFinal: input.precioFinal || null,
         observaciones: input.observaciones || null,
       },
-      include: turnoInclude,
+        include: turnoWithRelationsInclude,
     });
+
+    if (turno.estado === 'CONFIRMADO') {
+      void sendAppointmentConfirmedWhatsApp({
+        turnoId: turno.id,
+        barberiaId,
+        cuentaId: request.tenant!.accountId,
+        requestedByUserId: request.authUser!.id,
+      }).catch(() => undefined);
+    }
 
     return reply.code(201).send({
       ...serializeTurno(turno),
@@ -574,12 +305,10 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     if (!activeSucursalId) {
       return;
     }
-    const current = await prisma.turno.findFirst({
-      where: {
-        id: params.id,
-        barberiaId: request.tenant!.barberiaId,
-        barberoId: scopedBarberoId ?? undefined,
-      },
+    const current = await findTurnoForScopedUpdate({
+      turnoId: params.id,
+      barberiaId: request.tenant!.barberiaId,
+      scopedBarberoId,
     });
     if (!current) return reply.notFound('Turno no encontrado');
 
@@ -587,94 +316,67 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       return reply.forbidden('Solo puedes reasignar turnos a tu propia agenda.');
     }
 
-    const merged = {
-      clienteId: input.clienteId ?? current.clienteId,
-      barberoId: scopedBarberoId ?? input.barberoId ?? current.barberoId,
-      servicioId: input.servicioId ?? current.servicioId,
-      fecha: input.fecha ?? formatLocalDateInputValue(current.fecha),
-      horaInicio: input.horaInicio ?? current.horaInicio,
-      horaFin: input.horaFin ?? current.horaFin,
-      estado: input.estado ?? current.estado,
-      estadoAtencion: input.estadoAtencion ?? current.estadoAtencion,
-      estadoCobro: input.estadoCobro ?? current.estadoCobro,
-      precioEstimado: input.precioEstimado ?? current.precioEstimado,
-      precioFinal: input.precioFinal ?? current.precioFinal,
-      observaciones: input.observaciones ?? current.observaciones,
-    };
-
     try {
-      validateTimeRange({ horaInicio: merged.horaInicio, horaFin: merged.horaFin });
-    } catch (error) {
-      return reply.badRequest(error instanceof Error ? error.message : 'Horario inválido');
-    }
-
-    const { cliente, barbero, servicio } = await validateTurnoReferences({
-      barberiaId: request.tenant!.barberiaId,
-      clienteId: merged.clienteId,
-      barberoId: merged.barberoId,
-      servicioId: merged.servicioId,
-    });
-
-    if (!cliente || !barbero || !servicio) {
-      return reply.badRequest(buildInvalidTurnoReferenceMessage({ cliente, barbero, servicio }));
-    }
-
-    try {
-      assertTurnoFitsBarberoConfiguration({
-        fecha: merged.fecha,
-        horaInicio: merged.horaInicio,
-        horaFin: merged.horaFin,
-        servicioId: merged.servicioId,
-        barbero,
+      const result = await validateAndApplyTurnoUpdate({
+        current,
+        barberiaId: request.tenant!.barberiaId,
+        activeSucursalId,
+        patch: input,
+        scopedBarberoId,
+        forceOverlap: patchOptions.forceOverlap,
       });
+
+      const turno = result.turno;
+
+      if (current.estado !== 'CONFIRMADO' && turno.estado === 'CONFIRMADO') {
+        void sendAppointmentConfirmedWhatsApp({
+          turnoId: turno.id,
+          barberiaId: request.tenant!.barberiaId,
+          cuentaId: request.tenant!.accountId,
+          requestedByUserId: request.authUser!.id,
+        }).catch(() => undefined);
+      }
+
+      if (result.didOperationalRescheduleOccur) {
+        void sendAppointmentRescheduledWhatsApp({
+          turnoId: turno.id,
+          barberiaId: request.tenant!.barberiaId,
+          cuentaId: request.tenant!.accountId,
+          requestedByUserId: request.authUser!.id,
+          previousState: {
+            fecha: current.fecha,
+            horaInicio: current.horaInicio,
+            barberoId: current.barberoId,
+            servicioId: current.servicioId,
+            sucursalId: current.sucursalId,
+          },
+        }).catch(() => undefined);
+      }
+
+      if (current.estado !== 'CANCELADO' && turno.estado === 'CANCELADO') {
+        void sendAppointmentCancelledWhatsApp({
+          turnoId: turno.id,
+          barberiaId: request.tenant!.barberiaId,
+          cuentaId: request.tenant!.accountId,
+          requestedByUserId: request.authUser!.id,
+        }).catch(() => undefined);
+      }
+
+      return {
+        ...serializeTurno(turno),
+        notification: buildTurnUpdateNotification(turno),
+      };
     } catch (error) {
-      return reply.badRequest(error instanceof Error ? error.message : 'Configuración de agenda inválida para este barbero.');
+      if (error instanceof TurnoUpdateConflictError) {
+        return reply.code(409).send(error.payload);
+      }
+
+      if (error instanceof TurnoUpdateValidationError) {
+        return reply.badRequest(error.message);
+      }
+
+      return reply.badRequest(error instanceof Error ? error.message : 'No se pudo actualizar el turno.');
     }
-
-    const overlap = await enforceOverlapPolicy({
-      barberiaId: request.tenant!.barberiaId,
-      barberoId: merged.barberoId,
-      fecha: merged.fecha,
-      horaInicio: merged.horaInicio,
-      horaFin: merged.horaFin,
-      excludeId: current.id,
-      forceOverlap: patchOptions.forceOverlap,
-    });
-    if (overlap) {
-      return reply.code(409).send(overlap);
-    }
-
-    const estadoAtencion = input.estadoAtencion ?? deriveAtencionEstado(merged.estado, merged.estadoAtencion);
-    const estadoCobro = input.estadoCobro ?? deriveCobroEstado({
-      estado: merged.estado,
-      current: merged.estadoCobro,
-      movimientoCajaId: current.movimientoCajaId,
-    });
-
-    const turno = await prisma.turno.update({
-      where: { id: current.id },
-      data: {
-        sucursalId: activeSucursalId,
-        fecha: new Date(merged.fecha),
-        horaInicio: merged.horaInicio,
-        horaFin: merged.horaFin,
-        estado: merged.estado,
-        estadoAtencion,
-        estadoCobro,
-        precioEstimado: merged.precioEstimado,
-        precioFinal: merged.precioFinal,
-        observaciones: merged.observaciones,
-        clienteId: merged.clienteId,
-        barberoId: merged.barberoId,
-        servicioId: merged.servicioId,
-      },
-      include: turnoInclude,
-    });
-
-    return {
-      ...serializeTurno(turno),
-      notification: buildTurnUpdateNotification(turno),
-    };
   }
 
   app.put('/turnos/:id', { preHandler: appointmentAccess }, updateTurno);
@@ -697,6 +399,21 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     }
 
     const estado = input.estado ?? current.estado;
+    if (estado === 'CANCELADO') {
+      const cancellation = await cancelTurnoWithSideEffects({
+        turnoId: current.id,
+        barberiaId: request.tenant!.barberiaId,
+        cuentaId: request.tenant!.accountId,
+        requestedByUserId: request.authUser!.id,
+      });
+
+      if (!cancellation) {
+        return reply.notFound('Turno no encontrado');
+      }
+
+      return serializeTurno(cancellation.turno);
+    }
+
     const estadoAtencion = input.estadoAtencion ?? deriveAtencionEstado(estado, current.estadoAtencion);
     const estadoCobro = input.estadoCobro ?? deriveCobroEstado({
       estado,
@@ -710,6 +427,14 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       include: turnoInclude,
     });
 
+    if (current.estado !== 'CONFIRMADO' && turno.estado === 'CONFIRMADO') {
+      void sendAppointmentConfirmedWhatsApp({
+        turnoId: turno.id,
+        barberiaId: request.tenant!.barberiaId,
+        cuentaId: request.tenant!.accountId,
+        requestedByUserId: request.authUser!.id,
+      }).catch(() => undefined);
+    }
     return serializeTurno(turno);
   });
 
