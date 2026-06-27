@@ -412,6 +412,40 @@ function buildInboundWhatsAppMessageRawBody(input: {
   });
 }
 
+function buildAccountUpdateRawBody(input: {
+  phoneNumberId?: string;
+  eventId: string;
+  event: string;
+  wabaId?: string;
+  businessId?: string;
+  timestamp?: string;
+}) {
+  return JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            field: 'account_update',
+            value: {
+              metadata: input.phoneNumberId
+                ? {
+                    phone_number_id: input.phoneNumberId,
+                  }
+                : undefined,
+              event: input.event,
+              event_id: input.eventId,
+              waba_id: input.wabaId,
+              business_id: input.businessId,
+              timestamp: input.timestamp ?? '1717601200',
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+
 test.beforeEach(async () => {
   restoreWhatsAppEnv();
   await cleanupWhatsAppConfig();
@@ -1347,6 +1381,115 @@ test('webhook legacy/global sigue funcionando y usa scope por phone_number_id si
     assert.equal(thread.externalContactKey, `whatsapp:META_CLOUD:phone:legacy-platform-phone:contact:${waId}`);
     assert.equal(webhookEvent.whatsappChannelId, null);
   } finally {
+    await app.close();
+  }
+});
+
+test('account_update válido no rompe la ingesta, registra auditoría útil y no crea thread conversacional', async () => {
+  setWhatsAppEnv('5566778899aabbccddeeff0011223344');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const rawBody = buildAccountUpdateRawBody({
+    phoneNumberId: fixture.accountPhoneNumberId,
+    eventId: 'acct-update-1',
+    event: 'phone_number_name_update',
+    wabaId: `waba-account-audit-${Date.now()}`,
+    businessId: 'business-meta-1',
+  });
+  const previousFetch = globalThis.fetch;
+  let fetchCalled = false;
+
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    throw new Error('fetch should not be called');
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(fetchCalled, false);
+    assert.equal(response.json().received, true);
+
+    const webhookEvent = await prisma.communicationWebhookEvent.findFirstOrThrow({
+      where: { providerEventId: 'acct-update-1' },
+    });
+    const audit = await latestAudit('WHATSAPP_ACCOUNT_UPDATE_RECEIVED');
+    const threads = await prisma.conversationThread.findMany();
+    const channel = await prisma.whatsAppChannel.findUniqueOrThrow({ where: { id: fixture.accountChannelId } });
+
+    assert.equal(webhookEvent.eventType, 'ACCOUNT_UPDATE_PHONE_NUMBER_NAME_UPDATE');
+    assert.equal(webhookEvent.processingStatus, 'PROCESSED');
+    assert.equal(webhookEvent.whatsappChannelId, fixture.accountChannelId);
+    assert.equal(threads.length, 0);
+    assert.equal(channel.status, 'CONECTADO');
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).whatsappChannelId, fixture.accountChannelId);
+    assert.equal((audit.metadataJson as Record<string, unknown>).ownerType, 'ACCOUNT');
+
+    const botAudit = await latestAudit('INSTITUTIONAL_WHATSAPP_BOT_GUARDRAIL');
+    assert.equal(botAudit, null);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('account_update sin phone_number_id confiable no asocia canal ni usa PLATFORM como fallback', async () => {
+  setWhatsAppEnv('66778899aabbccddeeff001122334455');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const rawBody = buildAccountUpdateRawBody({
+    eventId: 'acct-update-2',
+    event: 'account_review_update',
+    wabaId: `waba-only-${Date.now()}`,
+    businessId: 'business-meta-2',
+  });
+  const previousFetch = globalThis.fetch;
+  let fetchCalled = false;
+
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    throw new Error('fetch should not be called');
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(fetchCalled, false);
+
+    const webhookEvent = await prisma.communicationWebhookEvent.findFirstOrThrow({
+      where: { providerEventId: 'acct-update-2' },
+    });
+    const audit = await latestAudit('WHATSAPP_ACCOUNT_UPDATE_RECEIVED');
+    const threads = await prisma.conversationThread.findMany();
+
+    assert.equal(webhookEvent.whatsappChannelId, null);
+    assert.equal(threads.length, 0);
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).whatsappChannelId, null);
+    assert.equal((audit.metadataJson as Record<string, unknown>).ownerType, null);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupChannelRoutingFixture(fixture);
     await app.close();
   }
 });

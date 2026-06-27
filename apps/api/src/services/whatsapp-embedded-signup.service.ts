@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { WhatsAppChannelStatus } from '@prisma/client';
+import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 import { resolveCommunicationProvider } from './communication-providers.service';
 import { secretService } from './secret.service';
@@ -43,6 +44,11 @@ export type EmbeddedSignupAdapter = {
   exchangeCodeAndLoadAssets(input: {
     code: string;
     redirectUri?: string | null;
+    sessionInfo?: {
+      wabaId?: string | null;
+      phoneNumberId?: string | null;
+      businessId?: string | null;
+    } | null;
   }): Promise<EmbeddedSignupExchangeResult>;
 };
 
@@ -54,11 +60,6 @@ function toRecord(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null;
-}
-
-function readConfiguredUrl(name: string) {
-  const value = process.env[name]?.trim();
-  return value ? value : null;
 }
 
 async function parseJsonResponse(response: Response) {
@@ -75,94 +76,432 @@ async function parseJsonResponse(response: Response) {
   }
 }
 
-async function callConfiguredJsonEndpoint(url: string, body: Record<string, unknown>) {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+type EmbeddedSignupPublicConfig = {
+  appId: string | null;
+  configId: string | null;
+  graphApiVersion: string;
+};
 
-  const parsed = await parseJsonResponse(response);
-  if (!response.ok) {
-    const message = normalizeOptionalString(parsed?.errorMessage)
-      ?? normalizeOptionalString(parsed?.message)
-      ?? `HTTP ${response.status}`;
-    const error = new Error(message);
-    error.name = normalizeOptionalString(parsed?.errorCode) ?? 'WHATSAPP_EMBEDDED_SIGNUP_HTTP_ERROR';
+type EmbeddedSignupRuntimeConfig = {
+  appId: string;
+  configId: string;
+  graphApiVersion: string;
+  appSecret: string;
+};
+
+type MetaGraphError = {
+  status: number;
+  code: string | number | null;
+  message: string;
+  details: string | null;
+};
+
+type MetaGraphRequestOptions = {
+  method?: 'GET' | 'POST';
+  accessToken?: string | null;
+  body?: Record<string, unknown> | null;
+  searchParams?: Record<string, string | null | undefined>;
+};
+
+type DebugTokenPayload = {
+  app_id?: string | null;
+  type?: string | null;
+  application?: string | null;
+  data_access_expires_at?: number | null;
+  expires_at?: number | null;
+  is_valid?: boolean;
+  scopes?: string[];
+  granular_scopes?: Array<{
+    scope?: string;
+    target_ids?: string[];
+  }>;
+  user_id?: string | null;
+};
+
+function resolveEmbeddedSignupPublicConfig(): EmbeddedSignupPublicConfig {
+  const appId = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_APP_ID);
+  const configId = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID);
+  const graphApiVersion = normalizeOptionalString(env.WHATSAPP_GRAPH_API_VERSION) ?? 'v23.0';
+
+  return {
+    appId,
+    configId,
+    graphApiVersion,
+  };
+}
+
+function resolveEmbeddedSignupRuntimeConfig(): EmbeddedSignupRuntimeConfig {
+  const publicConfig = resolveEmbeddedSignupPublicConfig();
+  const appId = publicConfig.appId;
+  const configId = publicConfig.configId;
+  const appSecret = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_APP_SECRET)
+    ?? normalizeOptionalString(env.WHATSAPP_APP_SECRET);
+
+  if (!appId || !configId || !appSecret) {
+    const error = new Error('La configuración privada de Meta para Embedded Signup no está completa en este entorno.');
+    error.name = 'WHATSAPP_EMBEDDED_SIGNUP_UNAVAILABLE';
     throw error;
   }
 
-  return parsed ?? {};
+  return {
+    appId,
+    configId,
+    graphApiVersion: publicConfig.graphApiVersion,
+    appSecret,
+  };
 }
 
-function mapExchangeResult(input: { tokenPayload: Record<string, unknown>; assetPayload: Record<string, unknown> }): EmbeddedSignupExchangeResult {
+function buildEmbeddedSignupGraphUrl(graphApiVersion: string, path: string, searchParams?: Record<string, string | null | undefined>) {
+  const url = new URL(`https://graph.facebook.com/${graphApiVersion}/${path}`);
+  Object.entries(searchParams ?? {}).forEach(([key, value]) => {
+    if (value) {
+      url.searchParams.set(key, value);
+    }
+  });
+  return url;
+}
+
+function normalizeMetaErrorMessage(message: string) {
+  const normalized = message.toLowerCase();
+  if (normalized.includes('permission')) {
+    return {
+      errorCode: 'PERMISSION_DENIED' as const,
+      permissionState: 'DENIED' as const,
+      billingState: 'UNKNOWN' as const,
+      verificationState: 'UNKNOWN' as const,
+    };
+  }
+
+  if (normalized.includes('billing') || normalized.includes('payment') || normalized.includes('credit line')) {
+    return {
+      errorCode: 'BILLING_REQUIRED' as const,
+      permissionState: 'UNKNOWN' as const,
+      billingState: 'MISSING' as const,
+      verificationState: 'UNKNOWN' as const,
+    };
+  }
+
+  if (normalized.includes('verification') || normalized.includes('verified name') || normalized.includes('display name')) {
+    return {
+      errorCode: 'VERIFICATION_PENDING' as const,
+      permissionState: 'UNKNOWN' as const,
+      billingState: 'UNKNOWN' as const,
+      verificationState: 'PENDING' as const,
+    };
+  }
+
+  if (normalized.includes('disconnect') || normalized.includes('deauthorize') || normalized.includes('revoked')) {
+    return {
+      errorCode: 'DISCONNECTED' as const,
+      permissionState: 'UNKNOWN' as const,
+      billingState: 'UNKNOWN' as const,
+      verificationState: 'UNKNOWN' as const,
+    };
+  }
+
   return {
-    accessToken: normalizeOptionalString(input.tokenPayload.accessToken),
-    wabaId: normalizeOptionalString(input.assetPayload.wabaId),
-    phoneNumberId: normalizeOptionalString(input.assetPayload.phoneNumberId),
-    displayPhoneNumber: normalizeOptionalString(input.assetPayload.displayPhoneNumber),
-    verifiedName: normalizeOptionalString(input.assetPayload.verifiedName),
-    permissionState: input.assetPayload.permissionState === 'GRANTED'
-      ? 'GRANTED'
-      : input.assetPayload.permissionState === 'DENIED'
-        ? 'DENIED'
-        : 'UNKNOWN',
-    billingState: input.assetPayload.billingState === 'ACTIVE'
-      ? 'ACTIVE'
-      : input.assetPayload.billingState === 'MISSING'
-        ? 'MISSING'
-        : 'UNKNOWN',
-    verificationState: input.assetPayload.verificationState === 'VERIFIED'
-      ? 'VERIFIED'
-      : input.assetPayload.verificationState === 'PENDING'
-        ? 'PENDING'
-        : 'UNKNOWN',
-    webhookSubscribed: typeof input.assetPayload.webhookSubscribed === 'boolean' ? input.assetPayload.webhookSubscribed : null,
-    errorCode: input.assetPayload.errorCode === 'PERMISSION_DENIED'
-      || input.assetPayload.errorCode === 'BILLING_REQUIRED'
-      || input.assetPayload.errorCode === 'VERIFICATION_PENDING'
-      || input.assetPayload.errorCode === 'DISCONNECTED'
-      ? input.assetPayload.errorCode
-      : (normalizeOptionalString(input.assetPayload.errorCode) ? 'UNKNOWN' : null),
-    errorMessage: normalizeOptionalString(input.assetPayload.errorMessage),
-    metadataJson: toRecord(input.assetPayload.metadataJson),
+    errorCode: 'UNKNOWN' as const,
+    permissionState: 'UNKNOWN' as const,
+    billingState: 'UNKNOWN' as const,
+    verificationState: 'UNKNOWN' as const,
   };
+}
+
+async function parseMetaGraphError(response: Response): Promise<MetaGraphError> {
+  const rawBody = await response.text();
+
+  try {
+    const parsed = JSON.parse(rawBody) as {
+      error?: {
+        message?: string;
+        code?: string | number;
+        error_data?: {
+          details?: string;
+        };
+      };
+    };
+
+    return {
+      status: response.status,
+      code: parsed.error?.code ?? null,
+      message: normalizeOptionalString(parsed.error?.message) ?? rawBody ?? response.statusText ?? `HTTP ${response.status}`,
+      details: normalizeOptionalString(parsed.error?.error_data?.details),
+    };
+  } catch {
+    return {
+      status: response.status,
+      code: null,
+      message: rawBody || response.statusText || `HTTP ${response.status}`,
+      details: null,
+    };
+  }
+}
+
+function buildGraphRequestError(error: MetaGraphError, defaultName = 'WHATSAPP_EMBEDDED_SIGNUP_GRAPH_ERROR') {
+  const detailLine = error.details && error.details !== error.message ? ` ${error.details}` : '';
+  const wrapped = new Error(`Meta Graph API devolvió ${error.status}. ${error.message}${detailLine}`.trim());
+  wrapped.name = defaultName;
+  return wrapped;
+}
+
+async function callMetaGraph<T>(input: {
+  graphApiVersion: string;
+  path: string;
+  options?: MetaGraphRequestOptions;
+}) {
+  const url = buildEmbeddedSignupGraphUrl(input.graphApiVersion, input.path, input.options?.searchParams);
+  const response = await fetch(url, {
+    method: input.options?.method ?? 'GET',
+    headers: {
+      ...(input.options?.accessToken ? { Authorization: `Bearer ${input.options.accessToken}` } : {}),
+      ...(input.options?.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(input.options?.body ? { body: JSON.stringify(input.options.body) } : {}),
+  });
+
+  if (!response.ok) {
+    throw buildGraphRequestError(await parseMetaGraphError(response));
+  }
+
+  return await response.json() as T;
+}
+
+function derivePermissionState(debugToken: DebugTokenPayload | null): EmbeddedSignupPermissionState {
+  if (!debugToken?.is_valid) {
+    return 'DENIED';
+  }
+
+  const scopes = new Set((debugToken.scopes ?? []).filter((scope): scope is string => typeof scope === 'string'));
+  return scopes.has('whatsapp_business_management') && scopes.has('whatsapp_business_messaging')
+    ? 'GRANTED'
+    : 'DENIED';
+}
+
+function deriveWabaIdFromDebugToken(debugToken: DebugTokenPayload | null) {
+  const granularScopes = Array.isArray(debugToken?.granular_scopes) ? debugToken.granular_scopes : [];
+  for (const scope of granularScopes) {
+    const targetId = Array.isArray(scope.target_ids) ? scope.target_ids.find((value) => typeof value === 'string' && value.trim().length > 0) : null;
+    if ((scope.scope === 'whatsapp_business_management' || scope.scope === 'whatsapp_business_messaging') && targetId) {
+      return targetId;
+    }
+  }
+
+  return null;
+}
+
+function deriveVerificationState(phoneRecord: { code_verification_status?: string | null; name_status?: string | null } | null | undefined): EmbeddedSignupVerificationState {
+  const codeVerificationStatus = normalizeOptionalString(phoneRecord?.code_verification_status)?.toUpperCase();
+  const nameStatus = normalizeOptionalString(phoneRecord?.name_status)?.toUpperCase();
+
+  if (codeVerificationStatus === 'VERIFIED' || nameStatus === 'APPROVED') {
+    return 'VERIFIED';
+  }
+
+  if (codeVerificationStatus || nameStatus) {
+    return 'PENDING';
+  }
+
+  return 'UNKNOWN';
+}
+
+async function inspectWebhookSubscription(input: { graphApiVersion: string; accessToken: string; wabaId: string; appId: string }) {
+  try {
+    const response = await callMetaGraph<{ data?: Array<{ id?: string | null }> }>({
+      graphApiVersion: input.graphApiVersion,
+      path: `${encodeURIComponent(input.wabaId)}/subscribed_apps`,
+      options: {
+        accessToken: input.accessToken,
+      },
+    });
+
+    if (!Array.isArray(response.data)) {
+      return null;
+    }
+
+    return response.data.some((record) => normalizeOptionalString(record.id) === input.appId);
+  } catch {
+    return null;
+  }
+}
+
+async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: string | null; config: EmbeddedSignupRuntimeConfig }) {
+  const response = await callMetaGraph<{ access_token?: string | null }>({
+    graphApiVersion: input.config.graphApiVersion,
+    path: 'oauth/access_token',
+    options: {
+      searchParams: {
+        client_id: input.config.appId,
+        client_secret: input.config.appSecret,
+        code: input.code,
+        redirect_uri: normalizeOptionalString(input.redirectUri),
+      },
+    },
+  });
+
+  const accessToken = normalizeOptionalString(response.access_token);
+  if (!accessToken) {
+    const error = new Error('Meta no devolvió access token para Embedded Signup.');
+    error.name = 'WHATSAPP_EMBEDDED_SIGNUP_INVALID_TOKEN_RESPONSE';
+    throw error;
+  }
+
+  return accessToken;
 }
 
 const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
   async exchangeCodeAndLoadAssets(input) {
-    const tokenExchangeUrl = readConfiguredUrl('WHATSAPP_EMBEDDED_SIGNUP_TOKEN_EXCHANGE_URL');
-    const assetInspectUrl = readConfiguredUrl('WHATSAPP_EMBEDDED_SIGNUP_ASSETS_URL');
-
-    if (!tokenExchangeUrl || !assetInspectUrl) {
-      const error = new Error('El intercambio Embedded Signup no está configurado en este entorno.');
-      error.name = 'WHATSAPP_EMBEDDED_SIGNUP_UNAVAILABLE';
-      throw error;
-    }
-
-    const tokenPayload = await callConfiguredJsonEndpoint(tokenExchangeUrl, {
-      provider: 'META_CLOUD',
-      flow: 'WHATSAPP_EMBEDDED_SIGNUP',
+    const config = resolveEmbeddedSignupRuntimeConfig();
+    const accessToken = await exchangeEmbeddedSignupCode({
       code: input.code,
       redirectUri: input.redirectUri ?? null,
+      config,
     });
 
-    const accessToken = normalizeOptionalString(tokenPayload.accessToken);
-    if (!accessToken) {
-      const error = new Error('El intercambio Embedded Signup no devolvió access token.');
-      error.name = 'WHATSAPP_EMBEDDED_SIGNUP_INVALID_TOKEN_RESPONSE';
-      throw error;
+    let debugToken: DebugTokenPayload | null = null;
+    try {
+      const debugResponse = await callMetaGraph<{ data?: DebugTokenPayload }>({
+        graphApiVersion: config.graphApiVersion,
+        path: 'debug_token',
+        options: {
+          searchParams: {
+            input_token: accessToken,
+            access_token: `${config.appId}|${config.appSecret}`,
+          },
+        },
+      });
+      debugToken = debugResponse.data ?? null;
+    } catch {
+      debugToken = null;
     }
 
-    const assetPayload = await callConfiguredJsonEndpoint(assetInspectUrl, {
-      provider: 'META_CLOUD',
-      flow: 'WHATSAPP_EMBEDDED_SIGNUP',
-      accessToken,
-    });
+    const permissionState = derivePermissionState(debugToken);
+    const hintedWabaId = normalizeOptionalString(input.sessionInfo?.wabaId);
+    const hintedPhoneNumberId = normalizeOptionalString(input.sessionInfo?.phoneNumberId);
+    const wabaId = hintedWabaId ?? deriveWabaIdFromDebugToken(debugToken);
 
-    return mapExchangeResult({ tokenPayload, assetPayload });
+    let wabaRecord: { id?: string | null; name?: string | null; currency?: string | null; timezone_id?: string | null } | null = null;
+    let phoneRecords: Array<{
+      id?: string | null;
+      display_phone_number?: string | null;
+      verified_name?: string | null;
+      quality_rating?: string | null;
+      name_status?: string | null;
+      code_verification_status?: string | null;
+    }> = [];
+    let webhookSubscribed: boolean | null = null;
+    let billingState: EmbeddedSignupBillingState = 'UNKNOWN';
+    let verificationState: EmbeddedSignupVerificationState = 'UNKNOWN';
+    let errorCode: EmbeddedSignupErrorCode | null = permissionState === 'DENIED' ? 'PERMISSION_DENIED' : null;
+    let errorMessage: string | null = permissionState === 'DENIED'
+      ? 'Meta no otorgó los permisos requeridos para operar el WhatsApp del salón.'
+      : null;
+
+    if (wabaId) {
+      try {
+        wabaRecord = await callMetaGraph<{ id?: string | null; name?: string | null; currency?: string | null; timezone_id?: string | null }>({
+          graphApiVersion: config.graphApiVersion,
+          path: encodeURIComponent(wabaId),
+          options: {
+            accessToken,
+            searchParams: {
+              fields: 'id,name,currency,timezone_id',
+            },
+          },
+        });
+
+        const phoneResponse = await callMetaGraph<{ data?: Array<{
+          id?: string | null;
+          display_phone_number?: string | null;
+          verified_name?: string | null;
+          quality_rating?: string | null;
+          name_status?: string | null;
+          code_verification_status?: string | null;
+        }> }>({
+          graphApiVersion: config.graphApiVersion,
+          path: `${encodeURIComponent(wabaId)}/phone_numbers`,
+          options: {
+            accessToken,
+            searchParams: {
+              fields: 'id,display_phone_number,verified_name,quality_rating,name_status,code_verification_status',
+            },
+          },
+        });
+
+        phoneRecords = Array.isArray(phoneResponse.data) ? phoneResponse.data : [];
+        webhookSubscribed = await inspectWebhookSubscription({
+          graphApiVersion: config.graphApiVersion,
+          accessToken,
+          wabaId,
+          appId: config.appId,
+        });
+        billingState = 'ACTIVE';
+      } catch (graphError) {
+        const message = graphError instanceof Error ? graphError.message : 'No pudimos inspeccionar los activos de WhatsApp en Meta.';
+        const inference = normalizeMetaErrorMessage(message);
+        errorCode = inference.errorCode;
+        errorMessage = message;
+        billingState = inference.billingState;
+        verificationState = inference.verificationState;
+      }
+    } else if (!errorMessage) {
+      errorMessage = 'Meta no devolvió una cuenta de WhatsApp verificable para completar la conexión del salón.';
+    }
+
+    const selectedPhone = phoneRecords.find((record) => normalizeOptionalString(record.id) === hintedPhoneNumberId)
+      ?? phoneRecords[0]
+      ?? null;
+
+    if (selectedPhone) {
+      verificationState = deriveVerificationState(selectedPhone);
+      if (verificationState === 'PENDING' && !errorCode) {
+        errorCode = 'VERIFICATION_PENDING';
+      }
+    }
+
+    return {
+      accessToken,
+      wabaId: wabaRecord?.id ?? wabaId ?? null,
+      phoneNumberId: normalizeOptionalString(selectedPhone?.id) ?? hintedPhoneNumberId,
+      displayPhoneNumber: normalizeOptionalString(selectedPhone?.display_phone_number),
+      verifiedName: normalizeOptionalString(selectedPhone?.verified_name),
+      permissionState,
+      billingState,
+      verificationState,
+      webhookSubscribed,
+      errorCode,
+      errorMessage,
+      metadataJson: {
+        graphApiVersion: config.graphApiVersion,
+        debugToken: debugToken ? {
+          appId: debugToken.app_id ?? null,
+          application: debugToken.application ?? null,
+          isValid: debugToken.is_valid ?? null,
+          scopes: Array.isArray(debugToken.scopes) ? debugToken.scopes : [],
+          granularScopes: Array.isArray(debugToken.granular_scopes) ? debugToken.granular_scopes : [],
+          userId: debugToken.user_id ?? null,
+        } : null,
+        sessionInfo: {
+          wabaId: hintedWabaId,
+          phoneNumberId: hintedPhoneNumberId,
+          businessId: normalizeOptionalString(input.sessionInfo?.businessId),
+        },
+        waba: wabaRecord ? {
+          id: normalizeOptionalString(wabaRecord.id),
+          name: normalizeOptionalString(wabaRecord.name),
+          currency: normalizeOptionalString(wabaRecord.currency),
+          timezoneId: normalizeOptionalString(wabaRecord.timezone_id),
+        } : null,
+        phoneSelection: selectedPhone ? {
+          id: normalizeOptionalString(selectedPhone.id),
+          displayPhoneNumber: normalizeOptionalString(selectedPhone.display_phone_number),
+          verifiedName: normalizeOptionalString(selectedPhone.verified_name),
+          qualityRating: normalizeOptionalString(selectedPhone.quality_rating),
+          nameStatus: normalizeOptionalString(selectedPhone.name_status),
+          codeVerificationStatus: normalizeOptionalString(selectedPhone.code_verification_status),
+        } : null,
+        webhookSubscribed,
+      },
+    };
   },
 };
 
@@ -216,6 +555,7 @@ export async function startOwnerWhatsAppEmbeddedSignup(input: {
   barberiaId: string;
   requestedByUserId: string;
 }) {
+  const config = resolveEmbeddedSignupPublicConfig();
   const state = crypto.randomUUID();
 
   await prisma.technicalAuditLog.create({
@@ -242,9 +582,10 @@ export async function startOwnerWhatsAppEmbeddedSignup(input: {
     statusPath: STATUS_PATH,
     disconnectPath: DISCONNECT_PATH,
     testSendPath: TEST_SEND_PATH,
+    graphApiVersion: config.graphApiVersion,
     clientConfig: {
-      appId: normalizeOptionalString(process.env.WHATSAPP_EMBEDDED_SIGNUP_APP_ID),
-      configId: normalizeOptionalString(process.env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID),
+      appId: config.appId,
+      configId: config.configId,
     },
   };
 }
@@ -255,10 +596,16 @@ export async function completeOwnerWhatsAppEmbeddedSignup(input: {
   requestedByUserId: string;
   code: string;
   redirectUri?: string | null;
+  sessionInfo?: {
+    wabaId?: string | null;
+    phoneNumberId?: string | null;
+    businessId?: string | null;
+  } | null;
 }) {
   const result = await embeddedSignupAdapter.exchangeCodeAndLoadAssets({
     code: input.code,
     redirectUri: input.redirectUri ?? null,
+    sessionInfo: input.sessionInfo ?? null,
   });
 
   const status = deriveChannelStatus(result);

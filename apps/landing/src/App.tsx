@@ -12,6 +12,7 @@ import { TestimonialsSection } from './components/TestimonialsSection';
 import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
+import { PrivacyPage, TermsPage } from './components/LegalPage';
 import { appLoginUrl, appPublicUrl, appRegisterUrl, landingApiUrl } from './data/config';
 import { buildCommercialRegisterHref } from './data/register';
 
@@ -40,7 +41,7 @@ type MercadoPagoReturnPayload = {
 };
 
 type LandingRoute = {
-  mode: 'default' | 'referral' | 'widget' | 'paymentReturn';
+  mode: 'default' | 'referral' | 'widget' | 'paymentReturn' | 'privacy' | 'terms';
   referralCode: string;
   benefitCode: string;
   redirectToCanonical?: boolean;
@@ -102,6 +103,22 @@ function useLandingRoute() {
 
     const url = new URL(window.location.href);
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    if (pathname === '/privacidad') {
+      return {
+        mode: 'privacy' as const,
+        referralCode: '',
+        benefitCode: '',
+      };
+    }
+
+    if (pathname === '/terminos') {
+      return {
+        mode: 'terms' as const,
+        referralCode: '',
+        benefitCode: '',
+      };
+    }
 
     if (pathname === '/payment/mercadopago/return') {
       return {
@@ -348,7 +365,7 @@ function ReferralWidget({ payload }: { payload: ReferralPublicPayload | null }) 
 export default function App() {
   const route = useLandingRoute();
   const [payload, setPayload] = useState<ReferralPublicPayload | null>(null);
-  const [loadingPayload, setLoadingPayload] = useState(route.mode !== 'default');
+  const [loadingPayload, setLoadingPayload] = useState(route.mode === 'referral' || route.mode === 'widget');
   const metaPixelId = (import.meta.env.VITE_META_PIXEL_ID as string | undefined)?.trim() ?? '';
 
   useEffect(() => {
@@ -424,7 +441,7 @@ export default function App() {
   }, [metaPixelId, route.benefitCode, route.referralCode]);
 
   useEffect(() => {
-    if (route.mode === 'default' || route.mode === 'paymentReturn') {
+    if (route.mode === 'default' || route.mode === 'paymentReturn' || route.mode === 'privacy' || route.mode === 'terms') {
       setPayload(null);
       setLoadingPayload(false);
       return;
@@ -470,6 +487,14 @@ export default function App() {
 
   if (route.mode === 'paymentReturn') {
     return <PublicMercadoPagoReturnPage redirectToCanonical={route.redirectToCanonical} />;
+  }
+
+  if (route.mode === 'privacy') {
+    return <PrivacyPage />;
+  }
+
+  if (route.mode === 'terms') {
+    return <TermsPage />;
   }
 
   if (route.mode === 'widget') {

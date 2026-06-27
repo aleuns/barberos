@@ -21,6 +21,12 @@ export function Footer() {
             <div>
               <a href={appLoginUrl} className="transition hover:text-ivory">Ingresar</a>
             </div>
+            <div>
+              <a href="/privacidad" className="transition hover:text-ivory">Política de privacidad</a>
+            </div>
+            <div>
+              <a href="/terminos" className="transition hover:text-ivory">Términos y condiciones</a>
+            </div>
           </div>
         </div>
 

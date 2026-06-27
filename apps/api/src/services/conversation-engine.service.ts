@@ -10,7 +10,7 @@ import { systemSettingsService } from './system-settings.service';
 import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
-  kind: 'message' | 'status' | 'raw';
+  kind: 'message' | 'status' | 'account_update' | 'raw';
   eventType: string;
   externalId: string | null;
   phoneNumberId: string | null;
@@ -21,6 +21,7 @@ type IncomingWhatsAppEvent = {
   status: string | null;
   occurredAt: Date | null;
   actorKind: ConversationActorKind;
+  rawPayload?: Prisma.InputJsonValue | null;
 };
 
 type WhatsAppChangeEnvelope = {
@@ -117,6 +118,12 @@ function normalizeNullableString(value: unknown) {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
+function toRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
 function buildWebhookFingerprint(rawBody: string) {
   return crypto.createHash('sha256').update(rawBody).digest('hex');
 }
@@ -202,9 +209,17 @@ function buildIncomingWhatsAppEventType(input: { kind: 'message' | 'status'; sta
   return `STATUS_${(input.status ?? 'UNKNOWN').toUpperCase()}`;
 }
 
+function buildAccountUpdateEventType(rawEvent: string | null) {
+  return rawEvent ? `ACCOUNT_UPDATE_${rawEvent.toUpperCase()}` : 'ACCOUNT_UPDATE';
+}
+
 function buildIncomingWhatsAppEventDedupeKey(event: IncomingWhatsAppEvent) {
   if (event.kind === 'message') {
     return `whatsapp:message:${event.externalId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+  }
+
+  if (event.kind === 'account_update') {
+    return `whatsapp:account_update:${event.externalId ?? event.phoneNumberId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
   }
 
   return `whatsapp:status:${event.externalId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
@@ -221,6 +236,7 @@ function buildIncomingWhatsAppEventPayload(event: IncomingWhatsAppEvent) {
     text: event.text,
     status: event.status,
     occurredAt: event.occurredAt?.toISOString() ?? null,
+    rawPayload: event.rawPayload ?? null,
   } satisfies Prisma.InputJsonValue;
 }
 
@@ -374,11 +390,38 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
   const events: IncomingWhatsAppEvent[] = [];
 
   for (const change of changes) {
+    const field = normalizeNullableString(change.field);
     const waId = normalizeNullableString(change.value?.contacts?.[0]?.wa_id);
     const displayName = normalizeNullableString(change.value?.contacts?.[0]?.profile?.name);
     const phoneNumberId = normalizeNullableString(change.value?.metadata?.phone_number_id);
     const messages = Array.isArray(change.value?.messages) ? change.value.messages : [];
     const statuses = Array.isArray(change.value?.statuses) ? change.value.statuses : [];
+
+    if (field === 'account_update') {
+      const payloadRecord = toRecord(change.value);
+      const rawEvent = normalizeNullableString(payloadRecord?.event)
+        ?? normalizeNullableString(payloadRecord?.update_event)
+        ?? normalizeNullableString(payloadRecord?.event_type);
+      events.push({
+        kind: 'account_update',
+        eventType: buildAccountUpdateEventType(rawEvent),
+        externalId: normalizeNullableString(payloadRecord?.event_id)
+          ?? normalizeNullableString(payloadRecord?.session_id)
+          ?? normalizeNullableString(payloadRecord?.business_id)
+          ?? normalizeNullableString(payloadRecord?.waba_id),
+        phoneNumberId: phoneNumberId ?? normalizeNullableString(payloadRecord?.phone_number_id),
+        waId: null,
+        phoneNumber: null,
+        displayName,
+        text: null,
+        status: rawEvent,
+        occurredAt: parseWhatsAppTimestamp(payloadRecord?.timestamp)
+          ?? parseWhatsAppTimestamp(payloadRecord?.event_time),
+        actorKind: 'OWNER',
+        rawPayload: change.value as Prisma.InputJsonValue,
+      });
+      continue;
+    }
 
     for (const message of messages) {
       const phoneNumber = normalizeNullableString(message.from) ?? waId;
@@ -1367,6 +1410,39 @@ export async function ingestWhatsAppWebhook(input: {
 
     if (webhookEvent.duplicate) {
       duplicateEventCount += 1;
+      continue;
+    }
+
+    if (event.kind === 'account_update') {
+      processedEventCount += 1;
+
+      if (webhookEvent.recordId) {
+        await prisma.communicationWebhookEvent.update({
+          where: { id: webhookEvent.recordId },
+          data: {
+            processingStatus: CommunicationWebhookProcessingStatus.PROCESSED,
+            processedAt: new Date(),
+          },
+        });
+      }
+
+      await prisma.technicalAuditLog.create({
+        data: {
+          actorUserId: null,
+          action: 'WHATSAPP_ACCOUNT_UPDATE_RECEIVED',
+          entityType: 'WhatsAppWebhook',
+          entityId: webhookEvent.recordId,
+          metadataJson: {
+            eventType: event.eventType,
+            phoneNumberId: event.phoneNumberId,
+            whatsappChannelId: resolvedWhatsAppChannel?.id ?? null,
+            ownerType: resolvedWhatsAppChannel?.ownerType ?? null,
+            status: event.status,
+            rawPayload: event.rawPayload ?? null,
+          },
+        },
+      });
+
       continue;
     }
 

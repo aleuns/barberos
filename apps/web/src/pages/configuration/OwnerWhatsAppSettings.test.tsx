@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OwnerWhatsAppSettings } from './OwnerWhatsAppSettings';
+import { runMetaEmbeddedSignupFlow } from './metaEmbeddedSignup';
 
 vi.mock('../../components/UpgradePlanCard', () => ({
   UpgradePlanCard: ({ title }: { title: string }) => <div>{title}</div>,
+}));
+
+vi.mock('./metaEmbeddedSignup', () => ({
+  runMetaEmbeddedSignupFlow: vi.fn(),
 }));
 
 function buildProps(overrides?: Partial<Parameters<typeof OwnerWhatsAppSettings>[0]>) {
@@ -26,7 +31,14 @@ function buildProps(overrides?: Partial<Parameters<typeof OwnerWhatsAppSettings>
       webhookSubscribedAtLabel: '27/06/2026, 23:59',
     },
     message: null,
-    onConnect: vi.fn(async () => {}),
+    onStartEmbeddedSignup: vi.fn(async () => ({
+      clientConfig: {
+        appId: 'meta-app-id',
+        configId: 'meta-config-id',
+      },
+      graphApiVersion: 'v25.0',
+    })),
+    onCompleteEmbeddedSignup: vi.fn(async () => {}),
     onDisconnect: vi.fn(async () => {}),
     onSendTest: vi.fn(async () => {}),
     ...overrides,
@@ -68,6 +80,7 @@ describe('OwnerWhatsAppSettings', () => {
     expect(screen.getByText('Todavía no hay un WhatsApp conectado para este salón.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Conectar WhatsApp del salón' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Enviar mensaje de prueba' })).toBeNull();
+    expect(document.querySelector('fb\\:login-button')).toBeNull();
   });
 
   it('envía la prueba con el número destino y el mensaje opcional', () => {
@@ -87,5 +100,85 @@ describe('OwnerWhatsAppSettings', () => {
       to: '+5491122334455',
       message: 'Hola desde el salón',
     });
+  });
+
+  it('completa Embedded Signup con el code devuelto por Meta sin exponer tokens', async () => {
+    vi.mocked(runMetaEmbeddedSignupFlow).mockResolvedValueOnce({
+      kind: 'completed',
+      code: 'meta-code-123',
+      redirectUri: null,
+      sessionInfo: null,
+    });
+    const onStartEmbeddedSignup = vi.fn(async () => ({
+      clientConfig: {
+        appId: 'meta-app-id',
+        configId: 'meta-config-id',
+      },
+      graphApiVersion: 'v25.0',
+    }));
+    const onCompleteEmbeddedSignup = vi.fn(async () => {});
+
+    render(
+      <MemoryRouter>
+        <OwnerWhatsAppSettings
+          {...buildProps({
+            channel: null,
+            onStartEmbeddedSignup,
+            onCompleteEmbeddedSignup,
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar WhatsApp del salón' }));
+
+    await waitFor(() => {
+      expect(onStartEmbeddedSignup).toHaveBeenCalledOnce();
+      expect(runMetaEmbeddedSignupFlow).toHaveBeenCalledWith({
+        appId: 'meta-app-id',
+        configId: 'meta-config-id',
+        graphApiVersion: 'v25.0',
+      });
+      expect(onCompleteEmbeddedSignup).toHaveBeenCalledWith({
+        code: 'meta-code-123',
+        redirectUri: null,
+        sessionInfo: null,
+      });
+    });
+  });
+
+  it('muestra feedback claro si falta configuración Meta', async () => {
+    vi.mocked(runMetaEmbeddedSignupFlow).mockResolvedValueOnce({
+      kind: 'missing_config',
+      message: 'La configuración de Meta para conectar el WhatsApp del salón no está completa en este entorno.',
+    });
+
+    render(
+      <MemoryRouter>
+        <OwnerWhatsAppSettings {...buildProps({ channel: null })} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar WhatsApp del salón' }));
+
+    expect(await screen.findByText('La configuración de Meta para conectar el WhatsApp del salón no está completa en este entorno.')).toBeTruthy();
+  });
+
+  it('muestra feedback claro cuando el usuario cancela el flujo de Meta', async () => {
+    vi.mocked(runMetaEmbeddedSignupFlow).mockResolvedValueOnce({
+      kind: 'cancelled',
+    });
+    const onCompleteEmbeddedSignup = vi.fn(async () => {});
+
+    render(
+      <MemoryRouter>
+        <OwnerWhatsAppSettings {...buildProps({ channel: null, onCompleteEmbeddedSignup })} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar WhatsApp del salón' }));
+
+    expect(await screen.findByText('La conexión de WhatsApp del salón no se completó.')).toBeTruthy();
+    expect(onCompleteEmbeddedSignup).not.toHaveBeenCalled();
   });
 });

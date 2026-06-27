@@ -13,6 +13,11 @@ import {
 const callbackBodySchema = z.object({
   code: z.string().trim().min(1, 'El code de Embedded Signup es obligatorio.'),
   redirectUri: z.string().trim().url().nullable().optional(),
+  sessionInfo: z.object({
+    wabaId: z.string().trim().min(1).nullable().optional(),
+    phoneNumberId: z.string().trim().min(1).nullable().optional(),
+    businessId: z.string().trim().min(1).nullable().optional(),
+  }).strict().nullable().optional(),
 }).strict();
 
 const disconnectBodySchema = z.object({
@@ -162,6 +167,7 @@ export async function registerOwnerWhatsAppRoutes(app: FastifyInstance) {
         requestedByUserId: request.authUser!.id,
         code: input.code,
         redirectUri: input.redirectUri ?? null,
+        sessionInfo: input.sessionInfo ?? null,
       });
 
       return {

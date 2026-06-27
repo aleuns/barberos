@@ -271,3 +271,42 @@ describe('Landing Mercado Pago return', () => {
     });
   });
 });
+
+describe('Landing legal pages', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('renderiza /privacidad sin depender de login ni fetch de referidos', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    window.history.replaceState({}, '', '/privacidad');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Como tratamos la informacion en BarberOS / Barberos.Fashion' })).toBeTruthy();
+    expect(screen.getByText('Para consultas vinculadas a privacidad o proteccion de datos, podes escribir a aleuns@gmail.com.')).toBeTruthy();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('renderiza /terminos y mantiene acceso al home y login', () => {
+    window.history.replaceState({}, '', '/terminos');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Condiciones generales de uso de BarberOS / Barberos.Fashion' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ingresar' }).getAttribute('href')).toContain('/login');
+    expect(screen.getByRole('link', { name: 'BarberOS FashionBarberos.Fashion' }).getAttribute('href')).toBe('/');
+  });
+
+  it('muestra los links legales en el footer comercial', () => {
+    window.history.replaceState({}, '', '/');
+    vi.stubGlobal('fetch', vi.fn());
+
+    render(<App />);
+
+    expect(screen.getByRole('link', { name: 'Política de privacidad' }).getAttribute('href')).toBe('/privacidad');
+    expect(screen.getByRole('link', { name: 'Términos y condiciones' }).getAttribute('href')).toBe('/terminos');
+  });
+});

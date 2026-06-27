@@ -17,96 +17,6 @@ import { SecuritySettings } from './configuration/SecuritySettings';
 import { getRoleLabel } from '../shared/domain/labels';
 import { useI18n } from '../shared/i18n/i18n';
 
-type FacebookLoginResponse = {
-  authResponse?: {
-    code?: string;
-  } | null;
-};
-
-type FacebookSdk = {
-  init: (input: {
-    appId: string;
-    autoLogAppEvents: boolean;
-    xfbml: boolean;
-    version: string;
-  }) => void;
-  login: (
-    callback: (response: FacebookLoginResponse) => void,
-    options: {
-      config_id: string;
-      response_type: 'code';
-      override_default_response_type: true;
-      extras: {
-        setup: Record<string, never>;
-      };
-    },
-  ) => void;
-};
-
-declare global {
-  interface Window {
-    FB?: FacebookSdk;
-    fbAsyncInit?: () => void;
-  }
-}
-
-let facebookSdkPromise: Promise<FacebookSdk> | null = null;
-
-function initFacebookSdk(appId: string) {
-  if (!window.FB) {
-    throw new Error('No pudimos inicializar el SDK de Meta para Embedded Signup.');
-  }
-
-  window.FB.init({
-    appId,
-    autoLogAppEvents: true,
-    xfbml: false,
-    version: 'v25.0',
-  });
-
-  return window.FB;
-}
-
-async function loadFacebookSdk(appId: string) {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    throw new Error('El SDK de Meta sólo está disponible en el navegador.');
-  }
-
-  if (window.FB) {
-    return initFacebookSdk(appId);
-  }
-
-  if (!facebookSdkPromise) {
-    facebookSdkPromise = new Promise<FacebookSdk>((resolve, reject) => {
-      const existingScript = document.querySelector<HTMLScriptElement>('script[data-meta-facebook-sdk="true"]');
-
-      window.fbAsyncInit = () => {
-        try {
-          resolve(initFacebookSdk(appId));
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      if (existingScript) {
-        return;
-      }
-
-      const script = document.createElement('script');
-      script.async = true;
-      script.defer = true;
-      script.crossOrigin = 'anonymous';
-      script.src = 'https://connect.facebook.net/en_US/sdk.js';
-      script.dataset.metaFacebookSdk = 'true';
-      script.onerror = () => reject(new Error('No pudimos cargar el SDK de Meta. Revisá la configuración del navegador o bloqueadores.'));
-      document.body.appendChild(script);
-    });
-  }
-
-  const sdk = await facebookSdkPromise;
-  return initFacebookSdk(appId) ?? sdk;
-}
-
 function formatDate(value: string | null | undefined, locale: string) {
   if (!value) {
     return null;
@@ -271,6 +181,7 @@ type OwnerWhatsAppEmbeddedSignupStartResponse = {
     statusPath: string;
     disconnectPath: string;
     testSendPath: string;
+    graphApiVersion: string;
     clientConfig: {
       appId: string | null;
       configId: string | null;
@@ -1070,62 +981,51 @@ export function ConfiguracionPage() {
   }
 
   async function handleConnectOwnerWhatsApp() {
-    try {
-      setError(null);
-      setOwnerWhatsAppMessage(null);
-      setStartingOwnerWhatsApp(true);
-      const startResponse = await api.post<OwnerWhatsAppEmbeddedSignupStartResponse>('/me/communications/whatsapp/embedded-signup/start');
-      const appId = startResponse.data.embeddedSignup.clientConfig.appId?.trim() ?? '';
-      const configId = startResponse.data.embeddedSignup.clientConfig.configId?.trim() ?? '';
-
-      if (!appId || !configId) {
-        setError('La configuración de Meta para conectar el WhatsApp del salón no está completa en este entorno.');
-        return;
-      }
-
-      const sdk = await loadFacebookSdk(appId);
-      await new Promise<void>((resolve) => {
-        sdk.login(async (response) => {
-          const code = response.authResponse?.code?.trim();
-          if (!code) {
-            setOwnerWhatsAppMessage('La conexión de WhatsApp del salón no se completó.');
-            resolve();
-            return;
-          }
-
-          try {
-            const callbackResponse = await api.post<OwnerWhatsAppEmbeddedSignupCallbackResponse>('/me/communications/whatsapp/embedded-signup/callback', {
-              code,
-              redirectUri: null,
-            });
-            setOwnerWhatsAppChannel(callbackResponse.data.channel ?? null);
-            setOwnerWhatsAppMessage('WhatsApp del salón conectado correctamente.');
-            await refreshOwnerWhatsAppChannelStatus();
-          } catch (callbackError) {
-            setError(describeApiError(callbackError, {
-              fallback: 'No pudimos completar la conexión del WhatsApp del salón con Meta.',
-              planErrorContext,
-            }));
-          } finally {
-            resolve();
-          }
-        }, {
-          config_id: configId,
-          response_type: 'code',
-          override_default_response_type: true,
-          extras: {
-            setup: {},
-          },
+      try {
+        setError(null);
+        setOwnerWhatsAppMessage(null);
+        setStartingOwnerWhatsApp(true);
+        const response = await api.post<OwnerWhatsAppEmbeddedSignupStartResponse>('/me/communications/whatsapp/embedded-signup/start');
+        return response.data.embeddedSignup;
+      } catch (connectError) {
+        throw describeApiError(connectError, {
+          fallback: 'No pudimos iniciar la conexión del WhatsApp del salón.',
+          planErrorContext,
         });
-      });
-    } catch (connectError) {
-      setError(describeApiError(connectError, {
-        fallback: 'No pudimos iniciar la conexión del WhatsApp del salón.',
-        planErrorContext,
-      }));
-    } finally {
-      setStartingOwnerWhatsApp(false);
+      } finally {
+        setStartingOwnerWhatsApp(false);
+      }
     }
+
+    async function handleCompleteOwnerWhatsAppEmbeddedSignup(input: {
+      code: string;
+      redirectUri?: string | null;
+      sessionInfo?: {
+        wabaId?: string | null;
+        phoneNumberId?: string | null;
+        businessId?: string | null;
+      } | null;
+    }) {
+      try {
+        setError(null);
+        setOwnerWhatsAppMessage(null);
+        setStartingOwnerWhatsApp(true);
+        const callbackResponse = await api.post<OwnerWhatsAppEmbeddedSignupCallbackResponse>('/me/communications/whatsapp/embedded-signup/callback', {
+          code: input.code,
+          redirectUri: input.redirectUri ?? null,
+          sessionInfo: input.sessionInfo ?? null,
+        });
+        setOwnerWhatsAppChannel(callbackResponse.data.channel ?? null);
+        setOwnerWhatsAppMessage('WhatsApp del salón conectado correctamente.');
+        await refreshOwnerWhatsAppChannelStatus();
+      } catch (callbackError) {
+        setError(describeApiError(callbackError, {
+          fallback: 'No pudimos completar la conexión del WhatsApp del salón con Meta.',
+          planErrorContext,
+        }));
+      } finally {
+        setStartingOwnerWhatsApp(false);
+      }
   }
 
   async function handleDisconnectOwnerWhatsApp() {
@@ -1993,7 +1893,8 @@ export function ConfiguracionPage() {
             webhookSubscribedAtLabel: formatDateTime(ownerWhatsAppChannel.webhookSubscribedAt, locale),
           } : null}
           message={ownerWhatsAppMessage}
-          onConnect={handleConnectOwnerWhatsApp}
+          onStartEmbeddedSignup={handleConnectOwnerWhatsApp}
+          onCompleteEmbeddedSignup={handleCompleteOwnerWhatsAppEmbeddedSignup}
           onDisconnect={handleDisconnectOwnerWhatsApp}
           onSendTest={handleSendOwnerWhatsAppTest}
         />

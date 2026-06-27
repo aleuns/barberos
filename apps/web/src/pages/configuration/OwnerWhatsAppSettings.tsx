@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { UpgradePlanCard } from '../../components/UpgradePlanCard';
+import { runMetaEmbeddedSignupFlow } from './metaEmbeddedSignup';
 
 type OwnerWhatsAppChannelView = {
   status: string;
@@ -19,7 +20,22 @@ type OwnerWhatsAppSettingsProps = {
   sendingTest: boolean;
   channel: OwnerWhatsAppChannelView | null;
   message: string | null;
-  onConnect: () => Promise<void>;
+  onStartEmbeddedSignup: () => Promise<{
+    clientConfig: {
+      appId: string | null;
+      configId: string | null;
+    };
+    graphApiVersion?: string | null;
+  }>;
+  onCompleteEmbeddedSignup: (input: {
+    code: string;
+    redirectUri?: string | null;
+    sessionInfo?: {
+      wabaId?: string | null;
+      phoneNumberId?: string | null;
+      businessId?: string | null;
+    } | null;
+  }) => Promise<void>;
   onDisconnect: () => Promise<void>;
   onSendTest: (input: { to: string; message?: string }) => Promise<void>;
 };
@@ -47,14 +63,54 @@ export function OwnerWhatsAppSettings({
   sendingTest,
   channel,
   message,
-  onConnect,
+  onStartEmbeddedSignup,
+  onCompleteEmbeddedSignup,
   onDisconnect,
   onSendTest,
 }: OwnerWhatsAppSettingsProps) {
   const [testDestination, setTestDestination] = useState('');
   const [testMessage, setTestMessage] = useState('');
+  const [connectFeedback, setConnectFeedback] = useState<string | null>(null);
 
   const connected = channel?.status === 'CONECTADO';
+
+  async function handleConnect() {
+    try {
+      setConnectFeedback(null);
+
+      const embeddedSignup = await onStartEmbeddedSignup();
+      const result = await runMetaEmbeddedSignupFlow({
+        appId: embeddedSignup.clientConfig.appId,
+        configId: embeddedSignup.clientConfig.configId,
+        graphApiVersion: embeddedSignup.graphApiVersion ?? null,
+      });
+
+      if (result.kind === 'missing_config' || result.kind === 'sdk_error') {
+        setConnectFeedback(result.message);
+        return;
+      }
+
+      if (result.kind === 'cancelled') {
+        setConnectFeedback('La conexión de WhatsApp del salón no se completó.');
+        return;
+      }
+
+      if (result.kind !== 'completed') {
+        return;
+      }
+
+      await onCompleteEmbeddedSignup({
+        code: result.code,
+        redirectUri: result.redirectUri,
+        sessionInfo: result.sessionInfo,
+      });
+    } catch (error) {
+      const message = typeof error === 'object' && error && 'message' in error && typeof error.message === 'string'
+        ? error.message
+        : 'No pudimos iniciar la conexión del WhatsApp del salón.';
+      setConnectFeedback(message);
+    }
+  }
 
   async function handleSubmitTest(event: FormEvent) {
     event.preventDefault();
@@ -93,7 +149,7 @@ export function OwnerWhatsAppSettings({
                 type="button"
                 disabled={starting || loading}
                 className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
-                onClick={() => void onConnect()}
+                onClick={() => void handleConnect()}
               >
                 {starting ? 'Conectando...' : 'Conectar WhatsApp del salón'}
               </button>
@@ -113,6 +169,7 @@ export function OwnerWhatsAppSettings({
 
         {loading ? <p className="mt-5 text-sm text-stone-500">Cargando estado del WhatsApp del salón...</p> : null}
         {message ? <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</p> : null}
+        {connectFeedback ? <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{connectFeedback}</p> : null}
 
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
