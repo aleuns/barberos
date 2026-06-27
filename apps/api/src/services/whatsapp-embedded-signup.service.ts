@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { WhatsAppChannelStatus } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
+import { buildWhatsAppGraphApiUrl, resolveWhatsAppGraphApiVersion } from '../lib/whatsapp-graph-api';
 import { resolveCommunicationProvider } from './communication-providers.service';
 import { secretService } from './secret.service';
 import {
@@ -121,7 +122,7 @@ type DebugTokenPayload = {
 function resolveEmbeddedSignupPublicConfig(): EmbeddedSignupPublicConfig {
   const appId = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_APP_ID);
   const configId = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID);
-  const graphApiVersion = normalizeOptionalString(env.WHATSAPP_GRAPH_API_VERSION) ?? 'v23.0';
+  const graphApiVersion = normalizeOptionalString(resolveWhatsAppGraphApiVersion()) ?? 'v25.0';
 
   return {
     appId,
@@ -152,7 +153,7 @@ function resolveEmbeddedSignupRuntimeConfig(): EmbeddedSignupRuntimeConfig {
 }
 
 function buildEmbeddedSignupGraphUrl(graphApiVersion: string, path: string, searchParams?: Record<string, string | null | undefined>) {
-  const url = new URL(`https://graph.facebook.com/${graphApiVersion}/${path}`);
+  const url = new URL(buildWhatsAppGraphApiUrl(path, graphApiVersion));
   Object.entries(searchParams ?? {}).forEach(([key, value]) => {
     if (value) {
       url.searchParams.set(key, value);

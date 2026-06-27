@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { env } from '../lib/env';
+import { buildWhatsAppGraphApiUrl } from '../lib/whatsapp-graph-api';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { secretService } from './secret.service';
@@ -495,10 +496,6 @@ export function resolveProfessionalInvitationDefaultChannels(mode: ProfessionalI
   }
 }
 
-function buildGraphApiUrl(path: string) {
-  return `https://graph.facebook.com/v23.0/${path}`;
-}
-
 function resolveOutboundRecipientAliases() {
   const raw = env.WHATSAPP_OUTBOUND_RECIPIENT_ALIASES?.trim();
   if (!raw) {
@@ -580,7 +577,7 @@ export async function validateWhatsAppConnection() {
     throw error;
   }
 
-  const response = await fetch(buildGraphApiUrl(`${encodeURIComponent(config.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating,name_status,platform_type`), {
+  const response = await fetch(buildWhatsAppGraphApiUrl(`${encodeURIComponent(config.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating,name_status,platform_type`), {
     headers: {
       Authorization: `Bearer ${config.accessToken}`,
     },
@@ -635,7 +632,7 @@ export async function sendWhatsAppTestMessage(input: { to: string; message: stri
 
   const outboundRecipient = resolveOutboundRecipient(input.to);
 
-  const response = await fetch(buildGraphApiUrl(`${encodeURIComponent(config.phoneNumberId)}/messages`), {
+  const response = await fetch(buildWhatsAppGraphApiUrl(`${encodeURIComponent(config.phoneNumberId)}/messages`), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${config.accessToken}`,

@@ -1,3 +1,4 @@
+import { buildWhatsAppGraphApiUrl } from '../lib/whatsapp-graph-api';
 import { sendWhatsAppTestMessage } from './whatsapp-config.service';
 
 type WhatsAppRuntimeOverride = {
@@ -49,7 +50,7 @@ const whatsAppCloudProvider: CommunicationChannelProvider = {
   provider: 'META_CLOUD',
   async sendTextMessage(input) {
     if (input.whatsappRuntimeOverride) {
-      const response = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(input.whatsappRuntimeOverride.phoneNumberId)}/messages`, {
+      const response = await fetch(buildWhatsAppGraphApiUrl(`${encodeURIComponent(input.whatsappRuntimeOverride.phoneNumberId)}/messages`), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${input.whatsappRuntimeOverride.accessToken}`,
