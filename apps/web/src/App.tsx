@@ -325,6 +325,7 @@ export default function App() {
           <Route path="configuracion/landing" element={<ConfigurationGate />} />
           <Route path="configuracion/turnos" element={<ConfigurationGate />} />
           <Route path="configuracion/reservas-publicas" element={<ConfigurationGate />} />
+          <Route path="configuracion/whatsapp" element={<ConfigurationGate />} />
           <Route path="configuracion/preferencias" element={<ConfigurationGate />} />
           <Route path="configuracion/seguridad" element={<ConfigurationGate />} />
           <Route path="configuracion/accesibilidad/idioma" element={<ConfigurationGate />} />

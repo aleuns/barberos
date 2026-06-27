@@ -1,0 +1,196 @@
+import { useState, type FormEvent } from 'react';
+import { UpgradePlanCard } from '../../components/UpgradePlanCard';
+
+type OwnerWhatsAppChannelView = {
+  status: string;
+  statusLabel: string;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  lastError: string | null;
+  connectedAtLabel: string | null;
+  webhookSubscribedAtLabel: string | null;
+};
+
+type OwnerWhatsAppSettingsProps = {
+  canConfigureLanding: boolean;
+  loading: boolean;
+  starting: boolean;
+  disconnecting: boolean;
+  sendingTest: boolean;
+  channel: OwnerWhatsAppChannelView | null;
+  message: string | null;
+  onConnect: () => Promise<void>;
+  onDisconnect: () => Promise<void>;
+  onSendTest: (input: { to: string; message?: string }) => Promise<void>;
+};
+
+function statusTone(status: string | null | undefined) {
+  switch (status) {
+    case 'CONECTADO':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    case 'CONECTANDO':
+    case 'PENDIENTE_VERIFICACION':
+      return 'border-amber-200 bg-amber-50 text-amber-800';
+    case 'ERROR_PERMISOS':
+    case 'FALTA_METODO_PAGO':
+      return 'border-red-200 bg-red-50 text-red-800';
+    default:
+      return 'border-stone-200 bg-stone-100 text-stone-700';
+  }
+}
+
+export function OwnerWhatsAppSettings({
+  canConfigureLanding,
+  loading,
+  starting,
+  disconnecting,
+  sendingTest,
+  channel,
+  message,
+  onConnect,
+  onDisconnect,
+  onSendTest,
+}: OwnerWhatsAppSettingsProps) {
+  const [testDestination, setTestDestination] = useState('');
+  const [testMessage, setTestMessage] = useState('');
+
+  const connected = channel?.status === 'CONECTADO';
+
+  async function handleSubmitTest(event: FormEvent) {
+    event.preventDefault();
+    await onSendTest({
+      to: testDestination,
+      ...(testMessage.trim() ? { message: testMessage.trim() } : {}),
+    });
+  }
+
+  if (!canConfigureLanding) {
+    return (
+      <UpgradePlanCard
+        eyebrow="WhatsApp del salón"
+        title="Tu acceso efectivo actual no habilita la gestión del WhatsApp del salón"
+        description="La conexión del canal ACCOUNT depende del acceso efectivo de la cuenta. Revisá el plan y los beneficios activos para habilitarlo."
+        badgeLabel="Acceso efectivo requerido"
+        ctaLabel="Ver plan y estado"
+        ctaTo="/app/configuracion/plan/estado"
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <p className="text-sm uppercase tracking-[0.18em] text-copper">WhatsApp del salón</p>
+            <h2 className="font-display text-3xl text-ink">WhatsApp del salón</h2>
+            <p className="mt-2 max-w-3xl text-sm text-stone-600">Conectá el WhatsApp Business de tu salón para enviar confirmaciones, recordatorios, cancelaciones y avisos de turnos a tus clientes.</p>
+            <p className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">Los mensajes a clientes finales salen desde el número del salón. BarberOS no usa su número institucional como reemplazo.</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {!connected ? (
+              <button
+                type="button"
+                disabled={starting || loading}
+                className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
+                onClick={() => void onConnect()}
+              >
+                {starting ? 'Conectando...' : 'Conectar WhatsApp del salón'}
+              </button>
+            ) : null}
+            {connected ? (
+              <button
+                type="button"
+                disabled={disconnecting}
+                className="rounded-2xl border border-red-300 px-5 py-3 text-sm font-semibold text-red-700 disabled:opacity-60"
+                onClick={() => void onDisconnect()}
+              >
+                {disconnecting ? 'Desconectando...' : 'Desconectar'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {loading ? <p className="mt-5 text-sm text-stone-500">Cargando estado del WhatsApp del salón...</p> : null}
+        {message ? <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</p> : null}
+
+        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Estado</p>
+            <p className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${statusTone(channel?.status)}`}>{channel?.statusLabel ?? 'No conectado'}</p>
+            <p className="mt-3 text-sm text-stone-600">{connected ? 'Tu WhatsApp está conectado y listo para mensajes operativos del salón.' : 'Todavía no hay un WhatsApp conectado para este salón.'}</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Número</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{channel?.displayPhoneNumber ?? 'Sin número conectado'}</p>
+            <p className="mt-2 text-sm text-stone-500">Visible para confirmaciones, recordatorios y cancelaciones si el canal está operativo.</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Nombre verificado</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{channel?.verifiedName ?? 'Sin nombre verificado'}</p>
+            <p className="mt-2 text-sm text-stone-500">Meta puede mostrar este nombre en lugar del número según el estado del activo.</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Fecha de conexión</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{channel?.connectedAtLabel ?? 'Sin registro todavía'}</p>
+            <p className="mt-2 text-sm text-stone-500">Se actualiza cuando el canal ACCOUNT queda conectado en Meta.</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Webhook</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{channel?.webhookSubscribedAtLabel ?? 'Sin suscripción registrada'}</p>
+            <p className="mt-2 text-sm text-stone-500">Referencia interna de la última suscripción operativa asociada al canal.</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 md:col-span-2 xl:col-span-1">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Último error</p>
+            <p className="mt-3 text-sm font-medium text-ink">{channel?.lastError ?? 'Sin errores registrados'}</p>
+            <p className="mt-2 text-sm text-stone-500">Si Meta o la configuración del entorno bloquean la operación, el último error legible aparece acá.</p>
+          </div>
+        </div>
+      </section>
+
+      {connected ? (
+        <form onSubmit={(event) => void handleSubmitTest(event)} className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div>
+            <p className="text-sm uppercase tracking-[0.18em] text-copper">Prueba segura</p>
+            <h3 className="font-display text-3xl text-ink">Enviar mensaje de prueba</h3>
+            <p className="mt-2 max-w-3xl text-sm text-stone-600">Probá el canal ACCOUNT sin exponer secretos. El mensaje sale desde el número conectado del salón.</p>
+          </div>
+
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <label className="text-sm text-stone-700">
+              <span className="mb-2 block font-medium">Número destino</span>
+              <input
+                required
+                className="w-full rounded-2xl border border-stone-300 px-4 py-3"
+                placeholder="Ej: +5491122334455"
+                value={testDestination}
+                onChange={(event) => setTestDestination(event.target.value)}
+              />
+            </label>
+
+            <label className="text-sm text-stone-700 md:col-span-2">
+              <span className="mb-2 block font-medium">Mensaje opcional</span>
+              <textarea
+                className="min-h-28 w-full rounded-2xl border border-stone-300 px-4 py-3"
+                placeholder="Si lo dejás vacío, se usa el mensaje de prueba por defecto."
+                value={testMessage}
+                onChange={(event) => setTestMessage(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="mt-6 flex justify-end">
+            <button type="submit" disabled={sendingTest} className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
+              {sendingTest ? 'Enviando prueba...' : 'Enviar mensaje de prueba'}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+}

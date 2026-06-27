@@ -71,6 +71,10 @@ vi.mock('./configuration/PlanSubscriptionSettings', () => ({
   PlanSubscriptionSettings: () => <div>Plan settings</div>,
 }));
 
+vi.mock('./configuration/OwnerWhatsAppSettings', () => ({
+  OwnerWhatsAppSettings: () => <div>Owner WhatsApp settings</div>,
+}));
+
 vi.mock('./configuration/PublicLandingSettings', () => ({
   PublicLandingSettings: () => <div>Landing settings</div>,
 }));
@@ -127,4 +131,14 @@ describe('ConfiguracionPage', () => {
     await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/barberias'));
     expect(screen.queryByText('Volver a mostrar checklist')).toBeNull();
    });
+
+  it('renderiza la sección WhatsApp owner en su ruta dedicada', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/whatsapp']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Owner WhatsApp settings')).toBeTruthy());
+  });
  });

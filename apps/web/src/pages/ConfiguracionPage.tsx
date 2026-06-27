@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { isValidInternationalPhone } from '@barberos/shared';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
@@ -11,11 +10,102 @@ import { useOnboarding } from '../lib/onboarding';
 import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { BranchOrBarberiaSettings } from './configuration/BranchOrBarberiaSettings';
 import { NotificationsSettingsSection } from './configuration/NotificationsSettingsSection';
+import { OwnerWhatsAppSettings } from './configuration/OwnerWhatsAppSettings';
 import { PlanSubscriptionSettings } from './configuration/PlanSubscriptionSettings';
 import { PublicLandingSettings } from './configuration/PublicLandingSettings';
 import { SecuritySettings } from './configuration/SecuritySettings';
 import { getRoleLabel } from '../shared/domain/labels';
 import { useI18n } from '../shared/i18n/i18n';
+
+type FacebookLoginResponse = {
+  authResponse?: {
+    code?: string;
+  } | null;
+};
+
+type FacebookSdk = {
+  init: (input: {
+    appId: string;
+    autoLogAppEvents: boolean;
+    xfbml: boolean;
+    version: string;
+  }) => void;
+  login: (
+    callback: (response: FacebookLoginResponse) => void,
+    options: {
+      config_id: string;
+      response_type: 'code';
+      override_default_response_type: true;
+      extras: {
+        setup: Record<string, never>;
+      };
+    },
+  ) => void;
+};
+
+declare global {
+  interface Window {
+    FB?: FacebookSdk;
+    fbAsyncInit?: () => void;
+  }
+}
+
+let facebookSdkPromise: Promise<FacebookSdk> | null = null;
+
+function initFacebookSdk(appId: string) {
+  if (!window.FB) {
+    throw new Error('No pudimos inicializar el SDK de Meta para Embedded Signup.');
+  }
+
+  window.FB.init({
+    appId,
+    autoLogAppEvents: true,
+    xfbml: false,
+    version: 'v25.0',
+  });
+
+  return window.FB;
+}
+
+async function loadFacebookSdk(appId: string) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    throw new Error('El SDK de Meta sólo está disponible en el navegador.');
+  }
+
+  if (window.FB) {
+    return initFacebookSdk(appId);
+  }
+
+  if (!facebookSdkPromise) {
+    facebookSdkPromise = new Promise<FacebookSdk>((resolve, reject) => {
+      const existingScript = document.querySelector<HTMLScriptElement>('script[data-meta-facebook-sdk="true"]');
+
+      window.fbAsyncInit = () => {
+        try {
+          resolve(initFacebookSdk(appId));
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      if (existingScript) {
+        return;
+      }
+
+      const script = document.createElement('script');
+      script.async = true;
+      script.defer = true;
+      script.crossOrigin = 'anonymous';
+      script.src = 'https://connect.facebook.net/en_US/sdk.js';
+      script.dataset.metaFacebookSdk = 'true';
+      script.onerror = () => reject(new Error('No pudimos cargar el SDK de Meta. Revisá la configuración del navegador o bloqueadores.'));
+      document.body.appendChild(script);
+    });
+  }
+
+  const sdk = await facebookSdkPromise;
+  return initFacebookSdk(appId) ?? sdk;
+}
 
 function formatDate(value: string | null | undefined, locale: string) {
   if (!value) {
@@ -50,7 +140,7 @@ function formatConfigurationLoadError(surfaceLabel: string, error: unknown, opti
   };
 }
 
-type SettingsSection = 'plan' | 'barberias' | 'landing' | 'appointments' | 'public-booking' | 'preferences' | 'security';
+type SettingsSection = 'plan' | 'barberias' | 'landing' | 'appointments' | 'public-booking' | 'whatsapp' | 'preferences' | 'security';
 
 type BarberiaRow = {
   id: string;
@@ -136,6 +226,81 @@ type LandingGalleryItemFormState = {
   subtitle: string;
 };
 
+type BookingManagementChannel = 'ACCOUNT_WHATSAPP' | 'EMAIL';
+
+type OwnerWhatsAppChannel = {
+  id: string | null;
+  source: 'database' | 'legacy_runtime';
+  ownerType: 'ACCOUNT';
+  useCase: 'TENANT_BOOKING';
+  provider: 'META_CLOUD';
+  status: string;
+  accountId: string | null;
+  barberiaId: string | null;
+  wabaIdMasked: string | null;
+  phoneNumberIdMasked: string | null;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  connectedAt: string | null;
+  disconnectedAt: string | null;
+  webhookSubscribedAt: string | null;
+  lastError: string | null;
+  metadataJson: unknown;
+  operational: boolean;
+  secretEnvironment: string | null;
+  hasStoredAccessToken: boolean;
+  usesLegacyFallback: boolean;
+};
+
+type OwnerWhatsAppChannelResponse = {
+  provider: 'META_CLOUD';
+  ownerType: 'ACCOUNT';
+  useCase: 'TENANT_BOOKING';
+  channel: OwnerWhatsAppChannel | null;
+};
+
+type OwnerWhatsAppEmbeddedSignupStartResponse = {
+  ok: boolean;
+  embeddedSignup: {
+    provider: 'META_CLOUD';
+    ownerType: 'ACCOUNT';
+    useCase: 'TENANT_BOOKING';
+    launchMode: 'EMBEDDED_SIGNUP';
+    state: string;
+    callbackPath: string;
+    statusPath: string;
+    disconnectPath: string;
+    testSendPath: string;
+    clientConfig: {
+      appId: string | null;
+      configId: string | null;
+    };
+  };
+};
+
+type OwnerWhatsAppEmbeddedSignupCallbackResponse = {
+  ok: boolean;
+  channel: OwnerWhatsAppChannel | null;
+};
+
+type OwnerWhatsAppDisconnectResponse = {
+  ok: boolean;
+  channel: OwnerWhatsAppChannel | null;
+};
+
+type OwnerWhatsAppTestResponse = {
+  ok: boolean;
+  channel: OwnerWhatsAppChannel;
+  result: {
+    providerMessageId: string | null;
+    usedPlatformFallback: boolean;
+  };
+  defaults: {
+    defaultMessageUsed: boolean;
+    allowlistEnforced: boolean;
+  };
+};
+
 type AppointmentSettingsFormState = {
   appointmentOverlapPolicy: 'BLOCK' | 'WARN' | 'ALLOW';
   appointmentGridIntervalMinutes: 15 | 30;
@@ -215,15 +380,54 @@ const sectionPathMap: Record<SettingsSection, string> = {
   landing: '/app/configuracion/landing',
   appointments: '/app/configuracion/turnos',
   'public-booking': '/app/configuracion/reservas-publicas',
+  whatsapp: '/app/configuracion/whatsapp',
   preferences: '/app/configuracion/preferencias',
   security: '/app/configuracion/seguridad',
 };
+
+function formatDateTime(value: string | null | undefined, locale: string) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toLocaleString(locale, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getOwnerWhatsAppStatusLabel(status: string | null | undefined) {
+  switch (status) {
+    case 'CONECTADO':
+      return 'Conectado';
+    case 'CONECTANDO':
+      return 'Conectando';
+    case 'PENDIENTE_VERIFICACION':
+      return 'Pendiente de verificación';
+    case 'FALTA_METODO_PAGO':
+      return 'Falta método de pago';
+    case 'ERROR_PERMISOS':
+      return 'Error de permisos';
+    case 'DESCONECTADO':
+      return 'Desconectado';
+    default:
+      return 'No conectado';
+  }
+}
 
 function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
   return {
     landingEnabled: false,
     bookingEnabled: false,
-    bookingMode: 'WHATSAPP',
+    bookingMode: 'CALENDAR_REQUEST',
     bookingConfirmationMode: 'CALENDAR_REQUEST',
     bookingWhatsappDestination: 'BUSINESS',
     bookingWhatsapp: '',
@@ -355,6 +559,10 @@ function resolveActiveSection(pathname: string, canViewPlan: boolean): SettingsS
     return 'public-booking';
   }
 
+  if (pathname.endsWith('/configuracion/whatsapp')) {
+    return 'whatsapp';
+  }
+
   if (pathname.endsWith('/configuracion/seguridad')) {
     return 'security';
   }
@@ -477,6 +685,13 @@ export function ConfiguracionPage() {
   const [savingGalleryImageIndex, setSavingGalleryImageIndex] = useState<number | null>(null);
   const [galleryPreviewUrls, setGalleryPreviewUrls] = useState<string[]>(['', '', '']);
   const [landingLinkMessage, setLandingLinkMessage] = useState<string | null>(null);
+  const [bookingManagementChannel, setBookingManagementChannel] = useState<BookingManagementChannel>('EMAIL');
+  const [loadingOwnerWhatsApp, setLoadingOwnerWhatsApp] = useState(false);
+  const [startingOwnerWhatsApp, setStartingOwnerWhatsApp] = useState(false);
+  const [disconnectingOwnerWhatsApp, setDisconnectingOwnerWhatsApp] = useState(false);
+  const [sendingOwnerWhatsAppTest, setSendingOwnerWhatsAppTest] = useState(false);
+  const [ownerWhatsAppMessage, setOwnerWhatsAppMessage] = useState<string | null>(null);
+  const [ownerWhatsAppChannel, setOwnerWhatsAppChannel] = useState<OwnerWhatsAppChannel | null>(null);
   const [processingPlanAction, setProcessingPlanAction] = useState<string | null>(null);
   const [planActionMessage, setPlanActionMessage] = useState<string | null>(null);
   const [planHistory, setPlanHistory] = useState<SubscriptionHistoryRow[]>([]);
@@ -555,6 +770,11 @@ export function ConfiguracionPage() {
     && checklistHidden
     && (completed || skipped)
     && (availableRoles.has('OWNER') || availableRoles.has('ADMIN'));
+  const ownerWhatsAppChannelStatus = useMemo(() => ({
+    connected: ownerWhatsAppChannel?.status === 'CONECTADO',
+    statusLabel: getOwnerWhatsAppStatusLabel(ownerWhatsAppChannel?.status),
+    displayPhoneNumber: ownerWhatsAppChannel?.displayPhoneNumber ?? null,
+  }), [ownerWhatsAppChannel]);
 
   useEffect(() => {
     async function loadBarberias() {
@@ -795,6 +1015,164 @@ export function ConfiguracionPage() {
     };
   }, [account?.slug, activeBarberiaId, activeSection, canConfigureLanding, canConfigurePublicBooking]);
 
+  useEffect(() => {
+    if (!activeBarberiaId || !['landing', 'whatsapp'].includes(activeSection) || !canConfigureLanding) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadOwnerWhatsAppChannelStatus() {
+      try {
+        setLoadingOwnerWhatsApp(true);
+        const response = await api.get<OwnerWhatsAppChannelResponse>('/me/communications/whatsapp/channel');
+        if (cancelled) {
+          return;
+        }
+
+        const nextChannel = response.data.channel ?? null;
+        setOwnerWhatsAppChannel(nextChannel);
+        if (!nextChannel || nextChannel.status !== 'CONECTADO') {
+          setBookingManagementChannel('EMAIL');
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(describeApiError(loadError, {
+            fallback: 'No pudimos cargar el estado del WhatsApp del salón.',
+            planErrorContext,
+          }));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingOwnerWhatsApp(false);
+        }
+      }
+    }
+
+    void loadOwnerWhatsAppChannelStatus();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBarberiaId, activeSection, canConfigureLanding, planErrorContext]);
+
+  async function refreshOwnerWhatsAppChannelStatus() {
+    if (!canConfigureLanding) {
+      return;
+    }
+
+    const response = await api.get<OwnerWhatsAppChannelResponse>('/me/communications/whatsapp/channel');
+    const nextChannel = response.data.channel ?? null;
+    setOwnerWhatsAppChannel(nextChannel);
+    if (!nextChannel || nextChannel.status !== 'CONECTADO') {
+      setBookingManagementChannel('EMAIL');
+    }
+  }
+
+  async function handleConnectOwnerWhatsApp() {
+    try {
+      setError(null);
+      setOwnerWhatsAppMessage(null);
+      setStartingOwnerWhatsApp(true);
+      const startResponse = await api.post<OwnerWhatsAppEmbeddedSignupStartResponse>('/me/communications/whatsapp/embedded-signup/start');
+      const appId = startResponse.data.embeddedSignup.clientConfig.appId?.trim() ?? '';
+      const configId = startResponse.data.embeddedSignup.clientConfig.configId?.trim() ?? '';
+
+      if (!appId || !configId) {
+        setError('La configuración de Meta para conectar el WhatsApp del salón no está completa en este entorno.');
+        return;
+      }
+
+      const sdk = await loadFacebookSdk(appId);
+      await new Promise<void>((resolve) => {
+        sdk.login(async (response) => {
+          const code = response.authResponse?.code?.trim();
+          if (!code) {
+            setOwnerWhatsAppMessage('La conexión de WhatsApp del salón no se completó.');
+            resolve();
+            return;
+          }
+
+          try {
+            const callbackResponse = await api.post<OwnerWhatsAppEmbeddedSignupCallbackResponse>('/me/communications/whatsapp/embedded-signup/callback', {
+              code,
+              redirectUri: null,
+            });
+            setOwnerWhatsAppChannel(callbackResponse.data.channel ?? null);
+            setOwnerWhatsAppMessage('WhatsApp del salón conectado correctamente.');
+            await refreshOwnerWhatsAppChannelStatus();
+          } catch (callbackError) {
+            setError(describeApiError(callbackError, {
+              fallback: 'No pudimos completar la conexión del WhatsApp del salón con Meta.',
+              planErrorContext,
+            }));
+          } finally {
+            resolve();
+          }
+        }, {
+          config_id: configId,
+          response_type: 'code',
+          override_default_response_type: true,
+          extras: {
+            setup: {},
+          },
+        });
+      });
+    } catch (connectError) {
+      setError(describeApiError(connectError, {
+        fallback: 'No pudimos iniciar la conexión del WhatsApp del salón.',
+        planErrorContext,
+      }));
+    } finally {
+      setStartingOwnerWhatsApp(false);
+    }
+  }
+
+  async function handleDisconnectOwnerWhatsApp() {
+    try {
+      setError(null);
+      setOwnerWhatsAppMessage(null);
+      setDisconnectingOwnerWhatsApp(true);
+      const response = await api.post<OwnerWhatsAppDisconnectResponse>('/me/communications/whatsapp/channel/disconnect', {
+        reason: 'Desconectado desde Configuración del Owner.',
+      });
+      setOwnerWhatsAppChannel(response.data.channel ?? null);
+      setOwnerWhatsAppMessage('WhatsApp del salón desconectado.');
+      await refreshOwnerWhatsAppChannelStatus();
+    } catch (disconnectError) {
+      setError(describeApiError(disconnectError, {
+        fallback: 'No pudimos desconectar el WhatsApp del salón.',
+        planErrorContext,
+      }));
+    } finally {
+      setDisconnectingOwnerWhatsApp(false);
+    }
+  }
+
+  async function handleSendOwnerWhatsAppTest(input: { to: string; message?: string }) {
+    try {
+      setError(null);
+      setOwnerWhatsAppMessage(null);
+      setSendingOwnerWhatsAppTest(true);
+      const response = await api.post<OwnerWhatsAppTestResponse>('/me/communications/whatsapp/test', {
+        to: input.to,
+        ...(input.message ? { message: input.message } : {}),
+      });
+      setOwnerWhatsAppChannel(response.data.channel ?? null);
+      setOwnerWhatsAppMessage(response.data.result.providerMessageId
+        ? `Mensaje de prueba enviado. ID proveedor: ${response.data.result.providerMessageId}.`
+        : 'Mensaje de prueba enviado desde el WhatsApp del salón.');
+      await refreshOwnerWhatsAppChannelStatus();
+    } catch (testError) {
+      setError(describeApiError(testError, {
+        fallback: 'No pudimos enviar el mensaje de prueba desde el WhatsApp del salón.',
+        planErrorContext,
+      }));
+    } finally {
+      setSendingOwnerWhatsAppTest(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     try {
@@ -889,6 +1267,7 @@ export function ConfiguracionPage() {
         { id: 'landing' as const, label: 'Landing' },
         { id: 'appointments' as const, label: 'Turnos y agenda' },
         { id: 'public-booking' as const, label: 'Reservas públicas' },
+        { id: 'whatsapp' as const, label: 'WhatsApp' },
         { id: 'preferences' as const, label: t('settingsPage.tabs.preferences') },
         { id: 'security' as const, label: t('settingsPage.tabs.security') },
       ].filter(Boolean)) as Array<{ id: SettingsSection; label: string }>;
@@ -1099,23 +1478,8 @@ export function ConfiguracionPage() {
       return;
     }
 
-    if (
-      landingForm.bookingEnabled
-      && landingForm.bookingMode === 'WHATSAPP'
-      && landingForm.bookingWhatsappDestination === 'BUSINESS'
-      && !isValidInternationalPhone(landingForm.bookingWhatsapp)
-    ) {
-      setError('Ingresá un WhatsApp válido en formato internacional para usar reservas por WhatsApp.');
-      return;
-    }
-
-    if (
-      landingForm.bookingEnabled
-      && landingForm.bookingMode === 'WHATSAPP'
-      && landingForm.bookingWhatsappDestination === 'ASSISTED'
-      && landingForm.bookingConfirmationMode !== 'CALENDAR_REQUEST'
-    ) {
-      setError('WhatsApp asistido por BarberOS por ahora funciona con solicitud para aprobar.');
+    if (landingForm.bookingEnabled && bookingManagementChannel === 'ACCOUNT_WHATSAPP' && !ownerWhatsAppChannelStatus?.connected) {
+      setError('Conectá el WhatsApp del salón antes de usarlo como canal de gestión de turnos.');
       return;
     }
 
@@ -1123,7 +1487,13 @@ export function ConfiguracionPage() {
       setError(null);
       setLandingLinkMessage(null);
       setSavingLanding(true);
-      await api.put('/landing-config', landingForm);
+      await api.put('/landing-config', {
+        ...landingForm,
+        bookingMode: landingForm.bookingEnabled ? landingForm.bookingConfirmationMode : landingForm.bookingMode,
+        bookingConfirmationMode: landingForm.bookingConfirmationMode,
+        bookingWhatsappDestination: 'BUSINESS',
+        bookingWhatsappText: '',
+      });
     } catch (saveError) {
       setError(describeApiError(saveError, {
         fallback: 'No pudimos guardar la landing. Revisá el slug y los datos públicos.',
@@ -1436,9 +1806,12 @@ export function ConfiguracionPage() {
           landingLinkMessage={landingLinkMessage}
           landingSlugValidation={landingSlugValidation}
           landingForm={landingForm}
+          bookingManagementChannel={bookingManagementChannel}
+          ownerWhatsAppChannelStatus={ownerWhatsAppChannelStatus}
           bannerPreviewUrl={bannerPreviewUrl}
           galleryPreviewUrls={galleryPreviewUrls}
           setLandingForm={setLandingForm}
+          setBookingManagementChannel={setBookingManagementChannel}
           onSaveLanding={handleSaveLanding}
           onSeedLandingDemo={handleSeedLandingDemo}
           onCopyLandingLink={handleCopyLandingLink}
@@ -1601,6 +1974,29 @@ export function ConfiguracionPage() {
             note={effectiveAccessSource === 'ACCESS_OVERLAY' && activeOverlayDisplayName ? `Beneficio activo detectado: ${activeOverlayDisplayName}.` : null}
           />
         )
+      ) : null}
+
+      {visibleSection === 'whatsapp' ? (
+        <OwnerWhatsAppSettings
+          canConfigureLanding={canConfigureLanding}
+          loading={loadingOwnerWhatsApp}
+          starting={startingOwnerWhatsApp}
+          disconnecting={disconnectingOwnerWhatsApp}
+          sendingTest={sendingOwnerWhatsAppTest}
+          channel={ownerWhatsAppChannel ? {
+            statusLabel: getOwnerWhatsAppStatusLabel(ownerWhatsAppChannel.status),
+            status: ownerWhatsAppChannel.status,
+            displayPhoneNumber: ownerWhatsAppChannel.displayPhoneNumber,
+            verifiedName: ownerWhatsAppChannel.verifiedName,
+            lastError: ownerWhatsAppChannel.lastError,
+            connectedAtLabel: formatDateTime(ownerWhatsAppChannel.connectedAt, locale),
+            webhookSubscribedAtLabel: formatDateTime(ownerWhatsAppChannel.webhookSubscribedAt, locale),
+          } : null}
+          message={ownerWhatsAppMessage}
+          onConnect={handleConnectOwnerWhatsApp}
+          onDisconnect={handleDisconnectOwnerWhatsApp}
+          onSendTest={handleSendOwnerWhatsAppTest}
+        />
       ) : null}
 
       {visibleSection === 'preferences' ? (

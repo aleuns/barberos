@@ -34,9 +34,9 @@ function buildProps(overrides?: Partial<ComponentProps<typeof PublicLandingSetti
     landingForm: {
       landingEnabled: true,
       bookingEnabled: true,
-      bookingMode: 'WHATSAPP',
+      bookingMode: 'CALENDAR_REQUEST',
       bookingConfirmationMode: 'CALENDAR_REQUEST',
-      bookingWhatsappDestination: 'ASSISTED',
+      bookingWhatsappDestination: 'BUSINESS',
       bookingWhatsapp: '',
       bookingWhatsappText: '',
       showAboutSection: true,
@@ -75,9 +75,16 @@ function buildProps(overrides?: Partial<ComponentProps<typeof PublicLandingSetti
         { imageUrl: '', title: '', subtitle: '' },
       ],
     },
+    bookingManagementChannel: 'ACCOUNT_WHATSAPP',
+    ownerWhatsAppChannelStatus: {
+      connected: true,
+      statusLabel: 'Conectado',
+      displayPhoneNumber: '+54 9 11 5555-4444',
+    },
     bannerPreviewUrl: null,
     galleryPreviewUrls: ['', '', ''],
     setLandingForm: vi.fn(),
+    setBookingManagementChannel: vi.fn(),
     onSaveLanding: vi.fn(async () => {}),
     onSeedLandingDemo: vi.fn(async () => {}),
     onCopyLandingLink: vi.fn(async () => {}),
@@ -134,7 +141,7 @@ describe('PublicLandingSettings', () => {
     expect(screen.queryByText('Disponible en Profesional y Multi Sucursal')).toBeNull();
   });
 
-  it('separa la confirmación de reserva del uso de WhatsApp y elimina los labels viejos', () => {
+  it('muestra el canal de gestión simple y elimina los labels viejos', () => {
     render(
       <MemoryRouter>
         <PublicLandingSettings {...buildProps()} />
@@ -144,17 +151,35 @@ describe('PublicLandingSettings', () => {
     expect(screen.getAllByText('¿Cómo querés confirmar las reservas?').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Confirmación automática').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Solicitud para aprobar').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('¿Querés usar WhatsApp al finalizar?').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('No usar WhatsApp').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Abrir WhatsApp al finalizar').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('¿A qué WhatsApp escriben?').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('WhatsApp de mi negocio').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('WhatsApp asistido por BarberOS').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Próximamente')).toBeNull();
-    expect(screen.queryByText('Calendar Auto')).toBeNull();
-    expect(screen.queryByText('Calendar Request')).toBeNull();
-    const assistedRadios = screen.getAllByRole('radio', { name: /WhatsApp asistido por BarberOS/i });
-    expect(assistedRadios.length).toBeGreaterThan(0);
-    expect(assistedRadios.some((radio) => !(radio as HTMLInputElement).disabled)).toBe(true);
+    expect(screen.getAllByText('Canal de gestión de turnos').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('WhatsApp del salón').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Correo electrónico').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('BarberOS no usa su WhatsApp institucional para hablar con los clientes finales del salón.').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Abrir WhatsApp al finalizar')).toBeNull();
+    expect(screen.queryByText('No usar WhatsApp')).toBeNull();
+    expect(screen.queryByText('WhatsApp asistido por BarberOS')).toBeNull();
+    expect(screen.queryByText('WhatsApp de mi negocio')).toBeNull();
+    expect(screen.queryByText('Número de WhatsApp del negocio')).toBeNull();
+  });
+
+  it('deshabilita WhatsApp del salón cuando el canal ACCOUNT no está conectado', () => {
+    render(
+      <MemoryRouter>
+        <PublicLandingSettings
+          {...buildProps({
+            bookingManagementChannel: 'EMAIL',
+            ownerWhatsAppChannelStatus: {
+              connected: false,
+              statusLabel: 'No conectado',
+              displayPhoneNumber: null,
+            },
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    const whatsappRadios = screen.getAllByRole('radio', { name: /WhatsApp del salón/i });
+    expect(whatsappRadios.some((radio) => (radio as HTMLInputElement).disabled)).toBe(true);
+    expect(screen.getByText('Conectar WhatsApp del salón')).toBeTruthy();
   });
 });
