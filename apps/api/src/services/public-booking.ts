@@ -5,6 +5,8 @@ import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinut
 import { resolveAccountEntitlements } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedNotifications, createPublicWhatsappLeadNotifications } from './notifications';
+import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
+import { assertTurnoFitsBarberoConfiguration, enforceOverlapPolicy, validateTurnoReferences } from './turno-reschedule.service';
 import { getTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
 
 type LoadedPublicLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
@@ -284,6 +286,315 @@ function extractSettings(settings: BarberiaSettings | null | undefined): PublicB
 
 export function getPublicBookingSettingsSnapshot(settings: BarberiaSettings | null | undefined) {
   return extractSettings(settings);
+}
+
+type ApprovePublicBookingRequestResult =
+  | {
+      ok: true;
+      turno: { id: string };
+      request: { id: string; status: 'APPROVED'; approvedTurnoId: string };
+      portalUrl: string | null;
+    }
+  | {
+      ok: false;
+      code: 'NOT_FOUND' | 'INVALID_STATUS' | 'INSUFFICIENT_REQUEST_DATA' | 'INVALID_REFERENCES' | 'TURNO_CONFIGURATION_INVALID' | 'OVERLAP_BLOCKED' | 'OVERLAP_WARNING';
+      message: string;
+      overlapPolicy?: 'BLOCK' | 'WARN' | 'ALLOW';
+      canForce?: boolean;
+      conflicts?: Array<Record<string, unknown>>;
+    };
+
+type AssistantAutoConfirmEligibilityResult =
+  | { kind: 'AUTO_CONFIRM' }
+  | { kind: 'FALLBACK_REQUEST'; reason: 'CUSTOMER_PHONE_REQUIRED' | 'OVERLAP_WARNING' }
+  | { kind: 'ASK_RESLOT'; reason: 'SLOT_UNAVAILABLE' | 'OVERLAP_BLOCKED'; message: string };
+
+export async function evaluateAssistantAutoConfirmEligibility(params: {
+  landing: LoadedPublicLanding;
+  sucursalId: string;
+  serviceId: string;
+  barberId: string;
+  requestedStartsAt: Date;
+  customerPhone: string | null;
+}) : Promise<AssistantAutoConfirmEligibilityResult> {
+  if (!params.customerPhone) {
+    return {
+      kind: 'FALLBACK_REQUEST',
+      reason: 'CUSTOMER_PHONE_REQUIRED',
+    };
+  }
+
+  const availability = await getPublicAvailability({
+    landing: params.landing,
+    date: toDateOnly(params.requestedStartsAt),
+    serviceId: params.serviceId,
+    sucursalId: params.sucursalId,
+    barberId: params.barberId,
+    anyBarber: false,
+  });
+
+  const slot = findMatchingAvailabilitySlot(availability.slots, params.requestedStartsAt, params.barberId);
+  if (!slot) {
+    return {
+      kind: 'ASK_RESLOT',
+      reason: 'SLOT_UNAVAILABLE',
+      message: 'El horario solicitado ya no está disponible.',
+    };
+  }
+
+  const overlap = await enforceOverlapPolicy({
+    barberiaId: params.landing.barberiaId,
+    barberoId: slot.professionalId,
+    fecha: toDateOnly(params.requestedStartsAt),
+    horaInicio: formatNaiveTimeInputValue(params.requestedStartsAt),
+    horaFin: formatNaiveTimeInputValue(addMinutes(params.requestedStartsAt, availability.totalDurationMinutes)),
+  });
+
+  if (!overlap) {
+    return { kind: 'AUTO_CONFIRM' };
+  }
+
+  if (overlap.overlapPolicy === 'WARN') {
+    return {
+      kind: 'FALLBACK_REQUEST',
+      reason: 'OVERLAP_WARNING',
+    };
+  }
+
+  return {
+    kind: 'ASK_RESLOT',
+    reason: 'OVERLAP_BLOCKED',
+    message: overlap.message,
+  };
+}
+
+export async function approvePublicBookingRequestToTurno(params: {
+  requestId: string;
+  barberiaId: string;
+  approvedByUserId?: string | null;
+  forceOverlap?: boolean;
+  issuePortalAccess?: boolean;
+  auditAction?: string | null;
+  auditMetadata?: Prisma.InputJsonValue;
+}) : Promise<ApprovePublicBookingRequestResult> {
+  const bookingRequest = await prisma.publicBookingRequest.findFirst({
+    where: {
+      id: params.requestId,
+      barberiaId: params.barberiaId,
+    },
+    include: {
+      customer: true,
+      service: true,
+      barberia: { select: { cuenta: { select: { businessName: true } } } },
+      barber: {
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          professionalServices: { select: { serviceId: true } },
+          publicAvailability: {
+            select: {
+              dayOfWeek: true,
+              startTime: true,
+              endTime: true,
+            },
+          },
+          sucursal: { select: { publicOpeningHours: true } },
+        },
+      },
+      sucursal: { select: { id: true, nombre: true } },
+    },
+  });
+
+  if (!bookingRequest) {
+    return {
+      ok: false,
+      code: 'NOT_FOUND',
+      message: 'No encontramos la solicitud pública indicada.',
+    };
+  }
+
+  if (!['PENDING', 'WAITING_WHATSAPP_CONFIRMATION'].includes(bookingRequest.status)) {
+    return {
+      ok: false,
+      code: 'INVALID_STATUS',
+      message: 'Esta solicitud ya no se puede aprobar porque ya fue resuelta.',
+    };
+  }
+
+  if (!bookingRequest.barberId || !bookingRequest.customerId) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_REQUEST_DATA',
+      message: 'La solicitud pública no tiene suficiente información para aprobarse.',
+    };
+  }
+
+  const settings = await prisma.barberiaSettings.findUnique({
+    where: { barberiaId: params.barberiaId },
+  });
+  const effectiveSettings = extractSettings(settings);
+  const requestedDate = formatUtcDateInputValue(bookingRequest.requestedStartsAt);
+  const requestedStartTime = formatNaiveTimeInputValue(bookingRequest.requestedStartsAt);
+  const requestedEndTime = formatNaiveTimeInputValue(bookingRequest.requestedEndsAt);
+
+  const overlap = await enforceOverlapPolicy({
+    barberiaId: params.barberiaId,
+    barberoId: bookingRequest.barberId,
+    fecha: requestedDate,
+    horaInicio: requestedStartTime,
+    horaFin: requestedEndTime,
+    forceOverlap: params.forceOverlap,
+  });
+
+  if (overlap) {
+    return {
+      ok: false,
+      code: overlap.overlapPolicy === 'WARN' ? 'OVERLAP_WARNING' : 'OVERLAP_BLOCKED',
+      message: overlap.message,
+      overlapPolicy: overlap.overlapPolicy,
+      canForce: overlap.canForce,
+      conflicts: overlap.conflictingAppointments as Array<Record<string, unknown>>,
+    };
+  }
+
+  const { cliente, barbero, servicio } = await validateTurnoReferences({
+    barberiaId: params.barberiaId,
+    clienteId: bookingRequest.customerId,
+    barberoId: bookingRequest.barberId,
+    servicioId: bookingRequest.serviceId,
+  });
+
+  if (!cliente || !barbero || !servicio) {
+    return {
+      ok: false,
+      code: 'INVALID_REFERENCES',
+      message: 'La solicitud pública ya no tiene referencias válidas para crear el turno.',
+    };
+  }
+
+  try {
+    assertTurnoFitsBarberoConfiguration({
+      fecha: requestedDate,
+      horaInicio: requestedStartTime,
+      horaFin: requestedEndTime,
+      servicioId: bookingRequest.serviceId,
+      barbero,
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'TURNO_CONFIGURATION_INVALID',
+      message: error instanceof Error ? error.message : 'El horario ya no encaja con la agenda configurada del profesional.',
+    };
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const turno = await tx.turno.create({
+      data: {
+        barberiaId: params.barberiaId,
+        sucursalId: bookingRequest.sucursalId,
+        clienteId: bookingRequest.customerId!,
+        barberoId: bookingRequest.barberId!,
+        servicioId: bookingRequest.serviceId,
+        fecha: buildNaiveDateStartValue(requestedDate),
+        horaInicio: requestedStartTime,
+        horaFin: requestedEndTime,
+        estado: 'CONFIRMADO',
+        estadoAtencion: 'PENDIENTE',
+        estadoCobro: 'PENDIENTE',
+        precioEstimado: bookingRequest.service.precio,
+        observaciones: bookingRequest.message || 'Solicitud pública aprobada automáticamente.',
+        source: 'PUBLIC_LANDING',
+      },
+      select: { id: true },
+    });
+
+    if (effectiveSettings.publicBookingCreateDraftSale) {
+      await tx.venta.create({
+        data: {
+          barberiaId: params.barberiaId,
+          sucursalId: bookingRequest.sucursalId,
+          clienteId: bookingRequest.customerId!,
+          turnoId: turno.id,
+          barberoId: bookingRequest.barberId!,
+          fecha: buildNaiveDateStartValue(requestedDate),
+          estado: 'BORRADOR',
+          subtotal: bookingRequest.service.precio,
+          descuentoTotal: 0,
+          total: bookingRequest.service.precio,
+          saldoPendiente: bookingRequest.service.precio,
+          observacion: bookingRequest.message || 'Solicitud pública aprobada',
+          items: {
+            create: [{
+              tipoItem: 'SERVICIO',
+              servicioId: bookingRequest.serviceId,
+              barberoId: bookingRequest.barberId!,
+              descripcion: bookingRequest.service.nombre,
+              cantidad: 1,
+              precioUnitario: bookingRequest.service.precio,
+              descuento: 0,
+              subtotal: bookingRequest.service.precio,
+            }],
+          },
+        },
+      });
+    }
+
+    const updatedRequest = await tx.publicBookingRequest.update({
+      where: { id: bookingRequest.id },
+      data: {
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        approvedByUserId: params.approvedByUserId ?? null,
+        approvedTurnoId: turno.id,
+      },
+      select: { id: true, status: true, approvedTurnoId: true },
+    });
+
+    const issuedPortalToken = params.issuePortalAccess
+      ? await issuePublicBookingCustomerPortalToken(tx, {
+        barberiaId: params.barberiaId,
+        publicBookingRequestId: bookingRequest.id,
+        metadata: {
+          source: 'whatsapp_booking_assistant_auto_confirm',
+          turnoId: turno.id,
+        },
+      })
+      : null;
+
+    return {
+      turno,
+      request: updatedRequest,
+      portalUrl: issuedPortalToken?.portalUrl ?? null,
+    };
+  });
+
+  if (params.auditAction) {
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: params.approvedByUserId ?? null,
+        action: params.auditAction,
+        entityType: 'PublicBookingRequest',
+        entityId: bookingRequest.id,
+        metadataJson: params.auditMetadata ?? {
+          turnoId: result.turno.id,
+          approved: true,
+        },
+      },
+    });
+  }
+
+  return {
+    ok: true,
+    turno: result.turno,
+    request: {
+      id: result.request.id,
+      status: 'APPROVED',
+      approvedTurnoId: result.request.approvedTurnoId ?? result.turno.id,
+    },
+    portalUrl: result.portalUrl,
+  };
 }
 
 function parsePublicOpeningHours(branch?: Pick<Sucursal, 'publicOpeningHours'> | null): WeeklyAvailability | undefined {

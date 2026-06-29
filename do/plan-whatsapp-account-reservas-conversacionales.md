@@ -1,6 +1,6 @@
 # Plan WhatsApp ACCOUNT — reservas conversacionales por capas
 
-**Estado:** 3C, 3C.1 y 3C.2 cerradas; 3D queda como siguiente fase posible y más riesgosa
+**Estado:** 3C, 3C.1, 3C.2 y 3D cerradas en MVP conservador
 **Fecha:** 2026-06-29
 **Prioridad:** alta
 **Dependencia:** mantener intacta la capa transaccional ya implementada
@@ -355,13 +355,56 @@ Validaciones ejecutadas:
 
 ### Capa 3D — Turno automático opcional
 
-Siguiente fase posible, pero más riesgosa.
+Implementada y validada en modo conservador.
 
-- sólo debe avanzar con configuración explícita del salón;
-- debe respetar `appointmentOverlapPolicy`;
-- debe revalidar disponibilidad justo antes de crear el turno;
-- debe evitar duplicación de turno;
-- debe mantener `ACCOUNT only`, sin fallback a `PLATFORM`.
+Configuración utilizada:
+
+- se reutiliza `bookingConfirmationMode` como switch explícito del owner;
+- `CALENDAR_REQUEST` equivale a `REQUEST_ONLY`;
+- `CALENDAR_AUTO` equivale a `AUTO_CONFIRM`;
+- default seguro: mantener creación de `PublicBookingRequest PENDING`.
+
+Comportamiento cerrado:
+
+- `REQUEST_ONLY` mantiene el comportamiento de 3C y 3C.1;
+- `AUTO_CONFIRM` sólo intenta crear `Turno` si el slot sigue disponible, el profesional sigue siendo válido y la policy permite auto-confirmar;
+- la auto-confirmación reutiliza la lógica existente de aprobación de `PublicBookingRequest` para no duplicar reglas de negocio;
+- si la auto-confirmación sale bien:
+  - se crea `PublicBookingRequest`;
+  - se aprueba inmediatamente;
+  - se crea `Turno` confirmado;
+  - la sesión guarda `createdPublicBookingRequestId` y `createdTurnoId`;
+  - la sesión pasa a `BOOKING_CREATED`;
+  - el asistente responde una única confirmación en el chat con link seguro;
+- si el cliente confirma otra vez después de creado el turno, no se crea otro y el asistente responde que ya quedó confirmado.
+
+Guardrails cerrados:
+
+- sin fallback a `PLATFORM`;
+- `appointmentOverlapPolicy=BLOCK` no auto-confirma y devuelve a elegir horario;
+- `appointmentOverlapPolicy=WARN` no auto-confirma; cae a `PublicBookingRequest PENDING`;
+- `appointmentOverlapPolicy=ALLOW` permite auto-confirmar sólo si el resto de los controles también pasa;
+- si el slot cae entre selección y confirmación, no crea `Turno`, limpia selección y vuelve a `ASKING_SLOT`;
+- si falta teléfono real o no se puede resolver `Cliente`, no crea `Turno`.
+
+Regla obligatoria para BSUID-only:
+
+- `AUTO_CONFIRM` sólo puede crear `Turno` si existe teléfono real normalizable y se puede crear o reutilizar `Cliente`;
+- para sesiones con `whatsappContactId` opaco o `BSUID` sin teléfono:
+  - no crear `Turno`;
+  - no inventar teléfono;
+  - no guardar BSUID en campos de phone;
+  - no crear cliente falso;
+  - crear o mantener `PublicBookingRequest PENDING`;
+  - asociar la request con `whatsappContactId`, `whatsappThreadId` y contexto de sesión;
+  - responder al cliente que la solicitud quedó enviada para confirmación del salón.
+
+Validaciones ejecutadas:
+
+- `npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts`
+- `npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts`
+- `npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts`
+- `npm run build -w @barberos/api`
 
 ## 6. Restricciones duras
 

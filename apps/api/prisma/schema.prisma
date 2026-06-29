@@ -2609,6 +2609,7 @@ enum WhatsAppBookingSessionState {
   READY_FOR_SLOT_SELECTION
   ASKING_CONFIRMATION
   REQUEST_CREATED
+  BOOKING_CREATED
   HANDED_TO_HUMAN
   CANCELLED
   EXPIRED
@@ -2633,6 +2634,7 @@ model WhatsAppBookingSession {
   selectedSlotStart  DateTime?
   selectedSlotEnd    DateTime?
   createdPublicBookingRequestId String?
+  createdTurnoId     String?
   handedToHumanAt   DateTime?
   lastInboundMessageId String?
   lastInboundAt     DateTime?
@@ -2649,6 +2651,7 @@ model WhatsAppBookingSession {
   @@index([customerWaId])
   @@index([barberiaId, selectedSucursalId, selectedServiceId, state])
   @@index([createdPublicBookingRequestId])
+  @@index([createdTurnoId])
 }
 
 model ConversationMessage {

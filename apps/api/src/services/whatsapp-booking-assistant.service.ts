@@ -3,7 +3,9 @@ import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString } from '@barberos/shared
 import { prisma } from '../lib/prisma';
 import { createWhatsAppAssistantHandoffNotifications } from './notifications';
 import {
+  approvePublicBookingRequestToTurno,
   createPublicBookingRequest,
+  evaluateAssistantAutoConfirmEligibility,
   getPublicAvailability,
   getPublicBookingSettingsSnapshot,
   isPublishedLanding,
@@ -389,6 +391,66 @@ function buildConfirmationPrompt(params: {
   return lines.join('\n');
 }
 
+function buildRequestCreatedReply(params: {
+  selectedDate: string;
+  timeLabel: string;
+}) {
+  return `Listo. Tu solicitud quedó registrada para ${formatDateLabel(params.selectedDate)} a las ${params.timeLabel}. Ya avisamos al salón y te van a responder por este WhatsApp.`;
+}
+
+function buildBookingCreatedReply(params: {
+  context: AssistantFlowContext;
+  session: {
+    selectedSucursalId: string | null;
+    selectedServiceId: string | null;
+    selectedProfessionalId: string | null;
+    selectedSlotStart: Date | null;
+    metadataJson: Prisma.JsonValue | null;
+  };
+  portalUrl?: string | null;
+  alreadyConfirmed?: boolean;
+}) {
+  const selectedBranchId = params.session.selectedSucursalId;
+  const selectedServiceId = params.session.selectedServiceId;
+  if (!selectedBranchId || !selectedServiceId || !params.session.selectedSlotStart) {
+    return params.alreadyConfirmed
+      ? 'Tu turno ya quedó confirmado.'
+      : 'Listo. Tu turno quedó confirmado.';
+  }
+
+  const branch = resolveBranchRequirement(params.context.landing, selectedBranchId);
+  const service = branch
+    ? resolveServicesForLanding(params.context.landing, branch).find((item) => item.serviceId === selectedServiceId && item.isPublicBookable)
+    : null;
+  const professionals = branch
+    ? resolveProfessionalCandidates(params.context.landing, { branch, serviceId: selectedServiceId }).professionals
+    : [];
+  const professionalName = professionals
+    .find((entry) => entry.serialized.professionalId === params.session.selectedProfessionalId)
+    ?.serialized.displayName;
+  const selectedDate = getSessionMetadataRecord(params.session.metadataJson).selectedDate;
+  const timeLabel = buildTimeLabelFromSlot(params.session) ?? params.session.selectedSlotStart.toISOString().slice(11, 16);
+
+  const lines = [
+    params.alreadyConfirmed ? 'Tu turno ya quedó confirmado. Te dejo nuevamente el detalle:' : 'Listo, tu turno quedó confirmado.',
+    '',
+    `Servicio: ${service?.name ?? 'A confirmar'}`,
+    `Profesional: ${professionalName ?? 'A confirmar'}`,
+    `Fecha y hora: ${typeof selectedDate === 'string' && selectedDate ? `${formatDateLabel(selectedDate)} ${timeLabel}` : timeLabel}`,
+    `Sucursal: ${branch?.nombre ?? 'A confirmar'}`,
+  ];
+
+  if (params.portalUrl) {
+    lines.push('', 'Podés gestionar tu turno desde acá:', params.portalUrl);
+  }
+
+  return lines.join('\n');
+}
+
+function shouldAutoConfirmAssistantBooking(context: AssistantFlowContext) {
+  return context.landing.bookingConfirmationMode === 'CALENDAR_AUTO';
+}
+
 function getSessionMetadataRecord(value: Prisma.JsonValue | null | undefined) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {} as Record<string, Prisma.JsonValue>;
@@ -502,6 +564,53 @@ async function resetToSlotSelection(params: {
     replyText: buildDatePrompt(params.occurredAt, params.unavailableDateRetryMessage ?? 'Elegí otra fecha para seguir.'),
     metadata: { action: 'ASK_SLOT_DATE' },
   });
+}
+
+async function createPendingRequestFromAssistantSession(params: {
+  context: AssistantFlowContext;
+  session: {
+    id: string;
+    threadId: string;
+    customerWaId: string | null;
+    customerPhone: string | null;
+    customerName: string | null;
+    selectedSucursalId: string | null;
+    selectedServiceId: string | null;
+    selectedProfessionalId: string | null;
+    selectedAnyProfessional: boolean;
+    selectedSlotStart: Date | null;
+    metadataJson: Prisma.JsonValue | null;
+  };
+  input: HandleAccountWhatsAppBookingAssistantInput;
+}) {
+  if (!params.session.selectedSucursalId || !params.session.selectedServiceId || !params.session.selectedSlotStart || !params.session.customerName) {
+    throw new Error('La sesión no tiene suficientes datos para generar la solicitud.');
+  }
+
+  const result = await createPublicBookingRequest({
+    landing: params.context.landing,
+    sucursalId: params.session.selectedSucursalId,
+    serviceId: params.session.selectedServiceId,
+    barberId: params.session.selectedAnyProfessional ? null : params.session.selectedProfessionalId,
+    requestedStartsAt: params.session.selectedSlotStart,
+    customerName: normalizeCustomerName(params.session.customerName),
+    customerPhone: normalizeRequestPhone(params.session.customerPhone),
+    customerEmail: null,
+    message: 'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT.',
+    acceptsTransactionalNotifications: true,
+    acceptsMarketingNotifications: false,
+    preferredChannel: 'WHATSAPP',
+    anyBarber: params.session.selectedAnyProfessional,
+    whatsappConversationContext: {
+      threadId: params.session.threadId,
+      whatsappContactId: params.input.whatsappContactId ?? params.session.customerWaId,
+      waId: params.session.customerWaId ?? params.input.waId,
+      occurredAt: params.input.occurredAt,
+      confirmedAt: params.input.occurredAt,
+    },
+  });
+
+  return result;
 }
 
 function buildNumberedPrompt(question: string, options: AssistantOption[], retryMessage?: string) {
@@ -783,6 +892,21 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
   const command = resolveCommand(text);
 
+  if (session.state === WhatsAppBookingSessionState.BOOKING_CREATED && command !== 'BOOK' && command !== 'MENU') {
+    const sessionMetadata = getSessionMetadataRecord(session.metadataJson);
+    return buildHandledResponse({
+      sessionId: session.id,
+      state: session.state,
+      replyText: buildBookingCreatedReply({
+        context: flowContext,
+        session,
+        portalUrl: typeof sessionMetadata.confirmedPortalUrl === 'string' ? sessionMetadata.confirmedPortalUrl : null,
+        alreadyConfirmed: true,
+      }),
+      metadata: { action: 'BOOKING_ALREADY_CREATED', createdTurnoId: session.createdTurnoId },
+    });
+  }
+
   if (command === 'HANDOFF') {
     const handedSession = await updateSessionState(session.id, {
       state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
@@ -896,27 +1020,130 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     }
 
     try {
-      const result = await createPublicBookingRequest({
-        landing: flowContext.landing,
-        sucursalId: session.selectedSucursalId,
-        serviceId: session.selectedServiceId,
-        barberId: session.selectedAnyProfessional ? null : session.selectedProfessionalId,
-        requestedStartsAt: session.selectedSlotStart,
-        customerName: normalizeCustomerName(session.customerName),
-        customerPhone: normalizeRequestPhone(session.customerPhone),
-        customerEmail: null,
-        message: 'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT.',
-        acceptsTransactionalNotifications: true,
-        acceptsMarketingNotifications: false,
-        preferredChannel: 'WHATSAPP',
-        anyBarber: session.selectedAnyProfessional,
-        whatsappConversationContext: {
-          threadId: session.threadId,
-          whatsappContactId: input.whatsappContactId ?? session.customerWaId,
-          waId: session.customerWaId ?? input.waId,
-          occurredAt: input.occurredAt,
-          confirmedAt: input.occurredAt,
-        },
+      const selectedDate = String(sessionMetadata.selectedDate ?? '');
+      const timeLabel = buildTimeLabelFromSlot(session) ?? 'el horario elegido';
+      const autoConfirmEnabled = shouldAutoConfirmAssistantBooking(flowContext);
+      const normalizedCustomerPhone = normalizeRequestPhone(session.customerPhone);
+
+      if (autoConfirmEnabled && session.selectedProfessionalId) {
+        const eligibility = await evaluateAssistantAutoConfirmEligibility({
+          landing: flowContext.landing,
+          sucursalId: session.selectedSucursalId,
+          serviceId: session.selectedServiceId,
+          barberId: session.selectedProfessionalId,
+          requestedStartsAt: session.selectedSlotStart,
+          customerPhone: normalizedCustomerPhone,
+        });
+
+        if (eligibility.kind === 'ASK_RESLOT') {
+          const resetResponse = await resetToSlotSelection({
+            session,
+            context: flowContext,
+            occurredAt: input.occurredAt,
+            sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario disponible.',
+            unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha para seguir.',
+          });
+
+          return {
+            ...resetResponse,
+            replyText: resetResponse.replyText
+              ? `${eligibility.message}\n\n${resetResponse.replyText}`
+              : eligibility.message,
+            metadata: { action: 'RESET_UNAVAILABLE_SLOT' },
+          };
+        }
+
+        if (eligibility.kind === 'AUTO_CONFIRM') {
+          const createdRequest = await createPendingRequestFromAssistantSession({
+            context: flowContext,
+            session,
+            input,
+          });
+          const approval = await approvePublicBookingRequestToTurno({
+            requestId: createdRequest.request.id,
+            barberiaId: input.barberiaId,
+            issuePortalAccess: true,
+            auditAction: 'WHATSAPP_BOOKING_ASSISTANT_AUTO_CONFIRMED',
+            auditMetadata: {
+              turnoAutoConfirmed: true,
+              source: 'whatsapp_booking_assistant',
+            },
+          });
+
+          if (approval.ok) {
+            const updatedSession = await updateSessionState(session.id, {
+              state: WhatsAppBookingSessionState.BOOKING_CREATED,
+              createdPublicBookingRequestId: createdRequest.request.id,
+              createdTurnoId: approval.turno.id,
+              lastInboundAt: input.occurredAt,
+              metadataJson: mergeSessionMetadata(session, {
+                confirmationStage: 'BOOKING_CREATED',
+                createdPublicBookingRequestId: createdRequest.request.id,
+                createdTurnoId: approval.turno.id,
+                confirmedPortalUrl: approval.portalUrl,
+              }),
+            });
+
+            return buildHandledResponse({
+              sessionId: updatedSession.id,
+              state: updatedSession.state,
+              replyText: buildBookingCreatedReply({
+                context: flowContext,
+                session: updatedSession,
+                portalUrl: approval.portalUrl,
+              }),
+              metadata: {
+                action: 'BOOKING_CREATED',
+                createdTurnoId: approval.turno.id,
+                publicBookingRequestId: createdRequest.request.id,
+              },
+            });
+          }
+
+          if (approval.code === 'OVERLAP_BLOCKED') {
+            const resetResponse = await resetToSlotSelection({
+              session,
+              context: flowContext,
+              occurredAt: input.occurredAt,
+              sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario disponible.',
+              unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha para seguir.',
+            });
+
+            return {
+              ...resetResponse,
+              replyText: resetResponse.replyText
+                ? `${approval.message}\n\n${resetResponse.replyText}`
+                : approval.message,
+              metadata: { action: 'RESET_UNAVAILABLE_SLOT' },
+            };
+          }
+
+          const fallbackSession = await updateSessionState(session.id, {
+            state: WhatsAppBookingSessionState.REQUEST_CREATED,
+            createdPublicBookingRequestId: createdRequest.request.id,
+            lastInboundAt: input.occurredAt,
+            metadataJson: mergeSessionMetadata(session, {
+              confirmationStage: 'REQUEST_CREATED',
+              createdPublicBookingRequestId: createdRequest.request.id,
+            }),
+          });
+
+          return buildHandledResponse({
+            sessionId: fallbackSession.id,
+            state: fallbackSession.state,
+            replyText: buildRequestCreatedReply({ selectedDate, timeLabel }),
+            metadata: {
+              action: 'REQUEST_CREATED',
+              publicBookingRequestId: createdRequest.request.id,
+            },
+          });
+        }
+      }
+
+      const result = await createPendingRequestFromAssistantSession({
+        context: flowContext,
+        session,
+        input,
       });
 
       const updatedSession = await updateSessionState(session.id, {
@@ -929,13 +1156,10 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }),
       });
 
-      const selectedDate = String(sessionMetadata.selectedDate ?? '');
-      const timeLabel = buildTimeLabelFromSlot(session) ?? 'el horario elegido';
-
       return buildHandledResponse({
         sessionId: updatedSession.id,
         state: updatedSession.state,
-        replyText: `Listo. Tu solicitud quedó registrada para ${formatDateLabel(selectedDate)} a las ${timeLabel}. Ya avisamos al salón y te van a responder por este WhatsApp.`,
+        replyText: buildRequestCreatedReply({ selectedDate, timeLabel }),
         metadata: {
           action: 'REQUEST_CREATED',
           publicBookingRequestId: result.request.id,

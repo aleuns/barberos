@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
 import { prisma } from '../lib/prisma';
-import { ensureBarberiaSettings } from '../services/public-booking';
+import { approvePublicBookingRequestToTurno, ensureBarberiaSettings } from '../services/public-booking';
 import { sendAppointmentConfirmedWhatsApp } from '../services/appointment-whatsapp-notifications.service';
 import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
 import { requireAuth } from '../middlewares/auth';
@@ -1457,118 +1457,31 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return reply.badRequest('La solicitud pública no tiene suficiente información para aprobarse.');
     }
 
-    const approvedBarberId = bookingRequest.barberId;
-    const approvedCustomerId = bookingRequest.customerId;
-
-    const settings = await ensureBarberiaSettings(request.tenant!.barberiaId);
-    const requestedDate = formatLocalDateInput(bookingRequest.requestedStartsAt);
-    const requestedStartTime = formatLocalTimeInput(bookingRequest.requestedStartsAt);
-    const requestedEndTime = formatLocalTimeInput(bookingRequest.requestedEndsAt);
-    const overlapConflicts = await findOverlapConflicts({
+    const approval = await approvePublicBookingRequestToTurno({
+      requestId: bookingRequest.id,
       barberiaId: request.tenant!.barberiaId,
-      barberoId: bookingRequest.barberId,
-      fecha: requestedDate,
-      horaInicio: requestedStartTime,
-      horaFin: requestedEndTime,
+      approvedByUserId: request.authUser!.id,
+      forceOverlap: decision.forceOverlap,
+      auditAction: 'PUBLIC_BOOKING_REQUEST_APPROVED_AND_TURNO_CREATED',
     });
 
-    const overlapPolicy = settings.appointmentOverlapPolicy;
-    const canForce = overlapPolicy === 'WARN';
-
-    if (overlapConflicts.length > 0 && overlapPolicy !== 'ALLOW') {
-      if (overlapPolicy === 'WARN' && decision.forceOverlap) {
-        // Continue to approval.
-      } else {
+    if (!approval.ok) {
+      if (approval.code === 'OVERLAP_BLOCKED' || approval.code === 'OVERLAP_WARNING') {
         return reply.code(409).send({
-          message: overlapPolicy === 'WARN'
+          message: approval.overlapPolicy === 'WARN'
             ? 'La solicitud pública entra en conflicto con otro turno y requiere confirmación adicional para aprobarla.'
             : 'No se puede aprobar esta solicitud porque el horario ya está ocupado y la política actual no permite sobreturnos.',
-          overlapPolicy,
-          conflicts: overlapConflicts,
-          canForce,
+          overlapPolicy: approval.overlapPolicy,
+          conflicts: approval.conflicts,
+          canForce: approval.canForce,
         });
       }
+
+      return reply.badRequest(approval.message);
     }
 
-    const turno = await prisma.$transaction(async (tx) => {
-      const createdTurno = await tx.turno.create({
-        data: {
-          barberiaId: request.tenant!.barberiaId,
-          sucursalId: bookingRequest.sucursalId,
-          clienteId: approvedCustomerId,
-          barberoId: approvedBarberId,
-          servicioId: bookingRequest.serviceId,
-          fecha: buildNaiveDateStartValue(requestedDate),
-          horaInicio: requestedStartTime,
-          horaFin: requestedEndTime,
-          estado: 'CONFIRMADO',
-          estadoAtencion: 'PENDIENTE',
-          estadoCobro: 'PENDIENTE',
-          precioEstimado: bookingRequest.service.precio,
-          observaciones: bookingRequest.message || `Solicitud pública aprobada desde panel interno`,
-          source: 'PUBLIC_LANDING',
-        },
-      });
-
-      if (settings.publicBookingCreateDraftSale) {
-        await tx.venta.create({
-          data: {
-            barberiaId: request.tenant!.barberiaId,
-            sucursalId: bookingRequest.sucursalId,
-            clienteId: approvedCustomerId,
-            turnoId: createdTurno.id,
-            barberoId: approvedBarberId,
-            fecha: buildNaiveDateStartValue(requestedDate),
-            estado: 'BORRADOR',
-            subtotal: bookingRequest.service.precio,
-            descuentoTotal: 0,
-            total: bookingRequest.service.precio,
-            saldoPendiente: bookingRequest.service.precio,
-            observacion: bookingRequest.message || 'Solicitud pública aprobada',
-            items: {
-              create: [{
-                tipoItem: 'SERVICIO',
-                servicioId: bookingRequest.serviceId,
-                barberoId: approvedBarberId,
-                descripcion: bookingRequest.service.nombre,
-                cantidad: 1,
-                precioUnitario: bookingRequest.service.precio,
-                descuento: 0,
-                subtotal: bookingRequest.service.precio,
-              }],
-            },
-          },
-        });
-      }
-
-      await tx.publicBookingRequest.update({
-        where: { id: bookingRequest.id },
-        data: {
-          status: 'APPROVED',
-          approvedAt: new Date(),
-          approvedByUserId: request.authUser!.id,
-          approvedTurnoId: createdTurno.id,
-        },
-      });
-
-      return createdTurno;
-    });
-
-    await prisma.technicalAuditLog.create({
-      data: {
-        actorUserId: request.authUser!.id,
-        action: 'PUBLIC_BOOKING_REQUEST_APPROVED_AND_TURNO_CREATED',
-        entityType: 'PublicBookingRequest',
-        entityId: bookingRequest.id,
-        metadataJson: {
-          turnoId: turno.id,
-          approved: true,
-        },
-      },
-    });
-
     void sendAppointmentConfirmedWhatsApp({
-      turnoId: turno.id,
+      turnoId: approval.turno.id,
       barberiaId: request.tenant!.barberiaId,
       cuentaId: request.tenant!.accountId,
       requestedByUserId: request.authUser!.id,
@@ -1576,7 +1489,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
 
     return {
       ok: true,
-      turnoId: turno.id,
+      turnoId: approval.turno.id,
       turnSave: {
         success: true,
         message: 'La solicitud fue aprobada y el turno se guardó correctamente.',

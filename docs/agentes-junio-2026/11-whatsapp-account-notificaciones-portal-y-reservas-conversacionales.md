@@ -1,4 +1,4 @@
-# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales hasta 3C.2
+# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales hasta 3D
 
 ## Objetivo
 
@@ -288,13 +288,56 @@ npm run build -w @barberos/api
 
 ### Capa 3D — Turno automático opcional
 
-Siguiente fase posible, pero más riesgosa.
+Implementada y validada en modo conservador.
 
-- sólo debe avanzar con configuración explícita del salón;
-- debe respetar `appointmentOverlapPolicy`;
-- debe revalidar disponibilidad justo antes de crear el turno;
-- debe evitar duplicación de turno;
-- debe mantener `ACCOUNT only`, sin fallback a `PLATFORM`.
+Configuración efectiva:
+
+- se reutiliza `bookingConfirmationMode`;
+- `CALENDAR_REQUEST` mantiene `REQUEST_ONLY`;
+- `CALENDAR_AUTO` habilita `AUTO_CONFIRM` de forma explícita.
+
+Comportamiento implementado:
+
+- `REQUEST_ONLY` sigue creando `PublicBookingRequest PENDING` y no crea `Turno`;
+- `AUTO_CONFIRM` revalida disponibilidad final y reusa la lógica de aprobación existente de `PublicBookingRequest` para crear `Turno` confirmado;
+- al confirmar bien:
+  - se crea request;
+  - se aprueba inmediatamente;
+  - se crea `Turno`;
+  - la sesión guarda `createdPublicBookingRequestId` y `createdTurnoId`;
+  - la sesión pasa a `BOOKING_CREATED`;
+  - el asistente responde una sola confirmación por chat con link seguro;
+- segunda confirmación no duplica turno y devuelve el detalle confirmado.
+
+Guardrails cerrados:
+
+- `BLOCK` no auto-confirma y devuelve a elegir horario;
+- `WARN` no auto-confirma y cae a request `PENDING`;
+- `ALLOW` sólo auto-confirma si no falla ninguna otra validación;
+- slot caído vuelve a `ASKING_SLOT` sin crear `Turno`;
+- sin fallback a `PLATFORM`.
+
+Regla obligatoria BSUID-only:
+
+- el modelo actual no permite crear `Turno` sin `Cliente` persistido;
+- `Turno.clienteId` es obligatorio;
+- `Cliente.telefono` es obligatorio;
+- por lo tanto, `AUTO_CONFIRM` sólo crea `Turno` si hay teléfono real normalizable y se puede crear o reutilizar `Cliente`;
+- si la sesión llega sólo con `whatsappContactId` / `BSUID`:
+  - no crear `Turno`;
+  - no inventar teléfono;
+  - no guardar BSUID en campos phone;
+  - no crear cliente falso;
+  - crear o mantener `PublicBookingRequest PENDING` con `whatsappContactId`.
+
+Validaciones ejecutadas:
+
+```text
+npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
+npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts
+npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts
+npm run build -w @barberos/api
+```
 
 ## Estados sugeridos de sesión
 
@@ -351,14 +394,15 @@ ORGANIC_WHATSAPP
 UNKNOWN
 ```
 
-## Criterios de aceptación para seguir a 3D
+## Criterios de aceptación ya cubiertos en 3D
 
-- 3C y 3C.1 deben seguir verdes sin regresiones;
-- la creación automática de turno sólo debe habilitarse por configuración explícita del salón;
-- debe respetarse `appointmentOverlapPolicy` en la decisión final;
-- debe revalidarse disponibilidad justo antes de crear el turno;
-- no debe haber duplicación de turno;
-- `PLATFORM` debe seguir fuera del flujo de reservas final del cliente.
+- 3C, 3C.1 y 3C.2 siguen verdes sin regresiones;
+- la creación automática de turno queda detrás de configuración explícita del salón;
+- se respeta `appointmentOverlapPolicy` en la decisión final;
+- se revalida disponibilidad justo antes de crear el turno;
+- no hay duplicación de turno;
+- `PLATFORM` sigue fuera del flujo de reservas final del cliente;
+- BSUID-only no auto-confirma `Turno` y cae a request `PENDING`.
 
 ## Archivos principales para la próxima fase más riesgosa
 
