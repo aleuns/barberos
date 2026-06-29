@@ -1,4 +1,4 @@
-# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales hasta 3C.1
+# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales hasta 3C.2
 
 ## Objetivo
 
@@ -243,6 +243,44 @@ Validaciones ejecutadas:
 
 ```text
 npm run prisma:generate -w @barberos/api
+npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
+npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts
+npm run build -w @barberos/api
+```
+
+### Capa 3C.2 — compatibilidad BSUID / identidad WhatsApp sin teléfono
+
+Implementada y validada.
+
+Alcance implementado:
+
+- se separó la identidad canónica de WhatsApp del teléfono real;
+- `whatsappContactId` representa el identificador operativo de conversación;
+- `ConversationThread.externalContactId` guarda el identificador canónico disponible;
+- `customerPhone` sólo se persiste si existe un teléfono real normalizable;
+- para identidades opacas tipo `BSUID`, `participantPhone` y `participantNormalizedPhone` quedan en `null`;
+- `WhatsAppBookingSession` mantiene `customerWaId` por compatibilidad y guarda en metadata:
+  - `whatsappContactId`;
+  - `whatsappIdentityType`;
+- `PublicBookingRequest.customerPhone` es nullable;
+- `PublicBookingRequest` incorpora `whatsappContactId`;
+- la confirmación conversacional de 3C puede crear `PublicBookingRequest` sin teléfono cuando sólo existe identidad opaca;
+- sin teléfono, no se hace `upsert` de cliente por teléfono y `customerId` queda en `null`;
+- la respuesta outbound usa el identificador canónico disponible;
+- `PLATFORM` sigue fuera del flujo;
+- no se crea `Turno`.
+
+Nota de producto:
+
+```text
+BarberOS no debe asumir que un contacto de WhatsApp siempre expone teléfono.
+Para WhatsApp usernames / BSUID, la conversación debe seguir funcionando aunque el teléfono no esté disponible.
+El teléfono es un dato opcional del cliente; la identidad operativa de WhatsApp es `whatsappContactId`.
+```
+
+Validaciones ejecutadas:
+
+```text
 npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
 npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts
 npm run build -w @barberos/api

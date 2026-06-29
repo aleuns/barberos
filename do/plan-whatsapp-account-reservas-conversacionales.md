@@ -1,6 +1,6 @@
 # Plan WhatsApp ACCOUNT — reservas conversacionales por capas
 
-**Estado:** 3C y 3C.1 cerradas; 3D queda como siguiente fase posible y más riesgosa
+**Estado:** 3C, 3C.1 y 3C.2 cerradas; 3D queda como siguiente fase posible y más riesgosa
 **Fecha:** 2026-06-29
 **Prioridad:** alta
 **Dependencia:** mantener intacta la capa transaccional ya implementada
@@ -312,6 +312,43 @@ Protecciones cerradas en 3C.1:
 Validaciones ejecutadas:
 
 - `npm run prisma:generate -w @barberos/api`
+- `npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts`
+- `npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts`
+- `npm run build -w @barberos/api`
+
+### Capa 3C.2 — compatibilidad BSUID / identidad WhatsApp sin teléfono
+
+Implementada y validada.
+
+Alcance implementado:
+
+- se separó la identidad canónica de WhatsApp del teléfono real;
+- `whatsappContactId` pasa a representar el identificador de conversación;
+- `ConversationThread.externalContactId` guarda el identificador canónico disponible;
+- `customerPhone` sólo se guarda si existe un teléfono real normalizable;
+- para identidades opacas tipo `BSUID`, `participantPhone` y `participantNormalizedPhone` quedan en `null`;
+- `WhatsAppBookingSession` conserva `customerWaId` como identificador WhatsApp compatible;
+- `WhatsAppBookingSession.metadataJson` guarda:
+  - `whatsappContactId`;
+  - `whatsappIdentityType`;
+- `PublicBookingRequest.customerPhone` pasa a ser nullable;
+- `PublicBookingRequest` incorpora `whatsappContactId`;
+- la creación de `PublicBookingRequest` desde 3C ya no fuerza teléfono cuando sólo existe identidad WhatsApp opaca;
+- si no hay teléfono real, no se hace `upsert` de cliente por teléfono y `customerId` queda en `null`;
+- el outbound responde usando el identificador canónico disponible;
+- no se toca `PLATFORM`;
+- no se crea `Turno`.
+
+Nota de producto:
+
+```text
+BarberOS no debe asumir que un contacto de WhatsApp siempre expone teléfono.
+Para WhatsApp usernames / BSUID, la conversación debe seguir funcionando aunque el teléfono no esté disponible.
+El teléfono es un dato opcional del cliente; la identidad operativa de WhatsApp es `whatsappContactId`.
+```
+
+Validaciones ejecutadas:
+
 - `npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts`
 - `npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts`
 - `npm run build -w @barberos/api`
