@@ -1,0 +1,6 @@
+ALTER TYPE "WhatsAppBookingSessionState" ADD VALUE IF NOT EXISTS 'ASKING_SLOT';
+ALTER TYPE "WhatsAppBookingSessionState" ADD VALUE IF NOT EXISTS 'ASKING_CONFIRMATION';
+
+ALTER TABLE "WhatsAppBookingSession"
+ADD COLUMN "selectedSlotStart" TIMESTAMP(3),
+ADD COLUMN "selectedSlotEnd" TIMESTAMP(3);

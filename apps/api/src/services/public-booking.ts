@@ -282,6 +282,10 @@ function extractSettings(settings: BarberiaSettings | null | undefined): PublicB
   };
 }
 
+export function getPublicBookingSettingsSnapshot(settings: BarberiaSettings | null | undefined) {
+  return extractSettings(settings);
+}
+
 function parsePublicOpeningHours(branch?: Pick<Sucursal, 'publicOpeningHours'> | null): WeeklyAvailability | undefined {
   if (!branch) {
     return undefined;
@@ -354,7 +358,7 @@ function getBranchSpecificService(service: LoadedPublicLanding['barberia']['serv
   } satisfies SerializedService;
 }
 
-function resolveBranchRequirement(landing: LoadedPublicLanding, sucursalId?: string | null) {
+export function resolveBranchRequirement(landing: LoadedPublicLanding, sucursalId?: string | null) {
   const settings = extractSettings(landing.barberia.settings);
   const visibleBranches = landing.barberia.sucursales.filter((branch) => !branch.deleted && branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
 
@@ -380,7 +384,11 @@ function resolveBranchRequirement(landing: LoadedPublicLanding, sucursalId?: str
   return visibleBranches[0] ?? null;
 }
 
-function resolveServicesForLanding(landing: LoadedPublicLanding, branch: Sucursal | null) {
+export function resolveVisibleBranches(landing: LoadedPublicLanding) {
+  return landing.barberia.sucursales.filter((branch) => !branch.deleted && branch.activa && branch.isPublicVisible && branch.acceptsPublicBookings);
+}
+
+export function resolveServicesForLanding(landing: LoadedPublicLanding, branch: Sucursal | null) {
   return landing.barberia.servicios
     .map((service) => (branch ? getBranchSpecificService(service, branch.id) : {
       serviceId: service.id,
@@ -447,7 +455,7 @@ function joinNotes(...parts: Array<string | null | undefined>) {
   return normalizedParts.length > 0 ? normalizedParts.join('\n\n') : null;
 }
 
-function resolveProfessionalCandidates(landing: LoadedPublicLanding, params: { branch: Sucursal; serviceId?: string | null; serviceIds?: string[] | null; barberId?: string | null; anyBarber?: boolean }) {
+export function resolveProfessionalCandidates(landing: LoadedPublicLanding, params: { branch: Sucursal; serviceId?: string | null; serviceIds?: string[] | null; barberId?: string | null; anyBarber?: boolean }) {
   const selection = resolveSelectedServices(landing, params);
   const selectedServiceIds = new Set(selection.services.map((service) => service.serviceId));
 
@@ -1185,6 +1193,12 @@ export async function createPublicBookingRequest(params: {
   acceptsMarketingNotifications: boolean;
   preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
   anyBarber?: boolean;
+  whatsappConversationContext?: {
+    threadId: string;
+    waId?: string | null;
+    occurredAt: Date;
+    confirmedAt?: Date;
+  } | null;
 }) {
   await runPublicBookingMaintenance();
   validatePublicCustomerPhone(params.customerPhone);
@@ -1200,6 +1214,7 @@ export async function createPublicBookingRequest(params: {
   });
 
   const assistedWhatsappFlow = isAssistedWhatsappBookingFlow(params.landing);
+  const confirmedFromWhatsappConversation = Boolean(params.whatsappConversationContext);
 
   if (availability.mode === 'WHATSAPP' && !assistedWhatsappFlow) {
     throw new Error('La landing está configurada para derivar reservas por WhatsApp.');
@@ -1226,8 +1241,8 @@ export async function createPublicBookingRequest(params: {
     });
 
     const normalizedCustomerPhone = validatePublicCustomerPhone(params.customerPhone);
-    const publicRef = assistedWhatsappFlow ? await generateUniquePublicBookingRef(tx) : null;
-    const publicRefExpiresAt = assistedWhatsappFlow
+    const publicRef = assistedWhatsappFlow && !confirmedFromWhatsappConversation ? await generateUniquePublicBookingRef(tx) : null;
+    const publicRefExpiresAt = assistedWhatsappFlow && !confirmedFromWhatsappConversation
       ? addMinutes(new Date(), PUBLIC_BOOKING_WHATSAPP_REF_TTL_MINUTES)
       : null;
 
@@ -1245,11 +1260,23 @@ export async function createPublicBookingRequest(params: {
         requestedStartsAt: params.requestedStartsAt,
         requestedEndsAt: addMinutes(params.requestedStartsAt, availability.totalDurationMinutes),
         message: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
-        status: assistedWhatsappFlow ? 'WAITING_WHATSAPP_CONFIRMATION' : 'PENDING',
+        status: confirmedFromWhatsappConversation
+          ? 'PENDING'
+          : assistedWhatsappFlow
+            ? 'WAITING_WHATSAPP_CONFIRMATION'
+            : 'PENDING',
         source: 'PUBLIC_LANDING',
         publicRef,
         publicRefExpiresAt,
-        whatsappHandoffStatus: assistedWhatsappFlow ? 'WAITING' : 'NONE',
+        whatsappHandoffStatus: confirmedFromWhatsappConversation
+          ? 'RECEIVED'
+          : assistedWhatsappFlow
+            ? 'WAITING'
+            : 'NONE',
+        whatsappThreadId: params.whatsappConversationContext?.threadId ?? null,
+        whatsappWaId: params.whatsappConversationContext?.waId ?? null,
+        receivedViaWhatsAppAt: params.whatsappConversationContext?.occurredAt ?? null,
+        customerConfirmedAt: params.whatsappConversationContext?.confirmedAt ?? params.whatsappConversationContext?.occurredAt ?? null,
       },
       include: {
         barber: true,

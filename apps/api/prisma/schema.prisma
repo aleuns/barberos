@@ -2600,6 +2600,13 @@ enum WhatsAppBookingSessionSource {
 
 enum WhatsAppBookingSessionState {
   STARTED
+  ASKING_BRANCH
+  ASKING_SERVICE
+  ASKING_PROFESSIONAL
+  ASKING_SLOT
+  READY_FOR_SLOT_SELECTION
+  ASKING_CONFIRMATION
+  REQUEST_CREATED
   HANDED_TO_HUMAN
   CANCELLED
   EXPIRED
@@ -2617,6 +2624,13 @@ model WhatsAppBookingSession {
   source            WhatsAppBookingSessionSource @default(UNKNOWN)
   sourceCode        String?
   state             WhatsAppBookingSessionState  @default(STARTED)
+  selectedSucursalId String?
+  selectedServiceId String?
+  selectedProfessionalId String?
+  selectedAnyProfessional Boolean                @default(false)
+  selectedSlotStart  DateTime?
+  selectedSlotEnd    DateTime?
+  createdPublicBookingRequestId String?
   handedToHumanAt   DateTime?
   lastInboundMessageId String?
   lastInboundAt     DateTime?
@@ -2631,6 +2645,8 @@ model WhatsAppBookingSession {
   @@index([accountId, barberiaId, state, updatedAt])
   @@index([whatsappChannelId, state, updatedAt])
   @@index([customerWaId])
+  @@index([barberiaId, selectedSucursalId, selectedServiceId, state])
+  @@index([createdPublicBookingRequestId])
 }
 
 model ConversationMessage {

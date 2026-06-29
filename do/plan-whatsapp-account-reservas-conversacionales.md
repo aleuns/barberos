@@ -42,7 +42,8 @@ inbound conversacional ACCOUNT
 sesión de reserva
 menú guiado
 handoff humano
-atribución LANDING_WHATSAPP / CTWA_AD
+source/sourceCode mínimos
+persistencia pasiva de referral metadata si Meta la envía
 CTA Reservar por WhatsApp
 link wa.me con código de origen
 ```
@@ -103,6 +104,7 @@ Funcionalidad esperada fase 1:
   - `LANDING_WHATSAPP`
   - `CTWA_AD`
   - `ORGANIC_WHATSAPP`
+- Si Meta envía referral metadata de `CTWA_AD`, persistirla sin procesarla todavía.
 
 Funcionalidad esperada fase 2:
 - Si entra mensaje por PLATFORM, mantener bot institucional actual.
@@ -126,13 +128,15 @@ Funcionalidad esperada fase 2:
   - dejar de automatizar esa sesión.
 
 Fuera de este MVP inicial:
-- selección de sucursal, servicio, profesional y horario;
+- selección guiada de sucursal, servicio y profesional;
+- horarios disponibles;
 - creación de `PublicBookingRequest`;
 - creación automática de `Turno`;
 - confirmaciones avanzadas de solicitud desde la conversación.
 
 No hacer todavía:
 - no crear anuncios CTWA;
+- no crear anuncios ni integrar Marketing API;
 - no usar IA generativa;
 - no implementar inbox completa;
 - no tocar pagos/caja/ventas;
@@ -241,14 +245,38 @@ no sólo como canal de avisos.
 - handoff humano;
 - dedupe por `messageId`.
 
-### Capa 3
+### Capa 3A
 
-- selección de sucursal, servicio, profesional y horario;
-- creación de `PublicBookingRequest`;
-- asociación con la sesión conversacional;
-- vinculación o creación de cliente por teléfono;
-- notificación interna;
-- confirmación por WhatsApp `ACCOUNT`.
+- elegir sucursal;
+- elegir servicio;
+- elegir profesional;
+- opción `cualquier profesional disponible`;
+- guardar selección en `WhatsAppBookingSession`;
+- no crear `PublicBookingRequest` todavía.
+
+### Capa 3B
+
+- consultar disponibilidad real;
+- respetar solapamientos;
+- mostrar próximos slots;
+- guardar `selectedSlotStart` y `selectedSlotEnd`;
+- no crear `Turno` todavía.
+
+### Capa 3C
+
+- confirmar resumen;
+- crear `PublicBookingRequest` `PENDING`;
+- vincular cliente por teléfono;
+- asociar la sesión conversacional;
+- emitir notificación interna;
+- responder por WhatsApp `ACCOUNT`.
+
+### Capa 3D
+
+- sólo más adelante;
+- sólo si el salón lo configura;
+- respetando `appointmentOverlapPolicy`;
+- sin conflictos bloqueantes.
 
 ## 6. Restricciones duras
 
@@ -256,5 +284,6 @@ no sólo como canal de avisos.
 - no reescribir Embedded Signup;
 - no duplicar portal seguro ni lógica de disponibilidad;
 - no tocar pagos, caja, ventas ni campañas avanzadas;
+- no procesar todavía campañas o atribución avanzada de marketing;
 - no convertir esto en inbox humana completa;
 - no crear turno automático antes de estabilizar la request pública.

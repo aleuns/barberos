@@ -1580,7 +1580,7 @@ export async function ingestWhatsAppWebhook(input: {
                   text: assistantResult.replyText,
                   actorKind: 'OWNER',
                   requiredOwnerType: 'ACCOUNT',
-                  recipientScope: 'CUSTOMER',
+                  recipientScope: 'CUSTOMER_FINAL',
                   useCase: 'GENERAL',
                   metadata: {
                     source: 'whatsapp_booking_assistant',

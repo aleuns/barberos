@@ -100,7 +100,8 @@ inbound conversacional ACCOUNT
 sesión de reserva
 menú guiado
 handoff humano
-atribución LANDING_WHATSAPP / CTWA_AD
+source/sourceCode mínimos
+persistencia pasiva de referral metadata si Meta la envía
 CTA Reservar por WhatsApp
 link wa.me con código de origen
 ```
@@ -141,6 +142,7 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
   - `LANDING_WHATSAPP`;
   - `CTWA_AD`;
   - `ORGANIC_WHATSAPP`.
+- si Meta envía referral metadata de `CTWA_AD`, persistirla sin procesarla todavía.
 
 ### Fase 2
 
@@ -166,16 +168,38 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
 
 ### Más adelante, fuera de este MVP inicial
 
-- elegir sucursal si hay más de una;
-- elegir servicio público o reservable;
-- elegir profesional o “cualquier profesional disponible”;
-- mostrar próximos horarios disponibles reutilizando disponibilidad pública;
+#### Capa 3A — selección guiada
+
+- elegir sucursal;
+- elegir servicio;
+- elegir profesional;
+- opción “cualquier profesional disponible”;
+- guardar selección en `WhatsAppBookingSession`;
+- no crear `PublicBookingRequest` todavía.
+
+#### Capa 3B — horarios disponibles
+
+- consultar disponibilidad real;
+- respetar solapamientos;
+- mostrar próximos slots;
+- guardar `selectedSlotStart` y `selectedSlotEnd`;
+- no crear turno todavía.
+
+#### Capa 3C — solicitud pública
+
 - confirmar resumen;
 - crear `PublicBookingRequest` `PENDING` desde WhatsApp;
+- vincular cliente por teléfono;
 - asociar sesión WhatsApp con la request;
-- crear o reutilizar cliente por teléfono;
 - emitir notificación interna `APPOINTMENT_REQUEST_CREATED` o equivalente;
-- enviar confirmación de solicitud recibida desde `ACCOUNT`.
+- responder por WhatsApp `ACCOUNT`.
+
+#### Capa 3D — turno automático
+
+- sólo más adelante;
+- sólo si el salón lo configura;
+- respetando `appointmentOverlapPolicy`;
+- sin conflictos bloqueantes.
 
 ## Estados sugeridos de sesión
 
