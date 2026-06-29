@@ -2353,7 +2353,7 @@ model PublicBookingRequest {
   serviceId         String
   customerId        String?
   customerName      String
-  customerPhone     String
+  customerPhone     String?
   contactPhoneNormalized String?
   customerEmail     String?
   requestedStartsAt DateTime
@@ -2365,6 +2365,7 @@ model PublicBookingRequest {
   publicRefExpiresAt DateTime?
   whatsappHandoffStatus PublicBookingWhatsappHandoffStatus @default(NONE)
   whatsappThreadId  String?
+  whatsappContactId String?
   whatsappWaId      String?
   receivedViaWhatsAppAt DateTime?
   createdAt         DateTime                   @default(now())
@@ -2395,6 +2396,7 @@ model PublicBookingRequest {
   @@index([barberId, requestedStartsAt])
   @@index([customerId])
   @@index([contactPhoneNormalized, createdAt])
+  @@index([whatsappContactId])
   @@index([publicRef, publicRefExpiresAt])
 }
 

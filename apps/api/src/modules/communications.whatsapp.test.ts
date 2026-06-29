@@ -732,6 +732,7 @@ function buildInboundWhatsAppMessageRawBody(input: {
   waId: string;
   messageId: string;
   text: string;
+  from?: string;
   profileName?: string;
   timestamp?: string;
 }) {
@@ -756,7 +757,7 @@ function buildInboundWhatsAppMessageRawBody(input: {
               messages: [
                 {
                   id: input.messageId,
-                  from: input.waId,
+                  from: input.from ?? input.waId,
                   timestamp: input.timestamp ?? '1717601000',
                   text: {
                     body: input.text,
@@ -2352,6 +2353,139 @@ test('fase 3C confirma la solicitud y crea PublicBookingRequest asociada a la co
     });
     assert.equal(notifications.length > 0, true);
     assert.equal(notifications[0]?.title, 'Nueva solicitud de turno');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('inbound ACCOUNT con BSUID crea thread y sesión sin tratar el identificador como teléfono', async () => {
+  setWhatsAppEnv('ae66554433221100ffeeddccbbaa8811');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
+  const bsuid = 'bsuid_customer_001';
+
+  await prisma.landingConfig.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      slug: `landing-assistant-bsuid-${Date.now()}`,
+      enabled: true,
+      bookingEnabled: true,
+      bookingMode: 'CALENDAR_REQUEST',
+      bookingConfirmationMode: 'CALENDAR_REQUEST',
+      bookingWhatsappDestination: 'ASSISTED',
+      whatsappAssistantEnabled: true,
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { to?: string };
+    assert.equal(body.to, bsuid);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-account-bsuid-1' }], contacts: [{ wa_id: bsuid }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const rawBody = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: bsuid,
+      from: bsuid,
+      messageId: 'wamid.account-bsuid-1',
+      text: 'reservar',
+      profileName: 'Cliente BSUID',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: bsuid } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+
+    assert.equal(thread.externalContactId, bsuid);
+    assert.equal(thread.participantPhone, null);
+    assert.equal(thread.participantNormalizedPhone, null);
+    assert.equal(session.customerWaId, bsuid);
+    assert.equal(session.customerPhone, null);
+    assert.equal((session.metadataJson as Record<string, unknown>).whatsappContactId, bsuid);
+    assert.equal((session.metadataJson as Record<string, unknown>).whatsappIdentityType, 'BSUID');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await prisma.landingConfig.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('fase 3C con BSUID crea PublicBookingRequest sin customerPhone y sin duplicar al reconfirmar', async () => {
+  setWhatsAppEnv('ae66554433221100ffeeddccbbaa8812');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentBodies: Array<{ to?: string; text?: { body?: string } }> = [];
+  const bsuid = 'bsuid_customer_002';
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { to?: string; text?: { body?: string } };
+    sentBodies.push(body);
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-request-bsuid-${sentBodies.length}` }], contacts: [{ wa_id: bsuid }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-1', text: 'reservar' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-2', text: '2', timestamp: '1717601050' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-3', text: '1', timestamp: '1717601051' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-4', text: '2030-07-04', timestamp: '1717601052' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-5', text: '1', timestamp: '1717601053' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-6', text: 'confirmo', timestamp: '1717601054' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-7', text: 'si', timestamp: '1717601055' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.equal(sentBodies.every((body) => body.to === bsuid), true);
+    assert.match(sentBodies[5]?.text?.body ?? '', /Tu solicitud quedó registrada/);
+    assert.match(sentBodies[6]?.text?.body ?? '', /ya fue recibida/i);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: bsuid } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: session.createdPublicBookingRequestId! } });
+
+    assert.equal(session.state, 'REQUEST_CREATED');
+    assert.equal(request.status, 'PENDING');
+    assert.equal(request.customerPhone, null);
+    assert.equal(request.customerId, null);
+    assert.equal(request.whatsappThreadId, thread.id);
+    assert.equal(request.whatsappContactId, bsuid);
+    assert.equal(request.whatsappWaId, bsuid);
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 1);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);

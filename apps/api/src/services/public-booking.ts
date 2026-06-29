@@ -202,7 +202,7 @@ function resolveAssistedWhatsappPhone(landing: Pick<LandingConfig, 'bookingWhats
 
 function normalizeIncomingWhatsappPhone(value: string | null | undefined) {
   const raw = (value ?? '').trim();
-  if (!raw) {
+  if (!raw || /[a-z]/i.test(raw)) {
     return null;
   }
 
@@ -1186,7 +1186,7 @@ export async function createPublicBookingRequest(params: {
   barberId?: string | null;
   requestedStartsAt: Date;
   customerName: string;
-  customerPhone: string;
+  customerPhone?: string | null;
   customerEmail?: string | null;
   message?: string | null;
   acceptsTransactionalNotifications: boolean;
@@ -1195,13 +1195,17 @@ export async function createPublicBookingRequest(params: {
   anyBarber?: boolean;
   whatsappConversationContext?: {
     threadId: string;
+    whatsappContactId?: string | null;
     waId?: string | null;
     occurredAt: Date;
     confirmedAt?: Date;
   } | null;
 }) {
   await runPublicBookingMaintenance();
-  validatePublicCustomerPhone(params.customerPhone);
+  const normalizedCustomerPhone = params.customerPhone ? validatePublicCustomerPhone(params.customerPhone) : null;
+  if (!normalizedCustomerPhone && !params.whatsappConversationContext?.whatsappContactId) {
+    throw new Error('Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
+  }
 
   const availability = await getPublicAvailability({
     landing: params.landing,
@@ -1226,21 +1230,22 @@ export async function createPublicBookingRequest(params: {
   }
 
   const requestRecord = await prisma.$transaction(async (tx) => {
-    const customer = await upsertPublicClient(tx, {
-      barberiaId: params.landing.barberiaId,
-      sucursalId: availability.branch.id,
-      accountId: params.landing.barberia.cuenta!.id,
-      fullName: params.customerName,
-      phone: params.customerPhone,
-      email: params.customerEmail || null,
-      note: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
-      acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
-      acceptsMarketingNotifications: params.acceptsMarketingNotifications,
-      preferredChannel: params.preferredChannel ?? null,
-      source: 'PUBLIC_LANDING',
-    });
+    const customer = normalizedCustomerPhone
+      ? await upsertPublicClient(tx, {
+        barberiaId: params.landing.barberiaId,
+        sucursalId: availability.branch.id,
+        accountId: params.landing.barberia.cuenta!.id,
+        fullName: params.customerName,
+        phone: params.customerPhone!,
+        email: params.customerEmail || null,
+        note: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
+        acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
+        acceptsMarketingNotifications: params.acceptsMarketingNotifications,
+        preferredChannel: params.preferredChannel ?? null,
+        source: 'PUBLIC_LANDING',
+      })
+      : null;
 
-    const normalizedCustomerPhone = validatePublicCustomerPhone(params.customerPhone);
     const publicRef = assistedWhatsappFlow && !confirmedFromWhatsappConversation ? await generateUniquePublicBookingRef(tx) : null;
     const publicRefExpiresAt = assistedWhatsappFlow && !confirmedFromWhatsappConversation
       ? addMinutes(new Date(), PUBLIC_BOOKING_WHATSAPP_REF_TTL_MINUTES)
@@ -1252,9 +1257,9 @@ export async function createPublicBookingRequest(params: {
         sucursalId: availability.branch.id,
         barberId: slot.professionalId,
         serviceId: availability.service.serviceId,
-        customerId: customer.id,
+        customerId: customer?.id ?? null,
         customerName: params.customerName,
-        customerPhone: params.customerPhone,
+        customerPhone: params.customerPhone ?? null,
         contactPhoneNormalized: normalizedCustomerPhone,
         customerEmail: params.customerEmail || null,
         requestedStartsAt: params.requestedStartsAt,
@@ -1274,6 +1279,7 @@ export async function createPublicBookingRequest(params: {
             ? 'WAITING'
             : 'NONE',
         whatsappThreadId: params.whatsappConversationContext?.threadId ?? null,
+        whatsappContactId: params.whatsappConversationContext?.whatsappContactId ?? null,
         whatsappWaId: params.whatsappConversationContext?.waId ?? null,
         receivedViaWhatsAppAt: params.whatsappConversationContext?.occurredAt ?? null,
         customerConfirmedAt: params.whatsappConversationContext?.confirmedAt ?? params.whatsappConversationContext?.occurredAt ?? null,
@@ -1408,6 +1414,7 @@ async function resolveBarberiaFromWhatsappText(text: string) {
 export async function handleIncomingWhatsappAssistedBookingMessage(input: {
   text: string | null;
   phoneNumber: string | null;
+  whatsappContactId: string | null;
   waId: string | null;
   threadId: string;
   occurredAt: Date;
@@ -1415,7 +1422,7 @@ export async function handleIncomingWhatsappAssistedBookingMessage(input: {
   await runPublicBookingMaintenance(input.occurredAt);
 
   const text = input.text?.trim() ?? '';
-  const normalizedPhone = normalizeIncomingWhatsappPhone(input.phoneNumber ?? input.waId);
+  const normalizedPhone = normalizeIncomingWhatsappPhone(input.phoneNumber ?? input.whatsappContactId ?? input.waId);
   const publicRef = extractPublicBookingRefFromText(text);
 
   if (publicRef) {
@@ -1443,6 +1450,7 @@ export async function handleIncomingWhatsappAssistedBookingMessage(input: {
         data: {
           status: matchedByRef.status === 'WAITING_WHATSAPP_CONFIRMATION' ? 'PENDING' : matchedByRef.status,
           contactPhoneNormalized: normalizedPhone,
+          whatsappContactId: input.whatsappContactId ?? input.waId,
           whatsappWaId: input.waId,
           whatsappThreadId: input.threadId,
           receivedViaWhatsAppAt: input.occurredAt,
@@ -1499,6 +1507,7 @@ export async function handleIncomingWhatsappAssistedBookingMessage(input: {
       data: {
         status: matchedRequest.status === 'WAITING_WHATSAPP_CONFIRMATION' ? 'PENDING' : matchedRequest.status,
         contactPhoneNormalized: normalizedPhone,
+        whatsappContactId: input.whatsappContactId ?? input.waId,
         whatsappWaId: input.waId,
         whatsappThreadId: input.threadId,
         receivedViaWhatsAppAt: input.occurredAt,

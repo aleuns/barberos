@@ -168,7 +168,7 @@ function formatLocalTimeInput(value: Date) {
 function buildPublicBookingNotificationPayload(input: {
   businessName: string | null | undefined;
   customerName: string;
-  customerPhone: string;
+  customerPhone: string | null;
   customerEmail?: string | null;
   replyToEmail?: string | null;
   branchName: string;

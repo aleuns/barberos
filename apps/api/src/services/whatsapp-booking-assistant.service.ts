@@ -49,6 +49,7 @@ type HandleAccountWhatsAppBookingAssistantInput = {
   threadId: string;
   inboundMessageId: string;
   phoneNumber: string | null;
+  whatsappContactId: string | null;
   waId: string | null;
   displayName: string | null;
   text: string | null;
@@ -256,11 +257,23 @@ function normalizeCustomerName(value: string | null | undefined) {
 
 function normalizeRequestPhone(value: string | null | undefined) {
   const normalized = normalizeText(value).replace(/\s+/g, '');
-  if (!normalized) {
-    return '';
+  if (!normalized || /[a-z]/i.test(normalized)) {
+    return null;
   }
 
   return normalized.startsWith('+') ? normalized : `+${normalized}`;
+}
+
+function resolveWhatsAppIdentityType(params: { whatsappContactId: string | null; phoneNumber: string | null }) {
+  if (params.phoneNumber) {
+    return 'PHONE';
+  }
+
+  if (params.whatsappContactId) {
+    return 'BSUID';
+  }
+
+  return 'UNKNOWN';
 }
 
 function hasUsableCustomerName(value: string | null | undefined) {
@@ -647,6 +660,7 @@ function buildHandledResponse(params: {
 }
 
 async function startBookingFlow(params: { sessionId: string; occurredAt: Date; context: AssistantFlowContext }) {
+  const existingSession = await prisma.whatsAppBookingSession.findUnique({ where: { id: params.sessionId } });
   const initialBranch = resolveBranchRequirement(params.context.landing, null);
 
   if (!initialBranch) {
@@ -659,13 +673,13 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
       selectedAnyProfessional: false,
       createdPublicBookingRequestId: null,
       lastInboundAt: params.occurredAt,
-      metadataJson: {
+      metadataJson: mergeSessionMetadata(existingSession ?? { metadataJson: null }, {
         slotSelectionStage: null,
         selectedDate: null,
         slotOptions: null,
         selectedSlotLabel: null,
         confirmationStage: null,
-      },
+      }),
     });
 
     return buildHandledResponse({
@@ -685,13 +699,13 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
     selectedAnyProfessional: false,
     createdPublicBookingRequestId: null,
     lastInboundAt: params.occurredAt,
-    metadataJson: {
+    metadataJson: mergeSessionMetadata(existingSession ?? { metadataJson: null }, {
       slotSelectionStage: null,
       selectedDate: null,
       slotOptions: null,
       selectedSlotLabel: null,
       confirmationStage: null,
-    },
+    }),
   });
 
   return buildHandledResponse({
@@ -710,11 +724,23 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
   const text = normalizeText(input.text);
   const source = resolveSessionSource(text, null);
+  const whatsappIdentityType = resolveWhatsAppIdentityType({
+    whatsappContactId: input.whatsappContactId,
+    phoneNumber: input.phoneNumber,
+  });
 
   const existingSession = await prisma.whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
   const inboundMetadata = existingSession
-    ? mergeSessionMetadata(existingSession, { lastInboundText: text || null })
-    : ({ lastInboundText: text || null } as Prisma.InputJsonValue);
+    ? mergeSessionMetadata(existingSession, {
+      lastInboundText: text || null,
+      whatsappContactId: input.whatsappContactId,
+      whatsappIdentityType,
+    })
+    : ({
+      lastInboundText: text || null,
+      whatsappContactId: input.whatsappContactId,
+      whatsappIdentityType,
+    } as Prisma.InputJsonValue);
 
   const session = await prisma.whatsAppBookingSession.upsert({
     where: { threadId: input.threadId },
@@ -723,7 +749,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       accountId: input.accountId,
       barberiaId: input.barberiaId,
       whatsappChannelId: input.whatsappChannelId,
-      customerWaId: input.waId,
+      customerWaId: input.whatsappContactId ?? input.waId,
       customerPhone: input.phoneNumber,
       customerName: input.displayName,
       source: source.source,
@@ -739,7 +765,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       metadataJson: inboundMetadata,
     },
     update: {
-      customerWaId: input.waId,
+      customerWaId: input.whatsappContactId ?? input.waId,
       customerPhone: input.phoneNumber,
       customerName: input.displayName,
       source: existingSession?.source && existingSession.source !== WhatsAppBookingSessionSource.UNKNOWN ? existingSession.source : source.source,
@@ -877,7 +903,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         barberId: session.selectedAnyProfessional ? null : session.selectedProfessionalId,
         requestedStartsAt: session.selectedSlotStart,
         customerName: normalizeCustomerName(session.customerName),
-        customerPhone: normalizeRequestPhone(session.customerPhone ?? session.customerWaId ?? ''),
+        customerPhone: normalizeRequestPhone(session.customerPhone),
         customerEmail: null,
         message: 'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT.',
         acceptsTransactionalNotifications: true,
@@ -886,6 +912,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         anyBarber: session.selectedAnyProfessional,
         whatsappConversationContext: {
           threadId: session.threadId,
+          whatsappContactId: input.whatsappContactId ?? session.customerWaId,
           waId: session.customerWaId ?? input.waId,
           occurredAt: input.occurredAt,
           confirmedAt: input.occurredAt,

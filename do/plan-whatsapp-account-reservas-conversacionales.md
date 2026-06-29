@@ -1,6 +1,6 @@
 # Plan WhatsApp ACCOUNT — reservas conversacionales por capas
 
-**Estado:** siguiente slice recomendado
+**Estado:** 3C y 3C.1 cerradas; 3D queda como siguiente fase posible y más riesgosa
 **Fecha:** 2026-06-29
 **Prioridad:** alta
 **Dependencia:** mantener intacta la capa transaccional ya implementada
@@ -264,19 +264,67 @@ no sólo como canal de avisos.
 
 ### Capa 3C
 
-- confirmar resumen;
-- crear `PublicBookingRequest` `PENDING`;
-- vincular cliente por teléfono;
-- asociar la sesión conversacional;
-- emitir notificación interna;
-- responder por WhatsApp `ACCOUNT`.
+Implementada y validada.
 
-### Capa 3D
+- después de seleccionar sucursal, servicio, profesional y horario, el asistente muestra resumen;
+- en `ASKING_CONFIRMATION`, si el cliente confirma, crea `PublicBookingRequest`;
+- la solicitud nace directamente en estado `PENDING`;
+- no se usa `WAITING_WHATSAPP_CONFIRMATION` dentro del chat `ACCOUNT`;
+- la solicitud queda asociada a `whatsappThreadId` y `whatsappWaId`;
+- la sesión pasa a `REQUEST_CREATED`;
+- se guarda `createdPublicBookingRequestId`;
+- se evita duplicar solicitudes ante una segunda confirmación;
+- no se crea `Turno`.
 
-- sólo más adelante;
-- sólo si el salón lo configura;
-- respetando `appointmentOverlapPolicy`;
-- sin conflictos bloqueantes.
+Nota de producto:
+
+```text
+En chat WhatsApp ACCOUNT la confirmación ocurre dentro de la conversación.
+Por eso la solicitud nace PENDING y no WAITING_WHATSAPP_CONFIRMATION.
+```
+
+### Capa 3C.1 — hardening de confirmación
+
+Implementada y validada.
+
+Alcance implementado:
+
+- confirmación positiva acepta `sí`, `si`, `s`, `1`, `confirmo`, `confirmar`;
+- cambio o negativa acepta `no`, `n`, `2`, `cambiar`, `modificar`;
+- cancelación acepta `cancelar`, `3`, `salir`;
+- si el cliente pide cambiar, vuelve a `ASKING_SLOT`, limpia `selectedSlotStart` y `selectedSlotEnd`, y reofrece horarios si todavía hay disponibilidad en esa fecha;
+- si ya no hay horarios para esa fecha, vuelve a pedir fecha;
+- si el texto no se entiende, repite resumen y opciones:
+  - `1. Confirmar`
+  - `2. Cambiar horario`
+  - `3. Cancelar`
+- si el slot cae entre selección y confirmación, revalida disponibilidad con la lógica existente, no crea request y devuelve al cliente a elegir horario;
+- si la sesión ya está en `REQUEST_CREATED` con `createdPublicBookingRequestId`, no crea otra solicitud;
+- si el cliente cancela, marca sesión `CANCELLED` y corta automatización hasta que vuelva a iniciar con `reservar`.
+
+Protecciones cerradas en 3C.1:
+
+- revalidación de slot antes de crear `PublicBookingRequest`;
+- no duplicación de request ante segunda confirmación;
+- retorno seguro a selección de horario sin crear `Turno`;
+- sin fallback a `PLATFORM`.
+
+Validaciones ejecutadas:
+
+- `npm run prisma:generate -w @barberos/api`
+- `npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts`
+- `npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts`
+- `npm run build -w @barberos/api`
+
+### Capa 3D — Turno automático opcional
+
+Siguiente fase posible, pero más riesgosa.
+
+- sólo debe avanzar con configuración explícita del salón;
+- debe respetar `appointmentOverlapPolicy`;
+- debe revalidar disponibilidad justo antes de crear el turno;
+- debe evitar duplicación de turno;
+- debe mantener `ACCOUNT only`, sin fallback a `PLATFORM`.
 
 ## 6. Restricciones duras
 

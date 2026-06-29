@@ -15,6 +15,7 @@ type IncomingWhatsAppEvent = {
   eventType: string;
   externalId: string | null;
   phoneNumberId: string | null;
+  whatsappContactId: string | null;
   waId: string | null;
   phoneNumber: string | null;
   displayName: string | null;
@@ -187,6 +188,15 @@ function inferActorKindFromWhatsAppEvent(event: { phoneNumber: string | null }) 
   return event.phoneNumber ? 'CLIENTE' as const : 'UNKNOWN' as const;
 }
 
+function deriveWhatsAppPhoneNumber(value: string | null | undefined) {
+  const raw = normalizeNullableString(value);
+  if (!raw || /[a-z]/i.test(raw)) {
+    return null;
+  }
+
+  return normalizePhone(raw);
+}
+
 function parseWhatsAppTimestamp(value: unknown) {
   const normalized = normalizeNullableString(value);
   if (!normalized) {
@@ -216,14 +226,14 @@ function buildAccountUpdateEventType(rawEvent: string | null) {
 
 function buildIncomingWhatsAppEventDedupeKey(event: IncomingWhatsAppEvent) {
   if (event.kind === 'message') {
-    return `whatsapp:message:${event.externalId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+    return `whatsapp:message:${event.externalId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
   }
 
   if (event.kind === 'account_update') {
     return `whatsapp:account_update:${event.externalId ?? event.phoneNumberId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
   }
 
-  return `whatsapp:status:${event.externalId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+  return `whatsapp:status:${event.externalId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
 }
 
 function buildIncomingWhatsAppEventPayload(event: IncomingWhatsAppEvent) {
@@ -231,6 +241,7 @@ function buildIncomingWhatsAppEventPayload(event: IncomingWhatsAppEvent) {
     kind: event.kind,
     eventType: event.eventType,
     phoneNumberId: event.phoneNumberId,
+    whatsappContactId: event.whatsappContactId,
     waId: event.waId,
     phoneNumber: event.phoneNumber,
     displayName: event.displayName,
@@ -411,6 +422,7 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
           ?? normalizeNullableString(payloadRecord?.business_id)
           ?? normalizeNullableString(payloadRecord?.waba_id),
         phoneNumberId: phoneNumberId ?? normalizeNullableString(payloadRecord?.phone_number_id),
+        whatsappContactId: null,
         waId: null,
         phoneNumber: null,
         displayName,
@@ -425,37 +437,41 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
     }
 
     for (const message of messages) {
-      const phoneNumber = normalizeNullableString(message.from) ?? waId;
+      const whatsappContactId = waId ?? normalizeNullableString(message.from);
+      const phoneNumber = deriveWhatsAppPhoneNumber(whatsappContactId);
       events.push({
         kind: 'message',
         eventType: 'MESSAGE_TEXT',
         externalId: normalizeNullableString(message.id),
         phoneNumberId,
+        whatsappContactId,
         waId,
         phoneNumber,
         displayName,
         text: normalizeNullableString(message.text?.body),
         status: null,
         occurredAt: parseWhatsAppTimestamp(message.timestamp),
-        actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
+        actorKind: whatsappContactId ? 'CLIENTE' : inferActorKindFromWhatsAppEvent({ phoneNumber }),
       });
     }
 
     for (const status of statuses) {
-      const phoneNumber = normalizeNullableString(status.recipient_id) ?? waId;
+      const whatsappContactId = waId ?? normalizeNullableString(status.recipient_id);
+      const phoneNumber = deriveWhatsAppPhoneNumber(whatsappContactId);
       const normalizedStatus = normalizeNullableString(status.status);
       events.push({
         kind: 'status',
         eventType: buildIncomingWhatsAppEventType({ kind: 'status', status: normalizedStatus }),
         externalId: normalizeNullableString(status.id),
         phoneNumberId,
+        whatsappContactId,
         waId,
         phoneNumber,
         displayName,
         text: null,
         status: normalizedStatus,
         occurredAt: parseWhatsAppTimestamp(status.timestamp),
-        actorKind: inferActorKindFromWhatsAppEvent({ phoneNumber }),
+        actorKind: whatsappContactId ? 'CLIENTE' : inferActorKindFromWhatsAppEvent({ phoneNumber }),
       });
     }
   }
@@ -774,7 +790,7 @@ async function resolveConversationContext(input: {
   sucursalId?: string | null;
 }) {
   const rawPhone = normalizeNullableString(input.phoneNumber);
-  const normalizedPhone = normalizePhone(rawPhone);
+  const normalizedPhone = deriveWhatsAppPhoneNumber(rawPhone);
   const externalContactId = normalizeNullableString(input.externalContactId) ?? normalizedPhone;
   const externalContactKey = normalizeNullableString(input.existingExternalContactKey) ?? buildExternalContactKey({
     channel: input.channel,
@@ -791,7 +807,7 @@ async function resolveConversationContext(input: {
       externalContactKey,
       externalContactId,
       displayName: input.displayName,
-      participantPhone: rawPhone,
+      participantPhone: normalizedPhone ? rawPhone : null,
       participantNormalizedPhone: normalizedPhone,
       actorKind: input.actorKindHint ?? 'UNKNOWN',
       resolutionStatus: 'RESOLVED',
@@ -810,7 +826,7 @@ async function resolveConversationContext(input: {
     return {
       ...existingThread,
       displayName: input.displayName ?? existingThread.displayName,
-      participantPhone: rawPhone ?? existingThread.participantPhone,
+      participantPhone: normalizedPhone ? (rawPhone ?? existingThread.participantPhone) : existingThread.participantPhone,
       participantNormalizedPhone: normalizedPhone ?? existingThread.participantNormalizedPhone,
       resolutionSource: 'THREAD_REUSE',
     } satisfies ResolvedConversationContext;
@@ -824,7 +840,7 @@ async function resolveConversationContext(input: {
       externalContactKey,
       externalContactId,
       displayName: input.displayName,
-      participantPhone: rawPhone,
+      participantPhone: normalizedPhone ? rawPhone : null,
       participantNormalizedPhone: normalizedPhone,
       actorKind: candidate.actorKind,
       resolutionStatus: 'RESOLVED',
@@ -844,7 +860,7 @@ async function resolveConversationContext(input: {
       externalContactKey,
       externalContactId,
       displayName: input.displayName,
-      participantPhone: rawPhone,
+      participantPhone: normalizedPhone ? rawPhone : null,
       participantNormalizedPhone: normalizedPhone,
       actorKind: input.actorKindHint ?? 'UNKNOWN',
       resolutionStatus: 'AMBIGUOUS',
@@ -863,7 +879,7 @@ async function resolveConversationContext(input: {
     externalContactKey,
     externalContactId,
     displayName: input.displayName,
-    participantPhone: rawPhone,
+    participantPhone: normalizedPhone ? rawPhone : null,
     participantNormalizedPhone: normalizedPhone,
     actorKind: input.actorKindHint ?? 'UNKNOWN',
     resolutionStatus: 'UNRESOLVED',
@@ -1452,7 +1468,7 @@ export async function ingestWhatsAppWebhook(input: {
       provider: 'META_CLOUD',
       whatsappChannelId: resolvedWhatsAppChannel?.id ?? null,
       phoneNumberId: event.phoneNumberId,
-      externalContactId: event.waId,
+      externalContactId: event.whatsappContactId ?? event.waId,
       phoneNumber: event.phoneNumber,
       displayName: event.displayName,
       actorKindHint: event.actorKind,
@@ -1478,6 +1494,7 @@ export async function ingestWhatsAppWebhook(input: {
       textBody: event.text,
       externalStatus: event.status,
       payloadJson: {
+        whatsappContactId: event.whatsappContactId,
         waId: event.waId,
         displayName: event.displayName,
         resolutionStatus: context.resolutionStatus,
@@ -1506,6 +1523,7 @@ export async function ingestWhatsAppWebhook(input: {
         const bookingMatch = await handleIncomingWhatsappAssistedBookingMessage({
           text: event.text,
           phoneNumber: event.phoneNumber,
+          whatsappContactId: event.whatsappContactId,
           waId: event.waId,
           threadId: thread.id,
           occurredAt: event.occurredAt ?? occurredAt,
@@ -1531,6 +1549,7 @@ export async function ingestWhatsAppWebhook(input: {
               barberiaId: bookingMatch.barberiaId,
               sucursalId: bookingMatch.sucursalId,
               payloadJson: {
+                whatsappContactId: event.whatsappContactId,
                 waId: event.waId,
                 displayName: event.displayName,
                 resolutionStatus: 'RESOLVED',
@@ -1549,6 +1568,7 @@ export async function ingestWhatsAppWebhook(input: {
             threadId: thread.id,
             inboundMessageId: storedMessage.id,
             phoneNumber: event.phoneNumber,
+            whatsappContactId: event.whatsappContactId,
             waId: event.waId,
             displayName: event.displayName,
             text: event.text,
@@ -1560,6 +1580,7 @@ export async function ingestWhatsAppWebhook(input: {
               where: { id: storedMessage.id },
               data: {
                 payloadJson: {
+                  whatsappContactId: event.whatsappContactId,
                   waId: event.waId,
                   displayName: event.displayName,
                   resolutionStatus: context.resolutionStatus,
@@ -1570,13 +1591,13 @@ export async function ingestWhatsAppWebhook(input: {
               },
             });
 
-            if (assistantResult.replyText && (event.phoneNumber ?? event.waId)) {
+            if (assistantResult.replyText && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId)) {
               try {
                 await sendConversationTextMessage({
                   channel: 'WHATSAPP',
                   provider: 'META_CLOUD',
                   threadId: thread.id,
-                  to: event.phoneNumber ?? event.waId!,
+                  to: thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId!,
                   text: assistantResult.replyText,
                   actorKind: 'OWNER',
                   requiredOwnerType: 'ACCOUNT',
@@ -1750,8 +1771,8 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
       provider: result.provider,
       whatsappChannelId: existingThread?.whatsappChannelId ?? null,
       existingExternalContactKey: existingThread?.externalContactKey ?? null,
-      externalContactId: result.externalRecipientId ?? normalizePhone(input.to),
-      phoneNumber: input.to,
+      externalContactId: result.externalRecipientId ?? input.to,
+      phoneNumber: deriveWhatsAppPhoneNumber(input.to),
       displayName: existingThread?.displayName ?? null,
       actorKindHint: input.actorKind ?? (existingThread?.participantKind as ConversationActorKind | null) ?? null,
       participantUserId: input.participantUserId ?? existingThread?.participantUserId ?? null,

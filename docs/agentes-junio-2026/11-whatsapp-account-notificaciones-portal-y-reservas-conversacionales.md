@@ -1,15 +1,15 @@
-# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y próximo motor de reservas
+# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales hasta 3C.1
 
 ## Objetivo
 
-Dejar explícito qué parte del stream WhatsApp ya quedó implementada y cuál es el siguiente slice correcto.
+Dejar explícito qué parte del stream WhatsApp ya quedó implementada, qué cierre tuvo la capa conversacional hasta `PublicBookingRequest`, y cuál es el siguiente slice correcto.
 
 Estado consolidado:
 
 - ya existe la capa `ACCOUNT` para comunicaciones transaccionales de turnos;
 - ya existe el portal seguro del cliente;
 - ya no corresponde reconstruir esa base;
-- el próximo producto fuerte es convertir inbound del WhatsApp `ACCOUNT` en una reserva guiada.
+- el próximo producto más riesgoso queda acotado a turno automático opcional.
 
 ## Regla madre de canales
 
@@ -93,17 +93,19 @@ Cliente cambia turno = cancelar + nueva reserva.
 Barbería reprograma turno desde agenda = appointment_rescheduled.
 ```
 
-## Lo nuevo a construir
+## Lo ya construido en reservas conversacionales
 
 ```text
 inbound conversacional ACCOUNT
 sesión de reserva
 menú guiado
 handoff humano
-source/sourceCode mínimos
-persistencia pasiva de referral metadata si Meta la envía
-CTA Reservar por WhatsApp
-link wa.me con código de origen
+selección guiada de sucursal, servicio y profesional
+consulta de disponibilidad real
+selección de slot
+confirmación conversacional
+creación de PublicBookingRequest desde el chat
+hardening de confirmar/cambiar/cancelar/inválido
 ```
 
 ## Conclusión de relevamiento
@@ -118,7 +120,7 @@ hacer que los mensajes inbound del WhatsApp ACCOUNT del salón se conviertan en 
 
 Ese es el siguiente producto fuerte: WhatsApp como canal ordenado de reservas, no sólo como canal de avisos.
 
-## Slice siguiente correcto
+## Estado por capas
 
 ### Regla crítica
 
@@ -130,11 +132,7 @@ No reconstruir lo que ya existe:
 - no rehacer `PublicBookingRequest`, `Turno` ni portal seguro;
 - no usar `PLATFORM` para clientes finales.
 
-### Objetivo faseado
-
-Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe iniciar o continuar una sesión conversacional guiada para reservar turno.
-
-### Fase 1
+### Capa 1
 
 - configuración Owner para activar o desactivar el asistente WhatsApp;
 - CTA `Reservar por WhatsApp` en la landing pública;
@@ -144,7 +142,9 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
   - `ORGANIC_WHATSAPP`.
 - si Meta envía referral metadata de `CTWA_AD`, persistirla sin procesarla todavía.
 
-### Fase 2
+Implementada.
+
+### Capa 2
 
 - si entra mensaje por `PLATFORM`, mantener bot institucional actual;
 - si entra mensaje por `ACCOUNT`, no usar bot institucional;
@@ -166,9 +166,9 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
   - notificar internamente al salón;
   - cortar automatización de esa sesión.
 
-### Más adelante, fuera de este MVP inicial
+Implementada.
 
-#### Capa 3A — selección guiada
+### Capa 3A — selección guiada
 
 - elegir sucursal;
 - elegir servicio;
@@ -177,7 +177,9 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
 - guardar selección en `WhatsAppBookingSession`;
 - no crear `PublicBookingRequest` todavía.
 
-#### Capa 3B — horarios disponibles
+Implementada.
+
+### Capa 3B — horarios disponibles
 
 - consultar disponibilidad real;
 - respetar solapamientos;
@@ -185,7 +187,9 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
 - guardar `selectedSlotStart` y `selectedSlotEnd`;
 - no crear turno todavía.
 
-#### Capa 3C — solicitud pública
+Implementada y validada.
+
+### Capa 3C — solicitud pública
 
 - confirmar resumen;
 - crear `PublicBookingRequest` `PENDING` desde WhatsApp;
@@ -194,12 +198,65 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
 - emitir notificación interna `APPOINTMENT_REQUEST_CREATED` o equivalente;
 - responder por WhatsApp `ACCOUNT`.
 
-#### Capa 3D — turno automático
+Comportamiento cerrado:
 
-- sólo más adelante;
-- sólo si el salón lo configura;
-- respetando `appointmentOverlapPolicy`;
-- sin conflictos bloqueantes.
+- después de seleccionar sucursal, servicio, profesional y horario, el asistente muestra resumen;
+- en `ASKING_CONFIRMATION`, si el cliente confirma, crea `PublicBookingRequest`;
+- la solicitud nace directamente en estado `PENDING`;
+- no se usa `WAITING_WHATSAPP_CONFIRMATION` dentro del chat `ACCOUNT`;
+- la solicitud queda asociada a `whatsappThreadId` y `whatsappWaId`;
+- la sesión queda en `REQUEST_CREATED`;
+- se guarda `createdPublicBookingRequestId`;
+- no se crea `Turno`.
+
+Nota de producto:
+
+```text
+En chat WhatsApp ACCOUNT la confirmación ocurre dentro de la conversación.
+Por eso la solicitud nace PENDING y no WAITING_WHATSAPP_CONFIRMATION.
+```
+
+### Capa 3C.1 — hardening de confirmación
+
+Implementada y validada.
+
+Alcance implementado:
+
+- confirmación positiva acepta `sí`, `si`, `s`, `1`, `confirmo`, `confirmar`;
+- cambio o negativa acepta `no`, `n`, `2`, `cambiar`, `modificar`;
+- cancelación acepta `cancelar`, `3`, `salir`;
+- si el cliente pide cambiar, vuelve a `ASKING_SLOT`, limpia `selectedSlotStart` y `selectedSlotEnd`, y reofrece horarios si hay disponibilidad para la misma fecha;
+- si ya no hay horarios para esa fecha, vuelve a pedir fecha;
+- texto inválido repite resumen y opciones `1 confirmar`, `2 cambiar`, `3 cancelar`;
+- si el slot cae entre selección y confirmación, revalida disponibilidad, no crea request y devuelve al cliente a elegir horario;
+- si la sesión ya está en `REQUEST_CREATED` con `createdPublicBookingRequestId`, no crea otra solicitud;
+- si el cliente cancela, marca sesión `CANCELLED` y corta automatización hasta que vuelva a iniciar con `reservar`.
+
+Protecciones cerradas:
+
+- protección contra duplicados de `PublicBookingRequest`;
+- revalidación de slot caído antes de crear la solicitud;
+- retorno seguro a selección de horario sin crear `Turno`;
+- sin fallback a `PLATFORM`.
+
+Validaciones ejecutadas:
+
+```text
+npm run prisma:generate -w @barberos/api
+npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
+npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts
+npm run build -w @barberos/api
+```
+
+### Capa 3D — Turno automático opcional
+
+Siguiente fase posible, pero más riesgosa.
+
+- sólo debe avanzar con configuración explícita del salón;
+- debe respetar `appointmentOverlapPolicy`;
+- debe revalidar disponibilidad justo antes de crear el turno;
+- debe evitar duplicación de turno;
+- debe mantener `ACCOUNT only`, sin fallback a `PLATFORM`.
 
 ## Estados sugeridos de sesión
 
@@ -256,20 +313,16 @@ ORGANIC_WHATSAPP
 UNKNOWN
 ```
 
-## Criterios de aceptación del próximo slice
+## Criterios de aceptación para seguir a 3D
 
-- owner puede activar el asistente WhatsApp;
-- landing pública muestra CTA `Reservar por WhatsApp`;
-- el CTA abre `wa.me` con código de origen;
-- inbound `ACCOUNT` inicia sesión y responde menú;
-- inbound `PLATFORM` no entra al flujo de reservas;
-- handoff humano corta automatización;
-- no hay fallback a `PLATFORM`;
-- tenant y `barberiaId` se validan siempre;
-- no se crean sesiones duplicadas por retry webhook;
-- siguen verdes los tests de confirmación, reminder, cancelación y reprogramación.
+- 3C y 3C.1 deben seguir verdes sin regresiones;
+- la creación automática de turno sólo debe habilitarse por configuración explícita del salón;
+- debe respetarse `appointmentOverlapPolicy` en la decisión final;
+- debe revalidarse disponibilidad justo antes de crear el turno;
+- no debe haber duplicación de turno;
+- `PLATFORM` debe seguir fuera del flujo de reservas final del cliente.
 
-## Archivos principales para el próximo slice
+## Archivos principales para la próxima fase más riesgosa
 
 - `apps/api/src/services/whatsapp-channel.service.ts`
 - `apps/api/src/services/conversation-engine.service.ts`
@@ -282,7 +335,7 @@ UNKNOWN
 - `apps/web/src/pages/PublicLandingPage.tsx`
 - `apps/web/src/pages/OwnerWhatsAppSettings.tsx`
 
-## Validaciones esperadas cuando se implemente
+## Validaciones base para la siguiente fase
 
 ```text
 npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
