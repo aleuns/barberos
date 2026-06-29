@@ -99,10 +99,10 @@ Barbería reprograma turno desde agenda = appointment_rescheduled.
 inbound conversacional ACCOUNT
 sesión de reserva
 menú guiado
-selección servicio/profesional/horario
-creación de solicitud o turno
 handoff humano
 atribución LANDING_WHATSAPP / CTWA_AD
+CTA Reservar por WhatsApp
+link wa.me con código de origen
 ```
 
 ## Conclusión de relevamiento
@@ -135,6 +135,15 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
 
 ### Fase 1
 
+- configuración Owner para activar o desactivar el asistente WhatsApp;
+- CTA `Reservar por WhatsApp` en la landing pública;
+- link `wa.me` con código de origen para distinguir:
+  - `LANDING_WHATSAPP`;
+  - `CTWA_AD`;
+  - `ORGANIC_WHATSAPP`.
+
+### Fase 2
+
 - si entra mensaje por `PLATFORM`, mantener bot institucional actual;
 - si entra mensaje por `ACCOUNT`, no usar bot institucional;
 - resolver `accountId` y `barberiaId` desde `WhatsAppChannel`;
@@ -155,22 +164,18 @@ Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe 
   - notificar internamente al salón;
   - cortar automatización de esa sesión.
 
-### Fase 2
+### Más adelante, fuera de este MVP inicial
 
 - elegir sucursal si hay más de una;
-- elegir servicio público/reservable;
+- elegir servicio público o reservable;
 - elegir profesional o “cualquier profesional disponible”;
 - mostrar próximos horarios disponibles reutilizando disponibilidad pública;
-- confirmar resumen.
-
-### Fase 3
-
+- confirmar resumen;
 - crear `PublicBookingRequest` `PENDING` desde WhatsApp;
 - asociar sesión WhatsApp con la request;
 - crear o reutilizar cliente por teléfono;
 - emitir notificación interna `APPOINTMENT_REQUEST_CREATED` o equivalente;
-- enviar confirmación de solicitud recibida desde `ACCOUNT`;
-- incluir link seguro si corresponde.
+- enviar confirmación de solicitud recibida desde `ACCOUNT`.
 
 ## Estados sugeridos de sesión
 
@@ -229,14 +234,15 @@ UNKNOWN
 
 ## Criterios de aceptación del próximo slice
 
+- owner puede activar el asistente WhatsApp;
+- landing pública muestra CTA `Reservar por WhatsApp`;
+- el CTA abre `wa.me` con código de origen;
 - inbound `ACCOUNT` inicia sesión y responde menú;
 - inbound `PLATFORM` no entra al flujo de reservas;
 - handoff humano corta automatización;
 - no hay fallback a `PLATFORM`;
 - tenant y `barberiaId` se validan siempre;
-- no se crean solicitudes duplicadas por retry webhook;
-- los datos del cliente se guardan o reutilizan por teléfono;
-- se mantienen las notificaciones internas del salón;
+- no se crean sesiones duplicadas por retry webhook;
 - siguen verdes los tests de confirmación, reminder, cancelación y reprogramación.
 
 ## Archivos principales para el próximo slice

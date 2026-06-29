@@ -41,10 +41,10 @@ Base consolidada:
 inbound conversacional ACCOUNT
 sesión de reserva
 menú guiado
-selección servicio/profesional/horario
-creación de solicitud o turno
 handoff humano
 atribución LANDING_WHATSAPP / CTWA_AD
+CTA Reservar por WhatsApp
+link wa.me con código de origen
 ```
 
 ## 3. Prompt corregido para Copilot
@@ -96,6 +96,15 @@ Antes de editar:
 3. Confirmar si los modelos existentes alcanzan o si hace falta migración mínima.
 
 Funcionalidad esperada fase 1:
+- Configuración Owner para activar/desactivar asistente WhatsApp.
+- CTA `Reservar por WhatsApp` en landing pública.
+- Link `wa.me` armado con código de origen.
+- Persistir o propagar `source` y `sourceCode` mínimos para distinguir:
+  - `LANDING_WHATSAPP`
+  - `CTWA_AD`
+  - `ORGANIC_WHATSAPP`
+
+Funcionalidad esperada fase 2:
 - Si entra mensaje por PLATFORM, mantener bot institucional actual.
 - Si entra mensaje por ACCOUNT, no usar bot institucional.
 - Resolver accountId/barberiaId desde WhatsAppChannel.
@@ -116,20 +125,11 @@ Funcionalidad esperada fase 1:
   - notificar internamente al salón
   - dejar de automatizar esa sesión.
 
-Funcionalidad esperada fase 2:
-- Elegir sucursal si hay más de una.
-- Elegir servicio público/reservable.
-- Elegir profesional o “cualquier profesional disponible”.
-- Mostrar próximos horarios disponibles reutilizando disponibilidad pública.
-- Confirmar resumen.
-
-Funcionalidad esperada fase 3:
-- Crear PublicBookingRequest PENDING desde WhatsApp.
-- Asociar sesión WhatsApp con la request.
-- Crear/reutilizar cliente por teléfono.
-- Emitir notificación interna APPOINTMENT_REQUEST_CREATED o equivalente.
-- Enviar mensaje de confirmación de solicitud recibida desde ACCOUNT.
-- Incluir link seguro si corresponde.
+Fuera de este MVP inicial:
+- selección de sucursal, servicio, profesional y horario;
+- creación de `PublicBookingRequest`;
+- creación automática de `Turno`;
+- confirmaciones avanzadas de solicitud desde la conversación.
 
 No hacer todavía:
 - no crear anuncios CTWA;
@@ -187,14 +187,15 @@ ORGANIC_WHATSAPP
 UNKNOWN
 
 Criterios de aceptación:
+- Owner puede activar el asistente WhatsApp.
+- Landing pública muestra CTA `Reservar por WhatsApp`.
+- El CTA abre `wa.me` con código de origen.
 - Inbound ACCOUNT inicia sesión y responde menú.
 - Inbound PLATFORM no entra al flujo de reservas.
 - Handoff humano corta automatización.
 - No hay fallback a PLATFORM.
 - Se valida tenant/barberia en todo momento.
-- No se crean solicitudes duplicadas por retry webhook.
-- Los datos del cliente se guardan/reutilizan por teléfono.
-- Las notificaciones internas del salón se mantienen.
+- No se crean sesiones duplicadas por retry webhook.
 - Los tests existentes de appointment_confirmed/reminder/cancelled/rescheduled siguen verdes.
 
 Validaciones:
@@ -228,22 +229,21 @@ no sólo como canal de avisos.
 
 ### Capa 1
 
+- configuración Owner para activar asistente WhatsApp;
+- CTA `Reservar por WhatsApp` en landing;
+- link `wa.me` con código de origen.
+
+### Capa 2
+
 - distinguir inbound `PLATFORM` vs `ACCOUNT`;
 - iniciar sesión de reserva sólo en `ACCOUNT`;
 - menú inicial y comandos base;
 - handoff humano;
 - dedupe por `messageId`.
 
-### Capa 2
-
-- selección de sucursal;
-- selección de servicio;
-- selección de profesional;
-- sugerencia de horarios desde disponibilidad pública;
-- resumen y confirmación.
-
 ### Capa 3
 
+- selección de sucursal, servicio, profesional y horario;
 - creación de `PublicBookingRequest`;
 - asociación con la sesión conversacional;
 - vinculación o creación de cliente por teléfono;
