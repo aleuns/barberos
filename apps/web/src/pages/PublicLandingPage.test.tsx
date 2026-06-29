@@ -68,6 +68,8 @@ function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>
         mode: 'CALENDAR_REQUEST',
         confirmationMode: 'CALENDAR_REQUEST',
         opensWhatsappAtEnd: false,
+        assistantEnabled: false,
+        assistantEntryUrl: null,
         whatsappDestination: 'BUSINESS',
         whatsapp: '+54 9 11 5555-4444',
         whatsappText: 'Quiero reservar un turno.',
@@ -428,6 +430,24 @@ describe('PublicLandingPage', () => {
     expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/booking-requests', expect.objectContaining({
       customerPhone: '+54 9 291 123 4567',
     }));
+  });
+
+  it('muestra CTA Reservar por WhatsApp cuando el asistente está activo en la landing', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          assistantEnabled: true,
+          assistantEntryUrl: 'https://wa.me/5491155554444?text=Hola%0AOrigen%3A%20LANDING_WHATSAPP',
+          whatsappDestination: 'ASSISTED',
+        },
+      },
+    }));
+
+    const links = await screen.findAllByRole('link', { name: 'Reservar por WhatsApp' });
+    expect(links[0]?.getAttribute('href') ?? '').toContain('LANDING_WHATSAPP');
   });
 
   it('en BUSINESS guarda la solicitud y abre wa.me del negocio sin depender del flujo asistido', async () => {

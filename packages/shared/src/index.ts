@@ -1427,6 +1427,7 @@ export const landingConfigSchema = z.object({
   bookingWhatsappDestination: publicBookingWhatsappDestinationSchema.default('BUSINESS'),
   bookingWhatsapp: z.string().trim().max(40).optional().nullable(),
   bookingWhatsappText: z.string().trim().max(500).optional().nullable(),
+  whatsappAssistantEnabled: z.boolean().default(false),
   showAboutSection: z.boolean().default(true),
   showPrices: z.boolean().default(true),
   showBarbers: z.boolean().default(true),
@@ -1459,6 +1460,18 @@ export const landingConfigSchema = z.object({
   landingProvince: z.string().trim().max(80).optional().nullable(),
   galleryItems: z.array(landingGalleryItemSchema).max(3).default([]),
 }).superRefine((value, context) => {
+  if (
+    value.bookingEnabled
+    && value.whatsappAssistantEnabled
+    && value.bookingWhatsappDestination !== 'ASSISTED'
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['bookingWhatsappDestination'],
+      message: 'El asistente de WhatsApp requiere destino ASSISTED.',
+    });
+  }
+
   if (
     value.bookingEnabled
     && value.bookingMode === 'WHATSAPP'

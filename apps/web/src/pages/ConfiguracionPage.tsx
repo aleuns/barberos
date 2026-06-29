@@ -97,6 +97,7 @@ type LandingConfigFormState = {
   bookingWhatsappDestination: 'BUSINESS' | 'ASSISTED';
   bookingWhatsapp: string;
   bookingWhatsappText: string;
+  whatsappAssistantEnabled: boolean;
   showAboutSection: boolean;
   showPrices: boolean;
   showBarbers: boolean;
@@ -343,6 +344,7 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     bookingWhatsappDestination: 'BUSINESS',
     bookingWhatsapp: '',
     bookingWhatsappText: '',
+    whatsappAssistantEnabled: false,
     showAboutSection: true,
     showPrices: true,
     showBarbers: true,
@@ -832,6 +834,7 @@ export function ConfiguracionPage() {
             bookingWhatsappDestination: landingData.config.bookingWhatsappDestination ?? 'BUSINESS',
             bookingWhatsapp: landingData.config.bookingWhatsapp ?? '',
             bookingWhatsappText: landingData.config.bookingWhatsappText ?? '',
+            whatsappAssistantEnabled: landingData.config.whatsappAssistantEnabled ?? false,
             showAboutSection: landingData.config.showAboutSection ?? true,
             showPrices: landingData.config.showPrices ?? true,
             showBarbers: landingData.config.showBarbers ?? true,
@@ -1387,12 +1390,14 @@ export function ConfiguracionPage() {
       setError(null);
       setLandingLinkMessage(null);
       setSavingLanding(true);
+      const useAccountWhatsApp = landingForm.bookingEnabled && bookingManagementChannel === 'ACCOUNT_WHATSAPP';
+      const whatsappAssistantEnabled = useAccountWhatsApp && landingForm.whatsappAssistantEnabled;
       await api.put('/landing-config', {
         ...landingForm,
         bookingMode: landingForm.bookingEnabled ? landingForm.bookingConfirmationMode : landingForm.bookingMode,
         bookingConfirmationMode: landingForm.bookingConfirmationMode,
-        bookingWhatsappDestination: 'BUSINESS',
-        bookingWhatsappText: '',
+        bookingWhatsappDestination: whatsappAssistantEnabled ? 'ASSISTED' : 'BUSINESS',
+        whatsappAssistantEnabled,
       });
     } catch (saveError) {
       setError(describeApiError(saveError, {

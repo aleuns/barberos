@@ -250,6 +250,7 @@ type ChannelRoutingFixture = {
   ownerId: string;
   accountId: string;
   barberiaId: string;
+  ownerMembershipId: string;
   platformChannelId: string;
   platformPhoneNumberId: string;
   accountChannelId: string;
@@ -289,6 +290,14 @@ async function createChannelRoutingFixture(): Promise<ChannelRoutingFixture> {
     },
   });
 
+  const ownerMembership = await prisma.usuarioBarberia.create({
+    data: {
+      usuarioId: owner.id,
+      barberiaId: barberia.id,
+      rol: 'OWNER',
+    },
+  });
+
   const platformPhoneNumberId = `platform-phone-${suffix}`;
   const accountPhoneNumberId = `account-phone-${suffix}`;
 
@@ -322,10 +331,18 @@ async function createChannelRoutingFixture(): Promise<ChannelRoutingFixture> {
     },
   });
 
+  await secretService.setSecret({
+    environment: `whatsapp-channel:${accountChannel.id}`,
+    key: whatsappSecretKeys.accessToken,
+    value: `test-account-token-${suffix}`,
+    category: 'communications',
+  });
+
   return {
     ownerId: owner.id,
     accountId: account.id,
     barberiaId: barberia.id,
+    ownerMembershipId: ownerMembership.id,
     platformChannelId: platformChannel.id,
     platformPhoneNumberId,
     accountChannelId: accountChannel.id,
@@ -334,6 +351,13 @@ async function createChannelRoutingFixture(): Promise<ChannelRoutingFixture> {
 }
 
 async function cleanupChannelRoutingFixture(fixture: ChannelRoutingFixture) {
+  await prisma.systemSecret.deleteMany({
+    where: {
+      environment: `whatsapp-channel:${fixture.accountChannelId}`,
+      key: whatsappSecretKeys.accessToken,
+    },
+  });
+  await prisma.usuarioBarberia.deleteMany({ where: { id: fixture.ownerMembershipId } });
   await prisma.whatsAppChannel.deleteMany({
     where: { id: { in: [fixture.platformChannelId, fixture.accountChannelId] } },
   });
@@ -1339,8 +1363,178 @@ test('inbound por canal ACCOUNT persistido usa whatsappChannelId y clave scopead
 
     assert.equal(thread.whatsappChannelId, fixture.accountChannelId);
     assert.equal(thread.externalContactKey, `whatsapp:META_CLOUD:channel:${fixture.accountChannelId}:contact:${waId}`);
+    assert.equal(thread.cuentaId, fixture.accountId);
+    assert.equal(thread.barberiaId, fixture.barberiaId);
     assert.equal(webhookEvent.whatsappChannelId, fixture.accountChannelId);
   } finally {
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('inbound por canal ACCOUNT con asistente activo crea sesión y responde menú inicial', async () => {
+  setWhatsAppEnv('aa66554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
+  const rawBody = buildInboundWhatsAppMessageRawBody({
+    phoneNumberId: fixture.accountPhoneNumberId,
+    waId: '5491100011120',
+    messageId: 'wamid.account-assistant-1',
+    text: 'Hola, quiero reservar. Origen: LANDING_WHATSAPP',
+    profileName: 'Lucia Cliente',
+    timestamp: '1717601000',
+  });
+
+  await prisma.landingConfig.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      slug: `landing-assistant-${Date.now()}`,
+      enabled: true,
+      bookingEnabled: true,
+      bookingMode: 'CALENDAR_REQUEST',
+      bookingConfirmationMode: 'CALENDAR_REQUEST',
+      bookingWhatsappDestination: 'ASSISTED',
+      whatsappAssistantEnabled: true,
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { messaging_product: string; text?: { body?: string } };
+    assert.equal(body.messaging_product, 'whatsapp');
+    assert.match(body.text?.body ?? '', /Elegí una opción:/);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-account-assistant-1' }], contacts: [{ wa_id: '5491100011120' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({
+      where: { externalContactId: '5491100011120' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const outbound = await prisma.conversationMessage.findFirstOrThrow({
+      where: {
+        threadId: thread.id,
+        direction: 'OUTBOUND',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.equal(session.accountId, fixture.accountId);
+    assert.equal(session.barberiaId, fixture.barberiaId);
+    assert.equal(session.source, 'LANDING_WHATSAPP');
+    assert.equal(session.state, 'STARTED');
+    assert.match(outbound.textBody ?? '', /1\. Reservar turno/);
+    assert.match(outbound.textBody ?? '', /3\. Hablar con una persona/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await prisma.landingConfig.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('inbound por canal ACCOUNT con comando humano marca handoff y corta automatización posterior', async () => {
+  setWhatsAppEnv('bb66554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
+  const sentBodies: string[] = [];
+
+  await prisma.landingConfig.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      slug: `landing-assistant-human-${Date.now()}`,
+      enabled: true,
+      bookingEnabled: true,
+      bookingMode: 'CALENDAR_REQUEST',
+      bookingConfirmationMode: 'CALENDAR_REQUEST',
+      bookingWhatsappDestination: 'ASSISTED',
+      whatsappAssistantEnabled: true,
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentBodies.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-${sentBodies.length}` }], contacts: [{ wa_id: '5491100011121' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const firstRawBody = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: '5491100011121',
+      messageId: 'wamid.account-assistant-human-1',
+      text: 'humano',
+      profileName: 'Cliente Humano',
+      timestamp: '1717601100',
+    });
+    const secondRawBody = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: '5491100011121',
+      messageId: 'wamid.account-assistant-human-2',
+      text: 'hola de nuevo',
+      profileName: 'Cliente Humano',
+      timestamp: '1717601200',
+    });
+
+    const firstResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(firstRawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: firstRawBody,
+    });
+    const secondResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(secondRawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: secondRawBody,
+    });
+
+    assert.equal(firstResponse.statusCode, 200);
+    assert.equal(secondResponse.statusCode, 200);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011121' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const notification = await prisma.appNotification.findFirstOrThrow({
+      where: {
+        barberiaId: fixture.barberiaId,
+        entityType: 'WHATSAPP_BOOKING_SESSION',
+        entityId: session.id,
+      },
+    });
+
+    assert.equal(session.state, 'HANDED_TO_HUMAN');
+    assert.equal(sentBodies.length, 1);
+    assert.match(sentBodies[0] ?? '', /dejamos de automatizar/);
+    assert.match(notification.title, /atención humana/i);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await prisma.landingConfig.deleteMany({ where: { barberiaId: fixture.barberiaId } });
     await cleanupChannelRoutingFixture(fixture);
     await app.close();
   }

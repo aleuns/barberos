@@ -61,6 +61,8 @@ type PublicLandingResponse = {
       mode: BookingMode;
       confirmationMode: 'CALENDAR_REQUEST' | 'CALENDAR_AUTO';
       opensWhatsappAtEnd: boolean;
+      assistantEnabled: boolean;
+      assistantEntryUrl?: string | null;
       whatsappDestination: 'BUSINESS' | 'ASSISTED';
       whatsapp?: string | null;
       whatsappText?: string | null;
@@ -1687,6 +1689,7 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
 
   const bookingTargetId = activeBranches.length > 1 ? 'turno-branches' : 'estilistas';
   const heroWhatsappUrl = useMemo(() => buildDirectWhatsappUrl(data?.landing.booking.whatsapp ?? data?.landing.socialLinks.whatsapp), [data]);
+  const assistantEntryUrl = data?.landing.booking.assistantEnabled ? data.landing.booking.assistantEntryUrl ?? null : null;
 
   if (loading) {
     return <div className="grid min-h-screen place-items-center bg-[radial-gradient(circle_at_top,_#f1e7d8,_#f7f1e7_40%,_#fcfbf7)] px-6 text-stone-500">Cargando landing publica...</div>;
@@ -1745,14 +1748,26 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
           </nav>
 
           {data.landing.booking.enabled && data.landing.booking.showBookingButton ? (
-            <button
-              type="button"
-              onClick={() => scrollToSection(bookingTargetId)}
-              className="rounded-full px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:opacity-95"
-              style={{ backgroundColor: primaryColor }}
-            >
-              Reservar turno
-            </button>
+            assistantEntryUrl ? (
+              <a
+                href={assistantEntryUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:opacity-95"
+                style={{ backgroundColor: primaryColor }}
+              >
+                Reservar por WhatsApp
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => scrollToSection(bookingTargetId)}
+                className="rounded-full px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:opacity-95"
+                style={{ backgroundColor: primaryColor }}
+              >
+                Reservar turno
+              </button>
+            )
           ) : null}
         </div>
       </header>
@@ -1773,14 +1788,26 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
 
             <div className="mt-8 flex flex-wrap gap-3">
               {data.landing.booking.enabled && data.landing.booking.showBookingButton ? (
-                <button
-                  type="button"
-                  onClick={() => scrollToSection(bookingTargetId)}
-                  className="rounded-full px-6 py-3 text-sm font-semibold text-white shadow-lg"
-                  style={{ backgroundColor: primaryColor }}
-                >
-                  Reservar turno
-                </button>
+                assistantEntryUrl ? (
+                  <a
+                    href={assistantEntryUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-full px-6 py-3 text-sm font-semibold text-white shadow-lg"
+                    style={{ backgroundColor: primaryColor }}
+                  >
+                    Reservar por WhatsApp
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection(bookingTargetId)}
+                    className="rounded-full px-6 py-3 text-sm font-semibold text-white shadow-lg"
+                    style={{ backgroundColor: primaryColor }}
+                  >
+                    Reservar turno
+                  </button>
+                )
               ) : null}
               {data.landing.booking.showWhatsappButton && heroWhatsappUrl ? (
                 <a

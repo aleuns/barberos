@@ -103,6 +103,7 @@ function landingPayload(slug: string) {
     bookingWhatsappDestination: 'BUSINESS',
     bookingWhatsapp: '',
     bookingWhatsappText: '',
+    whatsappAssistantEnabled: false,
     landingSlug: slug,
     landingTitle: 'Landing de prueba',
     landingSubtitle: 'Presencia pública',
@@ -239,6 +240,37 @@ test('PUT /api/landing-config normaliza URLs públicas sin protocolo', async () 
     const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
     assert.equal(saved.instagramUrl, 'https://instagram.com/barberosfashion');
     assert.equal(saved.websiteUrl, 'https://josefina.barberos.fashion');
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('PUT /api/landing-config persiste activación del asistente WhatsApp', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-whatsapp-assistant'),
+        bookingConfirmationMode: 'CALENDAR_REQUEST',
+        bookingWhatsappDestination: 'ASSISTED',
+        whatsappAssistantEnabled: true,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(saved.whatsappAssistantEnabled, true);
+    assert.equal(saved.bookingWhatsappDestination, 'ASSISTED');
   } finally {
     await cleanupLandingFixture(fixture);
     await app.close();

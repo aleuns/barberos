@@ -7,6 +7,7 @@ import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { handleIncomingWhatsappAssistedBookingMessage } from './public-booking';
 import { systemSettingsService } from './system-settings.service';
+import { handleAccountWhatsAppBookingAssistantInbound } from './whatsapp-booking-assistant.service';
 import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
@@ -1455,6 +1456,8 @@ export async function ingestWhatsAppWebhook(input: {
       phoneNumber: event.phoneNumber,
       displayName: event.displayName,
       actorKindHint: event.actorKind,
+      cuentaId: resolvedWhatsAppChannel?.ownerType === 'ACCOUNT' ? resolvedWhatsAppChannel.accountId : null,
+      barberiaId: resolvedWhatsAppChannel?.ownerType === 'ACCOUNT' ? resolvedWhatsAppChannel.barberiaId : null,
     });
 
     const thread = await upsertConversationThread({
@@ -1536,6 +1539,70 @@ export async function ingestWhatsAppWebhook(input: {
               } as Prisma.InputJsonValue,
             },
           });
+        }
+
+        if (resolvedWhatsAppChannel?.ownerType === 'ACCOUNT' && resolvedWhatsAppChannel.id && resolvedWhatsAppChannel.accountId && resolvedWhatsAppChannel.barberiaId) {
+          const assistantResult = await handleAccountWhatsAppBookingAssistantInbound({
+            whatsappChannelId: resolvedWhatsAppChannel.id,
+            accountId: resolvedWhatsAppChannel.accountId,
+            barberiaId: resolvedWhatsAppChannel.barberiaId,
+            threadId: thread.id,
+            inboundMessageId: storedMessage.id,
+            phoneNumber: event.phoneNumber,
+            waId: event.waId,
+            displayName: event.displayName,
+            text: event.text,
+            occurredAt: event.occurredAt ?? occurredAt,
+          });
+
+          if (assistantResult.handled) {
+            await prisma.conversationMessage.update({
+              where: { id: storedMessage.id },
+              data: {
+                payloadJson: {
+                  waId: event.waId,
+                  displayName: event.displayName,
+                  resolutionStatus: context.resolutionStatus,
+                  resolutionSource: context.resolutionSource,
+                  whatsAppBookingSessionId: assistantResult.sessionId ?? null,
+                  assistantState: assistantResult.state ?? null,
+                } as Prisma.InputJsonValue,
+              },
+            });
+
+            if (assistantResult.replyText && (event.phoneNumber ?? event.waId)) {
+              try {
+                await sendConversationTextMessage({
+                  channel: 'WHATSAPP',
+                  provider: 'META_CLOUD',
+                  threadId: thread.id,
+                  to: event.phoneNumber ?? event.waId!,
+                  text: assistantResult.replyText,
+                  actorKind: 'OWNER',
+                  requiredOwnerType: 'ACCOUNT',
+                  recipientScope: 'CUSTOMER',
+                  useCase: 'GENERAL',
+                  metadata: {
+                    source: 'whatsapp_booking_assistant',
+                    ...assistantResult.metadata,
+                  },
+                });
+              } catch (error) {
+                await prisma.technicalAuditLog.create({
+                  data: {
+                    actorUserId: null,
+                    action: 'WHATSAPP_BOOKING_ASSISTANT_REPLY_FAILED',
+                    entityType: 'ConversationMessage',
+                    entityId: storedMessage.id,
+                    metadataJson: {
+                      threadId: thread.id,
+                      message: error instanceof Error ? error.message : 'Unknown error',
+                    },
+                  },
+                });
+              }
+            }
+          }
         }
       } else if (event.text) {
         const botResult = await handleInstitutionalWhatsAppBotInbound({

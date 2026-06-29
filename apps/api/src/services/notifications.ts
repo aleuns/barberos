@@ -385,6 +385,66 @@ export async function createPublicWhatsappLeadNotifications(
   return result.count;
 }
 
+export async function createWhatsAppAssistantHandoffNotifications(
+  tx: NotificationDbClient,
+  input: {
+    barberiaId: string;
+    cuentaId: string | null;
+    sessionId: string;
+    customerName?: string | null;
+    customerPhone?: string | null;
+    messagePreview: string;
+    occurredAt: Date;
+  },
+) {
+  const recipients = await tx.usuarioBarberia.findMany({
+    where: {
+      barberiaId: input.barberiaId,
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'appointments')),
+      },
+      usuario: { activo: true },
+    },
+    select: { usuarioId: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const customerLabel = input.customerName?.trim()
+    || maskPhone(input.customerPhone)
+    || 'Un cliente';
+  const preview = input.messagePreview.trim().slice(0, 120);
+
+  const result = await tx.appNotification.createMany({
+    data: recipients.map((recipient) => ({
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      userId: recipient.usuarioId,
+      type: 'PUBLIC_CONTACT_RECEIVED',
+      severity: 'ACTION_REQUIRED',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'APPOINTMENT_REQUESTS',
+      title: 'Cliente pide atención humana por WhatsApp',
+      message: preview
+        ? `${customerLabel} pidió hablar con una persona: ${preview}`
+        : `${customerLabel} pidió hablar con una persona por WhatsApp.`,
+      targetUrl: '/app/notificaciones',
+      entityType: 'WHATSAPP_BOOKING_SESSION',
+      entityId: input.sessionId,
+      metadata: {
+        source: 'WHATSAPP_ASSISTANT',
+        sessionId: input.sessionId,
+        occurredAt: input.occurredAt.toISOString(),
+      },
+    })),
+  });
+
+  return result.count;
+}
+
 export async function createAccountBillingNotifications(
   tx: Prisma.TransactionClient,
   input: {

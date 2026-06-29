@@ -2232,6 +2232,7 @@ model LandingConfig {
   bookingWhatsappDestination PublicBookingWhatsappDestination @default(BUSINESS)
   bookingWhatsapp String?
   bookingWhatsappText String?
+  whatsappAssistantEnabled Boolean @default(false)
   showAboutSection Boolean @default(true)
   showPrices     Boolean  @default(true)
   showBarbers    Boolean  @default(true)
@@ -2543,6 +2544,7 @@ model WhatsAppChannel {
   account            Cuenta?                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   barberia           Barberia?                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   conversationThreads ConversationThread[]
+  bookingSessions    WhatsAppBookingSession[]
   webhookEvents      CommunicationWebhookEvent[]
 
   @@index([ownerType, useCase, status])
@@ -2577,6 +2579,7 @@ model ConversationThread {
   updatedAt                  DateTime                     @updatedAt
   whatsappChannel            WhatsAppChannel?             @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
   messages                   ConversationMessage[]
+  bookingSession             WhatsAppBookingSession?
 
   @@index([channel, provider, lastMessageAt])
   @@index([whatsappChannelId, lastMessageAt])
@@ -2586,6 +2589,48 @@ model ConversationThread {
   @@index([clienteId])
   @@index([barberoId])
   @@index([participantUserId])
+}
+
+enum WhatsAppBookingSessionSource {
+  LANDING_WHATSAPP
+  CTWA_AD
+  ORGANIC_WHATSAPP
+  UNKNOWN
+}
+
+enum WhatsAppBookingSessionState {
+  STARTED
+  HANDED_TO_HUMAN
+  CANCELLED
+  EXPIRED
+}
+
+model WhatsAppBookingSession {
+  id                String                       @id @default(cuid())
+  threadId          String                       @unique
+  accountId         String
+  barberiaId        String
+  whatsappChannelId String
+  customerWaId      String?
+  customerPhone     String?
+  customerName      String?
+  source            WhatsAppBookingSessionSource @default(UNKNOWN)
+  sourceCode        String?
+  state             WhatsAppBookingSessionState  @default(STARTED)
+  handedToHumanAt   DateTime?
+  lastInboundMessageId String?
+  lastInboundAt     DateTime?
+  lastOutboundAt    DateTime?
+  expiresAt         DateTime?
+  metadataJson      Json?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  thread            ConversationThread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  whatsappChannel   WhatsAppChannel              @relation(fields: [whatsappChannelId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, barberiaId, state, updatedAt])
+  @@index([whatsappChannelId, state, updatedAt])
+  @@index([customerWaId])
 }
 
 model ConversationMessage {

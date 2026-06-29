@@ -18,6 +18,7 @@ type LandingConfigFormState = {
   bookingWhatsappDestination: 'BUSINESS' | 'ASSISTED';
   bookingWhatsapp: string;
   bookingWhatsappText: string;
+  whatsappAssistantEnabled: boolean;
   showAboutSection: boolean;
   showPrices: boolean;
   showBarbers: boolean;
@@ -348,6 +349,25 @@ export function PublicLandingSettings({
                         </span>
                       </label>
                     </div>
+                    {bookingManagementChannel === 'ACCOUNT_WHATSAPP' && ownerWhatsAppConnected ? (
+                      <label className="rounded-2xl border border-stone-200 bg-white px-4 py-4 text-sm text-stone-700 md:col-span-2">
+                        <span className="flex items-start gap-3 font-medium text-ink">
+                          <input
+                            type="checkbox"
+                            checked={landingForm.whatsappAssistantEnabled}
+                            disabled={!landingForm.bookingEnabled}
+                            onChange={(event) => setLandingForm((current) => ({
+                              ...current,
+                              whatsappAssistantEnabled: event.target.checked,
+                            }))}
+                          />
+                          <span>
+                            <span className="block font-medium text-ink">Activar asistente WhatsApp para reservas</span>
+                            <span className="mt-1 block text-sm text-stone-500">Agrega el CTA “Reservar por WhatsApp” en la landing y prepara el ingreso al menú guiado del número ACCOUNT del salón.</span>
+                          </span>
+                        </span>
+                      </label>
+                    ) : null}
                     <p className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">BarberOS no usa su WhatsApp institucional para hablar con los clientes finales del salón.</p>
                   </div>
                 </div>

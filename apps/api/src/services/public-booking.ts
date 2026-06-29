@@ -5,6 +5,7 @@ import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinut
 import { resolveAccountEntitlements } from '../lib/account';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedNotifications, createPublicWhatsappLeadNotifications } from './notifications';
+import { getTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
 
 type LoadedPublicLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -103,6 +104,14 @@ const PUBLIC_BOOKING_WHATSAPP_REF_LENGTH = 6;
 const PUBLIC_BOOKING_WHATSAPP_REF_TTL_MINUTES = 90;
 const PUBLIC_BOOKING_WHATSAPP_RECENT_LOOKUP_HOURS = 24;
 const publicBookingRefPattern = /\b(?:c[oó]digo[:\s-]*)?(BF-[A-Z0-9]{6})\b/i;
+const LANDING_WHATSAPP_SOURCE_CODE = 'LANDING_WHATSAPP';
+
+function buildAssistantEntryMessage(input: { businessName: string; sourceCode: string }) {
+  return [
+    `Hola, quiero reservar un turno en ${input.businessName}.`,
+    `Origen: ${input.sourceCode}`,
+  ].join('\n');
+}
 
 function toDateOnly(value: Date | string) {
   const date = typeof value === 'string' ? new Date(value) : value;
@@ -633,6 +642,25 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
   const features = new Set(entitlements?.features ?? []);
   const publicBookingEnabled = Boolean(entitlements?.accessDecision.canAccessDashboard && features.has('PUBLIC_BOOKING'));
   const galleryItems = parseGalleryItems(landing.galleryItems).slice(0, 3);
+  const assistantEnabled = landing.whatsappAssistantEnabled && landing.bookingWhatsappDestination === 'ASSISTED';
+  const accountChannel = assistantEnabled
+    ? await getTenantAccountWhatsAppChannel({
+        accountId: account.id,
+        barberiaId: landing.barberiaId,
+      })
+    : null;
+  const assistantPhone = assistantEnabled
+    ? normalizeInternationalPhone(accountChannel?.displayPhoneNumber ?? null)
+    : null;
+  const assistantEntryUrl = assistantPhone
+    ? buildWhatsappBookingUrl(
+        assistantPhone,
+        buildAssistantEntryMessage({
+          businessName: landing.title ?? landing.barberia.nombre,
+          sourceCode: LANDING_WHATSAPP_SOURCE_CODE,
+        }),
+      )
+    : null;
 
   return {
     account: {
@@ -684,8 +712,10 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
         mode: branchForServices ? getEffectiveBookingMode(landing, branchForServices) : landing.bookingMode,
         confirmationMode: resolveBookingConfirmationMode(landing),
         opensWhatsappAtEnd: landing.bookingMode === 'WHATSAPP',
+        assistantEnabled,
+        assistantEntryUrl,
         whatsappDestination: landing.bookingWhatsappDestination,
-        whatsapp: landing.bookingWhatsapp,
+        whatsapp: assistantPhone ?? landing.bookingWhatsapp,
         whatsappText: landing.bookingWhatsappText,
         showAboutSection: landing.showAboutSection,
         showPrices: landing.showPrices,
