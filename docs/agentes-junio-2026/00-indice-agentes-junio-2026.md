@@ -67,12 +67,12 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
    - Brechas de modelos, endpoints, UI y tests.
    - Roadmap seguro para bitácoras, prompts, runner aislado y futuras aprobaciones.
 
-11. `11-whatsapp-account-turnos-y-portal-seguro.md`
+11. `11-whatsapp-account-notificaciones-portal-y-reservas-conversacionales.md`
    - Separación PLATFORM / ACCOUNT.
-   - Embedded Signup owner y canal WhatsApp del salón.
-   - Confirmación, reminder, cancelación y reprogramación por WhatsApp.
-   - Portal seguro: cancelar real y cambiar = cancelar + reservar otro.
-   - Reglas para no duplicar lógica ni generar mensajes WhatsApp innecesarios.
+   - Capa ya implementada: canal ACCOUNT, eventos transaccionales y portal seguro.
+   - Conclusión de relevamiento: no duplicar base ya hecha.
+   - Próximo slice: inbound conversacional del WhatsApp ACCOUNT para reservas guiadas.
+   - Criterios y límites para no mezclar reservas conversacionales con PLATFORM.
 
 ## Reglas generales consolidadas
 

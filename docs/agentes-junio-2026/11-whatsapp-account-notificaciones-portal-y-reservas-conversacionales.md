@@ -1,0 +1,274 @@
+# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y próximo motor de reservas
+
+## Objetivo
+
+Dejar explícito qué parte del stream WhatsApp ya quedó implementada y cuál es el siguiente slice correcto.
+
+Estado consolidado:
+
+- ya existe la capa `ACCOUNT` para comunicaciones transaccionales de turnos;
+- ya existe el portal seguro del cliente;
+- ya no corresponde reconstruir esa base;
+- el próximo producto fuerte es convertir inbound del WhatsApp `ACCOUNT` en una reserva guiada.
+
+## Regla madre de canales
+
+```text
+PLATFORM = BarberOS institucional.
+ACCOUNT = número propio del salón / owner.
+```
+
+`PLATFORM` se usa para:
+
+- consultas comerciales;
+- demos;
+- soporte comercial;
+- onboarding;
+- trial;
+- avisos de cuenta BarberOS.
+
+`ACCOUNT` se usa para:
+
+- mensajes a clientes finales;
+- confirmaciones;
+- recordatorios;
+- cancelaciones;
+- reprogramaciones;
+- portal seguro del cliente;
+- próximo flujo conversacional guiado de reservas.
+
+Regla estricta:
+
+```text
+Nunca usar PLATFORM como fallback para clientes finales.
+Si no hay ACCOUNT activo, no se envía WhatsApp automático.
+```
+
+## Capa ya hecha
+
+```text
+ACCOUNT conectado
+test send
+eventos transaccionales
+appointment_confirmed
+appointment_reminder_24h
+appointment_cancelled
+appointment_rescheduled
+portal seguro
+no fallback a PLATFORM
+```
+
+## Qué ya quedó resuelto
+
+### Arquitectura y canal
+
+- `WhatsAppChannel` con `ownerType PLATFORM/ACCOUNT`.
+- routing inbound por `phone_number_id`.
+- outbound channel-aware con guardrails.
+- Embedded Signup owner.
+- UI owner en Configuración -> WhatsApp.
+- mensaje de prueba desde `ACCOUNT`.
+
+### Eventos transaccionales de turnos
+
+- `appointment_confirmed`.
+- `appointment_reminder_24h`.
+- `appointment_cancelled`.
+- `appointment_rescheduled`.
+- deduplicación por auditoría técnica / firma de evento.
+- envío `ACCOUNT only`.
+- sin fallback a `PLATFORM`.
+
+### Portal seguro del cliente
+
+- confirmación del turno.
+- cancelación real del turno aprobado.
+- cambio entendido como `cancelar + reservar otro`.
+- CTA para nueva reserva por la landing pública existente.
+
+Frase operativa:
+
+```text
+Cliente cambia turno = cancelar + nueva reserva.
+Barbería reprograma turno desde agenda = appointment_rescheduled.
+```
+
+## Lo nuevo a construir
+
+```text
+inbound conversacional ACCOUNT
+sesión de reserva
+menú guiado
+selección servicio/profesional/horario
+creación de solicitud o turno
+handoff humano
+atribución LANDING_WHATSAPP / CTWA_AD
+```
+
+## Conclusión de relevamiento
+
+La memoria base era correcta: la capa implementada no era “reservas por WhatsApp”, sino “comunicación transaccional y portal seguro”.
+
+Lo que falta ahora es más específico:
+
+```text
+hacer que los mensajes inbound del WhatsApp ACCOUNT del salón se conviertan en una reserva guiada.
+```
+
+Ese es el siguiente producto fuerte: WhatsApp como canal ordenado de reservas, no sólo como canal de avisos.
+
+## Slice siguiente correcto
+
+### Regla crítica
+
+No reconstruir lo que ya existe:
+
+- no rehacer Embedded Signup;
+- no rehacer `WhatsAppChannel` dual;
+- no rehacer eventos transaccionales ya implementados;
+- no rehacer `PublicBookingRequest`, `Turno` ni portal seguro;
+- no usar `PLATFORM` para clientes finales.
+
+### Objetivo faseado
+
+Cuando un cliente final escriba al WhatsApp `ACCOUNT` del salón, BarberOS debe iniciar o continuar una sesión conversacional guiada para reservar turno.
+
+### Fase 1
+
+- si entra mensaje por `PLATFORM`, mantener bot institucional actual;
+- si entra mensaje por `ACCOUNT`, no usar bot institucional;
+- resolver `accountId` y `barberiaId` desde `WhatsAppChannel`;
+- crear o continuar sesión de reserva;
+- deduplicar por `messageId` de Meta;
+- responder menú inicial:
+  - `1. Reservar turno`
+  - `2. Ver o gestionar mi turno`
+  - `3. Hablar con una persona`
+- soportar comandos:
+  - `reservar`
+  - `turno`
+  - `humano`
+  - `ayuda`
+  - `cancelar`
+- si el cliente pide humano:
+  - marcar sesión `HANDED_TO_HUMAN`;
+  - notificar internamente al salón;
+  - cortar automatización de esa sesión.
+
+### Fase 2
+
+- elegir sucursal si hay más de una;
+- elegir servicio público/reservable;
+- elegir profesional o “cualquier profesional disponible”;
+- mostrar próximos horarios disponibles reutilizando disponibilidad pública;
+- confirmar resumen.
+
+### Fase 3
+
+- crear `PublicBookingRequest` `PENDING` desde WhatsApp;
+- asociar sesión WhatsApp con la request;
+- crear o reutilizar cliente por teléfono;
+- emitir notificación interna `APPOINTMENT_REQUEST_CREATED` o equivalente;
+- enviar confirmación de solicitud recibida desde `ACCOUNT`;
+- incluir link seguro si corresponde.
+
+## Estados sugeridos de sesión
+
+```text
+STARTED
+ASKING_BRANCH
+ASKING_SERVICE
+ASKING_PROFESSIONAL
+ASKING_SLOT
+ASKING_CUSTOMER_NAME
+ASKING_CONFIRMATION
+REQUEST_CREATED
+BOOKING_CREATED
+HANDED_TO_HUMAN
+CANCELLED
+EXPIRED
+```
+
+## Modelo sugerido si hace falta migración mínima
+
+```text
+WhatsAppBookingSession
+- accountId
+- barberiaId
+- sucursalId
+- whatsappChannelId
+- customerWaId
+- customerPhone
+- customerName
+- source
+- sourceCode
+- referralMetadataJson
+- state
+- status
+- selectedSucursalId
+- selectedServiceId
+- selectedProfessionalId
+- selectedSlotStart
+- selectedSlotEnd
+- createdPublicBookingRequestId
+- createdTurnoId
+- lastInboundAt
+- lastOutboundAt
+- expiresAt
+- metadataJson
+```
+
+Fuentes sugeridas:
+
+```text
+LANDING_WHATSAPP
+CTWA_AD
+ORGANIC_WHATSAPP
+UNKNOWN
+```
+
+## Criterios de aceptación del próximo slice
+
+- inbound `ACCOUNT` inicia sesión y responde menú;
+- inbound `PLATFORM` no entra al flujo de reservas;
+- handoff humano corta automatización;
+- no hay fallback a `PLATFORM`;
+- tenant y `barberiaId` se validan siempre;
+- no se crean solicitudes duplicadas por retry webhook;
+- los datos del cliente se guardan o reutilizan por teléfono;
+- se mantienen las notificaciones internas del salón;
+- siguen verdes los tests de confirmación, reminder, cancelación y reprogramación.
+
+## Archivos principales para el próximo slice
+
+- `apps/api/src/services/whatsapp-channel.service.ts`
+- `apps/api/src/services/conversation-engine.service.ts`
+- `apps/api/src/services/appointment-whatsapp-notifications.service.ts`
+- `apps/api/src/services/public-booking-access.ts`
+- `apps/api/src/modules/public-booking.ts`
+- `apps/api/src/modules/turnos.ts`
+- `apps/api/src/modules/public.ts`
+- `apps/api/src/services/notifications.service.ts`
+- `apps/web/src/pages/PublicLandingPage.tsx`
+- `apps/web/src/pages/OwnerWhatsAppSettings.tsx`
+
+## Validaciones esperadas cuando se implemente
+
+```text
+npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
+npm run test:file -w @barberos/api -- src/modules/communications.whatsapp-owner.test.ts
+npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts
+npm run build -w @barberos/api
+npm run test -w @barberos/web
+npm run build -w @barberos/web
+```
+
+## No hacer en este slice
+
+- no crear anuncios `CTWA` todavía;
+- no usar IA generativa;
+- no implementar inbox completa;
+- no tocar pagos, caja, ventas ni Mercado Pago;
+- no crear templates avanzados por owner;
+- no enviar desde `PLATFORM` a clientes finales;
+- no crear turno automático hasta estabilizar el flujo de solicitud.
