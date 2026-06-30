@@ -757,7 +757,7 @@ function buildHandledResponse(params: {
   sessionId: string;
   state: WhatsAppBookingSessionState;
   replyText: string | null;
-  metadata?: Record<string, string | boolean | null | undefined>;
+  metadata?: Record<string, unknown>;
 }) {
   return {
     handled: true as const,
@@ -795,7 +795,11 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
       sessionId: session.id,
       state: session.state,
       replyText: prompt.replyText,
-      metadata: { action: 'ASK_BRANCH' },
+      metadata: {
+        action: 'ASK_BRANCH',
+        branchOptionsCount: prompt.options.length,
+        branchOptionsIds: prompt.options.map((option) => option.id),
+      },
     });
   }
 
@@ -1237,7 +1241,11 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         sessionId: session.id,
         state: session.state,
         replyText: prompt.replyText,
-        metadata: { action: 'RETRY_BRANCH' },
+        metadata: {
+          action: 'RETRY_BRANCH',
+          branchOptionsCount: prompt.options.length,
+          branchOptionsIds: prompt.options.map((option) => option.id),
+        },
       });
     }
 

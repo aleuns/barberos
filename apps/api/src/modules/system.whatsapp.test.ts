@@ -23,6 +23,9 @@ const originalWhatsAppEnv = {
   webhookUrl: env.WHATSAPP_WEBHOOK_URL,
 };
 
+const previousEncryptionKey = env.SYSTEM_SECRET_ENCRYPTION_KEY;
+env.SYSTEM_SECRET_ENCRYPTION_KEY = previousEncryptionKey ?? 'test-system-whatsapp-encryption-key-123456';
+
 async function createFixture(): Promise<Fixture> {
   const suffix = `system-whatsapp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const passwordHash = await bcrypt.hash('Segura1234!Aa', 10);
@@ -141,7 +144,111 @@ function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: s
 
 test.after(async () => {
   restoreWhatsAppEnv();
+  env.SYSTEM_SECRET_ENCRYPTION_KEY = previousEncryptionKey;
   await prisma.$disconnect();
+});
+
+test('GET /api/system/communications/whatsapp/status expone diagnóstico seguro de runtime sin secretos', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEnvOperational();
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/system/communications/whatsapp/status',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json();
+    assert.equal(body.source, 'environment_fallback');
+    assert.equal(body.diagnostics.configSource, 'ENV');
+    assert.equal(body.diagnostics.appSecret, 'set');
+    assert.equal(body.diagnostics.verifyToken, 'set');
+    assert.equal(body.diagnostics.webhookUrl, 'https://api.barberos.fashion/api/communications/whatsapp/webhook');
+    assert.equal('appSecret' in body, false);
+    assert.equal('verifyToken' in body, false);
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/system/communications/whatsapp/import-env requiere replaceExisting para sobrescribir config DB previa', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  env.WHATSAPP_PROVIDER = 'META_CLOUD';
+  env.WHATSAPP_ENABLED = true;
+  env.WHATSAPP_PHONE_NUMBER_ID = 'phone-number-test';
+  env.WHATSAPP_BUSINESS_ACCOUNT_ID = 'waba-test';
+  env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
+  env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
+  env.WHATSAPP_APP_SECRET = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa1111';
+  env.WHATSAPP_WEBHOOK_URL = 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
+
+  try {
+    const firstImport = await app.inject({
+      method: 'POST',
+      url: '/api/system/communications/whatsapp/import-env',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: { replaceExisting: true },
+    });
+
+    assert.equal(firstImport.statusCode, 200);
+    assert.equal(firstImport.json().ok, true);
+    assert.equal(firstImport.json().config.source, 'database');
+    assert.equal(firstImport.json().config.secrets.appSecret.lastFour, '1111');
+
+    env.WHATSAPP_APP_SECRET = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbb2222';
+
+    const blockedImport = await app.inject({
+      method: 'POST',
+      url: '/api/system/communications/whatsapp/import-env',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: {},
+    });
+
+    assert.equal(blockedImport.statusCode, 400);
+    assert.equal(blockedImport.json().ok, false);
+    assert.match(blockedImport.json().message, /reemplazo expl[ií]cito|sobrescribirla con valores desde \.env/i);
+
+    const replacedImport = await app.inject({
+      method: 'POST',
+      url: '/api/system/communications/whatsapp/import-env',
+      headers: authHeader(app, {
+        id: fixture.superadminId,
+        email: fixture.superadminEmail,
+        platformRole: 'SUPERADMIN',
+      }),
+      payload: { replaceExisting: true },
+    });
+
+    assert.equal(replacedImport.statusCode, 200);
+    assert.equal(replacedImport.json().ok, true);
+    assert.equal(replacedImport.json().config.source, 'database');
+    assert.equal(replacedImport.json().config.diagnostics.configSource, 'DB');
+    assert.equal(replacedImport.json().config.secrets.appSecret.lastFour, '2222');
+  } finally {
+    restoreWhatsAppEnv();
+    await cleanupFixture(fixture);
+    await app.close();
+  }
 });
 
 test('POST /api/system/communications/whatsapp/test no envía mensajes reales si WHATSAPP_ENABLED=false', async () => {

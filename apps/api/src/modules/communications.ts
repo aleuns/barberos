@@ -18,28 +18,32 @@ function readSignatureHeader(headers: Record<string, string | string[] | undefin
 
 function sanitizeWebhookConfigSource(source: Awaited<ReturnType<typeof resolveWhatsAppRuntimeConfig>>['source']) {
   if (source === 'database') {
-    return 'database';
+    return 'DB';
   }
 
   if (source === 'environment_fallback') {
-    return 'env';
+    return 'ENV';
   }
 
-  return 'none';
+  return 'MISSING';
 }
 
 function buildWebhookSignatureDiagnostics(input: {
-  configSource: Awaited<ReturnType<typeof resolveWhatsAppRuntimeConfig>>['source'];
-  appSecret: string | null;
+  config: Awaited<ReturnType<typeof resolveWhatsAppRuntimeConfig>>;
   signatureHeader: string | null;
   rawBody: string;
+  signatureValid: boolean;
 }) {
+  const signatureRequired = Boolean(input.config.appSecret);
+
   return {
-    configSource: sanitizeWebhookConfigSource(input.configSource),
-    hasSignatureHeader: Boolean(input.signatureHeader),
+    configSource: sanitizeWebhookConfigSource(input.config.source),
+    appSecret: input.config.appSecret ? 'set' : 'missing',
+    verifyToken: input.config.verifyToken ? 'set' : 'missing',
+    webhookUrl: input.config.webhookUrl,
+    signatureHeader: input.signatureHeader ? 'present' : 'missing',
+    signature: signatureRequired ? (input.signatureValid ? 'valid' : 'invalid') : 'skipped',
     rawBodyLength: Buffer.byteLength(input.rawBody, 'utf8'),
-    appSecretConfigured: Boolean(input.appSecret),
-    signatureHeaderPrefix: input.signatureHeader ? input.signatureHeader.slice(0, 7) : null,
   };
 }
 
@@ -152,10 +156,10 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
         : false;
       const summary = summarizeWebhookPayload(request.body);
       const signatureDiagnostics = buildWebhookSignatureDiagnostics({
-        configSource: config.source,
-        appSecret: config.appSecret,
+        config,
         signatureHeader,
         rawBody,
+        signatureValid,
       });
 
       request.log.debug({ whatsappWebhookSignature: signatureDiagnostics }, 'WhatsApp webhook signature validation');

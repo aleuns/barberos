@@ -964,7 +964,12 @@ test('POST firmado con X-Hub-Signature-256 y raw body minificado responde 200', 
     const audit = await latestAudit('WHATSAPP_WEBHOOK_RECEIVED');
     assert.ok(audit);
     assert.equal(rawEvent.processingStatus, 'PROCESSED');
-    assert.equal((audit.metadataJson as Record<string, unknown>).configSource, 'env');
+    assert.equal((audit.metadataJson as Record<string, unknown>).configSource, 'ENV');
+    assert.equal((audit.metadataJson as Record<string, unknown>).appSecret, 'set');
+    assert.equal((audit.metadataJson as Record<string, unknown>).verifyToken, 'set');
+    assert.equal((audit.metadataJson as Record<string, unknown>).webhookUrl, 'https://example.com/api/communications/whatsapp/webhook');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeader, 'present');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signature, 'valid');
     assert.equal((audit.metadataJson as Record<string, unknown>).rawBodyLength, Buffer.byteLength(rawBody, 'utf8'));
   } finally {
     await app.close();
@@ -1014,8 +1019,9 @@ test('POST sin firma responde 401 si app secret está configurado', async () => 
 
     const audit = await latestAudit('WHATSAPP_WEBHOOK_REJECTED');
     assert.ok(audit);
-    assert.equal((audit.metadataJson as Record<string, unknown>).hasSignatureHeader, false);
-    assert.equal((audit.metadataJson as Record<string, unknown>).appSecretConfigured, true);
+    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeader, 'missing');
+    assert.equal((audit.metadataJson as Record<string, unknown>).appSecret, 'set');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signature, 'invalid');
   } finally {
     await app.close();
   }
@@ -1040,7 +1046,8 @@ test('POST con firma inválida responde 401', async () => {
     assert.equal(response.statusCode, 401);
     const audit = await latestAudit('WHATSAPP_WEBHOOK_REJECTED');
     assert.ok(audit);
-    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeaderPrefix, 'sha256=');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeader, 'present');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signature, 'invalid');
   } finally {
     await app.close();
   }
@@ -1065,8 +1072,116 @@ test('header x-hub-signature-256 se lee en minúsculas', async () => {
     assert.equal(response.statusCode, 200);
     const audit = await latestAudit('WHATSAPP_WEBHOOK_RECEIVED');
     assert.ok(audit);
-    assert.equal((audit.metadataJson as Record<string, unknown>).hasSignatureHeader, true);
-    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeaderPrefix, 'sha256=');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signatureHeader, 'present');
+    assert.equal((audit.metadataJson as Record<string, unknown>).signature, 'valid');
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST /api/communications/whatsapp/webhook usa App Secret de DB por encima de ENV para validar HMAC', async () => {
+  setWhatsAppEnv('env-app-secret-1234567890abcdef');
+  const app = await buildServer();
+  const rawBody = JSON.stringify({ object: 'whatsapp_business_account', entry: [] });
+
+  await prisma.systemSetting.createMany({
+    data: [
+      {
+        environment: 'global',
+        key: whatsappSettingKeys.provider,
+        value: 'META_CLOUD',
+        category: 'communications',
+      },
+      {
+        environment: 'global',
+        key: whatsappSettingKeys.enabled,
+        value: 'true',
+        category: 'communications',
+      },
+      {
+        environment: 'global',
+        key: whatsappSettingKeys.phoneNumberId,
+        value: 'db-phone-number-id',
+        category: 'communications',
+      },
+      {
+        environment: 'global',
+        key: whatsappSettingKeys.businessAccountId,
+        value: 'db-waba-id',
+        category: 'communications',
+      },
+      {
+        environment: 'global',
+        key: whatsappSettingKeys.webhookUrl,
+        value: 'https://api.barberos.fashion/api/communications/whatsapp/webhook',
+        category: 'communications',
+      },
+    ],
+  });
+
+  await secretService.setSecret({
+    key: whatsappSecretKeys.accessToken,
+    value: 'db-access-token-test',
+    category: 'communications',
+    environment: 'global',
+  });
+  await secretService.setSecret({
+    key: whatsappSecretKeys.verifyToken,
+    value: 'db-verify-token-test',
+    category: 'communications',
+    environment: 'global',
+  });
+  await secretService.setSecret({
+    key: whatsappSecretKeys.appSecret,
+    value: 'db-app-secret-abcdef1234567890',
+    category: 'communications',
+    environment: 'global',
+  });
+
+  try {
+    const invalidResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(invalidResponse.statusCode, 401);
+
+    const rejectedAudit = await latestAudit('WHATSAPP_WEBHOOK_REJECTED');
+    assert.ok(rejectedAudit);
+    assert.equal((rejectedAudit.metadataJson as Record<string, unknown>).configSource, 'DB');
+    assert.equal((rejectedAudit.metadataJson as Record<string, unknown>).signature, 'invalid');
+
+    const validResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, 'db-app-secret-abcdef1234567890'),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(validResponse.statusCode, 200);
+    assert.deepEqual(validResponse.json(), {
+      received: true,
+      signatureValidated: true,
+      deduplicated: false,
+      eventCount: 1,
+    });
+
+    const receivedAudit = await latestAudit('WHATSAPP_WEBHOOK_RECEIVED');
+    assert.ok(receivedAudit);
+    assert.equal((receivedAudit.metadataJson as Record<string, unknown>).configSource, 'DB');
+    assert.equal((receivedAudit.metadataJson as Record<string, unknown>).appSecret, 'set');
+    assert.equal((receivedAudit.metadataJson as Record<string, unknown>).verifyToken, 'set');
+    assert.equal((receivedAudit.metadataJson as Record<string, unknown>).webhookUrl, 'https://api.barberos.fashion/api/communications/whatsapp/webhook');
+    assert.equal((receivedAudit.metadataJson as Record<string, unknown>).signatureHeader, 'present');
+    assert.equal((receivedAudit.metadataJson as Record<string, unknown>).signature, 'valid');
   } finally {
     await app.close();
   }
@@ -1782,6 +1897,86 @@ test('inbound por canal ACCOUNT con asistente activo crea sesión y responde men
     globalThis.fetch = previousFetch;
     await prisma.landingConfig.deleteMany({ where: { barberiaId: fixture.barberiaId } });
     await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('inbound por canal ACCOUNT con asistente activo usa credencial global si falta secreto del canal y persiste OUTBOUND', async () => {
+  setWhatsAppEnv('ac9966554433221100ffeeddccbbaa99');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: true, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const rawBody = buildInboundWhatsAppMessageRawBody({
+    phoneNumberId: fixture.accountPhoneNumberId,
+    waId: '5491100011122',
+    messageId: 'wamid.account-assistant-global-fallback-1',
+    text: 'reservar',
+    profileName: 'Cliente Global Token',
+    timestamp: '1717601002',
+  });
+  let calledUrl = '';
+  let calledAuthorization = '';
+
+  await prisma.systemSecret.deleteMany({
+    where: {
+      environment: `whatsapp-channel:${fixture.accountChannelId}`,
+      key: whatsappSecretKeys.accessToken,
+    },
+  });
+
+  globalThis.fetch = (async (input, init) => {
+    calledUrl = String(input);
+    calledAuthorization = String((init?.headers as Record<string, string> | undefined)?.Authorization ?? '');
+    const body = JSON.parse(String(init?.body ?? '{}')) as { messaging_product?: string; text?: { body?: string } };
+    assert.equal(body.messaging_product, 'whatsapp');
+    assert.match(body.text?.body ?? '', /sucursal/i);
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-account-global-fallback-1' }], contacts: [{ wa_id: '5491100011122' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(calledUrl, new RegExp(`${fixture.accountPhoneNumberId}/messages`));
+    assert.match(calledAuthorization, /^Bearer whatsapp-access-token-test$/);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011122' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const outbound = await prisma.conversationMessage.findFirstOrThrow({
+      where: { threadId: thread.id, direction: 'OUTBOUND' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const audit = await latestAudit('WHATSAPP_BOOKING_ASSISTANT_STEP');
+    const outboundAudit = await latestAudit('CONVERSATION_OUTBOUND_SENT');
+
+    assert.equal(session.state, 'ASKING_BRANCH');
+    assert.ok(session.lastOutboundAt);
+    assert.ok(thread.lastOutboundAt);
+    assert.match(outbound.textBody ?? '', /Centro/);
+    assert.match(outbound.textBody ?? '', /Norte/);
+    assert.ok(audit);
+    assert.equal((audit.metadataJson as Record<string, unknown>).assistantAction, 'ask_branch');
+    assert.equal((audit.metadataJson as Record<string, unknown>).outboundAttempted, true);
+    assert.equal((audit.metadataJson as Record<string, unknown>).outboundPersisted, true);
+    assert.equal((audit.metadataJson as Record<string, unknown>).lastOutboundAtUpdated, true);
+    assert.equal((audit.metadataJson as Record<string, unknown>).channelOwnerType, 'ACCOUNT');
+    assert.ok(outboundAudit);
+    assert.equal((outboundAudit.metadataJson as Record<string, unknown>).resolvedChannelOwnerType, 'ACCOUNT');
+    assert.equal((outboundAudit.metadataJson as Record<string, unknown>).resolvedWhatsAppRuntimeSource, 'legacy_runtime');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
     await app.close();
   }
 });

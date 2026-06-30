@@ -61,6 +61,13 @@ type ResolvedWhatsAppConfig = {
   sources: Record<string, WhatsAppConfigSource>;
 };
 
+type SafeWhatsAppRuntimeDiagnostics = {
+  configSource: 'DB' | 'ENV' | 'MISSING';
+  appSecret: 'set' | 'missing';
+  verifyToken: 'set' | 'missing';
+  webhookUrl: string | null;
+};
+
 const ENV_FALLBACK_WARNING = 'WhatsApp está operando con variables de entorno. Se recomienda importarlas a la configuración segura cifrada en DB.';
 const ENV_FALLBACK_TOOLTIP = 'La configuración activa de WhatsApp proviene del entorno porque todavía no existe una versión segura persistida en DB.';
 const MISSING_CONFIGURATION_ERROR = 'WhatsApp Cloud API no está configurado. Cargá los datos desde Superadmin o importalos desde .env.';
@@ -127,6 +134,27 @@ function buildSourceMap(source: WhatsAppConfigSource) {
     appSecret: source,
     webhookUrl: source,
     lastError: source,
+  };
+}
+
+function toSafeConfigSource(source: WhatsAppConfigSource): SafeWhatsAppRuntimeDiagnostics['configSource'] {
+  if (source === 'database') {
+    return 'DB';
+  }
+
+  if (source === 'environment_fallback') {
+    return 'ENV';
+  }
+
+  return 'MISSING';
+}
+
+function buildSafeRuntimeDiagnostics(config: Pick<ResolvedWhatsAppConfig, 'source' | 'appSecret' | 'verifyToken' | 'webhookUrl'>): SafeWhatsAppRuntimeDiagnostics {
+  return {
+    configSource: toSafeConfigSource(config.source),
+    appSecret: config.appSecret ? 'set' : 'missing',
+    verifyToken: config.verifyToken ? 'set' : 'missing',
+    webhookUrl: config.webhookUrl,
   };
 }
 
@@ -355,6 +383,7 @@ export async function getMaskedWhatsAppRuntimeConfig() {
     warningHint: config.source === 'environment_fallback' ? ENV_FALLBACK_TOOLTIP : null,
     errorCode: config.errorCode,
     errorMessage: config.errorMessage,
+    diagnostics: buildSafeRuntimeDiagnostics(config),
     sources: config.sources,
     secrets: {
       accessToken: { maskedValue: config.masked.accessToken, lastFour: config.accessToken?.slice(-4) ?? null },

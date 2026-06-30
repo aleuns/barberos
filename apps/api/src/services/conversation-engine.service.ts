@@ -120,6 +120,41 @@ function normalizeNullableString(value: unknown) {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
+function normalizeAssistantAuditText(value: string | null | undefined) {
+  return (value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .slice(0, 280) || null;
+}
+
+function mapAssistantAction(value: unknown) {
+  switch (value) {
+    case 'ASK_BRANCH':
+      return 'ask_branch';
+    case 'RETRY_BRANCH':
+      return 'repeat_branch_prompt';
+    case 'ASK_SERVICE':
+      return 'ask_service';
+    case 'SHOW_MENU':
+      return 'start';
+    case 'BOOKING_ALREADY_CREATED':
+    case 'REQUEST_ALREADY_CREATED':
+      return 'ignored';
+    default:
+      return typeof value === 'string' ? value.toLowerCase() : 'ignored';
+  }
+}
+
+function extractGraphErrorCode(message: string | null) {
+  if (!message) {
+    return null;
+  }
+
+  const match = message.match(/\b(\d{3,})\b/);
+  return match?.[1] ?? null;
+}
+
 function toRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -1561,6 +1596,10 @@ export async function ingestWhatsAppWebhook(input: {
         }
 
         if (resolvedWhatsAppChannel?.ownerType === 'ACCOUNT' && resolvedWhatsAppChannel.id && resolvedWhatsAppChannel.accountId && resolvedWhatsAppChannel.barberiaId) {
+          const assistantSessionBefore = await prisma.whatsAppBookingSession.findUnique({
+            where: { threadId: thread.id },
+            select: { id: true, state: true },
+          });
           const assistantResult = await handleAccountWhatsAppBookingAssistantInbound({
             whatsappChannelId: resolvedWhatsAppChannel.id,
             accountId: resolvedWhatsAppChannel.accountId,
@@ -1576,6 +1615,14 @@ export async function ingestWhatsAppWebhook(input: {
           });
 
           if (assistantResult.handled) {
+            const assistantMetadata = (assistantResult.metadata ?? {}) as Record<string, unknown>;
+            let outboundAttempted = false;
+            let outboundPersisted = false;
+            let outboundProviderStatus: 'accepted' | 'failed' | 'not_attempted' = 'not_attempted';
+            let graphErrorCode: string | null = null;
+            let graphErrorMessageSanitized: string | null = null;
+            let lastOutboundAtUpdated = false;
+
             await prisma.conversationMessage.update({
               where: { id: storedMessage.id },
               data: {
@@ -1587,11 +1634,13 @@ export async function ingestWhatsAppWebhook(input: {
                   resolutionSource: context.resolutionSource,
                   whatsAppBookingSessionId: assistantResult.sessionId ?? null,
                   assistantState: assistantResult.state ?? null,
+                  assistantAction: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
                 } as Prisma.InputJsonValue,
               },
             });
 
             if (assistantResult.replyText && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId)) {
+              outboundAttempted = true;
               try {
                 await sendConversationTextMessage({
                   channel: 'WHATSAPP',
@@ -1608,7 +1657,17 @@ export async function ingestWhatsAppWebhook(input: {
                     ...assistantResult.metadata,
                   },
                 });
+                await prisma.whatsAppBookingSession.update({
+                  where: { id: assistantResult.sessionId },
+                  data: { lastOutboundAt: new Date() },
+                });
+                outboundPersisted = true;
+                outboundProviderStatus = 'accepted';
+                lastOutboundAtUpdated = true;
               } catch (error) {
+                outboundProviderStatus = 'failed';
+                graphErrorMessageSanitized = error instanceof Error ? error.message : 'Unknown error';
+                graphErrorCode = extractGraphErrorCode(graphErrorMessageSanitized);
                 await prisma.technicalAuditLog.create({
                   data: {
                     actorUserId: null,
@@ -1616,13 +1675,73 @@ export async function ingestWhatsAppWebhook(input: {
                     entityType: 'ConversationMessage',
                     entityId: storedMessage.id,
                     metadataJson: {
+                      incomingPhoneNumberId: event.phoneNumberId,
+                      messageKind: event.kind,
+                      messageType: event.eventType,
+                      messageTextNormalized: normalizeAssistantAuditText(event.text),
+                      channelResolved: Boolean(resolvedWhatsAppChannel),
+                      whatsappChannelId: resolvedWhatsAppChannel.id,
+                      channelOwnerType: resolvedWhatsAppChannel.ownerType,
+                      accountId: resolvedWhatsAppChannel.accountId,
+                      barberiaId: resolvedWhatsAppChannel.barberiaId,
+                      sessionId: assistantResult.sessionId ?? assistantSessionBefore?.id ?? null,
+                      previousState: assistantSessionBefore?.state ?? null,
+                      nextState: assistantResult.state ?? null,
+                      branchOptionsCount: typeof assistantMetadata.branchOptionsCount === 'number' ? assistantMetadata.branchOptionsCount : null,
+                      branchOptionsIds: Array.isArray(assistantMetadata.branchOptionsIds) ? assistantMetadata.branchOptionsIds : null,
+                      assistantAction: mapAssistantAction(assistantMetadata.action),
+                      ignoredReason: null,
+                      outboundAttempted,
+                      outboundPersisted,
+                      outboundProviderStatus,
+                      graphErrorCode,
+                      graphErrorMessageSanitized,
+                      lastOutboundAtUpdated,
                       threadId: thread.id,
-                      message: error instanceof Error ? error.message : 'Unknown error',
+                      message: graphErrorMessageSanitized,
                     },
                   },
                 });
               }
             }
+
+            await prisma.technicalAuditLog.create({
+              data: {
+                actorUserId: null,
+                action: 'WHATSAPP_BOOKING_ASSISTANT_STEP',
+                entityType: 'ConversationMessage',
+                entityId: storedMessage.id,
+                metadataJson: {
+                  incomingPhoneNumberId: event.phoneNumberId,
+                  messageKind: event.kind,
+                  messageType: event.eventType,
+                  messageTextNormalized: normalizeAssistantAuditText(event.text),
+                  channelResolved: Boolean(resolvedWhatsAppChannel),
+                  whatsappChannelId: resolvedWhatsAppChannel.id,
+                  channelOwnerType: resolvedWhatsAppChannel.ownerType,
+                  accountId: resolvedWhatsAppChannel.accountId,
+                  barberiaId: resolvedWhatsAppChannel.barberiaId,
+                  landingConfigFound: true,
+                  bookingEnabled: true,
+                  bookingMode: null,
+                  bookingWhatsappDestination: 'ASSISTED',
+                  whatsappAssistantEnabled: true,
+                  sessionId: assistantResult.sessionId ?? assistantSessionBefore?.id ?? null,
+                  previousState: assistantSessionBefore?.state ?? null,
+                  nextState: assistantResult.state ?? null,
+                  branchOptionsCount: typeof assistantMetadata.branchOptionsCount === 'number' ? assistantMetadata.branchOptionsCount : null,
+                  branchOptionsIds: Array.isArray(assistantMetadata.branchOptionsIds) ? assistantMetadata.branchOptionsIds : null,
+                  assistantAction: mapAssistantAction(assistantMetadata.action),
+                  ignoredReason: assistantResult.replyText ? null : mapAssistantAction(assistantMetadata.action),
+                  outboundAttempted,
+                  outboundPersisted,
+                  outboundProviderStatus,
+                  graphErrorCode,
+                  graphErrorMessageSanitized,
+                  lastOutboundAtUpdated,
+                } as Prisma.InputJsonValue,
+              },
+            });
           }
         }
       } else if (event.text) {
@@ -1728,6 +1847,7 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
   });
   let providerInput: ConversationSendTextInput = input;
   let resolvedChannelOwnerType: 'PLATFORM' | 'ACCOUNT' | null = null;
+  let resolvedWhatsAppRuntimeSource: 'channel_secret' | 'legacy_runtime' | null = null;
 
   if (input.channel === 'WHATSAPP') {
     const selectedChannelId = existingThread?.whatsappChannelId ?? null;
@@ -1748,6 +1868,7 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
         channel: input.channel,
         provider: runtime.provider as ConversationProvider,
       });
+      resolvedWhatsAppRuntimeSource = runtime.source;
       providerInput = {
         ...input,
         provider: runtime.provider as ConversationProvider,
@@ -1826,6 +1947,7 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
           externalRecipientId: result.externalRecipientId,
           whatsappChannelId: context.whatsappChannelId,
           resolvedChannelOwnerType,
+          resolvedWhatsAppRuntimeSource,
           actorKind: context.actorKind,
           threadId: thread.id,
           metadata: input.metadata ?? null,

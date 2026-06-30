@@ -1040,23 +1040,38 @@ export async function resolveOutgoingWhatsAppRuntimeByChannelId(channelId: strin
 
   const channelSecretEnvironment = buildWhatsAppChannelSecretEnvironment(channel.id!);
   const channelAccessToken = await secretService.getSecret(whatsappSecretKeys.accessToken, channelSecretEnvironment).catch(() => null);
+  const legacyConfig = await resolveWhatsAppRuntimeConfig();
 
   if (channel.ownerType === 'ACCOUNT') {
     if (channel.status !== 'CONECTADO') {
       throw buildOperationalError('El canal WhatsApp del salón no está activo para enviar mensajes.', 'WHATSAPP_CHANNEL_INACTIVE');
     }
 
-    if (!channel.phoneNumberId || !channelAccessToken) {
+    if (!channel.phoneNumberId) {
       throw buildOperationalError('El canal WhatsApp del salón no tiene configuración suficiente para enviar mensajes.', 'WHATSAPP_CHANNEL_MISSING_CONFIGURATION');
     }
 
-    return {
-      channel,
-      source: 'channel_secret',
-      provider: channel.provider,
-      phoneNumberId: channel.phoneNumberId,
-      accessToken: channelAccessToken,
-    };
+    if (channelAccessToken) {
+      return {
+        channel,
+        source: 'channel_secret',
+        provider: channel.provider,
+        phoneNumberId: channel.phoneNumberId,
+        accessToken: channelAccessToken,
+      };
+    }
+
+    if (legacyConfig.operational && legacyConfig.enabled && legacyConfig.accessToken) {
+      return {
+        channel,
+        source: 'legacy_runtime',
+        provider: legacyConfig.provider ?? channel.provider,
+        phoneNumberId: channel.phoneNumberId,
+        accessToken: legacyConfig.accessToken,
+      };
+    }
+
+    throw buildOperationalError('El canal WhatsApp del salón no tiene credenciales suficientes para enviar mensajes.', 'WHATSAPP_CHANNEL_MISSING_CONFIGURATION');
   }
 
   if (channel.status === 'CONECTADO' && channel.phoneNumberId && channelAccessToken) {
@@ -1069,7 +1084,6 @@ export async function resolveOutgoingWhatsAppRuntimeByChannelId(channelId: strin
     };
   }
 
-  const legacyConfig = await resolveWhatsAppRuntimeConfig();
   if (legacyConfig.operational && legacyConfig.enabled && legacyConfig.phoneNumberId && legacyConfig.accessToken) {
     return {
       channel,
