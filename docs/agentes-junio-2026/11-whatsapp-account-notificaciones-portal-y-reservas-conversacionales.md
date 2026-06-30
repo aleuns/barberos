@@ -69,6 +69,67 @@ no fallback a PLATFORM
 - UI owner en Configuración -> WhatsApp.
 - mensaje de prueba desde `ACCOUNT`.
 
+### Embedded Signup ACCOUNT — hallazgo de producción junio 2026
+
+Estado validado en producción:
+
+- la pantalla owner de `Configuración -> WhatsApp` conecta correctamente el canal `ACCOUNT`;
+- el popup de Meta ya no cae en `La aplicación no está activa`;
+- el callback owner ya crea o actualiza `WhatsAppChannel ACCOUNT` y deja visible el estado conectado;
+- validado en UI con número test y `verifiedName` visibles en la pantalla owner.
+
+Hallazgo técnico exacto:
+
+- el frontend sí pasa `redirect_uri` a `FB.login`;
+- pero el popup OAuth real de Meta no emite el `code` con `redirect_uri=https://app.barberos.fashion/app/configuracion/whatsapp`;
+- el popup usa un `redirect_uri` interno de Meta bajo `staticxx.facebook.com/x/connect/xd_arbiter/...`;
+- la URL owner de BarberOS aparece como `fallback_redirect_uri`, no como `redirect_uri` efectivo del `code`.
+
+Conclusión operativa:
+
+```text
+En Embedded Signup ACCOUNT vía JS SDK no asumir que Meta usará la URL owner de BarberOS
+como redirect_uri efectivo del OAuth dialog.
+
+Puede usar redirect_uri interno de Meta y dejar la URL de BarberOS sólo como
+fallback_redirect_uri.
+```
+
+Corrección aplicada:
+
+- se dejó de inventar `redirect_uri` en el exchange server-to-server cuando el flujo JS SDK no entrega uno real;
+- el frontend captura la URL real del popup OAuth cuando es observable;
+- si el popup expone `redirect_uri` real, ese valor se envía al backend;
+- si no hay `redirect_uri` real observable, el backend hace el exchange sin `redirect_uri`;
+- se agregó diagnóstico seguro temporal en start, popup, callback y exchange;
+- no se loguean `code`, access token, app secret, `client_secret` ni secretos.
+
+Diagnóstico observado en producción:
+
+```text
+FB.login options.redirect_uri = https://app.barberos.fashion/app/configuracion/whatsapp
+
+Popup OAuth real:
+redirect_uri = https://staticxx.facebook.com/x/connect/xd_arbiter/...
+fallback_redirect_uri = https://app.barberos.fashion/app/configuracion/whatsapp
+
+Callback payload:
+redirectUri = https://staticxx.facebook.com/x/connect/xd_arbiter/...
+```
+
+Resultado final validado:
+
+- `ACCOUNT` quedó conectado en producción;
+- la pantalla owner mostró `WhatsApp del salón conectado correctamente`;
+- quedó disponible el botón `Desconectar`;
+- quedaron visibles `displayPhoneNumber` y `verifiedName` del canal conectado.
+
+Regla de mantenimiento:
+
+- no volver a asumir que `WEB_ORIGIN + /app/configuracion/whatsapp` debe usarse siempre en el exchange;
+- antes de tocar Embedded Signup, verificar primero qué `redirect_uri` usó realmente el popup OAuth;
+- si se cambia el mecanismo y se abandona JS SDK, recién ahí evaluar un OAuth dialog manual totalmente controlado.
+
 ### Eventos transaccionales de turnos
 
 - `appointment_confirmed`.
