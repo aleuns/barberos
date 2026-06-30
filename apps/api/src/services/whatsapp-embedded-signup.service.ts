@@ -330,19 +330,38 @@ async function inspectWebhookSubscription(input: { graphApiVersion: string; acce
 }
 
 async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: string | null; config: EmbeddedSignupRuntimeConfig }) {
-  const redirectUri = normalizeOptionalString(input.redirectUri) ?? resolveEmbeddedSignupPublicConfig().redirectUri;
-  const response = await callMetaGraph<{ access_token?: string | null }>({
+  const redirectUri = normalizeOptionalString(input.redirectUri);
+
+  console.info('[owner-whatsapp-embedded-signup] exchange code request', {
     graphApiVersion: input.config.graphApiVersion,
-    path: 'oauth/access_token',
-    options: {
-      searchParams: {
-        client_id: input.config.appId,
-        client_secret: input.config.appSecret,
-        code: input.code,
-        redirect_uri: redirectUri,
-      },
-    },
+    sendsRedirectUri: Boolean(redirectUri),
+    redirectUri,
   });
+
+  let response: { access_token?: string | null };
+  try {
+    response = await callMetaGraph<{ access_token?: string | null }>({
+      graphApiVersion: input.config.graphApiVersion,
+      path: 'oauth/access_token',
+      options: {
+        searchParams: {
+          client_id: input.config.appId,
+          client_secret: input.config.appSecret,
+          code: input.code,
+          redirect_uri: redirectUri,
+        },
+      },
+    });
+  } catch (error) {
+    console.info('[owner-whatsapp-embedded-signup] exchange code failed', {
+      graphApiVersion: input.config.graphApiVersion,
+      sendsRedirectUri: Boolean(redirectUri),
+      redirectUri,
+      errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
+      errorMessage: error instanceof Error ? error.message : 'Unknown error',
+    });
+    throw error;
+  }
 
   const accessToken = normalizeOptionalString(response.access_token);
   if (!accessToken) {
@@ -352,6 +371,19 @@ async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: s
   }
 
   return accessToken;
+}
+
+export async function exchangeEmbeddedSignupCodeForTests(input: {
+  code: string;
+  redirectUri?: string | null;
+  config: {
+    appId: string;
+    configId: string;
+    graphApiVersion: string;
+    appSecret: string;
+  };
+}) {
+  return exchangeEmbeddedSignupCode(input);
 }
 
 const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
@@ -578,6 +610,15 @@ export async function startOwnerWhatsAppEmbeddedSignup(input: {
     },
   });
 
+  console.info('[owner-whatsapp-embedded-signup] start config', {
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+    graphApiVersion: config.graphApiVersion,
+    redirectUri: config.redirectUri,
+    hasAppId: Boolean(config.appId),
+    hasConfigId: Boolean(config.configId),
+  });
+
   return {
     provider: 'META_CLOUD' as const,
     ownerType: 'ACCOUNT' as const,
@@ -609,6 +650,14 @@ export async function completeOwnerWhatsAppEmbeddedSignup(input: {
     businessId?: string | null;
   } | null;
 }) {
+  console.info('[owner-whatsapp-embedded-signup] callback payload', {
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+    redirectUri: normalizeOptionalString(input.redirectUri),
+    hasSessionInfo: Boolean(input.sessionInfo),
+    sessionInfoKeys: input.sessionInfo ? Object.keys(input.sessionInfo).filter((key) => input.sessionInfo?.[key as keyof NonNullable<typeof input.sessionInfo>] != null) : [],
+  });
+
   const result = await embeddedSignupAdapter.exchangeCodeAndLoadAssets({
     code: input.code,
     redirectUri: input.redirectUri ?? null,

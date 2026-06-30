@@ -137,13 +137,22 @@ export async function registerOwnerWhatsAppRoutes(app: FastifyInstance) {
       return handleOwnerContextFailure(reply, context);
     }
 
+    const embeddedSignup = await startOwnerWhatsAppEmbeddedSignup({
+      accountId: context.accountId,
+      barberiaId: context.barberiaId,
+      requestedByUserId: request.authUser!.id,
+    });
+
+    request.log.info({
+      redirectUri: embeddedSignup.redirectUri,
+      graphApiVersion: embeddedSignup.graphApiVersion,
+      hasAppId: Boolean(embeddedSignup.clientConfig.appId),
+      hasConfigId: Boolean(embeddedSignup.clientConfig.configId),
+    }, 'Owner WhatsApp Embedded Signup start');
+
     return {
       ok: true,
-      embeddedSignup: await startOwnerWhatsAppEmbeddedSignup({
-        accountId: context.accountId,
-        barberiaId: context.barberiaId,
-        requestedByUserId: request.authUser!.id,
-      }),
+      embeddedSignup,
     };
   });
 
@@ -159,6 +168,12 @@ export async function registerOwnerWhatsAppRoutes(app: FastifyInstance) {
     }
 
     const input = callbackBodySchema.parse(request.body ?? {});
+
+    request.log.info({
+      redirectUri: input.redirectUri ?? null,
+      hasSessionInfo: Boolean(input.sessionInfo),
+      sessionInfoKeys: input.sessionInfo ? Object.keys(input.sessionInfo).filter((key) => input.sessionInfo?.[key as keyof NonNullable<typeof input.sessionInfo>] != null) : [],
+    }, 'Owner WhatsApp Embedded Signup callback');
 
     try {
       const result = await completeOwnerWhatsAppEmbeddedSignup({

@@ -43,7 +43,7 @@ type MetaEmbeddedSignupResult =
   | {
     kind: 'completed';
     code: string;
-    redirectUri: string;
+    redirectUri: string | null;
     sessionInfo: null;
   }
   | {
@@ -55,6 +55,57 @@ type MetaEmbeddedSignupResult =
   };
 
 let facebookSdkPromise: Promise<FacebookSdk> | null = null;
+
+type PopupOAuthDetails = {
+  popupUrl: string | null;
+  popupRedirectUri: string | null;
+  popupFallbackRedirectUri: string | null;
+};
+
+function extractPopupOAuthDetails(popupUrl: string | null): PopupOAuthDetails {
+  if (!popupUrl) {
+    return {
+      popupUrl: null,
+      popupRedirectUri: null,
+      popupFallbackRedirectUri: null,
+    };
+  }
+
+  try {
+    const parsed = new URL(popupUrl);
+    return {
+      popupUrl,
+      popupRedirectUri: parsed.searchParams.get('redirect_uri')?.trim() || null,
+      popupFallbackRedirectUri: parsed.searchParams.get('fallback_redirect_uri')?.trim() || null,
+    };
+  } catch {
+    return {
+      popupUrl,
+      popupRedirectUri: null,
+      popupFallbackRedirectUri: null,
+    };
+  }
+}
+
+function captureNextPopupOAuthUrl() {
+  const originalOpen = window.open.bind(window);
+  let lastPopupUrl: string | null = null;
+
+  window.open = ((...args: Parameters<typeof window.open>) => {
+    const [url] = args;
+    lastPopupUrl = typeof url === 'string' ? url : null;
+    return originalOpen(...args);
+  }) as typeof window.open;
+
+  return {
+    restore() {
+      window.open = originalOpen;
+    },
+    readDetails() {
+      return extractPopupOAuthDetails(lastPopupUrl);
+    },
+  };
+}
 
 function initFacebookSdk(appId: string, graphApiVersion: string) {
   if (!window.FB) {
@@ -136,8 +187,42 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
     };
   }
 
+  const loginOptions = {
+    config_id: configId,
+    response_type: 'code' as const,
+    override_default_response_type: true as const,
+    redirect_uri: redirectUri,
+    extras: {
+      setup: {},
+    },
+  };
+
+  console.info('[owner-whatsapp-embedded-signup] fb-login options', {
+    graphApiVersion,
+    requestedRedirectUri: redirectUri,
+    options: {
+      configId,
+      responseType: loginOptions.response_type,
+      overrideDefaultResponseType: loginOptions.override_default_response_type,
+      redirectUri: loginOptions.redirect_uri,
+      extrasKeys: Object.keys(loginOptions.extras),
+    },
+  });
+
   return new Promise<MetaEmbeddedSignupResult>((resolve) => {
+    const popupCapture = captureNextPopupOAuthUrl();
+
     sdk.login((response) => {
+      const popupDetails = popupCapture.readDetails();
+      popupCapture.restore();
+
+      console.info('[owner-whatsapp-embedded-signup] fb-login popup details', {
+        requestedRedirectUri: redirectUri,
+        popupRedirectUri: popupDetails.popupRedirectUri,
+        popupFallbackRedirectUri: popupDetails.popupFallbackRedirectUri,
+        popupUrl: popupDetails.popupUrl,
+      });
+
       const code = response.authResponse?.code?.trim();
       if (!code) {
         resolve({ kind: 'cancelled' });
@@ -147,17 +232,9 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
       resolve({
         kind: 'completed',
         code,
-        redirectUri,
+        redirectUri: popupDetails.popupRedirectUri,
         sessionInfo: null,
       });
-    }, {
-      config_id: configId,
-      response_type: 'code',
-      override_default_response_type: true,
-      redirect_uri: redirectUri,
-      extras: {
-        setup: {},
-      },
-    });
+    }, loginOptions);
   });
 }

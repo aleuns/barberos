@@ -13,6 +13,7 @@ import {
   sendAppointmentRescheduledWhatsApp,
 } from '../services/appointment-whatsapp-notifications.service';
 import {
+  exchangeEmbeddedSignupCodeForTests,
   setWhatsAppEmbeddedSignupAdapterForTests,
   type EmbeddedSignupAdapter,
 } from '../services/whatsapp-embedded-signup.service';
@@ -468,6 +469,107 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
     setWhatsAppEmbeddedSignupAdapterForTests(null);
     await cleanupFixture(fixture);
     await app.close();
+  }
+});
+
+test('exchange envía redirect_uri cuando el popup OAuth real lo informó', async () => {
+  const previousFetch = globalThis.fetch;
+  let requestedUrl = '';
+
+  globalThis.fetch = (async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({ access_token: 'business-token-123' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const redirectUri = 'https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46#cb=test';
+    const accessToken = await exchangeEmbeddedSignupCodeForTests({
+      code: 'mock-code',
+      redirectUri,
+      config: {
+        appId: 'app-id-123',
+        configId: 'config-id-123',
+        graphApiVersion: 'v25.0',
+        appSecret: 'app-secret-123',
+      },
+    });
+
+    assert.equal(accessToken, 'business-token-123');
+    const parsed = new URL(requestedUrl);
+    assert.equal(parsed.searchParams.get('redirect_uri'), redirectUri);
+    assert.equal(parsed.searchParams.get('client_secret'), 'app-secret-123');
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('exchange omite redirect_uri cuando el flujo JS SDK no informó uno real', async () => {
+  const previousFetch = globalThis.fetch;
+  let requestedUrl = '';
+
+  globalThis.fetch = (async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({ access_token: 'business-token-456' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const accessToken = await exchangeEmbeddedSignupCodeForTests({
+      code: 'mock-code-no-redirect',
+      redirectUri: null,
+      config: {
+        appId: 'app-id-456',
+        configId: 'config-id-456',
+        graphApiVersion: 'v25.0',
+        appSecret: 'app-secret-456',
+      },
+    });
+
+    assert.equal(accessToken, 'business-token-456');
+    const parsed = new URL(requestedUrl);
+    assert.equal(parsed.searchParams.has('redirect_uri'), false);
+    assert.equal(parsed.searchParams.get('client_secret'), 'app-secret-456');
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('exchange propaga error Graph controlado ante mismatch de redirect_uri', async () => {
+  const previousFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    error: {
+      message: 'Error validating verification code. Please make sure your redirect_uri is identical to the one you used in the OAuth dialog request',
+      code: 100,
+    },
+  }), {
+    status: 400,
+    headers: { 'Content-Type': 'application/json' },
+  })) as typeof globalThis.fetch;
+
+  try {
+    await assert.rejects(() => exchangeEmbeddedSignupCodeForTests({
+      code: 'mock-code-mismatch',
+      redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
+      config: {
+        appId: 'app-id-789',
+        configId: 'config-id-789',
+        graphApiVersion: 'v25.0',
+        appSecret: 'app-secret-789',
+      },
+    }), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.name, 'WHATSAPP_EMBEDDED_SIGNUP_GRAPH_ERROR');
+      assert.match(error.message, /Error validating verification code/);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
   }
 });
 
