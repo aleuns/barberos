@@ -39,6 +39,7 @@ function buildProps(overrides?: Partial<ComponentProps<typeof PublicLandingSetti
       bookingWhatsappDestination: 'BUSINESS',
       bookingWhatsapp: '',
       bookingWhatsappText: '',
+      whatsappAssistantEnabled: false,
       showAboutSection: true,
       showPrices: true,
       showBarbers: true,

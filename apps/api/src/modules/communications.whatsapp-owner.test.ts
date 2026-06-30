@@ -340,6 +340,7 @@ test('owner inicia Embedded Signup sin exponer secretos', async () => {
         useCase: string;
         state: string;
         callbackPath: string;
+        redirectUri: string;
         clientConfig: { appId: string | null; configId: string | null };
       };
     };
@@ -350,6 +351,7 @@ test('owner inicia Embedded Signup sin exponer secretos', async () => {
     assert.equal(body.embeddedSignup.useCase, 'TENANT_BOOKING');
     assert.equal(typeof body.embeddedSignup.state, 'string');
     assert.equal(body.embeddedSignup.callbackPath, '/api/me/communications/whatsapp/embedded-signup/callback');
+    assert.equal(body.embeddedSignup.redirectUri, `${env.WEB_ORIGIN}/app/configuracion/whatsapp`);
     assert.equal('accessToken' in body.embeddedSignup, false);
     assert.equal('verifyToken' in body.embeddedSignup, false);
     assert.equal('appSecret' in body.embeddedSignup, false);
@@ -364,8 +366,10 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
   const app = await buildServer();
   const fixture = await createFixture();
 
+  const adapterInputs: Array<{ code: string; redirectUri?: string | null }> = [];
   const adapter: EmbeddedSignupAdapter = {
-    async exchangeCodeAndLoadAssets() {
+    async exchangeCodeAndLoadAssets(input) {
+      adapterInputs.push({ code: input.code, redirectUri: input.redirectUri ?? null });
       return {
         accessToken: 'owner-access-token-123456',
         wabaId: 'waba-owner-123',
@@ -396,7 +400,7 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
       }),
       payload: {
         code: 'mock-code-1',
-        redirectUri: 'https://barberos.fashion/embedded-signup',
+        redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
       },
     });
 
@@ -410,6 +414,7 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
     assert.equal('wabaId' in firstBody.channel, false);
     assert.equal('phoneNumberId' in firstBody.channel, false);
     assert.equal(firstBody.channel.wabaIdMasked, 'waba***-123');
+    assert.equal(adapterInputs[0]?.redirectUri, 'https://app.barberos.fashion/app/configuracion/whatsapp');
 
     const created = await prisma.whatsAppChannel.findMany({
       where: {
@@ -441,7 +446,7 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
       }),
       payload: {
         code: 'mock-code-1',
-        redirectUri: 'https://barberos.fashion/embedded-signup',
+        redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
       },
     });
 
@@ -458,6 +463,7 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
     assert.equal(updated.length, 1);
     assert.equal(updated[0]!.ownerType, 'ACCOUNT');
     assert.notEqual(updated[0]!.ownerType, 'PLATFORM');
+    assert.equal(adapterInputs[1]?.redirectUri, 'https://app.barberos.fashion/app/configuracion/whatsapp');
   } finally {
     setWhatsAppEmbeddedSignupAdapterForTests(null);
     await cleanupFixture(fixture);

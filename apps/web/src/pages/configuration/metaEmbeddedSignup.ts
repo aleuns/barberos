@@ -17,6 +17,7 @@ type FacebookSdk = {
       config_id: string;
       response_type: 'code';
       override_default_response_type: true;
+      redirect_uri: string;
       extras: {
         setup: Record<string, never>;
       };
@@ -35,13 +36,14 @@ type MetaEmbeddedSignupInput = {
   appId: string | null;
   configId: string | null;
   graphApiVersion?: string | null;
+  redirectUri?: string | null;
 };
 
 type MetaEmbeddedSignupResult =
   | {
     kind: 'completed';
     code: string;
-    redirectUri: null;
+    redirectUri: string;
     sessionInfo: null;
   }
   | {
@@ -113,8 +115,9 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
   const appId = input.appId?.trim() ?? '';
   const configId = input.configId?.trim() ?? '';
   const graphApiVersion = input.graphApiVersion?.trim() || 'v25.0';
+  const redirectUri = input.redirectUri?.trim() ?? '';
 
-  if (!appId || !configId) {
+  if (!appId || !configId || !redirectUri) {
     return {
       kind: 'missing_config',
       message: 'La configuración de Meta para conectar el WhatsApp del salón no está completa en este entorno.',
@@ -144,13 +147,14 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
       resolve({
         kind: 'completed',
         code,
-        redirectUri: null,
+        redirectUri,
         sessionInfo: null,
       });
     }, {
       config_id: configId,
       response_type: 'code',
       override_default_response_type: true,
+      redirect_uri: redirectUri,
       extras: {
         setup: {},
       },

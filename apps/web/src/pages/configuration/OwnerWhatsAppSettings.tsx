@@ -26,6 +26,7 @@ type OwnerWhatsAppSettingsProps = {
       configId: string | null;
     };
     graphApiVersion?: string | null;
+    redirectUri?: string | null;
   }>;
   onCompleteEmbeddedSignup: (input: {
     code: string;
@@ -83,6 +84,7 @@ export function OwnerWhatsAppSettings({
         appId: embeddedSignup.clientConfig.appId,
         configId: embeddedSignup.clientConfig.configId,
         graphApiVersion: embeddedSignup.graphApiVersion ?? null,
+        redirectUri: embeddedSignup.redirectUri ?? null,
       });
 
       if (result.kind === 'missing_config' || result.kind === 'sdk_error') {

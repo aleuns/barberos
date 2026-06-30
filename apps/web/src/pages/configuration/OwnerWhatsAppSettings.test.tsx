@@ -37,6 +37,7 @@ function buildProps(overrides?: Partial<Parameters<typeof OwnerWhatsAppSettings>
         configId: 'meta-config-id',
       },
       graphApiVersion: 'v25.0',
+      redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
     })),
     onCompleteEmbeddedSignup: vi.fn(async () => {}),
     onDisconnect: vi.fn(async () => {}),
@@ -106,7 +107,7 @@ describe('OwnerWhatsAppSettings', () => {
     vi.mocked(runMetaEmbeddedSignupFlow).mockResolvedValueOnce({
       kind: 'completed',
       code: 'meta-code-123',
-      redirectUri: null,
+      redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
       sessionInfo: null,
     });
     const onStartEmbeddedSignup = vi.fn(async () => ({
@@ -115,6 +116,7 @@ describe('OwnerWhatsAppSettings', () => {
         configId: 'meta-config-id',
       },
       graphApiVersion: 'v25.0',
+      redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
     }));
     const onCompleteEmbeddedSignup = vi.fn(async () => {});
 
@@ -138,10 +140,11 @@ describe('OwnerWhatsAppSettings', () => {
         appId: 'meta-app-id',
         configId: 'meta-config-id',
         graphApiVersion: 'v25.0',
+        redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
       });
       expect(onCompleteEmbeddedSignup).toHaveBeenCalledWith({
         code: 'meta-code-123',
-        redirectUri: null,
+          redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
         sessionInfo: null,
       });
     });

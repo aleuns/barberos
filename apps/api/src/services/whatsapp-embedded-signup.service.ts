@@ -19,6 +19,7 @@ const CALLBACK_PATH = '/api/me/communications/whatsapp/embedded-signup/callback'
 const STATUS_PATH = '/api/me/communications/whatsapp/channel';
 const DISCONNECT_PATH = '/api/me/communications/whatsapp/channel/disconnect';
 const TEST_SEND_PATH = '/api/me/communications/whatsapp/test';
+const OWNER_WHATSAPP_SETTINGS_PATH = '/app/configuracion/whatsapp';
 const DEFAULT_TEST_MESSAGE = 'Mensaje de prueba de BarberOS.Fashion enviado desde el WhatsApp conectado de tu salón.';
 
 type EmbeddedSignupPermissionState = 'GRANTED' | 'DENIED' | 'UNKNOWN';
@@ -81,6 +82,7 @@ type EmbeddedSignupPublicConfig = {
   appId: string | null;
   configId: string | null;
   graphApiVersion: string;
+  redirectUri: string;
 };
 
 type EmbeddedSignupRuntimeConfig = {
@@ -123,11 +125,13 @@ function resolveEmbeddedSignupPublicConfig(): EmbeddedSignupPublicConfig {
   const appId = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_APP_ID);
   const configId = normalizeOptionalString(env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID);
   const graphApiVersion = normalizeOptionalString(resolveWhatsAppGraphApiVersion()) ?? 'v25.0';
+  const redirectUri = new URL(OWNER_WHATSAPP_SETTINGS_PATH, `${env.WEB_ORIGIN}/`).toString();
 
   return {
     appId,
     configId,
     graphApiVersion,
+    redirectUri,
   };
 }
 
@@ -326,6 +330,7 @@ async function inspectWebhookSubscription(input: { graphApiVersion: string; acce
 }
 
 async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: string | null; config: EmbeddedSignupRuntimeConfig }) {
+  const redirectUri = normalizeOptionalString(input.redirectUri) ?? resolveEmbeddedSignupPublicConfig().redirectUri;
   const response = await callMetaGraph<{ access_token?: string | null }>({
     graphApiVersion: input.config.graphApiVersion,
     path: 'oauth/access_token',
@@ -334,7 +339,7 @@ async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: s
         client_id: input.config.appId,
         client_secret: input.config.appSecret,
         code: input.code,
-        redirect_uri: normalizeOptionalString(input.redirectUri),
+        redirect_uri: redirectUri,
       },
     },
   });
@@ -584,6 +589,7 @@ export async function startOwnerWhatsAppEmbeddedSignup(input: {
     disconnectPath: DISCONNECT_PATH,
     testSendPath: TEST_SEND_PATH,
     graphApiVersion: config.graphApiVersion,
+    redirectUri: config.redirectUri,
     clientConfig: {
       appId: config.appId,
       configId: config.configId,

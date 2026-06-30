@@ -183,6 +183,7 @@ type OwnerWhatsAppEmbeddedSignupStartResponse = {
     disconnectPath: string;
     testSendPath: string;
     graphApiVersion: string;
+    redirectUri: string;
     clientConfig: {
       appId: string | null;
       configId: string | null;
