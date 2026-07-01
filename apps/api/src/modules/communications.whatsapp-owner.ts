@@ -5,6 +5,7 @@ import { requireAuth } from '../middlewares/auth';
 import {
   completeOwnerWhatsAppEmbeddedSignup,
   getOwnerWhatsAppChannelStatus,
+  recordOwnerWhatsAppFrontendAudit,
   revokeOwnerWhatsAppChannel,
   sendOwnerWhatsAppTestMessage,
   startOwnerWhatsAppEmbeddedSignup,
@@ -27,6 +28,11 @@ const disconnectBodySchema = z.object({
 const testSendBodySchema = z.object({
   to: z.string().trim().regex(/^\+[1-9][0-9]{7,19}$/, 'Ingresá el destino en formato internacional, por ejemplo +5491122334455.'),
   message: z.string().trim().min(1).max(1000).optional(),
+}).strict();
+
+const frontendAuditBodySchema = z.object({
+  action: z.enum(['OWNER_WHATSAPP_FB_SDK_READY', 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT']),
+  metadata: z.record(z.string(), z.unknown()).default({}),
 }).strict();
 
 async function loadOwnerWhatsAppContext(input: {
@@ -141,6 +147,7 @@ export async function registerOwnerWhatsAppRoutes(app: FastifyInstance) {
       accountId: context.accountId,
       barberiaId: context.barberiaId,
       requestedByUserId: request.authUser!.id,
+      activeSucursalId: request.authUser?.sucursalId ?? null,
     });
 
     request.log.info({
@@ -194,8 +201,45 @@ export async function registerOwnerWhatsAppRoutes(app: FastifyInstance) {
         return reply.code(503).send({ message: error.message });
       }
 
+      if (error instanceof Error && [
+        'WHATSAPP_ACCOUNT_CONNECT_MISSING_WABA_ID',
+        'WHATSAPP_ACCOUNT_CONNECT_NO_PHONE_NUMBERS',
+        'WHATSAPP_ACCOUNT_CONNECT_MISSING_PHONE_NUMBER_ID',
+        'WHATSAPP_ACCOUNT_CONNECT_FALLBACK_BLOCKED',
+      ].includes(error.name)) {
+        return reply.code(409).send({
+          ok: false,
+          code: error.name,
+          message: error.message,
+        });
+      }
+
       throw error;
     }
+  });
+
+  app.post('/me/communications/whatsapp/audit', { preHandler: [requireAuth] }, async (request, reply) => {
+    const context = await loadOwnerWhatsAppContext({
+      userId: request.authUser!.id,
+      activeBarberiaId: request.authUser?.barberiaId ?? null,
+      impersonation: request.authUser?.impersonation ?? null,
+    });
+
+    if (!context.accountId || !context.barberiaId) {
+      return handleOwnerContextFailure(reply, context);
+    }
+
+    const input = frontendAuditBodySchema.parse(request.body ?? {});
+
+    await recordOwnerWhatsAppFrontendAudit({
+      accountId: context.accountId,
+      barberiaId: context.barberiaId,
+      requestedByUserId: request.authUser!.id,
+      action: input.action,
+      metadata: input.metadata,
+    });
+
+    return { ok: true };
   });
 
   app.get('/me/communications/whatsapp/channel', { preHandler: [requireAuth] }, async (request, reply) => {

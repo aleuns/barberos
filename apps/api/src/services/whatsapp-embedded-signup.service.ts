@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { WhatsAppChannelStatus } from '@prisma/client';
+import { Prisma, WhatsAppChannelStatus } from '@prisma/client';
 import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 import { buildWhatsAppGraphApiUrl, resolveWhatsAppGraphApiVersion } from '../lib/whatsapp-graph-api';
@@ -29,6 +29,15 @@ type EmbeddedSignupBillingState = 'ACTIVE' | 'MISSING' | 'UNKNOWN';
 type EmbeddedSignupVerificationState = 'VERIFIED' | 'PENDING' | 'UNKNOWN';
 type EmbeddedSignupErrorCode = 'PERMISSION_DENIED' | 'BILLING_REQUIRED' | 'VERIFICATION_PENDING' | 'DISCONNECTED' | 'UNKNOWN';
 
+type EmbeddedSignupPhoneRecord = {
+  id?: string | null;
+  display_phone_number?: string | null;
+  verified_name?: string | null;
+  quality_rating?: string | null;
+  name_status?: string | null;
+  code_verification_status?: string | null;
+};
+
 export type EmbeddedSignupExchangeResult = {
   accessToken: string | null;
   wabaId: string | null;
@@ -42,6 +51,25 @@ export type EmbeddedSignupExchangeResult = {
   errorCode: EmbeddedSignupErrorCode | null;
   errorMessage: string | null;
   metadataJson: Record<string, unknown> | null;
+  tokenType?: string | null;
+  expiresIn?: number | null;
+  graphPhoneNumbers?: EmbeddedSignupPhoneRecord[];
+  debugTokenWabaId?: string | null;
+  sessionInfoEcho?: {
+    wabaId?: string | null;
+    phoneNumberId?: string | null;
+    businessId?: string | null;
+  } | null;
+  fallbackAttempted?: {
+    source: string;
+    reason: string;
+    selectedPhoneNumberId?: string | null;
+  } | null;
+};
+
+export type OwnerWhatsAppFrontendAuditInput = {
+  action: 'OWNER_WHATSAPP_FB_SDK_READY' | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT';
+  metadata: Record<string, unknown>;
 };
 
 export type EmbeddedSignupAdapter = {
@@ -60,10 +88,79 @@ function normalizeOptionalString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+function normalizeOptionalNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function toRecord(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null;
+}
+
+function maskPhoneDisplayNumber(value: string | null | undefined) {
+  const normalized = normalizeOptionalString(value);
+  if (!normalized) {
+    return null;
+  }
+
+  const digitsOnly = normalized.replace(/\D+/g, '');
+  if (digitsOnly.length <= 4) {
+    return secretService.maskSecretValue(normalized);
+  }
+
+  return `${normalized.slice(0, Math.min(4, normalized.length))}***${digitsOnly.slice(-4)}`;
+}
+
+function sanitizeAuditMetadata(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeAuditMetadata(item));
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, candidate]) => [key, sanitizeAuditMetadata(candidate)]));
+  }
+
+  if (typeof value === 'string') {
+    return value.length > 4000 ? `${value.slice(0, 4000)}…` : value;
+  }
+
+  return value;
+}
+
+function sanitizeErrorMessage(message: string | null | undefined) {
+  const normalized = normalizeOptionalString(message);
+  if (!normalized) {
+    return null;
+  }
+
+  return normalized
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/giu, 'Bearer [redacted]')
+    .replace(/access[_-]?token[=: ]+[A-Za-z0-9._-]+/giu, 'access_token=[redacted]')
+    .replace(/client[_-]?secret[=: ]+[A-Za-z0-9._-]+/giu, 'client_secret=[redacted]');
+}
+
+async function writeOwnerWhatsAppAuditEvent(input: {
+  actorUserId?: string | null;
+  action: OwnerWhatsAppAuditAction;
+  entityId?: string | null;
+  metadata: Record<string, unknown>;
+}) {
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: input.actorUserId ?? null,
+      action: input.action,
+      entityType: 'WhatsAppChannel',
+      entityId: input.entityId ?? null,
+      metadataJson: sanitizeAuditMetadata(input.metadata) as Prisma.InputJsonValue,
+    },
+  });
+}
+
+function buildFallbackBlockedError(message: string, name = 'WHATSAPP_ACCOUNT_CONNECT_FALLBACK_BLOCKED') {
+  const error = new Error(message);
+  error.name = name;
+  return error;
 }
 
 async function parseJsonResponse(response: Response) {
@@ -121,6 +218,23 @@ type DebugTokenPayload = {
     target_ids?: string[];
   }>;
   user_id?: string | null;
+};
+
+type OwnerWhatsAppAuditAction =
+  | 'OWNER_WHATSAPP_CONNECT_CLICKED'
+  | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_START'
+  | 'OWNER_WHATSAPP_CONNECT_CALLBACK_RECEIVED'
+  | 'OWNER_WHATSAPP_CODE_EXCHANGE_RESULT'
+  | 'OWNER_WHATSAPP_GRAPH_PHONE_NUMBERS_FETCHED'
+  | 'OWNER_WHATSAPP_CHANNEL_SAVED'
+  | 'OWNER_WHATSAPP_CONNECT_FALLBACK_BLOCKED'
+  | 'OWNER_WHATSAPP_FB_SDK_READY'
+  | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT';
+
+type OwnerWhatsAppCodeExchangeResult = {
+  accessToken: string;
+  tokenType: string | null;
+  expiresIn: number | null;
 };
 
 function resolveEmbeddedSignupPublicConfig(): EmbeddedSignupPublicConfig {
@@ -340,9 +454,9 @@ async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: s
     redirectUri,
   });
 
-  let response: { access_token?: string | null };
+  let response: { access_token?: string | null; token_type?: string | null; expires_in?: number | null };
   try {
-    response = await callMetaGraph<{ access_token?: string | null }>({
+    response = await callMetaGraph<{ access_token?: string | null; token_type?: string | null; expires_in?: number | null }>({
       graphApiVersion: input.config.graphApiVersion,
       path: 'oauth/access_token',
       options: {
@@ -372,7 +486,11 @@ async function exchangeEmbeddedSignupCode(input: { code: string; redirectUri?: s
     throw error;
   }
 
-  return accessToken;
+  return {
+    accessToken,
+    tokenType: normalizeOptionalString(response.token_type),
+    expiresIn: normalizeOptionalNumber(response.expires_in),
+  } satisfies OwnerWhatsAppCodeExchangeResult;
 }
 
 export async function exchangeEmbeddedSignupCodeForTests(input: {
@@ -391,11 +509,12 @@ export async function exchangeEmbeddedSignupCodeForTests(input: {
 const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
   async exchangeCodeAndLoadAssets(input) {
     const config = resolveEmbeddedSignupRuntimeConfig();
-    const accessToken = await exchangeEmbeddedSignupCode({
+    const codeExchange = await exchangeEmbeddedSignupCode({
       code: input.code,
       redirectUri: input.redirectUri ?? null,
       config,
     });
+    const accessToken = codeExchange.accessToken;
 
     let debugToken: DebugTokenPayload | null = null;
     try {
@@ -417,17 +536,11 @@ const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
     const permissionState = derivePermissionState(debugToken);
     const hintedWabaId = normalizeOptionalString(input.sessionInfo?.wabaId);
     const hintedPhoneNumberId = normalizeOptionalString(input.sessionInfo?.phoneNumberId);
-    const wabaId = hintedWabaId ?? deriveWabaIdFromDebugToken(debugToken);
+    const debugTokenWabaId = deriveWabaIdFromDebugToken(debugToken);
+    const wabaId = hintedWabaId ?? debugTokenWabaId;
 
     let wabaRecord: { id?: string | null; name?: string | null; currency?: string | null; timezone_id?: string | null } | null = null;
-    let phoneRecords: Array<{
-      id?: string | null;
-      display_phone_number?: string | null;
-      verified_name?: string | null;
-      quality_rating?: string | null;
-      name_status?: string | null;
-      code_verification_status?: string | null;
-    }> = [];
+    let phoneRecords: EmbeddedSignupPhoneRecord[] = [];
     let webhookSubscribed: boolean | null = null;
     let billingState: EmbeddedSignupBillingState = 'UNKNOWN';
     let verificationState: EmbeddedSignupVerificationState = 'UNKNOWN';
@@ -435,6 +548,7 @@ const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
     let errorMessage: string | null = permissionState === 'DENIED'
       ? 'Meta no otorgó los permisos requeridos para operar el WhatsApp del salón.'
       : null;
+    let fallbackAttempted: EmbeddedSignupExchangeResult['fallbackAttempted'] = null;
 
     if (wabaId) {
       try {
@@ -449,14 +563,7 @@ const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
           },
         });
 
-        const phoneResponse = await callMetaGraph<{ data?: Array<{
-          id?: string | null;
-          display_phone_number?: string | null;
-          verified_name?: string | null;
-          quality_rating?: string | null;
-          name_status?: string | null;
-          code_verification_status?: string | null;
-        }> }>({
+        const phoneResponse = await callMetaGraph<{ data?: EmbeddedSignupPhoneRecord[] }>({
           graphApiVersion: config.graphApiVersion,
           path: `${encodeURIComponent(wabaId)}/phone_numbers`,
           options: {
@@ -487,9 +594,28 @@ const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
       errorMessage = 'Meta no devolvió una cuenta de WhatsApp verificable para completar la conexión del salón.';
     }
 
-    const selectedPhone = phoneRecords.find((record) => normalizeOptionalString(record.id) === hintedPhoneNumberId)
-      ?? phoneRecords[0]
-      ?? null;
+    const selectedPhone = hintedPhoneNumberId
+      ? phoneRecords.find((record) => normalizeOptionalString(record.id) === hintedPhoneNumberId) ?? null
+      : null;
+
+    if (!hintedWabaId && debugTokenWabaId) {
+      fallbackAttempted = {
+        source: 'debug_token_waba',
+        reason: 'missing_waba_id_from_embedded_signup',
+      };
+    } else if (!hintedPhoneNumberId && phoneRecords.length > 0) {
+      fallbackAttempted = {
+        source: 'graph_first_phone_number',
+        reason: 'missing_phone_number_id_from_embedded_signup',
+        selectedPhoneNumberId: normalizeOptionalString(phoneRecords[0]?.id),
+      };
+    } else if (hintedPhoneNumberId && !selectedPhone && phoneRecords.length > 0) {
+      fallbackAttempted = {
+        source: 'graph_first_phone_number',
+        reason: 'embedded_signup_phone_number_id_not_found_in_graph_response',
+        selectedPhoneNumberId: normalizeOptionalString(phoneRecords[0]?.id),
+      };
+    }
 
     if (selectedPhone) {
       verificationState = deriveVerificationState(selectedPhone);
@@ -510,6 +636,16 @@ const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
       webhookSubscribed,
       errorCode,
       errorMessage,
+      tokenType: codeExchange.tokenType,
+      expiresIn: codeExchange.expiresIn,
+      graphPhoneNumbers: phoneRecords,
+      debugTokenWabaId,
+      sessionInfoEcho: {
+        wabaId: hintedWabaId,
+        phoneNumberId: hintedPhoneNumberId,
+        businessId: normalizeOptionalString(input.sessionInfo?.businessId),
+      },
+      fallbackAttempted,
       metadataJson: {
         graphApiVersion: config.graphApiVersion,
         debugToken: debugToken ? {
@@ -539,6 +675,7 @@ const defaultEmbeddedSignupAdapter: EmbeddedSignupAdapter = {
           nameStatus: normalizeOptionalString(selectedPhone.name_status),
           codeVerificationStatus: normalizeOptionalString(selectedPhone.code_verification_status),
         } : null,
+        fallbackAttempted,
         webhookSubscribed,
       },
     };
@@ -586,17 +723,74 @@ function buildEmbeddedSignupMetadata(result: EmbeddedSignupExchangeResult) {
     billingState: result.billingState,
     verificationState: result.verificationState,
     webhookSubscribed: result.webhookSubscribed,
+    tokenType: result.tokenType ?? null,
+    expiresIn: result.expiresIn ?? null,
+    sessionInfo: result.sessionInfoEcho ?? null,
+    fallbackAttempted: result.fallbackAttempted ?? null,
     metadata: result.metadataJson,
   };
+}
+
+export async function recordOwnerWhatsAppFrontendAudit(input: {
+  accountId: string;
+  barberiaId: string;
+  requestedByUserId: string;
+  action: OwnerWhatsAppFrontendAuditInput['action'];
+  metadata: Record<string, unknown>;
+}) {
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: input.action,
+    entityId: `${input.accountId}:${input.barberiaId}`,
+    metadata: {
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+      ...input.metadata,
+    },
+  });
 }
 
 export async function startOwnerWhatsAppEmbeddedSignup(input: {
   accountId: string;
   barberiaId: string;
   requestedByUserId: string;
+  activeSucursalId?: string | null;
 }) {
   const config = resolveEmbeddedSignupPublicConfig();
   const state = crypto.randomUUID();
+  const currentActiveChannel = await getActiveTenantAccountWhatsAppChannel({
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+  });
+
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: 'OWNER_WHATSAPP_CONNECT_CLICKED',
+    entityId: `${input.accountId}:${input.barberiaId}`,
+    metadata: {
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+      activeSucursalId: input.activeSucursalId ?? null,
+      currentActiveChannelId: currentActiveChannel?.id ?? null,
+      currentActiveChannelStatus: currentActiveChannel?.status ?? null,
+      embeddedSignupConfigId: config.configId,
+      facebookAppId: config.appId,
+      sdkVersion: config.graphApiVersion,
+      redirectUri: config.redirectUri,
+    },
+  });
+
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_START',
+    entityId: `${input.accountId}:${input.barberiaId}`,
+    metadata: {
+      configId: config.configId,
+      expectedOwnerType: 'ACCOUNT',
+      expectedBarberiaId: input.barberiaId,
+      feature: 'TENANT_BOOKING',
+    },
+  });
 
   await prisma.technicalAuditLog.create({
     data: {
@@ -660,11 +854,108 @@ export async function completeOwnerWhatsAppEmbeddedSignup(input: {
     sessionInfoKeys: input.sessionInfo ? Object.keys(input.sessionInfo).filter((key) => input.sessionInfo?.[key as keyof NonNullable<typeof input.sessionInfo>] != null) : [],
   });
 
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: 'OWNER_WHATSAPP_CONNECT_CALLBACK_RECEIVED',
+    entityId: `${input.accountId}:${input.barberiaId}`,
+    metadata: {
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+      returnedWabaId: normalizeOptionalString(input.sessionInfo?.wabaId),
+      returnedPhoneNumberId: normalizeOptionalString(input.sessionInfo?.phoneNumberId),
+      codePresent: Boolean(normalizeOptionalString(input.code)),
+      redirectUriUsed: normalizeOptionalString(input.redirectUri),
+    },
+  });
+
+  const previousChannel = await getActiveTenantAccountWhatsAppChannel({
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+  }) ?? await getLatestTenantAccountWhatsAppChannel({
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+  });
+
   const result = await embeddedSignupAdapter.exchangeCodeAndLoadAssets({
     code: input.code,
     redirectUri: input.redirectUri ?? null,
     sessionInfo: input.sessionInfo ?? null,
   });
+
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: 'OWNER_WHATSAPP_CODE_EXCHANGE_RESULT',
+    entityId: `${input.accountId}:${input.barberiaId}`,
+    metadata: {
+      success: Boolean(result.accessToken),
+      tokenLastFour: result.accessToken ? result.accessToken.slice(-4) : null,
+      tokenType: result.tokenType ?? null,
+      expiresIn: result.expiresIn ?? null,
+      errorCode: result.errorCode ?? null,
+      errorMessageSanitized: sanitizeErrorMessage(result.errorMessage),
+    },
+  });
+
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: 'OWNER_WHATSAPP_GRAPH_PHONE_NUMBERS_FETCHED',
+    entityId: `${input.accountId}:${input.barberiaId}`,
+    metadata: {
+      wabaId: result.wabaId ?? normalizeOptionalString(input.sessionInfo?.wabaId),
+      phoneNumbersCount: result.graphPhoneNumbers?.length ?? 0,
+      phoneNumberIds: (result.graphPhoneNumbers ?? []).map((record) => normalizeOptionalString(record.id)).filter((value): value is string => Boolean(value)),
+      displayPhoneNumbersMasked: (result.graphPhoneNumbers ?? []).map((record) => maskPhoneDisplayNumber(record.display_phone_number)),
+      selectedPhoneNumberId: result.phoneNumberId ?? null,
+    },
+  });
+
+  const envPhoneNumberId = normalizeOptionalString(env.WHATSAPP_PHONE_NUMBER_ID);
+  const envBusinessAccountId = normalizeOptionalString(env.WHATSAPP_BUSINESS_ACCOUNT_ID);
+
+  const recordFallbackBlocked = async (reason: string, attemptedFallbackSource: string) => {
+    await writeOwnerWhatsAppAuditEvent({
+      actorUserId: input.requestedByUserId,
+      action: 'OWNER_WHATSAPP_CONNECT_FALLBACK_BLOCKED',
+      entityId: `${input.accountId}:${input.barberiaId}`,
+      metadata: {
+        reason,
+        attemptedFallbackSource,
+        envPhoneNumberIdMasked: secretService.maskSecretValue(envPhoneNumberId),
+        envBusinessAccountIdMasked: secretService.maskSecretValue(envBusinessAccountId),
+        lastChannelId: previousChannel?.id ?? null,
+        lastChannelStatus: previousChannel?.status ?? null,
+        result: 'blocked',
+      },
+    });
+  };
+
+  if (!normalizeOptionalString(input.sessionInfo?.wabaId)) {
+    await recordFallbackBlocked(
+      'Meta no devolvió una WABA real desde Embedded Signup.',
+      result.debugTokenWabaId ? 'debug_token_waba' : 'missing_embedded_signup_waba',
+    );
+    throw buildFallbackBlockedError('Conexión bloqueada: el flujo no devolvió una WABA real desde Meta y BarberOS no puede usar un número test o institucional como reemplazo.', 'WHATSAPP_ACCOUNT_CONNECT_MISSING_WABA_ID');
+  }
+
+  if ((result.graphPhoneNumbers?.length ?? 0) === 0 && normalizeOptionalString(input.sessionInfo?.wabaId)) {
+    throw buildFallbackBlockedError('Meta devolvió una cuenta de WhatsApp, pero no devolvió números disponibles para conectar.', 'WHATSAPP_ACCOUNT_CONNECT_NO_PHONE_NUMBERS');
+  }
+
+  if (!normalizeOptionalString(input.sessionInfo?.phoneNumberId)) {
+    await recordFallbackBlocked(
+      'Meta no devolvió un Phone Number ID real desde Embedded Signup.',
+      result.fallbackAttempted?.source ?? 'missing_embedded_signup_phone_number_id',
+    );
+    throw buildFallbackBlockedError('No se pudo conectar WhatsApp porque Meta no devolvió un Phone Number ID. Volvé a intentar el flujo de conexión.', 'WHATSAPP_ACCOUNT_CONNECT_MISSING_PHONE_NUMBER_ID');
+  }
+
+  if (result.fallbackAttempted || !result.phoneNumberId) {
+    await recordFallbackBlocked(
+      'El flujo requeriría usar un número test, institucional o inferido fuera del resultado de Meta.',
+      result.fallbackAttempted?.source ?? 'graph_first_phone_number',
+    );
+    throw buildFallbackBlockedError('Conexión bloqueada: el flujo no devolvió un número real desde Meta y BarberOS no puede usar un número test o institucional como reemplazo.');
+  }
 
   const status = deriveChannelStatus(result);
   const channel = await upsertAccountWhatsAppChannel({
@@ -684,8 +975,30 @@ export async function completeOwnerWhatsAppEmbeddedSignup(input: {
     metadataJson: buildEmbeddedSignupMetadata(result),
   });
 
+  const maskedChannel = await toMaskedWhatsAppChannel(channel);
+
+  await writeOwnerWhatsAppAuditEvent({
+    actorUserId: input.requestedByUserId,
+    action: 'OWNER_WHATSAPP_CHANNEL_SAVED',
+    entityId: channel.id,
+    metadata: {
+      channelId: channel.id,
+      ownerType: channel.ownerType,
+      accountId: channel.accountId,
+      barberiaId: channel.barberiaId,
+      businessAccountId: channel.wabaId,
+      phoneNumberId: channel.phoneNumberId,
+      displayPhoneNumber: channel.displayPhoneNumber,
+      verifiedName: channel.verifiedName,
+      status: channel.status,
+      hasChannelSecret: maskedChannel.hasStoredAccessToken,
+      previousChannelId: previousChannel?.id ?? null,
+      previousChannelStatus: previousChannel?.status ?? null,
+    },
+  });
+
   return {
-    channel: await toMaskedWhatsAppChannel(channel),
+    channel: maskedChannel,
   };
 }
 

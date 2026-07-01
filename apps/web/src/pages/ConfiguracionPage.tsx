@@ -222,6 +222,11 @@ type OwnerWhatsAppDisconnectResponse = {
   channel: OwnerWhatsAppChannel | null;
 };
 
+type OwnerWhatsAppAuditRequest = {
+  action: 'OWNER_WHATSAPP_FB_SDK_READY' | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT';
+  metadata: Record<string, unknown>;
+};
+
 type OwnerWhatsAppTestResponse = {
   ok: boolean;
   channel: OwnerWhatsAppChannel;
@@ -1074,6 +1079,14 @@ export function ConfiguracionPage() {
       }));
     } finally {
       setDisconnectingOwnerWhatsApp(false);
+    }
+  }
+
+  async function handleOwnerWhatsAppAuditEvent(input: OwnerWhatsAppAuditRequest) {
+    try {
+      await api.post('/me/communications/whatsapp/audit', input);
+    } catch {
+      // Best-effort telemetry only.
     }
   }
 
@@ -1939,6 +1952,7 @@ export function ConfiguracionPage() {
           message={ownerWhatsAppMessage}
           onStartEmbeddedSignup={handleConnectOwnerWhatsApp}
           onCompleteEmbeddedSignup={handleCompleteOwnerWhatsAppEmbeddedSignup}
+          onAuditEvent={handleOwnerWhatsAppAuditEvent}
           onDisconnect={handleDisconnectOwnerWhatsApp}
           onSendTest={handleSendOwnerWhatsAppTest}
         />

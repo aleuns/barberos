@@ -384,6 +384,11 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
         webhookSubscribed: true,
         errorCode: null,
         errorMessage: null,
+        graphPhoneNumbers: [{
+          id: 'phone-owner-123',
+          display_phone_number: '+54 9 11 5555-1234',
+          verified_name: 'Barberia Owner',
+        }],
         metadataJson: { source: 'mock-test' },
       };
     },
@@ -403,6 +408,11 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
       payload: {
         code: 'mock-code-1',
         redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
+        sessionInfo: {
+          wabaId: 'waba-owner-123',
+          phoneNumberId: 'phone-owner-123',
+          businessId: 'business-owner-123',
+        },
       },
     });
 
@@ -449,6 +459,11 @@ test('callback mockeado crea o actualiza WhatsAppChannel ACCOUNT en forma idempo
       payload: {
         code: 'mock-code-1',
         redirectUri: 'https://app.barberos.fashion/app/configuracion/whatsapp',
+        sessionInfo: {
+          wabaId: 'waba-owner-123',
+          phoneNumberId: 'phone-owner-123',
+          businessId: 'business-owner-123',
+        },
       },
     });
 
@@ -498,7 +513,7 @@ test('exchange envía redirect_uri cuando el popup OAuth real lo informó', asyn
       },
     });
 
-    assert.equal(accessToken, 'business-token-123');
+    assert.equal(accessToken.accessToken, 'business-token-123');
     const parsed = new URL(requestedUrl);
     assert.equal(parsed.searchParams.get('redirect_uri'), redirectUri);
     assert.equal(parsed.searchParams.get('client_secret'), 'app-secret-123');
@@ -531,7 +546,7 @@ test('exchange omite redirect_uri cuando el flujo JS SDK no informó uno real', 
       },
     });
 
-    assert.equal(accessToken, 'business-token-456');
+    assert.equal(accessToken.accessToken, 'business-token-456');
     const parsed = new URL(requestedUrl);
     assert.equal(parsed.searchParams.has('redirect_uri'), false);
     assert.equal(parsed.searchParams.get('client_secret'), 'app-secret-456');
@@ -724,6 +739,11 @@ test('cambiar número conserva historial y deja un único canal ACCOUNT activo',
       webhookSubscribed: true,
       errorCode: null,
       errorMessage: null,
+      graphPhoneNumbers: [{
+        id: '1133737526493689',
+        display_phone_number: '+1 555-650-5939',
+        verified_name: 'Test Number',
+      }],
       metadataJson: { source: 'test-old' },
     },
     {
@@ -738,6 +758,11 @@ test('cambiar número conserva historial y deja un único canal ACCOUNT activo',
       webhookSubscribed: true,
       errorCode: null,
       errorMessage: null,
+      graphPhoneNumbers: [{
+        id: 'real-phone-number-id-4509',
+        display_phone_number: '+54 9 291 444 4509',
+        verified_name: 'Barberos Fashion',
+      }],
       metadataJson: { source: 'test-new' },
     },
   ];
@@ -760,7 +785,20 @@ test('cambiar número conserva historial y deja un único canal ACCOUNT activo',
           email: fixture.ownerEmail,
           barberiaId: fixture.barberiaId,
         }),
-        payload: { code },
+        payload: {
+          code,
+          sessionInfo: code === 'old-channel'
+            ? {
+                wabaId: '291674968201735',
+                phoneNumberId: '1133737526493689',
+                businessId: 'business-old-1',
+              }
+            : {
+                wabaId: '291674968201735',
+                phoneNumberId: 'real-phone-number-id-4509',
+                businessId: 'business-new-1',
+              },
+        },
       });
 
       assert.equal(response.statusCode, 200);
@@ -811,6 +849,97 @@ test('cambiar número conserva historial y deja un único canal ACCOUNT activo',
   }
 });
 
+test('bloquea la conexión si Meta no devuelve Phone Number ID real y audita el fallback bloqueado', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  setWhatsAppEmbeddedSignupAdapterForTests({
+    async exchangeCodeAndLoadAssets() {
+      return {
+        accessToken: 'owner-access-token-without-phone',
+        wabaId: '291674968201735',
+        phoneNumberId: null,
+        displayPhoneNumber: null,
+        verifiedName: null,
+        permissionState: 'GRANTED',
+        billingState: 'ACTIVE',
+        verificationState: 'UNKNOWN',
+        webhookSubscribed: true,
+        errorCode: null,
+        errorMessage: null,
+        tokenType: 'bearer',
+        expiresIn: 3600,
+        graphPhoneNumbers: [{
+          id: '1133737526493689',
+          display_phone_number: '+1 555-650-5939',
+          verified_name: 'Test Number',
+        }],
+        sessionInfoEcho: {
+          wabaId: '291674968201735',
+          phoneNumberId: null,
+          businessId: 'business-meta-1',
+        },
+        fallbackAttempted: {
+          source: 'graph_first_phone_number',
+          reason: 'missing_phone_number_id_from_embedded_signup',
+          selectedPhoneNumberId: '1133737526493689',
+        },
+        metadataJson: { source: 'mock-missing-phone-id' },
+      };
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/me/communications/whatsapp/embedded-signup/callback',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+      payload: {
+        code: 'missing-phone-id',
+        sessionInfo: {
+          wabaId: '291674968201735',
+          businessId: 'business-meta-1',
+        },
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.json().code, 'WHATSAPP_ACCOUNT_CONNECT_MISSING_PHONE_NUMBER_ID');
+    assert.match(response.json().message, /Meta no devolvió un Phone Number ID/i);
+
+    const channels = await prisma.whatsAppChannel.findMany({
+      where: {
+        accountId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        ownerType: 'ACCOUNT',
+        useCase: 'TENANT_BOOKING',
+      },
+    });
+    assert.equal(channels.length, 0);
+
+    const fallbackAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        action: 'OWNER_WHATSAPP_CONNECT_FALLBACK_BLOCKED',
+        actorUserId: fixture.ownerId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(fallbackAudit);
+    const metadata = fallbackAudit.metadataJson as Record<string, unknown>;
+    assert.equal(metadata.attemptedFallbackSource, 'graph_first_phone_number');
+    assert.equal(metadata.result, 'blocked');
+  } finally {
+    setWhatsAppEmbeddedSignupAdapterForTests(null);
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('callback con errores de permisos, billing o verificación persiste estado y lastError legibles', async () => {
   const app = await buildServer();
   const fixture = await createFixture();
@@ -837,6 +966,11 @@ test('callback con errores de permisos, billing o verificación persiste estado 
         webhookSubscribed: false,
         errorCode: 'PERMISSION_DENIED',
         errorMessage: 'Meta indicó que faltan permisos para administrar el número.',
+        graphPhoneNumbers: [{
+          id: 'phone-permissions',
+          display_phone_number: '+54 9 11 1111-1111',
+          verified_name: 'Salon permisos',
+        }],
         metadataJson: { errorSource: 'mock' },
       },
     },
@@ -856,6 +990,11 @@ test('callback con errores de permisos, billing o verificación persiste estado 
         webhookSubscribed: false,
         errorCode: 'BILLING_REQUIRED',
         errorMessage: 'Meta requiere método de pago activo antes de completar la conexión.',
+        graphPhoneNumbers: [{
+          id: 'phone-billing',
+          display_phone_number: '+54 9 11 2222-2222',
+          verified_name: 'Salon billing',
+        }],
         metadataJson: { errorSource: 'mock' },
       },
     },
@@ -875,6 +1014,11 @@ test('callback con errores de permisos, billing o verificación persiste estado 
         webhookSubscribed: false,
         errorCode: 'VERIFICATION_PENDING',
         errorMessage: 'La verificación del número sigue pendiente en Meta.',
+        graphPhoneNumbers: [{
+          id: 'phone-verification',
+          display_phone_number: '+54 9 11 3333-3333',
+          verified_name: 'Salon verification',
+        }],
         metadataJson: { errorSource: 'mock' },
       },
     },
@@ -898,6 +1042,11 @@ test('callback con errores de permisos, billing o verificación persiste estado 
         }),
         payload: {
           code: scenario.code,
+          sessionInfo: {
+            wabaId: scenario.result.wabaId,
+            phoneNumberId: scenario.result.phoneNumberId,
+            businessId: 'business-scenario-1',
+          },
         },
       });
 

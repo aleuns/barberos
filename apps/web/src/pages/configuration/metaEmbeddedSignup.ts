@@ -37,6 +37,24 @@ type MetaEmbeddedSignupInput = {
   configId: string | null;
   graphApiVersion?: string | null;
   redirectUri?: string | null;
+  onAuditEvent?: (input: {
+    action: 'OWNER_WHATSAPP_FB_SDK_READY' | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT';
+    metadata: Record<string, unknown>;
+  }) => Promise<void> | void;
+};
+
+type EmbeddedSignupSessionInfo = {
+  wabaId?: string | null;
+  phoneNumberId?: string | null;
+  businessId?: string | null;
+  displayPhoneNumber?: string | null;
+  verifiedName?: string | null;
+};
+
+type EmbeddedSignupMessageSnapshot = {
+  eventType: string | null;
+  rawResultKeys: string[];
+  sessionInfo: EmbeddedSignupSessionInfo | null;
 };
 
 type MetaEmbeddedSignupResult =
@@ -44,7 +62,11 @@ type MetaEmbeddedSignupResult =
     kind: 'completed';
     code: string;
     redirectUri: string | null;
-    sessionInfo: null;
+    sessionInfo: {
+      wabaId?: string | null;
+      phoneNumberId?: string | null;
+      businessId?: string | null;
+    } | null;
   }
   | {
     kind: 'cancelled';
@@ -105,6 +127,123 @@ function captureNextPopupOAuthUrl() {
       return extractPopupOAuthDetails(lastPopupUrl);
     },
   };
+}
+
+function normalizeOptionalString(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function toRecord(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function collectStringValues(value: unknown, keys: string[], results = new Map<string, string>()) {
+  if (!value || typeof value !== 'object') {
+    return results;
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectStringValues(item, keys, results);
+    }
+    return results;
+  }
+
+  const record = value as Record<string, unknown>;
+  for (const [key, candidate] of Object.entries(record)) {
+    if (keys.includes(key)) {
+      const normalized = normalizeOptionalString(candidate);
+      if (normalized) {
+        results.set(key, normalized);
+      }
+    }
+
+    collectStringValues(candidate, keys, results);
+  }
+
+  return results;
+}
+
+function normalizeMetaMessagePayload(payload: unknown) {
+  if (typeof payload === 'string') {
+    try {
+      return JSON.parse(payload) as unknown;
+    } catch {
+      return payload;
+    }
+  }
+
+  return payload;
+}
+
+function resolveMessageEventType(payload: unknown) {
+  const values = collectStringValues(payload, ['event', 'eventType', 'type']);
+  return values.get('event') ?? values.get('eventType') ?? values.get('type') ?? null;
+}
+
+function buildEmbeddedSignupMessageSnapshot(payload: unknown): EmbeddedSignupMessageSnapshot | null {
+  const normalizedPayload = normalizeMetaMessagePayload(payload);
+  const record = toRecord(normalizedPayload);
+  if (!record) {
+    return null;
+  }
+
+  const values = collectStringValues(normalizedPayload, [
+    'waba_id',
+    'wabaId',
+    'whatsapp_business_account_id',
+    'phone_number_id',
+    'phoneNumberId',
+    'business_id',
+    'businessId',
+    'display_phone_number',
+    'displayPhoneNumber',
+    'verified_name',
+    'verifiedName',
+  ]);
+
+  const sessionInfo: EmbeddedSignupSessionInfo | null = values.size > 0
+    ? {
+        wabaId: values.get('waba_id') ?? values.get('wabaId') ?? values.get('whatsapp_business_account_id') ?? null,
+        phoneNumberId: values.get('phone_number_id') ?? values.get('phoneNumberId') ?? null,
+        businessId: values.get('business_id') ?? values.get('businessId') ?? null,
+        displayPhoneNumber: values.get('display_phone_number') ?? values.get('displayPhoneNumber') ?? null,
+        verifiedName: values.get('verified_name') ?? values.get('verifiedName') ?? null,
+      }
+    : null;
+
+  return {
+    eventType: resolveMessageEventType(normalizedPayload),
+    rawResultKeys: Object.keys(record),
+    sessionInfo,
+  };
+}
+
+function isTrustedMetaOrigin(origin: string) {
+  try {
+    const hostname = new URL(origin).hostname.toLowerCase();
+    return hostname.endsWith('facebook.com') || hostname.endsWith('meta.com') || hostname.endsWith('fbcdn.net');
+  } catch {
+    return false;
+  }
+}
+
+async function emitAuditEvent(
+  callback: MetaEmbeddedSignupInput['onAuditEvent'],
+  action: 'OWNER_WHATSAPP_FB_SDK_READY' | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT',
+  metadata: Record<string, unknown>,
+) {
+  if (!callback) {
+    return;
+  }
+
+  try {
+    await callback({ action, metadata });
+  } catch {
+    // Best-effort audit only; connection flow must continue.
+  }
 }
 
 function initFacebookSdk(appId: string, graphApiVersion: string) {
@@ -178,6 +317,12 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
   let sdk: FacebookSdk;
   try {
     sdk = await loadFacebookSdk(appId, graphApiVersion);
+    await emitAuditEvent(input.onAuditEvent, 'OWNER_WHATSAPP_FB_SDK_READY', {
+      sdkLoaded: true,
+      appId,
+      version: graphApiVersion,
+      domain: typeof window !== 'undefined' ? window.location.hostname : null,
+    });
   } catch (error) {
     return {
       kind: 'sdk_error',
@@ -211,6 +356,41 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
 
   return new Promise<MetaEmbeddedSignupResult>((resolve) => {
     const popupCapture = captureNextPopupOAuthUrl();
+    let latestMessageSnapshot: EmbeddedSignupMessageSnapshot | null = null;
+    const handleMessage = (event: MessageEvent) => {
+      if (!isTrustedMetaOrigin(event.origin)) {
+        return;
+      }
+
+      const snapshot = buildEmbeddedSignupMessageSnapshot(event.data);
+      if (!snapshot) {
+        return;
+      }
+
+      latestMessageSnapshot = snapshot;
+    };
+
+    window.addEventListener('message', handleMessage);
+
+    const finalize = async (result: MetaEmbeddedSignupResult) => {
+      window.removeEventListener('message', handleMessage);
+
+      const completedSnapshot = result.kind === 'completed'
+        ? latestMessageSnapshot
+        : null;
+
+      await emitAuditEvent(input.onAuditEvent, 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT', {
+        eventType: completedSnapshot?.eventType ?? result.kind,
+        returnedBusinessId: completedSnapshot?.sessionInfo?.businessId ?? null,
+        returnedWabaId: completedSnapshot?.sessionInfo?.wabaId ?? null,
+        returnedPhoneNumberId: completedSnapshot?.sessionInfo?.phoneNumberId ?? null,
+        returnedCodePresent: result.kind === 'completed',
+        returnedPhoneDisplayNumber: completedSnapshot?.sessionInfo?.displayPhoneNumber ?? null,
+        rawResultKeys: completedSnapshot?.rawResultKeys ?? [],
+      });
+
+      resolve(result);
+    };
 
     sdk.login((response) => {
       const popupDetails = popupCapture.readDetails();
@@ -225,15 +405,21 @@ export async function runMetaEmbeddedSignupFlow(input: MetaEmbeddedSignupInput):
 
       const code = response.authResponse?.code?.trim();
       if (!code) {
-        resolve({ kind: 'cancelled' });
+        void finalize({ kind: 'cancelled' });
         return;
       }
 
-      resolve({
+      void finalize({
         kind: 'completed',
         code,
         redirectUri: popupDetails.popupRedirectUri,
-        sessionInfo: null,
+        sessionInfo: latestMessageSnapshot?.sessionInfo
+          ? {
+              wabaId: latestMessageSnapshot.sessionInfo.wabaId ?? null,
+              phoneNumberId: latestMessageSnapshot.sessionInfo.phoneNumberId ?? null,
+              businessId: latestMessageSnapshot.sessionInfo.businessId ?? null,
+            }
+          : null,
       });
     }, loginOptions);
   });

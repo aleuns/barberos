@@ -41,6 +41,10 @@ type OwnerWhatsAppSettingsProps = {
       businessId?: string | null;
     } | null;
   }) => Promise<void>;
+  onAuditEvent?: (input: {
+    action: 'OWNER_WHATSAPP_FB_SDK_READY' | 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT';
+    metadata: Record<string, unknown>;
+  }) => Promise<void>;
   onDisconnect: () => Promise<void>;
   onSendTest: (input: { to: string; message?: string }) => Promise<void>;
 };
@@ -71,6 +75,7 @@ export function OwnerWhatsAppSettings({
   message,
   onStartEmbeddedSignup,
   onCompleteEmbeddedSignup,
+  onAuditEvent,
   onDisconnect,
   onSendTest,
 }: OwnerWhatsAppSettingsProps) {
@@ -108,9 +113,22 @@ export function OwnerWhatsAppSettings({
         configId: embeddedSignup.clientConfig.configId,
         graphApiVersion: embeddedSignup.graphApiVersion ?? null,
         redirectUri: embeddedSignup.redirectUri ?? null,
+        onAuditEvent,
       });
 
       if (result.kind === 'missing_config' || result.kind === 'sdk_error') {
+        await onAuditEvent?.({
+          action: 'OWNER_WHATSAPP_EMBEDDED_SIGNUP_RESULT',
+          metadata: {
+            eventType: result.kind,
+            returnedBusinessId: null,
+            returnedWabaId: null,
+            returnedPhoneNumberId: null,
+            returnedCodePresent: false,
+            returnedPhoneDisplayNumber: null,
+            rawResultKeys: [],
+          },
+        });
         setConnectFeedback(result.message);
         return;
       }
