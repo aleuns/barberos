@@ -168,6 +168,27 @@ type OwnerWhatsAppChannelResponse = {
   ownerType: 'ACCOUNT';
   useCase: 'TENANT_BOOKING';
   channel: OwnerWhatsAppChannel | null;
+  activeChannelFound: boolean;
+  activeChannel: OwnerWhatsAppChannel | null;
+  latestDisconnectedChannel: OwnerWhatsAppChannel | null;
+  diagnostic: {
+    activeChannelFound: boolean;
+    activeChannelId: string | null;
+    ownerType: 'ACCOUNT';
+    accountId: string | null;
+    barberiaId: string | null;
+    phoneNumberId: string | null;
+    businessAccountId: string | null;
+    displayPhoneNumber: string | null;
+    verifiedName: string | null;
+    status: string;
+    hasChannelSecret: boolean;
+    channelSecretLastFour: string | null;
+    webhookSubscriptionStatus: string;
+    lastError: string | null;
+    disconnectedAt: string | null;
+    replacedByChannelId: string | null;
+  };
 };
 
 type OwnerWhatsAppEmbeddedSignupStartResponse = {
@@ -606,6 +627,7 @@ export function ConfiguracionPage() {
   const [sendingOwnerWhatsAppTest, setSendingOwnerWhatsAppTest] = useState(false);
   const [ownerWhatsAppMessage, setOwnerWhatsAppMessage] = useState<string | null>(null);
   const [ownerWhatsAppChannel, setOwnerWhatsAppChannel] = useState<OwnerWhatsAppChannel | null>(null);
+  const [ownerWhatsAppLatestDisconnectedChannel, setOwnerWhatsAppLatestDisconnectedChannel] = useState<OwnerWhatsAppChannel | null>(null);
   const [processingPlanAction, setProcessingPlanAction] = useState<string | null>(null);
   const [planActionMessage, setPlanActionMessage] = useState<string | null>(null);
   const [planHistory, setPlanHistory] = useState<SubscriptionHistoryRow[]>([]);
@@ -687,7 +709,7 @@ export function ConfiguracionPage() {
   const ownerWhatsAppChannelStatus = useMemo(() => ({
     connected: ownerWhatsAppChannel?.status === 'CONECTADO',
     statusLabel: getOwnerWhatsAppStatusLabel(ownerWhatsAppChannel?.status),
-    displayPhoneNumber: ownerWhatsAppChannel?.displayPhoneNumber ?? null,
+    displayPhoneNumber: ownerWhatsAppChannel?.status === 'CONECTADO' ? ownerWhatsAppChannel.displayPhoneNumber ?? null : null,
   }), [ownerWhatsAppChannel]);
 
   useEffect(() => {
@@ -947,6 +969,7 @@ export function ConfiguracionPage() {
 
         const nextChannel = response.data.channel ?? null;
         setOwnerWhatsAppChannel(nextChannel);
+        setOwnerWhatsAppLatestDisconnectedChannel(response.data.latestDisconnectedChannel ?? null);
         if (!nextChannel || nextChannel.status !== 'CONECTADO') {
           setBookingManagementChannel('EMAIL');
         }
@@ -979,6 +1002,7 @@ export function ConfiguracionPage() {
     const response = await api.get<OwnerWhatsAppChannelResponse>('/me/communications/whatsapp/channel');
     const nextChannel = response.data.channel ?? null;
     setOwnerWhatsAppChannel(nextChannel);
+    setOwnerWhatsAppLatestDisconnectedChannel(response.data.latestDisconnectedChannel ?? null);
     if (!nextChannel || nextChannel.status !== 'CONECTADO') {
       setBookingManagementChannel('EMAIL');
     }
@@ -1894,9 +1918,23 @@ export function ConfiguracionPage() {
             status: ownerWhatsAppChannel.status,
             displayPhoneNumber: ownerWhatsAppChannel.displayPhoneNumber,
             verifiedName: ownerWhatsAppChannel.verifiedName,
+            phoneNumberIdMasked: ownerWhatsAppChannel.phoneNumberIdMasked,
+            businessAccountIdMasked: ownerWhatsAppChannel.wabaIdMasked,
             lastError: ownerWhatsAppChannel.lastError,
             connectedAtLabel: formatDateTime(ownerWhatsAppChannel.connectedAt, locale),
             webhookSubscribedAtLabel: formatDateTime(ownerWhatsAppChannel.webhookSubscribedAt, locale),
+          } : null}
+          latestDisconnectedChannel={ownerWhatsAppLatestDisconnectedChannel ? {
+            statusLabel: getOwnerWhatsAppStatusLabel(ownerWhatsAppLatestDisconnectedChannel.status),
+            status: ownerWhatsAppLatestDisconnectedChannel.status,
+            displayPhoneNumber: ownerWhatsAppLatestDisconnectedChannel.displayPhoneNumber,
+            verifiedName: ownerWhatsAppLatestDisconnectedChannel.verifiedName,
+            phoneNumberIdMasked: ownerWhatsAppLatestDisconnectedChannel.phoneNumberIdMasked,
+            businessAccountIdMasked: ownerWhatsAppLatestDisconnectedChannel.wabaIdMasked,
+            lastError: ownerWhatsAppLatestDisconnectedChannel.lastError,
+            connectedAtLabel: formatDateTime(ownerWhatsAppLatestDisconnectedChannel.connectedAt, locale),
+            webhookSubscribedAtLabel: formatDateTime(ownerWhatsAppLatestDisconnectedChannel.webhookSubscribedAt, locale),
+            disconnectedAtLabel: formatDateTime(ownerWhatsAppLatestDisconnectedChannel.disconnectedAt, locale),
           } : null}
           message={ownerWhatsAppMessage}
           onStartEmbeddedSignup={handleConnectOwnerWhatsApp}

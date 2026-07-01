@@ -7,9 +7,12 @@ type OwnerWhatsAppChannelView = {
   statusLabel: string;
   displayPhoneNumber: string | null;
   verifiedName: string | null;
+  phoneNumberIdMasked?: string | null;
+  businessAccountIdMasked?: string | null;
   lastError: string | null;
   connectedAtLabel: string | null;
   webhookSubscribedAtLabel: string | null;
+  disconnectedAtLabel?: string | null;
 };
 
 type OwnerWhatsAppSettingsProps = {
@@ -19,6 +22,7 @@ type OwnerWhatsAppSettingsProps = {
   disconnecting: boolean;
   sendingTest: boolean;
   channel: OwnerWhatsAppChannelView | null;
+  latestDisconnectedChannel?: OwnerWhatsAppChannelView | null;
   message: string | null;
   onStartEmbeddedSignup: () => Promise<{
     clientConfig: {
@@ -63,6 +67,7 @@ export function OwnerWhatsAppSettings({
   disconnecting,
   sendingTest,
   channel,
+  latestDisconnectedChannel,
   message,
   onStartEmbeddedSignup,
   onCompleteEmbeddedSignup,
@@ -74,6 +79,24 @@ export function OwnerWhatsAppSettings({
   const [connectFeedback, setConnectFeedback] = useState<string | null>(null);
 
   const connected = channel?.status === 'CONECTADO';
+  const hasActiveError = Boolean(channel) && !connected;
+  const primaryStatusLabel = connected
+    ? channel.statusLabel
+    : hasActiveError
+      ? channel?.statusLabel ?? 'Sin conectar'
+      : 'Sin conectar';
+  const primaryStatusTone = connected
+    ? channel?.status
+    : hasActiveError
+      ? channel?.status
+      : 'NO_CONECTADO';
+  const connectButtonLabel = connected
+    ? 'Cambiar número'
+    : channel?.status === 'DESCONECTADO'
+      ? 'Conectar WhatsApp del salón'
+      : hasActiveError
+        ? 'Reconectar'
+        : 'Conectar WhatsApp del salón';
 
   async function handleConnect() {
     try {
@@ -153,7 +176,17 @@ export function OwnerWhatsAppSettings({
                 className="rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
                 onClick={() => void handleConnect()}
               >
-                {starting ? 'Conectando...' : 'Conectar WhatsApp del salón'}
+                {starting ? 'Conectando...' : connectButtonLabel}
+              </button>
+            ) : null}
+            {connected ? (
+              <button
+                type="button"
+                disabled={starting || loading}
+                className="rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold text-stone-700 disabled:opacity-60"
+                onClick={() => void handleConnect()}
+              >
+                {starting ? 'Cambiando...' : 'Cambiar número'}
               </button>
             ) : null}
             {connected ? (
@@ -176,40 +209,61 @@ export function OwnerWhatsAppSettings({
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
             <p className="text-xs uppercase tracking-[0.18em] text-copper">Estado</p>
-            <p className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${statusTone(channel?.status)}`}>{channel?.statusLabel ?? 'No conectado'}</p>
-            <p className="mt-3 text-sm text-stone-600">{connected ? 'Tu WhatsApp está conectado y listo para mensajes operativos del salón.' : 'Todavía no hay un WhatsApp conectado para este salón.'}</p>
+            <p className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${statusTone(primaryStatusTone)}`}>{primaryStatusLabel}</p>
+            <p className="mt-3 text-sm text-stone-600">{connected ? 'Tu WhatsApp está conectado y listo para mensajes operativos del salón.' : hasActiveError ? 'El canal del salón requiere atención antes de volver a operar.' : 'No hay WhatsApp activo para este salón.'}</p>
           </div>
 
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
             <p className="text-xs uppercase tracking-[0.18em] text-copper">Número</p>
-            <p className="mt-3 text-lg font-semibold text-ink">{channel?.displayPhoneNumber ?? 'Sin número conectado'}</p>
-            <p className="mt-2 text-sm text-stone-500">Visible para confirmaciones, recordatorios y cancelaciones si el canal está operativo.</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{connected || hasActiveError ? channel?.displayPhoneNumber ?? 'Sin número conectado' : 'No hay WhatsApp activo para este salón.'}</p>
+            <p className="mt-2 text-sm text-stone-500">Visible para confirmaciones, recordatorios y cancelaciones sólo cuando el canal del salón está operativo.</p>
           </div>
 
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
             <p className="text-xs uppercase tracking-[0.18em] text-copper">Nombre verificado</p>
-            <p className="mt-3 text-lg font-semibold text-ink">{channel?.verifiedName ?? 'Sin nombre verificado'}</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{connected || hasActiveError ? channel?.verifiedName ?? 'Sin nombre verificado' : 'Sin nombre verificado'}</p>
             <p className="mt-2 text-sm text-stone-500">Meta puede mostrar este nombre en lugar del número según el estado del activo.</p>
           </div>
 
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">WABA ID</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{connected || hasActiveError ? channel?.businessAccountIdMasked ?? 'Sin WABA asociado' : 'Sin WABA activo'}</p>
+            <p className="mt-2 text-sm text-stone-500">Identificador de la cuenta de WhatsApp Business devuelto por Meta.</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Phone Number ID</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{connected || hasActiveError ? channel?.phoneNumberIdMasked ?? 'Sin Phone Number ID' : 'Sin Phone Number ID activo'}</p>
+            <p className="mt-2 text-sm text-stone-500">Se usa para enviar mensajes desde el número elegido en Embedded Signup.</p>
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
             <p className="text-xs uppercase tracking-[0.18em] text-copper">Fecha de conexión</p>
-            <p className="mt-3 text-lg font-semibold text-ink">{channel?.connectedAtLabel ?? 'Sin registro todavía'}</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{connected || hasActiveError ? channel?.connectedAtLabel ?? 'Sin registro todavía' : 'Sin registro todavía'}</p>
             <p className="mt-2 text-sm text-stone-500">Se actualiza cuando el canal ACCOUNT queda conectado en Meta.</p>
           </div>
 
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
             <p className="text-xs uppercase tracking-[0.18em] text-copper">Webhook</p>
-            <p className="mt-3 text-lg font-semibold text-ink">{channel?.webhookSubscribedAtLabel ?? 'Sin suscripción registrada'}</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{connected || hasActiveError ? channel?.webhookSubscribedAtLabel ?? 'Sin suscripción registrada' : 'Sin suscripción registrada'}</p>
             <p className="mt-2 text-sm text-stone-500">Referencia interna de la última suscripción operativa asociada al canal.</p>
           </div>
 
           <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 md:col-span-2 xl:col-span-1">
             <p className="text-xs uppercase tracking-[0.18em] text-copper">Último error</p>
-            <p className="mt-3 text-sm font-medium text-ink">{channel?.lastError ?? 'Sin errores registrados'}</p>
+            <p className="mt-3 text-sm font-medium text-ink">{channel?.lastError ?? latestDisconnectedChannel?.lastError ?? 'Sin errores registrados'}</p>
             <p className="mt-2 text-sm text-stone-500">Si Meta o la configuración del entorno bloquean la operación, el último error legible aparece acá.</p>
           </div>
         </div>
+
+        {!connected && latestDisconnectedChannel ? (
+          <div className="mt-6 rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <p className="text-xs uppercase tracking-[0.18em] text-copper">Último canal desconectado</p>
+            <p className="mt-3 text-lg font-semibold text-ink">{latestDisconnectedChannel.displayPhoneNumber ?? 'Sin número visible'}{latestDisconnectedChannel.verifiedName ? ` — ${latestDisconnectedChannel.verifiedName}` : ''}</p>
+            <p className="mt-2 text-sm text-stone-600">Motivo: {latestDisconnectedChannel.lastError ?? 'Sin motivo registrado.'}</p>
+            {latestDisconnectedChannel.disconnectedAtLabel ? <p className="mt-2 text-sm text-stone-500">Desconectado: {latestDisconnectedChannel.disconnectedAtLabel}</p> : null}
+          </div>
+        ) : null}
       </section>
 
       {connected ? (

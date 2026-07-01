@@ -7,6 +7,8 @@ import { resolveCommunicationProvider } from './communication-providers.service'
 import { secretService } from './secret.service';
 import {
   buildWhatsAppChannelSecretEnvironment,
+  getActiveTenantAccountWhatsAppChannel,
+  getLatestTenantAccountWhatsAppChannel,
   getTenantAccountWhatsAppChannel,
   toMaskedWhatsAppChannel,
   upsertAccountWhatsAppChannel,
@@ -691,13 +693,62 @@ export async function getOwnerWhatsAppChannelStatus(input: {
   accountId: string;
   barberiaId: string;
 }) {
-  const channel = await getTenantAccountWhatsAppChannel(input);
+  const activeChannel = await getActiveTenantAccountWhatsAppChannel(input);
+  const latestChannel = await getLatestTenantAccountWhatsAppChannel(input);
+  const currentChannel = activeChannel ?? (latestChannel && latestChannel.status !== 'DESCONECTADO'
+    ? latestChannel
+    : null);
+  const latestDisconnectedChannel = latestChannel && latestChannel.status === 'DESCONECTADO'
+    ? latestChannel
+    : null;
+  const primaryChannel = currentChannel ?? latestDisconnectedChannel ?? latestChannel ?? null;
+  const secretEnvironment = primaryChannel?.id
+    ? buildWhatsAppChannelSecretEnvironment(primaryChannel.id)
+    : null;
+  const maskedSecret = secretEnvironment
+    ? await secretService.getMaskedSecret(whatsappSecretKeys.accessToken, secretEnvironment).catch(() => null)
+    : null;
 
   return {
     provider: 'META_CLOUD' as const,
     ownerType: 'ACCOUNT' as const,
     useCase: 'TENANT_BOOKING' as const,
-    channel: channel ? await toMaskedWhatsAppChannel(channel) : null,
+    channel: currentChannel ? await toMaskedWhatsAppChannel(currentChannel) : null,
+    activeChannelFound: Boolean(activeChannel),
+    activeChannel: activeChannel ? await toMaskedWhatsAppChannel(activeChannel) : null,
+    latestDisconnectedChannel: latestDisconnectedChannel ? await toMaskedWhatsAppChannel(latestDisconnectedChannel) : null,
+    diagnostic: {
+      activeChannelFound: Boolean(activeChannel),
+      activeChannelId: activeChannel?.id ?? null,
+      ownerType: primaryChannel?.ownerType ?? 'ACCOUNT',
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+      phoneNumberId: primaryChannel?.phoneNumberId ?? null,
+      businessAccountId: primaryChannel?.wabaId ?? null,
+      displayPhoneNumber: primaryChannel?.displayPhoneNumber ?? null,
+      verifiedName: primaryChannel?.verifiedName ?? null,
+      status: currentChannel?.status ?? 'NO_CONECTADO',
+      hasChannelSecret: Boolean(maskedSecret),
+      channelSecretLastFour: maskedSecret?.lastFour ?? null,
+      webhookSubscriptionStatus: currentChannel?.webhookSubscribedAt ? 'SUBSCRIBED' : 'NOT_SUBSCRIBED',
+      lastError: primaryChannel?.lastError ?? null,
+      disconnectedAt: latestDisconnectedChannel?.disconnectedAt ?? null,
+      replacedByChannelId: (() => {
+        const metadata = latestDisconnectedChannel?.metadataJson;
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+          return null;
+        }
+
+        const replacement = (metadata as Record<string, unknown>).replacement;
+        if (!replacement || typeof replacement !== 'object' || Array.isArray(replacement)) {
+          return null;
+        }
+
+        return typeof (replacement as Record<string, unknown>).replacedByChannelId === 'string'
+          ? (replacement as Record<string, unknown>).replacedByChannelId as string
+          : null;
+      })(),
+    },
   };
 }
 

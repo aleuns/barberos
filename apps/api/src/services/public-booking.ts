@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedNotifications, createPublicWhatsappLeadNotifications } from './notifications';
 import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import { assertTurnoFitsBarberoConfiguration, enforceOverlapPolicy, validateTurnoReferences } from './turno-reschedule.service';
-import { getTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
+import { getActiveTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
 
 type LoadedPublicLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -963,7 +963,7 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
   const galleryItems = parseGalleryItems(landing.galleryItems).slice(0, 3);
   const assistantEnabled = landing.whatsappAssistantEnabled && landing.bookingWhatsappDestination === 'ASSISTED';
   const accountChannel = assistantEnabled
-    ? await getTenantAccountWhatsAppChannel({
+    ? await getActiveTenantAccountWhatsAppChannel({
         accountId: account.id,
         barberiaId: landing.barberiaId,
       })

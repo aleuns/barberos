@@ -26,10 +26,13 @@ function buildProps(overrides?: Partial<Parameters<typeof OwnerWhatsAppSettings>
       statusLabel: 'Conectado',
       displayPhoneNumber: '+54 9 11 5555-1234',
       verifiedName: 'Barbería Moreno',
+      phoneNumberIdMasked: 'phon***1234',
+      businessAccountIdMasked: 'waba***5678',
       lastError: null,
       connectedAtLabel: '27/06/2026, 23:59',
       webhookSubscribedAtLabel: '27/06/2026, 23:59',
     },
+    latestDisconnectedChannel: null,
     message: null,
     onStartEmbeddedSignup: vi.fn(async () => ({
       clientConfig: {
@@ -62,6 +65,8 @@ describe('OwnerWhatsAppSettings', () => {
     expect(screen.getByText('Tu WhatsApp está conectado y listo para mensajes operativos del salón.')).toBeTruthy();
     expect(screen.getByText('+54 9 11 5555-1234')).toBeTruthy();
     expect(screen.getByText('Barbería Moreno')).toBeTruthy();
+    expect(screen.getByText('waba***5678')).toBeTruthy();
+    expect(screen.getByText('phon***1234')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Enviar mensaje de prueba' })).toBeTruthy();
     expect(screen.queryByText(/access token/i)).toBeNull();
     expect(screen.queryByText(/app secret/i)).toBeNull();
@@ -78,10 +83,40 @@ describe('OwnerWhatsAppSettings', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Todavía no hay un WhatsApp conectado para este salón.')).toBeTruthy();
+    expect(screen.getAllByText('No hay WhatsApp activo para este salón.').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Conectar WhatsApp del salón' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Enviar mensaje de prueba' })).toBeNull();
     expect(document.querySelector('fb\\:login-button')).toBeNull();
+  });
+
+  it('muestra el último canal desconectado como historial y no como canal activo', () => {
+    render(
+      <MemoryRouter>
+        <OwnerWhatsAppSettings
+          {...buildProps({
+            channel: null,
+            latestDisconnectedChannel: {
+              status: 'DESCONECTADO',
+              statusLabel: 'Desconectado',
+              displayPhoneNumber: '+1 555-650-5939',
+              verifiedName: 'Test Number',
+              phoneNumberIdMasked: 'phon***3689',
+              businessAccountIdMasked: 'waba***1735',
+              lastError: 'Desconectado desde Configuración del Owner.',
+              connectedAtLabel: '26/06/2026, 10:00',
+              webhookSubscribedAtLabel: '26/06/2026, 10:00',
+              disconnectedAtLabel: '27/06/2026, 11:30',
+            },
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByText('No hay WhatsApp activo para este salón.').length).toBeGreaterThan(0);
+    expect(screen.getByText('Último canal desconectado')).toBeTruthy();
+    expect(screen.getByText('+1 555-650-5939 — Test Number')).toBeTruthy();
+    expect(screen.getByText('Motivo: Desconectado desde Configuración del Owner.')).toBeTruthy();
+    expect(screen.queryByText('Número conectado: +1 555-650-5939')).toBeNull();
   });
 
   it('envía la prueba con el número destino y el mensaje opcional', () => {

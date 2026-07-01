@@ -831,7 +831,46 @@ export async function listBarberiaWhatsAppChannels(barberiaId: string) {
   return records.map(serializeDatabaseChannel);
 }
 
+export async function getActiveTenantAccountWhatsAppChannel(input: { accountId: string; barberiaId: string }) {
+  const activeRecord = await prisma.whatsAppChannel.findFirst({
+    where: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+      status: 'CONECTADO',
+    },
+    orderBy: [{ connectedAt: 'desc' }, { createdAt: 'desc' }],
+  });
+
+  if (activeRecord) {
+    return serializeDatabaseChannel(activeRecord);
+  }
+
+  return null;
+}
+
 export async function getTenantAccountWhatsAppChannel(input: { accountId: string; barberiaId: string }) {
+  const activeChannel = await getActiveTenantAccountWhatsAppChannel(input);
+
+  if (activeChannel) {
+    return activeChannel;
+  }
+
+  const fallbackRecord = await prisma.whatsAppChannel.findFirst({
+    where: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+    },
+    orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+  });
+
+  return fallbackRecord ? serializeDatabaseChannel(fallbackRecord) : null;
+}
+
+export async function getLatestTenantAccountWhatsAppChannel(input: { accountId: string; barberiaId: string }) {
   const record = await prisma.whatsAppChannel.findFirst({
     where: {
       ownerType: 'ACCOUNT',
@@ -839,7 +878,7 @@ export async function getTenantAccountWhatsAppChannel(input: { accountId: string
       accountId: input.accountId,
       barberiaId: input.barberiaId,
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
   });
 
   return record ? serializeDatabaseChannel(record) : null;
@@ -865,22 +904,39 @@ export async function upsertAccountWhatsAppChannel(input: {
     throw buildOperationalError('El canal ACCOUNT requiere cuenta y barbería asociadas.', 'WHATSAPP_ACCOUNT_CHANNEL_TENANT_REQUIRED');
   }
 
-  const existing = await prisma.whatsAppChannel.findFirst({
+  const tenantRecords = await prisma.whatsAppChannel.findMany({
     where: {
       ownerType: 'ACCOUNT',
       useCase: 'TENANT_BOOKING',
-      OR: [
-        { accountId: input.accountId, barberiaId: input.barberiaId },
-        ...(input.phoneNumberId ? [{ phoneNumberId: input.phoneNumberId }] : []),
-        ...(input.wabaId ? [{ accountId: input.accountId, wabaId: input.wabaId }] : []),
-      ],
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
   });
 
-  if (existing && (existing.accountId !== input.accountId || existing.barberiaId !== input.barberiaId)) {
+  const conflictingByPhone = input.phoneNumberId
+    ? await prisma.whatsAppChannel.findUnique({
+        where: { phoneNumberId: input.phoneNumberId },
+      })
+    : null;
+
+  if (conflictingByPhone && (conflictingByPhone.accountId !== input.accountId || conflictingByPhone.barberiaId !== input.barberiaId)) {
     throw buildOperationalError('Ese canal WhatsApp ya está asociado a otro tenant.', 'WHATSAPP_ACCOUNT_CHANNEL_TENANT_CONFLICT');
   }
+
+  const existing = tenantRecords.find((record) => {
+    if (input.phoneNumberId) {
+      return record.phoneNumberId === input.phoneNumberId;
+    }
+
+    if (input.wabaId) {
+      return record.wabaId === input.wabaId;
+    }
+
+    return false;
+  }) ?? (conflictingByPhone && conflictingByPhone.accountId === input.accountId && conflictingByPhone.barberiaId === input.barberiaId
+    ? conflictingByPhone
+    : null);
 
   const now = new Date();
   const persisted = existing
@@ -929,6 +985,30 @@ export async function upsertAccountWhatsAppChannel(input: {
         },
       });
 
+  const replacedRecords = tenantRecords.filter((record) => record.id !== persisted.id);
+  for (const record of replacedRecords) {
+    const previousMetadata = record.metadataJson && typeof record.metadataJson === 'object' && !Array.isArray(record.metadataJson)
+      ? record.metadataJson as Record<string, unknown>
+      : {};
+
+    await prisma.whatsAppChannel.update({
+      where: { id: record.id },
+      data: {
+        status: 'DESCONECTADO',
+        disconnectedAt: record.disconnectedAt ?? now,
+        lastError: record.lastError ?? 'Reemplazado por un nuevo canal del salón.',
+        metadataJson: {
+          ...previousMetadata,
+          replacement: {
+            replacedByChannelId: persisted.id,
+            replacedAt: now.toISOString(),
+            reason: 'owner_channel_replaced',
+          },
+        },
+      },
+    });
+  }
+
   if (input.accessToken && persisted.id) {
     await secretService.setSecret({
       key: whatsappSecretKeys.accessToken,
@@ -968,14 +1048,22 @@ export async function disconnectAccountWhatsAppChannel(input: {
   requestedByUserId: string;
   reason?: string | null;
 }) {
-  const existing = await prisma.whatsAppChannel.findFirst({
-    where: {
-      ownerType: 'ACCOUNT',
-      useCase: 'TENANT_BOOKING',
-      accountId: input.accountId,
-      barberiaId: input.barberiaId,
-    },
-    orderBy: { createdAt: 'asc' },
+  const active = await getActiveTenantAccountWhatsAppChannel({
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+  });
+  const latest = await getLatestTenantAccountWhatsAppChannel({
+    accountId: input.accountId,
+    barberiaId: input.barberiaId,
+  });
+  const existingId = active?.id ?? latest?.id ?? null;
+
+  if (!existingId) {
+    return null;
+  }
+
+  const existing = await prisma.whatsAppChannel.findUnique({
+    where: { id: existingId },
   });
 
   if (!existing) {

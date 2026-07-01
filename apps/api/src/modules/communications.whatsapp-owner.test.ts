@@ -16,6 +16,7 @@ import {
   exchangeEmbeddedSignupCodeForTests,
   setWhatsAppEmbeddedSignupAdapterForTests,
   type EmbeddedSignupAdapter,
+  type EmbeddedSignupExchangeResult,
 } from '../services/whatsapp-embedded-signup.service';
 
 const previousEncryptionKey = env.SYSTEM_SECRET_ENCRYPTION_KEY;
@@ -605,8 +606,17 @@ test('owner solo consulta su canal y la respuesta de estado no expone secretos',
     });
 
     assert.equal(ownerResponse.statusCode, 200);
-    const ownerBody = ownerResponse.json() as { channel: Record<string, unknown> | null };
+    const ownerBody = ownerResponse.json() as {
+      channel: Record<string, unknown> | null;
+      activeChannelFound: boolean;
+      activeChannel: Record<string, unknown> | null;
+      latestDisconnectedChannel: Record<string, unknown> | null;
+      diagnostic: Record<string, unknown>;
+    };
     assert.ok(ownerBody.channel);
+    assert.equal(ownerBody.activeChannelFound, true);
+    assert.ok(ownerBody.activeChannel);
+    assert.equal(ownerBody.latestDisconnectedChannel, null);
     assert.equal(ownerBody.channel?.ownerType, 'ACCOUNT');
     assert.equal(ownerBody.channel?.accountId, fixture.accountId);
     assert.equal(ownerBody.channel?.barberiaId, fixture.barberiaId);
@@ -614,6 +624,10 @@ test('owner solo consulta su canal y la respuesta de estado no expone secretos',
     assert.equal('phoneNumberId' in (ownerBody.channel ?? {}), false);
     assert.equal('accessToken' in (ownerBody.channel ?? {}), false);
     assert.equal('verifyToken' in (ownerBody.channel ?? {}), false);
+    assert.equal(ownerBody.diagnostic.activeChannelFound, true);
+    assert.equal(ownerBody.diagnostic.accountId, fixture.accountId);
+    assert.equal(ownerBody.diagnostic.barberiaId, fixture.barberiaId);
+    assert.equal(ownerBody.diagnostic.hasChannelSecret, false);
 
     const otherResponse = await app.inject({
       method: 'GET',
@@ -626,9 +640,172 @@ test('owner solo consulta su canal y la respuesta de estado no expone secretos',
     });
 
     assert.equal(otherResponse.statusCode, 200);
-    const otherBody = otherResponse.json() as { channel: unknown };
+    const otherBody = otherResponse.json() as { channel: unknown; activeChannelFound: boolean; latestDisconnectedChannel: unknown };
     assert.equal(otherBody.channel, null);
+    assert.equal(otherBody.activeChannelFound, false);
+    assert.equal(otherBody.latestDisconnectedChannel, null);
   } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('status owner separa canal activo nulo de historial desconectado', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      provider: 'META_CLOUD',
+      status: 'DESCONECTADO',
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      wabaId: 'waba-disconnected-owner',
+      phoneNumberId: 'phone-disconnected-owner',
+      displayPhoneNumber: '+1 555-650-5939',
+      verifiedName: 'Test Number',
+      disconnectedAt: new Date('2026-06-27T14:30:00.000Z'),
+      lastError: 'Desconectado desde Configuración del Owner.',
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/me/communications/whatsapp/channel',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      channel: null;
+      activeChannelFound: boolean;
+      activeChannel: null;
+      latestDisconnectedChannel: { displayPhoneNumber: string | null; verifiedName: string | null; lastError: string | null; status: string } | null;
+      diagnostic: { activeChannelFound: boolean; displayPhoneNumber: string | null; status: string; lastError: string | null };
+    };
+
+    assert.equal(body.channel, null);
+    assert.equal(body.activeChannelFound, false);
+    assert.equal(body.activeChannel, null);
+    assert.equal(body.latestDisconnectedChannel?.status, 'DESCONECTADO');
+    assert.equal(body.latestDisconnectedChannel?.displayPhoneNumber, '+1 555-650-5939');
+    assert.equal(body.latestDisconnectedChannel?.verifiedName, 'Test Number');
+    assert.equal(body.latestDisconnectedChannel?.lastError, 'Desconectado desde Configuración del Owner.');
+    assert.equal(body.diagnostic.activeChannelFound, false);
+    assert.equal(body.diagnostic.displayPhoneNumber, '+1 555-650-5939');
+    assert.equal(body.diagnostic.status, 'NO_CONECTADO');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cambiar número conserva historial y deja un único canal ACCOUNT activo', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  const results: EmbeddedSignupExchangeResult[] = [
+    {
+      accessToken: 'owner-access-token-old',
+      wabaId: '291674968201735',
+      phoneNumberId: '1133737526493689',
+      displayPhoneNumber: '+1 555-650-5939',
+      verifiedName: 'Test Number',
+      permissionState: 'GRANTED',
+      billingState: 'ACTIVE',
+      verificationState: 'VERIFIED',
+      webhookSubscribed: true,
+      errorCode: null,
+      errorMessage: null,
+      metadataJson: { source: 'test-old' },
+    },
+    {
+      accessToken: 'owner-access-token-new',
+      wabaId: '291674968201735',
+      phoneNumberId: 'real-phone-number-id-4509',
+      displayPhoneNumber: '+54 9 291 444 4509',
+      verifiedName: 'Barberos Fashion',
+      permissionState: 'GRANTED',
+      billingState: 'ACTIVE',
+      verificationState: 'VERIFIED',
+      webhookSubscribed: true,
+      errorCode: null,
+      errorMessage: null,
+      metadataJson: { source: 'test-new' },
+    },
+  ];
+
+  setWhatsAppEmbeddedSignupAdapterForTests({
+    async exchangeCodeAndLoadAssets() {
+      const next = results.shift();
+      assert.ok(next);
+      return next;
+    },
+  });
+
+  try {
+    for (const code of ['old-channel', 'new-channel']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/me/communications/whatsapp/embedded-signup/callback',
+        headers: authHeader(app, {
+          id: fixture.ownerId,
+          email: fixture.ownerEmail,
+          barberiaId: fixture.barberiaId,
+        }),
+        payload: { code },
+      });
+
+      assert.equal(response.statusCode, 200);
+    }
+
+    const channels = await prisma.whatsAppChannel.findMany({
+      where: {
+        ownerType: 'ACCOUNT',
+        useCase: 'TENANT_BOOKING',
+        accountId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    assert.equal(channels.length, 2);
+    assert.equal(channels[0]?.status, 'DESCONECTADO');
+    assert.equal(channels[0]?.displayPhoneNumber, '+1 555-650-5939');
+    assert.equal(channels[1]?.status, 'CONECTADO');
+    assert.equal(channels[1]?.displayPhoneNumber, '+54 9 291 444 4509');
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/me/communications/whatsapp/channel',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      activeChannelFound: boolean;
+      activeChannel: { displayPhoneNumber: string | null; verifiedName: string | null; status: string } | null;
+      latestDisconnectedChannel: { displayPhoneNumber: string | null; status: string } | null;
+    };
+    assert.equal(body.activeChannelFound, true);
+    assert.equal(body.activeChannel?.status, 'CONECTADO');
+    assert.equal(body.activeChannel?.displayPhoneNumber, '+54 9 291 444 4509');
+    assert.equal(body.activeChannel?.verifiedName, 'Barberos Fashion');
+    assert.equal(body.latestDisconnectedChannel?.status, 'DESCONECTADO');
+    assert.equal(body.latestDisconnectedChannel?.displayPhoneNumber, '+1 555-650-5939');
+  } finally {
+    setWhatsAppEmbeddedSignupAdapterForTests(null);
     await cleanupFixture(fixture);
     await app.close();
   }
