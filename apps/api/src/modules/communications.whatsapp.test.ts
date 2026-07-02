@@ -1692,6 +1692,7 @@ test('mismo wa_id entrando por canal PLATFORM y ACCOUNT crea dos threads distint
   setWhatsAppEnv('99887766554433221100ffeeddccbbaa');
   const app = await buildServer();
   const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
   const waId = '5491100011112';
   const platformRawBody = JSON.stringify({
     object: 'whatsapp_business_account',
@@ -1703,6 +1704,11 @@ test('mismo wa_id entrando por canal PLATFORM y ACCOUNT crea dos threads distint
   });
 
   try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.account-dual-outbound-1' }], contacts: [{ wa_id: waId }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof globalThis.fetch;
+
     const platformResponse = await app.inject({
       method: 'POST',
       url: '/api/communications/whatsapp/webhook',
@@ -1737,6 +1743,7 @@ test('mismo wa_id entrando por canal PLATFORM y ACCOUNT crea dos threads distint
       [fixture.accountChannelId, fixture.platformChannelId].sort(),
     );
   } finally {
+    globalThis.fetch = previousFetch;
     await cleanupChannelRoutingFixture(fixture);
     await app.close();
   }
@@ -1786,6 +1793,7 @@ test('inbound por canal ACCOUNT persistido usa whatsappChannelId y clave scopead
   setWhatsAppEnv('7766554433221100ffeeddccbbaa9988');
   const app = await buildServer();
   const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
   const waId = '5491100011114';
   const rawBody = JSON.stringify({
     object: 'whatsapp_business_account',
@@ -1793,6 +1801,11 @@ test('inbound por canal ACCOUNT persistido usa whatsappChannelId y clave scopead
   });
 
   try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.account-scope-outbound-1' }], contacts: [{ wa_id: waId }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof globalThis.fetch;
+
     const response = await app.inject({
       method: 'POST',
       url: '/api/communications/whatsapp/webhook',
@@ -1819,6 +1832,7 @@ test('inbound por canal ACCOUNT persistido usa whatsappChannelId y clave scopead
     assert.equal(thread.barberiaId, fixture.barberiaId);
     assert.equal(webhookEvent.whatsappChannelId, fixture.accountChannelId);
   } finally {
+    globalThis.fetch = previousFetch;
     await cleanupChannelRoutingFixture(fixture);
     await app.close();
   }
@@ -1828,6 +1842,7 @@ test('routing inbound ACCOUNT depende de phone_number_id y no del whatsapp publi
   setWhatsAppEnv('66554433221100ffeeddccbbaa998877');
   const app = await buildServer();
   const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
   const waId = '5491100011115';
   const rawBody = JSON.stringify({
     object: 'whatsapp_business_account',
@@ -1846,6 +1861,11 @@ test('routing inbound ACCOUNT depende de phone_number_id y no del whatsapp publi
         title: 'Landing con whatsapp distinto',
       },
     });
+
+    globalThis.fetch = (async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.account-scope-landing-independent-outbound-1' }], contacts: [{ wa_id: waId }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof globalThis.fetch;
 
     const response = await app.inject({
       method: 'POST',
@@ -1870,6 +1890,7 @@ test('routing inbound ACCOUNT depende de phone_number_id y no del whatsapp publi
     assert.equal(thread.whatsappChannelId, fixture.accountChannelId);
     assert.equal(webhookEvent.whatsappChannelId, fixture.accountChannelId);
   } finally {
+    globalThis.fetch = previousFetch;
     await cleanupChannelRoutingFixture(fixture);
     await app.close();
   }
@@ -1905,7 +1926,7 @@ test('inbound por canal ACCOUNT con asistente activo crea sesión y responde men
   globalThis.fetch = (async (_input, init) => {
     const body = JSON.parse(String(init?.body ?? '{}')) as { messaging_product: string; text?: { body?: string } };
     assert.equal(body.messaging_product, 'whatsapp');
-    assert.match(body.text?.body ?? '', /Elegí una opción:/);
+    assert.match(body.text?.body ?? '', /¿En qué puedo ayudarte\?/);
     return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-account-assistant-1' }], contacts: [{ wa_id: '5491100011120' }] }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -1942,11 +1963,120 @@ test('inbound por canal ACCOUNT con asistente activo crea sesión y responde men
     assert.equal(session.barberiaId, fixture.barberiaId);
     assert.equal(session.source, 'LANDING_WHATSAPP');
     assert.equal(session.state, 'STARTED');
-    assert.match(outbound.textBody ?? '', /1\. Reservar turno/);
-    assert.match(outbound.textBody ?? '', /3\. Hablar con una persona/);
+    assert.match(outbound.textBody ?? '', /1\. Sacar un turno/);
+    assert.match(outbound.textBody ?? '', /4\. Hablar con el salón/);
   } finally {
     globalThis.fetch = previousFetch;
     await prisma.landingConfig.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cliente sin reserva escribe Hola en ACCOUNT y recibe menú principal aunque no haya landing publicada', async () => {
+  setWhatsAppEnv('aa66554433221100ffeeddccbbaa9977');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-account-no-landing-hello-1' }], contacts: [{ wa_id: '5491100011190' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const rawBody = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: '5491100011190',
+      messageId: 'wamid.account-no-landing-hello-1',
+      text: 'Hola',
+      profileName: 'Cliente Menu',
+      timestamp: '1717601004',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(sentTexts.length, 1);
+    assert.match(sentTexts[0] ?? '', /¿En qué puedo ayudarte\?/);
+    assert.match(sentTexts[0] ?? '', /1\. Sacar un turno/);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011190' } });
+    const outbound = await prisma.conversationMessage.findFirstOrThrow({
+      where: { threadId: thread.id, direction: 'OUTBOUND' },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.match(outbound.textBody ?? '', /Hablar con el salón/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cliente sin reserva escribe Reservar en ACCOUNT y recibe feedback outbound aunque no haya landing publicada', async () => {
+  setWhatsAppEnv('aa66554433221100ffeeddccbbaa9976');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-account-no-landing-book-1' }], contacts: [{ wa_id: '5491100011191' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const rawBody = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: '5491100011191',
+      messageId: 'wamid.account-no-landing-book-1',
+      text: 'Reservar',
+      profileName: 'Cliente Book',
+      timestamp: '1717601005',
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(sentTexts.length, 1);
+    assert.match(sentTexts[0] ?? '', /reservas automáticas|¿En qué puedo ayudarte\?/i);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011191' } });
+    const outbound = await prisma.conversationMessage.findFirstOrThrow({
+      where: { threadId: thread.id, direction: 'OUTBOUND' },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    assert.ok(outbound.textBody);
+  } finally {
+    globalThis.fetch = previousFetch;
     await cleanupChannelRoutingFixture(fixture);
     await app.close();
   }
@@ -2113,7 +2243,7 @@ test('inbound por canal ACCOUNT con comando humano marca handoff y corta automat
 
     assert.equal(session.state, 'HANDED_TO_HUMAN');
     assert.equal(sentBodies.length, 1);
-    assert.match(sentBodies[0] ?? '', /dejamos de automatizar/);
+    assert.match(sentBodies[0] ?? '', /Te van a responder por este WhatsApp/);
     assert.match(notification.title, /atención humana/i);
   } finally {
     globalThis.fetch = previousFetch;
@@ -2644,6 +2774,7 @@ test('si ya existe una reserva futura en ese WhatsApp ofrece gestionarla antes d
     assert.match(sentTexts[0] ?? '', /Veo que ya tenés una solicitud próxima/);
     assert.match(sentTexts[0] ?? '', /1\. Ver \/ gestionar online/);
     assert.match(sentTexts[0] ?? '', /4\. Sacar otro turno/);
+    assert.match(sentTexts[0] ?? '', /5\. Hablar con el salón/);
     assert.match(sentTexts[1] ?? '', /enlace seguro/i);
     assert.match(sentTexts[1] ?? '', /\/booking\//);
 
@@ -2655,6 +2786,63 @@ test('si ya existe una reserva futura en ese WhatsApp ofrece gestionarla antes d
 
     const accessToken = await prisma.publicBookingAccessToken.findFirst({ where: { barberiaId: fixture.barberiaId } });
     assert.ok(accessToken);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cliente con solicitud futura activa escribe Hola y recibe menú de gestión existente', async () => {
+  setWhatsAppEnv('b066554433221100ffeeddccbbaa9975');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerName: 'Cliente Hola',
+      customerPhone: '5491100011192',
+      contactPhoneNormalized: '5491100011192',
+      requestedStartsAt: new Date('2030-07-10T14:00:00.000Z'),
+      requestedEndsAt: new Date('2030-07-10T14:30:00.000Z'),
+      status: 'PENDING',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011192',
+      whatsappContactId: '5491100011192',
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-existing-booking-hello-1' }], contacts: [{ wa_id: '5491100011192' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const rawBody = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011192', messageId: 'wamid.existing-booking-hello-1', text: 'Hola', profileName: 'Cliente Hola' });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(sentTexts[0] ?? '', /Veo que ya tenés una solicitud próxima/);
+    assert.doesNotMatch(sentTexts[0] ?? '', /¿En qué puedo ayudarte\?/);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -4795,7 +4983,7 @@ test('mensaje de reserva en PLATFORM activa guardrail institucional', async () =
   }
 });
 
-test('mensaje en ACCOUNT no dispara el bot institucional', async () => {
+test('mensaje en ACCOUNT responde con el asistente del salón y no usa el bot institucional PLATFORM', async () => {
   setWhatsAppEnv('3399aabbccddeeff0011223344556677');
   const app = await buildServer();
   const fixture = await createChannelRoutingFixture();
@@ -4810,7 +4998,10 @@ test('mensaje en ACCOUNT no dispara el bot institucional', async () => {
 
   globalThis.fetch = (async () => {
     fetchCalled = true;
-    throw new Error('fetch should not be called');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.bot-account-outbound-1' }], contacts: [{ wa_id: '5491100099994' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
   }) as typeof globalThis.fetch;
 
   try {
@@ -4825,17 +5016,17 @@ test('mensaje en ACCOUNT no dispara el bot institucional', async () => {
     });
 
     assert.equal(response.statusCode, 200);
-    assert.equal(fetchCalled, false);
+    assert.equal(fetchCalled, true);
 
     const outboundCount = await prisma.conversationMessage.count({
       where: {
-        externalMessageId: {
-          startsWith: 'wamid.bot-',
+        thread: {
+          externalContactId: '5491100099994',
         },
         direction: 'OUTBOUND',
       },
     });
-    assert.equal(outboundCount, 0);
+    assert.equal(outboundCount, 1);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupChannelRoutingFixture(fixture);

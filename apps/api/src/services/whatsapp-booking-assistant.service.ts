@@ -28,11 +28,14 @@ const sourceCodePattern = /\b(?:origen|source|c[oó]digo\s+de\s+origen)[:\s-]*(L
 
 type AssistantCommand = 'BOOK' | 'MANAGE' | 'MENU' | 'HANDOFF' | 'CANCEL' | 'NONE';
 
-type AssistantFlowContext = {
+type AssistantMenuContext = {
   businessName: string;
   publicBusinessName: string;
   assistantBusinessName: string;
   businessLabel: string;
+};
+
+type AssistantFlowContext = AssistantMenuContext & {
   landing: LoadedPublicLanding;
 };
 
@@ -165,11 +168,11 @@ function resolveCommand(text: string): AssistantCommand {
     return 'CANCEL';
   }
 
-  if (['1', 'reservar', 'reserva', 'turno', 'turnos', 'sacar turno', 'agendar'].some((token) => normalized === token || normalized.includes(token))) {
+  if (['reservar', 'reserva', 'turno', 'turnos', 'sacar turno', 'agendar'].some((token) => normalized === token || normalized.includes(token))) {
     return 'BOOK';
   }
 
-  if (['2', 'gestionar', 'mi turno', 'ver mi turno', 'ver turno'].some((token) => normalized === token || normalized.includes(token))) {
+  if (['gestionar', 'mi turno', 'ver mi turno', 'ver turno'].some((token) => normalized === token || normalized.includes(token))) {
     return 'MANAGE';
   }
 
@@ -178,6 +181,36 @@ function resolveCommand(text: string): AssistantCommand {
   }
 
   return 'NONE';
+}
+
+function resolveStartMenuIntent(text: string) {
+  const normalized = normalizeCommandText(text);
+
+  if (!normalized) {
+    return 'NONE' as const;
+  }
+
+  if (normalized === '1' || ['reservar', 'reserva', 'turno', 'turnos', 'sacar turno', 'agendar'].some((token) => normalized === token || normalized.includes(token))) {
+    return 'BOOK' as const;
+  }
+
+  if (normalized === '2' || normalized.includes('servicio')) {
+    return 'SERVICES' as const;
+  }
+
+  if (normalized === '3' || normalized.includes('horario') || normalized.includes('direccion') || normalized.includes('dirección') || normalized.includes('donde') || normalized.includes('dónde')) {
+    return 'LOCATION' as const;
+  }
+
+  if (normalized === '4' || normalized.includes('hablar con el salon') || normalized.includes('hablar con el salón') || normalized.includes('humano') || normalized.includes('persona')) {
+    return 'HANDOFF' as const;
+  }
+
+  if (['ayuda', 'menu', 'inicio'].some((token) => normalized === token || normalized.includes(token))) {
+    return 'MENU' as const;
+  }
+
+  return 'NONE' as const;
 }
 
 function isExplicitBookingRestartText(text: string) {
@@ -273,20 +306,21 @@ function resolveResumeIntent(text: string): AssistantResumeIntent {
   return 'NONE';
 }
 
-function buildInitialMenu(context: AssistantFlowContext) {
+function buildInitialMenu(context: AssistantMenuContext) {
   return [
-    `Hola, soy el asistente de turnos de ${context.assistantBusinessName}.`,
+    `¡Hola! Bienvenido/a a ${context.publicBusinessName}.`,
+    `Soy el asistente de turnos de ${context.assistantBusinessName}.`,
     '',
-    'Elegí una opción:',
-    '1. Reservar turno',
-    '2. Ver o gestionar mi turno',
-    '3. Hablar con una persona',
+    '¿En qué puedo ayudarte?',
     '',
-    'También podés escribir: reservar, turno, humano, ayuda o cancelar.',
+    '1. Sacar un turno',
+    '2. Ver servicios',
+    '3. Ver horarios y dirección',
+    '4. Hablar con el salón',
   ].join('\n');
 }
 
-function buildBookingWelcome(context: AssistantFlowContext) {
+function buildBookingWelcome(context: AssistantMenuContext) {
   const lines = [
     `¡Hola! Bienvenido/a a ${context.publicBusinessName}.`,
     `Soy el asistente de turnos de ${context.assistantBusinessName}. Te voy a ayudar a reservar en pocos pasos.`,
@@ -297,6 +331,19 @@ function buildBookingWelcome(context: AssistantFlowContext) {
   }
 
   return lines.join('\n');
+}
+
+function buildNonTextMenuReply(context: AssistantMenuContext) {
+  return ['Recibimos tu mensaje. Para ayudarte más rápido, elegí una opción:', '', buildInitialMenu(context)].join('\n');
+}
+
+function buildBookingUnavailableReply(context: AssistantMenuContext) {
+  return [
+    `Todavía no puedo tomar reservas automáticas en ${context.publicBusinessName} desde este chat.`,
+    'Si querés, elegí 4 para hablar con el salón.',
+    '',
+    buildInitialMenu(context),
+  ].join('\n');
 }
 
 function prependWelcome(welcome: string, prompt: string) {
@@ -724,7 +771,7 @@ function buildExistingFutureBookingReply(params: {
   const startsAt = `${formatDateLabel(getLocalDateString(params.booking.startsAt, DEFAULT_BUSINESS_TIME_ZONE))} ${params.booking.startsAt.toISOString().slice(11, 16)}`;
 
   const lines = [
-    params.booking.subjectLabel,
+    `Hola${params.booking.customerName ? ` ${params.booking.customerName}` : ''}. ${params.booking.subjectLabel.replace(/:$/, '')} en ${params.booking.branchName}:`,
     '',
     `Fecha y hora: ${startsAt}`,
     `Servicio: ${params.booking.serviceName}`,
@@ -737,6 +784,7 @@ function buildExistingFutureBookingReply(params: {
     '2. Cambiar turno',
     '3. Cancelar turno',
     '4. Sacar otro turno',
+    '5. Hablar con el salón',
   ];
 
   if (params.portalUrl) {
@@ -1027,6 +1075,10 @@ function resolveExistingBookingPromptIntent(text: string) {
 
   if (normalized === '4' || normalized.includes('reservar otro') || normalized.includes('otro turno')) {
     return 'BOOK' as const;
+  }
+
+  if (normalized === '5' || normalized.includes('hablar con el salon') || normalized.includes('hablar con el salón')) {
+    return 'HANDOFF' as const;
   }
 
   if (normalized.includes('humano') || normalized.includes('persona')) {
@@ -1733,6 +1785,43 @@ function resolveOptionSelection(text: string, options: AssistantOption[]) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+async function loadAssistantMenuContext(barberiaId: string) {
+  const barberia = await prisma.barberia.findUnique({
+    where: { id: barberiaId },
+    select: {
+      nombre: true,
+      cuenta: {
+        select: {
+          businessName: true,
+        },
+      },
+    },
+  });
+
+  if (!barberia) {
+    return {
+      businessName: 'tu salón',
+      publicBusinessName: 'tu salón',
+      assistantBusinessName: 'tu salón',
+      businessLabel: 'salón',
+    } satisfies AssistantMenuContext;
+  }
+
+  const publicBusinessName = barberia.nombre?.trim()
+    || barberia.cuenta?.businessName?.trim()
+    || 'tu salón';
+  const assistantBusinessName = barberia.cuenta?.businessName?.trim()
+    || barberia.nombre?.trim()
+    || 'tu salón';
+
+  return {
+    businessName: assistantBusinessName,
+    publicBusinessName,
+    assistantBusinessName,
+    businessLabel: 'salón',
+  } satisfies AssistantMenuContext;
+}
+
 async function loadAssistantFlowContext(barberiaId: string) {
   const landingConfig = await prisma.landingConfig.findUnique({
     where: { barberiaId },
@@ -1780,6 +1869,71 @@ async function loadAssistantFlowContext(barberiaId: string) {
     businessLabel: 'salón',
     landing,
   } satisfies AssistantFlowContext;
+}
+
+function buildServicesReply(menuContext: AssistantMenuContext, flowContext: AssistantFlowContext | null) {
+  if (!flowContext) {
+    return ['Estos son los servicios disponibles del salón. Si querés verlos en detalle o reservar, elegí 1 o hablá con el salón con la opción 4.', '', buildInitialMenu(menuContext)].join('\n');
+  }
+
+  const branch = resolveBranchRequirement(flowContext.landing, null) ?? resolveVisibleBranches(flowContext.landing)[0] ?? null;
+  const services = branch
+    ? resolveServicesForLanding(flowContext.landing, branch).filter((service) => service.isPublicBookable)
+    : [];
+
+  if (services.length === 0) {
+    return ['Ahora no veo servicios públicos configurados para reservar desde este chat.', '', buildInitialMenu(menuContext)].join('\n');
+  }
+
+  const serviceLines = services.slice(0, 12).map((service, index) => `${index + 1}. ${service.name}`);
+  return ['Estos son algunos servicios disponibles:', '', ...serviceLines, '', 'Si querés sacar un turno, elegí 1.', '', buildInitialMenu(menuContext)].join('\n');
+}
+
+function buildLocationReply(menuContext: AssistantMenuContext, flowContext: AssistantFlowContext | null) {
+  if (!flowContext) {
+    return ['Podés escribirnos por este WhatsApp y el salón te comparte su ubicación y horarios.', '', buildInitialMenu(menuContext)].join('\n');
+  }
+
+  const branches = resolveVisibleBranches(flowContext.landing);
+  if (branches.length === 0) {
+    return ['Ahora no veo sucursales públicas configuradas para mostrar por este chat.', '', buildInitialMenu(menuContext)].join('\n');
+  }
+
+  const lines = branches.slice(0, 5).flatMap((branch, index) => [
+    `${index + 1}. ${branch.nombre}`,
+    branch.publicAddressVisible && branch.direccion ? `Dirección: ${branch.direccion}` : 'Dirección: consultar con el salón',
+  ]);
+
+  return ['Estas son las sucursales disponibles:', '', ...lines, '', 'Si querés sacar un turno, elegí 1.', '', buildInitialMenu(menuContext)].join('\n');
+}
+
+async function handoffToSalon(params: {
+  session: WhatsAppBookingSession;
+  input: HandleAccountWhatsAppBookingAssistantInput;
+  messagePreview: string;
+}) {
+  const handedSession = await updateSessionState(params.session.id, {
+    state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
+    handedToHumanAt: params.input.occurredAt,
+    lastInboundAt: params.input.occurredAt,
+  });
+
+  await createWhatsAppAssistantHandoffNotifications(prisma, {
+    barberiaId: params.input.barberiaId,
+    cuentaId: params.input.accountId,
+    sessionId: params.session.id,
+    customerName: params.input.displayName,
+    customerPhone: params.input.phoneNumber,
+    messagePreview: params.messagePreview,
+    occurredAt: params.input.occurredAt,
+  });
+
+  return buildHandledResponse({
+    sessionId: handedSession.id,
+    state: handedSession.state,
+    replyText: 'Ya avisamos al salón. Te van a responder por este WhatsApp.',
+    metadata: { action: 'HANDOFF' },
+  });
 }
 
 function buildBranchPrompt(context: AssistantFlowContext, retryMessage?: string) {
@@ -1945,12 +2099,11 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
 }
 
 export async function handleAccountWhatsAppBookingAssistantInbound(input: HandleAccountWhatsAppBookingAssistantInput) {
+  const menuContext = await loadAssistantMenuContext(input.barberiaId);
   const flowContext = await loadAssistantFlowContext(input.barberiaId);
-  if (!flowContext) {
-    return { handled: false as const };
-  }
 
   const text = normalizeText(input.text);
+  const startMenuIntent = resolveStartMenuIntent(text);
   const source = resolveSessionSource(text, null);
   const whatsappIdentityType = resolveWhatsAppIdentityType({
     whatsappContactId: input.whatsappContactId,
@@ -2025,7 +2178,16 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
   if (session.state === WhatsAppBookingSessionState.EXPIRED) {
     if (command === 'BOOK' || isExplicitBookingRestartText(text)) {
-      return handleBookIntent({ session, input, context: flowContext });
+      if (flowContext) {
+        return handleBookIntent({ session, input, context: flowContext });
+      }
+
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: buildBookingUnavailableReply(menuContext),
+        metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+      });
     }
 
     const resetSession = await updateSessionState(session.id, {
@@ -2047,7 +2209,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     return buildHandledResponse({
       sessionId: resetSession.id,
       state: resetSession.state,
-      replyText: buildInitialMenu(flowContext),
+      replyText: buildInitialMenu(menuContext),
       metadata: { action: 'SESSION_EXPIRED_MENU' },
     });
   }
@@ -2062,6 +2224,15 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           resumePromptActive: false,
         }),
       });
+      if (!flowContext) {
+        return buildHandledResponse({
+          sessionId: resumedSession.id,
+          state: resumedSession.state,
+          replyText: buildBookingUnavailableReply(menuContext),
+          metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+        });
+      }
+
       const prompt = buildPromptForActiveSession({
         context: flowContext,
         session: resumedSession,
@@ -2098,7 +2269,16 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         metadata: { action: 'RESTART_ACTIVE_SESSION' },
       });
 
-      return handleBookIntent({ session: restartedSession, input, context: flowContext });
+      if (flowContext) {
+        return handleBookIntent({ session: restartedSession, input, context: flowContext });
+      }
+
+      return buildHandledResponse({
+        sessionId: restartedSession.id,
+        state: restartedSession.state,
+        replyText: buildBookingUnavailableReply(menuContext),
+        metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+      });
     }
 
     if (resumeIntent === 'CANCEL') {
@@ -2152,7 +2332,16 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }),
       });
 
-      return handleBookIntent({ session: clearedSession, input, context: flowContext, allowExistingBookingBypass: true });
+      if (flowContext) {
+        return handleBookIntent({ session: clearedSession, input, context: flowContext, allowExistingBookingBypass: true });
+      }
+
+      return buildHandledResponse({
+        sessionId: clearedSession.id,
+        state: clearedSession.state,
+        replyText: buildBookingUnavailableReply(menuContext),
+        metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+      });
     }
 
     if (promptIntent === 'MANAGE') {
@@ -2220,28 +2409,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }),
       });
 
-      await createWhatsAppAssistantHandoffNotifications(prisma, {
-        barberiaId: input.barberiaId,
-        cuentaId: input.accountId,
-        sessionId: session.id,
-        customerName: input.displayName,
-        customerPhone: input.phoneNumber,
-        messagePreview: text,
-        occurredAt: input.occurredAt,
-      });
-
-      const handedSession = await updateSessionState(clearedSession.id, {
-        state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
-        handedToHumanAt: input.occurredAt,
-        lastInboundAt: input.occurredAt,
-      });
-
-      return buildHandledResponse({
-        sessionId: handedSession.id,
-        state: handedSession.state,
-        replyText: 'Te derivamos con una persona del salón. Desde ahora dejamos de automatizar esta conversación en este chat.',
-        metadata: { action: 'HANDOFF' },
-      });
+      return handoffToSalon({ session: clearedSession, input, messagePreview: text || 'Cliente pidió hablar con el salón.' });
     }
 
     if (promptIntent === 'NONE') {
@@ -2264,6 +2432,15 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   }
 
   if (session.state === WhatsAppBookingSessionState.BOOKING_CREATED && command !== 'BOOK' && command !== 'MENU') {
+    if (!flowContext) {
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: buildBookingUnavailableReply(menuContext),
+        metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+      });
+    }
+
     return buildHandledResponse({
       sessionId: session.id,
       state: session.state,
@@ -2278,78 +2455,99 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   }
 
   if (command === 'HANDOFF') {
-    const handedSession = await updateSessionState(session.id, {
-      state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
-      handedToHumanAt: input.occurredAt,
-      lastInboundAt: input.occurredAt,
-    });
-
-    await createWhatsAppAssistantHandoffNotifications(prisma, {
-      barberiaId: input.barberiaId,
-      cuentaId: input.accountId,
-      sessionId: session.id,
-      customerName: input.displayName,
-      customerPhone: input.phoneNumber,
-      messagePreview: text,
-      occurredAt: input.occurredAt,
-    });
-
-    return buildHandledResponse({
-      sessionId: handedSession.id,
-      state: handedSession.state,
-      replyText: 'Te derivamos con una persona del salón. Desde ahora dejamos de automatizar esta conversación en este chat.',
-      metadata: { action: 'HANDOFF' },
-    });
+    return handoffToSalon({ session, input, messagePreview: text || 'Cliente pidió hablar con el salón.' });
   }
 
   if (isExplicitBookingRestartText(text) && isResumableIncompleteBookingSession(session.state)) {
-    return handleBookIntent({ session, input, context: flowContext });
+    if (flowContext) {
+      return handleBookIntent({ session, input, context: flowContext });
+    }
+
+    return buildHandledResponse({
+      sessionId: session.id,
+      state: session.state,
+      replyText: buildBookingUnavailableReply(menuContext),
+      metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+    });
   }
 
-  if (session.state === WhatsAppBookingSessionState.STARTED && (command === 'BOOK' || command === 'MANAGE')) {
-    if (command === 'MANAGE') {
-      const existingFutureBooking = await findExistingFutureBooking({
-        barberiaId: input.barberiaId,
-        accountId: input.accountId,
-        occurredAt: input.occurredAt,
-        threadId: input.threadId,
-        whatsappChannelId: input.whatsappChannelId,
-        whatsappContactId: input.whatsappContactId,
-        waId: input.waId,
-        phoneNumber: input.phoneNumber,
-      });
+  if (session.state === WhatsAppBookingSessionState.STARTED) {
+    const existingFutureBooking = await findExistingFutureBooking({
+      barberiaId: input.barberiaId,
+      accountId: input.accountId,
+      occurredAt: input.occurredAt,
+      threadId: input.threadId,
+      whatsappChannelId: input.whatsappChannelId,
+      whatsappContactId: input.whatsappContactId,
+      waId: input.waId,
+      phoneNumber: input.phoneNumber,
+    });
 
-      if (existingFutureBooking.selectedBooking) {
-        const response = await presentExistingFutureBookingOffer({
-          session,
-          input,
-          bookingLookup: existingFutureBooking,
-        });
-
-        if (response) {
-          return response;
-        }
-      }
-
-      await recordBookingStartDecision({
-        sessionId: session.id,
+    if (existingFutureBooking.selectedBooking) {
+      const response = await presentExistingFutureBookingOffer({
+        session,
         input,
-        existingFutureBookingsCount: existingFutureBooking.existingFutureBookingsCount,
-        existingFutureRequestsCount: existingFutureBooking.existingFutureRequestsCount,
-        selectedExistingBookingId: null,
-        action: 'START_NEW_BOOKING',
+        bookingLookup: existingFutureBooking,
       });
+
+      if (response) {
+        return response;
+      }
+    }
+
+    if (startMenuIntent === 'HANDOFF') {
+      return handoffToSalon({ session, input, messagePreview: text || 'Cliente pidió hablar con el salón.' });
+    }
+
+    if (startMenuIntent === 'BOOK' || command === 'BOOK') {
+      if (flowContext) {
+        return handleBookIntent({ session, input, context: flowContext, allowExistingBookingBypass: true });
+      }
 
       return buildHandledResponse({
         sessionId: session.id,
         state: session.state,
-        replyText: 'No encontré una reserva futura asociada a este WhatsApp. Si querés sacar un turno nuevo, escribí reservar.',
-        metadata: { action: 'EXISTING_BOOKING_NOT_FOUND' },
+        replyText: buildBookingUnavailableReply(menuContext),
+        metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
       });
     }
 
-    return handleBookIntent({ session, input, context: flowContext });
+    if (startMenuIntent === 'SERVICES') {
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: buildServicesReply(menuContext, flowContext),
+        metadata: { action: 'SHOW_SERVICES' },
+      });
+    }
+
+    if (startMenuIntent === 'LOCATION') {
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: buildLocationReply(menuContext, flowContext),
+        metadata: { action: 'SHOW_LOCATION' },
+      });
+    }
+
+    return buildHandledResponse({
+      sessionId: session.id,
+      state: session.state,
+      replyText: text ? buildInitialMenu(menuContext) : buildNonTextMenuReply(menuContext),
+      metadata: { action: text ? 'SHOW_MENU' : 'SHOW_NON_TEXT_MENU' },
+    });
   }
+
+  if (!flowContext) {
+    return buildHandledResponse({
+      sessionId: session.id,
+      state: session.state,
+      replyText: buildBookingUnavailableReply(menuContext),
+      metadata: { action: 'SHOW_MENU_BOOKING_UNAVAILABLE' },
+    });
+  }
+
+  const bookingFlowContext = flowContext;
 
   if (session.state === WhatsAppBookingSessionState.ASKING_CONFIRMATION) {
     const sessionMetadata = getSessionMetadataRecord(session.metadataJson);
@@ -2374,7 +2572,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           sessionId: updatedSession.id,
           state: updatedSession.state,
           replyText: buildConfirmationPrompt({
-            context: flowContext,
+            context: bookingFlowContext,
             session: updatedSession,
           }),
           metadata: { action: 'ASK_CONFIRMATION' },
@@ -2449,7 +2647,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         sessionId: updatedSession.id,
         state: updatedSession.state,
         replyText: buildConfirmationPrompt({
-          context: flowContext,
+          context: bookingFlowContext,
           session: updatedSession,
         }),
         metadata: { action: 'ASK_CONFIRMATION' },
@@ -2460,7 +2658,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     if (confirmationIntent === 'CHANGE') {
       return resetToSlotSelection({
         session,
-        context: flowContext,
+        context: bookingFlowContext,
         occurredAt: input.occurredAt,
         sameDateRetryMessage: 'Elegí otro horario disponible o escribí la opción que prefieras.',
         unavailableDateRetryMessage: 'Ese horario ya no sigue seleccionado. Elegí otra fecha para continuar.',
@@ -2493,7 +2691,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         sessionId: session.id,
         state: session.state,
         replyText: buildConfirmationPrompt({
-          context: flowContext,
+          context: bookingFlowContext,
           session,
           retryMessage: 'No entendí tu respuesta. Elegí una de las opciones: 1 confirmar, 2 cambiar, 3 cancelar.',
         }),
@@ -2502,16 +2700,16 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     }
 
     if (!session.selectedSucursalId || !session.selectedServiceId || !session.selectedSlotStart || !session.customerName) {
-      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: flowContext });
+      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: bookingFlowContext });
     }
 
     try {
       const selectedDate = String(sessionMetadata.selectedDate ?? '');
       const timeLabel = buildTimeLabelFromSlot(session) ?? 'el horario elegido';
-      const autoConfirmEnabled = shouldAutoConfirmAssistantBooking(flowContext);
+      const autoConfirmEnabled = shouldAutoConfirmAssistantBooking(bookingFlowContext);
       const normalizedCustomerPhone = normalizeRequestPhone(session.customerPhone);
       const slotValidation = await revalidateSelectedSlot({
-        context: flowContext,
+        context: bookingFlowContext,
         session,
       });
 
@@ -2532,7 +2730,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
         const resetResponse = await resetToSlotSelection({
           session,
-          context: flowContext,
+          context: bookingFlowContext,
           occurredAt: input.occurredAt,
           sameDateRetryMessage: 'Ese horario ya no está disponible. Elegí otro horario cercano de la lista.',
           unavailableDateRetryMessage: 'Ese horario ya no está disponible. Elegí otra fecha para seguir.',
@@ -2563,7 +2761,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
       if (autoConfirmEnabled && session.selectedProfessionalId) {
         const eligibility = await evaluateAssistantAutoConfirmEligibility({
-          landing: flowContext.landing,
+          landing: bookingFlowContext.landing,
           sucursalId: session.selectedSucursalId,
           serviceId: session.selectedServiceId,
           barberId: session.selectedProfessionalId,
@@ -2574,7 +2772,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         if (eligibility.kind === 'ASK_RESLOT') {
           const resetResponse = await resetToSlotSelection({
             session,
-            context: flowContext,
+            context: bookingFlowContext,
             occurredAt: input.occurredAt,
             sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario disponible.',
             unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha para seguir.',
@@ -2591,7 +2789,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
         if (eligibility.kind === 'AUTO_CONFIRM') {
           const createdRequest = await createPendingRequestFromAssistantSession({
-            context: flowContext,
+            context: bookingFlowContext,
             session,
             input,
           });
@@ -2639,7 +2837,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
               sessionId: updatedSession.id,
               state: updatedSession.state,
               replyText: buildBookingCreatedReply({
-                context: flowContext,
+                context: bookingFlowContext,
                 session: updatedSession,
                 portalUrl: approval.portalUrl,
               }),
@@ -2654,7 +2852,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           if (approval.code === 'OVERLAP_BLOCKED') {
             const resetResponse = await resetToSlotSelection({
               session,
-              context: flowContext,
+              context: bookingFlowContext,
               occurredAt: input.occurredAt,
               sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario disponible.',
               unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha para seguir.',
@@ -2698,7 +2896,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       }
 
       const result = await createPendingRequestFromAssistantSession({
-        context: flowContext,
+        context: bookingFlowContext,
         session,
         input,
       });
@@ -2759,7 +2957,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         });
         const resetResponse = await resetToSlotSelection({
           session,
-          context: flowContext,
+          context: bookingFlowContext,
           occurredAt: input.occurredAt,
           sameDateRetryMessage: 'Ese horario ya no está disponible. Elegí otro horario de la lista.',
           unavailableDateRetryMessage: 'Ese horario ya no está disponible. Elegí otra fecha para seguir.',
@@ -2822,7 +3020,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   }
 
   if (session.state === WhatsAppBookingSessionState.ASKING_BRANCH) {
-    const prompt = buildBranchPrompt(flowContext, 'Elegí una opción válida de sucursal para seguir.');
+    const prompt = buildBranchPrompt(bookingFlowContext, 'Elegí una opción válida de sucursal para seguir.');
     const selectedBranch = resolveOptionSelection(text, prompt.options);
     if (!selectedBranch) {
       return buildHandledResponse({
@@ -2837,7 +3035,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       });
     }
 
-    const servicePrompt = buildServicePrompt(flowContext, selectedBranch.id);
+    const servicePrompt = buildServicePrompt(bookingFlowContext, selectedBranch.id);
     const updatedSession = await updateSessionState(session.id, {
       state: WhatsAppBookingSessionState.ASKING_SERVICE,
       selectedSucursalId: selectedBranch.id,
@@ -2856,12 +3054,12 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   }
 
   if (session.state === WhatsAppBookingSessionState.ASKING_SERVICE) {
-    const selectedBranchId = session.selectedSucursalId ?? resolveBranchRequirement(flowContext.landing, null)?.id ?? null;
+    const selectedBranchId = session.selectedSucursalId ?? resolveBranchRequirement(bookingFlowContext.landing, null)?.id ?? null;
     if (!selectedBranchId) {
-      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: flowContext });
+      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: bookingFlowContext });
     }
 
-    const prompt = buildServicePrompt(flowContext, selectedBranchId, 'Elegí un servicio válido para seguir.');
+    const prompt = buildServicePrompt(bookingFlowContext, selectedBranchId, 'Elegí un servicio válido para seguir.');
     const selectedService = resolveOptionSelection(text, prompt.options);
     if (!selectedService) {
       return buildHandledResponse({
@@ -2872,7 +3070,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       });
     }
 
-    const professionalPrompt = buildProfessionalPrompt(flowContext, selectedBranchId, selectedService.id);
+    const professionalPrompt = buildProfessionalPrompt(bookingFlowContext, selectedBranchId, selectedService.id);
     if (professionalPrompt.options.length === 0) {
       return buildHandledResponse({
         sessionId: session.id,
@@ -2907,10 +3105,10 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     const selectedBranchId = session.selectedSucursalId;
     const selectedServiceId = session.selectedServiceId;
     if (!selectedBranchId || !selectedServiceId) {
-      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: flowContext });
+      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: bookingFlowContext });
     }
 
-    const prompt = buildProfessionalPrompt(flowContext, selectedBranchId, selectedServiceId, 'Elegí un profesional válido para seguir.');
+    const prompt = buildProfessionalPrompt(bookingFlowContext, selectedBranchId, selectedServiceId, 'Elegí un profesional válido para seguir.');
     const selectedProfessional = resolveOptionSelection(text, prompt.options);
     if (!selectedProfessional) {
       return buildHandledResponse({
@@ -2921,14 +3119,14 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       });
     }
 
-    const branch = resolveBranchRequirement(flowContext.landing, selectedBranchId);
+    const branch = resolveBranchRequirement(bookingFlowContext.landing, selectedBranchId);
     if (!branch) {
-      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: flowContext });
+      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: bookingFlowContext });
     }
 
-    const service = resolveServicesForLanding(flowContext.landing, branch).find((item) => item.serviceId === selectedServiceId && item.isPublicBookable);
+    const service = resolveServicesForLanding(bookingFlowContext.landing, branch).find((item) => item.serviceId === selectedServiceId && item.isPublicBookable);
     if (!service) {
-      const servicePrompt = buildServicePrompt(flowContext, selectedBranchId, 'Ese servicio ya no está disponible. Elegí otro servicio.');
+      const servicePrompt = buildServicePrompt(bookingFlowContext, selectedBranchId, 'Ese servicio ya no está disponible. Elegí otro servicio.');
       const resetSession = await updateSessionState(session.id, {
         state: WhatsAppBookingSessionState.ASKING_SERVICE,
         selectedServiceId: null,
@@ -3051,7 +3249,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       let availability;
       try {
         availability = await buildAvailabilityForSession({
-          context: flowContext,
+          context: bookingFlowContext,
           session,
           date: selectedDate,
         });
@@ -3265,7 +3463,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   return buildHandledResponse({
     sessionId: startedSession.id,
     state: startedSession.state,
-    replyText: buildInitialMenu(flowContext),
+    replyText: buildInitialMenu(menuContext),
     metadata: {
       action: 'SHOW_MENU',
       source: startedSession.source,
