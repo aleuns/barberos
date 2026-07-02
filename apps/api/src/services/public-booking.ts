@@ -73,6 +73,7 @@ type AvailabilitySlot = {
 type BusyRange = {
   start: number;
   end: number;
+  source?: 'TURNO' | 'HOLD' | 'REQUEST';
 };
 
 type SelectedServiceSummary = {
@@ -1146,25 +1147,30 @@ export async function getPublicAvailability(params: {
       where: {
         barberiaId: params.landing.barberiaId,
         sucursalId: branch.id,
-        status: 'PENDING',
+        status: { in: ['WAITING_WHATSAPP_CONFIRMATION', 'PENDING', 'APPROVED'] },
+        customerCancelledAt: null,
         requestedStartsAt: { gte: toDayStart(params.date), lte: toDayEnd(params.date) },
         OR: [
           { barberId: { in: professionalIds } },
           { barberId: null },
         ],
       },
-      select: { barberId: true, requestedStartsAt: true, requestedEndsAt: true },
+      select: { barberId: true, requestedStartsAt: true, requestedEndsAt: true, approvedTurnoId: true },
     }),
   ]);
 
   const slots: AvailabilitySlot[] = [];
+  let candidateSlotsCount = 0;
+  let blockedByTurnosCount = 0;
+  let blockedByRequestsCount = 0;
   for (const professional of professionals) {
     const busyRanges: BusyRange[] = [
-      ...turnos.filter((item) => item.barberoId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(item.horaInicio), end: toMinutes(item.horaFin) })),
-      ...holds.filter((item) => item.barberId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.startsAt)), end: toMinutes(formatUtcTimeInputValue(item.endsAt)) })),
+      ...turnos.filter((item) => item.barberoId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(item.horaInicio), end: toMinutes(item.horaFin), source: 'TURNO' as const })),
+      ...holds.filter((item) => item.barberId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.startsAt)), end: toMinutes(formatUtcTimeInputValue(item.endsAt)), source: 'HOLD' as const })),
       ...requests
+        .filter((item) => !item.approvedTurnoId)
         .filter((item) => item.barberId === null || item.barberId === professional.serialized.professionalId)
-        .map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.requestedStartsAt)), end: toMinutes(formatUtcTimeInputValue(item.requestedEndsAt)) })),
+        .map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.requestedStartsAt)), end: toMinutes(formatUtcTimeInputValue(item.requestedEndsAt)), source: 'REQUEST' as const })),
     ];
 
     const suggested = buildSlotsForProfessional({
@@ -1175,6 +1181,10 @@ export async function getPublicAvailability(params: {
       availability: buildProfessionalAvailability(professional.source, professional.source.sucursal),
       capacity: Math.max(1, professional.serialized.maxSimultaneousAppointments),
     });
+
+    candidateSlotsCount += suggested.length;
+    blockedByTurnosCount += suggested.filter((slot) => slot.status === 'UNAVAILABLE' && busyRanges.some((range) => range.source === 'TURNO' && rangesOverlap(toMinutes(slot.horaInicio), toMinutes(slot.horaFin), range.start, range.end))).length;
+    blockedByRequestsCount += suggested.filter((slot) => slot.status === 'UNAVAILABLE' && busyRanges.some((range) => range.source === 'REQUEST' && rangesOverlap(toMinutes(slot.horaInicio), toMinutes(slot.horaFin), range.start, range.end))).length;
 
     for (const slot of suggested) {
       slots.push({
@@ -1200,6 +1210,17 @@ export async function getPublicAvailability(params: {
     professionals: professionals.map((entry) => entry.serialized),
     slots: dedupedSlots,
     settings,
+    observability: {
+      professionalIds,
+      serviceId: primaryService.serviceId,
+      sucursalId: branch.id,
+      date: params.date,
+      serviceDuration: totalDurationMinutes,
+      candidateSlotsCount,
+      blockedByTurnosCount,
+      blockedByRequestsCount,
+      returnedSlotsCount: dedupedSlots.filter((slot) => slot.status === 'AVAILABLE').length,
+    },
   };
 }
 
