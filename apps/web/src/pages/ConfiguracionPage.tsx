@@ -4,7 +4,7 @@ import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
+import { canManageOwnerWhatsAppSettings, canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
 import { describeApiError, humanizeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
@@ -587,7 +587,7 @@ function BarberiaDialog({ open, title, submitLabel, form, submitting, onClose, o
 }
 
 export function ConfiguracionPage() {
-  const { barberias, activeBarberiaId, account, refresh, user } = useAuth();
+  const { barberias, activeBarberiaId, account, accessDecision, refresh, user } = useAuth();
   const { skipped, completed, checklistHidden, setChecklistHidden } = useOnboarding();
   const { locale, setLocale, t } = useI18n();
   const location = useLocation();
@@ -683,6 +683,10 @@ export function ConfiguracionPage() {
   const activeOverlayDisplayName = account?.activeOverlay?.displayName ?? null;
   const canConfigureLanding = account?.canConfigureLanding ?? canUseFeature(account, 'ACCOUNT_LANDING');
   const canConfigurePublicBooking = account?.canConfigurePublicBooking ?? canUseFeature(account, 'PUBLIC_BOOKING');
+  const canManageOwnerWhatsApp = useMemo(
+    () => canManageOwnerWhatsAppSettings(account, accessDecision),
+    [account, accessDecision],
+  );
   const landingBlockedDescription = useMemo(() => {
     if (!account) {
       return 'No encontramos el acceso efectivo de la cuenta para habilitar la landing pública.';
@@ -958,7 +962,7 @@ export function ConfiguracionPage() {
   }, [account?.slug, activeBarberiaId, activeSection, canConfigureLanding, canConfigurePublicBooking]);
 
   useEffect(() => {
-    if (!activeBarberiaId || !['landing', 'whatsapp'].includes(activeSection) || !canConfigureLanding) {
+    if (!activeBarberiaId || !['landing', 'whatsapp'].includes(activeSection) || (activeSection === 'landing' ? !canConfigureLanding : !canManageOwnerWhatsApp)) {
       return;
     }
 
@@ -997,10 +1001,10 @@ export function ConfiguracionPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeBarberiaId, activeSection, canConfigureLanding, planErrorContext]);
+  }, [activeBarberiaId, activeSection, canConfigureLanding, canManageOwnerWhatsApp, planErrorContext]);
 
   async function refreshOwnerWhatsAppChannelStatus() {
-    if (!canConfigureLanding) {
+    if (!canManageOwnerWhatsApp) {
       return;
     }
 
@@ -1921,7 +1925,12 @@ export function ConfiguracionPage() {
 
       {visibleSection === 'whatsapp' ? (
         <OwnerWhatsAppSettings
-          canConfigureLanding={canConfigureLanding}
+          canManageOwnerWhatsApp={canManageOwnerWhatsApp}
+          realPlan={account?.realPlan ?? account?.plan ?? null}
+          effectivePlan={account?.effectivePlan ?? account?.plan ?? null}
+          accessDecisionStatus={accessDecision?.status ?? null}
+          accessSource={accessDecision?.reason ?? effectiveAccessSource}
+          activeOverlayDisplayName={activeOverlayDisplayName}
           loading={loadingOwnerWhatsApp}
           starting={startingOwnerWhatsApp}
           disconnecting={disconnectingOwnerWhatsApp}

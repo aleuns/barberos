@@ -55,6 +55,18 @@ export function canUseFeature(source: FeatureSource, feature: FrontendAccountFea
   return sharedCanUseFeature(plan, feature);
 }
 
+export function canManageOwnerWhatsAppSettings(
+  source: FeatureSource,
+  accessDecision?: { canAccessDashboard?: boolean | null } | null,
+) {
+  if (!accessDecision?.canAccessDashboard) {
+    return false;
+  }
+
+  const plan = resolveSourcePlan(source);
+  return plan === 'PROFESSIONAL' || plan === 'MULTI_BRANCH';
+}
+
 export function getPlanLabelKey(plan: AccountPlan | null | undefined) {
   if (!plan) {
     return null;

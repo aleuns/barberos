@@ -16,7 +16,12 @@ type OwnerWhatsAppChannelView = {
 };
 
 type OwnerWhatsAppSettingsProps = {
-  canConfigureLanding: boolean;
+  canManageOwnerWhatsApp: boolean;
+  realPlan?: string | null;
+  effectivePlan?: string | null;
+  accessDecisionStatus?: string | null;
+  accessSource?: string | null;
+  activeOverlayDisplayName?: string | null;
   loading: boolean;
   starting: boolean;
   disconnecting: boolean;
@@ -64,8 +69,54 @@ function statusTone(status: string | null | undefined) {
   }
 }
 
+function formatPlanLabel(plan?: string | null) {
+  switch (plan) {
+    case 'INITIAL':
+      return 'Inicial';
+    case 'PROFESSIONAL':
+      return 'Professional';
+    case 'MULTI_BRANCH':
+      return 'Multi Sucursal';
+    default:
+      return plan ?? 'Sin definir';
+  }
+}
+
+function formatAccessStatusLabel(status?: string | null, accessSource?: string | null, activeOverlayDisplayName?: string | null) {
+  if (accessSource === 'ACCESS_OVERLAY') {
+    return activeOverlayDisplayName
+      ? `Habilitado por beneficio activo: ${activeOverlayDisplayName}`
+      : 'Habilitado por beneficio activo';
+  }
+
+  switch (status) {
+    case 'TRIAL':
+    case 'ACTIVE':
+    case 'GRACE_PERIOD':
+      return 'Operativo';
+    case 'PENDING_PAYMENT':
+    case 'PENDING_ACTIVATION':
+    case 'PAST_DUE':
+    case 'PAYMENT_FAILED':
+      return 'Bloqueado por pago pendiente';
+    case 'PAUSED':
+      return 'Bloqueado por suscripción pausada';
+    case 'SUSPENDED':
+      return 'Bloqueado por suscripción suspendida';
+    case 'CANCELLED':
+      return 'Bloqueado por suscripción cancelada';
+    default:
+      return 'Sin acceso operativo';
+  }
+}
+
 export function OwnerWhatsAppSettings({
-  canConfigureLanding,
+  canManageOwnerWhatsApp,
+  realPlan,
+  effectivePlan,
+  accessDecisionStatus,
+  accessSource,
+  activeOverlayDisplayName,
   loading,
   starting,
   disconnecting,
@@ -95,6 +146,7 @@ export function OwnerWhatsAppSettings({
     : hasActiveError
       ? channel?.status
       : 'NO_CONECTADO';
+  const accessSummary = `Plan real: ${formatPlanLabel(realPlan)}. Plan efectivo: ${formatPlanLabel(effectivePlan ?? realPlan)}. Acceso operativo: ${formatAccessStatusLabel(accessDecisionStatus, accessSource, activeOverlayDisplayName)}.`;
   const connectButtonLabel = connected
     ? 'Cambiar número'
     : channel?.status === 'DESCONECTADO'
@@ -163,16 +215,22 @@ export function OwnerWhatsAppSettings({
     });
   }
 
-  if (!canConfigureLanding) {
+  if (!canManageOwnerWhatsApp) {
     return (
-      <UpgradePlanCard
-        eyebrow="WhatsApp del salón"
-        title="Tu acceso efectivo actual no habilita la gestión del WhatsApp del salón"
-        description="La conexión del canal ACCOUNT depende del acceso efectivo de la cuenta. Revisá el plan y los beneficios activos para habilitarlo."
-        badgeLabel="Acceso efectivo requerido"
-        ctaLabel="Ver plan y estado"
-        ctaTo="/app/configuracion/plan/estado"
-      />
+      <div className="space-y-4">
+        <UpgradePlanCard
+          eyebrow="WhatsApp del salón"
+          title="Tu acceso efectivo actual no habilita la gestión del WhatsApp del salón"
+          description={effectivePlan === 'INITIAL'
+            ? 'El acceso efectivo actual no incluye la gestión del WhatsApp del salón. Para pruebas necesitás acceso efectivo Professional o Multi Sucursal.'
+            : 'La conexión del canal ACCOUNT depende del acceso efectivo de la cuenta. Si esperabas probar Professional con un beneficio activo, verificá el overlay aplicado y su vigencia.'}
+          badgeLabel="Acceso efectivo requerido"
+          ctaLabel="Ver plan y estado"
+          ctaTo="/app/configuracion/plan/estado"
+          note={accessSummary}
+        />
+        <p className="text-sm text-stone-500">{accessSummary}</p>
+      </div>
     );
   }
 
@@ -185,6 +243,7 @@ export function OwnerWhatsAppSettings({
             <h2 className="font-display text-3xl text-ink">WhatsApp del salón</h2>
             <p className="mt-2 max-w-3xl text-sm text-stone-600">Conectá el WhatsApp Business de tu salón para enviar confirmaciones, recordatorios, cancelaciones y avisos de turnos a tus clientes.</p>
             <p className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">Los mensajes a clientes finales salen desde el número del salón. BarberOS no usa su número institucional como reemplazo.</p>
+            <p className="mt-3 text-sm text-stone-500">{accessSummary}</p>
           </div>
           <div className="flex flex-wrap gap-3">
             {!connected ? (

@@ -16,7 +16,12 @@ vi.mock('./metaEmbeddedSignup', () => ({
 
 function buildProps(overrides?: Partial<Parameters<typeof OwnerWhatsAppSettings>[0]>) {
   return {
-    canConfigureLanding: true,
+    canManageOwnerWhatsApp: true,
+    realPlan: 'PROFESSIONAL',
+    effectivePlan: 'PROFESSIONAL',
+    accessDecisionStatus: 'ACTIVE',
+    accessSource: 'ACCESS_OVERLAY',
+    activeOverlayDisplayName: 'LANDING30',
     loading: false,
     starting: false,
     disconnecting: false,
@@ -87,6 +92,26 @@ describe('OwnerWhatsAppSettings', () => {
     expect(screen.getByRole('button', { name: 'Conectar WhatsApp del salón' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Enviar mensaje de prueba' })).toBeNull();
     expect(document.querySelector('fb\\:login-button')).toBeNull();
+  });
+
+  it('cuando está bloqueado muestra plan real y acceso efectivo por separado', () => {
+    render(
+      <MemoryRouter>
+        <OwnerWhatsAppSettings
+          {...buildProps({
+            canManageOwnerWhatsApp: false,
+            realPlan: 'PROFESSIONAL',
+            effectivePlan: 'PROFESSIONAL',
+            accessDecisionStatus: 'PENDING_PAYMENT',
+            accessSource: 'PAYMENT_REQUIRED',
+            activeOverlayDisplayName: null,
+          })}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Tu acceso efectivo actual no habilita la gestión del WhatsApp del salón')).toBeTruthy();
+    expect(screen.getByText('Plan real: Professional. Plan efectivo: Professional. Acceso operativo: Bloqueado por pago pendiente.')).toBeTruthy();
   });
 
   it('muestra el último canal desconectado como historial y no como canal activo', () => {

@@ -14,8 +14,13 @@ const { apiGetMock, authState, onboardingState, i18nState } = vi.hoisted(() => (
       id: 'account_1',
       slug: 'moreno',
       plan: 'PROFESSIONAL',
+      realPlan: 'PROFESSIONAL',
+      effectivePlan: 'PROFESSIONAL',
       subscription: { status: 'ACTIVE' },
+      activeOverlay: { displayName: 'LANDING30' } as { displayName: string } | null,
+      accessSource: 'ACCESS_OVERLAY',
     },
+    accessDecision: { canAccessDashboard: true, status: 'ACTIVE', reason: 'ACCESS_OVERLAY' },
     refresh: vi.fn(),
     user: { email: 'owner@example.com', platformRole: 'USER' },
     configurationView: 'FULL',
@@ -72,7 +77,12 @@ vi.mock('./configuration/PlanSubscriptionSettings', () => ({
 }));
 
 vi.mock('./configuration/OwnerWhatsAppSettings', () => ({
-  OwnerWhatsAppSettings: () => <div>Owner WhatsApp settings</div>,
+  OwnerWhatsAppSettings: (props: {
+    canManageOwnerWhatsApp: boolean;
+    realPlan?: string | null;
+    effectivePlan?: string | null;
+    accessDecisionStatus?: string | null;
+  }) => <div>{props.canManageOwnerWhatsApp ? 'Owner WhatsApp settings' : 'Owner WhatsApp blocked'} | real:{props.realPlan} | effective:{props.effectivePlan} | status:{props.accessDecisionStatus}</div>,
 }));
 
 vi.mock('./configuration/PublicLandingSettings', () => ({
@@ -97,10 +107,24 @@ describe('ConfiguracionPage', () => {
           return Promise.resolve({ data: [] });
         case '/barberias/actual':
           return Promise.resolve({ data: { barberia: null } });
+        case '/me/communications/whatsapp/channel':
+          return Promise.resolve({ data: { channel: null, latestDisconnectedChannel: null } });
         default:
           return Promise.resolve({ data: {} });
       }
     });
+
+    authState.account = {
+      id: 'account_1',
+      slug: 'moreno',
+      plan: 'PROFESSIONAL',
+      realPlan: 'PROFESSIONAL',
+      effectivePlan: 'PROFESSIONAL',
+      subscription: { status: 'ACTIVE' },
+      activeOverlay: { displayName: 'LANDING30' },
+      accessSource: 'ACCESS_OVERLAY',
+    };
+    authState.accessDecision = { canAccessDashboard: true, status: 'ACTIVE', reason: 'ACCESS_OVERLAY' };
   });
 
   afterEach(() => {
@@ -139,6 +163,86 @@ describe('ConfiguracionPage', () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(screen.getByText('Owner WhatsApp settings')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Owner WhatsApp settings/i)).toBeTruthy());
+    expect(apiGetMock).toHaveBeenCalledWith('/me/communications/whatsapp/channel');
+  });
+
+  it('permite entrar a WhatsApp settings con PENDING_PAYMENT si el overlay Professional está activo', async () => {
+    authState.account = {
+      ...authState.account,
+      subscription: { status: 'PENDING_PAYMENT' },
+      realPlan: 'PROFESSIONAL',
+      effectivePlan: 'PROFESSIONAL',
+      activeOverlay: { displayName: 'LANDING30' },
+      accessSource: 'ACCESS_OVERLAY',
+    };
+    authState.accessDecision = { canAccessDashboard: true, status: 'ACTIVE', reason: 'ACCESS_OVERLAY' };
+
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/whatsapp']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/Owner WhatsApp settings/i)).toBeTruthy());
+    expect(screen.getByText(/real:PROFESSIONAL \| effective:PROFESSIONAL \| status:ACTIVE/i)).toBeTruthy();
+    expect(apiGetMock).toHaveBeenCalledWith('/me/communications/whatsapp/channel');
+  });
+
+  it('bloquea WhatsApp settings con PENDING_PAYMENT sin overlay activo', async () => {
+    authState.account = {
+      ...authState.account,
+      subscription: { status: 'PENDING_PAYMENT' },
+      activeOverlay: null,
+      accessSource: 'PAYMENT_REQUIRED',
+    };
+    authState.accessDecision = { canAccessDashboard: false, status: 'PENDING_PAYMENT', reason: 'PAYMENT_REQUIRED' };
+
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/whatsapp']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/Owner WhatsApp blocked/i)).toBeTruthy());
+    expect(apiGetMock).not.toHaveBeenCalledWith('/me/communications/whatsapp/channel');
+  });
+
+  it('bloquea WhatsApp settings cuando el overlay venció', async () => {
+    authState.account = {
+      ...authState.account,
+      subscription: { status: 'PENDING_PAYMENT' },
+      activeOverlay: null,
+      accessSource: 'PAYMENT_REQUIRED',
+    };
+    authState.accessDecision = { canAccessDashboard: false, status: 'PENDING_PAYMENT', reason: 'PAYMENT_REQUIRED' };
+
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/whatsapp']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/Owner WhatsApp blocked/i)).toBeTruthy());
+    expect(apiGetMock).not.toHaveBeenCalledWith('/me/communications/whatsapp/channel');
+  });
+
+  it('bloquea WhatsApp settings cuando el overlay fue revocado', async () => {
+    authState.account = {
+      ...authState.account,
+      subscription: { status: 'PENDING_PAYMENT' },
+      activeOverlay: null,
+      accessSource: 'PAYMENT_REQUIRED',
+    };
+    authState.accessDecision = { canAccessDashboard: false, status: 'PENDING_PAYMENT', reason: 'PAYMENT_REQUIRED' };
+
+    render(
+      <MemoryRouter initialEntries={['/app/configuracion/whatsapp']}>
+        <ConfiguracionPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/Owner WhatsApp blocked/i)).toBeTruthy());
+    expect(apiGetMock).not.toHaveBeenCalledWith('/me/communications/whatsapp/channel');
   });
  });
