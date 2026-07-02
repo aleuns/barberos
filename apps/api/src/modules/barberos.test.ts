@@ -688,6 +688,98 @@ test('editar barbero no vincula usuario por coincidencia de email si no hay vín
   }
 });
 
+test('servicios y agenda del profesional se editan sin landing configurada', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const [barber, servicio] = await Promise.all([
+      prisma.barbero.create({
+        data: {
+          barberiaId: fixture.barberiaId,
+          sucursalId: fixture.sucursalId,
+          nombre: 'Agenda',
+          apellido: 'Interna',
+          telefono: '123456789',
+          email: null,
+        },
+      }),
+      prisma.servicio.create({
+        data: {
+          barberiaId: fixture.barberiaId,
+          nombre: 'Corte clásico',
+          categoria: 'Cortes',
+          duracionMinutos: 45,
+          precio: 12000,
+        },
+      }),
+    ]);
+
+    const servicesResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/barberos/${barber.id}/services`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        serviceIds: [servicio.id],
+      },
+    });
+
+    const availabilityResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/barberos/${barber.id}/availability`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+      payload: {
+        availability: [
+          { dayOfWeek: 1, startTime: '09:00', endTime: '18:00' },
+          { dayOfWeek: 3, startTime: '10:00', endTime: '16:00' },
+        ],
+      },
+    });
+
+    assert.equal(servicesResponse.statusCode, 200);
+    assert.equal(availabilityResponse.statusCode, 200);
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/barberos',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+      }),
+    });
+
+    assert.equal(listResponse.statusCode, 200);
+
+    const body = listResponse.json() as Array<{
+      id: string;
+      serviceIds: string[];
+      availability: Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
+    }>;
+    const updatedBarber = body.find((item) => item.id === barber.id);
+
+    assert.deepEqual(updatedBarber?.serviceIds, [servicio.id]);
+    assert.deepEqual(updatedBarber?.availability, [
+      { dayOfWeek: 1, startTime: '09:00', endTime: '18:00' },
+      { dayOfWeek: 3, startTime: '10:00', endTime: '16:00' },
+    ]);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('crear profesional con invitación automática deja acceso pendiente y no crea vínculo inmediato', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

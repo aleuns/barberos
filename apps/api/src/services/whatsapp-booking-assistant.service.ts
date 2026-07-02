@@ -2,6 +2,7 @@ import { Prisma, WhatsAppBookingSessionSource, WhatsAppBookingSessionState } fro
 import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { createWhatsAppAssistantHandoffNotifications } from './notifications';
+import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import {
   approvePublicBookingRequestToTurno,
   createPublicBookingRequest,
@@ -18,12 +19,17 @@ import {
 } from './public-booking';
 
 const SESSION_EXPIRY_MINUTES = 24 * 60;
+const DATE_OPTION_PAGE_SIZE = 3;
+const SLOT_OPTION_PAGE_SIZE = 5;
 const sourceCodePattern = /\b(?:origen|source|c[oó]digo\s+de\s+origen)[:\s-]*(LANDING_WHATSAPP|CTWA_AD|ORGANIC_WHATSAPP)\b/i;
 
-type AssistantCommand = 'BOOK' | 'MENU' | 'HANDOFF' | 'CANCEL' | 'NONE';
+type AssistantCommand = 'BOOK' | 'MANAGE' | 'MENU' | 'HANDOFF' | 'CANCEL' | 'NONE';
 
 type AssistantFlowContext = {
   businessName: string;
+  publicBusinessName: string;
+  assistantBusinessName: string;
+  businessLabel: string;
   landing: LoadedPublicLanding;
 };
 
@@ -31,6 +37,10 @@ type AssistantOption = {
   id: string;
   label: string;
   aliases?: string[];
+};
+
+type AssistantDateOption = AssistantOption & {
+  date: string;
 };
 
 type AssistantSlotOption = {
@@ -43,6 +53,15 @@ type AssistantSlotOption = {
 };
 
 type AssistantConfirmationIntent = 'CONFIRM' | 'CHANGE' | 'CANCEL' | 'NONE';
+
+type ExistingFutureBookingRecord = Prisma.PublicBookingRequestGetPayload<{
+  include: {
+    sucursal: { select: { id: true; nombre: true } };
+    service: { select: { id: true; nombre: true } };
+    barber: { select: { id: true; nombre: true; apellido: true } };
+    approvedTurno: { select: { id: true; fecha: true; horaInicio: true; estado: true; estadoAtencion: true } };
+  };
+}>;
 
 type HandleAccountWhatsAppBookingAssistantInput = {
   whatsappChannelId: string;
@@ -119,16 +138,20 @@ function resolveCommand(text: string): AssistantCommand {
     return 'BOOK';
   }
 
-  if (['2', 'ayuda', 'menu', 'inicio'].some((token) => normalized === token || normalized.includes(token))) {
+  if (['2', 'gestionar', 'mi turno', 'ver mi turno', 'ver turno'].some((token) => normalized === token || normalized.includes(token))) {
+    return 'MANAGE';
+  }
+
+  if (['ayuda', 'menu', 'inicio'].some((token) => normalized === token || normalized.includes(token))) {
     return 'MENU';
   }
 
   return 'NONE';
 }
 
-function buildInitialMenu(businessName: string) {
+function buildInitialMenu(context: AssistantFlowContext) {
   return [
-    `Hola, soy el asistente de turnos de ${businessName}.`,
+    `Hola, soy el asistente de turnos de ${context.assistantBusinessName}.`,
     '',
     'Elegí una opción:',
     '1. Reservar turno',
@@ -137,6 +160,23 @@ function buildInitialMenu(businessName: string) {
     '',
     'También podés escribir: reservar, turno, humano, ayuda o cancelar.',
   ].join('\n');
+}
+
+function buildBookingWelcome(context: AssistantFlowContext) {
+  const lines = [
+    `¡Hola! Bienvenido/a a ${context.publicBusinessName}.`,
+    `Soy el asistente de turnos de ${context.assistantBusinessName}. Te voy a ayudar a reservar en pocos pasos.`,
+  ];
+
+  if (context.publicBusinessName === context.assistantBusinessName) {
+    lines[1] = `Soy el asistente de turnos de este ${context.businessLabel}. Te voy a ayudar a reservar en pocos pasos.`;
+  }
+
+  return lines.join('\n');
+}
+
+function prependWelcome(welcome: string, prompt: string) {
+  return `${welcome}\n\n${prompt}`;
 }
 
 function formatDayAndMonth(date: string) {
@@ -158,6 +198,34 @@ function formatDatePromptExamples(baseDate: string) {
   const tomorrow = new Date(`${baseDate}T12:00:00.000Z`);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   return [baseDate, getLocalDateString(tomorrow, DEFAULT_BUSINESS_TIME_ZONE)].map(formatDayAndMonth).join(' o ');
+}
+
+function addDays(dateOnly: string, days: number) {
+  const value = new Date(`${dateOnly}T12:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return getLocalDateString(value, DEFAULT_BUSINESS_TIME_ZONE);
+}
+
+function buildDateOptions(occurredAt: Date, page: number) {
+  const today = getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
+  const startOffset = Math.max(0, page) * DATE_OPTION_PAGE_SIZE;
+
+  return Array.from({ length: DATE_OPTION_PAGE_SIZE }, (_, index) => {
+    const dayOffset = startOffset + index;
+    const date = addDays(today, dayOffset);
+    const primaryLabel = dayOffset === 0
+      ? 'Hoy'
+      : dayOffset === 1
+        ? 'Mañana'
+        : formatDateLabel(date);
+
+    return {
+      id: `date:${date}`,
+      date,
+      label: `${primaryLabel} (${formatDayAndMonth(date)})`,
+      aliases: [date, formatDayAndMonth(date), primaryLabel],
+    } satisfies AssistantDateOption;
+  });
 }
 
 function parseDateSelection(text: string, occurredAt: Date) {
@@ -196,6 +264,29 @@ function parseDateSelection(text: string, occurredAt: Date) {
   return null;
 }
 
+function resolveDateSelection(text: string, options: AssistantDateOption[], occurredAt: Date) {
+  const optionMatch = resolveOptionSelection(text, options);
+  if (optionMatch) {
+    return { kind: 'DATE' as const, date: (optionMatch as AssistantDateOption).date };
+  }
+
+  const normalized = normalizeComparableText(text);
+  if (normalized === 'ver mas dias' || normalized === 'mas dias' || normalized === 'ver mas') {
+    return { kind: 'MORE_DATES' as const };
+  }
+
+  if (/^\d+$/.test(normalized) && Number(normalized) === options.length + 1) {
+    return { kind: 'MORE_DATES' as const };
+  }
+
+  const parsedDate = parseDateSelection(text, occurredAt);
+  if (parsedDate) {
+    return { kind: 'DATE' as const, date: parsedDate };
+  }
+
+  return { kind: 'INVALID' as const };
+}
+
 function isValidDateOnly(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -209,17 +300,30 @@ function isPastDateSelection(value: string, occurredAt: Date) {
   return value < getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
 }
 
-function buildDatePrompt(occurredAt: Date, retryMessage?: string) {
-  const today = getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
+function buildDatePrompt(params: { occurredAt: Date; options: AssistantDateOption[]; page: number; retryMessage?: string }) {
+  const today = getLocalDateString(params.occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
   const lines = [
     '¿Para qué fecha querés buscar horarios?',
     '',
-    'Podés escribir hoy, mañana o una fecha como YYYY-MM-DD o DD/MM.',
-    `Ejemplos: ${formatDatePromptExamples(today)}.`,
   ];
 
-  if (retryMessage) {
-    lines.push('', retryMessage);
+  for (const [index, option] of params.options.entries()) {
+    lines.push(`${index + 1}. ${option.label}`);
+  }
+
+  lines.push(
+    `${params.options.length + 1}. Ver más días`,
+    '',
+    'También podés escribir hoy, mañana o una fecha como YYYY-MM-DD o DD/MM.',
+    `Ejemplos: ${formatDatePromptExamples(today)}.`,
+  );
+
+  if (params.page > 0 && params.options[0]) {
+    lines.push('', `Mostrando más opciones desde ${formatDateLabel(params.options[0].date)}.`);
+  }
+
+  if (params.retryMessage) {
+    lines.push('', params.retryMessage);
   }
 
   return lines.join('\n');
@@ -228,7 +332,6 @@ function buildDatePrompt(occurredAt: Date, retryMessage?: string) {
 function buildSlotOptions(slots: Array<{ horaInicio: string; horaFin: string; professionalId: string; professionalName: string; status: 'AVAILABLE' | 'UNAVAILABLE' }>, date: string) {
   return slots
     .filter((slot) => slot.status === 'AVAILABLE')
-    .slice(0, 8)
     .map((slot) => ({
       id: `${date}T${slot.horaInicio}`,
       label: `${slot.horaInicio} con ${slot.professionalName}`,
@@ -239,15 +342,25 @@ function buildSlotOptions(slots: Array<{ horaInicio: string; horaFin: string; pr
     })) satisfies AssistantSlotOption[];
 }
 
-function buildSlotPrompt(date: string, options: AssistantSlotOption[], retryMessage?: string) {
-  const lines = [`Estos son los próximos horarios para ${formatDateLabel(date)}:`, ''];
+function buildSlotPrompt(params: { date: string; options: AssistantSlotOption[]; page: number; retryMessage?: string }) {
+  const pageStart = Math.max(0, params.page) * SLOT_OPTION_PAGE_SIZE;
+  const visibleOptions = params.options.slice(pageStart, pageStart + SLOT_OPTION_PAGE_SIZE);
+  const lines = [`Estos son los próximos horarios para ${formatDateLabel(params.date)}:`, ''];
 
-  for (const [index, option] of options.entries()) {
+  for (const [index, option] of visibleOptions.entries()) {
     lines.push(`${index + 1}. ${option.label}`);
   }
 
-  if (retryMessage) {
-    lines.push('', retryMessage);
+  if (pageStart + SLOT_OPTION_PAGE_SIZE < params.options.length) {
+    lines.push(`${visibleOptions.length + 1}. Ver más horarios`);
+  }
+
+  if (params.page > 0) {
+    lines.push('', `Mostrando horarios ${pageStart + 1} a ${pageStart + visibleOptions.length} de ${params.options.length}.`);
+  }
+
+  if (params.retryMessage) {
+    lines.push('', params.retryMessage);
   }
 
   return lines.join('\n');
@@ -284,7 +397,27 @@ function hasUsableCustomerName(value: string | null | undefined) {
 }
 
 function buildCustomerNamePrompt(retryMessage?: string) {
-  const lines = ['Antes de generar la solicitud necesito tu nombre y apellido.'];
+  const lines = ['¿A nombre de quién dejamos la reserva?'];
+
+  if (!retryMessage) {
+    lines.push('', 'Escribí tu nombre y apellido para continuar.');
+  }
+
+  if (retryMessage) {
+    lines.push('', retryMessage);
+  }
+
+  return lines.join('\n');
+}
+
+function buildCustomerNameConfirmationPrompt(customerName: string, retryMessage?: string) {
+  const lines = [
+    `¿Lo agendamos a nombre de ${normalizeCustomerName(customerName)}?`,
+    '',
+    '1. Sí, ese nombre',
+    '2. Cambiar nombre',
+    '3. Cancelar',
+  ];
 
   if (retryMessage) {
     lines.push('', retryMessage);
@@ -394,8 +527,17 @@ function buildConfirmationPrompt(params: {
 function buildRequestCreatedReply(params: {
   selectedDate: string;
   timeLabel: string;
+  portalUrl?: string | null;
 }) {
-  return `Listo. Tu solicitud quedó registrada para ${formatDateLabel(params.selectedDate)} a las ${params.timeLabel}. Ya avisamos al salón y te van a responder por este WhatsApp.`;
+  const lines = [
+    `Listo. Tu solicitud quedó registrada para ${formatDateLabel(params.selectedDate)} a las ${params.timeLabel}. Ya avisamos al salón y te van a responder por este WhatsApp.`,
+  ];
+
+  if (params.portalUrl) {
+    lines.push('', 'Si querés verla o gestionarla online, usá este enlace:', params.portalUrl);
+  }
+
+  return lines.join('\n');
 }
 
 function buildBookingCreatedReply(params: {
@@ -449,6 +591,177 @@ function buildBookingCreatedReply(params: {
 
 function shouldAutoConfirmAssistantBooking(context: AssistantFlowContext) {
   return context.landing.bookingConfirmationMode === 'CALENDAR_AUTO';
+}
+
+function buildExistingFutureBookingReply(params: {
+  booking: ExistingFutureBookingRecord;
+  portalUrl: string | null;
+}) {
+  const professionalName = params.booking.barber
+    ? `${params.booking.barber.nombre} ${params.booking.barber.apellido}`.trim()
+    : 'A confirmar';
+  const startsAt = params.booking.approvedTurno
+    ? `${formatDateLabel(getLocalDateString(params.booking.approvedTurno.fecha, DEFAULT_BUSINESS_TIME_ZONE))} ${params.booking.approvedTurno.horaInicio}`
+    : new Intl.DateTimeFormat('es-AR', {
+      weekday: 'long',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(params.booking.requestedStartsAt);
+  const subjectLabel = params.booking.approvedTurnoId ? 'Ya tenés un turno futuro registrado:' : 'Ya encontré una solicitud futura asociada a este WhatsApp:';
+
+  const lines = [
+    subjectLabel,
+    '',
+    `Servicio: ${params.booking.service.nombre}`,
+    `Profesional: ${professionalName}`,
+    `Sucursal: ${params.booking.sucursal.nombre}`,
+    `Fecha y hora: ${startsAt}`,
+    '',
+    'Opciones:',
+    '1. Gestionar online',
+    '2. Reservar otro turno',
+    '3. Hablar con una persona',
+  ];
+
+  if (params.portalUrl) {
+    lines.push('', 'Si preferís, también podés abrir este enlace seguro:', params.portalUrl);
+  }
+
+  return lines.join('\n');
+}
+
+function buildExistingFutureBookingManageReply(portalUrl: string | null) {
+  if (!portalUrl) {
+    return 'Encontré tu reserva futura, pero ahora no pude generar el enlace seguro. Si querés, escribí humano y te derivamos con una persona del salón.';
+  }
+
+  return ['Acá tenés el enlace seguro para ver o gestionar tu reserva:', portalUrl].join('\n\n');
+}
+
+function resolveExistingBookingPromptIntent(text: string) {
+  const normalized = normalizeCommandText(text);
+
+  if (!normalized) {
+    return 'NONE' as const;
+  }
+
+  if (normalized === '1' || normalized.includes('gestionar') || normalized.includes('online')) {
+    return 'MANAGE' as const;
+  }
+
+  if (normalized === '2' || normalized.includes('reservar otro') || normalized.includes('otro turno')) {
+    return 'BOOK' as const;
+  }
+
+  if (normalized === '3' || normalized.includes('humano') || normalized.includes('persona')) {
+    return 'HANDOFF' as const;
+  }
+
+  return 'NONE' as const;
+}
+
+function buildPhoneIdentityVariants(phoneNumber: string | null) {
+  const raw = normalizeText(phoneNumber);
+  const normalized = normalizeRequestPhone(phoneNumber);
+  const values = [raw, normalized, normalized?.replace(/^\+/, '')].filter((value): value is string => Boolean(value));
+  return [...new Set(values)];
+}
+
+async function issuePortalUrlForPublicBookingRequest(barberiaId: string, publicBookingRequestId: string) {
+  const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+    barberiaId,
+    publicBookingRequestId,
+  }));
+
+  return issued.portalUrl;
+}
+
+async function findExistingFutureBooking(params: {
+  barberiaId: string;
+  occurredAt: Date;
+  whatsappContactId: string | null;
+  waId: string | null;
+  phoneNumber: string | null;
+}) {
+  const phoneVariants = buildPhoneIdentityVariants(params.phoneNumber);
+  const identityFilters: Prisma.PublicBookingRequestWhereInput[] = [];
+
+  if (params.whatsappContactId) {
+    identityFilters.push({ whatsappContactId: params.whatsappContactId });
+  }
+
+  if (params.waId) {
+    identityFilters.push({ whatsappWaId: params.waId });
+  }
+
+  if (phoneVariants.length > 0) {
+    const normalizedPhoneVariants = phoneVariants.map((value) => value.replace(/^\+/, ''));
+    identityFilters.push({ contactPhoneNormalized: { in: normalizedPhoneVariants } });
+    identityFilters.push({ customerPhone: { in: phoneVariants } });
+    identityFilters.push({
+      customer: {
+        is: {
+          OR: [
+            { telefono: { in: phoneVariants } },
+            { normalizedPhone: { in: normalizedPhoneVariants } },
+          ],
+        },
+      },
+    });
+  }
+
+  if (identityFilters.length === 0) {
+    return null;
+  }
+
+  return prisma.publicBookingRequest.findFirst({
+    where: {
+      barberiaId: params.barberiaId,
+      status: { in: ['WAITING_WHATSAPP_CONFIRMATION', 'PENDING', 'APPROVED'] },
+      customerCancelledAt: null,
+      requestedStartsAt: { gte: params.occurredAt },
+      OR: identityFilters,
+    },
+    include: {
+      sucursal: { select: { id: true, nombre: true } },
+      service: { select: { id: true, nombre: true } },
+      barber: { select: { id: true, nombre: true, apellido: true } },
+      approvedTurno: { select: { id: true, fecha: true, horaInicio: true, estado: true, estadoAtencion: true } },
+    },
+    orderBy: { requestedStartsAt: 'asc' },
+  });
+}
+
+function parseStoredDateOptions(value: Prisma.JsonValue | null | undefined) {
+  if (!Array.isArray(value)) {
+    return [] as AssistantDateOption[];
+  }
+
+  const parsedOptions: AssistantDateOption[] = [];
+
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue;
+    }
+
+    const option = entry as Record<string, unknown>;
+    if (typeof option.id !== 'string' || typeof option.label !== 'string' || typeof option.date !== 'string') {
+      continue;
+    }
+
+    parsedOptions.push({
+      id: option.id,
+      label: option.label,
+      date: option.date,
+      aliases: Array.isArray(option.aliases)
+        ? option.aliases.filter((alias): alias is string => typeof alias === 'string')
+        : [],
+    });
+  }
+
+  return parsedOptions;
 }
 
 function getSessionMetadataRecord(value: Prisma.JsonValue | null | undefined) {
@@ -519,6 +832,7 @@ async function resetToSlotSelection(params: {
           metadataJson: mergeSessionMetadata(params.session, {
             slotSelectionStage: 'ASKING_SLOT',
             selectedDate,
+            slotPage: 0,
             slotOptions: slotOptions.map((slot) => ({
               id: slot.id,
               label: slot.label,
@@ -535,7 +849,7 @@ async function resetToSlotSelection(params: {
         return buildHandledResponse({
           sessionId: updatedSession.id,
           state: updatedSession.state,
-          replyText: buildSlotPrompt(selectedDate, slotOptions, params.sameDateRetryMessage),
+          replyText: buildSlotPrompt({ date: selectedDate, options: slotOptions, page: 0, retryMessage: params.sameDateRetryMessage }),
           metadata: { action: 'ASK_SLOT', selectedDate },
         });
       }
@@ -552,6 +866,9 @@ async function resetToSlotSelection(params: {
     metadataJson: mergeSessionMetadata(params.session, {
       slotSelectionStage: 'ASKING_DATE',
       selectedDate: null,
+      dateSelectionPage: 0,
+      dateOptions: null,
+      slotPage: 0,
       slotOptions: null,
       selectedSlotLabel: null,
       confirmationStage: null,
@@ -561,7 +878,12 @@ async function resetToSlotSelection(params: {
   return buildHandledResponse({
     sessionId: updatedSession.id,
     state: updatedSession.state,
-    replyText: buildDatePrompt(params.occurredAt, params.unavailableDateRetryMessage ?? 'Elegí otra fecha para seguir.'),
+    replyText: buildDatePrompt({
+      occurredAt: params.occurredAt,
+      options: buildDateOptions(params.occurredAt, 0),
+      page: 0,
+      retryMessage: params.unavailableDateRetryMessage ?? 'Elegí otra fecha para seguir.',
+    }),
     metadata: { action: 'ASK_SLOT_DATE' },
   });
 }
@@ -687,10 +1009,20 @@ async function loadAssistantFlowContext(barberiaId: string) {
     return null;
   }
 
+  const publicBusinessName = landingConfig.title?.trim()
+    || landingConfig.barberia.nombre
+    || landingConfig.barberia.cuenta?.businessName?.trim()
+    || 'tu salón';
+  const assistantBusinessName = landingConfig.barberia.cuenta?.businessName?.trim()
+    || landingConfig.barberia.nombre
+    || landingConfig.title?.trim()
+    || 'tu salón';
+
   return {
-    businessName: landingConfig.title?.trim()
-      || landingConfig.barberia.cuenta?.businessName?.trim()
-      || landingConfig.barberia.nombre,
+    businessName: assistantBusinessName,
+    publicBusinessName,
+    assistantBusinessName,
+    businessLabel: 'salón',
     landing,
   } satisfies AssistantFlowContext;
 }
@@ -785,6 +1117,9 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
       metadataJson: mergeSessionMetadata(existingSession ?? { metadataJson: null }, {
         slotSelectionStage: null,
         selectedDate: null,
+        dateSelectionPage: 0,
+        dateOptions: null,
+        slotPage: 0,
         slotOptions: null,
         selectedSlotLabel: null,
         confirmationStage: null,
@@ -794,7 +1129,7 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
     return buildHandledResponse({
       sessionId: session.id,
       state: session.state,
-      replyText: prompt.replyText,
+      replyText: prependWelcome(buildBookingWelcome(params.context), prompt.replyText),
       metadata: {
         action: 'ASK_BRANCH',
         branchOptionsCount: prompt.options.length,
@@ -815,6 +1150,9 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
     metadataJson: mergeSessionMetadata(existingSession ?? { metadataJson: null }, {
       slotSelectionStage: null,
       selectedDate: null,
+      dateSelectionPage: 0,
+      dateOptions: null,
+      slotPage: 0,
       slotOptions: null,
       selectedSlotLabel: null,
       confirmationStage: null,
@@ -824,7 +1162,7 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
   return buildHandledResponse({
     sessionId: session.id,
     state: session.state,
-    replyText: prompt.replyText,
+    replyText: prependWelcome(buildBookingWelcome(params.context), prompt.replyText),
     metadata: { action: 'ASK_SERVICE', selectedSucursalId: initialBranch.id },
   });
 }
@@ -895,9 +1233,98 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   }
 
   const command = resolveCommand(text);
+  const sessionMetadata = getSessionMetadataRecord(session.metadataJson);
+
+  if (session.state === WhatsAppBookingSessionState.STARTED && sessionMetadata.existingBookingOfferActive === true) {
+    const promptIntent = resolveExistingBookingPromptIntent(text);
+
+    if (promptIntent === 'BOOK') {
+      await updateSessionState(session.id, {
+        lastInboundAt: input.occurredAt,
+        metadataJson: mergeSessionMetadata(session, {
+          existingBookingOfferActive: false,
+        }),
+      });
+
+      return startBookingFlow({ sessionId: session.id, occurredAt: input.occurredAt, context: flowContext });
+    }
+
+    if (promptIntent === 'MANAGE') {
+      const updatedSession = await updateSessionState(session.id, {
+        lastInboundAt: input.occurredAt,
+        metadataJson: mergeSessionMetadata(session, {
+          existingBookingOfferActive: false,
+        }),
+      });
+
+      return buildHandledResponse({
+        sessionId: updatedSession.id,
+        state: updatedSession.state,
+        replyText: buildExistingFutureBookingManageReply(typeof sessionMetadata.existingBookingPortalUrl === 'string' ? sessionMetadata.existingBookingPortalUrl : null),
+        metadata: {
+          action: 'EXISTING_BOOKING_PORTAL',
+          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+        },
+      });
+    }
+
+    if (promptIntent === 'HANDOFF') {
+      const clearedSession = await updateSessionState(session.id, {
+        lastInboundAt: input.occurredAt,
+        metadataJson: mergeSessionMetadata(session, {
+          existingBookingOfferActive: false,
+        }),
+      });
+
+      await createWhatsAppAssistantHandoffNotifications(prisma, {
+        barberiaId: input.barberiaId,
+        cuentaId: input.accountId,
+        sessionId: session.id,
+        customerName: input.displayName,
+        customerPhone: input.phoneNumber,
+        messagePreview: text,
+        occurredAt: input.occurredAt,
+      });
+
+      const handedSession = await updateSessionState(clearedSession.id, {
+        state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
+        handedToHumanAt: input.occurredAt,
+        lastInboundAt: input.occurredAt,
+      });
+
+      return buildHandledResponse({
+        sessionId: handedSession.id,
+        state: handedSession.state,
+        replyText: 'Te derivamos con una persona del salón. Desde ahora dejamos de automatizar esta conversación en este chat.',
+        metadata: { action: 'HANDOFF' },
+      });
+    }
+
+    if (promptIntent === 'NONE') {
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: buildExistingFutureBookingReply({
+          booking: await prisma.publicBookingRequest.findUniqueOrThrow({
+            where: { id: String(sessionMetadata.existingBookingRequestId ?? '') },
+            include: {
+              sucursal: { select: { id: true, nombre: true } },
+              service: { select: { id: true, nombre: true } },
+              barber: { select: { id: true, nombre: true, apellido: true } },
+              approvedTurno: { select: { id: true, fecha: true, horaInicio: true, estado: true, estadoAtencion: true } },
+            },
+          }),
+          portalUrl: typeof sessionMetadata.existingBookingPortalUrl === 'string' ? sessionMetadata.existingBookingPortalUrl : null,
+        }),
+        metadata: {
+          action: 'EXISTING_BOOKING_PROMPT',
+          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+        },
+      });
+    }
+  }
 
   if (session.state === WhatsAppBookingSessionState.BOOKING_CREATED && command !== 'BOOK' && command !== 'MENU') {
-    const sessionMetadata = getSessionMetadataRecord(session.metadataJson);
     return buildHandledResponse({
       sessionId: session.id,
       state: session.state,
@@ -936,13 +1363,124 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     });
   }
 
+  if (session.state === WhatsAppBookingSessionState.STARTED && (command === 'BOOK' || command === 'MANAGE')) {
+    const existingFutureBooking = await findExistingFutureBooking({
+      barberiaId: input.barberiaId,
+      occurredAt: input.occurredAt,
+      whatsappContactId: input.whatsappContactId,
+      waId: input.waId,
+      phoneNumber: input.phoneNumber,
+    });
+
+    if (existingFutureBooking) {
+      const portalUrl = await issuePortalUrlForPublicBookingRequest(input.barberiaId, existingFutureBooking.id);
+      const updatedSession = await updateSessionState(session.id, {
+        lastInboundAt: input.occurredAt,
+        metadataJson: mergeSessionMetadata(session, {
+          existingBookingOfferActive: true,
+          existingBookingRequestId: existingFutureBooking.id,
+          existingBookingPortalUrl: portalUrl,
+        }),
+      });
+
+      return buildHandledResponse({
+        sessionId: updatedSession.id,
+        state: updatedSession.state,
+        replyText: buildExistingFutureBookingReply({
+          booking: existingFutureBooking,
+          portalUrl,
+        }),
+        metadata: {
+          action: 'EXISTING_BOOKING_FOUND',
+          publicBookingRequestId: existingFutureBooking.id,
+        },
+      });
+    }
+
+    if (command === 'MANAGE') {
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: 'No encontré una reserva futura asociada a este WhatsApp. Si querés sacar un turno nuevo, escribí reservar.',
+        metadata: { action: 'EXISTING_BOOKING_NOT_FOUND' },
+      });
+    }
+  }
+
   if (session.state === WhatsAppBookingSessionState.ASKING_CONFIRMATION) {
     const sessionMetadata = getSessionMetadataRecord(session.metadataJson);
     const confirmationStage = typeof sessionMetadata.confirmationStage === 'string'
       ? sessionMetadata.confirmationStage
       : hasUsableCustomerName(session.customerName)
-        ? 'ASKING_CONFIRMATION'
+        ? 'ASKING_NAME_CONFIRMATION'
         : 'ASKING_NAME';
+
+    if (confirmationStage === 'ASKING_NAME_CONFIRMATION') {
+      const nameIntent = resolveConfirmationIntent(text);
+
+      if (nameIntent === 'CONFIRM') {
+        const updatedSession = await updateSessionState(session.id, {
+          lastInboundAt: input.occurredAt,
+          metadataJson: mergeSessionMetadata(session, {
+            confirmationStage: 'ASKING_CONFIRMATION',
+          }),
+        });
+
+        return buildHandledResponse({
+          sessionId: updatedSession.id,
+          state: updatedSession.state,
+          replyText: buildConfirmationPrompt({
+            context: flowContext,
+            session: updatedSession,
+          }),
+          metadata: { action: 'ASK_CONFIRMATION' },
+        });
+      }
+
+      if (nameIntent === 'CHANGE') {
+        const updatedSession = await updateSessionState(session.id, {
+          lastInboundAt: input.occurredAt,
+          metadataJson: mergeSessionMetadata(session, {
+            confirmationStage: 'ASKING_NAME',
+          }),
+        });
+
+        return buildHandledResponse({
+          sessionId: updatedSession.id,
+          state: updatedSession.state,
+          replyText: buildCustomerNamePrompt(),
+          metadata: { action: 'ASK_CUSTOMER_NAME' },
+        });
+      }
+
+      if (nameIntent === 'CANCEL') {
+        const cancelledSession = await updateSessionState(session.id, {
+          state: WhatsAppBookingSessionState.CANCELLED,
+          selectedSlotStart: null,
+          selectedSlotEnd: null,
+          lastInboundAt: input.occurredAt,
+          metadataJson: mergeSessionMetadata(session, {
+            slotSelectionStage: null,
+            selectedSlotLabel: null,
+            confirmationStage: null,
+          }),
+        });
+
+        return buildHandledResponse({
+          sessionId: cancelledSession.id,
+          state: cancelledSession.state,
+          replyText: 'Listo. Cancelamos esta operación y no vamos a generar ninguna solicitud. Si más adelante querés empezar de nuevo, escribí reservar.',
+          metadata: { action: 'CANCEL_CONFIRMATION' },
+        });
+      }
+
+      return buildHandledResponse({
+        sessionId: session.id,
+        state: session.state,
+        replyText: buildCustomerNameConfirmationPrompt(session.customerName ?? '', 'No entendí tu respuesta. Elegí una de las opciones: 1 confirmar nombre, 2 cambiarlo, 3 cancelar.'),
+        metadata: { action: 'RETRY_CUSTOMER_NAME_CONFIRMATION' },
+      });
+    }
 
     if (confirmationStage === 'ASKING_NAME') {
       const customerName = normalizeCustomerName(text);
@@ -1131,11 +1669,17 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
               createdPublicBookingRequestId: createdRequest.request.id,
             }),
           });
+          const portalUrl = await issuePortalUrlForPublicBookingRequest(input.barberiaId, createdRequest.request.id);
+          const fallbackSessionWithPortal = await updateSessionState(fallbackSession.id, {
+            metadataJson: mergeSessionMetadata(fallbackSession, {
+              requestPortalUrl: portalUrl,
+            }),
+          });
 
           return buildHandledResponse({
-            sessionId: fallbackSession.id,
-            state: fallbackSession.state,
-            replyText: buildRequestCreatedReply({ selectedDate, timeLabel }),
+            sessionId: fallbackSessionWithPortal.id,
+            state: fallbackSessionWithPortal.state,
+            replyText: buildRequestCreatedReply({ selectedDate, timeLabel, portalUrl }),
             metadata: {
               action: 'REQUEST_CREATED',
               publicBookingRequestId: createdRequest.request.id,
@@ -1159,11 +1703,17 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           createdPublicBookingRequestId: result.request.id,
         }),
       });
+      const portalUrl = await issuePortalUrlForPublicBookingRequest(input.barberiaId, result.request.id);
+      const updatedSessionWithPortal = await updateSessionState(updatedSession.id, {
+        metadataJson: mergeSessionMetadata(updatedSession, {
+          requestPortalUrl: portalUrl,
+        }),
+      });
 
       return buildHandledResponse({
-        sessionId: updatedSession.id,
-        state: updatedSession.state,
-        replyText: buildRequestCreatedReply({ selectedDate, timeLabel }),
+        sessionId: updatedSessionWithPortal.id,
+        state: updatedSessionWithPortal.state,
+        replyText: buildRequestCreatedReply({ selectedDate, timeLabel, portalUrl }),
         metadata: {
           action: 'REQUEST_CREATED',
           publicBookingRequestId: result.request.id,
@@ -1219,6 +1769,9 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       metadataJson: mergeSessionMetadata(session, {
         slotSelectionStage: null,
         selectedDate: null,
+        dateSelectionPage: 0,
+        dateOptions: null,
+        slotPage: 0,
         slotOptions: null,
         selectedSlotLabel: null,
         confirmationStage: null,
@@ -1367,6 +1920,14 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       metadataJson: mergeSessionMetadata(session, {
         slotSelectionStage: 'ASKING_DATE',
         selectedDate: null,
+        dateSelectionPage: 0,
+        dateOptions: buildDateOptions(input.occurredAt, 0).map((option) => ({
+          id: option.id,
+          label: option.label,
+          date: option.date,
+          aliases: option.aliases ?? [],
+        })) as unknown as Prisma.JsonValue,
+        slotPage: 0,
       }),
     });
     const professionalLabel = selectedProfessional.id === 'ANY' ? 'cualquier profesional disponible' : selectedProfessional.label;
@@ -1377,7 +1938,11 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       replyText: [
         `Perfecto. Elegiste ${service.name} con ${professionalLabel} en ${branch.nombre}.`,
         '',
-        buildDatePrompt(input.occurredAt),
+        buildDatePrompt({
+          occurredAt: input.occurredAt,
+          options: buildDateOptions(input.occurredAt, 0),
+          page: 0,
+        }),
       ].join('\n'),
       metadata: {
         action: 'ASK_SLOT_DATE',
@@ -1396,12 +1961,54 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       : 'ASKING_DATE';
 
     if (slotSelectionStage === 'ASKING_DATE') {
-      const selectedDate = parseDateSelection(text, input.occurredAt);
+      const currentDatePage = typeof sessionMetadata.dateSelectionPage === 'number'
+        ? sessionMetadata.dateSelectionPage
+        : 0;
+      const storedDateOptions = parseStoredDateOptions(sessionMetadata.dateOptions as Prisma.JsonValue | null | undefined);
+      const dateOptions = storedDateOptions.length > 0
+        ? storedDateOptions
+        : buildDateOptions(input.occurredAt, currentDatePage);
+      const dateSelection = resolveDateSelection(text, dateOptions, input.occurredAt);
+
+      if (dateSelection.kind === 'MORE_DATES') {
+        const nextDatePage = currentDatePage + 1;
+        const nextDateOptions = buildDateOptions(input.occurredAt, nextDatePage);
+        const updatedSession = await updateSessionState(session.id, {
+          lastInboundAt: input.occurredAt,
+          metadataJson: mergeSessionMetadata(session, {
+            dateSelectionPage: nextDatePage,
+            dateOptions: nextDateOptions.map((option) => ({
+              id: option.id,
+              label: option.label,
+              date: option.date,
+              aliases: option.aliases ?? [],
+            })) as unknown as Prisma.JsonValue,
+          }),
+        });
+
+        return buildHandledResponse({
+          sessionId: updatedSession.id,
+          state: updatedSession.state,
+          replyText: buildDatePrompt({
+            occurredAt: input.occurredAt,
+            options: nextDateOptions,
+            page: nextDatePage,
+          }),
+          metadata: { action: 'ASK_SLOT_DATE_MORE' },
+        });
+      }
+
+      const selectedDate = dateSelection.kind === 'DATE' ? dateSelection.date : null;
       if (!selectedDate || !isValidDateOnly(selectedDate) || isPastDateSelection(selectedDate, input.occurredAt)) {
         return buildHandledResponse({
           sessionId: session.id,
           state: session.state,
-          replyText: buildDatePrompt(input.occurredAt, 'Escribí una fecha válida de hoy en adelante para seguir.'),
+          replyText: buildDatePrompt({
+            occurredAt: input.occurredAt,
+            options: dateOptions,
+            page: currentDatePage,
+            retryMessage: 'Escribí una fecha válida de hoy en adelante para seguir.',
+          }),
           metadata: { action: 'RETRY_SLOT_DATE' },
         });
       }
@@ -1430,7 +2037,12 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           replyText: [
             `No encontramos horarios disponibles para ${formatDateLabel(selectedDate)}.`,
             '',
-            buildDatePrompt(input.occurredAt, 'Probá con otra fecha.'),
+            buildDatePrompt({
+              occurredAt: input.occurredAt,
+              options: dateOptions,
+              page: currentDatePage,
+              retryMessage: 'Probá con otra fecha.',
+            }),
           ].join('\n'),
           metadata: { action: 'NO_SLOTS_FOR_DATE', selectedDate },
         });
@@ -1442,6 +2054,14 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         metadataJson: mergeSessionMetadata(session, {
           slotSelectionStage: 'ASKING_SLOT',
           selectedDate,
+          dateSelectionPage: currentDatePage,
+          dateOptions: dateOptions.map((option) => ({
+            id: option.id,
+            label: option.label,
+            date: option.date,
+            aliases: option.aliases ?? [],
+          })) as unknown as Prisma.JsonValue,
+          slotPage: 0,
           slotOptions: slotOptions.map((slot) => ({
             id: slot.id,
             label: slot.label,
@@ -1456,7 +2076,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       return buildHandledResponse({
         sessionId: updatedSession.id,
         state: updatedSession.state,
-        replyText: buildSlotPrompt(selectedDate, slotOptions),
+        replyText: buildSlotPrompt({ date: selectedDate, options: slotOptions, page: 0 }),
         metadata: { action: 'ASK_SLOT', selectedDate },
       });
     }
@@ -1488,12 +2108,46 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       })
       .filter((slot): slot is AssistantSlotOption => Boolean(slot));
 
-    const selectedSlot = resolveOptionSelection(text, slotOptions.map((slot) => ({ id: slot.id, label: slot.label })));
+    const slotPage = typeof sessionMetadata.slotPage === 'number'
+      ? sessionMetadata.slotPage
+      : 0;
+    const pageStart = Math.max(0, slotPage) * SLOT_OPTION_PAGE_SIZE;
+    const visibleSlotOptions = slotOptions.slice(pageStart, pageStart + SLOT_OPTION_PAGE_SIZE);
+    const normalizedSlotText = normalizeComparableText(text);
+
+    if ((normalizedSlotText === 'ver mas horarios' || normalizedSlotText === 'mas horarios' || (/^\d+$/.test(normalizedSlotText) && Number(normalizedSlotText) === visibleSlotOptions.length + 1))
+      && pageStart + SLOT_OPTION_PAGE_SIZE < slotOptions.length) {
+      const nextSlotPage = slotPage + 1;
+      const updatedSession = await updateSessionState(session.id, {
+        lastInboundAt: input.occurredAt,
+        metadataJson: mergeSessionMetadata(session, {
+          slotPage: nextSlotPage,
+        }),
+      });
+
+      return buildHandledResponse({
+        sessionId: updatedSession.id,
+        state: updatedSession.state,
+        replyText: buildSlotPrompt({
+          date: String(sessionMetadata.selectedDate ?? ''),
+          options: slotOptions,
+          page: nextSlotPage,
+        }),
+        metadata: { action: 'ASK_SLOT_MORE', selectedDate: String(sessionMetadata.selectedDate ?? '') },
+      });
+    }
+
+    const selectedSlot = resolveOptionSelection(text, visibleSlotOptions.map((slot) => ({ id: slot.id, label: slot.label })));
     if (!selectedSlot) {
       return buildHandledResponse({
         sessionId: session.id,
         state: session.state,
-        replyText: buildSlotPrompt(String(sessionMetadata.selectedDate ?? ''), slotOptions, 'Elegí un horario válido para seguir.'),
+        replyText: buildSlotPrompt({
+          date: String(sessionMetadata.selectedDate ?? ''),
+          options: slotOptions,
+          page: slotPage,
+          retryMessage: 'Elegí un horario válido para seguir.',
+        }),
         metadata: { action: 'RETRY_SLOT' },
       });
     }
@@ -1503,7 +2157,12 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       return buildHandledResponse({
         sessionId: session.id,
         state: session.state,
-        replyText: buildDatePrompt(input.occurredAt, 'Tuvimos que reiniciar la selección de horarios. Elegí la fecha de nuevo.'),
+        replyText: buildDatePrompt({
+          occurredAt: input.occurredAt,
+          options: buildDateOptions(input.occurredAt, 0),
+          page: 0,
+          retryMessage: 'Tuvimos que reiniciar la selección de horarios. Elegí la fecha de nuevo.',
+        }),
         metadata: { action: 'RESET_SLOT_DATE' },
       });
     }
@@ -1517,17 +2176,15 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       metadataJson: mergeSessionMetadata(session, {
         slotSelectionStage: 'SELECTED_SLOT',
         selectedDate: String(sessionMetadata.selectedDate ?? ''),
+        slotPage,
         slotOptions: null,
         selectedSlotLabel: resolvedSlot.label,
-        confirmationStage: hasUsableCustomerName(session.customerName) ? 'ASKING_CONFIRMATION' : 'ASKING_NAME',
+        confirmationStage: hasUsableCustomerName(session.customerName) ? 'ASKING_NAME_CONFIRMATION' : 'ASKING_NAME',
       }),
     });
 
     const confirmationPrompt = hasUsableCustomerName(updatedSession.customerName)
-      ? buildConfirmationPrompt({
-        context: flowContext,
-        session: updatedSession,
-      })
+      ? buildCustomerNameConfirmationPrompt(updatedSession.customerName ?? '')
       : buildCustomerNamePrompt();
 
     return buildHandledResponse({
@@ -1569,6 +2226,9 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     metadataJson: mergeSessionMetadata(session, {
       slotSelectionStage: null,
       selectedDate: null,
+      dateSelectionPage: 0,
+      dateOptions: null,
+      slotPage: 0,
       slotOptions: null,
       selectedSlotLabel: null,
       confirmationStage: null,
@@ -1578,7 +2238,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   return buildHandledResponse({
     sessionId: startedSession.id,
     state: startedSession.state,
-    replyText: buildInitialMenu(flowContext.businessName),
+    replyText: buildInitialMenu(flowContext),
     metadata: {
       action: 'SHOW_MENU',
       source: startedSession.source,

@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BarberAvatar } from '../features/barbers/components/BarberAvatar';
 import { ProfilePhotoUploader } from '../components/ProfilePhotoUploader';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
@@ -33,6 +34,12 @@ type Barber = {
   publicRole?: string | null;
   bioShort?: string | null;
   observaciones?: string | null;
+  serviceIds?: string[];
+  availability?: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  }>;
 };
 
 type InvitationDelivery = {
@@ -148,6 +155,20 @@ function buildInvitationNotice(input: {
   return input.pendingFallback;
 }
 
+function buildProfessionalConfig(barbero: Barber): PublicProfessionalConfig {
+  return {
+    id: barbero.id,
+    serviceIds: Array.isArray(barbero.serviceIds) ? [...barbero.serviceIds] : [],
+    availability: Array.isArray(barbero.availability)
+      ? barbero.availability.map((range) => ({
+          dayOfWeek: Number(range.dayOfWeek),
+          startTime: String(range.startTime),
+          endTime: String(range.endTime),
+        }))
+      : [],
+  };
+}
+
 type ViewMode = 'list' | 'form' | 'services';
 
 export function BarberosPage() {
@@ -204,40 +225,36 @@ export function BarberosPage() {
     setLoading(true);
     setError(null);
     try {
-      const [barberosResponse, landingResponse] = await Promise.allSettled([
+      const [barberosResponse, servicesResponse, landingResponse] = await Promise.allSettled([
         api.get('/barberos'),
+        api.get('/servicios'),
         api.get('/landing-config'),
       ]);
 
       if (barberosResponse.status === 'fulfilled') {
-        setBarberos(barberosResponse.value.data);
+        const nextBarberos = barberosResponse.value.data as Barber[];
+        setBarberos(nextBarberos);
+        setPublicProfessionalConfigs(nextBarberos.map((barbero) => buildProfessionalConfig(barbero)));
       } else {
         throw barberosResponse.reason;
       }
 
-      if (landingResponse.status === 'fulfilled') {
-        setPublicServices((landingResponse.value.data.services ?? []).map((service: Record<string, unknown>) => ({
+      if (servicesResponse.status === 'fulfilled') {
+        setPublicServices((servicesResponse.value.data ?? []).map((service: Record<string, unknown>) => ({
           id: String(service.id),
-          name: String(service.name),
-          category: String(service.category),
-          durationMinutes: Number(service.durationMinutes),
-          publicPrice: Number(service.publicPrice),
+          name: String(service.nombre ?? service.name ?? ''),
+          category: String(service.categoria ?? service.category ?? 'Servicio'),
+          durationMinutes: Number(service.duracionMinutos ?? service.durationMinutes ?? 0),
+          publicPrice: Number(service.precio ?? service.publicPrice ?? 0),
         })));
-        setPublicProfessionalConfigs((landingResponse.value.data.professionals ?? []).map((professional: Record<string, unknown>) => ({
-          id: String(professional.id),
-          serviceIds: Array.isArray(professional.serviceIds) ? professional.serviceIds.map((item) => String(item)) : [],
-          availability: Array.isArray(professional.availability)
-            ? professional.availability.map((range) => ({
-              dayOfWeek: Number((range as Record<string, unknown>).dayOfWeek),
-              startTime: String((range as Record<string, unknown>).startTime),
-              endTime: String((range as Record<string, unknown>).endTime),
-            }))
-            : [],
-        })));
-        setPublicConfigMessage(null);
       } else {
         setPublicServices([]);
-        setPublicProfessionalConfigs([]);
+        throw servicesResponse.reason;
+      }
+
+      if (landingResponse.status === 'fulfilled') {
+        setPublicConfigMessage(null);
+      } else {
         setPublicConfigMessage('La configuración pública de landing no está disponible para esta cuenta o todavía no fue habilitada.');
       }
     } catch (loadError) {
@@ -672,9 +689,9 @@ export function BarberosPage() {
     try {
       setError(null);
       setSavingPublicServicesId(barberoId);
-      await api.put(`/landing-config/professional-services/${barberoId}`, { serviceIds: target.serviceIds });
+      await api.put(`/barberos/${barberoId}/services`, { serviceIds: target.serviceIds });
     } catch (saveError) {
-      setError(describePageError(saveError, 'No pudimos guardar los servicios públicos de este profesional.'));
+      setError(describePageError(saveError, 'No pudimos guardar los servicios del profesional.'));
     } finally {
       setSavingPublicServicesId(null);
     }
@@ -689,25 +706,36 @@ export function BarberosPage() {
     try {
       setError(null);
       setSavingPublicAvailabilityId(barberoId);
-      await api.put(`/landing-config/professional-availability/${barberoId}`, {
+      await api.put(`/barberos/${barberoId}/availability`, {
         availability: target.availability.filter((range) => range.startTime && range.endTime),
       });
     } catch (saveError) {
-      setError(describePageError(saveError, 'No pudimos guardar la agenda pública de este profesional.'));
+      setError(describePageError(saveError, 'No pudimos guardar la agenda del profesional.'));
     } finally {
       setSavingPublicAvailabilityId(null);
     }
   }
 
   function updatePublicServiceSelection(barberoId: string, serviceId: string, checked: boolean) {
-    setPublicProfessionalConfigs((current) => current.map((item) => item.id === barberoId ? {
-      ...item,
-      serviceIds: checked ? [...item.serviceIds, serviceId] : item.serviceIds.filter((currentServiceId) => currentServiceId !== serviceId),
-    } : item));
+    setPublicProfessionalConfigs((current) => {
+      const existing = current.find((item) => item.id === barberoId);
+      const nextItems = existing ? current : [...current, { id: barberoId, serviceIds: [], availability: [] }];
+
+      return nextItems.map((item) => item.id === barberoId ? {
+        ...item,
+        serviceIds: checked
+          ? Array.from(new Set([...item.serviceIds, serviceId]))
+          : item.serviceIds.filter((currentServiceId) => currentServiceId !== serviceId),
+      } : item);
+    });
   }
 
   function updatePublicAvailability(barberoId: string, dayOfWeek: number, patch: { enabled?: boolean; startTime?: string; endTime?: string }) {
-    setPublicProfessionalConfigs((current) => current.map((item) => {
+    setPublicProfessionalConfigs((current) => {
+      const existing = current.find((item) => item.id === barberoId);
+      const nextItems = existing ? current : [...current, { id: barberoId, serviceIds: [], availability: [] }];
+
+      return nextItems.map((item) => {
       if (item.id !== barberoId) {
         return item;
       }
@@ -740,7 +768,8 @@ export function BarberosPage() {
           endTime: patch.endTime ?? range.endTime,
         } : range),
       };
-    }));
+      });
+    });
   }
 
   const selectedPublicConfig = selectedBarberId ? publicConfigByBarberId.get(selectedBarberId) ?? null : null;
@@ -965,7 +994,7 @@ export function BarberosPage() {
                   {selectedBarber ? `${selectedBarber.nombre} ${selectedBarber.apellido}` : 'Profesional no disponible'}
                 </h2>
                 <p className="mt-2 max-w-3xl text-sm text-stone-600">
-                  Los servicios son comunes a toda la cuenta. Acá definís cuáles ofrece este profesional en la landing pública y su agenda semanal visible.
+                  Los servicios son comunes a toda la cuenta. Acá definís cuáles realiza este profesional y su agenda semanal operativa, sin depender de la landing pública.
                 </p>
               </div>
             </div>
@@ -974,27 +1003,18 @@ export function BarberosPage() {
             </button>
           </div>
 
-          {publicConfigMessage ? (
-            <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
-              {publicConfigMessage}
-            </div>
-          ) : null}
-
           {!selectedBarber ? (
             <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
               El profesional seleccionado ya no está disponible en esta sucursal.
             </div>
-          ) : !selectedPublicConfig ? (
-            <div className="rounded-[1.75rem] border border-dashed border-stone-300 bg-stone-50 p-8 text-sm text-stone-500">
-              Este profesional todavía no tiene configuración pública disponible.
-            </div>
           ) : (
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr),minmax(0,1fr)]">
+            <div className="space-y-6">
+              <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr),minmax(0,1fr)]">
               <section className="space-y-4 rounded-[1.5rem] border border-stone-200 bg-stone-50 p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-copper">Servicios públicos</p>
-                    <p className="mt-1 text-sm text-stone-600">Elegí una sola vez qué servicios de la cuenta muestra este profesional.</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-copper">Servicios del profesional</p>
+                    <p className="mt-1 text-sm text-stone-600">Elegí qué servicios operativos de la cuenta realiza este profesional.</p>
                   </div>
                   <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicServicesId === selectedBarber.id} onClick={() => void handleSavePublicServices(selectedBarber.id)}>
                     {savingPublicServicesId === selectedBarber.id ? 'Guardando...' : 'Guardar servicios'}
@@ -1003,7 +1023,7 @@ export function BarberosPage() {
 
                 <div className="grid gap-2">
                   {publicServices.map((service) => {
-                    const checked = selectedPublicConfig.serviceIds.includes(service.id);
+                    const checked = selectedPublicConfig?.serviceIds.includes(service.id) ?? false;
 
                     return (
                       <label key={`${selectedBarber.id}-${service.id}`} className="flex items-start gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
@@ -1021,8 +1041,8 @@ export function BarberosPage() {
               <section className="rounded-[1.5rem] border border-stone-200 bg-stone-50 p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda pública semanal</p>
-                    <p className="mt-1 text-sm text-stone-600">Estas franjas alimentan la disponibilidad visible para la reserva pública.</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-copper">Agenda semanal</p>
+                    <p className="mt-1 text-sm text-stone-600">Estas franjas definen la disponibilidad base del profesional para la operación y la reserva online.</p>
                   </div>
                   <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60" disabled={savingPublicAvailabilityId === selectedBarber.id} onClick={() => void handleSavePublicAvailability(selectedBarber.id)}>
                     {savingPublicAvailabilityId === selectedBarber.id ? 'Guardando...' : 'Guardar agenda'}
@@ -1031,7 +1051,7 @@ export function BarberosPage() {
 
                 <div className="mt-4 grid gap-3">
                   {weekdayOptions.map((weekday) => {
-                    const range = selectedPublicConfig.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
+                    const range = selectedPublicConfig?.availability.find((item) => item.dayOfWeek === weekday.dayOfWeek) ?? null;
 
                     return (
                       <div key={`${selectedBarber.id}-${weekday.dayOfWeek}`} className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 md:grid-cols-[140px,1fr,1fr] md:items-center">
@@ -1051,6 +1071,23 @@ export function BarberosPage() {
                     );
                   })}
                 </div>
+              </section>
+              </div>
+
+              <section className="rounded-[1.5rem] border border-stone-200 bg-white p-5">
+                <p className="text-xs uppercase tracking-[0.18em] text-copper">Visibilidad pública en landing</p>
+                {publicConfigMessage ? (
+                  <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                    <p>{publicConfigMessage}</p>
+                    <Link to="/app/configuracion/landing" className="inline-flex rounded-2xl border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-900">
+                      Inicializar landing pública
+                    </Link>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-stone-600">
+                    La landing pública está disponible para esta cuenta. La visibilidad comercial, los textos y los CTA públicos se gestionan desde la configuración de landing.
+                  </p>
+                )}
               </section>
             </div>
           )}
@@ -1097,9 +1134,9 @@ export function BarberosPage() {
                         {getBarberAccessHelperText(barbero)}
                       </p>
                       <p className="mt-2">
-                        {publicConfigByBarberId.get(barbero.id)
-                          ? 'Servicios públicos y agenda disponibles desde el botón Servicios.'
-                          : 'La configuración pública de este profesional todavía no está disponible.'}
+                        {publicConfigMessage
+                          ? 'Podés editar servicios y agenda aunque la landing pública todavía no esté inicializada.'
+                          : 'Servicios, agenda y visibilidad pública disponibles desde el botón Servicios.'}
                       </p>
                     </div>
                   </div>

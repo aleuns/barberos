@@ -4,7 +4,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { FastifyInstance } from 'fastify';
 import { Prisma } from '@prisma/client';
-import { barberoSchema } from '@barberos/shared';
+import { barberoSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { resolveAccountEntitlements, resolveTenantAccount, sendPlanLimitReached } from '../lib/account';
@@ -1371,6 +1371,125 @@ export async function registerBarberoRoutes(app: FastifyInstance) {
     });
 
     return { ok: true };
+  });
+
+  app.put('/barberos/:id/services', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id?: string };
+    const input = professionalServiceAssignmentSchema.parse({
+      ...(request.body as object ?? {}),
+      professionalId: params.id,
+    });
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const professional = await prisma.barbero.findFirst({
+      where: {
+        id: input.professionalId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: { id: true },
+    });
+
+    if (!professional) {
+      return reply.notFound('Profesional no encontrado.');
+    }
+
+    if (input.serviceIds.length > 0) {
+      const validServices = await prisma.servicio.count({
+        where: {
+          barberiaId: request.tenant!.barberiaId,
+          activo: true,
+          id: { in: input.serviceIds },
+        },
+      });
+
+      if (validServices !== input.serviceIds.length) {
+        return reply.badRequest('Uno o más servicios no pertenecen a la barbería activa.');
+      }
+    }
+
+    await prisma.$transaction([
+      prisma.professionalService.deleteMany({
+        where: {
+          barberiaId: request.tenant!.barberiaId,
+          professionalId: input.professionalId,
+        },
+      }),
+      ...input.serviceIds.map((serviceId) => prisma.professionalService.create({
+        data: {
+          barberiaId: request.tenant!.barberiaId,
+          professionalId: input.professionalId,
+          serviceId,
+        },
+      })),
+    ]);
+
+    return {
+      ok: true,
+      professionalId: input.professionalId,
+      serviceIds: input.serviceIds,
+    };
+  });
+
+  app.put('/barberos/:id/availability', { preHandler: barberAccess }, async (request, reply) => {
+    const params = request.params as { id?: string };
+    const input = professionalAvailabilityAssignmentSchema.parse({
+      ...(request.body as object ?? {}),
+      professionalId: params.id,
+    });
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+
+    if (!activeSucursalId) {
+      return;
+    }
+
+    const professional = await prisma.barbero.findFirst({
+      where: {
+        id: input.professionalId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: activeSucursalId,
+        activo: true,
+      },
+      select: { id: true },
+    });
+
+    if (!professional) {
+      return reply.notFound('Profesional no encontrado.');
+    }
+
+    const invalidRange = input.availability.find((range) => range.startTime >= range.endTime);
+    if (invalidRange) {
+      return reply.badRequest('Cada franja horaria debe tener una hora de inicio menor que la de fin.');
+    }
+
+    await prisma.$transaction([
+      prisma.professionalAvailability.deleteMany({
+        where: {
+          barberiaId: request.tenant!.barberiaId,
+          professionalId: input.professionalId,
+        },
+      }),
+      ...input.availability.map((range) => prisma.professionalAvailability.create({
+        data: {
+          barberiaId: request.tenant!.barberiaId,
+          professionalId: input.professionalId,
+          dayOfWeek: range.dayOfWeek,
+          startTime: range.startTime,
+          endTime: range.endTime,
+        },
+      })),
+    ]);
+
+    return {
+      ok: true,
+      professionalId: input.professionalId,
+      availability: input.availability,
+    };
   });
 
   app.post('/barberos/:id/foto', { preHandler: barberAccess }, async (request, reply) => {

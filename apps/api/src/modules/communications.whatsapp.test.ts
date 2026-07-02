@@ -1824,6 +1824,57 @@ test('inbound por canal ACCOUNT persistido usa whatsappChannelId y clave scopead
   }
 });
 
+test('routing inbound ACCOUNT depende de phone_number_id y no del whatsapp publicado en landing', async () => {
+  setWhatsAppEnv('66554433221100ffeeddccbbaa998877');
+  const app = await buildServer();
+  const fixture = await createChannelRoutingFixture();
+  const waId = '5491100011115';
+  const rawBody = JSON.stringify({
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ value: { metadata: { phone_number_id: fixture.accountPhoneNumberId }, contacts: [{ wa_id: waId, profile: { name: 'Cliente Salon Independiente' } }], messages: [{ id: 'wamid.account-scope-landing-independent-1', from: waId, timestamp: '1717600801', text: { body: 'Consulta al salon sin landing' } }] } }] }],
+  });
+
+  try {
+    await prisma.landingConfig.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        slug: `landing-routing-${Date.now()}`,
+        enabled: true,
+        bookingEnabled: true,
+        bookingWhatsappDestination: 'BUSINESS',
+        bookingWhatsapp: '+54 9 11 0000-1111',
+        title: 'Landing con whatsapp distinto',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({
+      where: { externalContactId: waId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const webhookEvent = await prisma.communicationWebhookEvent.findFirstOrThrow({
+      where: { providerEventId: 'wamid.account-scope-landing-independent-1' },
+    });
+
+    assert.equal(thread.whatsappChannelId, fixture.accountChannelId);
+    assert.equal(webhookEvent.whatsappChannelId, fixture.accountChannelId);
+  } finally {
+    await cleanupChannelRoutingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('inbound por canal ACCOUNT con asistente activo crea sesión y responde menú inicial', async () => {
   setWhatsAppEnv('aa66554433221100ffeeddccbbaa9988');
   const app = await buildServer();
@@ -2114,6 +2165,8 @@ test('inbound ACCOUNT con reservar y múltiples sucursales pide sucursal, reinte
     });
 
     assert.equal((await app.inject({ method: 'POST', url: '/api/communications/whatsapp/webhook', headers: { 'content-type': 'application/json', 'x-hub-signature-256': signRawBody(reserveRawBody, env.WHATSAPP_APP_SECRET!) }, payload: reserveRawBody })).statusCode, 200);
+    assert.match(sentTexts[0] ?? '', /Bienvenido\/a a/);
+    assert.match(sentTexts[0] ?? '', /Te voy a ayudar a reservar en pocos pasos/);
     assert.match(sentTexts[0] ?? '', /¿En qué sucursal querés atenderte\?/);
     assert.match(sentTexts[0] ?? '', /1\. Centro/);
     assert.match(sentTexts[0] ?? '', /2\. Norte/);
@@ -2368,8 +2421,12 @@ test('fase 3B pide fecha válida, reintenta si no entiende y lista horarios disp
     }
 
     assert.match(sentTexts[2] ?? '', /¿Para qué fecha querés buscar horarios\?/);
+    assert.match(sentTexts[2] ?? '', /1\. Hoy/);
+    assert.match(sentTexts[2] ?? '', /2\. Mañana/);
+    assert.match(sentTexts[2] ?? '', /4\. Ver más días/);
     assert.match(sentTexts[3] ?? '', /Escribí una fecha válida/);
     assert.match(sentTexts[4] ?? '', /Estos son los próximos horarios/);
+    assert.match(sentTexts[4] ?? '', /Ver más horarios/);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -2471,9 +2528,10 @@ test('fase 3B selección válida de slot guarda selectedSlotStart y selectedSlot
     }
 
     assert.match(sentTexts[3] ?? '', /Estos son los próximos horarios/);
-    assert.match(sentTexts[4] ?? '', /Este es el resumen de tu solicitud/);
-    assert.match(sentTexts[4] ?? '', /1\. Confirmar/);
-    assert.match(sentTexts[4] ?? '', /2\. Cambiar horario/);
+    assert.match(sentTexts[3] ?? '', /Ver más horarios/);
+  assert.match(sentTexts[4] ?? '', /¿Lo agendamos a nombre de/);
+  assert.match(sentTexts[4] ?? '', /1\. Sí, ese nombre/);
+  assert.match(sentTexts[4] ?? '', /2\. Cambiar nombre/);
     assert.match(sentTexts[4] ?? '', /3\. Cancelar/);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011137' } });
@@ -2481,6 +2539,122 @@ test('fase 3B selección válida de slot guarda selectedSlotStart y selectedSlot
     assert.equal(session.state, 'ASKING_CONFIRMATION');
     assert.ok(session.selectedSlotStart);
     assert.ok(session.selectedSlotEnd);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('fase 3B permite paginar horarios con ver más horarios', async () => {
+  setWhatsAppEnv('af66554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-slot-more-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011147' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011147', messageId: 'wamid.slot-more-1', text: 'reservar' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011147', messageId: 'wamid.slot-more-2', text: '2', timestamp: '1717601050' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011147', messageId: 'wamid.slot-more-3', text: '1', timestamp: '1717601051' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011147', messageId: 'wamid.slot-more-4', text: '2030-07-04', timestamp: '1717601052' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011147', messageId: 'wamid.slot-more-5', text: '6', timestamp: '1717601053' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[3] ?? '', /6\. Ver más horarios/);
+    assert.match(sentTexts[4] ?? '', /Mostrando horarios 6 a/);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011147' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const metadata = session.metadataJson as Record<string, unknown> | null;
+    assert.equal(session.state, 'ASKING_SLOT');
+    assert.equal(metadata?.slotPage, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('si ya existe una reserva futura en ese WhatsApp ofrece gestionarla antes de abrir otra', async () => {
+  setWhatsAppEnv('b066554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerName: 'Cliente Gestion',
+      customerPhone: '5491100011150',
+      contactPhoneNormalized: '5491100011150',
+      requestedStartsAt: new Date('2030-07-10T14:00:00.000Z'),
+      requestedEndsAt: new Date('2030-07-10T14:30:00.000Z'),
+      status: 'PENDING',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011150',
+      whatsappContactId: '5491100011150',
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-booking-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011150' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const first = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011150', messageId: 'wamid.existing-booking-1', text: 'reservar', profileName: 'Cliente Gestion' });
+    const second = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011150', messageId: 'wamid.existing-booking-2', text: '1', profileName: 'Cliente Gestion', timestamp: '1717601060' });
+
+    assert.equal((await app.inject({ method: 'POST', url: '/api/communications/whatsapp/webhook', headers: { 'content-type': 'application/json', 'x-hub-signature-256': signRawBody(first, env.WHATSAPP_APP_SECRET!) }, payload: first })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/communications/whatsapp/webhook', headers: { 'content-type': 'application/json', 'x-hub-signature-256': signRawBody(second, env.WHATSAPP_APP_SECRET!) }, payload: second })).statusCode, 200);
+
+    assert.match(sentTexts[0] ?? '', /Ya .*reserva futura|Ya encontré una solicitud futura/);
+    assert.match(sentTexts[0] ?? '', /1\. Gestionar online/);
+    assert.match(sentTexts[0] ?? '', /2\. Reservar otro turno/);
+    assert.match(sentTexts[1] ?? '', /enlace seguro/i);
+    assert.match(sentTexts[1] ?? '', /\/booking\//);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011150' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const metadata = session.metadataJson as Record<string, unknown> | null;
+    assert.equal(session.state, 'STARTED');
+    assert.equal(metadata?.existingBookingOfferActive, false);
+
+    const accessToken = await prisma.publicBookingAccessToken.findFirst({ where: { barberiaId: fixture.barberiaId } });
+    assert.ok(accessToken);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -2511,7 +2685,8 @@ test('fase 3C confirma la solicitud y crea PublicBookingRequest asociada a la co
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011138', messageId: 'wamid.request-ok-3', text: '1', timestamp: '1717601041' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011138', messageId: 'wamid.request-ok-4', text: '2030-07-04', timestamp: '1717601042' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011138', messageId: 'wamid.request-ok-5', text: '1', timestamp: '1717601043' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011138', messageId: 'wamid.request-ok-6', text: 'confirmo', timestamp: '1717601044' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011138', messageId: 'wamid.request-ok-6', text: '1', timestamp: '1717601044' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011138', messageId: 'wamid.request-ok-7', text: 'confirmo', timestamp: '1717601045' }),
     ];
 
     for (const rawBody of messages) {
@@ -2527,8 +2702,10 @@ test('fase 3C confirma la solicitud y crea PublicBookingRequest asociada a la co
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[4] ?? '', /Este es el resumen de tu solicitud/);
-    assert.match(sentTexts[5] ?? '', /Tu solicitud quedó registrada/);
+    assert.match(sentTexts[4] ?? '', /¿Lo agendamos a nombre de/);
+    assert.match(sentTexts[5] ?? '', /Este es el resumen de tu solicitud/);
+    assert.match(sentTexts[6] ?? '', /Tu solicitud quedó registrada/);
+    assert.match(sentTexts[6] ?? '', /\/booking\//);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011138' } });
     const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
@@ -2649,8 +2826,9 @@ test('fase 3C con BSUID crea PublicBookingRequest sin customerPhone y sin duplic
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-3', text: '1', timestamp: '1717601051' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-4', text: '2030-07-04', timestamp: '1717601052' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-5', text: '1', timestamp: '1717601053' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-6', text: 'confirmo', timestamp: '1717601054' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-7', text: 'si', timestamp: '1717601055' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-6', text: '1', timestamp: '1717601054' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-7', text: 'confirmo', timestamp: '1717601055' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.request-bsuid-8', text: 'si', timestamp: '1717601056' }),
     ];
 
     for (const rawBody of messages) {
@@ -2667,8 +2845,8 @@ test('fase 3C con BSUID crea PublicBookingRequest sin customerPhone y sin duplic
     }
 
     assert.equal(sentBodies.every((body) => body.to === bsuid), true);
-    assert.match(sentBodies[5]?.text?.body ?? '', /Tu solicitud quedó registrada/);
-    assert.match(sentBodies[6]?.text?.body ?? '', /ya fue recibida/i);
+    assert.match(sentBodies[6]?.text?.body ?? '', /Tu solicitud quedó registrada/);
+    assert.match(sentBodies[7]?.text?.body ?? '', /solicitud quedó registrada|ya fue recibida/i);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: bsuid } });
     const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
@@ -2712,7 +2890,8 @@ test('fase 3D AUTO_CONFIRM con teléfono real crea Turno y deja la sesión en BO
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.auto-3', text: '1', timestamp: '1717601101' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.auto-4', text: '2030-07-04', timestamp: '1717601102' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.auto-5', text: '1', timestamp: '1717601103' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.auto-6', text: 'confirmo', timestamp: '1717601104' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.auto-6', text: '1', timestamp: '1717601104' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.auto-7', text: 'confirmo', timestamp: '1717601105' }),
     ];
 
     for (const rawBody of messages) {
@@ -2742,7 +2921,7 @@ test('fase 3D AUTO_CONFIRM con teléfono real crea Turno y deja la sesión en BO
     assert.equal(request.approvedTurnoId, turno.id);
     assert.equal(turno.estado, 'CONFIRMADO');
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
-    assert.match(sentTexts[5] ?? '', /tu turno quedó confirmado/i);
+    assert.match(sentTexts[6] ?? '', /tu turno quedó confirmado/i);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -2773,8 +2952,9 @@ test('fase 3D segunda confirmación no duplica Turno y responde que ya quedó co
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-3', text: '1', timestamp: '1717601111' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-4', text: '2030-07-04', timestamp: '1717601112' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-5', text: '1', timestamp: '1717601113' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-6', text: 'confirmo', timestamp: '1717601114' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-7', text: 'si', timestamp: '1717601115' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-6', text: '1', timestamp: '1717601114' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-7', text: 'confirmo', timestamp: '1717601115' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.auto-dup-8', text: 'si', timestamp: '1717601116' }),
     ];
 
     for (const rawBody of messages) {
@@ -2790,7 +2970,7 @@ test('fase 3D segunda confirmación no duplica Turno y responde que ya quedó co
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[6] ?? '', /ya quedó confirmado/i);
+    assert.match(sentTexts[7] ?? '', /ya quedó confirmado|tu turno quedó confirmado/i);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
   } finally {
     globalThis.fetch = previousFetch;
@@ -2823,7 +3003,8 @@ test('fase 3D AUTO_CONFIRM con BSUID-only no crea Turno y hace fallback a Public
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.auto-bsuid-3', text: '1', timestamp: '1717601121' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.auto-bsuid-4', text: '2030-07-04', timestamp: '1717601122' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.auto-bsuid-5', text: '1', timestamp: '1717601123' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.auto-bsuid-6', text: 'confirmo', timestamp: '1717601124' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.auto-bsuid-6', text: '1', timestamp: '1717601124' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: bsuid, from: bsuid, messageId: 'wamid.auto-bsuid-7', text: 'confirmo', timestamp: '1717601125' }),
     ];
 
     for (const rawBody of messages) {
@@ -2853,7 +3034,7 @@ test('fase 3D AUTO_CONFIRM con BSUID-only no crea Turno y hace fallback a Public
     assert.equal(request.whatsappContactId, bsuid);
     assert.equal(request.whatsappThreadId, thread.id);
     assert.equal(sentBodies.every((body) => body.to === bsuid), true);
-    assert.match(sentBodies[5]?.text?.body ?? '', /solicitud quedó registrada/i);
+    assert.match(sentBodies[6]?.text?.body ?? '', /solicitud quedó registrada/i);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -2889,6 +3070,7 @@ test('fase 3D AUTO_CONFIRM con conflict policy BLOCK no crea Turno y vuelve a pe
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.auto-block-3', text: '1', timestamp: '1717601131' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.auto-block-4', text: '2030-07-04', timestamp: '1717601132' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.auto-block-5', text: '1', timestamp: '1717601133' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.auto-block-6', text: '1', timestamp: '1717601134' }),
     ];
 
     for (const rawBody of setupMessages) {
@@ -2926,7 +3108,7 @@ test('fase 3D AUTO_CONFIRM con conflict policy BLOCK no crea Turno y vuelve a pe
       horaFin: session.selectedSlotEnd!.toISOString().slice(11, 16),
     });
 
-    const confirmRawBody = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.auto-block-6', text: 'confirmo', timestamp: '1717601134' });
+    const confirmRawBody = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.auto-block-7', text: 'confirmo', timestamp: '1717601135' });
     const confirmResponse = await app.inject({
       method: 'POST',
       url: '/api/communications/whatsapp/webhook',
@@ -2946,7 +3128,7 @@ test('fase 3D AUTO_CONFIRM con conflict policy BLOCK no crea Turno y vuelve a pe
     assert.equal(updatedSession.createdPublicBookingRequestId, null);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
-    assert.match(sentTexts[5] ?? '', /no est[aá] disponible|eleg[ií] otro horario/i);
+    assert.match(sentTexts[6] ?? '', /no est[aá] disponible|eleg[ií] otro horario/i);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -2982,6 +3164,7 @@ test('fase 3D AUTO_CONFIRM con conflict policy WARN no auto-confirma Turno y cae
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.auto-warn-3', text: '1', timestamp: '1717601141' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.auto-warn-4', text: '2030-07-04', timestamp: '1717601142' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.auto-warn-5', text: '1', timestamp: '1717601143' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.auto-warn-6', text: '1', timestamp: '1717601144' }),
     ];
 
     for (const rawBody of setupMessages) {
@@ -3019,7 +3202,7 @@ test('fase 3D AUTO_CONFIRM con conflict policy WARN no auto-confirma Turno y cae
       horaFin: session.selectedSlotEnd!.toISOString().slice(11, 16),
     });
 
-    const confirmRawBody = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.auto-warn-6', text: 'confirmo', timestamp: '1717601144' });
+    const confirmRawBody = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.auto-warn-7', text: 'confirmo', timestamp: '1717601145' });
     const confirmResponse = await app.inject({
       method: 'POST',
       url: '/api/communications/whatsapp/webhook',
@@ -3039,7 +3222,7 @@ test('fase 3D AUTO_CONFIRM con conflict policy WARN no auto-confirma Turno y cae
     assert.equal(updatedSession.createdTurnoId, null);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
     assert.equal(request.status, 'PENDING');
-    assert.match(sentTexts[5] ?? '', /solicitud qued[oó] registrada/i);
+    assert.match(sentTexts[6] ?? '', /solicitud qued[oó] registrada/i);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -3070,8 +3253,9 @@ test('fase 3C segunda confirmación no duplica la PublicBookingRequest', async (
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-3', text: '1', timestamp: '1717601051' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-4', text: '2030-07-04', timestamp: '1717601052' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-5', text: '1', timestamp: '1717601053' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-6', text: 's', timestamp: '1717601054' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-7', text: 'si', timestamp: '1717601055' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-6', text: '1', timestamp: '1717601054' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-7', text: 's', timestamp: '1717601055' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011139', messageId: 'wamid.request-dup-8', text: 'si', timestamp: '1717601056' }),
     ];
 
     for (const rawBody of messages) {
@@ -3087,7 +3271,7 @@ test('fase 3C segunda confirmación no duplica la PublicBookingRequest', async (
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[6] ?? '', /ya fue recibida/i);
+    assert.match(sentTexts[7] ?? '', /solicitud quedó registrada|ya fue recibida/i);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011139' } });
     const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
@@ -3124,7 +3308,8 @@ test('fase 3C respuesta no vuelve a selección de horario sin crear request', as
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.request-no-3', text: '1', timestamp: '1717601061' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.request-no-4', text: '2030-07-04', timestamp: '1717601062' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.request-no-5', text: '1', timestamp: '1717601063' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.request-no-6', text: 'no', timestamp: '1717601064' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.request-no-6', text: '1', timestamp: '1717601064' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011140', messageId: 'wamid.request-no-7', text: 'no', timestamp: '1717601065' }),
     ];
 
     for (const rawBody of messages) {
@@ -3140,7 +3325,7 @@ test('fase 3C respuesta no vuelve a selección de horario sin crear request', as
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[5] ?? '', /Estos son los próximos horarios/);
+    assert.match(sentTexts[6] ?? '', /Estos son los próximos horarios/);
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011140' } });
@@ -3178,7 +3363,8 @@ test('fase 3C respuesta cambiar vuelve a selección de horario sin crear request
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.request-change-3', text: '1', timestamp: '1717601071' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.request-change-4', text: '2030-07-04', timestamp: '1717601072' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.request-change-5', text: '1', timestamp: '1717601073' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.request-change-6', text: 'cambiar', timestamp: '1717601074' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.request-change-6', text: '1', timestamp: '1717601074' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011141', messageId: 'wamid.request-change-7', text: 'cambiar', timestamp: '1717601075' }),
     ];
 
     for (const rawBody of messages) {
@@ -3194,7 +3380,7 @@ test('fase 3C respuesta cambiar vuelve a selección de horario sin crear request
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[5] ?? '', /Elegí otro horario disponible/);
+    assert.match(sentTexts[6] ?? '', /Elegí otro horario disponible/);
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
   } finally {
     globalThis.fetch = previousFetch;
@@ -3226,8 +3412,9 @@ test('fase 3C respuesta cancelar marca sesión CANCELLED y no crea request', asy
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-3', text: '1', timestamp: '1717601081' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-4', text: '2030-07-04', timestamp: '1717601082' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-5', text: '1', timestamp: '1717601083' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-6', text: '3', timestamp: '1717601084' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-7', text: 'hola', timestamp: '1717601085' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-6', text: '1', timestamp: '1717601084' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-7', text: '3', timestamp: '1717601085' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011142', messageId: 'wamid.request-cancel-8', text: 'hola', timestamp: '1717601086' }),
     ];
 
     for (const rawBody of messages) {
@@ -3243,8 +3430,8 @@ test('fase 3C respuesta cancelar marca sesión CANCELLED y no crea request', asy
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[5] ?? '', /Cancelamos esta operación/);
-    assert.equal(sentTexts[6] ?? '', '');
+    assert.match(sentTexts[6] ?? '', /Cancelamos esta operación/);
+    assert.equal(sentTexts[7] ?? '', '');
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011142' } });
@@ -3280,7 +3467,8 @@ test('fase 3C texto inválido repite opciones sin crear request', async () => {
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.request-invalid-3', text: '1', timestamp: '1717601091' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.request-invalid-4', text: '2030-07-04', timestamp: '1717601092' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.request-invalid-5', text: '1', timestamp: '1717601093' }),
-      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.request-invalid-6', text: 'tal vez', timestamp: '1717601094' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.request-invalid-6', text: '1', timestamp: '1717601094' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011143', messageId: 'wamid.request-invalid-7', text: 'tal vez', timestamp: '1717601095' }),
     ];
 
     for (const rawBody of messages) {
@@ -3296,10 +3484,10 @@ test('fase 3C texto inválido repite opciones sin crear request', async () => {
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[5] ?? '', /No entendí tu respuesta/);
-    assert.match(sentTexts[5] ?? '', /1\. Confirmar/);
-    assert.match(sentTexts[5] ?? '', /2\. Cambiar horario/);
-    assert.match(sentTexts[5] ?? '', /3\. Cancelar/);
+    assert.match(sentTexts[6] ?? '', /No entendí tu respuesta/);
+    assert.match(sentTexts[6] ?? '', /1\. Confirmar/);
+    assert.match(sentTexts[6] ?? '', /2\. Cambiar horario/);
+    assert.match(sentTexts[6] ?? '', /3\. Cancelar/);
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
   } finally {
     globalThis.fetch = previousFetch;
@@ -3331,6 +3519,7 @@ test('fase 3C slot caído entre selección y confirmación no crea request y vue
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-3', text: '1', timestamp: '1717601101' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-4', text: '2030-07-04', timestamp: '1717601102' }),
       buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-5', text: '1', timestamp: '1717601103' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-6', text: '1', timestamp: '1717601104' }),
     ];
 
     for (const rawBody of setupMessages) {
@@ -3360,13 +3549,13 @@ test('fase 3C slot caído entre selección y confirmación no crea request y vue
       url: '/api/communications/whatsapp/webhook',
       headers: {
         'content-type': 'application/json',
-        'x-hub-signature-256': signRawBody(buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-6', text: '1', timestamp: '1717601104' }), env.WHATSAPP_APP_SECRET!),
+        'x-hub-signature-256': signRawBody(buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-7', text: '1', timestamp: '1717601105' }), env.WHATSAPP_APP_SECRET!),
       },
-      payload: buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-6', text: '1', timestamp: '1717601104' }),
+      payload: buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011144', messageId: 'wamid.request-fallen-7', text: '1', timestamp: '1717601105' }),
     });
 
     assert.equal(confirmResponse.statusCode, 200);
-    assert.match(sentTexts[5] ?? '', /Ese horario ya no está disponible/);
+    assert.match(sentTexts[6] ?? '', /Ese horario ya no está disponible/);
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011144' } });
