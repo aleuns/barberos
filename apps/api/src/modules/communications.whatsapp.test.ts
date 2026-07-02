@@ -3376,6 +3376,165 @@ test('fase 3D AUTO_CONFIRM con teléfono real crea Turno y deja la sesión en BO
   }
 });
 
+test('fase 3D AUTO_CONFIRM no vincula el turno al cliente equivocado cuando el contacto WhatsApp reserva para otra persona', async () => {
+  setWhatsAppEnv('ae66554433221100ffeeddccbbaa8813-other-person');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_AUTO' });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-autoconfirm-other-${sentTexts.length}` }], contacts: [{ wa_id: '5492915044843' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const existingCustomer = await prisma.cliente.create({
+      data: {
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.branchIds.centro,
+        nombre: 'Rodolfo',
+        apellido: 'Moreno',
+        telefono: '+5492915044843',
+        normalizedPhone: '+5492915044843',
+        source: 'ADMIN',
+      },
+    });
+
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-1', text: 'reservar', profileName: 'Alejandro Moreno' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-2', text: '2', profileName: 'Alejandro Moreno', timestamp: '1717601100' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-3', text: '1', profileName: 'Alejandro Moreno', timestamp: '1717601101' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-4', text: '2030-07-04', profileName: 'Alejandro Moreno', timestamp: '1717601102' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-5', text: '1', profileName: 'Alejandro Moreno', timestamp: '1717601103' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-6', text: '2', profileName: 'Alejandro Moreno', timestamp: '1717601104' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-7', text: 'Gregorio Moreno', profileName: 'Alejandro Moreno', timestamp: '1717601105' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-other-8', text: 'confirmo', profileName: 'Alejandro Moreno', timestamp: '1717601106' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[6] ?? '', /Gregorio Moreno/);
+    assert.match(sentTexts[7] ?? '', /tu turno quedó confirmado/i);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5492915044843' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: session.createdPublicBookingRequestId! } });
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: session.createdTurnoId! } });
+    const linkedCustomer = await prisma.cliente.findUniqueOrThrow({ where: { id: turno.clienteId } });
+
+    assert.equal(request.customerName, 'Gregorio Moreno');
+    assert.equal(request.customerId, turno.clienteId);
+    assert.notEqual(request.customerId, existingCustomer.id);
+    assert.match(request.message ?? '', /Contacto WhatsApp: Alejandro Moreno/);
+    assert.match(request.message ?? '', /Cliente confirmado para la reserva: Gregorio Moreno/);
+    assert.equal(linkedCustomer.nombre, 'Gregorio');
+    assert.equal(linkedCustomer.apellido, 'Moreno');
+    assert.equal(linkedCustomer.telefono, '+5492915044843');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('fase 3D AUTO_CONFIRM vincula al cliente correcto si ya existe con el nombre confirmado aunque comparta teléfono', async () => {
+  setWhatsAppEnv('ae66554433221100ffeeddccbbaa8813-existing-name');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_AUTO' });
+  const previousFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-existing-name' }], contacts: [{ wa_id: '5492915044843' }] }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })) as typeof globalThis.fetch;
+
+  try {
+    await prisma.cliente.create({
+      data: {
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.branchIds.centro,
+        nombre: 'Rodolfo',
+        apellido: 'Moreno',
+        telefono: '+5492915044843',
+        normalizedPhone: '+5492915044843',
+        source: 'ADMIN',
+      },
+    });
+
+    const gregorio = await prisma.cliente.create({
+      data: {
+        cuentaId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.branchIds.centro,
+        nombre: 'Gregorio',
+        apellido: 'Moreno',
+        telefono: '+5492915000001',
+        normalizedPhone: '+5492915000001',
+        source: 'ADMIN',
+      },
+    });
+
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-1', text: 'reservar', profileName: 'Alejandro Moreno' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-2', text: '2', profileName: 'Alejandro Moreno', timestamp: '1717601200' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-3', text: '1', profileName: 'Alejandro Moreno', timestamp: '1717601201' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-4', text: '2030-07-04', profileName: 'Alejandro Moreno', timestamp: '1717601202' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-5', text: '1', profileName: 'Alejandro Moreno', timestamp: '1717601203' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-6', text: '2', profileName: 'Alejandro Moreno', timestamp: '1717601204' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-7', text: 'Gregorio Moreno', profileName: 'Alejandro Moreno', timestamp: '1717601205' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5492915044843', messageId: 'wamid.auto-existing-8', text: 'confirmo', profileName: 'Alejandro Moreno', timestamp: '1717601206' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5492915044843' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: session.createdPublicBookingRequestId! } });
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: session.createdTurnoId! } });
+
+    assert.equal(request.customerName, 'Gregorio Moreno');
+    assert.equal(request.customerId, gregorio.id);
+    assert.equal(turno.clienteId, gregorio.id);
+
+    const linkedCustomer = await prisma.cliente.findUniqueOrThrow({ where: { id: gregorio.id } });
+    assert.equal(linkedCustomer.telefono, '+5492915044843');
+    assert.equal(linkedCustomer.normalizedPhone, '+5492915044843');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
 test('fase 3D segunda confirmación no duplica Turno y responde que ya quedó confirmado', async () => {
   setWhatsAppEnv('ae66554433221100ffeeddccbbaa8814');
   const app = await buildServer();

@@ -1240,38 +1240,103 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
   acceptsMarketingNotifications: boolean;
   preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
   source: 'PUBLIC_LANDING' | 'WHATSAPP';
+  preserveDistinctNameOnPhoneMatch?: boolean;
 }) {
   const email = params.email?.trim() || null;
   const phone = params.phone.trim();
   const normalizedPhone = normalizeInternationalPhone(phone);
   const { nombre, apellido } = splitFullName(params.fullName);
 
-  const existing = await tx.cliente.findFirst({
-    where: {
-      barberiaId: params.barberiaId,
-      activo: true,
-      OR: [
-        normalizedPhone ? { normalizedPhone } : undefined,
-        { telefono: phone },
-        email ? { email } : undefined,
-      ].filter(Boolean) as Array<{ normalizedPhone: string } | { telefono: string } | { email: string }>,
-    },
+  const normalizeComparableCustomerName = (value: string) => value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const areCustomerNamesEquivalent = (left: string, right: string) => {
+    const normalizedLeft = normalizeComparableCustomerName(left);
+    const normalizedRight = normalizeComparableCustomerName(right);
+
+    if (!normalizedLeft || !normalizedRight) {
+      return false;
+    }
+
+    if (normalizedLeft === normalizedRight) {
+      return true;
+    }
+
+    const leftSplit = splitFullName(left);
+    const rightSplit = splitFullName(right);
+    const leftFirst = normalizeComparableCustomerName(leftSplit.nombre);
+    const leftLast = normalizeComparableCustomerName(leftSplit.apellido);
+    const rightFirst = normalizeComparableCustomerName(rightSplit.nombre);
+    const rightLast = normalizeComparableCustomerName(rightSplit.apellido);
+
+    return Boolean(
+      leftLast
+      && rightLast
+      && leftLast === rightLast
+      && leftFirst.length >= 3
+      && rightFirst.length >= 3
+      && (leftFirst.startsWith(rightFirst) || rightFirst.startsWith(leftFirst)),
+    );
+  };
+
+  const buildClienteFullName = (cliente: { nombre: string; apellido: string }) => `${cliente.nombre} ${cliente.apellido}`.trim();
+
+  const matchingWhere = {
+    barberiaId: params.barberiaId,
+    activo: true,
+    OR: [
+      normalizedPhone ? { normalizedPhone } : undefined,
+      { telefono: phone },
+      email ? { email } : undefined,
+    ].filter(Boolean) as Array<{ normalizedPhone: string } | { telefono: string } | { email: string }>,
+  };
+
+  const matchingCandidates = await tx.cliente.findMany({
+    where: matchingWhere,
     orderBy: { updatedAt: 'desc' },
   });
 
-  if (existing) {
+  const existing = params.preserveDistinctNameOnPhoneMatch
+    ? matchingCandidates.find((candidate) => areCustomerNamesEquivalent(buildClienteFullName(candidate), params.fullName)) ?? null
+    : matchingCandidates[0] ?? null;
+
+  let selectedClient = existing;
+
+  if (!selectedClient && params.preserveDistinctNameOnPhoneMatch) {
+    selectedClient = await tx.cliente.findFirst({
+      where: {
+        barberiaId: params.barberiaId,
+        activo: true,
+        nombre: { equals: nombre, mode: 'insensitive' },
+        apellido: { equals: apellido, mode: 'insensitive' },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
+  if (selectedClient) {
+    const shouldUpdateIdentity = params.preserveDistinctNameOnPhoneMatch;
+
     return tx.cliente.update({
-      where: { id: existing.id },
+      where: { id: selectedClient.id },
       data: {
         cuentaId: params.accountId,
+        sucursalId: params.sucursalId,
+        nombre: shouldUpdateIdentity ? nombre : undefined,
+        apellido: shouldUpdateIdentity ? apellido : undefined,
         telefono: phone,
         normalizedPhone,
-        email: email ?? existing.email,
-        observaciones: params.note || existing.observaciones,
+        email: email ?? selectedClient.email,
+        observaciones: params.note || selectedClient.observaciones,
         source: params.source,
         acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
         acceptsMarketingNotifications: params.acceptsMarketingNotifications,
-        preferredChannel: params.preferredChannel ?? existing.preferredChannel,
+        preferredChannel: params.preferredChannel ?? selectedClient.preferredChannel,
       },
     });
   }
@@ -1574,7 +1639,8 @@ export async function createPublicBookingRequest(params: {
         acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
         acceptsMarketingNotifications: params.acceptsMarketingNotifications,
         preferredChannel: params.preferredChannel ?? null,
-        source: 'PUBLIC_LANDING',
+        source: confirmedFromWhatsappConversation ? 'WHATSAPP' : 'PUBLIC_LANDING',
+        preserveDistinctNameOnPhoneMatch: confirmedFromWhatsappConversation,
       })
       : null;
 

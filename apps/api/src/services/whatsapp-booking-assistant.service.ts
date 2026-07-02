@@ -1716,16 +1716,25 @@ async function createPendingRequestFromAssistantSession(params: {
     throw new Error('La sesión no tiene suficientes datos para generar la solicitud.');
   }
 
+  const normalizedCustomerName = normalizeCustomerName(params.session.customerName);
+  const normalizedDisplayName = normalizeCustomerName(params.input.displayName);
+  const contactNote = normalizedDisplayName && normalizedDisplayName !== normalizedCustomerName
+    ? `Contacto WhatsApp: ${normalizedDisplayName}. Cliente confirmado para la reserva: ${normalizedCustomerName}.`
+    : null;
+
   const result = await createPublicBookingRequest({
     landing: params.context.landing,
     sucursalId: params.session.selectedSucursalId,
     serviceId: params.session.selectedServiceId,
     barberId: params.session.selectedAnyProfessional ? null : params.session.selectedProfessionalId,
     requestedStartsAt: params.session.selectedSlotStart,
-    customerName: normalizeCustomerName(params.session.customerName),
+    customerName: normalizedCustomerName,
     customerPhone: normalizeRequestPhone(params.session.customerPhone),
     customerEmail: null,
-    message: 'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT.',
+    message: [
+      'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT.',
+      contactNote,
+    ].filter((value): value is string => Boolean(value)).join('\n'),
     acceptsTransactionalNotifications: true,
     acceptsMarketingNotifications: false,
     preferredChannel: 'WHATSAPP',
@@ -2125,6 +2134,9 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       whatsappContactId: input.whatsappContactId,
       whatsappIdentityType,
     } as Prisma.InputJsonValue);
+  const preservedCustomerName = hasUsableCustomerName(existingSession?.customerName)
+    ? existingSession?.customerName
+    : input.displayName;
 
   const session = await prisma.whatsAppBookingSession.upsert({
     where: { threadId: input.threadId },
@@ -2135,7 +2147,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       whatsappChannelId: input.whatsappChannelId,
       customerWaId: input.whatsappContactId ?? input.waId,
       customerPhone: input.phoneNumber,
-      customerName: input.displayName,
+      customerName: preservedCustomerName,
       source: source.source,
       sourceCode: source.sourceCode,
       state: WhatsAppBookingSessionState.STARTED,
@@ -2155,7 +2167,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     update: {
       customerWaId: input.whatsappContactId ?? input.waId,
       customerPhone: input.phoneNumber,
-      customerName: input.displayName,
+      customerName: preservedCustomerName,
       source: existingSession?.source && existingSession.source !== WhatsAppBookingSessionSource.UNKNOWN ? existingSession.source : source.source,
       sourceCode: existingSession?.sourceCode ?? source.sourceCode,
       lastInboundMessageId: input.inboundMessageId,
