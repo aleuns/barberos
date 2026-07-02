@@ -6,6 +6,7 @@ import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { env } from '../lib/env';
 import { sendConversationTextMessage } from '../services/conversation-engine.service';
+import { approvePublicBookingRequestToTurno } from '../services/public-booking';
 import { secretService } from '../services/secret.service';
 import { sendWhatsAppTestMessage, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
 
@@ -2850,6 +2851,267 @@ test('cliente con solicitud futura activa escribe Hola y recibe menú de gestió
   }
 });
 
+test('post-aprobación owner: mismo waId escribe reserva y recibe menú de gestión existente con OUTBOUND persistido', async () => {
+  setWhatsAppEnv('b566554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_REQUEST' });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-post-approve-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011160' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const creationMessages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-1', text: 'reservar', profileName: 'Cliente Post Aprobacion' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-2', text: '2', profileName: 'Cliente Post Aprobacion', timestamp: '1717601300' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-3', text: '1', profileName: 'Cliente Post Aprobacion', timestamp: '1717601301' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-4', text: '2030-07-04', profileName: 'Cliente Post Aprobacion', timestamp: '1717601302' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-5', text: '1', profileName: 'Cliente Post Aprobacion', timestamp: '1717601303' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-6', text: '1', profileName: 'Cliente Post Aprobacion', timestamp: '1717601304' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011160', messageId: 'wamid.post-approve-7', text: 'confirmo', profileName: 'Cliente Post Aprobacion', timestamp: '1717601305' }),
+    ];
+
+    for (const rawBody of creationMessages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011160' } });
+    const createdSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    assert.equal(createdSession.state, 'REQUEST_CREATED');
+    assert.ok(createdSession.createdPublicBookingRequestId);
+
+    const approval = await approvePublicBookingRequestToTurno({
+      requestId: createdSession.createdPublicBookingRequestId!,
+      barberiaId: fixture.barberiaId,
+      approvedByUserId: fixture.ownerId,
+      issuePortalAccess: true,
+    });
+    assert.equal(approval.ok, true);
+
+    const approvalRequest = await prisma.publicBookingRequest.update({
+      where: { id: createdSession.createdPublicBookingRequestId! },
+      data: {
+        whatsappContactId: null,
+        whatsappWaId: null,
+        customerPhone: null,
+        contactPhoneNormalized: null,
+      },
+    });
+    assert.equal(approvalRequest.status, 'APPROVED');
+
+    const postApprovalInbound = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: '5491100011160',
+      messageId: 'wamid.post-approve-8',
+      text: 'reserva',
+      profileName: 'Cliente Post Aprobacion',
+      timestamp: '1717601306',
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(postApprovalInbound, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: postApprovalInbound,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(sentTexts[7] ?? '', /Veo que ya tenés una reserva próxima/);
+    assert.match(sentTexts[7] ?? '', /1\. Ver \/ gestionar online/);
+    assert.doesNotMatch(sentTexts[7] ?? '', /Tu solicitud ya fue recibida/);
+
+    const updatedSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const metadata = updatedSession.metadataJson as Record<string, unknown> | null;
+    assert.equal(metadata?.existingBookingType, 'TURN');
+    assert.equal(metadata?.existingBookingOfferActive, true);
+
+    const outboundMessages = await prisma.conversationMessage.findMany({
+      where: { threadId: thread.id, direction: 'OUTBOUND' },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.equal(outboundMessages.length > 0, true);
+    assert.match(outboundMessages.at(-1)?.textBody ?? '', /Veo que ya tenés una reserva próxima/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('post-aprobación owner: mismo waId escribe hola y recibe menú de gestión aunque no haya landing', async () => {
+  setWhatsAppEnv('b666554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_REQUEST' });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-post-approve-hello-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011161' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const creationMessages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-1', text: 'reservar', profileName: 'Cliente Hola Post' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-2', text: '2', profileName: 'Cliente Hola Post', timestamp: '1717601310' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-3', text: '1', profileName: 'Cliente Hola Post', timestamp: '1717601311' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-4', text: '2030-07-04', profileName: 'Cliente Hola Post', timestamp: '1717601312' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-5', text: '1', profileName: 'Cliente Hola Post', timestamp: '1717601313' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-6', text: '1', profileName: 'Cliente Hola Post', timestamp: '1717601314' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011161', messageId: 'wamid.post-approve-hello-7', text: 'confirmo', profileName: 'Cliente Hola Post', timestamp: '1717601315' }),
+    ];
+
+    for (const rawBody of creationMessages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011161' } });
+    const createdSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const approval = await approvePublicBookingRequestToTurno({
+      requestId: createdSession.createdPublicBookingRequestId!,
+      barberiaId: fixture.barberiaId,
+      approvedByUserId: fixture.ownerId,
+      issuePortalAccess: true,
+    });
+    assert.equal(approval.ok, true);
+
+    await prisma.landingConfig.delete({ where: { id: fixture.landingConfigId } });
+
+    const postApprovalInbound = buildInboundWhatsAppMessageRawBody({
+      phoneNumberId: fixture.accountPhoneNumberId,
+      waId: '5491100011161',
+      messageId: 'wamid.post-approve-hello-8',
+      text: 'hola',
+      profileName: 'Cliente Hola Post',
+      timestamp: '1717601316',
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(postApprovalInbound, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: postApprovalInbound,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(sentTexts[7] ?? '', /Veo que ya tenés una reserva próxima/);
+    assert.doesNotMatch(sentTexts[7] ?? '', /¿En qué puedo ayudarte\?/);
+    assert.doesNotMatch(sentTexts[7] ?? '', /Tu solicitud ya fue recibida/);
+
+    const updatedSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const metadata = updatedSession.metadataJson as Record<string, unknown> | null;
+    assert.equal(metadata?.existingBookingType, 'TURN');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('request APPROVED sin turno asociado sigue mostrando menú de gestión en ACCOUNT aunque no haya landing', async () => {
+  setWhatsAppEnv('b766554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerName: 'Cliente Approved',
+      customerPhone: '5491100011162',
+      contactPhoneNormalized: '5491100011162',
+      requestedStartsAt: new Date('2030-07-10T14:00:00.000Z'),
+      requestedEndsAt: new Date('2030-07-10T14:30:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011162',
+      whatsappContactId: '5491100011162',
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  await prisma.landingConfig.delete({ where: { id: fixture.landingConfigId } });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.outbound-approved-request-no-turn' }], contacts: [{ wa_id: '5491100011162' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const rawBody = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011162', messageId: 'wamid.approved-request-no-turn-1', text: 'hola', profileName: 'Cliente Approved' });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: rawBody,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(sentTexts[0] ?? '', /Veo que ya tenés una solicitud próxima|Veo que ya tenés una reserva próxima/);
+    assert.doesNotMatch(sentTexts[0] ?? '', /¿En qué puedo ayudarte\?/);
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011162' } });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+    const metadata = session.metadataJson as Record<string, unknown> | null;
+    assert.equal(metadata?.existingBookingType, 'PUBLIC_BOOKING_REQUEST');
+
+    const outbound = await prisma.conversationMessage.findFirst({
+      where: { threadId: thread.id, direction: 'OUTBOUND' },
+      orderBy: { createdAt: 'desc' },
+    });
+    assert.ok(outbound);
+    assert.match(outbound?.textBody ?? '', /Veo que ya tenés/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
 test('reserva futura aprobada matchea aunque el teléfono esté guardado con formato +E164', async () => {
   setWhatsAppEnv('b166554433221100ffeeddccbbaa9988');
   const app = await buildServer();
@@ -3293,7 +3555,7 @@ test('fase 3C con BSUID crea PublicBookingRequest sin customerPhone y sin duplic
 
     assert.equal(sentBodies.every((body) => body.to === bsuid), true);
     assert.match(sentBodies[6]?.text?.body ?? '', /Tu solicitud quedó registrada/);
-    assert.match(sentBodies[7]?.text?.body ?? '', /solicitud quedó registrada|ya fue recibida/i);
+    assert.match(sentBodies[7]?.text?.body ?? '', /Veo que ya tenés una solicitud próxima/);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: bsuid } });
     const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
@@ -3576,7 +3838,7 @@ test('fase 3D segunda confirmación no duplica Turno y responde que ya quedó co
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[7] ?? '', /ya quedó confirmado|tu turno quedó confirmado/i);
+    assert.match(sentTexts[7] ?? '', /Veo que ya tenés una reserva próxima/);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
   } finally {
     globalThis.fetch = previousFetch;
@@ -3877,7 +4139,7 @@ test('fase 3C segunda confirmación no duplica la PublicBookingRequest', async (
       assert.equal(response.statusCode, 200);
     }
 
-    assert.match(sentTexts[7] ?? '', /solicitud quedó registrada|ya fue recibida/i);
+    assert.match(sentTexts[7] ?? '', /Veo que ya tenés una solicitud próxima/);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011139' } });
     const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });

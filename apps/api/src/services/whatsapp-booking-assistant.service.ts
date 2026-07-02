@@ -1244,7 +1244,6 @@ async function findExistingFutureBooking(params: {
       barberiaId: params.barberiaId,
       estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
       fecha: { gte: new Date(params.occurredAt.toISOString().slice(0, 10) + 'T00:00:00.000Z') },
-      id: linkedTurnoIds.length > 0 ? { notIn: linkedTurnoIds } : undefined,
       OR: turnoIdentityFilters,
     },
     include: {
@@ -2443,6 +2442,38 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     }
   }
 
+  if (
+    sessionMetadata.existingBookingOfferActive !== true
+    && (
+      session.state === WhatsAppBookingSessionState.STARTED
+      || session.state === WhatsAppBookingSessionState.REQUEST_CREATED
+      || session.state === WhatsAppBookingSessionState.BOOKING_CREATED
+    )
+  ) {
+    const existingFutureBooking = await findExistingFutureBooking({
+      barberiaId: input.barberiaId,
+      accountId: input.accountId,
+      occurredAt: input.occurredAt,
+      threadId: input.threadId,
+      whatsappChannelId: input.whatsappChannelId,
+      whatsappContactId: input.whatsappContactId,
+      waId: input.waId,
+      phoneNumber: input.phoneNumber,
+    });
+
+    if (existingFutureBooking.selectedBooking) {
+      const response = await presentExistingFutureBookingOffer({
+        session,
+        input,
+        bookingLookup: existingFutureBooking,
+      });
+
+      if (response) {
+        return response;
+      }
+    }
+  }
+
   if (session.state === WhatsAppBookingSessionState.BOOKING_CREATED && command !== 'BOOK' && command !== 'MENU') {
     if (!flowContext) {
       return buildHandledResponse({
@@ -2484,29 +2515,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   }
 
   if (session.state === WhatsAppBookingSessionState.STARTED) {
-    const existingFutureBooking = await findExistingFutureBooking({
-      barberiaId: input.barberiaId,
-      accountId: input.accountId,
-      occurredAt: input.occurredAt,
-      threadId: input.threadId,
-      whatsappChannelId: input.whatsappChannelId,
-      whatsappContactId: input.whatsappContactId,
-      waId: input.waId,
-      phoneNumber: input.phoneNumber,
-    });
-
-    if (existingFutureBooking.selectedBooking) {
-      const response = await presentExistingFutureBookingOffer({
-        session,
-        input,
-        bookingLookup: existingFutureBooking,
-      });
-
-      if (response) {
-        return response;
-      }
-    }
-
     if (startMenuIntent === 'HANDOFF') {
       return handoffToSalon({ session, input, messagePreview: text || 'Cliente pidió hablar con el salón.' });
     }
