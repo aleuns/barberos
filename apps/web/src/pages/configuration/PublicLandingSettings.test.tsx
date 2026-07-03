@@ -223,5 +223,7 @@ describe('PublicLandingSettings', () => {
     expect(screen.getByText('Todavía no hay actividad del asistente.')).toBeTruthy();
     expect(screen.queryByText(/gif/i)).toBeNull();
     expect(screen.queryByText(/mascota/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Subir' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
-import { statfs } from 'node:fs/promises';
+import { statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, landingAssistantVisualStateSchema, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
 import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -10,6 +11,7 @@ import { buildSystemBackupSummary, type BackupTrafficLight } from '../lib/backup
 import { env, envDiagnostics } from '../lib/env';
 import { createMercadoPagoRecurringSubscription, summarizeMercadoPagoPreapproval, summarizeMercadoPagoUser } from '../lib/payments';
 import { prisma } from '../lib/prisma';
+import { publicUploadPath, removeUpload, systemLandingAssistantUploadsRoot } from '../lib/uploads';
 import { findUserForAuth, serializeSession } from './auth';
 import { requireAuth } from '../middlewares/auth';
 import { requireSuperadmin } from '../middlewares/platform';
@@ -100,6 +102,32 @@ const appointmentReminder24hRunSchema = z.object({
   now: z.string().datetime().optional(),
   limit: z.number().int().min(1).max(500).optional(),
 });
+
+const landingAssistantAssetParamsSchema = z.object({
+  state: landingAssistantVisualStateSchema,
+});
+
+const allowedLandingAssistantAssetTypes = new Set([
+  'image/gif',
+  'image/webp',
+  'image/png',
+  'image/jpeg',
+]);
+
+function getLandingAssistantAssetExtension(mimeType: string) {
+  switch (mimeType) {
+    case 'image/gif':
+      return 'gif';
+    case 'image/webp':
+      return 'webp';
+    case 'image/png':
+      return 'png';
+    case 'image/jpeg':
+      return 'jpg';
+    default:
+      return null;
+  }
+}
 
 const importPlanEnvSchema = z.object({
   replaceExisting: z.boolean().default(false),
@@ -4814,6 +4842,80 @@ export async function registerSystemRoutes(app: FastifyInstance) {
   app.get('/system/landing-assistant', systemAccess, async () => {
     return {
       config: await getLandingAssistantPlatformConfig(),
+    };
+  });
+
+  app.post('/system/landing-assistant/assets/:state', systemAccess, async (request, reply) => {
+    const params = landingAssistantAssetParamsSchema.parse(request.params ?? {});
+    const file = await request.file();
+    if (!file) {
+      return reply.badRequest('Debes enviar un asset.');
+    }
+
+    if (!allowedLandingAssistantAssetTypes.has(file.mimetype)) {
+      return reply.badRequest('Formato de asset no soportado. Usá GIF, WEBP, PNG o JPG.');
+    }
+
+    const extension = getLandingAssistantAssetExtension(file.mimetype);
+    if (!extension) {
+      return reply.badRequest('Formato de asset no soportado.');
+    }
+
+    const buffer = await file.toBuffer();
+    const currentConfig = await getLandingAssistantPlatformConfig();
+    const previousAssetUrl = currentConfig.assets[params.state] ?? null;
+    const fileName = `${params.state}-${Date.now()}-${randomUUID()}.${extension}`;
+    const absolutePath = path.join(systemLandingAssistantUploadsRoot, fileName);
+    const uploadPath = publicUploadPath('system', 'landing-assistant', fileName);
+
+    await writeFile(absolutePath, buffer);
+    if (previousAssetUrl) {
+      await removeUpload(previousAssetUrl);
+    }
+
+    const nextConfig = await updateLandingAssistantPlatformConfig({
+      config: {
+        ...currentConfig,
+        assets: {
+          ...currentConfig.assets,
+          [params.state]: uploadPath,
+        },
+      },
+      actorUserId: request.authUser?.id ?? null,
+    });
+
+    return reply.code(201).send({
+      ok: true,
+      state: params.state,
+      imageUrl: uploadPath,
+      config: nextConfig,
+    });
+  });
+
+  app.delete('/system/landing-assistant/assets/:state', systemAccess, async (request) => {
+    const params = landingAssistantAssetParamsSchema.parse(request.params ?? {});
+    const currentConfig = await getLandingAssistantPlatformConfig();
+    const previousAssetUrl = currentConfig.assets[params.state] ?? null;
+
+    const nextConfig = await updateLandingAssistantPlatformConfig({
+      config: {
+        ...currentConfig,
+        assets: {
+          ...currentConfig.assets,
+          [params.state]: null,
+        },
+      },
+      actorUserId: request.authUser?.id ?? null,
+    });
+
+    if (previousAssetUrl) {
+      await removeUpload(previousAssetUrl);
+    }
+
+    return {
+      ok: true,
+      state: params.state,
+      config: nextConfig,
     };
   });
 

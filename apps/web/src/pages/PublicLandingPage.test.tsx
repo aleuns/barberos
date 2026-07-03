@@ -505,6 +505,26 @@ describe('PublicLandingPage', () => {
     expectAssistantVisualState('GREETING');
   });
 
+  it('usa el asset global subido cuando la config pública trae una ruta local de uploads', async () => {
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+          assets: {
+            ...buildPublicLandingResponse().landing.assistant.assets,
+            GREETING: '/uploads/system/landing-assistant/GREETING-uploaded.gif',
+            RESTING: '/uploads/system/landing-assistant/RESTING-uploaded.gif',
+          },
+        },
+      },
+    }));
+
+    const widgetImage = await screen.findByAltText('Brisa');
+    expect(widgetImage.getAttribute('src')).toBe('/uploads/system/landing-assistant/RESTING-uploaded.gif');
+  });
+
   it('click en hablar con el salón pide nombre y luego teléfono antes del handoff real', async () => {
     const response = buildPublicLandingResponse({
       landing: {

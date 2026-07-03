@@ -1492,6 +1492,10 @@ function optionalTrimmedUrlSchema() {
       return null;
     }
 
+    if (trimmed.startsWith('/uploads/')) {
+      return trimmed;
+    }
+
     const normalized = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
 
     const parsed = z.string().url().safeParse(normalized);

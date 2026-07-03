@@ -1,6 +1,7 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { landingAssistantPlatformConfigSchema, type LandingAssistantPlatformConfig } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
+import { humanizeApiError } from '../lib/humanizeApiError';
 import { SystemPageHeader, SystemSectionNav } from './SystemShared';
 
 type LandingAssistantConfigResponse = {
@@ -11,6 +12,10 @@ type SaveStatus = {
   tone: 'success' | 'error' | 'warning';
   message: string;
 } | null;
+
+type LandingAssistantAssetUploadResponse = {
+  imageUrl?: string | null;
+};
 
 const defaultLandingAssistantConfig = landingAssistantPlatformConfigSchema.parse({});
 
@@ -36,6 +41,10 @@ const suggestedOptions = [
   'Consultar horarios',
   'Hablar con el salón',
 ];
+
+const acceptedAssetTypes = ['image/gif', 'image/webp', 'image/png', 'image/jpeg'];
+const acceptedAssetTypesLabel = 'GIF, WEBP, PNG o JPG';
+const maxAssetFileSize = 2 * 1024 * 1024;
 
 function cloneConfig(config: LandingAssistantPlatformConfig): LandingAssistantPlatformConfig {
   return {
@@ -63,6 +72,10 @@ function isProbablyValidUrl(value: string | null | undefined) {
     return true;
   }
 
+  if (value.trim().startsWith('/uploads/')) {
+    return true;
+  }
+
   try {
     const candidate = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(value.trim()) ? value.trim() : `https://${value.trim()}`;
     new URL(candidate);
@@ -84,8 +97,12 @@ function statusToneClass(tone: NonNullable<SaveStatus>['tone']) {
 }
 
 export function SystemLandingAssistantPage() {
+  const fileInputRefs = useRef<Partial<Record<keyof LandingAssistantPlatformConfig['assets'], HTMLInputElement | null>>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [assetBusyKey, setAssetBusyKey] = useState<keyof LandingAssistantPlatformConfig['assets'] | null>(null);
+  const [assetBusyAction, setAssetBusyAction] = useState<'upload' | 'remove' | null>(null);
+  const [assetErrors, setAssetErrors] = useState<Partial<Record<keyof LandingAssistantPlatformConfig['assets'], string>>>({});
   const [status, setStatus] = useState<SaveStatus>(null);
   const [loadedConfig, setLoadedConfig] = useState<LandingAssistantPlatformConfig | null>(null);
   const [draft, setDraft] = useState<LandingAssistantPlatformConfig>(cloneConfig(defaultLandingAssistantConfig));
@@ -137,6 +154,7 @@ export function SystemLandingAssistantPage() {
   }
 
   function setAssetValue(key: keyof LandingAssistantPlatformConfig['assets'], value: string) {
+    setAssetErrors((current) => ({ ...current, [key]: '' }));
     setDraft((current) => ({
       ...current,
       assets: {
@@ -144,6 +162,81 @@ export function SystemLandingAssistantPage() {
         [key]: value,
       },
     }));
+  }
+
+  function applyPersistedAssetValue(key: keyof LandingAssistantPlatformConfig['assets'], value: string | null) {
+    setLoadedConfig((current) => current ? {
+      ...current,
+      assets: {
+        ...current.assets,
+        [key]: value,
+      },
+    } : current);
+    setDraft((current) => ({
+      ...current,
+      assets: {
+        ...current.assets,
+        [key]: value,
+      },
+    }));
+  }
+
+  async function handleAssetUpload(key: keyof LandingAssistantPlatformConfig['assets'], file: File | null) {
+    if (!file) {
+      return;
+    }
+
+    if (!acceptedAssetTypes.includes(file.type)) {
+      setAssetErrors((current) => ({ ...current, [key]: `Formato no soportado. Usá ${acceptedAssetTypesLabel}.` }));
+      return;
+    }
+
+    if (file.size > maxAssetFileSize) {
+      setAssetErrors((current) => ({ ...current, [key]: 'El asset debe pesar menos de 2 MB.' }));
+      return;
+    }
+
+    try {
+      setStatus(null);
+      setAssetErrors((current) => ({ ...current, [key]: '' }));
+      setAssetBusyKey(key);
+      setAssetBusyAction('upload');
+      const formData = new FormData();
+      formData.append('photo', file);
+      const response = await api.post<LandingAssistantAssetUploadResponse>(`/system/landing-assistant/assets/${key}`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      applyPersistedAssetValue(key, response.data.imageUrl ?? null);
+      setStatus({ tone: 'success', message: `Asset ${key} actualizado.` });
+    } catch (error) {
+      setAssetErrors((current) => ({ ...current, [key]: humanizeApiError(error, { fallback: `No pudimos subir el asset ${key}.` }) }));
+    } finally {
+      setAssetBusyKey(null);
+      setAssetBusyAction(null);
+    }
+  }
+
+  async function handleAssetRemove(key: keyof LandingAssistantPlatformConfig['assets']) {
+    try {
+      setStatus(null);
+      setAssetErrors((current) => ({ ...current, [key]: '' }));
+      setAssetBusyKey(key);
+      setAssetBusyAction('remove');
+      await api.delete(`/system/landing-assistant/assets/${key}`);
+      applyPersistedAssetValue(key, null);
+      setStatus({ tone: 'success', message: `Asset ${key} quitado. La landing usará el fallback visual.` });
+    } catch (error) {
+      setAssetErrors((current) => ({ ...current, [key]: humanizeApiError(error, { fallback: `No pudimos quitar el asset ${key}.` }) }));
+    } finally {
+      setAssetBusyKey(null);
+      setAssetBusyAction(null);
+    }
+  }
+
+  function handleAssetInputChange(key: keyof LandingAssistantPlatformConfig['assets'], event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    void handleAssetUpload(key, file);
   }
 
   function setOptionValue(index: number, value: string) {
@@ -304,12 +397,15 @@ export function SystemLandingAssistantPage() {
           <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">GIFs / estados visuales</p>
             <h2 className="mt-1 text-2xl font-semibold text-ink">Assets globales</h2>
-            <p className="mt-2 max-w-3xl text-sm leading-7 text-stone-600">Cada estado visual se define una sola vez a nivel plataforma. Si falta una URL, la landing usa el fallback visual de la UI.</p>
+            <p className="mt-2 max-w-3xl text-sm leading-7 text-stone-600">Cada estado visual se define una sola vez a nivel plataforma. Subí el archivo y la URL pública se guarda sola. Si falta un asset, la landing usa el fallback visual de la UI.</p>
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
               {assetFields.map((field) => {
                 const value = draft.assets[field.key] ?? '';
                 const previewUrl = isProbablyValidUrl(value) ? resolveAssetUrl(value) : null;
                 const hasInvalidUrl = invalidAssetFields.includes(field.key);
+                const isBusy = assetBusyKey === field.key;
+                const hasAsset = Boolean(value.trim());
+                const assetError = assetErrors[field.key];
 
                 return (
                   <article key={field.key} className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
@@ -318,7 +414,7 @@ export function SystemLandingAssistantPage() {
                         <p className="text-sm font-semibold text-ink">{field.label}</p>
                         <p className="mt-1 text-xs text-stone-500">Estado {field.key}</p>
                       </div>
-                      <div className="h-16 w-16 overflow-hidden rounded-2xl border border-stone-200 bg-white">
+                      <div className="h-20 w-20 overflow-hidden rounded-2xl border border-stone-200 bg-white">
                         {previewUrl ? (
                           <img src={previewUrl || undefined} alt={field.label} className="h-full w-full object-cover" />
                         ) : (
@@ -326,17 +422,52 @@ export function SystemLandingAssistantPage() {
                         )}
                       </div>
                     </div>
-                    <label className="mt-4 block text-sm text-stone-700">
-                      <span className="mb-2 block font-medium">URL del GIF / asset</span>
-                      <input
-                        className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3"
-                        value={value}
-                        onChange={(event) => setAssetValue(field.key, event.target.value)}
-                        placeholder="https://..."
-                      />
-                    </label>
-                    {hasInvalidUrl ? <p className="mt-2 text-xs text-amber-700">La URL parece inválida. Podés guardar igual, pero el backend puede rechazarla si no es una URL válida.</p> : null}
-                    {!previewUrl ? <p className="mt-2 text-xs text-stone-500">{field.fallbackLabel}</p> : null}
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRefs.current[field.key]?.click()}
+                        disabled={saving || isBusy}
+                        className="rounded-2xl bg-stone-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isBusy && assetBusyAction === 'upload' ? 'Subiendo...' : 'Subir'}
+                      </button>
+                      {hasAsset ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleAssetRemove(field.key)}
+                          disabled={saving || isBusy}
+                          className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isBusy && assetBusyAction === 'remove' ? 'Quitando...' : 'Quitar'}
+                        </button>
+                      ) : null}
+                    </div>
+                    <input
+                      ref={(element) => {
+                        fileInputRefs.current[field.key] = element;
+                      }}
+                      className="sr-only"
+                      type="file"
+                      accept={acceptedAssetTypes.join(',')}
+                      aria-label={`Subir asset ${field.label}`}
+                      onChange={(event) => handleAssetInputChange(field.key, event)}
+                    />
+                    <p className="mt-3 text-xs text-stone-500">{hasAsset ? 'Asset global activo.' : field.fallbackLabel} {acceptedAssetTypesLabel}. Máximo 2 MB.</p>
+                    {value ? <p className="mt-2 break-all text-[11px] text-stone-400">URL actual: {value}</p> : null}
+                    <details className="mt-3 rounded-2xl border border-stone-200 bg-white p-3">
+                      <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Modo avanzado: URL manual</summary>
+                      <label className="mt-3 block text-sm text-stone-700">
+                        <span className="mb-2 block font-medium">URL del GIF / asset</span>
+                        <input
+                          className="w-full rounded-2xl border border-stone-300 bg-white px-4 py-3"
+                          value={value}
+                          onChange={(event) => setAssetValue(field.key, event.target.value)}
+                          placeholder="https://... o /uploads/..."
+                        />
+                      </label>
+                    </details>
+                    {hasInvalidUrl ? <p className="mt-2 text-xs text-amber-700">La URL parece inválida. El backend sólo acepta URLs reales o rutas locales de uploads.</p> : null}
+                    {assetError ? <p className="mt-2 text-xs text-rose-700">{assetError}</p> : null}
                   </article>
                 );
               })}

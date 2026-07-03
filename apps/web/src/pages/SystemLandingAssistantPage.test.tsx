@@ -6,15 +6,19 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemLandingAssistantPage } from './SystemLandingAssistantPage';
 
-const { getMock, putMock } = vi.hoisted(() => ({
+const { getMock, putMock, postMock, deleteMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   putMock: vi.fn(),
+  postMock: vi.fn(),
+  deleteMock: vi.fn(),
 }));
 
 vi.mock('../lib/api', () => ({
   api: {
     get: (...args: unknown[]) => getMock(...args),
     put: (...args: unknown[]) => putMock(...args),
+    post: (...args: unknown[]) => postMock(...args),
+    delete: (...args: unknown[]) => deleteMock(...args),
   },
   resolveAssetUrl: (value: string | null | undefined) => value ?? null,
 }));
@@ -53,6 +57,8 @@ describe('SystemLandingAssistantPage', () => {
   beforeEach(() => {
     getMock.mockReset();
     putMock.mockReset();
+    postMock.mockReset();
+    deleteMock.mockReset();
     getMock.mockResolvedValue({ data: { config: buildConfig() } });
   });
 
@@ -98,6 +104,50 @@ describe('SystemLandingAssistantPage', () => {
 
     expect(await screen.findByAltText('Neutral / Saludo')).toBeTruthy();
     expect(screen.getByAltText('Reposo')).toBeTruthy();
+  });
+
+  it('muestra botón Subir por estado y actualiza el preview al subir un archivo', async () => {
+    postMock.mockResolvedValue({
+      data: {
+        imageUrl: '/uploads/system/landing-assistant/GREETING-uploaded.gif',
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <SystemLandingAssistantPage />
+      </MemoryRouter>,
+    );
+
+    const input = await screen.findByLabelText('Subir asset Neutral / Saludo');
+    const file = new File(['gif89a'], 'greeting.gif', { type: 'image/gif' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      '/system/landing-assistant/assets/GREETING',
+      expect.any(FormData),
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    ));
+
+    expect(await screen.findByText('Asset GREETING actualizado.')).toBeTruthy();
+    expect(screen.getByText('URL actual: /uploads/system/landing-assistant/GREETING-uploaded.gif')).toBeTruthy();
+  });
+
+  it('al quitar un asset vuelve al fallback', async () => {
+    deleteMock.mockResolvedValue({ data: { ok: true } });
+
+    render(
+      <MemoryRouter>
+        <SystemLandingAssistantPage />
+      </MemoryRouter>,
+    );
+
+    const removeButton = (await screen.findAllByRole('button', { name: 'Quitar' }))[0];
+    fireEvent.click(removeButton);
+
+    await waitFor(() => expect(deleteMock).toHaveBeenCalledWith('/system/landing-assistant/assets/GREETING'));
+    expect(await screen.findByText('Asset GREETING quitado. La landing usará el fallback visual.')).toBeTruthy();
+    expect(screen.getAllByText(/Fallback/i).length).toBeGreaterThan(0);
   });
 
   it('permite editar y guardar la configuración global', async () => {

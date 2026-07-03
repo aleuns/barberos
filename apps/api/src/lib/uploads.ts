@@ -4,10 +4,12 @@ import path from 'node:path';
 export const uploadsRoot = path.resolve(process.cwd(), 'uploads');
 export const barberUploadsRoot = path.join(uploadsRoot, 'barberos');
 export const landingUploadsRoot = path.join(uploadsRoot, 'landing');
+export const systemLandingAssistantUploadsRoot = path.join(uploadsRoot, 'system', 'landing-assistant');
 
 export async function ensureUploadsDirectories() {
   await mkdir(barberUploadsRoot, { recursive: true });
   await mkdir(landingUploadsRoot, { recursive: true });
+  await mkdir(systemLandingAssistantUploadsRoot, { recursive: true });
 }
 
 export function publicUploadPath(...segments: string[]) {
