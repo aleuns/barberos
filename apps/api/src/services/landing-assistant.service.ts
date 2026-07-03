@@ -1597,7 +1597,7 @@ function buildPaths(landing: LoadedLanding) {
 
 async function ensureAssistantThread(input: { landing: LoadedLanding; sessionId: string }) {
   const cuentaId = resolveCuentaId(input.landing);
-  const existing = await prisma.conversationThread.findUnique({
+  const existing = await prisma.conversationThread.findFirst({
     where: { externalContactKey: buildThreadKey(input.landing.barberiaId, input.sessionId) },
     include: {
       messages: {
@@ -1654,7 +1654,7 @@ async function ensureAssistantThread(input: { landing: LoadedLanding; sessionId:
     quickActions: defaultQuickActions,
   });
 
-  return prisma.conversationThread.findUniqueOrThrow({
+  return prisma.conversationThread.findFirstOrThrow({
     where: { id: thread.id },
     include: {
       messages: {
