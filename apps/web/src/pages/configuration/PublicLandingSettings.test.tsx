@@ -40,6 +40,7 @@ function buildProps(overrides?: Partial<ComponentProps<typeof PublicLandingSetti
       bookingWhatsapp: '',
       bookingWhatsappText: '',
       whatsappAssistantEnabled: false,
+      landingAssistantEnabled: false,
       showAboutSection: true,
       showPrices: true,
       showBarbers: true,
@@ -75,6 +76,17 @@ function buildProps(overrides?: Partial<ComponentProps<typeof PublicLandingSetti
         { imageUrl: '', title: '', subtitle: '' },
         { imageUrl: '', title: '', subtitle: '' },
       ],
+    },
+    landingAssistantMetrics: {
+      range: 'today',
+      conversationsStarted: 2,
+      bookingRequestsCreated: 1,
+      appointmentsConfirmed: 0,
+      handoffsRequested: 0,
+      noAvailabilityCount: 0,
+      botResolvedCount: 1,
+      lastActivityAt: '2026-07-03T10:42:00.000Z',
+      dailySeries: [],
     },
     bookingManagementChannel: 'ACCOUNT_WHATSAPP',
     ownerWhatsAppChannelStatus: {
@@ -156,6 +168,9 @@ describe('PublicLandingSettings', () => {
     expect(screen.getAllByText('WhatsApp del salón').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Correo electrónico').length).toBeGreaterThan(0);
     expect(screen.getAllByText('BarberOS no usa su WhatsApp institucional para hablar con los clientes finales del salón.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Configurado por BarberOS.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Última actividad:/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Ver reportes del asistente' })[0]?.getAttribute('href')).toContain('/app/reportes?module=assistant');
     expect(screen.queryByText('Abrir WhatsApp al finalizar')).toBeNull();
     expect(screen.queryByText('No usar WhatsApp')).toBeNull();
     expect(screen.queryByText('WhatsApp asistido por BarberOS')).toBeNull();
@@ -182,5 +197,31 @@ describe('PublicLandingSettings', () => {
     const whatsappRadios = screen.getAllByRole('radio', { name: /WhatsApp del salón/i });
     expect(whatsappRadios.some((radio) => (radio as HTMLInputElement).disabled)).toBe(true);
     expect(screen.getByText('Conectar WhatsApp del salón')).toBeTruthy();
+  });
+
+  it('mantiene configuración simple del asistente sin campos visuales globales del owner', () => {
+    render(
+      <MemoryRouter>
+        <PublicLandingSettings
+          {...buildProps({
+            landingAssistantMetrics: {
+              range: 'today',
+              conversationsStarted: 0,
+              bookingRequestsCreated: 0,
+              appointmentsConfirmed: 0,
+              handoffsRequested: 0,
+              noAvailabilityCount: 0,
+              botResolvedCount: 0,
+              lastActivityAt: null,
+              dailySeries: [],
+            },
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Todavía no hay actividad del asistente.')).toBeTruthy();
+    expect(screen.queryByText(/gif/i)).toBeNull();
+    expect(screen.queryByText(/mascota/i)).toBeNull();
   });
 });

@@ -179,7 +179,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     },
     {
       key: 'whatsapp',
-      label: 'WhatsApp',
+      label: 'Conversaciones',
       path: '/app/whatsapp',
       icon: <MessageCircleMore size={18} />,
       requiredPermission: 'appointments',

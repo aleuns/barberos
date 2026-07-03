@@ -1369,6 +1369,118 @@ export const landingGalleryItemSchema = z.object({
   subtitle: z.string().trim().max(180).optional().nullable(),
 });
 
+export const conversationChannelSchema = z.enum([
+  'WHATSAPP_CLOUD',
+  'LANDING_ASSISTANT',
+  'CUSTOMER_PORTAL',
+  'CUSTOMER_APP',
+  'EMAIL',
+]);
+
+export type ConversationChannel = z.infer<typeof conversationChannelSchema>;
+
+export const conversationModeSchema = z.enum([
+  'BOT_ACTIVE',
+  'WAITING_USER',
+  'HANDOFF_REQUESTED',
+  'HUMAN_ACTIVE',
+  'RESOLVED',
+  'ERROR_RECOVERABLE',
+]);
+
+export type ConversationMode = z.infer<typeof conversationModeSchema>;
+
+export const messageSenderTypeSchema = z.enum([
+  'CUSTOMER',
+  'BOT',
+  'STAFF',
+  'SYSTEM',
+]);
+
+export type MessageSenderType = z.infer<typeof messageSenderTypeSchema>;
+
+export const landingAssistantVisualStateSchema = z.enum([
+  'GREETING',
+  'RESTING',
+  'WAITING',
+  'ALERT',
+  'RESPONDING',
+  'SCARED',
+  'PROBLEM',
+  'SUCCESS',
+]);
+
+export type LandingAssistantVisualState = z.infer<typeof landingAssistantVisualStateSchema>;
+
+export const landingAssistantAssetMapSchema = z.object({
+  GREETING: optionalTrimmedUrlSchema(),
+  RESTING: optionalTrimmedUrlSchema(),
+  WAITING: optionalTrimmedUrlSchema(),
+  ALERT: optionalTrimmedUrlSchema(),
+  RESPONDING: optionalTrimmedUrlSchema(),
+  SCARED: optionalTrimmedUrlSchema(),
+  PROBLEM: optionalTrimmedUrlSchema(),
+  SUCCESS: optionalTrimmedUrlSchema(),
+});
+
+export const landingAssistantPlatformConfigSchema = z.object({
+  assistantEnabledGlobally: z.boolean().default(false),
+  assistantName: z.string().trim().max(80).default('Asistente del salón'),
+  welcomeMessage: z.string().trim().max(500).default('Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?'),
+  collapsedTooltip: z.string().trim().max(120).default('¿Necesitás ayuda?'),
+  defaultPrimaryOptions: z.array(z.string().trim().min(1).max(80)).max(8).default([
+    'Reservar turno',
+    'Ver servicios y precios',
+    'Cambiar o cancelar turno',
+    'Consultar horarios',
+    'Hablar con el salón',
+  ]),
+  handoffEnabledByDefault: z.boolean().default(true),
+  askPhoneBeforeHandoff: z.boolean().default(true),
+  accentColor: z.string().trim().max(20).optional().nullable(),
+  assets: landingAssistantAssetMapSchema.default({
+    GREETING: null,
+    RESTING: null,
+    WAITING: null,
+    ALERT: null,
+    RESPONDING: null,
+    SCARED: null,
+    PROBLEM: null,
+    SUCCESS: null,
+  }),
+});
+
+export type LandingAssistantPlatformConfig = z.infer<typeof landingAssistantPlatformConfigSchema>;
+
+export const landingAssistantPublicConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  assistantName: z.string().trim().max(80).default('Asistente del salón'),
+  welcomeMessage: z.string().trim().max(500).default('Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?'),
+  collapsedHelpText: z.string().trim().max(120).default('¿Necesitás ayuda?'),
+  handoffEnabled: z.boolean().default(true),
+  askPhoneBeforeHandoff: z.boolean().default(true),
+  defaultPrimaryOptions: z.array(z.string().trim().min(1).max(80)).max(8).default([
+    'Reservar turno',
+    'Ver servicios y precios',
+    'Cambiar o cancelar turno',
+    'Consultar horarios',
+    'Hablar con el salón',
+  ]),
+  accentColor: z.string().trim().max(20).optional().nullable(),
+  assets: landingAssistantAssetMapSchema.default({
+    GREETING: null,
+    RESTING: null,
+    WAITING: null,
+    ALERT: null,
+    RESPONDING: null,
+    SCARED: null,
+    PROBLEM: null,
+    SUCCESS: null,
+  }),
+});
+
+export type LandingAssistantPublicConfig = z.infer<typeof landingAssistantPublicConfigSchema>;
+
 function optionalTrimmedUrlSchema() {
   return z.union([z.string(), z.null(), z.undefined()]).transform((value, context) => {
     if (value == null) {
@@ -1428,6 +1540,7 @@ export const landingConfigSchema = z.object({
   bookingWhatsapp: z.string().trim().max(40).optional().nullable(),
   bookingWhatsappText: z.string().trim().max(500).optional().nullable(),
   whatsappAssistantEnabled: z.boolean().default(false),
+  landingAssistantEnabled: z.boolean().default(false),
   showAboutSection: z.boolean().default(true),
   showPrices: z.boolean().default(true),
   showBarbers: z.boolean().default(true),

@@ -20,6 +20,7 @@ export const systemConfigurationLinks: readonly SystemConfigurationLink[] = [
   { to: '/app/sistema/configuraciones/planes', label: 'Planes' },
   { to: '/app/sistema/configuraciones/providers-saas', label: 'Providers SaaS' },
   { to: '/app/sistema/configuraciones/mensajeria', label: 'Motor de Mensajería', sidebarLabel: 'Mensajería' },
+  { to: '/app/sistema/configuraciones/asistente-landing', label: 'Asistente de landing' },
   { to: '/app/sistema/configuraciones/variables-entorno', label: 'Variables de entorno' },
   { to: '/app/sistema/configuraciones/backups', label: 'Backups' },
   { to: '/app/sistema/configuraciones/auditoria-tecnica', label: 'Auditoría técnica' },

@@ -7,8 +7,16 @@ import { MetricCard } from '../components/MetricCard';
 import { PermissionGate } from '../components/PermissionGate';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { buildDashboardViewModel, resolveInsightsRole, type DashboardApiSnapshot } from '../lib/insights';
+import { buildDashboardViewModel, resolveInsightsRole, type DashboardApiSnapshot, type LandingAssistantMetricsSnapshot } from '../lib/insights';
 import { humanizeApiError } from '../lib/humanizeApiError';
+
+function formatAssistantActivity(value: string | null) {
+  if (!value) {
+    return 'Todavía no hubo actividad.';
+  }
+
+  return `Última actividad: ${new Date(value).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`;
+}
 
 export function DashboardPage() {
   const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin, impersonation } = useAuth();
@@ -18,8 +26,10 @@ export function DashboardPage() {
     [activeSucursalId, allSucursales, sucursales],
   );
   const [dashboard, setDashboard] = useState<DashboardApiSnapshot | null>(null);
+  const [assistantMetrics, setAssistantMetrics] = useState<LandingAssistantMetricsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const showAssistantSummary = role === 'OWNER' || role === 'ADMIN';
 
   useEffect(() => {
     if (!role || role === 'SUPERADMIN') {
@@ -31,20 +41,33 @@ export function DashboardPage() {
     setLoading(true);
     setError(null);
 
-    void api.get('/dashboard')
-      .then((response) => {
+    void Promise.allSettled([
+      api.get('/dashboard'),
+      showAssistantSummary
+        ? api.get('/landing/assistant/metrics', { params: { range: 'today' } })
+        : Promise.resolve(null),
+    ])
+      .then(([dashboardResponse, assistantResponse]) => {
         if (!active) {
           return;
         }
 
-        setDashboard(response.data);
-      })
-      .catch((loadError) => {
-        if (!active) {
+        if (dashboardResponse.status === 'fulfilled') {
+          setDashboard(dashboardResponse.value.data);
+        } else {
+          setError(humanizeApiError(dashboardResponse.reason, { fallback: 'No pudimos cargar el resumen del dashboard. Mostramos la estructura inicial disponible.' }));
+        }
+
+        if (!showAssistantSummary) {
+          setAssistantMetrics(null);
           return;
         }
 
-        setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar el resumen del dashboard. Mostramos la estructura inicial disponible.' }));
+        if (assistantResponse.status === 'fulfilled' && assistantResponse.value?.data) {
+          setAssistantMetrics(assistantResponse.value.data as LandingAssistantMetricsSnapshot);
+        } else {
+          setAssistantMetrics(null);
+        }
       })
       .finally(() => {
         if (active) {
@@ -55,10 +78,20 @@ export function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [activeSucursalId, role]);
+  }, [activeSucursalId, role, showAssistantSummary]);
 
   const viewModel = role ? buildDashboardViewModel(role, dashboard) : null;
   const compactDashboardChrome = isPlatformSuperadmin || Boolean(impersonation?.active);
+  const assistantNeedsAttention = (assistantMetrics?.handoffsRequested ?? 0) > 0;
+  const assistantHasActivity = Boolean(
+    (assistantMetrics?.conversationsStarted ?? 0)
+    || (assistantMetrics?.bookingRequestsCreated ?? 0)
+    || (assistantMetrics?.appointmentsConfirmed ?? 0)
+    || (assistantMetrics?.handoffsRequested ?? 0),
+  );
+  const assistantConversationsHref = assistantNeedsAttention
+    ? '/app/conversaciones?channel=LANDING_ASSISTANT&tab=ATENCION'
+    : '/app/conversaciones?channel=LANDING_ASSISTANT';
 
   if (!role) {
     return <EmptyState title="Sin perfil operativo activo" description="Seleccioná una barbería activa para ver indicadores y accesos rápidos del dashboard." />;
@@ -102,16 +135,40 @@ export function DashboardPage() {
 
         <GettingStartedChecklist dashboard={dashboard} />
 
-        {viewModel?.alerts.length ? (
+        {(viewModel?.alerts.length || showAssistantSummary) ? (
           <div className={compactDashboardChrome ? 'space-y-3' : 'space-y-4'}>
             <div>
               <p className="text-sm uppercase tracking-[0.2em] text-copper">Alertas</p>
               <h2 className={`font-display text-ink ${compactDashboardChrome ? 'text-2xl' : 'text-3xl'}`}>Seguimiento inmediato</h2>
             </div>
             <div className="grid gap-4 lg:grid-cols-3">
-              {viewModel.alerts.map((alert) => (
+              {viewModel?.alerts.map((alert) => (
                 <AlertCard key={alert.id} title={alert.title} description={alert.description} severity={alert.severity} actionLabel={alert.actionLabel} href={alert.href} />
               ))}
+              {showAssistantSummary ? (
+                <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Asistente de landing</p>
+                  <p className="mt-1 text-sm font-medium text-stone-500">Hoy</p>
+                  {assistantHasActivity ? (
+                    <>
+                      <p className="mt-4 text-base font-semibold text-ink">
+                        {assistantMetrics?.conversationsStarted ?? 0} conversaciones · {assistantMetrics?.bookingRequestsCreated ?? 0} solicitud{(assistantMetrics?.bookingRequestsCreated ?? 0) === 1 ? '' : 'es'} · {assistantMetrics?.appointmentsConfirmed ?? 0} turno{(assistantMetrics?.appointmentsConfirmed ?? 0) === 1 ? '' : 's'}
+                      </p>
+                      <p className={`mt-2 text-sm ${assistantNeedsAttention ? 'text-amber-700' : 'text-stone-600'}`}>
+                        {assistantNeedsAttention
+                          ? `${assistantMetrics?.handoffsRequested ?? 0} requiere${(assistantMetrics?.handoffsRequested ?? 0) === 1 ? '' : 'n'} atención`
+                          : formatAssistantActivity(assistantMetrics?.lastActivityAt ?? null)}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-4 text-sm text-stone-600">Sin actividad del asistente hoy.</p>
+                  )}
+                  <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
+                    <Link to={assistantConversationsHref} className="text-copper underline underline-offset-4">Ver conversaciones</Link>
+                    <Link to="/app/reportes?module=assistant" className="text-stone-700 underline underline-offset-4">Ver reportes</Link>
+                  </div>
+                </section>
+              ) : null}
             </div>
           </div>
         ) : null}

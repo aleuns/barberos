@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { DEFAULT_BUSINESS_TIME_ZONE, buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { LandingAssistantWidget } from '../features/public-landing/LandingAssistantWidget';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
 
@@ -83,6 +84,17 @@ type PublicLandingResponse = {
         publicBookingRequireTransactionalConsent: boolean;
         publicBookingAskMarketingConsent: boolean;
       };
+    };
+    assistant: {
+      enabled: boolean;
+      assistantName: string;
+      welcomeMessage: string;
+      collapsedHelpText: string;
+      handoffEnabled: boolean;
+      askPhoneBeforeHandoff: boolean;
+      defaultPrimaryOptions: string[];
+      accentColor?: string | null;
+      assets: Record<'GREETING' | 'RESTING' | 'WAITING' | 'ALERT' | 'RESPONDING' | 'SCARED' | 'PROBLEM' | 'SUCCESS', string | null>;
     };
   };
   branches: Array<{
@@ -2115,6 +2127,19 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
           </div>
         </div>
       </footer>
+
+      <LandingAssistantWidget
+        slug={data.account.publicSlug}
+        assistant={data.landing.assistant}
+        salonName={data.account.name || data.landing.title}
+        openWhatsappUrl={data.landing.booking.assistantEntryUrl
+          ?? (normalizeWhatsappPhone(data.landing.booking.whatsapp ?? null)
+            ? buildWhatsappBookingUrl(
+              normalizeWhatsappPhone(data.landing.booking.whatsapp ?? null)!,
+              data.landing.booking.whatsappText || 'Quiero reservar un turno.',
+            )
+            : null)}
+      />
     </div>
   );
 }

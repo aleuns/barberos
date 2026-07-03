@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canManageOwnerWhatsAppSettings, canUseFeature, getPlanLabelKey } from '../lib/accountPlan';
 import { describeApiError, humanizeApiError, type ApiErrorDescriptor } from '../lib/humanizeApiError';
+import type { LandingAssistantMetricsSnapshot } from '../lib/insights';
 import { useOnboarding } from '../lib/onboarding';
 import { buildPublicLandingUrl, validateLandingSlug } from '../lib/publicLanding';
 import { BranchOrBarberiaSettings } from './configuration/BranchOrBarberiaSettings';
@@ -98,6 +99,7 @@ type LandingConfigFormState = {
   bookingWhatsapp: string;
   bookingWhatsappText: string;
   whatsappAssistantEnabled: boolean;
+  landingAssistantEnabled: boolean;
   showAboutSection: boolean;
   showPrices: boolean;
   showBarbers: boolean;
@@ -372,6 +374,7 @@ function createEmptyLandingForm(defaultSlug = ''): LandingConfigFormState {
     bookingWhatsapp: '',
     bookingWhatsappText: '',
     whatsappAssistantEnabled: false,
+    landingAssistantEnabled: false,
     showAboutSection: true,
     showPrices: true,
     showBarbers: true,
@@ -625,6 +628,7 @@ export function ConfiguracionPage() {
   const [savingGalleryImageIndex, setSavingGalleryImageIndex] = useState<number | null>(null);
   const [galleryPreviewUrls, setGalleryPreviewUrls] = useState<string[]>(['', '', '']);
   const [landingLinkMessage, setLandingLinkMessage] = useState<string | null>(null);
+  const [landingAssistantMetrics, setLandingAssistantMetrics] = useState<LandingAssistantMetricsSnapshot | null>(null);
   const [bookingManagementChannel, setBookingManagementChannel] = useState<BookingManagementChannel>('EMAIL');
   const [loadingOwnerWhatsApp, setLoadingOwnerWhatsApp] = useState(false);
   const [startingOwnerWhatsApp, setStartingOwnerWhatsApp] = useState(false);
@@ -843,10 +847,11 @@ export function ConfiguracionPage() {
       try {
         setLoadingLanding(true);
         setError(null);
-        const [landingResponse, appointmentResponse, publicBookingResponse] = await Promise.allSettled([
+        const [landingResponse, appointmentResponse, publicBookingResponse, landingAssistantMetricsResponse] = await Promise.allSettled([
           canConfigureLanding ? api.get('/landing-config') : Promise.resolve({ data: null }),
           api.get('/appointment-settings'),
           canConfigurePublicBooking ? api.get('/public-booking-settings') : Promise.resolve({ data: null }),
+          canConfigureLanding && activeSection === 'landing' ? api.get('/landing/assistant/metrics', { params: { range: 'today' } }) : Promise.resolve({ data: null }),
         ]);
 
         if (cancelled) {
@@ -867,6 +872,7 @@ export function ConfiguracionPage() {
             bookingWhatsapp: landingData.config.bookingWhatsapp ?? '',
             bookingWhatsappText: landingData.config.bookingWhatsappText ?? '',
             whatsappAssistantEnabled: landingData.config.whatsappAssistantEnabled ?? false,
+            landingAssistantEnabled: landingData.config.landingAssistantEnabled ?? false,
             showAboutSection: landingData.config.showAboutSection ?? true,
             showPrices: landingData.config.showPrices ?? true,
             showBarbers: landingData.config.showBarbers ?? true,
@@ -930,6 +936,12 @@ export function ConfiguracionPage() {
           });
         } else if (publicBookingResponse.status === 'rejected') {
           loadErrors.push(formatConfigurationLoadError('/public-booking-settings', publicBookingResponse.reason, planErrorContext));
+        }
+
+        if (landingAssistantMetricsResponse.status === 'fulfilled') {
+          setLandingAssistantMetrics((landingAssistantMetricsResponse.value?.data as LandingAssistantMetricsSnapshot | null) ?? null);
+        } else {
+          setLandingAssistantMetrics(null);
         }
 
         if (loadErrors.length > 0) {
@@ -1440,6 +1452,7 @@ export function ConfiguracionPage() {
         bookingConfirmationMode: landingForm.bookingConfirmationMode,
         bookingWhatsappDestination: whatsappAssistantEnabled ? 'ASSISTED' : 'BUSINESS',
         whatsappAssistantEnabled,
+        landingAssistantEnabled: landingForm.landingAssistantEnabled,
       });
     } catch (saveError) {
       setError(describeApiError(saveError, {
@@ -1753,6 +1766,7 @@ export function ConfiguracionPage() {
           landingLinkMessage={landingLinkMessage}
           landingSlugValidation={landingSlugValidation}
           landingForm={landingForm}
+          landingAssistantMetrics={landingAssistantMetrics}
           bookingManagementChannel={bookingManagementChannel}
           ownerWhatsAppChannelStatus={ownerWhatsAppChannelStatus}
           bannerPreviewUrl={bannerPreviewUrl}

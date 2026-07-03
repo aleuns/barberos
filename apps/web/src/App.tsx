@@ -54,6 +54,7 @@ import { SystemRisksPage } from './pages/SystemRisksPage';
 import { SystemSubscriptionsPage } from './pages/SystemSubscriptionsPage';
 import { SystemVersionsPage } from './pages/SystemVersionsPage';
 import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
+import { SystemLandingAssistantPage } from './pages/SystemLandingAssistantPage';
 import { SystemMessageEnginePage } from './pages/SystemMessageEnginePage';
 import { SystemSecurityPage } from './pages/SystemSecurityPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
@@ -340,6 +341,7 @@ export default function App() {
           <Route path="sistema/planes" element={<Navigate to="/app/sistema/configuraciones/planes" replace />} />
           <Route path="sistema/providers-saas" element={<Navigate to="/app/sistema/configuraciones/providers-saas" replace />} />
           <Route path="sistema/mensajeria" element={<Navigate to="/app/sistema/configuraciones/mensajeria" replace />} />
+          <Route path="sistema/asistente-landing" element={<Navigate to="/app/sistema/configuraciones/asistente-landing" replace />} />
           <Route path="sistema/versiones" element={<Navigate to="/app/sistema/configuraciones/versiones" replace />} />
           <Route path="sistema/mercadopago" element={<Navigate to="/app/sistema/configuraciones/variables-entorno" replace />} />
           <Route path="sistema/variables-entorno" element={<Navigate to="/app/sistema/configuraciones/variables-entorno" replace />} />
@@ -358,6 +360,7 @@ export default function App() {
           <Route path="sistema/configuraciones/planes" element={<SuperadminGate><SystemPlansPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/providers-saas" element={<SuperadminGate><SystemProviderSelectionPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/mensajeria" element={<SuperadminGate><SystemMessageEnginePage /></SuperadminGate>} />
+          <Route path="sistema/configuraciones/asistente-landing" element={<SuperadminGate><SystemLandingAssistantPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/auditoria-tecnica" element={<SuperadminGate><SystemAuditPage /></SuperadminGate>} />
@@ -376,6 +379,7 @@ export default function App() {
             <Route path="turnos" element={<RoleGate permission="appointments"><TurnosPage /></RoleGate>} />
             <Route path="solicitudes-publicas" element={<RoleGate permission="appointments"><FeatureGate feature="PUBLIC_BOOKING"><PublicBookingRequestsPage /></FeatureGate></RoleGate>} />
             <Route path="whatsapp" element={<RoleGate permission="appointments"><WhatsAppInboxPage /></RoleGate>} />
+            <Route path="conversaciones" element={<RoleGate permission="appointments"><WhatsAppInboxPage /></RoleGate>} />
             <Route path="notificaciones" element={<NotificationsPage />} />
             <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
             <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />

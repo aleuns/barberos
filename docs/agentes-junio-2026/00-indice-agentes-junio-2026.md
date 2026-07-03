@@ -74,6 +74,16 @@ El objetivo es dejar una base breve, navegable y accionable para futuras interve
    - Próximo slice: inbound conversacional del WhatsApp ACCOUNT para reservas guiadas.
    - Criterios y límites para no mezclar reservas conversacionales con PLATFORM.
 
+12. `12-landing-assistant-recepcionista-digital.md`
+   - Asistente de landing / recepcionista digital.
+   - Configuración global Superadmin.
+   - Toggle Owner.
+   - Widget público.
+   - Handoff a Conversaciones.
+   - `CALENDAR_REQUEST`, `CALENDAR_AUTO` y `WHATSAPP`.
+   - Métricas en Dashboard y Reportes.
+   - Reglas de UI compacta y mobile-first.
+
 ## Reglas generales consolidadas
 
 - No tocar pagos, Mercado Pago, Rebill ni provider selection salvo pedido explícito.

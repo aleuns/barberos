@@ -93,6 +93,36 @@ function createDashboardResponse() {
   };
 }
 
+function createAssistantMetricsResponse(overrides?: Partial<{
+  conversationsStarted: number;
+  bookingRequestsCreated: number;
+  appointmentsConfirmed: number;
+  handoffsRequested: number;
+  noAvailabilityCount: number;
+  botResolvedCount: number;
+  lastActivityAt: string | null;
+}>) {
+  return {
+    range: 'today',
+    conversationsStarted: 0,
+    bookingRequestsCreated: 0,
+    appointmentsConfirmed: 0,
+    handoffsRequested: 0,
+    noAvailabilityCount: 0,
+    botResolvedCount: 0,
+    lastActivityAt: null,
+    dailySeries: [{
+      date: '2026-07-03',
+      conversationsStarted: 0,
+      bookingRequestsCreated: 0,
+      appointmentsConfirmed: 0,
+      handoffsRequested: 0,
+      noAvailabilityCount: 0,
+    }],
+    ...overrides,
+  };
+}
+
 describe('DashboardPage checklist', () => {
   beforeEach(() => {
     apiGetMock.mockReset();
@@ -107,6 +137,8 @@ describe('DashboardPage checklist', () => {
       switch (url) {
         case '/dashboard':
           return Promise.resolve({ data: createDashboardResponse() });
+        case '/landing/assistant/metrics':
+          return Promise.resolve({ data: createAssistantMetricsResponse() });
         case '/productos':
           return Promise.resolve({ data: [] });
         case '/landing-config':
@@ -179,6 +211,49 @@ describe('DashboardPage checklist', () => {
     await waitFor(() => expect(screen.getByText('Invitar usuarios')).toBeTruthy());
     screen.getAllByRole('button', { name: 'Marcar como completado' })[0].click();
     expect(onboardingState.toggleChecklistItemCompleted).toHaveBeenCalled();
+  });
+
+  it('renderiza el resumen compacto del asistente cuando hay actividad', async () => {
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/dashboard') {
+        return Promise.resolve({ data: createDashboardResponse() });
+      }
+
+      if (url === '/landing/assistant/metrics') {
+        return Promise.resolve({ data: createAssistantMetricsResponse({
+          conversationsStarted: 3,
+          bookingRequestsCreated: 1,
+          appointmentsConfirmed: 1,
+          handoffsRequested: 1,
+          lastActivityAt: '2026-07-03T10:42:00.000Z',
+        }) });
+      }
+
+      return Promise.resolve({ data: {} });
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Asistente de landing')).toBeTruthy());
+    expect(screen.getByText('3 conversaciones · 1 solicitud · 1 turno')).toBeTruthy();
+    expect(screen.getByText('1 requiere atención')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ver conversaciones' }).getAttribute('href')).toContain('/app/conversaciones?channel=LANDING_ASSISTANT&tab=ATENCION');
+    expect(screen.getByRole('link', { name: 'Ver reportes' }).getAttribute('href')).toContain('/app/reportes?module=assistant');
+  });
+
+  it('renderiza estado vacío del asistente cuando no hubo actividad hoy', async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Asistente de landing')).toBeTruthy());
+    expect(screen.getByText('Sin actividad del asistente hoy.')).toBeTruthy();
   });
 });
 

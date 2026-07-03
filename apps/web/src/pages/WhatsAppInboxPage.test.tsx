@@ -28,19 +28,29 @@ function mockInboxData(options?: {
   withContext?: boolean;
   withTurno?: boolean;
   withPayloadFallback?: boolean;
+  withAppointmentSummary?: boolean;
+  mode?: 'BOT_ACTIVE' | 'WAITING_USER' | 'HANDOFF_REQUESTED' | 'HUMAN_ACTIVE' | 'RESOLVED' | 'ERROR_RECOVERABLE';
+  channel?: 'WHATSAPP' | 'LANDING_ASSISTANT';
 }) {
   const withContext = options?.withContext ?? true;
   const withTurno = options?.withTurno ?? true;
   const withPayloadFallback = options?.withPayloadFallback ?? false;
+  const withAppointmentSummary = options?.withAppointmentSummary ?? false;
+  const mode = options?.mode ?? 'HANDOFF_REQUESTED';
+  const channel = options?.channel ?? 'WHATSAPP';
+  const isLandingAssistant = channel === 'LANDING_ASSISTANT';
 
   getMock.mockImplementation((url: string) => {
-    if (url === '/me/communications/whatsapp/inbox/threads') {
+    if (url === '/me/conversations') {
       return Promise.resolve({
         data: {
           items: [
             {
               id: 'thread-1',
-              displayName: 'Gregorio Moreno',
+              channel,
+              provider: isLandingAssistant ? 'INTERNAL' : 'META_CLOUD',
+              mode,
+              displayName: isLandingAssistant ? 'Josefina Cliente' : 'Gregorio Moreno',
               participantPhone: '+5491199990001',
               participantNormalizedPhone: '5491199990001',
               resolutionStatus: 'RESOLVED',
@@ -50,11 +60,33 @@ function mockInboxData(options?: {
               messageCount: 4,
               pendingHuman: true,
               unreadCount: 1,
+              assignedToUserId: null,
+              handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+              requestSummary: isLandingAssistant && !withAppointmentSummary ? {
+                publicBookingRequestId: 'request-1',
+                publicBookingRequestStatus: 'APPROVED',
+                requestedStartsAt: '2026-07-03T09:30:00.000Z',
+                serviceName: 'Uñas top',
+                professionalName: 'Gisela Navajini',
+                branchName: 'Caballito',
+                customerName: 'Josefina Cliente',
+                customerPhone: '+5491199990001',
+              } : null,
+              appointmentSummary: isLandingAssistant && withAppointmentSummary ? {
+                turnoId: 'turno-1',
+                appointmentStatus: 'CONFIRMADO',
+                startsAt: '2026-07-03T09:30:00.000Z',
+                serviceName: 'Uñas top',
+                professionalName: 'Gisela Navajini',
+                branchName: 'Caballito',
+                customerName: 'Josefina Cliente',
+                customerPhone: '+5491199990001',
+              } : null,
               lastMessage: {
                 id: 'msg-1',
                 direction: 'INBOUND',
                 kind: 'TEXT',
-                textBody: 'Necesito hablar con el salón',
+                textBody: isLandingAssistant ? '+54 9 11 9999 0001' : 'Necesito hablar con el salón',
                 payloadJson: null,
                 externalStatus: null,
                 createdAt: '2026-07-03T11:00:00.000Z',
@@ -66,12 +98,15 @@ function mockInboxData(options?: {
       });
     }
 
-    if (url === '/me/communications/whatsapp/inbox/threads/thread-1') {
+    if (url === '/me/conversations/thread-1') {
       return Promise.resolve({
         data: {
           thread: {
             id: 'thread-1',
-            displayName: 'Gregorio Moreno',
+            channel,
+            provider: isLandingAssistant ? 'INTERNAL' : 'META_CLOUD',
+            mode,
+            displayName: isLandingAssistant ? 'Josefina Cliente' : 'Gregorio Moreno',
             participantPhone: '+5491199990001',
             participantNormalizedPhone: '5491199990001',
             resolutionStatus: 'RESOLVED',
@@ -86,11 +121,37 @@ function mockInboxData(options?: {
             barberoId: null,
             cuentaId: 'cuenta-1',
             barberiaId: 'barberia-1',
+            assignedToUserId: null,
+            handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+            requestSummary: isLandingAssistant && !withAppointmentSummary ? {
+              publicBookingRequestId: 'request-1',
+              publicBookingRequestStatus: 'APPROVED',
+              requestedStartsAt: '2026-07-03T09:30:00.000Z',
+              serviceName: 'Uñas top',
+              professionalName: 'Gisela Navajini',
+              branchName: 'Caballito',
+              customerName: 'Josefina Cliente',
+              customerPhone: '+5491199990001',
+            } : null,
+            appointmentSummary: isLandingAssistant && withAppointmentSummary ? {
+              turnoId: 'turno-1',
+              appointmentStatus: 'CONFIRMADO',
+              startsAt: '2026-07-03T09:30:00.000Z',
+              serviceName: 'Uñas top',
+              professionalName: 'Gisela Navajini',
+              branchName: 'Caballito',
+              customerName: 'Josefina Cliente',
+              customerPhone: '+5491199990001',
+            } : null,
             lastMessage: null,
           },
           context: withContext
             ? {
-                channel: {
+                assistant: isLandingAssistant ? {
+                  assistantName: 'Brisa',
+                  lastIntent: withAppointmentSummary ? 'BOOK' : 'HUMAN',
+                } : null,
+                channel: isLandingAssistant ? null : {
                   id: 'channel-1',
                   ownerType: 'ACCOUNT',
                   useCase: 'TENANT_BOOKING',
@@ -177,6 +238,7 @@ function mockInboxData(options?: {
                 },
               }
             : {
+                assistant: null,
                 channel: null,
                 bookingSession: null,
                 cliente: null,
@@ -188,14 +250,14 @@ function mockInboxData(options?: {
       });
     }
 
-    if (url === '/me/communications/whatsapp/inbox/threads/thread-1/messages') {
+    if (url === '/me/conversations/thread-1/messages') {
       return Promise.resolve({
         data: {
           items: [
             {
               id: 'msg-1',
               direction: 'INBOUND',
-              textBody: 'Necesito hablar con el salón',
+              textBody: isLandingAssistant ? 'Hablar con el salón' : 'Necesito hablar con el salón',
               payloadJson: null,
               actorKind: 'CLIENTE',
               createdAt: '2026-07-03T11:00:00.000Z',
@@ -203,9 +265,9 @@ function mockInboxData(options?: {
             {
               id: 'msg-2',
               direction: 'OUTBOUND',
-              textBody: withPayloadFallback ? null : 'Te escribimos desde BarberOS',
+              textBody: withPayloadFallback ? null : (isLandingAssistant ? 'Ahora te responde el salón.' : 'Te escribimos desde BarberOS'),
               payloadJson: withPayloadFallback ? { text: 'Te escribimos desde BarberOS' } : null,
-              actorKind: 'OWNER',
+              actorKind: isLandingAssistant ? 'UNKNOWN' : 'OWNER',
               createdAt: '2026-07-03T11:01:00.000Z',
             },
           ],
@@ -254,7 +316,7 @@ describe('WhatsAppInboxPage', () => {
   });
 
   it('permite enviar mensaje manual desde el composer fijo', async () => {
-    mockInboxData();
+    mockInboxData({ mode: 'HUMAN_ACTIVE' });
     postMock.mockResolvedValue({ data: { ok: true } });
 
     render(
@@ -267,7 +329,7 @@ describe('WhatsAppInboxPage', () => {
     fireEvent.change(composer, { target: { value: 'Hola Gregorio' } });
     fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
 
-    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/me/communications/whatsapp/inbox/threads/thread-1/messages', {
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/me/conversations/thread-1/messages', {
       text: 'Hola Gregorio',
     }));
     expect(pushToastMock).toHaveBeenCalled();
@@ -314,5 +376,74 @@ describe('WhatsAppInboxPage', () => {
 
     await waitFor(() => expect(screen.getByText('Te escribimos desde BarberOS')).toBeTruthy());
     expect(screen.queryByText('Mensaje sin cuerpo de texto.')).toBeNull();
+  });
+
+  it('renderiza conversación LANDING_ASSISTANT en Atención con chip Asistente y contexto no-WhatsApp', async () => {
+    mockInboxData({ channel: 'LANDING_ASSISTANT', withTurno: false });
+
+    render(
+      <MemoryRouter initialEntries={['/app/conversaciones']}>
+        <WhatsAppInboxPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Josefina Cliente', level: 2 })).toBeTruthy());
+    expect(screen.getAllByText('Asistente').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Solicitud aprobada · Uñas top/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tomar conversación' })).toBeTruthy();
+    expect(screen.getByText('Solicitud asociada')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Ver solicitud' })[0]?.getAttribute('href')).toBe('/app/solicitudes-publicas?requestId=request-1');
+  });
+
+  it('renderiza Turno confirmado para LANDING_ASSISTANT cuando la conversación ya quedó auto-confirmada', async () => {
+    mockInboxData({ channel: 'LANDING_ASSISTANT', mode: 'RESOLVED', withAppointmentSummary: true });
+
+    render(
+      <MemoryRouter initialEntries={['/app/conversaciones']}>
+        <WhatsAppInboxPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Josefina Cliente', level: 2 })).toBeTruthy());
+    expect(screen.getAllByText(/Turno confirmado · Uñas top/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Turno confirmado').length).toBeGreaterThan(0);
+    expect(screen.getByText('Turno asociado')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ver turno' }).getAttribute('href')).toContain('/app/turnos?');
+    expect(screen.queryByText(/WhatsApp ACCOUNT/i)).toBeNull();
+  });
+
+  it('al tomar una LANDING_ASSISTANT habilita composer y responde sin usar endpoint de WhatsApp', async () => {
+    mockInboxData({ channel: 'LANDING_ASSISTANT' });
+    postMock.mockImplementation((url: string) => {
+      if (url === '/me/conversations/thread-1/take') {
+        mockInboxData({ channel: 'LANDING_ASSISTANT', mode: 'HUMAN_ACTIVE' });
+        return Promise.resolve({ data: { thread: { id: 'thread-1' } } });
+      }
+
+      if (url === '/me/conversations/thread-1/messages') {
+        return Promise.resolve({ data: { ok: true } });
+      }
+
+      return Promise.resolve({ data: {} });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/conversaciones']}>
+        <WhatsAppInboxPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Tomar conversación' }));
+
+    const composer = await screen.findByRole('textbox', { name: 'Responder en el asistente de landing' });
+    expect(composer.getAttribute('placeholder')).toBe('Responder en el asistente de landing...');
+
+    fireEvent.change(composer, { target: { value: 'Hola, te responde el salón.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/me/conversations/thread-1/messages', {
+      text: 'Hola, te responde el salón.',
+    }));
+    expect(postMock.mock.calls.some(([url]) => String(url).includes('/communications/whatsapp'))).toBe(false);
   });
 });

@@ -277,6 +277,44 @@ test('PUT /api/landing-config persiste activación del asistente WhatsApp', asyn
   }
 });
 
+test('PUT /api/landing-config persiste sólo el toggle del asistente de landing para el Owner', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-assistant-channel'),
+        landingAssistantEnabled: true,
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+
+    const saved = await prisma.landingConfig.findUniqueOrThrow({ where: { barberiaId: fixture.barberiaId } });
+    assert.deepEqual(saved.assistantConfigJson, { enabled: true });
+
+    const getResponse = await app.inject({
+      method: 'GET',
+      url: '/api/landing-config',
+      headers: authHeader(app, fixture),
+    });
+
+    assert.equal(getResponse.statusCode, 200);
+    const body = getResponse.json() as { config: { landingAssistantEnabled: boolean } };
+    assert.equal(body.config.landingAssistantEnabled, true);
+  } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('PUT /api/public-booking-settings acepta payload legacy y no reexpone el flag removido', async () => {
   const app = await buildServer();
   const fixture = await createLandingFixture();

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { CommunicationWebhookProcessingStatus, ConversationDirection, ConversationMessageKind, ConversationParticipantKind, ConversationResolutionStatus, Prisma } from '@prisma/client';
+import { CommunicationWebhookProcessingStatus, ConversationDirection, ConversationMessageKind, ConversationModeType, ConversationParticipantKind, ConversationResolutionStatus, Prisma } from '@prisma/client';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { resolveCommunicationProvider, type ConversationActorKind, type ConversationChannel, type ConversationProvider, type ConversationSendTextInput } from './communication-providers.service';
@@ -86,6 +86,7 @@ type ConversationThreadSerialized = {
   channel: string;
   provider: string;
   whatsappChannelId: string | null;
+  mode: string;
   externalContactKey: string;
   externalContactId: string | null;
   displayName: string | null;
@@ -100,12 +101,38 @@ type ConversationThreadSerialized = {
   cuentaId: string | null;
   barberiaId: string | null;
   sucursalId: string | null;
+  assignedToUserId: string | null;
+  handoffReason: string | null;
+  botPausedAt: Date | null;
+  humanTakenAt: Date | null;
+  resolvedAt: Date | null;
   lastInboundAt: Date | null;
   lastOutboundAt: Date | null;
   lastMessageAt: Date | null;
+  metadataJson: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
   messageCount: number | null;
+  requestSummary: {
+    publicBookingRequestId: string;
+    publicBookingRequestStatus: string;
+    requestedStartsAt: Date;
+    serviceName: string;
+    professionalName: string | null;
+    branchName: string | null;
+    customerName: string;
+    customerPhone: string | null;
+  } | null;
+  appointmentSummary: {
+    turnoId: string;
+    appointmentStatus: string;
+    startsAt: Date;
+    serviceName: string;
+    professionalName: string | null;
+    branchName: string | null;
+    customerName: string | null;
+    customerPhone: string | null;
+  } | null;
   lastMessage: {
     id: string;
     direction: string;
@@ -159,6 +186,16 @@ function toRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null;
+}
+
+function extractConversationThreadMetadata(value: Prisma.JsonValue | null | undefined) {
+  const record = toRecord(value);
+
+  return {
+    assistantName: typeof record?.assistantName === 'string' ? record.assistantName : null,
+    lastIntent: typeof record?.lastIntent === 'string' ? record.lastIntent : null,
+    publicTurnoId: typeof record?.publicTurnoId === 'string' ? record.publicTurnoId : null,
+  };
 }
 
 function buildWebhookFingerprint(rawBody: string) {
@@ -561,6 +598,7 @@ function serializeConversationThread(thread: {
   channel: string;
   provider: string;
   whatsappChannelId: string | null;
+  mode: string;
   externalContactKey: string;
   externalContactId: string | null;
   displayName: string | null;
@@ -575,9 +613,15 @@ function serializeConversationThread(thread: {
   cuentaId: string | null;
   barberiaId: string | null;
   sucursalId: string | null;
+  assignedToUserId: string | null;
+  handoffReason: string | null;
+  botPausedAt: Date | null;
+  humanTakenAt: Date | null;
+  resolvedAt: Date | null;
   lastInboundAt: Date | null;
   lastOutboundAt: Date | null;
   lastMessageAt: Date | null;
+  metadataJson: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
   messages?: Array<{
@@ -591,7 +635,7 @@ function serializeConversationThread(thread: {
   _count?: {
     messages: number;
   };
-}): ConversationThreadSerialized {
+}, requestSummary?: ConversationThreadSerialized['requestSummary'], appointmentSummary?: ConversationThreadSerialized['appointmentSummary']): ConversationThreadSerialized {
   const lastMessage = thread.messages?.[0] ?? null;
 
   return {
@@ -599,6 +643,7 @@ function serializeConversationThread(thread: {
     channel: thread.channel,
     provider: thread.provider,
     whatsappChannelId: thread.whatsappChannelId,
+    mode: thread.mode,
     externalContactKey: thread.externalContactKey,
     externalContactId: thread.externalContactId,
     displayName: thread.displayName,
@@ -613,12 +658,20 @@ function serializeConversationThread(thread: {
     cuentaId: thread.cuentaId,
     barberiaId: thread.barberiaId,
     sucursalId: thread.sucursalId,
+    assignedToUserId: thread.assignedToUserId,
+    handoffReason: thread.handoffReason,
+    botPausedAt: thread.botPausedAt,
+    humanTakenAt: thread.humanTakenAt,
+    resolvedAt: thread.resolvedAt,
     lastInboundAt: thread.lastInboundAt,
     lastOutboundAt: thread.lastOutboundAt,
     lastMessageAt: thread.lastMessageAt,
+    metadataJson: thread.metadataJson,
     createdAt: thread.createdAt,
     updatedAt: thread.updatedAt,
     messageCount: thread._count?.messages ?? null,
+    requestSummary: requestSummary ?? null,
+    appointmentSummary: appointmentSummary ?? null,
     lastMessage: lastMessage
       ? {
           id: lastMessage.id,
@@ -988,6 +1041,7 @@ async function resolveOutboundThread(threadId: string) {
       channel: true,
       provider: true,
       whatsappChannelId: true,
+      mode: true,
       externalContactKey: true,
       externalContactId: true,
       displayName: true,
@@ -1000,6 +1054,12 @@ async function resolveOutboundThread(threadId: string) {
       cuentaId: true,
       barberiaId: true,
       sucursalId: true,
+      assignedToUserId: true,
+      handoffReason: true,
+      botPausedAt: true,
+      humanTakenAt: true,
+      resolvedAt: true,
+      metadataJson: true,
     },
   });
 
@@ -1208,6 +1268,12 @@ export async function listConversationThreads(input?: {
       skip,
       take: pageSize,
       include: {
+        bookingSession: {
+          select: {
+            createdPublicBookingRequestId: true,
+            createdTurnoId: true,
+          },
+        },
         messages: {
           orderBy: { createdAt: 'desc' },
           take: 1,
@@ -1219,8 +1285,142 @@ export async function listConversationThreads(input?: {
     }),
   ]);
 
+  const threadIds = items.map((item) => item.id);
+  const requestIds = items
+    .map((item) => item.bookingSession?.createdPublicBookingRequestId ?? null)
+    .filter((value): value is string => Boolean(value));
+  const directTurnoIds = items
+    .map((item) => item.bookingSession?.createdTurnoId ?? null)
+    .filter((value): value is string => Boolean(value));
+  const metadataTurnoIds = items
+    .map((item) => extractConversationThreadMetadata(item.metadataJson).publicTurnoId)
+    .filter((value): value is string => Boolean(value));
+
+  const requestRecords = threadIds.length === 0
+    ? []
+    : await prisma.publicBookingRequest.findMany({
+        where: {
+          barberiaId: input?.barberiaId ?? undefined,
+          OR: [
+            requestIds.length > 0 ? { id: { in: requestIds } } : undefined,
+            { whatsappThreadId: { in: threadIds } },
+          ].filter(Boolean) as Prisma.PublicBookingRequestWhereInput[],
+        },
+        select: {
+          id: true,
+          status: true,
+          whatsappThreadId: true,
+          customerName: true,
+          customerPhone: true,
+          requestedStartsAt: true,
+          service: {
+            select: { nombre: true },
+          },
+          barber: {
+            select: {
+              nombre: true,
+              apellido: true,
+            },
+          },
+          sucursal: {
+            select: { nombre: true },
+          },
+        },
+      });
+
+  const requestById = new Map(requestRecords.map((record) => [record.id, record]));
+  const requestByThreadId = new Map(
+    requestRecords
+      .filter((record) => Boolean(record.whatsappThreadId))
+      .map((record) => [record.whatsappThreadId as string, record]),
+  );
+  const turnoRecords = threadIds.length === 0
+    ? []
+    : await prisma.turno.findMany({
+        where: {
+          barberiaId: input?.barberiaId ?? undefined,
+          OR: [
+            [...directTurnoIds, ...metadataTurnoIds].length > 0
+              ? { id: { in: [...new Set([...directTurnoIds, ...metadataTurnoIds])] } }
+              : undefined,
+            { approvedPublicBookingRequest: { whatsappThreadId: { in: threadIds } } },
+          ].filter(Boolean) as Prisma.TurnoWhereInput[],
+        },
+        select: {
+          id: true,
+          fecha: true,
+          horaInicio: true,
+          estado: true,
+          servicio: {
+            select: { nombre: true },
+          },
+          barbero: {
+            select: {
+              nombre: true,
+              apellido: true,
+            },
+          },
+          sucursal: {
+            select: { nombre: true },
+          },
+          cliente: {
+            select: {
+              nombre: true,
+              apellido: true,
+              telefono: true,
+            },
+          },
+          approvedPublicBookingRequest: {
+            select: {
+              whatsappThreadId: true,
+            },
+          },
+        },
+      });
+  const turnoById = new Map(turnoRecords.map((record) => [record.id, record]));
+  const turnoByThreadId = new Map(
+    turnoRecords
+      .filter((record) => Boolean(record.approvedPublicBookingRequest?.whatsappThreadId))
+      .map((record) => [record.approvedPublicBookingRequest?.whatsappThreadId as string, record]),
+  );
+
   return {
-    items: items.map((item) => serializeConversationThread(item)),
+    items: items.map((item) => {
+      const metadata = extractConversationThreadMetadata(item.metadataJson);
+      const request = (item.bookingSession?.createdPublicBookingRequestId
+        ? requestById.get(item.bookingSession.createdPublicBookingRequestId)
+        : null) ?? requestByThreadId.get(item.id) ?? null;
+      const turno = (item.bookingSession?.createdTurnoId
+        ? turnoById.get(item.bookingSession.createdTurnoId)
+        : null) ?? (metadata.publicTurnoId ? turnoById.get(metadata.publicTurnoId) : null) ?? turnoByThreadId.get(item.id) ?? null;
+
+      const serialized = serializeConversationThread(item, request
+        ? {
+            publicBookingRequestId: request.id,
+            publicBookingRequestStatus: request.status,
+            requestedStartsAt: request.requestedStartsAt,
+            serviceName: request.service.nombre,
+            professionalName: request.barber ? `${request.barber.nombre} ${request.barber.apellido}`.trim() : null,
+            branchName: request.sucursal.nombre,
+            customerName: request.customerName,
+            customerPhone: request.customerPhone,
+          }
+        : null, turno
+        ? {
+            turnoId: turno.id,
+            appointmentStatus: turno.estado,
+            startsAt: new Date(`${turno.fecha.toISOString().slice(0, 10)}T${turno.horaInicio}:00.000Z`),
+            serviceName: turno.servicio.nombre,
+            professionalName: `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim(),
+            branchName: turno.sucursal.nombre,
+            customerName: `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim(),
+            customerPhone: turno.cliente.telefono,
+          }
+        : null);
+
+      const { metadataJson: _metadataJson, ...listItem } = serialized;
+      return listItem;
+    }),
     pagination: {
       page,
       pageSize,
@@ -1374,8 +1574,9 @@ export async function getConversationThreadDetail(input: {
 
   const requestId = thread.bookingSession?.createdPublicBookingRequestId ?? null;
   const turnoId = thread.bookingSession?.createdTurnoId ?? null;
+  const threadMetadata = extractConversationThreadMetadata(thread.metadataJson);
 
-  const [cliente, requestRecord, turno, requestByThread, turnoByRequest] = await Promise.all([
+  const [cliente, requestRecord, turno, requestByThread, turnoByRequest, turnoByMetadata] = await Promise.all([
     thread.clienteId
       ? prisma.cliente.findFirst({
           where: {
@@ -1557,10 +1758,53 @@ export async function getConversationThreadDetail(input: {
           },
           orderBy: { updatedAt: 'desc' },
         }),
+    threadMetadata.publicTurnoId && !turnoId
+      ? prisma.turno.findFirst({
+          where: {
+            id: threadMetadata.publicTurnoId,
+            barberiaId: input.barberiaId ?? thread.barberiaId ?? undefined,
+          },
+          select: {
+            id: true,
+            fecha: true,
+            horaInicio: true,
+            horaFin: true,
+            estado: true,
+            estadoAtencion: true,
+            estadoCobro: true,
+            observaciones: true,
+            servicio: {
+              select: {
+                id: true,
+                nombre: true,
+                duracionMinutos: true,
+              },
+            },
+            barbero: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+              },
+            },
+            sucursal: {
+              select: {
+                id: true,
+                nombre: true,
+              },
+            },
+            approvedPublicBookingRequest: {
+              select: {
+                id: true,
+              },
+            },
+          },
+        })
+      : null,
   ]);
 
   const effectiveRequest = requestRecord ?? requestByThread;
-  const effectiveTurno = turno ?? turnoByRequest;
+  const effectiveTurno = turno ?? turnoByMetadata ?? turnoByRequest;
   const effectiveSucursalId = thread.bookingSession?.selectedSucursalId
     ?? thread.sucursalId
     ?? effectiveRequest?.sucursal.id
@@ -1582,9 +1826,18 @@ export async function getConversationThreadDetail(input: {
       })
     : null;
 
+  const serializedThread = serializeConversationThread(thread);
+  const { metadataJson: _metadataJson, ...threadDto } = serializedThread;
+
   return {
-    thread: serializeConversationThread(thread),
+    thread: threadDto,
     context: {
+      assistant: thread.channel === 'LANDING_ASSISTANT'
+        ? {
+            assistantName: threadMetadata.assistantName,
+            lastIntent: threadMetadata.lastIntent,
+          }
+        : null,
       channel: thread.whatsappChannel,
       bookingSession: thread.bookingSession,
       cliente,
@@ -1732,6 +1985,191 @@ export async function resolveConversationThreadManually(input: {
   return {
     thread: serializeConversationThread(updatedThread),
     cleared,
+  };
+}
+
+async function loadConversationThreadForMutation(threadId: string) {
+  const thread = await prisma.conversationThread.findUnique({
+    where: { id: threadId },
+    include: {
+      messages: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      },
+      _count: {
+        select: { messages: true },
+      },
+    },
+  });
+
+  if (!thread) {
+    const error = new Error('THREAD_NOT_FOUND');
+    error.name = 'THREAD_NOT_FOUND';
+    throw error;
+  }
+
+  return thread;
+}
+
+export async function takeConversationThread(input: {
+  threadId: string;
+  requestedByUserId: string;
+}) {
+  const thread = await loadConversationThreadForMutation(input.threadId);
+  const mutationTimestamp = new Date();
+
+  const [updatedThread] = await prisma.$transaction([
+    prisma.conversationThread.update({
+      where: { id: input.threadId },
+      data: {
+        mode: ConversationModeType.HUMAN_ACTIVE,
+        assignedToUserId: input.requestedByUserId,
+        humanTakenAt: mutationTimestamp,
+        resolvedAt: null,
+        lastMessageAt: mutationTimestamp,
+      },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        _count: {
+          select: { messages: true },
+        },
+      },
+    }),
+    ...(thread.channel === 'LANDING_ASSISTANT'
+      ? [
+        prisma.conversationMessage.create({
+          data: {
+            threadId: input.threadId,
+            channel: 'LANDING_ASSISTANT',
+            provider: 'INTERNAL',
+            direction: ConversationDirection.OUTBOUND,
+            kind: ConversationMessageKind.TEXT,
+            textBody: 'Ahora te responde el salón.',
+            actorKind: ConversationParticipantKind.UNKNOWN,
+            cuentaId: thread.cuentaId,
+            barberiaId: thread.barberiaId,
+            sucursalId: thread.sucursalId,
+            payloadJson: {
+              metadata: {
+                senderType: 'SYSTEM',
+                visualState: 'SUCCESS',
+                quickActions: [],
+              },
+            } as Prisma.InputJsonValue,
+          },
+        }),
+      ]
+      : []),
+    prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: input.requestedByUserId,
+        action: 'CONVERSATION_THREAD_TAKEN',
+        entityType: 'ConversationThread',
+        entityId: input.threadId,
+        metadataJson: {
+          previousMode: thread.mode,
+          nextMode: ConversationModeType.HUMAN_ACTIVE,
+        } as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+
+  return {
+    thread: serializeConversationThread(updatedThread),
+  };
+}
+
+export async function resolveConversationThread(input: {
+  threadId: string;
+  requestedByUserId: string;
+}) {
+  const thread = await loadConversationThreadForMutation(input.threadId);
+
+  const [updatedThread] = await prisma.$transaction([
+    prisma.conversationThread.update({
+      where: { id: input.threadId },
+      data: {
+        mode: ConversationModeType.RESOLVED,
+        resolvedAt: new Date(),
+      },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        _count: {
+          select: { messages: true },
+        },
+      },
+    }),
+    prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: input.requestedByUserId,
+        action: 'CONVERSATION_THREAD_RESOLVED',
+        entityType: 'ConversationThread',
+        entityId: input.threadId,
+        metadataJson: {
+          previousMode: thread.mode,
+          nextMode: ConversationModeType.RESOLVED,
+        } as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+
+  return {
+    thread: serializeConversationThread(updatedThread),
+  };
+}
+
+export async function returnConversationThreadToBot(input: {
+  threadId: string;
+  requestedByUserId: string;
+}) {
+  const thread = await loadConversationThreadForMutation(input.threadId);
+  const nextMode = thread.channel === 'LANDING_ASSISTANT'
+    ? ConversationModeType.BOT_ACTIVE
+    : ConversationModeType.WAITING_USER;
+
+  const [updatedThread] = await prisma.$transaction([
+    prisma.conversationThread.update({
+      where: { id: input.threadId },
+      data: {
+        mode: nextMode,
+        assignedToUserId: null,
+        handoffReason: null,
+        botPausedAt: null,
+        humanTakenAt: null,
+        resolvedAt: null,
+      },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        _count: {
+          select: { messages: true },
+        },
+      },
+    }),
+    prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: input.requestedByUserId,
+        action: 'CONVERSATION_THREAD_RETURNED_TO_BOT',
+        entityType: 'ConversationThread',
+        entityId: input.threadId,
+        metadataJson: {
+          previousMode: thread.mode,
+          nextMode,
+        } as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+
+  return {
+    thread: serializeConversationThread(updatedThread),
   };
 }
 
@@ -2317,6 +2755,18 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
       barberiaId: context.barberiaId,
       sucursalId: context.sucursalId,
     });
+
+    if (input.requestedByUserId) {
+      await prisma.conversationThread.update({
+        where: { id: thread.id },
+        data: {
+          mode: ConversationModeType.HUMAN_ACTIVE,
+          assignedToUserId: input.requestedByUserId,
+          humanTakenAt: new Date(),
+          resolvedAt: null,
+        },
+      });
+    }
 
     await prisma.technicalAuditLog.create({
       data: {

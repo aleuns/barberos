@@ -232,6 +232,7 @@ describe('SystemMessageEnginePage', () => {
       'Planes',
       'Providers SaaS',
       'Motor de Mensajería',
+      'Asistente de landing',
       'Variables de entorno',
       'Backups',
       'Auditoría técnica',

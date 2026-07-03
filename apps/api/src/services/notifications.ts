@@ -395,6 +395,9 @@ export async function createWhatsAppAssistantHandoffNotifications(
     customerPhone?: string | null;
     messagePreview: string;
     occurredAt: Date;
+    sourceChannel?: 'WHATSAPP' | 'LANDING_ASSISTANT';
+    targetUrl?: string | null;
+    metadata?: Record<string, unknown> | null;
   },
 ) {
   const recipients = await tx.usuarioBarberia.findMany({
@@ -416,6 +419,11 @@ export async function createWhatsAppAssistantHandoffNotifications(
     || maskPhone(input.customerPhone)
     || 'Un cliente';
   const preview = input.messagePreview.trim().slice(0, 120);
+  const sourceChannel = input.sourceChannel ?? 'WHATSAPP';
+  const sourceLabel = sourceChannel === 'LANDING_ASSISTANT' ? 'asistente de landing' : 'WhatsApp';
+  const title = sourceChannel === 'LANDING_ASSISTANT'
+    ? 'Cliente pide atención humana desde landing'
+    : 'Cliente pide atención humana por WhatsApp';
 
   const result = await tx.appNotification.createMany({
     data: recipients.map((recipient) => ({
@@ -427,17 +435,18 @@ export async function createWhatsAppAssistantHandoffNotifications(
       status: 'UNREAD',
       primaryChannel: 'IN_APP',
       area: 'APPOINTMENT_REQUESTS',
-      title: 'Cliente pide atención humana por WhatsApp',
+      title,
       message: preview
-        ? `${customerLabel} pidió hablar con una persona: ${preview}`
-        : `${customerLabel} pidió hablar con una persona por WhatsApp.`,
-      targetUrl: '/app/notificaciones',
+        ? `${customerLabel} pidió hablar con una persona desde ${sourceLabel}: ${preview}`
+        : `${customerLabel} pidió hablar con una persona desde ${sourceLabel}.`,
+      targetUrl: input.targetUrl?.trim() || '/app/conversaciones',
       entityType: 'WHATSAPP_BOOKING_SESSION',
       entityId: input.sessionId,
       metadata: {
-        source: 'WHATSAPP_ASSISTANT',
+        source: sourceChannel === 'LANDING_ASSISTANT' ? 'LANDING_ASSISTANT' : 'WHATSAPP_ASSISTANT',
         sessionId: input.sessionId,
         occurredAt: input.occurredAt.toISOString(),
+        ...(input.metadata ?? {}),
       },
     })),
   });

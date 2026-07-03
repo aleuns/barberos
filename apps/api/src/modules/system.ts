@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
 import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -48,6 +48,7 @@ import { listRenderedMarketingOutreachQueueItems } from '../services/marketing-o
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 import { applyBenefitCodeToAccount, getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow, normalizeBenefitCode, validateBenefitCodeFormat, type BenefitCodeValidationError } from '../services/benefit-codes.service';
+import { getLandingAssistantPlatformConfig, updateLandingAssistantPlatformConfig } from '../services/landing-assistant-config.service';
 
 const updatePlanCatalogSchema = z.object({
   name: z.string().trim().min(2).optional(),
@@ -208,6 +209,8 @@ const updateWhatsAppConfigSchema = z.object({
 const importWhatsAppEnvSchema = z.object({
   replaceExisting: z.boolean().default(false),
 });
+
+const updateLandingAssistantPlatformConfigSchema = landingAssistantPlatformConfigSchema;
 
 const whatsappTestSchema = z.object({
   mode: z.enum(['connection', 'message']).default('connection'),
@@ -4808,6 +4811,12 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return getMaskedSmtpRuntimeConfig();
   });
 
+  app.get('/system/landing-assistant', systemAccess, async () => {
+    return {
+      config: await getLandingAssistantPlatformConfig(),
+    };
+  });
+
   app.get('/system/communications/whatsapp/status', systemAccess, async () => {
     return getMaskedWhatsAppRuntimeConfig();
   });
@@ -5330,6 +5339,18 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     }
 
     return getMaskedSmtpRuntimeConfig();
+  });
+
+  app.put('/system/landing-assistant', systemAccess, async (request, reply) => {
+    const input = updateLandingAssistantPlatformConfigSchema.parse(request.body ?? {});
+
+    return reply.send({
+      ok: true,
+      config: await updateLandingAssistantPlatformConfig({
+        config: input,
+        actorUserId: request.authUser?.id ?? null,
+      }),
+    });
   });
 
   app.put('/system/communications/whatsapp/config', systemAccess, async (request, reply) => {

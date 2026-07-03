@@ -2,6 +2,7 @@ import { useEffect, useState, type Dispatch, type FormEvent, type ReactNode, typ
 import { Link } from 'react-router-dom';
 import { ImageUploadCard } from '../../components/ImageUploadCard';
 import { UpgradePlanCard } from '../../components/UpgradePlanCard';
+import type { LandingAssistantMetricsSnapshot } from '../../lib/insights';
 import { resolveAssetUrl } from '../../lib/api';
 
 type LandingGalleryItemFormState = {
@@ -19,6 +20,7 @@ type LandingConfigFormState = {
   bookingWhatsapp: string;
   bookingWhatsappText: string;
   whatsappAssistantEnabled: boolean;
+  landingAssistantEnabled: boolean;
   showAboutSection: boolean;
   showPrices: boolean;
   showBarbers: boolean;
@@ -82,6 +84,7 @@ type PublicLandingSettingsProps = {
   landingLinkMessage: string | null;
   landingSlugValidation: LandingSlugValidation;
   landingForm: LandingConfigFormState;
+  landingAssistantMetrics: LandingAssistantMetricsSnapshot | null;
   bookingManagementChannel: BookingManagementChannel;
   ownerWhatsAppChannelStatus: OwnerWhatsAppChannelStatus | null;
   bannerPreviewUrl: string | null;
@@ -96,6 +99,14 @@ type PublicLandingSettingsProps = {
   onUploadGalleryImage: (index: number, file: File | null, previewUrl: string | null) => Promise<void>;
   onRemoveGalleryImage: (index: number) => Promise<void>;
 };
+
+function formatAssistantLastActivity(value: string | null) {
+  if (!value) {
+    return 'Todavía no hay actividad del asistente.';
+  }
+
+  return `Última actividad: hoy ${new Date(value).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`;
+}
 
 function LandingGroup({
   eyebrow,
@@ -139,6 +150,7 @@ export function PublicLandingSettings({
   landingLinkMessage,
   landingSlugValidation,
   landingForm,
+  landingAssistantMetrics,
   bookingManagementChannel,
   ownerWhatsAppChannelStatus,
   bannerPreviewUrl,
@@ -163,7 +175,6 @@ export function PublicLandingSettings({
   }, [landingForm.bookingConfirmationMode]);
 
   const ownerWhatsAppConnected = ownerWhatsAppChannelStatus?.connected ?? false;
-
   function selectConfirmationPreference(nextMode: 'CALENDAR_AUTO' | 'CALENDAR_REQUEST') {
     setBookingConfirmationPreference(nextMode);
     setLandingForm((current) => ({ ...current, bookingConfirmationMode: nextMode }));
@@ -368,6 +379,34 @@ export function PublicLandingSettings({
                         </span>
                       </label>
                     ) : null}
+                    <label className="rounded-2xl border border-stone-200 bg-white px-4 py-4 text-sm text-stone-700 md:col-span-2">
+                      <span className="flex items-start gap-3 font-medium text-ink">
+                        <input
+                          type="checkbox"
+                          checked={landingForm.landingAssistantEnabled}
+                          disabled={!landingForm.bookingEnabled}
+                          onChange={(event) => setLandingForm((current) => ({
+                            ...current,
+                            landingAssistantEnabled: event.target.checked,
+                          }))}
+                        />
+                        <span>
+                          <span className="block font-medium text-ink">Asistente de landing</span>
+                          <span className="mt-1 block text-sm text-stone-500">Usa el asistente automático configurado por BarberOS para guiar reservas y consultas desde la landing.</span>
+                          <span className="mt-1 block text-sm text-stone-500">No usa WhatsApp API. Sin costo Meta por mensaje. Puede derivar a humano en Conversaciones si el cliente lo pide.</span>
+                          <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${landingForm.landingAssistantEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-stone-200 bg-white text-stone-700'}`}>
+                                {landingForm.landingAssistantEnabled ? 'Activado' : 'Desactivado'}
+                              </span>
+                              <span className="text-sm text-stone-600">Configurado por BarberOS.</span>
+                            </div>
+                            <p className="mt-2 text-sm text-stone-600">{formatAssistantLastActivity(landingAssistantMetrics?.lastActivityAt ?? null)}</p>
+                            <Link to="/app/reportes?module=assistant" className="mt-3 inline-flex text-sm font-semibold text-copper underline underline-offset-4">Ver reportes del asistente</Link>
+                          </div>
+                        </span>
+                      </span>
+                    </label>
                     <p className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">BarberOS no usa su WhatsApp institucional para hablar con los clientes finales del salón.</p>
                   </div>
                 </div>

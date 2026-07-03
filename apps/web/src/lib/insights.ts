@@ -5,7 +5,26 @@ export type InsightsViewerRole = UserRole | 'SUPERADMIN';
 export type MetricTone = 'default' | 'accent' | 'success' | 'warning' | 'danger';
 export type AlertSeverity = 'info' | 'warning' | 'critical';
 export type ReportAvailability = 'available' | 'preview' | 'planned';
-export type ReportModuleKey = 'ventas' | 'caja' | 'barberos' | 'clientes' | 'stock' | 'sucursales';
+export type ReportModuleKey = 'ventas' | 'caja' | 'barberos' | 'clientes' | 'stock' | 'sucursales' | 'assistant';
+
+export type LandingAssistantMetricsSnapshot = {
+  range: 'today' | '7d' | '30d';
+  conversationsStarted: number;
+  bookingRequestsCreated: number;
+  appointmentsConfirmed: number;
+  handoffsRequested: number;
+  noAvailabilityCount: number;
+  botResolvedCount: number;
+  lastActivityAt: string | null;
+  dailySeries: Array<{
+    date: string;
+    conversationsStarted: number;
+    bookingRequestsCreated: number;
+    appointmentsConfirmed: number;
+    handoffsRequested: number;
+    noAvailabilityCount: number;
+  }>;
+};
 
 export type DashboardApiSnapshot = {
   ingresosDia: number;
@@ -203,6 +222,17 @@ const reportModules: ReportModuleDefinition[] = [
       { id: 'ventas-sucursal', title: 'Ventas por sucursal', description: 'Comparativo comercial entre sucursales.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Comparativo', 'Ranking', 'Totales del mes'] },
       { id: 'caja-sucursal', title: 'Caja por sucursal', description: 'Caja y saldo operativo por sucursal.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Saldo', 'Ingresos y egresos', 'Comparación'] },
       { id: 'comparativo-sucursal', title: 'Comparativo entre sucursales', description: 'Vista integral de performance multi sucursal.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Ventas', 'Caja', 'Actividad'] },
+    ],
+  },
+  {
+    key: 'assistant',
+    title: 'Asistente',
+    description: 'Actividad y conversión del asistente de landing.',
+    roles: ['OWNER', 'ADMIN'],
+    reports: [
+      { id: 'assistant-activity', title: 'Actividad del asistente', description: 'Conversaciones iniciadas, derivaciones y actividad reciente.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Conversaciones', 'Derivaciones', 'Actividad reciente'] },
+      { id: 'assistant-conversion', title: 'Conversión a reservas', description: 'Solicitudes y turnos confirmados generados por el asistente.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Solicitudes', 'Turnos', 'Conversión simple'] },
+      { id: 'assistant-availability', title: 'Disponibilidad detectada', description: 'Veces en que el asistente no encontró horarios en el período.', availability: 'available', roles: ['OWNER', 'ADMIN'], bullets: ['Sin disponibilidad', 'Seguimiento operativo', 'Base para ajuste'] },
     ],
   },
 ];

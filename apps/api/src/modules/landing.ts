@@ -17,6 +17,7 @@ import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { landingUploadsRoot, publicUploadPath, removeUpload } from '../lib/uploads';
+import { getLandingAssistantMetrics } from '../services/landing-assistant-metrics.service';
 
 const publicBookingRequestsQuerySchema = z.object({
   status: z.enum(['ACTIVE', 'PENDING', 'WAITING_WHATSAPP_CONFIRMATION', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
@@ -47,6 +48,10 @@ const publicBookingRequestUpdateSchema = z.object({
   message: z.string().trim().max(1000).optional().or(z.literal('')).nullable(),
 });
 
+const landingAssistantMetricsQuerySchema = z.object({
+  range: z.enum(['today', '7d', '30d']).default('today'),
+});
+
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const allowedSeedImageExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
@@ -67,6 +72,14 @@ function getImageExtension(mimeType: string) {
     default:
       return null;
   }
+}
+
+function resolveLandingAssistantEnabled(value: Prisma.JsonValue | null | undefined) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+
+  return value.enabled === true;
 }
 
 function resolveLandingSeedRoot() {
@@ -401,6 +414,7 @@ async function loadLandingConfiguration(barberiaId: string) {
           bookingWhatsapp: config.bookingWhatsapp,
           bookingWhatsappText: config.bookingWhatsappText,
           whatsappAssistantEnabled: config.whatsappAssistantEnabled,
+          landingAssistantEnabled: resolveLandingAssistantEnabled(config.assistantConfigJson),
           showAboutSection: config.showAboutSection,
           showPrices: config.showPrices,
           showBarbers: config.showBarbers,
@@ -509,6 +523,18 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     return loadLandingConfiguration(request.tenant!.barberiaId);
   });
 
+  app.get('/landing/assistant/metrics', { preHandler: landingAccess }, async (request) => {
+    const query = landingAssistantMetricsQuerySchema.parse(request.query ?? {});
+    const tenant = request.tenant!;
+
+    return getLandingAssistantMetrics({
+      barberiaId: tenant.barberiaId,
+      sucursalId: tenant.sucursalId,
+      allSucursales: tenant.allSucursales,
+      range: query.range,
+    });
+  });
+
   app.put('/landing-config', { preHandler: landingAccess }, async (request, reply) => {
     const denied = await requireAccountFeature(request, reply, 'ACCOUNT_LANDING', 'Tu plan actual no incluye Landing pública. Mejorá tu plan para publicar tu sitio y recibir reservas online.');
     if (denied) {
@@ -533,6 +559,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         bookingWhatsapp: input.bookingWhatsapp || null,
         bookingWhatsappText: input.bookingWhatsappText || null,
         whatsappAssistantEnabled: input.whatsappAssistantEnabled,
+        assistantConfigJson: { enabled: input.landingAssistantEnabled } as Prisma.InputJsonValue,
         showAboutSection: input.showAboutSection,
         showPrices: input.showPrices,
         showBarbers: input.showBarbers,
@@ -574,6 +601,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         bookingWhatsapp: input.bookingWhatsapp || null,
         bookingWhatsappText: input.bookingWhatsappText || null,
         whatsappAssistantEnabled: input.whatsappAssistantEnabled,
+        assistantConfigJson: { enabled: input.landingAssistantEnabled } as Prisma.InputJsonValue,
         showAboutSection: input.showAboutSection,
         showPrices: input.showPrices,
         showBarbers: input.showBarbers,

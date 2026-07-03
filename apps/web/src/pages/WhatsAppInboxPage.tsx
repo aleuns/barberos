@@ -7,10 +7,15 @@ import { useNotifications } from '../lib/notifications';
 
 type ResolutionStatus = 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED';
 type ConversationDirection = 'INBOUND' | 'OUTBOUND';
+type ConversationChannel = 'WHATSAPP' | 'LANDING_ASSISTANT';
+type ConversationMode = 'BOT_ACTIVE' | 'WAITING_USER' | 'HANDOFF_REQUESTED' | 'HUMAN_ACTIVE' | 'RESOLVED' | 'ERROR_RECOVERABLE';
 type BookingSessionState = 'STARTED' | 'ASKING_BRANCH' | 'ASKING_SERVICE' | 'ASKING_PROFESSIONAL' | 'ASKING_SLOT' | 'READY_FOR_SLOT_SELECTION' | 'ASKING_CONFIRMATION' | 'REQUEST_CREATED' | 'BOOKING_CREATED' | 'HANDED_TO_HUMAN' | 'CANCELLED' | 'EXPIRED';
 
 type ThreadListItem = {
   id: string;
+  channel: ConversationChannel;
+  provider: string;
+  mode: ConversationMode;
   displayName: string | null;
   participantPhone: string | null;
   participantNormalizedPhone: string | null;
@@ -21,6 +26,28 @@ type ThreadListItem = {
   messageCount: number | null;
   pendingHuman: boolean | null;
   unreadCount: number | null;
+  assignedToUserId?: string | null;
+  handoffReason?: string | null;
+  requestSummary?: {
+    publicBookingRequestId: string;
+    publicBookingRequestStatus: string;
+    requestedStartsAt: string;
+    serviceName: string;
+    professionalName: string | null;
+    branchName: string | null;
+    customerName: string;
+    customerPhone: string | null;
+  } | null;
+  appointmentSummary?: {
+    turnoId: string;
+    appointmentStatus: string;
+    startsAt: string;
+    serviceName: string;
+    professionalName: string | null;
+    branchName: string | null;
+    customerName: string | null;
+    customerPhone: string | null;
+  } | null;
   lastMessage: {
     id: string;
     direction: ConversationDirection;
@@ -69,6 +96,9 @@ type ThreadDetailResponse = {
     barberoId: string | null;
     cuentaId: string | null;
     barberiaId: string | null;
+    botPausedAt?: string | null;
+    humanTakenAt?: string | null;
+    resolvedAt?: string | null;
   };
   context: {
     channel: {
@@ -79,6 +109,10 @@ type ThreadDetailResponse = {
       phoneNumberId: string | null;
       displayPhoneNumber: string | null;
       verifiedName: string | null;
+    } | null;
+    assistant: {
+      assistantName: string | null;
+      lastIntent: string | null;
     } | null;
     bookingSession: {
       id: string;
@@ -191,6 +225,87 @@ function formatCompactTime(value: string | null) {
   }).format(new Date(value));
 }
 
+function formatRelativeRequestMoment(value: string | null) {
+  if (!value) {
+    return 'Sin fecha';
+  }
+
+  const date = new Date(value);
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((startOfTarget.getTime() - startOfToday.getTime()) / 86_400_000);
+  const time = new Intl.DateTimeFormat('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+
+  if (diffDays === 0) {
+    return `hoy ${time}`;
+  }
+
+  if (diffDays === 1) {
+    return `mañana ${time}`;
+  }
+
+  return `${new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(date)} ${time}`;
+}
+
+function resolveRequestStatusLabel(status: string | null | undefined) {
+  switch (status) {
+    case 'PENDING':
+      return 'Pendiente';
+    case 'APPROVED':
+      return 'Aprobada';
+    case 'CANCELLED':
+      return 'Cancelada';
+    case 'WAITING_WHATSAPP_CONFIRMATION':
+      return 'Esperando confirmación';
+    default:
+      return status ?? 'Sin estado';
+  }
+}
+
+function resolveRequestStatusTone(status: string | null | undefined) {
+  switch (status) {
+    case 'PENDING':
+    case 'WAITING_WHATSAPP_CONFIRMATION':
+      return 'border-amber-200 bg-amber-50 text-amber-900';
+    case 'APPROVED':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-900';
+    case 'CANCELLED':
+      return 'border-stone-200 bg-stone-100 text-stone-700';
+    default:
+      return 'border-stone-200 bg-stone-50 text-stone-700';
+  }
+}
+
+function resolveAppointmentStatusLabel(status: string | null | undefined) {
+  switch (status) {
+    case 'CONFIRMADO':
+      return 'Confirmado';
+    case 'PENDIENTE':
+      return 'Pendiente';
+    case 'CANCELADO':
+      return 'Cancelado';
+    default:
+      return status ?? 'Sin estado';
+  }
+}
+
+function resolveAppointmentStatusTone(status: string | null | undefined) {
+  switch (status) {
+    case 'CONFIRMADO':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-900';
+    case 'PENDIENTE':
+      return 'border-amber-200 bg-amber-50 text-amber-900';
+    case 'CANCELADO':
+      return 'border-stone-200 bg-stone-100 text-stone-700';
+    default:
+      return 'border-stone-200 bg-stone-50 text-stone-700';
+  }
+}
+
 function resolveResolutionTone(status: ResolutionStatus) {
   switch (status) {
     case 'RESOLVED':
@@ -260,6 +375,100 @@ function resolveThreadStatusBadge(input: { pendingHuman: boolean | null; unreadC
   };
 }
 
+function resolveChannelLabel(channel: ConversationChannel) {
+  return channel === 'LANDING_ASSISTANT' ? 'Asistente' : 'WhatsApp';
+}
+
+function resolveChannelAccent(channel: ConversationChannel) {
+  return channel === 'LANDING_ASSISTANT'
+    ? 'border-l-amber-300'
+    : 'border-l-emerald-300';
+}
+
+function resolveModeBadge(mode: ConversationMode) {
+  switch (mode) {
+    case 'HANDOFF_REQUESTED':
+      return { label: 'HUMANO', className: 'border-amber-200 bg-amber-50 text-amber-900' };
+    case 'HUMAN_ACTIVE':
+      return { label: 'ATENDIENDO', className: 'border-copper/40 bg-copper/10 text-copper' };
+    case 'ERROR_RECOVERABLE':
+      return { label: 'ERROR', className: 'border-red-200 bg-red-50 text-red-900' };
+    case 'RESOLVED':
+      return { label: 'RESUELTA', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
+    case 'WAITING_USER':
+      return { label: 'ACCIÓN', className: 'border-sky-200 bg-sky-50 text-sky-900' };
+    case 'BOT_ACTIVE':
+    default:
+      return { label: 'BOT', className: 'border-stone-200 bg-stone-50 text-stone-700' };
+  }
+}
+
+function resolveOperationalBadge(thread: ThreadListItem) {
+  if (thread.channel === 'LANDING_ASSISTANT' && thread.appointmentSummary) {
+    if (thread.mode === 'RESOLVED') {
+      return { label: 'RESUELTA', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
+    }
+
+    return { label: 'TURNO', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
+  }
+
+  if (thread.channel === 'LANDING_ASSISTANT' && thread.requestSummary) {
+    if (thread.mode === 'HANDOFF_REQUESTED' || thread.mode === 'HUMAN_ACTIVE') {
+      return { label: 'HUMANO', className: 'border-amber-200 bg-amber-50 text-amber-900' };
+    }
+
+    if (thread.mode === 'RESOLVED') {
+      return { label: 'RESUELTA', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
+    }
+
+    return { label: 'SOLICITUD', className: 'border-sky-200 bg-sky-50 text-sky-900' };
+  }
+
+  return resolveModeBadge(thread.mode);
+}
+
+function resolveModeLabel(mode: ConversationMode) {
+  switch (mode) {
+    case 'HANDOFF_REQUESTED':
+      return 'Esperando humano';
+    case 'HUMAN_ACTIVE':
+      return 'Humano activo';
+    case 'RESOLVED':
+      return 'Resuelta';
+    case 'ERROR_RECOVERABLE':
+      return 'Error recuperable';
+    case 'WAITING_USER':
+      return 'Esperando al cliente';
+    case 'BOT_ACTIVE':
+    default:
+      return 'Bot activo';
+  }
+}
+
+function resolveHandoffReasonLabel(value: unknown) {
+  if (value === 'CUSTOMER_REQUESTED_HUMAN') {
+    return 'Hablar con el salón';
+  }
+
+  return 'Sin motivo explícito';
+}
+
+function resolveThreadOperationalLink(detail: ThreadDetailResponse | null) {
+  if (!detail) {
+    return 'Sin turno';
+  }
+
+  if (detail.context.turno?.id) {
+    return 'Turno';
+  }
+
+  if (detail.context.request?.id) {
+    return 'Solicitud';
+  }
+
+  return 'Sin turno';
+}
+
 function normalizeCompactText(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -294,6 +503,19 @@ function resolveRenderedMessageText(message: ThreadMessage) {
 }
 
 function resolveThreadPreview(thread: ThreadListItem) {
+  if (thread.channel === 'LANDING_ASSISTANT' && thread.appointmentSummary) {
+    return `Turno confirmado · ${thread.appointmentSummary.serviceName} · ${formatRelativeRequestMoment(thread.appointmentSummary.startsAt)}`;
+  }
+
+  if (thread.channel === 'LANDING_ASSISTANT' && thread.requestSummary) {
+    const status = thread.requestSummary.publicBookingRequestStatus === 'APPROVED' ? 'Solicitud creada' : 'Solicitud pendiente';
+    return `${status} para ${formatRelativeRequestMoment(thread.requestSummary.requestedStartsAt)}`;
+  }
+
+  if (thread.channel === 'LANDING_ASSISTANT' && (thread.mode === 'HANDOFF_REQUESTED' || thread.mode === 'HUMAN_ACTIVE')) {
+    return 'Quiere hablar con el salón';
+  }
+
   return thread.lastMessage?.textBody?.trim() || 'Sin mensaje visible';
 }
 
@@ -325,36 +547,82 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
       ? `${detail.context.request.barber.nombre} ${detail.context.request.barber.apellido}`
       : 'Sin profesional';
   const operationSucursal = detail.context.sucursal?.nombre || detail.context.request?.sucursal.nombre || detail.context.turno?.sucursal.nombre || 'Sin sucursal';
+  const requestHref = detail.context.request?.id ? `/app/solicitudes-publicas?requestId=${encodeURIComponent(detail.context.request.id)}` : null;
 
   return (
     <div className="space-y-3">
-      <section className="rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <UserRound size={16} aria-hidden="true" />
-          Cliente
+      <section className="rounded-[1.25rem] border border-stone-200 bg-white px-4 py-3 text-sm">
+        <div className="flex items-center gap-2 font-semibold text-ink">
+          <Phone size={16} aria-hidden="true" />
+          Canal
         </div>
-        <p className="mt-2 truncate text-sm font-semibold text-ink">{clienteNombre}</p>
-        <p className="mt-1 truncate text-sm text-stone-600">{clienteTelefono}</p>
-        <p className="mt-1 truncate text-sm text-stone-500">{clienteEmail}</p>
-      </section>
-
-      <section className="rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <ClipboardList size={16} aria-hidden="true" />
-          Reserva / solicitud
-        </div>
-        <div className="mt-2 space-y-1 text-sm">
-          <p className="font-semibold text-ink">{operationService}</p>
-          <p className="text-stone-600">Estado: {operationStatus}</p>
-          <p className="text-stone-600">Fecha: {operationDate}</p>
-          <p className="text-stone-600">Profesional: {operationBarber}</p>
-          <p className="text-stone-600">Sucursal: {operationSucursal}</p>
-          {!detail.context.turno ? <p className="pt-1 text-xs text-stone-500">Sin turno confirmado asociado.</p> : null}
-        </div>
+        {detail.thread.channel === 'LANDING_ASSISTANT' ? (
+          <>
+            <p className="mt-2 font-semibold text-ink">Asistente landing</p>
+            <p className="mt-1 text-stone-600">{detail.context.assistant?.assistantName || 'Asistente del salón'}</p>
+            <div className="mt-3 space-y-2 rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Estado de conversación</p>
+                <p className="mt-1 text-sm font-semibold text-ink">{resolveModeLabel(detail.thread.mode)}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Cliente</p>
+                <p className="mt-1 text-sm font-semibold text-ink">{clienteNombre}</p>
+                <p className="mt-1 text-sm text-stone-600">{clienteTelefono}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">{detail.context.turno?.id ? 'Turno asociado' : 'Solicitud pública'}</p>
+                <p className="mt-1 text-sm font-semibold text-ink">
+                  {detail.context.turno?.id ? 'Turno confirmado' : detail.context.request?.id ? 'Solicitud asociada' : 'Sin solicitud asociada'}
+                </p>
+                {detail.context.turno ? (
+                  <p className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveAppointmentStatusTone(detail.context.turno.estado)}`}>
+                    {resolveAppointmentStatusLabel(detail.context.turno.estado)}
+                  </p>
+                ) : null}
+                {!detail.context.turno && detail.context.request ? (
+                  <p className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveRequestStatusTone(detail.context.request.status)}`}>
+                    {resolveRequestStatusLabel(detail.context.request.status)}
+                  </p>
+                ) : null}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Servicio</p>
+                  <p className="mt-1 text-sm text-stone-700">{operationService}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Profesional</p>
+                  <p className="mt-1 text-sm text-stone-700">{operationBarber}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Sucursal</p>
+                  <p className="mt-1 text-sm text-stone-700">{operationSucursal}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">{detail.context.turno?.id ? 'Fecha/hora' : 'Fecha/hora solicitada'}</p>
+                  <p className="mt-1 text-sm text-stone-700">{operationDate}</p>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 font-semibold text-ink">{detail.context.channel?.verifiedName || 'WhatsApp ACCOUNT'}</p>
+            <p className="mt-1 text-stone-600">{detail.context.channel?.displayPhoneNumber || 'Sin número visible'}</p>
+            <p className="mt-1 text-stone-500">Canal ACCOUNT {detail.context.channel?.status ? detail.context.channel.status.toLowerCase() : 'sin estado'}</p>
+            <p className="mt-1 text-stone-500">Sin fallback PLATFORM</p>
+          </>
+        )}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-copper">
-          {detail.context.request?.id ? (
-            <Link to={`/app/solicitudes-publicas?requestId=${encodeURIComponent(detail.context.request.id)}`} className="transition hover:text-ink">
+          {requestHref ? (
+            <Link to={requestHref} className="transition hover:text-ink">
               Ver solicitud
+            </Link>
+          ) : null}
+          {requestHref ? (
+            <Link to={requestHref} className="transition hover:text-ink">
+              Abrir en Solicitudes públicas
             </Link>
           ) : null}
           {turnoHref ? (
@@ -365,16 +633,34 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
         </div>
       </section>
 
-      <section className="rounded-[1.25rem] border border-stone-200 bg-white px-4 py-3 text-sm">
-        <div className="flex items-center gap-2 font-semibold text-ink">
-          <Phone size={16} aria-hidden="true" />
-          Canal
-        </div>
-        <p className="mt-2 font-semibold text-ink">{detail.context.channel?.verifiedName || 'WhatsApp ACCOUNT'}</p>
-        <p className="mt-1 text-stone-600">{detail.context.channel?.displayPhoneNumber || 'Sin número visible'}</p>
-        <p className="mt-1 text-stone-500">Canal ACCOUNT {detail.context.channel?.status ? detail.context.channel.status.toLowerCase() : 'sin estado'}</p>
-        <p className="mt-1 text-stone-500">Sin fallback PLATFORM</p>
-      </section>
+      {detail.thread.channel !== 'LANDING_ASSISTANT' ? (
+        <>
+          <section className="rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <UserRound size={16} aria-hidden="true" />
+              Cliente
+            </div>
+            <p className="mt-2 truncate text-sm font-semibold text-ink">{clienteNombre}</p>
+            <p className="mt-1 truncate text-sm text-stone-600">{clienteTelefono}</p>
+            <p className="mt-1 truncate text-sm text-stone-500">{clienteEmail}</p>
+          </section>
+
+          <section className="rounded-[1.25rem] border border-stone-200 bg-stone-50 px-4 py-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <ClipboardList size={16} aria-hidden="true" />
+              Reserva / solicitud
+            </div>
+            <div className="mt-2 space-y-1 text-sm">
+              <p className="font-semibold text-ink">{operationService}</p>
+              <p className="text-stone-600">Estado: {operationStatus}</p>
+              <p className="text-stone-600">Fecha: {operationDate}</p>
+              <p className="text-stone-600">Profesional: {operationBarber}</p>
+              <p className="text-stone-600">Sucursal: {operationSucursal}</p>
+              {!detail.context.turno ? <p className="pt-1 text-xs text-stone-500">Sin turno confirmado asociado.</p> : null}
+            </div>
+          </section>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -384,6 +670,8 @@ export function WhatsAppInboxPage() {
   const { pushToast } = useNotifications();
   const selectedThreadId = searchParams.get('thread') ?? '';
   const [search, setSearch] = useState(searchParams.get('q') ?? '');
+  const [activeTab, setActiveTab] = useState<'ATENCION' | 'AUTOMATICAS' | 'TODAS'>(searchParams.get('tab') === 'AUTOMATICAS' || searchParams.get('tab') === 'TODAS' ? searchParams.get('tab') as 'AUTOMATICAS' | 'TODAS' : 'ATENCION');
+  const [channelFilter, setChannelFilter] = useState<'ALL' | ConversationChannel>(searchParams.get('channel') === 'WHATSAPP' || searchParams.get('channel') === 'LANDING_ASSISTANT' ? searchParams.get('channel') as ConversationChannel : 'ALL');
   const [threads, setThreads] = useState<ThreadListItem[]>([]);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
@@ -408,7 +696,7 @@ export function WhatsAppInboxPage() {
     setLoadingThreads(true);
     setError(null);
     try {
-      const response = await api.get<ThreadListResponse>('/me/communications/whatsapp/inbox/threads', {
+      const response = await api.get<ThreadListResponse>('/me/conversations', {
         params: query ? { search: query } : undefined,
       });
       const nextThreads = response.data.items ?? [];
@@ -439,8 +727,8 @@ export function WhatsAppInboxPage() {
     setError(null);
     try {
       const [detailResponse, messagesResponse] = await Promise.all([
-        api.get<ThreadDetailResponse>(`/me/communications/whatsapp/inbox/threads/${threadId}`),
-        api.get<ThreadMessagesResponse>(`/me/communications/whatsapp/inbox/threads/${threadId}/messages`, {
+        api.get<ThreadDetailResponse>(`/me/conversations/${threadId}`),
+        api.get<ThreadMessagesResponse>(`/me/conversations/${threadId}/messages`, {
           params: { pageSize: 100 },
         }),
       ]);
@@ -454,6 +742,9 @@ export function WhatsAppInboxPage() {
   }
 
   useEffect(() => {
+    setSearch(searchParams.get('q') ?? '');
+    setActiveTab(searchParams.get('tab') === 'AUTOMATICAS' || searchParams.get('tab') === 'TODAS' ? searchParams.get('tab') as 'AUTOMATICAS' | 'TODAS' : 'ATENCION');
+    setChannelFilter(searchParams.get('channel') === 'WHATSAPP' || searchParams.get('channel') === 'LANDING_ASSISTANT' ? searchParams.get('channel') as ConversationChannel : 'ALL');
     void loadThreads(searchParams.get('q') ?? '');
   }, [searchParams]);
 
@@ -478,6 +769,68 @@ export function WhatsAppInboxPage() {
     [selectedThreadId, threads],
   );
 
+  const filteredThreads = useMemo(() => {
+    const byChannel = channelFilter === 'ALL'
+      ? threads
+      : threads.filter((thread) => thread.channel === channelFilter);
+
+    const byTab = byChannel.filter((thread) => {
+      if (activeTab === 'TODAS') {
+        return true;
+      }
+
+      if (activeTab === 'ATENCION') {
+        return thread.mode === 'HANDOFF_REQUESTED'
+          || thread.mode === 'HUMAN_ACTIVE'
+          || thread.mode === 'ERROR_RECOVERABLE'
+          || (thread.unreadCount ?? 0) > 0;
+      }
+
+      return thread.mode === 'BOT_ACTIVE'
+        || thread.mode === 'WAITING_USER'
+        || thread.mode === 'RESOLVED';
+    });
+
+    return [...byTab].sort((left, right) => {
+      const priority = (mode: ConversationMode) => {
+        switch (mode) {
+          case 'HANDOFF_REQUESTED':
+            return 0;
+          case 'HUMAN_ACTIVE':
+            return 1;
+          case 'ERROR_RECOVERABLE':
+            return 2;
+          case 'WAITING_USER':
+            return 3;
+          case 'BOT_ACTIVE':
+            return 4;
+          case 'RESOLVED':
+          default:
+            return 5;
+        }
+      };
+
+      const delta = priority(left.mode) - priority(right.mode);
+      if (delta !== 0) {
+        return delta;
+      }
+
+      return (right.lastMessageAt ?? '').localeCompare(left.lastMessageAt ?? '');
+    });
+  }, [activeTab, channelFilter, threads]);
+
+  const threadCounts = useMemo(() => {
+    const byChannel = channelFilter === 'ALL'
+      ? threads
+      : threads.filter((thread) => thread.channel === channelFilter);
+
+    return {
+      ATENCION: byChannel.filter((thread) => thread.mode === 'HANDOFF_REQUESTED' || thread.mode === 'HUMAN_ACTIVE' || thread.mode === 'ERROR_RECOVERABLE' || (thread.unreadCount ?? 0) > 0).length,
+      AUTOMATICAS: byChannel.filter((thread) => thread.mode === 'BOT_ACTIVE' || thread.mode === 'WAITING_USER' || thread.mode === 'RESOLVED').length,
+      TODAS: byChannel.length,
+    };
+  }, [channelFilter, threads]);
+
   async function handleRefresh() {
     await loadThreads(searchParams.get('q') ?? '');
     if (selectedThreadId) {
@@ -493,14 +846,16 @@ export function WhatsAppInboxPage() {
     setSending(true);
     setError(null);
     try {
-      await api.post(`/me/communications/whatsapp/inbox/threads/${selectedThreadId}/messages`, {
+      await api.post(`/me/conversations/${selectedThreadId}/messages`, {
         text: composerText.trim(),
       });
       setComposerText('');
       pushToast({
         severity: 'success',
         title: 'Mensaje enviado',
-        message: 'La respuesta salió por el WhatsApp del salón y quedó guardada en la conversación.',
+        message: detail?.thread.channel === 'LANDING_ASSISTANT'
+          ? 'La respuesta quedó disponible en el asistente de la landing.'
+          : 'La respuesta salió por el WhatsApp del salón y quedó guardada en la conversación.',
       });
       await loadThreads(searchParams.get('q') ?? '');
       await loadThread(selectedThreadId);
@@ -518,6 +873,33 @@ export function WhatsAppInboxPage() {
     }
   }
 
+  async function handleTakeConversation() {
+    if (!selectedThreadId) {
+      return;
+    }
+
+    await api.post(`/me/conversations/${selectedThreadId}/take`);
+    await handleRefresh();
+  }
+
+  async function handleResolveConversation() {
+    if (!selectedThreadId) {
+      return;
+    }
+
+    await api.post(`/me/conversations/${selectedThreadId}/resolve`);
+    await handleRefresh();
+  }
+
+  async function handleReturnToBot() {
+    if (!selectedThreadId) {
+      return;
+    }
+
+    await api.post(`/me/conversations/${selectedThreadId}/return-to-bot`);
+    await handleRefresh();
+  }
+
   const turnoHref = buildTurnoHref(detail);
 
   return (
@@ -525,8 +907,8 @@ export function WhatsAppInboxPage() {
       <section className="rounded-[1.75rem] border border-stone-200 bg-white/90 p-5 shadow-[0_20px_60px_rgba(28,20,12,0.06)]">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="font-display text-3xl font-semibold text-ink">WhatsApp</h1>
-            <p className="mt-1 text-sm text-stone-600">Conversaciones del WhatsApp del salón.</p>
+            <h1 className="font-display text-3xl font-semibold text-ink">Conversaciones</h1>
+            <p className="mt-1 text-sm text-stone-600">Chats, asistente y atención del salón.</p>
           </div>
           <button
             type="button"
@@ -546,6 +928,31 @@ export function WhatsAppInboxPage() {
       <section className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_300px]">
         <div className="rounded-[1.75rem] border border-stone-200 bg-white shadow-[0_18px_50px_rgba(28,20,12,0.06)]">
           <div className="border-b border-stone-200 p-4">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-ink">Conversaciones</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ['ATENCION', 'Atención'],
+                  ['AUTOMATICAS', 'Automáticas'],
+                  ['TODAS', 'Todas'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      const nextParams = new URLSearchParams(searchParams);
+                      nextParams.set('tab', value);
+                      setSearchParams(nextParams, { replace: true });
+                    }}
+                    className={activeTab === value
+                      ? 'rounded-full border border-copper bg-copper/10 px-3 py-1 text-xs font-semibold text-copper'
+                      : 'rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-600'}
+                  >
+                    {label} {threadCounts[value as 'ATENCION' | 'AUTOMATICAS' | 'TODAS']}
+                  </button>
+                ))}
+              </div>
+            </div>
             <label className="block">
               <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar conversación</span>
               <input
@@ -562,10 +969,42 @@ export function WhatsAppInboxPage() {
                     setSearchParams(nextParams);
                   }
                 }}
-                placeholder="Nombre, teléfono o contacto"
+                placeholder="Buscar cliente, teléfono o mensaje"
                 className="w-full rounded-2xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm text-ink outline-none transition focus:border-copper"
               />
             </label>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {[
+                { value: 'ALL', label: 'Todos', disabled: false },
+                { value: 'WHATSAPP', label: 'WhatsApp', disabled: false },
+                { value: 'LANDING_ASSISTANT', label: 'Asistente', disabled: false },
+                { value: 'PORTAL', label: 'Portal', disabled: true },
+              ].map(({ value, label, disabled }) => (
+                <button
+                  key={value}
+                  type="button"
+                  disabled={Boolean(disabled)}
+                  onClick={() => {
+                    if (disabled) {
+                      return;
+                    }
+
+                    const nextParams = new URLSearchParams(searchParams);
+                    if (value === 'ALL') {
+                      nextParams.delete('channel');
+                    } else {
+                      nextParams.set('channel', value);
+                    }
+                    setSearchParams(nextParams, { replace: true });
+                  }}
+                  className={channelFilter === value
+                    ? 'rounded-full border border-ink bg-ink px-3 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40'
+                    : 'rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-600 disabled:cursor-not-allowed disabled:opacity-40'}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="max-h-[72vh] overflow-y-auto p-2.5">
@@ -575,20 +1014,27 @@ export function WhatsAppInboxPage() {
               </div>
             ) : null}
 
-            {!loadingThreads && threads.length === 0 ? (
+            {!loadingThreads && filteredThreads.length === 0 ? (
               <div className="rounded-[1.25rem] border border-dashed border-stone-200 bg-stone-50 p-6 text-center text-sm text-stone-500">
                 No encontramos conversaciones para este filtro.
               </div>
             ) : null}
 
             <div className="space-y-2">
-              {threads.map((thread) => {
+              {filteredThreads.map((thread) => {
                 const active = thread.id === selectedThreadId;
                 const statusBadge = resolveThreadStatusBadge({
                   pendingHuman: thread.pendingHuman,
                   unreadCount: thread.unreadCount,
                   sessionState: detail?.thread.id === thread.id ? detail.context.bookingSession?.state : null,
                 });
+                const modeBadge = resolveOperationalBadge(thread);
+                const requestStatusLabel = thread.requestSummary ? resolveRequestStatusLabel(thread.requestSummary.publicBookingRequestStatus) : null;
+                const requestStatusTone = thread.requestSummary ? resolveRequestStatusTone(thread.requestSummary.publicBookingRequestStatus) : null;
+                const appointmentStatusLabel = thread.appointmentSummary ? resolveAppointmentStatusLabel(thread.appointmentSummary.appointmentStatus) : null;
+                const appointmentStatusTone = thread.appointmentSummary ? resolveAppointmentStatusTone(thread.appointmentSummary.appointmentStatus) : null;
+                const cardDisplayName = thread.appointmentSummary?.customerName || thread.requestSummary?.customerName || thread.displayName || thread.participantPhone || 'Visitante landing';
+                const cardPhone = thread.appointmentSummary?.customerPhone || thread.requestSummary?.customerPhone || thread.participantPhone || thread.participantNormalizedPhone || '';
 
                 return (
                   <button
@@ -599,26 +1045,53 @@ export function WhatsAppInboxPage() {
                       nextParams.set('thread', thread.id);
                       setSearchParams(nextParams);
                     }}
-                    className={active
+                    className={`${active
                       ? 'w-full rounded-[1.25rem] border border-copper bg-copper/10 px-3 py-3 text-left shadow-[0_12px_30px_rgba(183,107,53,0.10)]'
-                      : 'w-full rounded-[1.25rem] border border-stone-200 bg-white px-3 py-3 text-left transition hover:border-stone-300 hover:bg-stone-50'}
+                      : 'w-full rounded-[1.25rem] border border-stone-200 bg-white px-3 py-3 text-left transition hover:border-stone-300 hover:bg-stone-50'} border-l-4 ${resolveChannelAccent(thread.channel)}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{thread.displayName || thread.participantPhone || 'Contacto sin nombre'}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-700">{resolveChannelLabel(thread.channel)}</span>
+                          <p className="truncate text-sm font-semibold text-ink">{cardDisplayName}</p>
+                        </div>
                         <p className="mt-1 truncate text-xs text-stone-500">{resolveThreadPreview(thread)} · {formatCompactTime(thread.lastMessageAt) || 'Sin hora'}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
+                          {thread.appointmentSummary
+                            ? <span>Turno confirmado</span>
+                            : thread.requestSummary
+                              ? <span>Solicitud</span>
+                              : <span>{detail?.thread.id === thread.id ? resolveThreadOperationalLink(detail) : 'Sin turno'}</span>}
+                          {appointmentStatusLabel ? (
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${appointmentStatusTone}`}>
+                              {appointmentStatusLabel}
+                            </span>
+                          ) : null}
+                          {requestStatusLabel ? (
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${requestStatusTone}`}>
+                              {requestStatusLabel}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                       <div className="flex flex-wrap justify-end gap-1">
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveResolutionTone(thread.resolutionStatus)}`}>
-                          {resolveResolutionLabel(thread.resolutionStatus)}
+                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${modeBadge.className}`}>
+                          {modeBadge.label}
                         </span>
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${statusBadge.className}`}>
-                          {statusBadge.label}
-                        </span>
+                        {!thread.requestSummary && !thread.appointmentSummary ? (
+                          <>
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveResolutionTone(thread.resolutionStatus)}`}>
+                              {resolveResolutionLabel(thread.resolutionStatus)}
+                            </span>
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${statusBadge.className}`}>
+                              {statusBadge.label}
+                            </span>
+                          </>
+                        ) : null}
                       </div>
                     </div>
-                    {thread.displayName ? (
-                      <p className="mt-2 truncate text-[11px] text-stone-500">{thread.participantPhone || thread.participantNormalizedPhone || ''}</p>
+                    {cardPhone ? (
+                      <p className="mt-2 truncate text-[11px] text-stone-500">{cardPhone}</p>
                     ) : null}
                   </button>
                 );
@@ -634,12 +1107,46 @@ export function WhatsAppInboxPage() {
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">Conversación activa</p>
                 <h2 className="mt-1 font-display text-xl text-ink">{selectedThread?.displayName || selectedThread?.participantPhone || 'Seleccioná una conversación'}</h2>
                 <p className="mt-1 text-xs text-stone-500">{selectedThread?.participantPhone || selectedThread?.participantNormalizedPhone || 'El historial aparecerá acá.'}</p>
+                {detail?.context.turno ? (
+                  <p className="mt-2 text-xs font-medium text-stone-600">
+                    Turno confirmado · {detail.context.turno.servicio.nombre} · {formatRelativeRequestMoment(`${detail.context.turno.fecha.slice(0, 10)}T${detail.context.turno.horaInicio}:00.000Z`)}
+                  </p>
+                ) : null}
+                {!detail?.context.turno && detail?.context.request ? (
+                  <p className="mt-2 text-xs font-medium text-stone-600">
+                    Solicitud {resolveRequestStatusLabel(detail.context.request.status).toLowerCase()} · {detail.context.request.service.nombre} · {formatRelativeRequestMoment(detail.context.request.requestedStartsAt)}
+                  </p>
+                ) : null}
               </div>
               <div className="flex items-center gap-2">
+                {selectedThread ? (
+                  <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-700">
+                    {resolveChannelLabel(selectedThread.channel)}
+                  </span>
+                ) : null}
                 {detail?.context.bookingSession ? (
                   <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-700">
                     {resolveSessionLabel(detail.context.bookingSession.state)}
                   </span>
+                ) : null}
+                {detail ? (
+                  <>
+                    {detail.thread.mode === 'HANDOFF_REQUESTED' ? (
+                      <button type="button" onClick={() => void handleTakeConversation()} className="rounded-full border border-copper/40 bg-copper/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-copper">
+                        Tomar conversación
+                      </button>
+                    ) : null}
+                    {detail.thread.mode === 'HUMAN_ACTIVE' ? (
+                      <>
+                        <button type="button" onClick={() => void handleResolveConversation()} className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
+                          Marcar resuelta
+                        </button>
+                        <button type="button" onClick={() => void handleReturnToBot()} className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-stone-700">
+                          Volver al asistente
+                        </button>
+                      </>
+                    ) : null}
+                  </>
                 ) : null}
                 <button
                   type="button"
@@ -700,13 +1207,14 @@ export function WhatsAppInboxPage() {
                         void handleSendMessage();
                       }
                     }}
-                    placeholder="Responder por WhatsApp..."
+                    placeholder={detail?.thread.channel === 'LANDING_ASSISTANT' ? 'Responder en el asistente de landing...' : 'Responder por WhatsApp...'}
+                    disabled={detail?.thread.mode === 'BOT_ACTIVE' || detail?.thread.mode === 'HANDOFF_REQUESTED' || detail?.thread.mode === 'RESOLVED'}
                     className="h-10 w-full min-w-0 bg-transparent px-2 text-sm text-ink outline-none"
-                    aria-label="Responder por WhatsApp"
+                    aria-label={detail?.thread.channel === 'LANDING_ASSISTANT' ? 'Responder en el asistente de landing' : 'Responder por WhatsApp'}
                   />
                   <button
                     type="button"
-                    disabled={!selectedThreadId || !composerText.trim() || sending}
+                    disabled={!selectedThreadId || !composerText.trim() || sending || detail?.thread.mode === 'BOT_ACTIVE' || detail?.thread.mode === 'HANDOFF_REQUESTED' || detail?.thread.mode === 'RESOLVED'}
                     onClick={() => void handleSendMessage()}
                     className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-ink px-3.5 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -715,7 +1223,11 @@ export function WhatsAppInboxPage() {
                   </button>
                 </div>
                 {!composerText.trim() ? (
-                  <p className="mt-2 px-2 text-[11px] text-stone-500">Se envía por el canal ACCOUNT del salón, sin fallback PLATFORM.</p>
+                  <p className="mt-2 px-2 text-[11px] text-stone-500">
+                    {detail?.thread.channel === 'LANDING_ASSISTANT'
+                      ? 'Las respuestas del staff aparecen dentro del widget público, sin usar WhatsApp Cloud API.'
+                      : 'Se envía por el canal ACCOUNT del salón, sin fallback PLATFORM.'}
+                  </p>
                 ) : null}
               </div>
             </div>

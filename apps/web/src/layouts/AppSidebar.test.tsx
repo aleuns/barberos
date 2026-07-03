@@ -109,6 +109,7 @@ describe('AppSidebar account users item', () => {
     expect(screen.queryByText('Configuraciones')).not.toBeNull();
     expect(screen.queryByText('Planes')).not.toBeNull();
     expect(screen.queryByText('Mensajería')).not.toBeNull();
+    expect(screen.queryByText('Asistente de landing')).not.toBeNull();
     expect(screen.queryByText('Motor de Mensajería')).toBeNull();
     expect(screen.queryByText('Superadmin · Administrador Sistema')).not.toBeNull();
     expect(screen.queryByText('Sin cuenta activa')).not.toBeNull();

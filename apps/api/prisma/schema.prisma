@@ -585,6 +585,19 @@ enum WhatsAppChannelStatus {
 
 enum ConversationChannelType {
   WHATSAPP
+  LANDING_ASSISTANT
+  CUSTOMER_PORTAL
+  CUSTOMER_APP
+  EMAIL
+}
+
+enum ConversationModeType {
+  BOT_ACTIVE
+  WAITING_USER
+  HANDOFF_REQUESTED
+  HUMAN_ACTIVE
+  RESOLVED
+  ERROR_RECOVERABLE
 }
 
 enum ConversationParticipantKind {
@@ -2233,6 +2246,7 @@ model LandingConfig {
   bookingWhatsapp String?
   bookingWhatsappText String?
   whatsappAssistantEnabled Boolean @default(false)
+  assistantConfigJson Json?
   showAboutSection Boolean @default(true)
   showPrices     Boolean  @default(true)
   showBarbers    Boolean  @default(true)
@@ -2560,6 +2574,7 @@ model ConversationThread {
   channel                    ConversationChannelType
   provider                   String
   whatsappChannelId          String?
+  mode                       ConversationModeType         @default(WAITING_USER)
   externalContactKey         String                       @unique
   externalContactId          String?
   displayName                String?
@@ -2574,9 +2589,15 @@ model ConversationThread {
   cuentaId                   String?
   barberiaId                 String?
   sucursalId                 String?
+  assignedToUserId           String?
+  handoffReason              String?
+  botPausedAt                DateTime?
+  humanTakenAt               DateTime?
+  resolvedAt                 DateTime?
   lastInboundAt              DateTime?
   lastOutboundAt             DateTime?
   lastMessageAt              DateTime?
+  metadataJson               Json?
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt
   whatsappChannel            WhatsAppChannel?             @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
@@ -2584,6 +2605,7 @@ model ConversationThread {
   bookingSession             WhatsAppBookingSession?
 
   @@index([channel, provider, lastMessageAt])
+  @@index([barberiaId, mode, lastMessageAt])
   @@index([whatsappChannelId, lastMessageAt])
   @@index([participantNormalizedPhone])
   @@index([participantKind, resolutionStatus])

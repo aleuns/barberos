@@ -8,6 +8,7 @@ import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
 import { formatNaiveDateInputValue } from '@barberos/shared';
 import { cleanupExpiredOperationalPublicBookingRequests, cleanupExpiredWaitingPublicBookingRequests } from '../services/public-booking';
+import { takeConversationThread } from '../services/conversation-engine.service';
 import { secretService } from '../services/secret.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
@@ -447,6 +448,64 @@ async function configureSmtpForTest(actorUserId: string) {
     category: 'communications',
     environment: 'global',
     updatedByUserId: actorUserId,
+  });
+}
+
+async function configureLandingAssistantForTest(actorUserId: string, overrides?: Partial<{
+  assistantEnabledGlobally: boolean;
+  assistantName: string;
+  welcomeMessage: string;
+  collapsedTooltip: string;
+  defaultPrimaryOptions: string[];
+  handoffEnabledByDefault: boolean;
+  askPhoneBeforeHandoff: boolean;
+  accentColor: string | null;
+}>) {
+  await systemSettingsService.setSetting({
+    key: 'landingAssistant.config',
+    value: JSON.stringify({
+      assistantEnabledGlobally: true,
+      assistantName: 'Brisa',
+      welcomeMessage: 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?',
+      collapsedTooltip: '¿Necesitás ayuda?',
+      defaultPrimaryOptions: [
+        'Reservar turno',
+        'Ver servicios y precios',
+        'Cambiar o cancelar turno',
+        'Consultar horarios',
+        'Hablar con el salón',
+      ],
+      handoffEnabledByDefault: true,
+      askPhoneBeforeHandoff: true,
+      accentColor: '#9a5a2b',
+      assets: {
+        GREETING: null,
+        RESTING: null,
+        WAITING: null,
+        ALERT: null,
+        RESPONDING: null,
+        SCARED: null,
+        PROBLEM: null,
+        SUCCESS: null,
+      },
+      ...overrides,
+    }),
+    category: 'LANDING_ASSISTANT',
+    environment: 'global',
+    updatedByUserId: actorUserId,
+  });
+}
+
+async function cleanupLandingAssistantConfig(actorUserId: string) {
+  await systemSettingsService.deleteSetting('landingAssistant.config', 'global', actorUserId);
+}
+
+async function enableLandingAssistantOnLanding(fixture: BookingFixture, enabled = true) {
+  await prisma.landingConfig.update({
+    where: { barberiaId: fixture.barberiaId },
+    data: {
+      assistantConfigJson: enabled ? { enabled: true } : { enabled: false },
+    },
   });
 }
 
@@ -1815,6 +1874,335 @@ test('GET /api/public/landing/by-slug expone el modo base de reserva y la deriva
   }
 });
 
+test('POST /api/public/landing/by-slug/:slug/assistant/conversations crea conversación pública cuando el asistente está habilitado', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-1',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      conversation: { id: string; channel: string; mode: string; sessionToken: string; assistantName: string };
+      messages: Array<{ textBody: string | null }>;
+    };
+    assert.equal(body.conversation.channel, 'LANDING_ASSISTANT');
+    assert.equal(body.conversation.mode, 'BOT_ACTIVE');
+    assert.equal(body.conversation.assistantName, 'Brisa');
+    assert.ok(body.conversation.sessionToken.length > 20);
+    assert.equal(body.messages[0]?.textBody, 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?');
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/assistant/conversations rechaza si el asistente global está deshabilitado', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId, { assistantEnabledGlobally: false });
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-2',
+      },
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/assistant/conversations rechaza si el Owner no habilitó el asistente en la landing', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, false);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-3',
+      },
+    });
+
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/assistant/conversations/:conversationId/handoff pide datos mínimos y luego crea handoff con notificación interna', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-4',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    const promptResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/handoff`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        reason: 'Hablar con el salón',
+      },
+    });
+    assert.equal(promptResponse.statusCode, 200);
+    const promptBody = promptResponse.json() as {
+      conversation: { metadata?: { state?: string } };
+      messages: Array<{ textBody: string | null }>;
+    };
+    assert.equal(promptBody.conversation.metadata?.state, 'AWAITING_NAME');
+    assert.equal(promptBody.messages.at(-1)?.textBody, 'Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.');
+
+    const handoffResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/handoff`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        visitorName: 'Josefina Cliente',
+        visitorPhone: '+54 9 11 5555 1111',
+        reason: 'Hablar con el salón',
+      },
+    });
+    assert.equal(handoffResponse.statusCode, 200);
+    const handoffBody = handoffResponse.json() as {
+      conversation: { mode: string; visitorDisplayName: string; visitorPhone: string | null; metadata?: { state?: string } };
+      messages: Array<{ textBody: string | null }>;
+    };
+    assert.equal(handoffBody.conversation.mode, 'HANDOFF_REQUESTED');
+    assert.equal(handoffBody.conversation.visitorDisplayName, 'Josefina Cliente');
+    assert.equal(handoffBody.conversation.visitorPhone, '+5491155551111');
+    assert.equal(handoffBody.conversation.metadata?.state, 'HANDED_OFF');
+    assert.equal(handoffBody.messages.at(-1)?.textBody, 'Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.');
+
+    const notifications = await prisma.appNotification.findMany({
+      where: {
+        barberiaId: fixture.barberiaId,
+        entityId: created.conversation.id,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    assert.ok(notifications.length > 0);
+    assert.equal(notifications[0]?.targetUrl, `/app/conversaciones?thread=${encodeURIComponent(created.conversation.id)}`);
+    assert.deepEqual(notifications[0]?.metadata, {
+      source: 'LANDING_ASSISTANT',
+      sessionId: created.conversation.id,
+      occurredAt: notifications[0]?.metadata && typeof notifications[0].metadata === 'object' ? (notifications[0].metadata as { occurredAt?: string }).occurredAt : undefined,
+      conversationId: created.conversation.id,
+      landingSlug: fixture.landingSlug,
+      handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+    });
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/public/landing/by-slug/:slug/assistant/conversations/:conversationId exige session token válido', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-5',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    const okResponse = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}?sessionToken=${encodeURIComponent(created.conversation.sessionToken)}`,
+    });
+    assert.equal(okResponse.statusCode, 200);
+
+    const forbiddenResponse = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}?sessionToken=token-invalido-0001`,
+    });
+    assert.equal(forbiddenResponse.statusCode, 403);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('respuesta staff en LANDING_ASSISTANT queda interna, visible para la landing y no deriva a WhatsApp Cloud API', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+  const previousFetch = globalThis.fetch;
+  let fetchCalled = false;
+
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    throw new Error('WhatsApp provider should not be called for LANDING_ASSISTANT');
+  }) as typeof globalThis.fetch;
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-staff-reply',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as {
+      conversation: { id: string; sessionToken: string; channel: string; mode: string };
+    };
+
+    const handoffResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/handoff`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        visitorName: 'Josefina Cliente',
+        visitorPhone: '+54 9 11 5555 1111',
+        reason: 'Hablar con el salón',
+      },
+    });
+    assert.equal(handoffResponse.statusCode, 200);
+
+    const taken = await takeConversationThread({
+      threadId: created.conversation.id,
+      requestedByUserId: fixture.ownerId,
+    });
+    assert.equal(taken.thread.id, created.conversation.id);
+    assert.equal(taken.thread.channel, 'LANDING_ASSISTANT');
+    assert.equal(taken.thread.mode, 'HUMAN_ACTIVE');
+
+    const staffReplyResponse = await app.inject({
+      method: 'POST',
+      url: `/api/me/conversations/${created.conversation.id}/messages`,
+      headers: ownerAuthHeader(app, fixture, { sucursalId: null }),
+      payload: {
+        text: 'Hola, te responde el salón por acá.',
+      },
+    });
+    assert.equal(staffReplyResponse.statusCode, 201);
+    assert.equal(fetchCalled, false);
+
+    const thread = await prisma.conversationThread.findUniqueOrThrow({
+      where: { id: created.conversation.id },
+    });
+    assert.equal(thread.channel, 'LANDING_ASSISTANT');
+    assert.equal(thread.mode, 'HUMAN_ACTIVE');
+
+    const messages = await prisma.conversationMessage.findMany({
+      where: { threadId: created.conversation.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    const systemMessage = messages.find((message) => message.textBody === 'Ahora te responde el salón.');
+    const staffMessage = messages.find((message) => message.textBody === 'Hola, te responde el salón por acá.');
+
+    assert.ok(systemMessage);
+    assert.equal(systemMessage?.channel, 'LANDING_ASSISTANT');
+    assert.equal(systemMessage?.direction, 'OUTBOUND');
+    assert.equal(systemMessage?.externalMessageId, null);
+
+    assert.ok(staffMessage);
+    assert.equal(staffMessage?.channel, 'LANDING_ASSISTANT');
+    assert.equal(staffMessage?.direction, 'OUTBOUND');
+    assert.equal(staffMessage?.actorKind, 'OWNER');
+    assert.equal(staffMessage?.externalMessageId, null);
+
+    const staffPayload = (staffMessage?.payloadJson ?? null) as Record<string, unknown> | null;
+    const staffMetadata = staffPayload && typeof staffPayload === 'object'
+      ? staffPayload.metadata as Record<string, unknown> | undefined
+      : undefined;
+    assert.equal(staffMetadata?.source, 'conversations_inbox');
+    assert.equal('wamid' in (staffMetadata ?? {}), false);
+    assert.equal('phoneNumberId' in (staffMetadata ?? {}), false);
+
+    const publicRefreshResponse = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}?sessionToken=${encodeURIComponent(created.conversation.sessionToken)}`,
+    });
+    assert.equal(publicRefreshResponse.statusCode, 200);
+    const publicBody = publicRefreshResponse.json() as {
+      conversation: { id: string; channel: string; mode: string };
+      messages: Array<{
+        textBody: string | null;
+        senderType: 'CUSTOMER' | 'BOT' | 'STAFF' | 'SYSTEM';
+        direction: 'INBOUND' | 'OUTBOUND';
+      }>;
+    };
+
+    assert.equal(publicBody.conversation.id, created.conversation.id);
+    assert.equal(publicBody.conversation.channel, 'LANDING_ASSISTANT');
+    assert.equal(publicBody.conversation.mode, 'HUMAN_ACTIVE');
+    assert.equal(publicBody.messages.some((message) => message.senderType === 'SYSTEM' && message.textBody === 'Ahora te responde el salón.'), true);
+    assert.equal(publicBody.messages.some((message) => message.senderType === 'STAFF' && message.textBody === 'Hola, te responde el salón por acá.'), true);
+
+    const outboundAudit = await prisma.technicalAuditLog.findFirst({
+      where: {
+        action: 'CONVERSATION_OUTBOUND_SENT',
+        entityType: 'ConversationMessage',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    assert.ok(outboundAudit);
+    const auditMetadata = outboundAudit?.metadataJson as Record<string, unknown> | null;
+    assert.equal(auditMetadata?.channel, 'LANDING_ASSISTANT');
+    assert.equal(auditMetadata?.provider, 'INTERNAL');
+    assert.equal(auditMetadata?.threadId, created.conversation.id);
+    assert.equal(auditMetadata?.externalRecipientId, 'landing-session-staff-reply');
+    assert.equal('phoneNumberId' in (auditMetadata ?? {}), false);
+    assert.equal('wamid' in (auditMetadata ?? {}), false);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/bookings rechaza cuando la landing usa modo WHATSAPP', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
@@ -1837,6 +2225,531 @@ test('POST /api/public/landing/by-slug/:slug/bookings rechaza cuando la landing 
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
     assert.equal(await prisma.venta.count({ where: { barberiaId: fixture.barberiaId } }), 0);
   } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT crea PublicBookingRequest conversacional en CALENDAR_REQUEST sin crear turno directo', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-booking-request',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    const bookResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'Reservar turno',
+      },
+    });
+    assert.equal(bookResponse.statusCode, 200);
+
+    const serviceResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: service.nombre,
+      },
+    });
+    assert.equal(serviceResponse.statusCode, 200);
+
+    const dateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: '2026-05-21',
+      },
+    });
+    assert.equal(dateResponse.statusCode, 200);
+    const dateBody = dateResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const slotLabel = dateBody.messages.at(-1)?.quickActions[0]?.label ?? null;
+    assert.ok(slotLabel);
+
+    const slotResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: slotLabel,
+      },
+    });
+    assert.equal(slotResponse.statusCode, 200);
+
+    const nameResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'Camila Torres',
+      },
+    });
+    assert.equal(nameResponse.statusCode, 200);
+
+    const phoneResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: '+54 9 291 123 4567',
+      },
+    });
+    assert.equal(phoneResponse.statusCode, 200);
+    const phoneBody = phoneResponse.json() as {
+      conversation: { metadata?: { publicBookingRequestId?: string | null } };
+      messages: Array<{ textBody: string | null }>;
+    };
+
+    const requestId = phoneBody.conversation.metadata?.publicBookingRequestId ?? null;
+    assert.ok(requestId);
+    assert.equal(phoneBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
+
+    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId! } });
+    assert.equal(request.status, 'PENDING');
+    assert.equal(request.whatsappThreadId, created.conversation.id);
+    assert.equal(request.source, 'PUBLIC_LANDING');
+    assert.equal(request.customerName, 'Camila Torres');
+    assert.equal(request.contactPhoneNormalized, '+5492911234567');
+    assert.equal(request.approvedTurnoId, null);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+
+    const thread = await prisma.conversationThread.findUniqueOrThrow({
+      where: { id: created.conversation.id },
+      select: { participantPhone: true, metadataJson: true },
+    });
+    assert.equal(thread.participantPhone, '+5492911234567');
+    const metadata = thread.metadataJson as { publicBookingRequestId?: string | null; booking?: unknown } | null;
+    assert.equal(metadata?.publicBookingRequestId, requestId);
+    assert.equal(metadata?.booking ?? null, null);
+
+    const notifications = await prisma.appNotification.findMany({
+      where: { entityId: requestId },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.equal(notifications.length > 0, true);
+    assert.equal(notifications[0]?.type, 'APPOINTMENT_REQUEST_CREATED');
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/me/conversations?channel=LANDING_ASSISTANT',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: null }),
+    });
+    assert.equal(listResponse.statusCode, 200);
+    const listBody = listResponse.json() as {
+      items: Array<{
+        id: string;
+        channel: string;
+        metadataJson?: unknown;
+        requestSummary?: {
+          publicBookingRequestId: string;
+          publicBookingRequestStatus: string;
+          requestedStartsAt: string;
+          serviceName: string;
+          professionalName: string | null;
+          branchName: string | null;
+          customerName: string;
+          customerPhone: string | null;
+        } | null;
+      }>;
+    };
+
+    const listedThread = listBody.items.find((item) => item.id === created.conversation.id) ?? null;
+    assert.ok(listedThread);
+    assert.equal(listedThread?.channel, 'LANDING_ASSISTANT');
+    assert.equal('metadataJson' in (listedThread ?? {}), false);
+    assert.equal(listedThread?.requestSummary?.publicBookingRequestId, requestId);
+    assert.equal(listedThread?.requestSummary?.publicBookingRequestStatus, 'PENDING');
+    assert.equal(listedThread?.requestSummary?.requestedStartsAt, request.requestedStartsAt.toISOString());
+    assert.equal(listedThread?.requestSummary?.serviceName, service.nombre);
+    assert.equal(listedThread?.requestSummary?.professionalName ? listedThread.requestSummary.professionalName.length > 0 : true, true);
+    assert.equal(listedThread?.requestSummary?.branchName ? listedThread.requestSummary.branchName.length > 0 : true, true);
+    assert.equal(listedThread?.requestSummary?.customerName, 'Camila Torres');
+    assert.equal(listedThread?.requestSummary?.customerPhone, '+5492911234567');
+
+    const repeatedResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'hola',
+      },
+    });
+    assert.equal(repeatedResponse.statusCode, 200);
+    const repeatedBody = repeatedResponse.json() as {
+      messages: Array<{ textBody: string | null }>;
+      conversation: { metadata?: { publicBookingRequestId?: string | null; publicTurnoId?: string | null; bookingFlow?: { completed?: boolean } | null } };
+    };
+    assert.equal(repeatedBody.messages.at(-1)?.textBody, 'Tu solicitud ya fue enviada al salón.');
+    assert.equal(repeatedBody.conversation.metadata?.publicBookingRequestId, requestId);
+    assert.equal(repeatedBody.conversation.metadata?.publicTurnoId ?? null, null);
+    assert.equal(repeatedBody.conversation.metadata?.bookingFlow?.completed, true);
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT en CALENDAR_AUTO crea turno confirmado y expone appointmentSummary limpio en Conversaciones', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_AUTO');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-booking-auto',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    for (const text of ['Reservar turno', service.nombre]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+        payload: {
+          sessionToken: created.conversation.sessionToken,
+          text,
+        },
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    const dateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: '2026-05-21',
+      },
+    });
+    assert.equal(dateResponse.statusCode, 200);
+    const dateBody = dateResponse.json() as {
+      messages: Array<{ quickActions: Array<{ label: string }> }>;
+    };
+    const slotLabel = dateBody.messages.at(-1)?.quickActions[0]?.label ?? null;
+    assert.ok(slotLabel);
+
+    for (const text of [slotLabel, 'Camila Torres', '+54 9 291 123 4567']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+        payload: {
+          sessionToken: created.conversation.sessionToken,
+          text,
+        },
+      });
+      assert.equal(response.statusCode, 200);
+
+      if (text === '+54 9 291 123 4567') {
+        const body = response.json() as {
+          conversation: { metadata?: { publicTurnoId?: string | null; publicBookingRequestId?: string | null } };
+          messages: Array<{ textBody: string | null; visualState?: string | null }>;
+        };
+        const turnoId = body.conversation.metadata?.publicTurnoId ?? null;
+        assert.ok(turnoId);
+        assert.equal(body.conversation.metadata?.publicBookingRequestId ?? null, null);
+        assert.equal(body.messages.at(-1)?.textBody, '¡Listo! Tu turno quedó confirmado.');
+      }
+    }
+
+    const turnos = await prisma.turno.findMany({ where: { barberiaId: fixture.barberiaId } });
+    assert.equal(turnos.length, 1);
+    const turno = turnos[0]!;
+    assert.equal(turno.estado, 'CONFIRMADO');
+    assert.equal(turno.source, 'PUBLIC_LANDING');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId, status: 'PENDING' } }), 0);
+    assert.equal(await prisma.venta.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.movimientoCaja.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+
+    const thread = await prisma.conversationThread.findUniqueOrThrow({
+      where: { id: created.conversation.id },
+      select: { provider: true, mode: true, metadataJson: true },
+    });
+    assert.equal(thread.provider, 'INTERNAL');
+    assert.equal(thread.mode, 'RESOLVED');
+    const metadata = thread.metadataJson as { publicTurnoId?: string | null; publicBookingRequestId?: string | null } | null;
+    assert.equal(metadata?.publicTurnoId, turno.id);
+    assert.equal(metadata?.publicBookingRequestId ?? null, null);
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/me/conversations?channel=LANDING_ASSISTANT',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: null }),
+    });
+    assert.equal(listResponse.statusCode, 200);
+    const listBody = listResponse.json() as {
+      items: Array<{
+        id: string;
+        channel: string;
+        metadataJson?: unknown;
+        requestSummary?: unknown;
+        appointmentSummary?: {
+          turnoId: string;
+          appointmentStatus: string;
+          startsAt: string;
+          serviceName: string;
+          professionalName: string | null;
+          branchName: string | null;
+          customerName: string | null;
+          customerPhone: string | null;
+        } | null;
+      }>;
+    };
+    const listedThread = listBody.items.find((item) => item.id === created.conversation.id) ?? null;
+    assert.ok(listedThread);
+    assert.equal(listedThread?.channel, 'LANDING_ASSISTANT');
+    assert.equal('metadataJson' in (listedThread ?? {}), false);
+    assert.equal(listedThread?.requestSummary ?? null, null);
+    assert.equal(listedThread?.appointmentSummary?.turnoId, turno.id);
+    assert.equal(listedThread?.appointmentSummary?.appointmentStatus, 'CONFIRMADO');
+    assert.equal(listedThread?.appointmentSummary?.serviceName, service.nombre);
+    assert.equal(listedThread?.appointmentSummary?.professionalName ? listedThread.appointmentSummary.professionalName.length > 0 : true, true);
+    assert.equal(listedThread?.appointmentSummary?.branchName ? listedThread.appointmentSummary.branchName.length > 0 : true, true);
+    assert.equal(listedThread?.appointmentSummary?.customerName, 'Camila Torres');
+    assert.equal(listedThread?.appointmentSummary?.customerPhone, '+5492911234567');
+
+    const repeatedResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'hola',
+      },
+    });
+    assert.equal(repeatedResponse.statusCode, 200);
+    const repeatedBody = repeatedResponse.json() as {
+      messages: Array<{ textBody: string | null }>;
+      conversation: { metadata?: { publicTurnoId?: string | null; publicBookingRequestId?: string | null; bookingFlow?: { completed?: boolean } | null } };
+    };
+    assert.equal(repeatedBody.messages.at(-1)?.textBody, 'Tu turno ya está confirmado.');
+    assert.equal(repeatedBody.conversation.metadata?.publicTurnoId, turno.id);
+    assert.equal(repeatedBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(repeatedBody.conversation.metadata?.bookingFlow?.completed, true);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT en CALENDAR_AUTO informa falta de disponibilidad si el slot cae antes de confirmar', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_AUTO');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-booking-auto-conflict',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    for (const text of ['Reservar turno', service.nombre]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+        payload: {
+          sessionToken: created.conversation.sessionToken,
+          text,
+        },
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    const dateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: '2026-05-21',
+      },
+    });
+    assert.equal(dateResponse.statusCode, 200);
+    const dateBody = dateResponse.json() as { messages: Array<{ quickActions: Array<{ label: string }> }> };
+    const slotLabel = dateBody.messages.at(-1)?.quickActions[0]?.label ?? null;
+    assert.ok(slotLabel);
+
+    for (const text of [slotLabel, 'Camila Torres']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+        payload: {
+          sessionToken: created.conversation.sessionToken,
+          text,
+        },
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    await createConflictingTurno(fixture, { horaInicio: '15:00', horaFin: '15:30' });
+
+    const phoneResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: '+54 9 291 123 4567',
+      },
+    });
+    assert.equal(phoneResponse.statusCode, 200);
+    const phoneBody = phoneResponse.json() as {
+      messages: Array<{ textBody: string | null; visualState: string | null }>;
+      conversation: { metadata?: { publicTurnoId?: string | null; publicBookingRequestId?: string | null } };
+    };
+
+    assert.match(phoneBody.messages.at(-1)?.textBody ?? '', /ya no está disponible|no encontré horarios disponibles/i);
+    assert.equal(phoneBody.messages.at(-1)?.visualState, 'PROBLEM');
+    assert.equal(phoneBody.conversation.metadata?.publicTurnoId ?? null, null);
+    assert.equal(phoneBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT no crea solicitud conversacional cuando la landing usa bookingMode WHATSAPP', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-booking-whatsapp',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'Reservar turno',
+      },
+    });
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      messages: Array<{ textBody: string | null }>;
+    };
+
+    assert.equal(body.messages.at(-1)?.textBody, 'Este salón gestiona los turnos por WhatsApp o atención directa.');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
     await app.close();
   }

@@ -634,6 +634,72 @@ npm run test -w @barberos/web
 npm run build -w @barberos/web
 ```
 
+## 12. CONFIGURACIÓN GLOBAL Y CONFIGURACIÓN POR BARBERÍA
+
+La configuración del asistente debe dividirse en dos niveles:
+
+- A. Configuración global de plataforma, administrada por Superadmin.
+- B. Habilitación operativa por barbería/cuenta, administrada por el Owner.
+
+### Nivel Superadmin
+
+- Define el nombre comercial del asistente.
+- Define los GIFs/assets por estado visual.
+- Define textos base del bot.
+- Define comportamiento base del asistente.
+- Define estados visuales disponibles.
+- Define fallback visual si falta algún GIF.
+- Define si el asistente está disponible como feature global.
+
+Los GIFs serán provistos externamente por el equipo de BarberOS.
+
+Reglas:
+
+- no hardcodear assets en componentes de landing;
+- persistir o leer la configuración desde una configuración global del sistema.
+
+Campos globales sugeridos:
+
+- `assistantName`
+- `assistantEnabledGlobally`
+- `neutralGifUrl`
+- `restingGifUrl`
+- `waitingGifUrl`
+- `alertGifUrl`
+- `respondingGifUrl`
+- `scaredGifUrl`
+- `problemGifUrl`
+- `successGifUrl`
+- `welcomeMessage`
+- `collapsedTooltip`
+- `defaultPrimaryOptions`
+- `handoffEnabledByDefault`
+
+### Nivel Owner / configuración de landing
+
+La barbería no configura la mascota ni los GIFs.
+La barbería sólo decide si habilita o no el canal en su landing.
+
+Agregar en la sección pública de reservas / canal de gestión:
+
+- `Asistente de landing`
+  - Usa el asistente automático configurado por BarberOS para guiar reservas y consultas desde la landing.
+  - No usa WhatsApp API.
+  - Sin costo Meta por mensaje.
+  - Puede derivar a humano en `Conversaciones` si el cliente lo pide.
+  - Toggle: `Habilitar / Deshabilitar`.
+
+Mantener separado de:
+
+- `WhatsApp del salón`
+- `Correo electrónico`
+
+Regla:
+
+- Superadmin define la experiencia base del asistente.
+- Owner sólo activa o desactiva el canal en su landing.
+- No duplicar configuración visual por cuenta.
+
 ## No hacer en este slice
 
 - no crear anuncios `CTWA` todavía;

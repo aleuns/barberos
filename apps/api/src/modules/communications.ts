@@ -9,9 +9,23 @@ import {
   getConversationThreadDetail,
   getConversationThreadMessages,
   listConversationThreads,
+  resolveConversationThread,
+  returnConversationThreadToBot,
   sendConversationTextMessage,
+  takeConversationThread,
 } from '../services/conversation-engine.service';
 import { resolveWhatsAppRuntimeConfig, verifyWhatsAppWebhookSignature } from '../services/whatsapp-config.service';
+
+const conversationChannelSchema = z.enum(['WHATSAPP', 'LANDING_ASSISTANT']);
+
+const conversationsQuerySchema = z.object({
+  search: z.string().trim().min(1).optional(),
+  resolutionStatus: z.enum(['RESOLVED', 'AMBIGUOUS', 'UNRESOLVED']).optional(),
+  channel: conversationChannelSchema.optional(),
+  onlyPending: z.coerce.boolean().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
 
 const whatsappInboxThreadsQuerySchema = z.object({
   search: z.string().trim().min(1).optional(),
@@ -33,6 +47,10 @@ const whatsappInboxMessagesQuerySchema = z.object({
 const whatsappInboxSendMessageBodySchema = z.object({
   text: z.string().trim().min(1).max(4096),
 }).strict();
+
+const conversationThreadActionParamsSchema = z.object({
+  threadId: z.string().trim().min(1),
+});
 
 function readSignatureHeader(headers: Record<string, string | string[] | undefined>) {
   const candidate = headers['x-hub-signature-256'];
@@ -128,6 +146,172 @@ function summarizeWebhookPayload(payload: unknown) {
 
 export async function registerCommunicationRoutes(app: FastifyInstance) {
   const whatsappInboxAccess = [requireAuth, requireTenant, requirePermission('appointments')];
+
+  app.get('/me/conversations', { preHandler: whatsappInboxAccess }, async (request) => {
+    const query = conversationsQuerySchema.parse(request.query ?? {});
+    const isWhatsAppChannel = query.channel === 'WHATSAPP';
+
+    return listConversationThreads({
+      search: query.search ?? null,
+      resolutionStatus: query.resolutionStatus ?? null,
+      channel: query.channel ?? null,
+      onlyPending: query.onlyPending ?? false,
+      whatsappOwnerType: isWhatsAppChannel ? 'ACCOUNT' : null,
+      whatsappUseCase: isWhatsAppChannel ? 'TENANT_BOOKING' : null,
+      cuentaId: request.tenant!.accountId,
+      barberiaId: request.tenant!.barberiaId,
+      sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+      linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  });
+
+  app.get('/me/conversations/:threadId', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = conversationThreadActionParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await getConversationThreadDetail({
+        threadId: params.threadId,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos la conversación solicitada.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.get('/me/conversations/:threadId/messages', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = conversationThreadActionParamsSchema.parse(request.params ?? {});
+    const query = whatsappInboxMessagesQuerySchema.parse(request.query ?? {});
+
+    try {
+      return await getConversationThreadMessages({
+        threadId: params.threadId,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        page: query.page,
+        pageSize: query.pageSize,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos la conversación solicitada.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/me/conversations/:threadId/messages', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = conversationThreadActionParamsSchema.parse(request.params ?? {});
+    const input = whatsappInboxSendMessageBodySchema.parse(request.body ?? {});
+
+    try {
+      const detail = await getConversationThreadDetail({
+        threadId: params.threadId,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+      });
+
+      const destination = detail.thread.externalContactId
+        ?? detail.thread.participantNormalizedPhone
+        ?? detail.thread.participantPhone
+        ?? detail.thread.id;
+
+      const requiredOwnerType = detail.thread.channel === 'WHATSAPP' ? 'ACCOUNT' : undefined;
+      const useCase = detail.thread.channel === 'WHATSAPP' ? 'BOOKING' : 'GENERAL';
+
+      const result = await sendConversationTextMessage({
+        channel: detail.thread.channel as 'WHATSAPP' | 'LANDING_ASSISTANT',
+        threadId: detail.thread.id,
+        to: destination,
+        text: input.text,
+        actorKind: 'OWNER',
+        requiredOwnerType,
+        recipientScope: 'CUSTOMER_FINAL',
+        useCase,
+        requestedByUserId: request.authUser!.id,
+        participantUserId: detail.thread.participantUserId,
+        clienteId: detail.thread.clienteId,
+        barberoId: detail.thread.barberoId,
+        cuentaId: detail.thread.cuentaId,
+        barberiaId: detail.thread.barberiaId,
+        sucursalId: detail.thread.sucursalId,
+        metadata: {
+          source: 'conversations_inbox',
+        },
+      });
+
+      return reply.code(201).send({ ok: true, result });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos la conversación solicitada.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/me/conversations/:threadId/take', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = conversationThreadActionParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await takeConversationThread({
+        threadId: params.threadId,
+        requestedByUserId: request.authUser!.id,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos la conversación solicitada.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/me/conversations/:threadId/resolve', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = conversationThreadActionParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await resolveConversationThread({
+        threadId: params.threadId,
+        requestedByUserId: request.authUser!.id,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos la conversación solicitada.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/me/conversations/:threadId/return-to-bot', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = conversationThreadActionParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await returnConversationThreadToBot({
+        threadId: params.threadId,
+        requestedByUserId: request.authUser!.id,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos la conversación solicitada.' });
+      }
+
+      throw error;
+    }
+  });
 
   app.get('/me/communications/whatsapp/inbox/threads', { preHandler: whatsappInboxAccess }, async (request) => {
     const query = whatsappInboxThreadsQuerySchema.parse(request.query ?? {});

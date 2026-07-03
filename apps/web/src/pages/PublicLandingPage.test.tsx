@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
@@ -98,6 +98,32 @@ function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>
           publicBookingRequireEmail: false,
           publicBookingRequireTransactionalConsent: true,
           publicBookingAskMarketingConsent: true,
+        },
+      },
+      assistant: {
+        enabled: false,
+        assistantName: 'Brisa',
+        welcomeMessage: 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?',
+        collapsedHelpText: '¿Necesitás ayuda?',
+        handoffEnabled: true,
+        askPhoneBeforeHandoff: true,
+        defaultPrimaryOptions: [
+          'Reservar turno',
+          'Ver servicios y precios',
+          'Cambiar o cancelar turno',
+          'Consultar horarios',
+          'Hablar con el salón',
+        ],
+        accentColor: '#9a5a2b',
+        assets: {
+          GREETING: null,
+          RESTING: null,
+          WAITING: null,
+          ALERT: null,
+          RESPONDING: null,
+          SCARED: null,
+          PROBLEM: null,
+          SUCCESS: null,
         },
       },
       galleryItems: [],
@@ -233,7 +259,56 @@ function buildAvailabilityResponse(overrides?: Partial<Record<string, unknown>>)
   };
 }
 
-function renderPublicLanding(response: ReturnType<typeof buildPublicLandingResponse>) {
+function buildAssistantConversationPayload(
+  response: ReturnType<typeof buildPublicLandingResponse>,
+  overrides?: {
+    conversation?: Record<string, unknown>;
+    messages?: Array<Record<string, unknown>>;
+  },
+) {
+  return {
+    conversation: {
+      id: 'conversation-1',
+      channel: 'LANDING_ASSISTANT',
+      mode: 'BOT_ACTIVE',
+      visitorDisplayName: 'Visitante landing',
+      visitorPhone: null,
+      sessionToken: 'session-token-1',
+      assistantName: response.landing.assistant.assistantName,
+      welcomeMessage: response.landing.assistant.welcomeMessage,
+      collapsedHelpText: response.landing.assistant.collapsedHelpText,
+      accentColor: response.landing.assistant.accentColor,
+      visualAssets: response.landing.assistant.assets,
+      metadata: {
+        state: 'IDLE',
+        visitorName: null,
+        visitorPhone: null,
+        lastIntent: null,
+      },
+      ...overrides?.conversation,
+    },
+    messages: [
+      {
+        id: 'assistant-msg-1',
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        textBody: response.landing.assistant.welcomeMessage,
+        visualState: 'GREETING',
+        quickActions: response.landing.assistant.defaultPrimaryOptions.map((label: string, index: number) => ({ id: `DEFAULT_${index + 1}`, label })),
+        createdAt: '2026-07-03T10:00:00.000Z',
+      },
+      ...((overrides?.messages as Array<Record<string, unknown>> | undefined) ?? []),
+    ],
+  };
+}
+
+function renderPublicLanding(
+  response: ReturnType<typeof buildPublicLandingResponse>,
+  options?: {
+    onGet?: (url: string) => Promise<{ data: unknown }> | undefined;
+    onPost?: (url: string, body: unknown) => Promise<{ data: unknown }> | undefined;
+  },
+) {
   apiGetMock.mockImplementation((url: string) => {
     if (url === '/public/landing/by-slug/josefina') {
       return Promise.resolve({ data: response });
@@ -243,8 +318,30 @@ function renderPublicLanding(response: ReturnType<typeof buildPublicLandingRespo
       return Promise.resolve({ data: buildAvailabilityResponse({ mode: response.landing.booking.mode }) });
     }
 
+    const customResponse = options?.onGet?.(url);
+    if (customResponse) {
+      return customResponse;
+    }
+
     throw new Error(`Unexpected GET ${url}`);
   });
+
+  if (!apiPostMock.getMockImplementation()) {
+    apiPostMock.mockImplementation((url: string, body: unknown) => {
+      const customResponse = options?.onPost?.(url, body);
+      if (customResponse) {
+        return customResponse;
+      }
+
+      if (url === '/public/landing/by-slug/josefina/assistant/conversations') {
+        return Promise.resolve({
+          data: buildAssistantConversationPayload(response),
+        });
+      }
+
+      throw new Error(`Unexpected POST ${url}`);
+    });
+  }
 
   return render(
     <MemoryRouter>
@@ -278,11 +375,27 @@ async function openBookingFlow() {
   fireEvent.click(await screen.findByRole('button', { name: /10:00 - 10:30/i }));
 }
 
+async function openAssistantWidget() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Abrir asistente de landing' }));
+  await screen.findByText('Brisa');
+  return screen.getByTestId('landing-assistant-widget');
+}
+
+function expectAssistantVisualState(state: string) {
+  expect(screen.getByTestId('landing-assistant-widget').getAttribute('data-visual-state')).toBe(state);
+  expect(screen.getByTestId('landing-assistant-toggle').getAttribute('data-visual-state')).toBe(state);
+  const avatar = screen.queryByTestId('landing-assistant-avatar');
+  if (avatar) {
+    expect(avatar.getAttribute('data-visual-state')).toBe(state);
+  }
+}
+
 describe('PublicLandingPage', () => {
   beforeEach(() => {
     cleanup();
     apiGetMock.mockReset();
     apiPostMock.mockReset();
+    window.localStorage.clear();
     openMock.mockReset();
     stubMatchMedia(false);
     openMock.mockImplementation(() => ({ closed: false } as Window));
@@ -309,6 +422,1246 @@ describe('PublicLandingPage', () => {
       publicBookingEnabled: true,
       bookingPath: '/turnos/fade-studio',
     })).toBe('Barbería multi sucursal');
+  });
+
+  it('no muestra el widget si la configuración global del asistente está deshabilitada', async () => {
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: false,
+        },
+      },
+    }));
+
+    await screen.findByRole('heading', { name: 'Rulos Josefina' });
+    expect(screen.queryByTestId('landing-assistant-widget')).toBeNull();
+  });
+
+  it('muestra el widget colapsado si global + toggle están activos', async () => {
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    }));
+
+    expect(await screen.findByTestId('landing-assistant-widget')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Abrir asistente de landing' })).toBeTruthy();
+    expectAssistantVisualState('RESTING');
+  });
+
+  it('expande el chat al hacer click y muestra nombre, salón, mensaje inicial y opciones globales', async () => {
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir asistente de landing' }));
+
+    const widget = await screen.findByTestId('landing-assistant-widget');
+    expect(await screen.findByText('Brisa')).toBeTruthy();
+    expect(screen.getByText(/Rulos Josefina · atención por landing/i)).toBeTruthy();
+    expect(screen.getAllByText('Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?').length).toBeGreaterThan(0);
+    expect(within(widget).getByRole('button', { name: 'Reservar turno' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hablar con el salón' })).toBeTruthy();
+    expectAssistantVisualState('GREETING');
+  });
+
+  it('si no hay GIF neutral muestra fallback sin romper', async () => {
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+          assets: {
+            GREETING: null,
+            RESTING: null,
+            WAITING: null,
+            ALERT: null,
+            RESPONDING: null,
+            SCARED: null,
+            PROBLEM: null,
+            SUCCESS: null,
+          },
+        },
+      },
+    }));
+
+    expect(await screen.findByRole('button', { name: 'Abrir asistente de landing' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir asistente de landing' }));
+    expect(await screen.findByText('Brisa')).toBeTruthy();
+    expect(screen.queryByAltText('Brisa')).toBeNull();
+    expectAssistantVisualState('GREETING');
+  });
+
+  it('click en hablar con el salón pide nombre y luego teléfono antes del handoff real', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Hablar con el salón') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                conversation: {
+                  metadata: {
+                    state: 'AWAITING_NAME',
+                    visitorName: null,
+                    visitorPhone: null,
+                    lastIntent: 'HUMAN',
+                  },
+                },
+                messages: [
+                  {
+                    id: 'assistant-msg-2',
+                    direction: 'INBOUND',
+                    senderType: 'CUSTOMER',
+                    textBody: 'Hablar con el salón',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:00:01.000Z',
+                  },
+                  {
+                    id: 'assistant-msg-3',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.',
+                    visualState: 'ALERT',
+                    quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                    createdAt: '2026-07-03T10:00:02.000Z',
+                  },
+                ],
+              }),
+            });
+          }
+
+          if (payload.text === 'Josefina Cliente') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                conversation: {
+                  metadata: {
+                    state: 'AWAITING_PHONE',
+                    visitorName: 'Josefina Cliente',
+                    visitorPhone: null,
+                    lastIntent: 'HUMAN',
+                  },
+                },
+                messages: [
+                  {
+                    id: 'assistant-msg-2',
+                    direction: 'INBOUND',
+                    senderType: 'CUSTOMER',
+                    textBody: 'Hablar con el salón',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:00:01.000Z',
+                  },
+                  {
+                    id: 'assistant-msg-3',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.',
+                    visualState: 'ALERT',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:00:02.000Z',
+                  },
+                  {
+                    id: 'assistant-msg-4',
+                    direction: 'INBOUND',
+                    senderType: 'CUSTOMER',
+                    textBody: 'Josefina Cliente',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:00:03.000Z',
+                  },
+                  {
+                    id: 'assistant-msg-5',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Gracias. ¿Cuál es tu WhatsApp o teléfono?',
+                    visualState: 'ALERT',
+                    quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                    createdAt: '2026-07-03T10:00:04.000Z',
+                  },
+                ],
+              }),
+            });
+          }
+        }
+
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/handoff') {
+          return Promise.resolve({
+            data: buildAssistantConversationPayload(response, {
+              conversation: {
+                mode: 'HANDOFF_REQUESTED',
+                visitorDisplayName: 'Josefina Cliente',
+                visitorPhone: '+54 9 11 5555 1111',
+                metadata: {
+                  state: 'HANDED_OFF',
+                  visitorName: 'Josefina Cliente',
+                  visitorPhone: '+54 9 11 5555 1111',
+                  lastIntent: 'HUMAN',
+                },
+              },
+              messages: [
+                {
+                  id: 'assistant-msg-6',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.',
+                  visualState: 'WAITING',
+                  quickActions: [],
+                  createdAt: '2026-07-03T10:00:05.000Z',
+                },
+              ],
+            }),
+          });
+        }
+
+        return undefined;
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir asistente de landing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hablar con el salón' }));
+
+    expect(await screen.findByText('Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.')).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Josefina Cliente' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje al asistente' }));
+
+    expect(await screen.findByText('Gracias. ¿Cuál es tu WhatsApp o teléfono?')).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 11 5555 1111' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje al asistente' }));
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/assistant/conversations/conversation-1/handoff', {
+      sessionToken: 'session-token-1',
+      visitorName: 'Josefina Cliente',
+      visitorPhone: '+54 9 11 5555 1111',
+      reason: 'Hablar con el salón',
+    }));
+    expect(await screen.findByText('Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.')).toBeTruthy();
+  });
+
+  it('hace polling y muestra la respuesta del staff cuando el salón toma la conversación', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+    let pollCount = 0;
+    vi.spyOn(window, 'setInterval').mockImplementation(((callback: TimerHandler) => {
+      if (typeof callback === 'function') {
+        callback();
+      }
+      return 1 as unknown as number;
+    }) as typeof window.setInterval);
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined);
+
+    renderPublicLanding(response, {
+      onGet: (url) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1') {
+          pollCount += 1;
+          return Promise.resolve({
+            data: buildAssistantConversationPayload(response, {
+              conversation: {
+                mode: pollCount > 1 ? 'HUMAN_ACTIVE' : 'HANDOFF_REQUESTED',
+                visitorDisplayName: 'Josefina Cliente',
+                visitorPhone: '+54 9 11 5555 1111',
+                metadata: {
+                  state: 'HANDED_OFF',
+                  visitorName: 'Josefina Cliente',
+                  visitorPhone: '+54 9 11 5555 1111',
+                  lastIntent: 'HUMAN',
+                },
+              },
+              messages: [
+                {
+                  id: 'assistant-msg-6',
+                  direction: 'OUTBOUND',
+                  senderType: 'SYSTEM',
+                  textBody: 'Ahora te responde el salón.',
+                  visualState: 'SUCCESS',
+                  quickActions: [],
+                  createdAt: '2026-07-03T10:00:06.000Z',
+                },
+                ...(pollCount > 1
+                  ? [{
+                    id: 'assistant-msg-7',
+                    direction: 'OUTBOUND',
+                    senderType: 'STAFF',
+                    textBody: 'Hola, soy Carla del salón. Ya te ayudamos por acá.',
+                    visualState: 'RESPONDING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:00:07.000Z',
+                  }]
+                  : []),
+              ],
+            }),
+          });
+        }
+
+        return undefined;
+      },
+      onPost: (url) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations') {
+          return Promise.resolve({
+            data: buildAssistantConversationPayload(response, {
+              conversation: {
+                mode: 'HANDOFF_REQUESTED',
+                visitorDisplayName: 'Josefina Cliente',
+                visitorPhone: '+54 9 11 5555 1111',
+                metadata: {
+                  state: 'HANDED_OFF',
+                  visitorName: 'Josefina Cliente',
+                  visitorPhone: '+54 9 11 5555 1111',
+                  lastIntent: 'HUMAN',
+                },
+              },
+              messages: [
+                {
+                  id: 'assistant-msg-5',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.',
+                  visualState: 'WAITING',
+                  quickActions: [],
+                  createdAt: '2026-07-03T10:00:05.000Z',
+                },
+              ],
+            }),
+          });
+        }
+
+        return undefined;
+      },
+    });
+
+    const openButton = await screen.findByRole('button', { name: 'Abrir asistente de landing' });
+    fireEvent.click(openButton);
+
+    await waitFor(() => expect(screen.getByText('Ahora te responde el salón.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Hola, soy Carla del salón. Ya te ayudamos por acá.')).toBeTruthy());
+  });
+
+  it('recorre el camino feliz de Reservar turno en LANDING_ASSISTANT sin login ni pago', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      services: [
+        baseResponse.services[0],
+        {
+          ...baseResponse.services[0],
+          serviceId: 'service_2',
+          name: 'Barba prolija',
+          category: 'Barba',
+        },
+      ],
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          assistantEnabled: true,
+          assistantEntryUrl: 'https://wa.me/5491155554444?text=Hola%0AOrigen%3A%20LANDING_WHATSAPP',
+          settings: {
+            ...baseResponse.landing.booking.settings,
+            publicBookingAllowAnyBarber: true,
+          },
+        },
+        assistant: {
+          ...baseResponse.landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          switch (payload.text) {
+            case 'Reservar turno':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-book-1',
+                      direction: 'INBOUND',
+                      senderType: 'CUSTOMER',
+                      textBody: 'Reservar turno',
+                      visualState: 'WAITING',
+                      quickActions: [],
+                      createdAt: '2026-07-03T10:00:01.000Z',
+                    },
+                    {
+                      id: 'assistant-book-2',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: 'Perfecto, te ayudo a reservar.\n\n¿Qué servicio querés?',
+                      visualState: 'RESPONDING',
+                      quickActions: [
+                        { id: 'service_1', label: 'Corte y lavado' },
+                        { id: 'service_2', label: 'Barba prolija' },
+                      ],
+                      createdAt: '2026-07-03T10:00:02.000Z',
+                    },
+                  ],
+                }),
+              });
+            case 'Corte y lavado':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-service-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: '¿Con qué profesional querés atenderte?',
+                      visualState: 'WAITING',
+                      quickActions: [
+                        { id: 'ANY_BARBER', label: 'Primero disponible' },
+                        { id: 'professional_1', label: 'Lucia Gomez' },
+                      ],
+                      createdAt: '2026-07-03T10:00:03.000Z',
+                    },
+                  ],
+                }),
+              });
+            case 'Primero disponible':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-date-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: '¿Qué día te gustaría?',
+                      visualState: 'WAITING',
+                      quickActions: [],
+                      createdAt: '2026-07-03T10:00:04.000Z',
+                    },
+                  ],
+                }),
+              });
+            case '2026-07-10':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-slot-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: 'Estos horarios están disponibles:',
+                      visualState: 'WAITING',
+                      quickActions: [
+                        { id: '2026-07-10:professional_1:10:00', label: '10:00 con Lucia Gomez' },
+                        { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+                      ],
+                      createdAt: '2026-07-03T10:00:05.000Z',
+                    },
+                  ],
+                }),
+              });
+            case '10:00 con Lucia Gomez':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-name-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: '¿A nombre de quién dejamos la solicitud?',
+                      visualState: 'ALERT',
+                      quickActions: [],
+                      createdAt: '2026-07-03T10:00:06.000Z',
+                    },
+                  ],
+                }),
+              });
+            case 'Camila Torres':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      visitorName: 'Camila Torres',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-phone-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: 'Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.',
+                      visualState: 'ALERT',
+                      quickActions: [],
+                      createdAt: '2026-07-03T10:00:07.000Z',
+                    },
+                  ],
+                }),
+              });
+            case '+54 9 291 123 4567':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      visitorName: 'Camila Torres',
+                      visitorPhone: '+54 9 291 123 4567',
+                      publicBookingRequestId: 'request_1',
+                      bookingFlow: {
+                        completed: true,
+                        result: 'REQUEST',
+                      },
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-success-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'BOT',
+                      textBody: '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.',
+                      visualState: 'SUCCESS',
+                      quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                      createdAt: '2026-07-03T10:00:08.000Z',
+                    },
+                  ],
+                }),
+              });
+            case 'hola':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      visitorName: 'Camila Torres',
+                      visitorPhone: '+54 9 291 123 4567',
+                      publicBookingRequestId: 'request_1',
+                      bookingFlow: {
+                        completed: true,
+                        result: 'REQUEST',
+                      },
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [
+                    {
+                      id: 'assistant-success-repeat-1',
+                      direction: 'OUTBOUND',
+                      senderType: 'SYSTEM',
+                      textBody: 'Tu solicitud ya fue enviada al salón.',
+                      visualState: 'SUCCESS',
+                      quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                      createdAt: '2026-07-03T10:00:09.000Z',
+                    },
+                  ],
+                }),
+              });
+            default:
+              return undefined;
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    expect(within(widget).getAllByText('Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?').length).toBeGreaterThan(0);
+    expect(within(widget).getByRole('button', { name: 'Reservar turno' })).toBeTruthy();
+
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+    expect(await within(widget).findByText(/Perfecto, te ayudo a reservar/i)).toBeTruthy();
+    expectAssistantVisualState('RESPONDING');
+    fireEvent.click(within(widget).getByRole('button', { name: 'Corte y lavado' }));
+    expect(await within(widget).findByText('¿Con qué profesional querés atenderte?')).toBeTruthy();
+    expectAssistantVisualState('WAITING');
+    fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
+    expect(await within(widget).findByText('¿Qué día te gustaría?')).toBeTruthy();
+    expectAssistantVisualState('WAITING');
+
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-10' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('Estos horarios están disponibles:')).toBeTruthy();
+    expectAssistantVisualState('WAITING');
+
+    fireEvent.click(within(widget).getByRole('button', { name: '10:00 con Lucia Gomez' }));
+    expect(await within(widget).findByText('¿A nombre de quién dejamos la solicitud?')).toBeTruthy();
+
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Camila Torres' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.')).toBeTruthy();
+
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+
+    expect(await within(widget).findByText('¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.')).toBeTruthy();
+    expectAssistantVisualState('SUCCESS');
+    expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages', {
+      sessionToken: 'session-token-1',
+      text: '+54 9 291 123 4567',
+    });
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'hola' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('Tu solicitud ya fue enviada al salón.')).toBeTruthy();
+    expect(within(widget).queryByText(/¿Qué servicio querés\?/i)).toBeNull();
+    expectAssistantVisualState('SUCCESS');
+    expect(apiPostMock.mock.calls.some(([url]) => String(url).includes('booking-requests'))).toBe(false);
+    expect(openMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Mercado Pago/i)).toBeNull();
+    expect(screen.queryByText(/pagar/i)).toBeNull();
+    expect(screen.queryByText(/turno confirmado/i)).toBeNull();
+    expect(screen.queryByRole('link', { name: /iniciar sesión/i })).toBeNull();
+  });
+
+  it('confirma un turno en LANDING_ASSISTANT cuando la landing usa CALENDAR_AUTO', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_AUTO',
+          confirmationMode: 'CALENDAR_AUTO',
+          assistantEnabled: true,
+        },
+        assistant: {
+          ...baseResponse.landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          switch (payload.text) {
+            case 'Reservar turno':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-auto-book-1',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Perfecto, te ayudo a reservar.\n\n¿Qué servicio querés?',
+                    visualState: 'RESPONDING',
+                    quickActions: [{ id: 'service_1', label: 'Corte y lavado' }],
+                    createdAt: '2026-07-03T10:20:00.000Z',
+                  }],
+                }),
+              });
+            case 'Corte y lavado':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-auto-book-2',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Con qué profesional querés atenderte?',
+                    visualState: 'WAITING',
+                    quickActions: [
+                      { id: 'ANY_BARBER', label: 'Primero disponible' },
+                      { id: 'professional_1', label: 'Lucia Gomez' },
+                    ],
+                    createdAt: '2026-07-03T10:20:01.000Z',
+                  }],
+                }),
+              });
+            case 'Primero disponible':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-auto-book-3',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:02.000Z',
+                  }],
+                }),
+              });
+            case '2026-07-10':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-auto-book-4',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Estos horarios están disponibles.',
+                    visualState: 'WAITING',
+                    quickActions: [{ id: '2026-07-10:professional_1:10:00', label: '10:00 con Lucia Gomez' }],
+                    createdAt: '2026-07-03T10:20:03.000Z',
+                  }],
+                }),
+              });
+            case '10:00 con Lucia Gomez':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-auto-book-5',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿A nombre de quién dejamos el turno?',
+                    visualState: 'ALERT',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:04.000Z',
+                  }],
+                }),
+              });
+            case 'Camila Torres':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      visitorName: 'Camila Torres',
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-auto-book-6',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Pasame tu WhatsApp para enviarte la confirmación.',
+                    visualState: 'ALERT',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:05.000Z',
+                  }],
+                }),
+              });
+            case '+54 9 291 123 4567':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      visitorName: 'Camila Torres',
+                      visitorPhone: '+54 9 291 123 4567',
+                      publicTurnoId: 'turno_1',
+                      bookingFlow: {
+                        completed: true,
+                        result: 'BOOKING',
+                      },
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-auto-book-7',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¡Listo! Tu turno quedó confirmado.',
+                    visualState: 'SUCCESS',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:06.000Z',
+                  }],
+                }),
+              });
+            case 'hola':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'IDLE',
+                      visitorName: 'Camila Torres',
+                      visitorPhone: '+54 9 291 123 4567',
+                      publicTurnoId: 'turno_1',
+                      bookingFlow: {
+                        completed: true,
+                        result: 'BOOKING',
+                      },
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-auto-book-8',
+                    direction: 'OUTBOUND',
+                    senderType: 'SYSTEM',
+                    textBody: 'Tu turno ya está confirmado.',
+                    visualState: 'SUCCESS',
+                    quickActions: [{ id: 'OPEN_BOOKING_PATH', label: 'Ver opciones de cambio' }],
+                    createdAt: '2026-07-03T10:20:07.000Z',
+                  }],
+                }),
+              });
+            default:
+              return undefined;
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+    expect(await within(widget).findByText(/Perfecto, te ayudo a reservar/i)).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Corte y lavado' }));
+    expect(await within(widget).findByText('¿Con qué profesional querés atenderte?')).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
+    expect(await within(widget).findByText('¿Qué día te gustaría?')).toBeTruthy();
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-10' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('Estos horarios están disponibles.')).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: '10:00 con Lucia Gomez' }));
+    expect(await within(widget).findByText('¿A nombre de quién dejamos el turno?')).toBeTruthy();
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Camila Torres' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('Pasame tu WhatsApp para enviarte la confirmación.')).toBeTruthy();
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('¡Listo! Tu turno quedó confirmado.')).toBeTruthy();
+    expectAssistantVisualState('SUCCESS');
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'hola' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByText('Tu turno ya está confirmado.')).toBeTruthy();
+    expect(within(widget).queryByText(/¿Qué servicio querés\?/i)).toBeNull();
+    expectAssistantVisualState('SUCCESS');
+    expect(within(widget).queryByRole('button', { name: 'Abrir WhatsApp' })).toBeNull();
+  });
+
+  it('muestra sin disponibilidad con acciones para cambiar fecha o pedir handoff humano', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          switch (payload.text) {
+            case 'Reservar turno':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-book-start',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                      textBody: 'Perfecto, te ayudo a reservar.\n\n¿Qué servicio querés?',
+                    visualState: 'RESPONDING',
+                    quickActions: [{ id: 'service_1', label: 'Corte y lavado' }],
+                    createdAt: '2026-07-03T10:10:00.000Z',
+                  }],
+                }),
+              });
+            case 'Corte y lavado':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-date-start',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?',
+                    visualState: 'WAITING',
+                    quickActions: [{ id: 'professional_1', label: 'Lucia Gomez' }],
+                    createdAt: '2026-07-03T10:10:01.000Z',
+                  }],
+                }),
+              });
+            case 'Lucia Gomez':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-date-ask',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?',
+                    visualState: 'WAITING',
+                    quickActions: [{ id: 'DATE_2026_07_11', label: '2026-07-11' }],
+                    createdAt: '2026-07-03T10:10:02.000Z',
+                  }],
+                }),
+              });
+            case '2026-07-11':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-no-slots',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'No encontré horarios disponibles para esa fecha.\n\nPodés probar otra fecha o pedir hablar con el salón.',
+                    visualState: 'PROBLEM',
+                    quickActions: [
+                      { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+                      { id: 'HUMAN', label: 'Hablar con el salón' },
+                    ],
+                    createdAt: '2026-07-03T10:10:03.000Z',
+                  }],
+                }),
+              });
+            case 'Cambiar fecha':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      lastIntent: 'BOOK',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-change-date',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?',
+                    visualState: 'WAITING',
+                    quickActions: [
+                      { id: 'DATE_2026_07_12', label: '2026-07-12' },
+                      { id: 'HUMAN', label: 'Hablar con el salón' },
+                    ],
+                    createdAt: '2026-07-03T10:10:04.000Z',
+                  }],
+                }),
+              });
+            case 'Hablar con el salón':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  conversation: {
+                    metadata: {
+                      state: 'AWAITING_NAME',
+                      lastIntent: 'HUMAN',
+                    },
+                  },
+                  messages: [{
+                    id: 'assistant-human-prompt',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.',
+                    visualState: 'ALERT',
+                    quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                    createdAt: '2026-07-03T10:10:05.000Z',
+                  }],
+                }),
+              });
+            default:
+              return undefined;
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Corte y lavado' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Lucia Gomez' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: '2026-07-11' }));
+
+    expect(await within(widget).findByText(/No encontré horarios disponibles para esa fecha/i)).toBeTruthy();
+    expect(within(widget).getByText(/Podés probar otra fecha o pedir hablar con el salón/i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Cambiar fecha' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hablar con el salón' })).toBeTruthy();
+    expectAssistantVisualState('PROBLEM');
+
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cambiar fecha' }));
+    expect(await within(widget).findByText('¿Qué día te gustaría?')).toBeTruthy();
+    expectAssistantVisualState('WAITING');
+
+    fireEvent.click(within(widget).getByRole('button', { name: 'Hablar con el salón' }));
+    expect(await within(widget).findByText('Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.')).toBeTruthy();
+  });
+
+  it('permite cambiar fecha sin reiniciar servicio ni profesional y vuelve a consultar disponibilidad', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          switch (payload.text) {
+            case 'Reservar turno':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-booking-start',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                      textBody: 'Perfecto, te ayudo a reservar.\n\n¿Qué servicio querés?',
+                    visualState: 'RESPONDING',
+                    quickActions: [{ id: 'service_1', label: 'Corte y lavado' }],
+                    createdAt: '2026-07-03T10:20:00.000Z',
+                  }],
+                }),
+              });
+            case 'Corte y lavado':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-pro-ask',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Con qué profesional querés atenderte?',
+                    visualState: 'WAITING',
+                    quickActions: [{ id: 'professional_1', label: 'Lucia Gomez' }],
+                    createdAt: '2026-07-03T10:20:01.000Z',
+                  }],
+                }),
+              });
+            case 'Lucia Gomez':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-date-select',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: Lucia Gomez.',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:02.000Z',
+                  }],
+                }),
+              });
+            case '2026-07-12':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-slot-select',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Estos horarios están disponibles:',
+                    visualState: 'WAITING',
+                    quickActions: [
+                      { id: '2026-07-12:professional_1:10:00', label: '10:00 con Lucia Gomez' },
+                      { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+                    ],
+                    createdAt: '2026-07-03T10:20:03.000Z',
+                  }],
+                }),
+              });
+            case 'Cambiar fecha':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-date-reset',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:04.000Z',
+                  }],
+                }),
+              });
+            case '2026-07-13':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-slot-select-2',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Estos horarios están disponibles:',
+                    visualState: 'WAITING',
+                    quickActions: [
+                      { id: '2026-07-13:professional_1:11:00', label: '11:00 con Lucia Gomez' },
+                      { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+                    ],
+                    createdAt: '2026-07-03T10:20:05.000Z',
+                  }],
+                }),
+              });
+            default:
+              return undefined;
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Corte y lavado' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Lucia Gomez' }));
+    expect(await within(widget).findByText(/Servicio: Corte y lavado/i)).toBeTruthy();
+    expect(within(widget).getByText(/Profesional: Lucia Gomez/i)).toBeTruthy();
+
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-12' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByRole('button', { name: 'Cambiar fecha' })).toBeTruthy();
+
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cambiar fecha' }));
+    expect(await within(widget).findByText('¿Qué día te gustaría?')).toBeTruthy();
+    expect(within(widget).queryByText('¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.')).toBeNull();
+
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-13' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    expect(await within(widget).findByRole('button', { name: '11:00 con Lucia Gomez' })).toBeTruthy();
+
+    const sentTexts = apiPostMock.mock.calls
+      .filter(([url]) => url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages')
+      .map(([, payload]) => (payload as { text: string }).text);
+    expect(sentTexts).toContain('2026-07-12');
+    expect(sentTexts).toContain('2026-07-13');
+    expect(sentTexts).not.toContain('10:00 con Lucia Gomez');
+  });
+
+  it('en bookingMode WHATSAPP no crea solicitud y ofrece hablar con el salón o abrir WhatsApp', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'WHATSAPP',
+          confirmationMode: 'CALENDAR_REQUEST',
+          assistantEnabled: true,
+          assistantEntryUrl: 'https://wa.me/5491155554444?text=Hola%0AOrigen%3A%20LANDING_WHATSAPP',
+          whatsapp: '+54 9 11 5555-4444',
+        },
+        assistant: {
+          ...baseResponse.landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Reservar turno') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                messages: [{
+                  id: 'assistant-whatsapp-mode',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Este salón gestiona los turnos por WhatsApp o atención directa.',
+                  visualState: 'RESPONDING',
+                  quickActions: [
+                    { id: 'OPEN_WHATSAPP', label: 'Abrir WhatsApp' },
+                    { id: 'HUMAN', label: 'Hablar con el salón' },
+                  ],
+                  createdAt: '2026-07-03T10:30:00.000Z',
+                }],
+              }),
+            });
+          }
+
+          if (payload.text === 'Hablar con el salón') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                conversation: {
+                  metadata: {
+                    state: 'AWAITING_NAME',
+                    lastIntent: 'HUMAN',
+                  },
+                },
+                messages: [{
+                  id: 'assistant-human-handoff',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.',
+                  visualState: 'ALERT',
+                  quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                  createdAt: '2026-07-03T10:30:01.000Z',
+                }],
+              }),
+            });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+
+    expect(await within(widget).findByText('Este salón gestiona los turnos por WhatsApp o atención directa.')).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Abrir WhatsApp' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hablar con el salón' })).toBeTruthy();
+    expect(apiPostMock.mock.calls.some(([url]) => String(url).includes('booking-requests'))).toBe(false);
+
+    fireEvent.click(within(widget).getByRole('button', { name: 'Abrir WhatsApp' }));
+    expect(openMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(widget).getByRole('button', { name: 'Hablar con el salón' }));
+    expect(await within(widget).findByText('Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.')).toBeTruthy();
+    expect(apiPostMock.mock.calls.some(([url]) => String(url).includes('booking-requests'))).toBe(false);
+    expect(within(widget).queryByText('¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.')).toBeNull();
   });
 
   it('presenta WhatsApp como paso posterior y no como modo que compite con el calendario', () => {

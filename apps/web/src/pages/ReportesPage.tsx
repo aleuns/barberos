@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { EmptyState } from '../components/EmptyState';
 import { MetricCard } from '../components/MetricCard';
@@ -7,15 +8,36 @@ import { ReportCard } from '../components/ReportCard';
 import { ReportFilters } from '../components/ReportFilters';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { canUseLiveReportsPreview, getVisibleReportModules, resolveInsightsRole, type ReportModuleKey, type ReportPreviewSnapshot } from '../lib/insights';
+import { canUseLiveReportsPreview, getVisibleReportModules, resolveInsightsRole, type LandingAssistantMetricsSnapshot, type ReportModuleKey, type ReportPreviewSnapshot } from '../lib/insights';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 function currency(value: number) {
   return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
 }
 
+function resolveAssistantRange(period: string): 'today' | '7d' | '30d' {
+  if (period === 'today') {
+    return 'today';
+  }
+
+  if (period === 'week') {
+    return '7d';
+  }
+
+  return '30d';
+}
+
+function percentage(value: number | null) {
+  if (value === null || !Number.isFinite(value)) {
+    return 'Sin datos';
+  }
+
+  return `${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(value)}%`;
+}
+
 export function ReportesPage() {
   const { barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
   const modules = useMemo(() => getVisibleReportModules(role), [role]);
   const activeBranch = useMemo(
@@ -25,7 +47,9 @@ export function ReportesPage() {
   const [activeModule, setActiveModule] = useState<ReportModuleKey | null>(modules[0]?.key ?? null);
   const [filters, setFilters] = useState({ period: 'month', scope: 'active', entity: role === 'BARBERO' ? 'mine' : 'all' });
   const [loading, setLoading] = useState(true);
+  const [assistantLoading, setAssistantLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [assistantMetrics, setAssistantMetrics] = useState<LandingAssistantMetricsSnapshot | null>(null);
   const [preview, setPreview] = useState<ReportPreviewSnapshot>({
     ingresosPorDia: [],
     ingresosPorBarbero: [],
@@ -49,8 +73,10 @@ export function ReportesPage() {
   });
 
   useEffect(() => {
-    setActiveModule((current) => current && modules.some((module) => module.key === current) ? current : (modules[0]?.key ?? null));
-  }, [modules]);
+    const requestedModule = searchParams.get('module');
+    const nextModule = modules.find((module) => module.key === requestedModule)?.key ?? modules[0]?.key ?? null;
+    setActiveModule(nextModule);
+  }, [modules, searchParams]);
 
   useEffect(() => {
     if (!role || !canUseLiveReportsPreview(role)) {
@@ -90,6 +116,39 @@ export function ReportesPage() {
 
   const selectedModule = modules.find((module) => module.key === activeModule) ?? null;
 
+  useEffect(() => {
+    if (!selectedModule || selectedModule.key !== 'assistant' || !role || !canUseLiveReportsPreview(role)) {
+      return;
+    }
+
+    let active = true;
+    setAssistantLoading(true);
+
+    void api.get('/landing/assistant/metrics', {
+      params: { range: resolveAssistantRange(filters.period) },
+    })
+      .then((response) => {
+        if (active) {
+          setAssistantMetrics(response.data);
+        }
+      })
+      .catch((loadError) => {
+        if (active) {
+          setAssistantMetrics(null);
+          setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la actividad del asistente de landing.' }));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setAssistantLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeSucursalId, filters.period, role, selectedModule]);
+
   function renderPreview() {
     if (!selectedModule) {
       return <EmptyState title="Sin módulo disponible" description="No hay módulos de reportes habilitados para este perfil." />;
@@ -99,7 +158,7 @@ export function ReportesPage() {
       return <EmptyState title="Vista inicial por perfil" description="La estructura ya está lista para este perfil. Los gráficos y tablas se conectarán con endpoints específicos y acotados por rol." />;
     }
 
-    if (loading) {
+    if (loading && selectedModule.key !== 'assistant') {
       return (
         <div className="grid gap-4 md:grid-cols-3">
           <MetricCard title="Vista previa" value="..." helper="Cargando datos" loading />
@@ -290,6 +349,42 @@ export function ReportesPage() {
             </div>
           </div>
         ) : <EmptyState title="Sin comparativo multi sucursal" description="Cuando existan movimientos o ventas por más de una sucursal, aparecerán en este módulo." />;
+      case 'assistant': {
+        const conversion = assistantMetrics && assistantMetrics.conversationsStarted > 0
+          ? Math.round(((assistantMetrics.bookingRequestsCreated + assistantMetrics.appointmentsConfirmed) / assistantMetrics.conversationsStarted) * 100)
+          : null;
+
+        if (assistantLoading) {
+          return (
+            <div className="grid gap-4 md:grid-cols-3">
+              <MetricCard title="Asistente" value="..." helper="Cargando actividad" loading />
+              <MetricCard title="Asistente" value="..." helper="Cargando actividad" loading />
+              <MetricCard title="Asistente" value="..." helper="Cargando actividad" loading />
+            </div>
+          );
+        }
+
+        return (
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
+              <MetricCard title="Conversaciones" value={String(assistantMetrics?.conversationsStarted ?? 0)} helper="Iniciadas en el período" tone="accent" />
+              <MetricCard title="Solicitudes" value={String(assistantMetrics?.bookingRequestsCreated ?? 0)} helper="Creadas por el asistente" />
+              <MetricCard title="Turnos" value={String(assistantMetrics?.appointmentsConfirmed ?? 0)} helper="Confirmados automáticamente" />
+              <MetricCard title="Derivadas al salón" value={String(assistantMetrics?.handoffsRequested ?? 0)} helper="Requieren atención humana" tone={(assistantMetrics?.handoffsRequested ?? 0) > 0 ? 'warning' : 'success'} />
+              <MetricCard title="Sin disponibilidad" value={String(assistantMetrics?.noAvailabilityCount ?? 0)} helper="Fechas sin horario disponible" />
+              <MetricCard title="Conversión" value={percentage(conversion)} helper={assistantMetrics?.conversationsStarted ? 'Solicitudes + turnos sobre conversaciones' : 'Sin datos'} />
+            </div>
+            <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+              <p className="text-sm font-semibold text-ink">Actividad y conversión del asistente de landing.</p>
+              <p className="mt-2 text-sm text-stone-600">
+                {assistantMetrics && (assistantMetrics.conversationsStarted || assistantMetrics.bookingRequestsCreated || assistantMetrics.appointmentsConfirmed || assistantMetrics.handoffsRequested || assistantMetrics.noAvailabilityCount)
+                  ? `Última actividad registrada: ${assistantMetrics.lastActivityAt ? new Date(assistantMetrics.lastActivityAt).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'sin registro reciente'}.`
+                  : 'Sin datos del asistente para el período seleccionado.'}
+              </p>
+            </div>
+          </div>
+        );
+      }
       default:
         return <EmptyState title="Módulo preparado" description="Este módulo ya está organizado por perfil y listo para incorporar filtros, tablas y exportación futura." />;
     }
@@ -319,7 +414,12 @@ export function ReportesPage() {
             <button
               key={module.key}
               type="button"
-              onClick={() => setActiveModule(module.key)}
+              onClick={() => {
+                setActiveModule(module.key);
+                const nextParams = new URLSearchParams(searchParams);
+                nextParams.set('module', module.key);
+                setSearchParams(nextParams, { replace: true });
+              }}
               className={module.key === activeModule
                 ? 'rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white'
                 : 'rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700'}

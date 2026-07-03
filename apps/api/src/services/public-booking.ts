@@ -1,4 +1,5 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
+import { buildLandingAssistantPublicConfig, getLandingAssistantPlatformConfig } from './landing-assistant-config.service';
 import { DEFAULT_BUSINESS_TIME_ZONE, buildNaiveDateStartValue, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatNaiveTimeInputValue, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
@@ -981,6 +982,17 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
         }),
       )
     : null;
+  const ownerLandingAssistantEnabled = Boolean(
+    landing.assistantConfigJson
+    && typeof landing.assistantConfigJson === 'object'
+    && !Array.isArray(landing.assistantConfigJson)
+    && landing.assistantConfigJson.enabled === true,
+  );
+  const landingAssistantConfig = buildLandingAssistantPublicConfig({
+    platformConfig: await getLandingAssistantPlatformConfig(),
+    ownerEnabled: ownerLandingAssistantEnabled,
+    accentColor: landing.primaryColor ?? account.branding?.primaryColor ?? null,
+  });
 
   return {
     account: {
@@ -1046,6 +1058,17 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
         showBookingButton: landing.showBookingButton,
         showWhatsappButton: landing.showWhatsappButton,
         settings,
+      },
+      assistant: {
+        enabled: landingAssistantConfig.enabled,
+        assistantName: landingAssistantConfig.assistantName,
+        welcomeMessage: landingAssistantConfig.welcomeMessage,
+        collapsedHelpText: landingAssistantConfig.collapsedHelpText,
+        handoffEnabled: landingAssistantConfig.handoffEnabled,
+        askPhoneBeforeHandoff: landingAssistantConfig.askPhoneBeforeHandoff,
+        defaultPrimaryOptions: landingAssistantConfig.defaultPrimaryOptions,
+        accentColor: landingAssistantConfig.accentColor,
+        assets: landingAssistantConfig.assets,
       },
     },
     branches: visibleBranches.map((branch) => ({
@@ -1514,7 +1537,7 @@ export async function confirmPublicAutoBooking(params: {
         fecha: buildNaiveDateStartValue(toDateOnly(hold.startsAt)),
         horaInicio: formatNaiveTimeInputValue(hold.startsAt),
         horaFin: formatNaiveTimeInputValue(hold.endsAt),
-        estado: settings.publicBookingDefaultAppointmentStatus,
+        estado: 'CONFIRMADO',
         estadoAtencion: 'PENDIENTE',
         estadoCobro: 'PENDIENTE',
         precioEstimado: selection.totalEstimatedPrice,
@@ -1590,6 +1613,14 @@ export async function createPublicBookingRequest(params: {
   acceptsMarketingNotifications: boolean;
   preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
   anyBarber?: boolean;
+  conversationContext?: {
+    threadId: string;
+    channel: 'WHATSAPP_CLOUD' | 'LANDING_ASSISTANT';
+    whatsappContactId?: string | null;
+    waId?: string | null;
+    occurredAt: Date;
+    confirmedAt?: Date;
+  } | null;
   whatsappConversationContext?: {
     threadId: string;
     whatsappContactId?: string | null;
@@ -1599,8 +1630,14 @@ export async function createPublicBookingRequest(params: {
   } | null;
 }) {
   await runPublicBookingMaintenance();
+  const conversationContext = params.conversationContext ?? (params.whatsappConversationContext
+    ? {
+      ...params.whatsappConversationContext,
+      channel: 'WHATSAPP_CLOUD' as const,
+    }
+    : null);
   const normalizedCustomerPhone = params.customerPhone ? validatePublicCustomerPhone(params.customerPhone) : null;
-  if (!normalizedCustomerPhone && !params.whatsappConversationContext?.whatsappContactId) {
+  if (!normalizedCustomerPhone && !conversationContext?.whatsappContactId) {
     throw new Error('Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
   }
 
@@ -1615,7 +1652,8 @@ export async function createPublicBookingRequest(params: {
   });
 
   const assistedWhatsappFlow = isAssistedWhatsappBookingFlow(params.landing);
-  const confirmedFromWhatsappConversation = Boolean(params.whatsappConversationContext);
+  const confirmedFromConversation = Boolean(conversationContext);
+  const confirmedFromWhatsappConversation = conversationContext?.channel === 'WHATSAPP_CLOUD';
 
   if (availability.mode === 'WHATSAPP' && !assistedWhatsappFlow) {
     throw new Error('La landing está configurada para derivar reservas por WhatsApp.');
@@ -1640,12 +1678,12 @@ export async function createPublicBookingRequest(params: {
         acceptsMarketingNotifications: params.acceptsMarketingNotifications,
         preferredChannel: params.preferredChannel ?? null,
         source: confirmedFromWhatsappConversation ? 'WHATSAPP' : 'PUBLIC_LANDING',
-        preserveDistinctNameOnPhoneMatch: confirmedFromWhatsappConversation,
+        preserveDistinctNameOnPhoneMatch: confirmedFromConversation,
       })
       : null;
 
-    const publicRef = assistedWhatsappFlow && !confirmedFromWhatsappConversation ? await generateUniquePublicBookingRef(tx) : null;
-    const publicRefExpiresAt = assistedWhatsappFlow && !confirmedFromWhatsappConversation
+    const publicRef = assistedWhatsappFlow && !confirmedFromConversation ? await generateUniquePublicBookingRef(tx) : null;
+    const publicRefExpiresAt = assistedWhatsappFlow && !confirmedFromConversation
       ? addMinutes(new Date(), PUBLIC_BOOKING_WHATSAPP_REF_TTL_MINUTES)
       : null;
 
@@ -1663,7 +1701,7 @@ export async function createPublicBookingRequest(params: {
         requestedStartsAt: params.requestedStartsAt,
         requestedEndsAt: addMinutes(params.requestedStartsAt, availability.totalDurationMinutes),
         message: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
-        status: confirmedFromWhatsappConversation
+        status: confirmedFromConversation
           ? 'PENDING'
           : assistedWhatsappFlow
             ? 'WAITING_WHATSAPP_CONFIRMATION'
@@ -1676,11 +1714,11 @@ export async function createPublicBookingRequest(params: {
           : assistedWhatsappFlow
             ? 'WAITING'
             : 'NONE',
-        whatsappThreadId: params.whatsappConversationContext?.threadId ?? null,
-        whatsappContactId: params.whatsappConversationContext?.whatsappContactId ?? null,
-        whatsappWaId: params.whatsappConversationContext?.waId ?? null,
-        receivedViaWhatsAppAt: params.whatsappConversationContext?.occurredAt ?? null,
-        customerConfirmedAt: params.whatsappConversationContext?.confirmedAt ?? params.whatsappConversationContext?.occurredAt ?? null,
+        whatsappThreadId: conversationContext?.threadId ?? null,
+        whatsappContactId: confirmedFromWhatsappConversation ? conversationContext?.whatsappContactId ?? null : null,
+        whatsappWaId: confirmedFromWhatsappConversation ? conversationContext?.waId ?? null : null,
+        receivedViaWhatsAppAt: confirmedFromWhatsappConversation ? conversationContext?.occurredAt ?? null : null,
+        customerConfirmedAt: conversationContext?.confirmedAt ?? conversationContext?.occurredAt ?? null,
       },
       include: {
         barber: true,

@@ -20,6 +20,8 @@ export const PUBLIC_RATE_LIMITS = {
   'booking-access:confirm': { limit: 8, windowMs: 15 * 60 * 1000 },
   'booking-access:request-change': { limit: 8, windowMs: 15 * 60 * 1000 },
   'booking-access:cancel': { limit: 8, windowMs: 15 * 60 * 1000 },
+  'landing-assistant-create': { limit: 12, windowMs: 15 * 60 * 1000 },
+  'landing-assistant-messages': { limit: 40, windowMs: 15 * 60 * 1000 },
   'whatsapp-leads': { limit: 10, windowMs: 15 * 60 * 1000 },
 } satisfies Record<string, PublicRateLimitBucket>;
 

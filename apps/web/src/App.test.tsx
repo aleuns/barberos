@@ -140,6 +140,10 @@ vi.mock('./pages/SystemMessageEnginePage', () => ({
   SystemMessageEnginePage: () => <div data-testid="system-message-engine-page">motor-mensajeria</div>,
 }));
 
+vi.mock('./pages/SystemLandingAssistantPage', () => ({
+  SystemLandingAssistantPage: () => <div data-testid="system-landing-assistant-page">asistente-landing</div>,
+}));
+
 vi.mock('./pages/SystemSecurityPage', () => ({
   SystemSecurityPage: () => <div data-testid="system-security-page">seguridad-superadmin</div>,
 }));
@@ -591,6 +595,45 @@ describe('App public landing routing', () => {
     );
 
     expect(screen.queryByTestId('system-message-engine-page')).not.toBeNull();
+  });
+
+  it('permite abrir Configuraciones > Asistente de landing para Superadmin', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = true;
+    authState.sessionMode = 'PLATFORM_SUPERADMIN';
+    authState.isPlatformSuperadmin = true;
+    authState.user = { platformRole: 'SUPERADMIN' };
+    onboardingState.completed = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/configuraciones/asistente-landing']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('system-landing-assistant-page')).not.toBeNull();
+  });
+
+  it('redirige a dashboard si un Owner intenta abrir Configuraciones > Asistente de landing', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+    authState.token = 'token';
+    authState.canAccessSystem = false;
+    authState.sessionMode = 'STANDARD';
+    authState.user = { platformRole: 'USER' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Barberia Uno', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+    onboardingState.completed = true;
+    onboardingState.skipped = true;
+
+    render(
+      <MemoryRouter initialEntries={['/app/sistema/configuraciones/asistente-landing']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('dashboard-page')).not.toBeNull();
+    expect(screen.queryByTestId('system-landing-assistant-page')).toBeNull();
   });
 
   it('redirige a dashboard si un Owner intenta abrir Configuraciones > Planes', () => {

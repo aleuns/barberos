@@ -23,6 +23,7 @@ import {
   loadPublicLandingContext,
   serializePublicLanding,
 } from '../services/public-booking';
+import { appendLandingAssistantMessage, createOrRecoverLandingAssistantConversation, getLandingAssistantConversation, requestLandingAssistantHandoff } from '../services/landing-assistant.service';
 import {
   cancelPublicBookingFromCustomerPortal,
   confirmPublicBookingCustomerPortal,
@@ -52,6 +53,31 @@ const publicBookingCustomerChangeRequestSchema = z.object({
   requestedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')).nullable(),
   requestedTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal('')).nullable(),
   confirmCancellation: z.boolean().optional().default(false),
+});
+
+const publicLandingAssistantConversationCreateSchema = z.object({
+  sessionId: z.string().trim().min(8).max(128).optional().nullable(),
+});
+
+const publicLandingAssistantConversationParamsSchema = z.object({
+  slug: z.string().trim().min(1),
+  conversationId: z.string().trim().min(1),
+});
+
+const publicLandingAssistantConversationQuerySchema = z.object({
+  sessionToken: z.string().trim().min(16),
+});
+
+const publicLandingAssistantConversationMessageSchema = z.object({
+  sessionToken: z.string().trim().min(16),
+  text: z.string().trim().min(1).max(2000),
+});
+
+const publicLandingAssistantConversationHandoffSchema = z.object({
+  sessionToken: z.string().trim().min(16),
+  visitorName: z.string().trim().min(1).max(120).optional().nullable(),
+  visitorPhone: z.string().trim().min(3).max(64).optional().nullable(),
+  reason: z.string().trim().min(1).max(500).optional().nullable(),
 });
 
 function getPublicClientKey(request: { headers: Record<string, string | string[] | undefined>; ip: string }, scope: string) {
@@ -160,6 +186,153 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     }
 
     return serializePublicLanding(landing);
+  });
+
+  app.post('/public/landing/by-slug/:slug/assistant/conversations', async (request, reply) => {
+    const params = request.params as { slug?: string };
+    const parsedSlug = landingSlugSchema.safeParse(params.slug ?? '');
+
+    if (!parsedSlug.success) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    const rateLimit = consumePublicRateLimit('landing-assistant-create', getPublicClientKey(request, parsedSlug.data));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados intentos de abrir el asistente desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const input = publicLandingAssistantConversationCreateSchema.parse(request.body ?? {});
+    const landing = await loadPublicLandingContext(parsedSlug.data);
+    if (!isPublishedLanding(landing)) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    try {
+      const conversation = await createOrRecoverLandingAssistantConversation({
+        landing,
+        sessionId: input.sessionId ?? null,
+      });
+      return reply.code(201).send(conversation);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_DISABLED') {
+        return reply.code(403).send({ message: 'El asistente de esta landing no está habilitado.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.get('/public/landing/by-slug/:slug/assistant/conversations/:conversationId', async (request, reply) => {
+    const params = publicLandingAssistantConversationParamsSchema.parse(request.params ?? {});
+    const query = publicLandingAssistantConversationQuerySchema.parse(request.query ?? {});
+    const parsedSlug = landingSlugSchema.safeParse(params.slug ?? '');
+
+    if (!parsedSlug.success) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    const landing = await loadPublicLandingContext(parsedSlug.data);
+    if (!isPublishedLanding(landing)) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    try {
+      return await getLandingAssistantConversation({
+        landing,
+        conversationId: params.conversationId,
+        sessionToken: query.sessionToken,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_FORBIDDEN') {
+        return reply.code(403).send({ message: 'No pudimos validar la sesión pública del asistente.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/public/landing/by-slug/:slug/assistant/conversations/:conversationId/messages', async (request, reply) => {
+    const params = publicLandingAssistantConversationParamsSchema.parse(request.params ?? {});
+    const input = publicLandingAssistantConversationMessageSchema.parse(request.body ?? {});
+    const parsedSlug = landingSlugSchema.safeParse(params.slug ?? '');
+
+    if (!parsedSlug.success) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    const rateLimit = consumePublicRateLimit('landing-assistant-messages', getPublicClientKey(request, parsedSlug.data));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados mensajes desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const landing = await loadPublicLandingContext(parsedSlug.data);
+    if (!isPublishedLanding(landing)) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    try {
+      return await appendLandingAssistantMessage({
+        landing,
+        conversationId: params.conversationId,
+        sessionToken: input.sessionToken,
+        text: input.text,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_FORBIDDEN') {
+        return reply.code(403).send({ message: 'No pudimos validar la sesión pública del asistente.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/public/landing/by-slug/:slug/assistant/conversations/:conversationId/handoff', async (request, reply) => {
+    const params = publicLandingAssistantConversationParamsSchema.parse(request.params ?? {});
+    const input = publicLandingAssistantConversationHandoffSchema.parse(request.body ?? {});
+    const parsedSlug = landingSlugSchema.safeParse(params.slug ?? '');
+
+    if (!parsedSlug.success) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    const rateLimit = consumePublicRateLimit('landing-assistant-messages', getPublicClientKey(request, parsedSlug.data));
+    if (!rateLimit.allowed) {
+      reply.header('Retry-After', rateLimit.retryAfterSeconds);
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: 'Hay demasiados mensajes desde esta conexión. Intentá nuevamente en unos minutos.',
+      });
+    }
+
+    const landing = await loadPublicLandingContext(parsedSlug.data);
+    if (!isPublishedLanding(landing)) {
+      return reply.notFound('Landing no encontrada');
+    }
+
+    try {
+      return await requestLandingAssistantHandoff({
+        landing,
+        conversationId: params.conversationId,
+        sessionToken: input.sessionToken,
+        visitorName: input.visitorName ?? null,
+        visitorPhone: input.visitorPhone ?? null,
+        reason: input.reason ?? null,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_FORBIDDEN') {
+        return reply.code(403).send({ message: 'No pudimos validar la sesión pública del asistente.' });
+      }
+
+      throw error;
+    }
   });
 
   app.get('/public/landing/by-slug/:slug/availability', async (request, reply) => {

@@ -7,8 +7,8 @@ type WhatsAppRuntimeOverride = {
 };
 
 export type ConversationActorKind = 'CLIENTE' | 'PROFESIONAL' | 'OWNER' | 'ADMINISTRATOR' | 'DEVOPS' | 'UNKNOWN';
-export type ConversationChannel = 'WHATSAPP';
-export type ConversationProvider = 'META_CLOUD';
+export type ConversationChannel = 'WHATSAPP' | 'LANDING_ASSISTANT';
+export type ConversationProvider = 'META_CLOUD' | 'INTERNAL';
 
 export type ConversationSendTextInput = {
   channel: ConversationChannel;
@@ -112,9 +112,27 @@ const whatsAppCloudProvider: CommunicationChannelProvider = {
   },
 };
 
+const landingAssistantInternalProvider: CommunicationChannelProvider = {
+  channel: 'LANDING_ASSISTANT',
+  provider: 'INTERNAL',
+  async sendTextMessage(input) {
+    return {
+      channel: 'LANDING_ASSISTANT',
+      provider: 'INTERNAL',
+      accepted: true,
+      externalMessageId: null,
+      externalRecipientId: input.to,
+    };
+  },
+};
+
 export function resolveCommunicationProvider(input: { channel: ConversationChannel; provider?: ConversationProvider | null }) {
   if (input.channel === 'WHATSAPP' && (!input.provider || input.provider === 'META_CLOUD')) {
     return whatsAppCloudProvider;
+  }
+
+  if (input.channel === 'LANDING_ASSISTANT' && (!input.provider || input.provider === 'INTERNAL')) {
+    return landingAssistantInternalProvider;
   }
 
   throw new Error(`No existe provider registrado para ${input.channel}:${input.provider ?? 'default'}.`);
@@ -125,6 +143,10 @@ export function listCommunicationProviders() {
     {
       channel: whatsAppCloudProvider.channel,
       provider: whatsAppCloudProvider.provider,
+    },
+    {
+      channel: landingAssistantInternalProvider.channel,
+      provider: landingAssistantInternalProvider.provider,
     },
   ];
 }
