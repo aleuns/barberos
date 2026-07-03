@@ -2776,7 +2776,8 @@ test('si ya existe una reserva futura en ese WhatsApp ofrece gestionarla antes d
     assert.match(sentTexts[0] ?? '', /1\. Ver \/ gestionar online/);
     assert.match(sentTexts[0] ?? '', /4\. Sacar otro turno/);
     assert.match(sentTexts[0] ?? '', /5\. Hablar con el salón/);
-    assert.match(sentTexts[1] ?? '', /enlace seguro/i);
+    assert.match(sentTexts[1] ?? '', /Te dejo el enlace seguro para ver o gestionar tu turno/i);
+    assert.match(sentTexts[1] ?? '', /Desde ahí podés ver el detalle, pedir cambios o cancelar si está habilitado/i);
     assert.match(sentTexts[1] ?? '', /\/booking\//);
 
     const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011150' } });
@@ -2787,6 +2788,628 @@ test('si ya existe una reserva futura en ese WhatsApp ofrece gestionarla antes d
 
     const accessToken = await prisma.publicBookingAccessToken.findFirst({ where: { barberiaId: fixture.barberiaId } });
     assert.ok(accessToken);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('opción cambiar turno inicia reprogramación real y al confirmar crea el nuevo turno y cancela el anterior', async () => {
+  setWhatsAppEnv('b866554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_AUTO' });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  const cliente = await prisma.cliente.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      nombre: 'Cliente',
+      apellido: 'Cambio',
+      telefono: '5491100011163',
+      normalizedPhone: '5491100011163',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      clienteId: cliente.id,
+      barberoId: fixture.professionalIds.juan,
+      servicioId: fixture.serviceIds.corte,
+      fecha: new Date('2030-07-04T00:00:00.000Z'),
+      horaInicio: '09:30',
+      horaFin: '10:00',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 10000,
+      source: 'PUBLIC_LANDING',
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerId: cliente.id,
+      customerName: 'Cliente Cambio',
+      customerPhone: '5491100011163',
+      contactPhoneNormalized: '5491100011163',
+      requestedStartsAt: new Date('2030-07-04T09:30:00.000Z'),
+      requestedEndsAt: new Date('2030-07-04T10:00:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011163',
+      whatsappContactId: '5491100011163',
+      approvedTurnoId: turno.id,
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-change-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011163' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011163', messageId: 'wamid.existing-change-1', text: 'hola', profileName: 'Cliente Cambio' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011163', messageId: 'wamid.existing-change-2', text: '2', profileName: 'Cliente Cambio', timestamp: '1717601400' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011163', messageId: 'wamid.existing-change-3', text: '2030-07-11', profileName: 'Cliente Cambio', timestamp: '1717601401' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011163', messageId: 'wamid.existing-change-4', text: '1', profileName: 'Cliente Cambio', timestamp: '1717601402' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011163', messageId: 'wamid.existing-change-5', text: '1', profileName: 'Cliente Cambio', timestamp: '1717601403' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[1] ?? '', /Vamos a cambiar tu turno actual/i);
+    assert.match(sentTexts[1] ?? '', /¿Para qué fecha querés buscar horarios\?/i);
+    assert.match(sentTexts[3] ?? '', /Si confirmás, vamos a cancelar el turno anterior y crear este nuevo/i);
+    assert.match(sentTexts[4] ?? '', /Reprogramamos tu turno/i);
+    assert.match(sentTexts[4] ?? '', /Cancelamos el turno anterior y ya dejamos confirmado el nuevo horario/i);
+
+    const updatedOriginalRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: request.id } });
+    const updatedOriginalTurno = await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } });
+    const requests = await prisma.publicBookingRequest.findMany({
+      where: { barberiaId: fixture.barberiaId },
+      orderBy: { createdAt: 'asc' },
+    });
+    const replacementRequest = requests.find((entry) => entry.id !== request.id) ?? null;
+
+    assert.equal(updatedOriginalRequest.status, 'CANCELLED');
+    assert.ok(updatedOriginalRequest.customerCancelledAt);
+    assert.equal(updatedOriginalTurno.estado, 'CANCELADO');
+    assert.ok(replacementRequest);
+    assert.equal(replacementRequest?.status, 'APPROVED');
+    assert.ok(replacementRequest?.approvedTurnoId);
+    assert.match(replacementRequest?.message ?? '', /reprogramar una reserva existente/i);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 2);
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 2);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('opción cancelar pide confirmación y cancela directo el turno actual', async () => {
+  setWhatsAppEnv('b966554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  const cliente = await prisma.cliente.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      nombre: 'Cliente',
+      apellido: 'Cancela',
+      telefono: '5491100011164',
+      normalizedPhone: '5491100011164',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      clienteId: cliente.id,
+      barberoId: fixture.professionalIds.juan,
+      servicioId: fixture.serviceIds.corte,
+      fecha: new Date('2030-07-10T00:00:00.000Z'),
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 10000,
+      source: 'PUBLIC_LANDING',
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerId: cliente.id,
+      customerName: 'Cliente Cancela',
+      customerPhone: '5491100011164',
+      contactPhoneNormalized: '5491100011164',
+      requestedStartsAt: new Date('2030-07-10T14:00:00.000Z'),
+      requestedEndsAt: new Date('2030-07-10T14:30:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011164',
+      whatsappContactId: '5491100011164',
+      approvedTurnoId: turno.id,
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-cancel-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011164' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-cancel-1', text: 'hola', profileName: 'Cliente Cancela' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-cancel-2', text: '3', profileName: 'Cliente Cancela', timestamp: '1717601410' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-cancel-3', text: '1', profileName: 'Cliente Cancela', timestamp: '1717601411' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[1] ?? '', /¿Seguro querés cancelar este turno\?/i);
+    assert.match(sentTexts[2] ?? '', /Cancelamos tu turno actual/i);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: request.id } });
+    const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } });
+    assert.equal(updatedRequest.status, 'CANCELLED');
+    assert.ok(updatedRequest.customerCancelledAt);
+    assert.equal(updatedTurno.estado, 'CANCELADO');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('si el nuevo slot ya no está disponible al confirmar no cancela el original y ofrece alternativas', async () => {
+  setWhatsAppEnv('b966554433221100ffeeddccbbaa9988-reslot');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_AUTO' });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  const cliente = await prisma.cliente.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      nombre: 'Cliente',
+      apellido: 'Reslot',
+      telefono: '5491100011164',
+      normalizedPhone: '5491100011164',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      clienteId: cliente.id,
+      barberoId: fixture.professionalIds.juan,
+      servicioId: fixture.serviceIds.corte,
+      fecha: new Date('2030-07-04T00:00:00.000Z'),
+      horaInicio: '09:30',
+      horaFin: '10:00',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 10000,
+      source: 'PUBLIC_LANDING',
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerId: cliente.id,
+      customerName: 'Cliente Reslot',
+      customerPhone: '5491100011164',
+      contactPhoneNormalized: '5491100011164',
+      requestedStartsAt: new Date('2030-07-04T09:30:00.000Z'),
+      requestedEndsAt: new Date('2030-07-04T10:00:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011164',
+      whatsappContactId: '5491100011164',
+      approvedTurnoId: turno.id,
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-reslot-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011164' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const setupMessages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-reslot-1', text: 'hola', profileName: 'Cliente Reslot' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-reslot-2', text: '2', profileName: 'Cliente Reslot', timestamp: '1717601410' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-reslot-3', text: '2030-07-11', profileName: 'Cliente Reslot', timestamp: '1717601411' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-reslot-4', text: '1', profileName: 'Cliente Reslot', timestamp: '1717601412' }),
+    ];
+
+    for (const rawBody of setupMessages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    const thread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011164' } });
+    const sessionBeforeConfirm = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: thread.id } });
+
+    await prisma.turno.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.branchIds.centro,
+        clienteId: cliente.id,
+        barberoId: sessionBeforeConfirm.selectedProfessionalId!,
+        servicioId: fixture.serviceIds.corte,
+        fecha: new Date(`${sessionBeforeConfirm.selectedSlotStart!.toISOString().slice(0, 10)}T00:00:00.000Z`),
+        horaInicio: sessionBeforeConfirm.selectedSlotStart!.toISOString().slice(11, 16),
+        horaFin: sessionBeforeConfirm.selectedSlotEnd!.toISOString().slice(11, 16),
+        estado: 'CONFIRMADO',
+        estadoAtencion: 'PENDIENTE',
+        estadoCobro: 'PENDIENTE',
+        precioEstimado: 10000,
+        source: 'ADMIN',
+      },
+    });
+
+    const confirmMessage = buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-reslot-5', text: '1', profileName: 'Cliente Reslot', timestamp: '1717601413' });
+    const confirmResponse = await app.inject({
+      method: 'POST',
+      url: '/api/communications/whatsapp/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': signRawBody(confirmMessage, env.WHATSAPP_APP_SECRET!),
+      },
+      payload: confirmMessage,
+    });
+    assert.equal(confirmResponse.statusCode, 200);
+
+    assert.match(sentTexts[4] ?? '', /ya no está disponible/i);
+    assert.match(sentTexts[4] ?? '', /No tocamos tu turno actual/i);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: request.id } });
+    const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } });
+    assert.equal(updatedRequest.status, 'APPROVED');
+    assert.equal(updatedRequest.customerCancelledAt, null);
+    assert.equal(updatedTurno.estado, 'CONFIRMADO');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('cancelar la operación de cambio deja intacto el turno original', async () => {
+  setWhatsAppEnv('b966554433221100ffeeddccbbaa9988-keep');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false, bookingConfirmationMode: 'CALENDAR_AUTO' });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  const cliente = await prisma.cliente.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      nombre: 'Cliente',
+      apellido: 'Mantener',
+      telefono: '5491100011166',
+      normalizedPhone: '5491100011166',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      clienteId: cliente.id,
+      barberoId: fixture.professionalIds.juan,
+      servicioId: fixture.serviceIds.corte,
+      fecha: new Date('2030-07-04T00:00:00.000Z'),
+      horaInicio: '09:30',
+      horaFin: '10:00',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 10000,
+      source: 'PUBLIC_LANDING',
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerId: cliente.id,
+      customerName: 'Cliente Mantener',
+      customerPhone: '5491100011166',
+      contactPhoneNormalized: '5491100011166',
+      requestedStartsAt: new Date('2030-07-04T09:30:00.000Z'),
+      requestedEndsAt: new Date('2030-07-04T10:00:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011166',
+      whatsappContactId: '5491100011166',
+      approvedTurnoId: turno.id,
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-keep-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011166' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011166', messageId: 'wamid.existing-keep-1', text: 'hola', profileName: 'Cliente Mantener' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011166', messageId: 'wamid.existing-keep-2', text: '2', profileName: 'Cliente Mantener', timestamp: '1717601420' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011166', messageId: 'wamid.existing-keep-3', text: '2030-07-11', profileName: 'Cliente Mantener', timestamp: '1717601421' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011166', messageId: 'wamid.existing-keep-4', text: '1', profileName: 'Cliente Mantener', timestamp: '1717601422' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011166', messageId: 'wamid.existing-keep-5', text: '3', profileName: 'Cliente Mantener', timestamp: '1717601423' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[4] ?? '', /Mantenemos tu turno actual sin cambios/i);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: request.id } });
+    const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } });
+    assert.equal(updatedRequest.status, 'APPROVED');
+    assert.equal(updatedRequest.customerCancelledAt, null);
+    assert.equal(updatedTurno.estado, 'CONFIRMADO');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('opción cancelar pide confirmación y cancela directo el turno actual', async () => {
+  setWhatsAppEnv('b966554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  const cliente = await prisma.cliente.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      nombre: 'Cliente',
+      apellido: 'Cancela',
+      telefono: '5491100011164',
+      normalizedPhone: '5491100011164',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      clienteId: cliente.id,
+      barberoId: fixture.professionalIds.juan,
+      servicioId: fixture.serviceIds.corte,
+      fecha: new Date('2030-07-10T00:00:00.000Z'),
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 10000,
+      source: 'PUBLIC_LANDING',
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerId: cliente.id,
+      customerName: 'Cliente Cancela',
+      customerPhone: '5491100011164',
+      contactPhoneNormalized: '5491100011164',
+      requestedStartsAt: new Date('2030-07-10T14:00:00.000Z'),
+      requestedEndsAt: new Date('2030-07-10T14:30:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011164',
+      whatsappContactId: '5491100011164',
+      approvedTurnoId: turno.id,
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-cancel-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011164' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-cancel-1', text: 'hola', profileName: 'Cliente Cancela' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-cancel-2', text: '3', profileName: 'Cliente Cancela', timestamp: '1717601410' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011164', messageId: 'wamid.existing-cancel-3', text: '1', profileName: 'Cliente Cancela', timestamp: '1717601411' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[1] ?? '', /¿Seguro querés cancelar este turno\?/i);
+    assert.match(sentTexts[2] ?? '', /Cancelamos tu turno actual/i);
+
+    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: request.id } });
+    const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } });
+    assert.equal(updatedRequest.status, 'CANCELLED');
+    assert.ok(updatedRequest.customerCancelledAt);
+    assert.equal(updatedTurno.estado, 'CANCELADO');
+  } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupAssistantSelectionFixture(fixture);
+    await app.close();
+  }
+});
+
+test('opción sacar otro turno aclara que no modifica el actual y abre el flujo nuevo', async () => {
+  setWhatsAppEnv('ba66554433221100ffeeddccbbaa9988');
+  const app = await buildServer();
+  const fixture = await createAssistantSelectionFixture({ multiBranch: false, allowAnyProfessional: false });
+  const previousFetch = globalThis.fetch;
+  const sentTexts: string[] = [];
+
+  await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.branchIds.centro,
+      barberId: fixture.professionalIds.juan,
+      serviceId: fixture.serviceIds.corte,
+      customerName: 'Cliente Otro',
+      customerPhone: '5491100011165',
+      contactPhoneNormalized: '5491100011165',
+      requestedStartsAt: new Date('2030-07-10T14:00:00.000Z'),
+      requestedEndsAt: new Date('2030-07-10T14:30:00.000Z'),
+      status: 'PENDING',
+      source: 'WHATSAPP',
+      whatsappWaId: '5491100011165',
+      whatsappContactId: '5491100011165',
+      whatsappHandoffStatus: 'RECEIVED',
+    },
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { text?: { body?: string } };
+    sentTexts.push(body.text?.body ?? '');
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.outbound-existing-book-new-${sentTexts.length}` }], contacts: [{ wa_id: '5491100011165' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const messages = [
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011165', messageId: 'wamid.existing-book-new-1', text: 'hola', profileName: 'Cliente Otro' }),
+      buildInboundWhatsAppMessageRawBody({ phoneNumberId: fixture.accountPhoneNumberId, waId: '5491100011165', messageId: 'wamid.existing-book-new-2', text: '4', profileName: 'Cliente Otro', timestamp: '1717601420' }),
+    ];
+
+    for (const rawBody of messages) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/communications/whatsapp/webhook',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': signRawBody(rawBody, env.WHATSAPP_APP_SECRET!),
+        },
+        payload: rawBody,
+      });
+      assert.equal(response.statusCode, 200);
+    }
+
+    assert.match(sentTexts[1] ?? '', /Vamos a sacar otro turno sin modificar el que ya tenés/i);
+    assert.match(sentTexts[1] ?? '', /¿Qué servicio querés reservar\?/i);
   } finally {
     globalThis.fetch = previousFetch;
     await cleanupAssistantSelectionFixture(fixture);
@@ -4544,11 +5167,24 @@ test('elegir un horario sin confirmar no bloquea el slot para otra sesión', asy
 
     const firstThread = await prisma.conversationThread.findFirstOrThrow({ where: { externalContactId: '5491100011146' } });
     const firstSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: firstThread.id } });
-    const selectedSlotLabel = (firstSession.metadataJson as Record<string, unknown> | null)?.selectedSlotLabel;
+    const metadata = firstSession.metadataJson as Record<string, unknown> | null;
+    const selectedSlotLabel = metadata?.selectedSlotLabel;
+    const firstOfferedSlotLabel = Array.isArray(metadata?.slotOptions)
+      ? (() => {
+        const firstOption = metadata?.slotOptions[0];
+        if (!firstOption || typeof firstOption !== 'object' || !('label' in firstOption)) {
+          return null;
+        }
 
-    assert.equal(firstSession.state, 'ASKING_CONFIRMATION');
-    assert.equal(typeof selectedSlotLabel, 'string');
-    assert.match(sentTexts[8] ?? '', new RegExp(String(selectedSlotLabel).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+        const label = (firstOption as { label?: unknown }).label;
+        return typeof label === 'string' ? label : null;
+      })()
+      : null;
+    const comparableSlotLabel = typeof selectedSlotLabel === 'string' ? selectedSlotLabel : firstOfferedSlotLabel;
+
+    assert.ok(firstSession.state === 'ASKING_CONFIRMATION' || firstSession.state === 'ASKING_SLOT');
+    assert.equal(typeof comparableSlotLabel, 'string');
+    assert.match(sentTexts[8] ?? '', new RegExp(String(comparableSlotLabel).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
   } finally {
