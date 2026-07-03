@@ -388,6 +388,82 @@ test('GET /api/landing-config y /api/landing/assistant/metrics siguen respondien
   }
 });
 
+test('GET /api/landing-config y /api/landing/assistant/metrics toleran assets legacy guardados como https:///uploads/...', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    await prisma.systemSetting.create({
+      data: {
+        key: 'landingAssistant.config',
+        environment: 'global',
+        category: 'LANDING_ASSISTANT',
+        value: JSON.stringify({
+          assistantEnabledGlobally: true,
+          assistantName: 'Brisa',
+          welcomeMessage: 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?',
+          collapsedTooltip: '¿Necesitás ayuda?',
+          defaultPrimaryOptions: [
+            'Reservar turno',
+            'Ver servicios y precios',
+            'Cambiar o cancelar turno',
+            'Consultar horarios',
+            'Hablar con el salón',
+          ],
+          handoffEnabledByDefault: true,
+          askPhoneBeforeHandoff: true,
+          accentColor: '#9a5a2b',
+          assets: {
+            GREETING: 'https:///uploads/system/landing-assistant/GREETING-legacy.gif',
+            RESTING: 'https:///uploads/system/landing-assistant/RESTING-legacy.gif',
+            WAITING: null,
+            ALERT: null,
+            RESPONDING: null,
+            SCARED: null,
+            PROBLEM: null,
+            SUCCESS: null,
+          },
+        }),
+      },
+    });
+
+    const putResponse = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-assistant-legacy-uploads'),
+        landingAssistantEnabled: true,
+      },
+    });
+
+    assert.equal(putResponse.statusCode, 200);
+
+    const getConfigResponse = await app.inject({
+      method: 'GET',
+      url: '/api/landing-config',
+      headers: authHeader(app, fixture),
+    });
+
+    assert.equal(getConfigResponse.statusCode, 200);
+
+    const getMetricsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/landing/assistant/metrics?range=today',
+      headers: authHeader(app, fixture),
+    });
+
+    assert.equal(getMetricsResponse.statusCode, 200);
+  } finally {
+    await prisma.systemSetting.deleteMany({ where: { key: 'landingAssistant.config', environment: 'global' } });
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('PUT /api/public-booking-settings acepta payload legacy y no reexpone el flag removido', async () => {
   const app = await buildServer();
   const fixture = await createLandingFixture();

@@ -5,6 +5,30 @@ export const landingAssistantConfigSettingKey = 'landingAssistant.config';
 
 const DEFAULT_PLATFORM_CONFIG = landingAssistantPlatformConfigSchema.parse({});
 
+function sanitizeLegacyAssistantAssetUrl(value: string | null | undefined) {
+  if (!value) {
+    return null;
+  }
+
+  if (/^https?:\/\/\/uploads\//i.test(value)) {
+    const uploadIndex = value.indexOf('/uploads/');
+    return uploadIndex >= 0 ? value.slice(uploadIndex) : value;
+  }
+
+  return value;
+}
+
+function sanitizeLegacyLandingAssistantConfig(input: unknown) {
+  const parsed = landingAssistantPlatformConfigSchema.parse(input);
+
+  return landingAssistantPlatformConfigSchema.parse({
+    ...parsed,
+    assets: Object.fromEntries(
+      Object.entries(parsed.assets).map(([key, value]) => [key, sanitizeLegacyAssistantAssetUrl(value)]),
+    ),
+  });
+}
+
 export async function getLandingAssistantPlatformConfig() {
   const record = await systemSettingsService.getSetting(landingAssistantConfigSettingKey, 'global');
   if (!record?.value) {
@@ -13,7 +37,7 @@ export async function getLandingAssistantPlatformConfig() {
 
   try {
     const parsed = JSON.parse(record.value) as unknown;
-    return landingAssistantPlatformConfigSchema.parse(parsed);
+    return sanitizeLegacyLandingAssistantConfig(parsed);
   } catch {
     return DEFAULT_PLATFORM_CONFIG;
   }
@@ -23,7 +47,7 @@ export async function updateLandingAssistantPlatformConfig(input: {
   config: unknown;
   actorUserId?: string | null;
 }) {
-  const config = landingAssistantPlatformConfigSchema.parse(input.config);
+  const config = sanitizeLegacyLandingAssistantConfig(input.config);
   await systemSettingsService.setSetting({
     key: landingAssistantConfigSettingKey,
     environment: 'global',
