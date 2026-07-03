@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Lock,
   Megaphone,
+  MessageCircleMore,
   Package2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -174,6 +175,13 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       icon: <Inbox size={18} />,
       badgeCount: unreadByArea.appointmentRequests,
       requiredFeature: 'PUBLIC_BOOKING',
+      requiredPermission: 'appointments',
+    },
+    {
+      key: 'whatsapp',
+      label: 'WhatsApp',
+      path: '/app/whatsapp',
+      icon: <MessageCircleMore size={18} />,
       requiredPermission: 'appointments',
     },
     {

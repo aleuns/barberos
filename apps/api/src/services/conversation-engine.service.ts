@@ -1070,12 +1070,41 @@ function buildConversationThreadWhere(input: {
   participantKind?: ConversationActorKind | null;
   channel?: ConversationChannel | null;
   onlyPending?: boolean;
+  whatsappOwnerType?: 'PLATFORM' | 'ACCOUNT' | null;
+  whatsappUseCase?: string | null;
+  cuentaId?: string | null;
+  barberiaId?: string | null;
+  sucursalId?: string | null;
+  threadId?: string | null;
 }): Prisma.ConversationThreadWhereInput {
   const search = normalizeNullableString(input.search);
   const where: Prisma.ConversationThreadWhereInput = {};
 
+  if (input.threadId) {
+    where.id = input.threadId;
+  }
+
   if (input.channel) {
     where.channel = input.channel;
+  }
+
+  if (input.whatsappOwnerType || input.whatsappUseCase) {
+    where.whatsappChannel = {
+      ...(input.whatsappOwnerType ? { ownerType: input.whatsappOwnerType } : {}),
+      ...(input.whatsappUseCase ? { useCase: input.whatsappUseCase as never } : {}),
+    };
+  }
+
+  if (input.cuentaId) {
+    where.cuentaId = input.cuentaId;
+  }
+
+  if (input.barberiaId) {
+    where.barberiaId = input.barberiaId;
+  }
+
+  if (input.sucursalId) {
+    where.sucursalId = input.sucursalId;
   }
 
   if (input.participantKind) {
@@ -1109,6 +1138,12 @@ export async function listConversationThreads(input?: {
   participantKind?: ConversationActorKind | null;
   channel?: ConversationChannel | null;
   onlyPending?: boolean;
+  whatsappOwnerType?: 'PLATFORM' | 'ACCOUNT' | null;
+  whatsappUseCase?: string | null;
+  cuentaId?: string | null;
+  barberiaId?: string | null;
+  sucursalId?: string | null;
+  threadId?: string | null;
   page?: number;
   pageSize?: number;
 }) {
@@ -1121,6 +1156,12 @@ export async function listConversationThreads(input?: {
     participantKind: input?.participantKind ?? null,
     channel: input?.channel ?? null,
     onlyPending: input?.onlyPending ?? false,
+    whatsappOwnerType: input?.whatsappOwnerType ?? null,
+    whatsappUseCase: input?.whatsappUseCase ?? null,
+    cuentaId: input?.cuentaId ?? null,
+    barberiaId: input?.barberiaId ?? null,
+    sucursalId: input?.sucursalId ?? null,
+    threadId: input?.threadId ?? null,
   });
 
   const [total, items] = await prisma.$transaction([
@@ -1156,12 +1197,22 @@ export async function listConversationThreads(input?: {
       participantKind: input?.participantKind ?? null,
       channel: input?.channel ?? null,
       onlyPending: input?.onlyPending ?? false,
+      whatsappOwnerType: input?.whatsappOwnerType ?? null,
+      whatsappUseCase: input?.whatsappUseCase ?? null,
+      cuentaId: input?.cuentaId ?? null,
+      barberiaId: input?.barberiaId ?? null,
+      sucursalId: input?.sucursalId ?? null,
     },
   };
 }
 
 export async function getConversationThreadMessages(input: {
   threadId: string;
+  cuentaId?: string | null;
+  barberiaId?: string | null;
+  sucursalId?: string | null;
+  whatsappOwnerType?: 'PLATFORM' | 'ACCOUNT' | null;
+  whatsappUseCase?: string | null;
   page?: number;
   pageSize?: number;
 }) {
@@ -1169,8 +1220,17 @@ export async function getConversationThreadMessages(input: {
   const pageSize = Math.min(Math.max(input.pageSize ?? 50, 1), 200);
   const skip = (page - 1) * pageSize;
 
-  const thread = await prisma.conversationThread.findUnique({
-    where: { id: input.threadId },
+  const where = buildConversationThreadWhere({
+    threadId: input.threadId,
+    cuentaId: input.cuentaId ?? null,
+    barberiaId: input.barberiaId ?? null,
+    sucursalId: input.sucursalId ?? null,
+    whatsappOwnerType: input.whatsappOwnerType ?? null,
+    whatsappUseCase: input.whatsappUseCase ?? null,
+  });
+
+  const thread = await prisma.conversationThread.findFirst({
+    where,
     include: {
       messages: {
         orderBy: { createdAt: 'desc' },
@@ -1207,6 +1267,187 @@ export async function getConversationThreadMessages(input: {
       total,
       totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
       order: 'desc' as const,
+    },
+  };
+}
+
+export async function getConversationThreadDetail(input: {
+  threadId: string;
+  cuentaId?: string | null;
+  barberiaId?: string | null;
+  sucursalId?: string | null;
+  whatsappOwnerType?: 'PLATFORM' | 'ACCOUNT' | null;
+  whatsappUseCase?: string | null;
+}) {
+  const where = buildConversationThreadWhere({
+    threadId: input.threadId,
+    cuentaId: input.cuentaId ?? null,
+    barberiaId: input.barberiaId ?? null,
+    sucursalId: input.sucursalId ?? null,
+    whatsappOwnerType: input.whatsappOwnerType ?? null,
+    whatsappUseCase: input.whatsappUseCase ?? null,
+  });
+
+  const thread = await prisma.conversationThread.findFirst({
+    where,
+    include: {
+      messages: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      },
+      _count: {
+        select: { messages: true },
+      },
+      whatsappChannel: {
+        select: {
+          id: true,
+          ownerType: true,
+          useCase: true,
+          status: true,
+          phoneNumberId: true,
+          displayPhoneNumber: true,
+          verifiedName: true,
+        },
+      },
+      bookingSession: {
+        select: {
+          id: true,
+          state: true,
+          createdPublicBookingRequestId: true,
+          createdTurnoId: true,
+          selectedSucursalId: true,
+          customerName: true,
+          customerPhone: true,
+          handedToHumanAt: true,
+          updatedAt: true,
+        },
+      },
+    },
+  });
+
+  if (!thread) {
+    const error = new Error('THREAD_NOT_FOUND');
+    error.name = 'THREAD_NOT_FOUND';
+    throw error;
+  }
+
+  const [cliente, requestRecord, turno, sucursal] = await Promise.all([
+    thread.clienteId
+      ? prisma.cliente.findFirst({
+          where: {
+            id: thread.clienteId,
+            barberiaId: input.barberiaId ?? thread.barberiaId ?? undefined,
+          },
+          select: {
+            id: true,
+            nombre: true,
+            apellido: true,
+            telefono: true,
+            email: true,
+          },
+        })
+      : null,
+    thread.bookingSession?.createdPublicBookingRequestId
+      ? prisma.publicBookingRequest.findFirst({
+          where: {
+            id: thread.bookingSession.createdPublicBookingRequestId,
+            barberiaId: input.barberiaId ?? thread.barberiaId ?? undefined,
+          },
+          select: {
+            id: true,
+            status: true,
+            customerName: true,
+            customerPhone: true,
+            requestedStartsAt: true,
+            requestedEndsAt: true,
+            message: true,
+            approvedTurnoId: true,
+            service: {
+              select: {
+                id: true,
+                nombre: true,
+                duracionMinutos: true,
+              },
+            },
+            barber: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+              },
+            },
+            sucursal: {
+              select: {
+                id: true,
+                nombre: true,
+              },
+            },
+          },
+        })
+      : null,
+    thread.bookingSession?.createdTurnoId
+      ? prisma.turno.findFirst({
+          where: {
+            id: thread.bookingSession.createdTurnoId,
+            barberiaId: input.barberiaId ?? thread.barberiaId ?? undefined,
+          },
+          select: {
+            id: true,
+            fecha: true,
+            horaInicio: true,
+            horaFin: true,
+            estado: true,
+            estadoAtencion: true,
+            estadoCobro: true,
+            observaciones: true,
+            servicio: {
+              select: {
+                id: true,
+                nombre: true,
+                duracionMinutos: true,
+              },
+            },
+            barbero: {
+              select: {
+                id: true,
+                nombre: true,
+                apellido: true,
+              },
+            },
+            sucursal: {
+              select: {
+                id: true,
+                nombre: true,
+              },
+            },
+          },
+        })
+      : null,
+    (thread.bookingSession?.selectedSucursalId ?? thread.sucursalId)
+      ? prisma.sucursal.findFirst({
+          where: {
+            id: thread.bookingSession?.selectedSucursalId ?? thread.sucursalId ?? undefined,
+            barberiaId: input.barberiaId ?? thread.barberiaId ?? undefined,
+          },
+          select: {
+            id: true,
+            nombre: true,
+            telefono: true,
+            direccion: true,
+          },
+        })
+      : null,
+  ]);
+
+  return {
+    thread: serializeConversationThread(thread),
+    context: {
+      channel: thread.whatsappChannel,
+      bookingSession: thread.bookingSession,
+      cliente,
+      request: requestRecord,
+      turno,
+      sucursal,
     },
   };
 }

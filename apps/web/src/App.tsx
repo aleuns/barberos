@@ -35,6 +35,7 @@ import { PublicBookingPage } from './pages/PublicBookingPage';
 import { PublicBookingCustomerPortalPage } from './pages/PublicBookingCustomerPortalPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
 import { PublicBookingRequestsPage } from './pages/PublicBookingRequestsPage';
+import { WhatsAppInboxPage } from './pages/WhatsAppInboxPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ProfessionalProfilePage } from './pages/ProfessionalProfilePage';
 import { ReferralsPage } from './pages/ReferralsPage';
@@ -374,6 +375,7 @@ export default function App() {
             <Route path="compras" element={<RoleGate permission="purchases"><FeatureGate feature="PURCHASING"><ComprasPage /></FeatureGate></RoleGate>} />
             <Route path="turnos" element={<RoleGate permission="appointments"><TurnosPage /></RoleGate>} />
             <Route path="solicitudes-publicas" element={<RoleGate permission="appointments"><FeatureGate feature="PUBLIC_BOOKING"><PublicBookingRequestsPage /></FeatureGate></RoleGate>} />
+            <Route path="whatsapp" element={<RoleGate permission="appointments"><WhatsAppInboxPage /></RoleGate>} />
             <Route path="notificaciones" element={<NotificationsPage />} />
             <Route path="ventas" element={<RoleGate permission="sales"><VentasPage /></RoleGate>} />
             <Route path="caja-diaria" element={<RoleGate permission="cash"><CajaDiariaPage /></RoleGate>} />

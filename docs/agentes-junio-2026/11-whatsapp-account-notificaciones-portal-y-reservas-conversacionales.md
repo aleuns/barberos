@@ -1,4 +1,4 @@
-# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales hasta 3D
+# 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales
 
 ## Objetivo
 
@@ -8,8 +8,9 @@ Estado consolidado:
 
 - ya existe la capa `ACCOUNT` para comunicaciones transaccionales de turnos;
 - ya existe el portal seguro del cliente;
-- ya no corresponde reconstruir esa base;
-- el próximo producto más riesgoso queda acotado a turno automático opcional.
+- ya existe reserva conversacional guiada con `PublicBookingRequest` y auto-confirmación opcional;
+- ya existe gestión conversacional de reserva futura existente;
+- ya no corresponde reconstruir esa base.
 
 ## Regla madre de canales
 
@@ -35,7 +36,8 @@ ACCOUNT = número propio del salón / owner.
 - cancelaciones;
 - reprogramaciones;
 - portal seguro del cliente;
-- próximo flujo conversacional guiado de reservas.
+- flujo conversacional guiado de reservas;
+- gestión de reserva futura ya existente.
 
 Regla estricta:
 
@@ -55,6 +57,9 @@ appointment_reminder_24h
 appointment_cancelled
 appointment_rescheduled
 portal seguro
+reserva conversacional guiada
+auto-confirm opcional
+gestión conversacional de reserva existente
 no fallback a PLATFORM
 ```
 
@@ -152,6 +157,47 @@ Frase operativa:
 ```text
 Cliente cambia turno = cancelar + nueva reserva.
 Barbería reprograma turno desde agenda = appointment_rescheduled.
+```
+
+### Gestión conversacional de reserva futura existente
+
+Implementada y validada.
+
+Alcance implementado:
+
+- si el mismo WhatsApp ya tiene una reserva futura real o una `PublicBookingRequest` activa, el asistente la detecta antes de abrir otra por defecto;
+- la detección matchea por `whatsappContactId`, `waId`, teléfono normalizado del contacto, teléfono del cliente y teléfono del `Cliente` o `Turno` vinculado;
+- si la reserva ya fue aprobada y existe `Turno`, el asistente prioriza el turno real como fuente de verdad;
+- la detección corre también si la sesión previa ya quedó en `REQUEST_CREATED` o `BOOKING_CREATED`, no sólo en `STARTED`;
+- texto genérico como `hola` también debe disparar el menú de gestión si hay una reserva futura asociada;
+- no depender de `LandingConfig` para mostrar ese menú cuando ya existe una reserva futura matcheada;
+- la notificación interna nunca puede ser el único efecto: ante inbound `ACCOUNT` siempre debe haber respuesta outbound al cliente si corresponde gestión.
+
+Menú de gestión vigente:
+
+```text
+1. Ver / gestionar online
+2. Cambiar turno
+3. Cancelar turno
+4. Sacar otro turno
+5. Hablar con el salón
+```
+
+Semántica vigente por opción:
+
+- `1`: entrega el link seguro del portal para ver o gestionar online;
+- `2`: inicia reprogramación real del turno actual;
+- `3`: pide confirmación y cancela en forma directa la reserva actual;
+- `4`: inicia una reserva nueva sin modificar la actual;
+- `5`: deriva a atención humana del salón.
+
+Reglas obligatorias:
+
+```text
+"Cambiar turno" no significa dejar una nota interna.
+Reprogramar = elegir nuevo slot + confirmar + crear reemplazo + cancelar reserva anterior.
+
+Sólo usar fallback manual cuando no haya datos suficientes para automatizar.
 ```
 
 ## Lo ya construido en reservas conversacionales
@@ -400,6 +446,98 @@ npm run test:file -w @barberos/api -- src/modules/landing.config.test.ts
 npm run build -w @barberos/api
 ```
 
+### Capa 3E — reserva futura existente y gestión conversacional
+
+Implementada y validada.
+
+Objetivo:
+
+```text
+Si el cliente ya tiene una reserva futura asociada a ese WhatsApp,
+primero ofrecer gestionarla antes de abrir otra por defecto.
+```
+
+Comportamiento implementado:
+
+- al entrar un inbound `ACCOUNT`, el asistente busca una reserva futura existente asociada a esa identidad WhatsApp;
+- si la encuentra, presenta menú de gestión existente;
+- esto aplica aunque el inbound sea `hola`, `reserva`, `turno` o texto genérico;
+- si la reserva previa fue aprobada por owner y ahora existe `Turno`, el menú sigue apareciendo correctamente al reingresar;
+- si el cliente elige `4. Sacar otro turno`, se bypassa el menú existente y arranca una reserva nueva sin tocar la actual.
+
+#### Opción 2 — cambiar turno
+
+Implementada y validada con semántica final.
+
+Flujo:
+
+1. El asistente identifica la reserva actual que se va a reemplazar.
+2. Reusa `sucursal`, `servicio` y `profesional` del turno o request actual cuando están disponibles.
+3. Pide nueva fecha.
+4. Muestra horarios disponibles.
+5. El cliente elige slot.
+6. El asistente muestra confirmación explícita: si confirma, se cancela el turno anterior y se crea este nuevo.
+7. Antes de persistir el reemplazo, revalida disponibilidad del slot.
+8. Si el modo permite auto-confirmación, valida elegibilidad final y crea `Turno` nuevo.
+9. Si la nueva reserva o turno se creó bien, recién ahí cancela la reserva anterior.
+10. Si no puede automatizar por falta de datos estructurales del turno anterior, hace fallback manual registrando el pedido para el salón.
+
+Guardrails:
+
+- si el nuevo slot ya no está disponible al confirmar, no cancela el turno original;
+- si el cliente cancela la operación de cambio, el turno original queda intacto;
+- no crear duplicados si el slot cae o si la auto-confirmación se bloquea;
+- no usar `PLATFORM` como fallback;
+- no depender de `LandingConfig` cuando el caso es gestión de una reserva ya existente.
+
+Semántica de resultado:
+
+- si hubo auto-confirmación: se crea nuevo `Turno`, se cancela el anterior y el cliente recibe confirmación final por WhatsApp;
+- si sólo pudo crearse una `PublicBookingRequest`: se cancela la reserva anterior sólo después de crear esa nueva request, y el cliente queda informado de que el nuevo horario está pendiente de confirmación del salón;
+- si ni siquiera puede automatizarse el reemplazo por falta de datos del turno original: se registra pedido manual de cambio y el turno actual no se toca.
+
+#### Opción 3 — cancelar turno
+
+Implementada y validada con semántica final.
+
+Flujo:
+
+1. El asistente pide confirmación.
+2. Si el cliente confirma, cancela directamente la reserva actual.
+3. Si existe `Turno`, lo pasa a `CANCELADO`.
+4. Si existe `PublicBookingRequest`, la pasa a `CANCELLED` y marca `customerCancelledAt`.
+5. El cliente recibe confirmación final por WhatsApp.
+
+Regla vigente:
+
+```text
+La opción 3 ya no deriva al portal seguro como efecto principal.
+El portal sigue existiendo para gestión online, pero cancelar desde el menú de WhatsApp debe cancelar de verdad.
+```
+
+#### Opción 4 — sacar otro turno
+
+Implementada y validada.
+
+- inicia flujo nuevo de reserva;
+- no cancela ni modifica la reserva actual;
+- el asistente lo aclara explícitamente en la respuesta.
+
+#### Handoff humano
+
+Implementado y validado.
+
+- crea notificación interna al salón;
+- corta la automatización de esa sesión;
+- responde al cliente: `Listo, avisamos al salón. Te van a responder por este WhatsApp.`
+
+Validaciones ejecutadas sobre esta capa:
+
+```text
+npm run test:file -w @barberos/api -- src/modules/communications.whatsapp.test.ts
+npm run build -w @barberos/api
+```
+
 ## Estados sugeridos de sesión
 
 ```text
@@ -455,13 +593,20 @@ ORGANIC_WHATSAPP
 UNKNOWN
 ```
 
-## Criterios de aceptación ya cubiertos en 3D
+## Criterios de aceptación ya cubiertos
 
 - 3C, 3C.1 y 3C.2 siguen verdes sin regresiones;
 - la creación automática de turno queda detrás de configuración explícita del salón;
 - se respeta `appointmentOverlapPolicy` en la decisión final;
 - se revalida disponibilidad justo antes de crear el turno;
 - no hay duplicación de turno;
+- si existe reserva futura previa, se ofrece gestión antes de abrir otra por defecto;
+- post-aprobación owner, el mismo WhatsApp vuelve a recibir menú de gestión existente;
+- `hola` también dispara menú de gestión cuando corresponde;
+- `Cambiar turno` ya ejecuta reprogramación real y no sólo pedido manual, salvo fallback estructural;
+- `Cancelar turno` desde WhatsApp ACCOUNT ya cancela de verdad tras confirmación;
+- si el nuevo slot cae al confirmar, el turno original no se cancela;
+- si el cliente cancela la operación de cambio, el turno original queda intacto;
 - `PLATFORM` sigue fuera del flujo de reservas final del cliente;
 - BSUID-only no auto-confirma `Turno` y cae a request `PENDING`.
 
@@ -497,4 +642,5 @@ npm run build -w @barberos/web
 - no tocar pagos, caja, ventas ni Mercado Pago;
 - no crear templates avanzados por owner;
 - no enviar desde `PLATFORM` a clientes finales;
-- no crear turno automático hasta estabilizar el flujo de solicitud.
+- no inventar teléfono ni cliente falso para BSUID-only;
+- no cancelar la reserva original antes de confirmar que la nueva quedó creada.

@@ -1,7 +1,38 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
+import { requireTenant } from '../middlewares/tenant';
 import { ingestWhatsAppWebhook } from '../services/conversation-engine.service';
+import {
+  getConversationThreadDetail,
+  getConversationThreadMessages,
+  listConversationThreads,
+  sendConversationTextMessage,
+} from '../services/conversation-engine.service';
 import { resolveWhatsAppRuntimeConfig, verifyWhatsAppWebhookSignature } from '../services/whatsapp-config.service';
+
+const whatsappInboxThreadsQuerySchema = z.object({
+  search: z.string().trim().min(1).optional(),
+  resolutionStatus: z.enum(['RESOLVED', 'AMBIGUOUS', 'UNRESOLVED']).optional(),
+  onlyPending: z.coerce.boolean().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const whatsappInboxThreadParamsSchema = z.object({
+  threadId: z.string().trim().min(1),
+});
+
+const whatsappInboxMessagesQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const whatsappInboxSendMessageBodySchema = z.object({
+  text: z.string().trim().min(1).max(4096),
+}).strict();
 
 function readSignatureHeader(headers: Record<string, string | string[] | undefined>) {
   const candidate = headers['x-hub-signature-256'];
@@ -96,6 +127,141 @@ function summarizeWebhookPayload(payload: unknown) {
 }
 
 export async function registerCommunicationRoutes(app: FastifyInstance) {
+  const whatsappInboxAccess = [requireAuth, requireTenant, requirePermission('appointments')];
+
+  app.get('/me/communications/whatsapp/inbox/threads', { preHandler: whatsappInboxAccess }, async (request) => {
+    const query = whatsappInboxThreadsQuerySchema.parse(request.query ?? {});
+
+    return listConversationThreads({
+      search: query.search ?? null,
+      resolutionStatus: query.resolutionStatus ?? null,
+      channel: 'WHATSAPP',
+      onlyPending: query.onlyPending ?? false,
+      whatsappOwnerType: 'ACCOUNT',
+      whatsappUseCase: 'TENANT_BOOKING',
+      cuentaId: request.tenant!.accountId,
+      barberiaId: request.tenant!.barberiaId,
+      sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  });
+
+  app.get('/me/communications/whatsapp/inbox/threads/:threadId', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = whatsappInboxThreadParamsSchema.parse(request.params ?? {});
+
+    try {
+      return await getConversationThreadDetail({
+        threadId: params.threadId,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        whatsappOwnerType: 'ACCOUNT',
+        whatsappUseCase: 'TENANT_BOOKING',
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos el thread solicitado.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.get('/me/communications/whatsapp/inbox/threads/:threadId/messages', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = whatsappInboxThreadParamsSchema.parse(request.params ?? {});
+    const query = whatsappInboxMessagesQuerySchema.parse(request.query ?? {});
+
+    try {
+      return await getConversationThreadMessages({
+        threadId: params.threadId,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        whatsappOwnerType: 'ACCOUNT',
+        whatsappUseCase: 'TENANT_BOOKING',
+        page: query.page,
+        pageSize: query.pageSize,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos el thread solicitado.' });
+      }
+
+      throw error;
+    }
+  });
+
+  app.post('/me/communications/whatsapp/inbox/threads/:threadId/messages', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = whatsappInboxThreadParamsSchema.parse(request.params ?? {});
+    const input = whatsappInboxSendMessageBodySchema.parse(request.body ?? {});
+
+    try {
+      const detail = await getConversationThreadDetail({
+        threadId: params.threadId,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
+        sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        whatsappOwnerType: 'ACCOUNT',
+        whatsappUseCase: 'TENANT_BOOKING',
+      });
+
+      const destination = detail.thread.externalContactId
+        ?? detail.thread.participantNormalizedPhone
+        ?? detail.thread.participantPhone;
+
+      if (!destination) {
+        return reply.code(409).send({
+          code: 'THREAD_DESTINATION_MISSING',
+          message: 'El thread no tiene un destino de WhatsApp utilizable para responder.',
+        });
+      }
+
+      const result = await sendConversationTextMessage({
+        channel: 'WHATSAPP',
+        threadId: detail.thread.id,
+        to: destination,
+        text: input.text,
+        actorKind: 'OWNER',
+        requiredOwnerType: 'ACCOUNT',
+        recipientScope: 'CUSTOMER_FINAL',
+        useCase: 'BOOKING',
+        requestedByUserId: request.authUser!.id,
+        participantUserId: detail.thread.participantUserId,
+        clienteId: detail.thread.clienteId,
+        barberoId: detail.thread.barberoId,
+        cuentaId: detail.thread.cuentaId,
+        barberiaId: detail.thread.barberiaId,
+        sucursalId: detail.thread.sucursalId,
+        metadata: {
+          source: 'BARBEROS_WHATSAPP_INBOX',
+          humanInbox: true,
+        },
+      });
+
+      return {
+        ok: true,
+        result,
+      };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
+        return reply.code(404).send({ message: 'No encontramos el thread solicitado.' });
+      }
+
+      if (error instanceof Error && [
+        'WHATSAPP_ACCOUNT_CHANNEL_REQUIRED',
+        'WHATSAPP_CHANNEL_OWNER_TYPE_MISMATCH',
+      ].includes(error.name)) {
+        return reply.code(409).send({
+          code: error.name,
+          message: error.message,
+        });
+      }
+
+      throw error;
+    }
+  });
+
   await app.register(async (whatsappApp) => {
     whatsappApp.removeAllContentTypeParsers();
 

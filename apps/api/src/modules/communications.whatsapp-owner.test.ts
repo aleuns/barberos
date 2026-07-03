@@ -312,6 +312,82 @@ async function createAppointmentTestChannel(fixture: Fixture, input?: {
   });
 }
 
+async function createInboxThread(input: {
+  accountId: string;
+  barberiaId: string;
+  clienteId?: string | null;
+  displayName: string;
+  phoneNumberId: string;
+  participantPhone: string;
+  textBody: string;
+}) {
+  const sucursal = await prisma.sucursal.findFirstOrThrow({
+    where: {
+      barberiaId: input.barberiaId,
+      activa: true,
+      deleted: false,
+    },
+    select: { id: true },
+  });
+
+  const channel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      provider: 'META_CLOUD',
+      status: 'CONECTADO',
+      accountId: input.accountId,
+      barberiaId: input.barberiaId,
+      wabaId: `waba-${input.phoneNumberId}`,
+      phoneNumberId: input.phoneNumberId,
+      displayPhoneNumber: input.participantPhone,
+      verifiedName: `Salon ${input.displayName}`,
+      connectedAt: new Date(),
+    },
+  });
+
+  const occurredAt = new Date();
+  const normalizedPhone = input.participantPhone.replace(/\D/g, '');
+  const thread = await prisma.conversationThread.create({
+    data: {
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      whatsappChannelId: channel.id,
+      externalContactKey: `wa:${channel.id}:${normalizedPhone}`,
+      externalContactId: normalizedPhone,
+      displayName: input.displayName,
+      participantPhone: input.participantPhone,
+      participantNormalizedPhone: normalizedPhone,
+      participantKind: 'CLIENTE',
+      resolutionStatus: 'RESOLVED',
+      clienteId: input.clienteId ?? null,
+      cuentaId: input.accountId,
+      barberiaId: input.barberiaId,
+      sucursalId: sucursal.id,
+      lastInboundAt: occurredAt,
+      lastMessageAt: occurredAt,
+    },
+  });
+
+  await prisma.conversationMessage.create({
+    data: {
+      threadId: thread.id,
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      direction: 'INBOUND',
+      kind: 'TEXT',
+      textBody: input.textBody,
+      actorKind: 'CLIENTE',
+      clienteId: input.clienteId ?? null,
+      cuentaId: input.accountId,
+      barberiaId: input.barberiaId,
+      sucursalId: sucursal.id,
+    },
+  });
+
+  return { channel, thread, sucursalId: sucursal.id };
+}
+
 test.after(async () => {
   setWhatsAppEmbeddedSignupAdapterForTests(null);
   env.SYSTEM_SECRET_ENCRYPTION_KEY = previousEncryptionKey;
@@ -1360,6 +1436,187 @@ test('owner no puede usar el canal ACCOUNT de otro tenant', async () => {
     assert.equal(response.json().code, 'WHATSAPP_ACCOUNT_CHANNEL_NOT_CONNECTED');
     assert.equal(fetchCalled, false);
   } finally {
+    globalThis.fetch = previousFetch;
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner sólo ve threads inbox de su tenant y de canales ACCOUNT/TENANT_BOOKING', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  const ownInbox = await createInboxThread({
+    accountId: fixture.accountId,
+    barberiaId: fixture.barberiaId,
+    clienteId: fixture.clienteId,
+    displayName: 'Cliente Propio Inbox',
+    phoneNumberId: 'phone-inbox-own-1',
+    participantPhone: '+5491110000001',
+    textBody: 'Hola desde mi salón',
+  });
+
+  await createInboxThread({
+    accountId: fixture.otherAccountId,
+    barberiaId: fixture.otherBarberiaId,
+    displayName: 'Cliente Otro Tenant',
+    phoneNumberId: 'phone-inbox-other-1',
+    participantPhone: '+5491110000002',
+    textBody: 'Hola desde otro salón',
+  });
+
+  const platformChannel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'PLATFORM',
+      useCase: 'PLATFORM_COMMERCIAL',
+      provider: 'META_CLOUD',
+      status: 'CONECTADO',
+      phoneNumberId: 'phone-platform-filter-1',
+      wabaId: 'waba-platform-filter-1',
+      connectedAt: new Date(),
+    },
+  });
+
+  await prisma.conversationThread.create({
+    data: {
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      whatsappChannelId: platformChannel.id,
+      externalContactKey: `wa:${platformChannel.id}:5491110000003`,
+      externalContactId: '5491110000003',
+      displayName: 'Thread Plataforma',
+      participantPhone: '+5491110000003',
+      participantNormalizedPhone: '5491110000003',
+      participantKind: 'CLIENTE',
+      resolutionStatus: 'RESOLVED',
+      cuentaId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: ownInbox.sucursalId,
+      lastInboundAt: new Date(),
+      lastMessageAt: new Date(),
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/me/communications/whatsapp/inbox/threads',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      items: Array<{ id: string; displayName: string | null }>;
+      pagination: { total: number };
+    };
+
+    assert.equal(body.pagination.total, 1);
+    assert.deepEqual(body.items.map((item) => item.id), [ownInbox.thread.id]);
+    assert.equal(body.items[0]?.displayName, 'Cliente Propio Inbox');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('owner responde desde inbox usando el canal ACCOUNT del thread y persiste outbound', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const previousFetch = globalThis.fetch;
+  const realGetSecret = secretService.getSecret;
+  let calledUrl = '';
+  let calledBody = '';
+  let calledAuthorization = '';
+
+  const inbox = await createInboxThread({
+    accountId: fixture.accountId,
+    barberiaId: fixture.barberiaId,
+    clienteId: fixture.clienteId,
+    displayName: 'Cliente Manual Inbox',
+    phoneNumberId: 'phone-inbox-send-1',
+    participantPhone: '+5491110000004',
+    textBody: 'Necesito hablar con el salón',
+  });
+
+  await prisma.systemSecret.create({
+    data: {
+      key: 'whatsapp.access_token',
+      environment: `whatsapp-channel:${inbox.channel.id}`,
+      category: 'communications',
+      encryptedValue: 'ZW5jcnlwdGVk',
+      iv: 'aXY=',
+      authTag: 'dGFn',
+      algorithm: 'aes-256-gcm',
+      lastFour: '1234',
+    },
+  });
+
+  await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'PLATFORM',
+      useCase: 'PLATFORM_COMMERCIAL',
+      provider: 'META_CLOUD',
+      status: 'CONECTADO',
+      phoneNumberId: 'phone-platform-should-not-send',
+      wabaId: 'waba-platform-should-not-send',
+      connectedAt: new Date(),
+    },
+  });
+
+  secretService.getSecret = async () => 'account-token-inbox-1234';
+  globalThis.fetch = (async (input, init) => {
+    calledUrl = String(input);
+    calledBody = String(init?.body ?? '');
+    calledAuthorization = String((init?.headers as Record<string, string> | undefined)?.Authorization ?? '');
+    return new Response(JSON.stringify({
+      messages: [{ id: 'wamid.inbox-outbound-1' }],
+      contacts: [{ wa_id: '5491110000004' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/me/communications/whatsapp/inbox/threads/${inbox.thread.id}/messages`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+      payload: {
+        text: 'Te respondemos por acá. ¿Preferís reprogramar o cancelar?',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(calledUrl, /phone-inbox-send-1\/messages/);
+    assert.doesNotMatch(calledUrl, /phone-platform-should-not-send/);
+    assert.match(calledAuthorization, /^Bearer account-token-inbox-1234$/);
+    assert.match(calledBody, /Te respondemos por acá\. ¿Preferís reprogramar o cancelar\?/);
+
+    const outboundMessages = await prisma.conversationMessage.findMany({
+      where: {
+        threadId: inbox.thread.id,
+        direction: 'OUTBOUND',
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        textBody: true,
+        actorKind: true,
+        externalMessageId: true,
+      },
+    });
+
+    assert.equal(outboundMessages.length, 1);
+    assert.equal(outboundMessages[0]?.textBody, 'Te respondemos por acá. ¿Preferís reprogramar o cancelar?');
+    assert.equal(outboundMessages[0]?.actorKind, 'OWNER');
+    assert.equal(outboundMessages[0]?.externalMessageId, 'wamid.inbox-outbound-1');
+  } finally {
+    secretService.getSecret = realGetSecret;
     globalThis.fetch = previousFetch;
     await cleanupFixture(fixture);
     await app.close();
