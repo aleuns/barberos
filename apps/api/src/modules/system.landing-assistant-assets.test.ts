@@ -242,7 +242,7 @@ test('rechaza archivo demasiado grande para asset global del asistente', async (
     const multipart = buildMultipartPayload({
       fileName: 'big.gif',
       contentType: 'image/gif',
-      content: Buffer.alloc(2 * 1024 * 1024 + 1, 'a'),
+      content: Buffer.alloc(Math.floor(3.2 * 1024 * 1024) + 1, 'a'),
     });
 
     const response = await app.inject({

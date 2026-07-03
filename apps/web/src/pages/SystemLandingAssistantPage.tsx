@@ -44,7 +44,8 @@ const suggestedOptions = [
 
 const acceptedAssetTypes = ['image/gif', 'image/webp', 'image/png', 'image/jpeg'];
 const acceptedAssetTypesLabel = 'GIF, WEBP, PNG o JPG';
-const maxAssetFileSize = 2 * 1024 * 1024;
+const maxAssetFileSize = Math.floor(3.2 * 1024 * 1024);
+const assistantAssetSurfaceColor = '#ecebe7';
 
 function cloneConfig(config: LandingAssistantPlatformConfig): LandingAssistantPlatformConfig {
   return {
@@ -192,7 +193,7 @@ export function SystemLandingAssistantPage() {
     }
 
     if (file.size > maxAssetFileSize) {
-      setAssetErrors((current) => ({ ...current, [key]: 'El asset debe pesar menos de 2 MB.' }));
+      setAssetErrors((current) => ({ ...current, [key]: 'El asset debe pesar menos de 3.2 MB.' }));
       return;
     }
 
@@ -414,9 +415,9 @@ export function SystemLandingAssistantPage() {
                         <p className="text-sm font-semibold text-ink">{field.label}</p>
                         <p className="mt-1 text-xs text-stone-500">Estado {field.key}</p>
                       </div>
-                      <div className="h-20 w-20 overflow-hidden rounded-2xl border border-stone-200 bg-white">
+                      <div className="h-20 w-20 overflow-hidden rounded-2xl border border-stone-200" style={{ backgroundColor: assistantAssetSurfaceColor }}>
                         {previewUrl ? (
-                          <img src={previewUrl || undefined} alt={field.label} className="h-full w-full object-cover" />
+                          <img src={previewUrl || undefined} alt={field.label} className="h-full w-full object-contain p-1" />
                         ) : (
                           <div className="grid h-full w-full place-items-center px-2 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-400">Fallback</div>
                         )}
@@ -452,7 +453,7 @@ export function SystemLandingAssistantPage() {
                       aria-label={`Subir asset ${field.label}`}
                       onChange={(event) => handleAssetInputChange(field.key, event)}
                     />
-                    <p className="mt-3 text-xs text-stone-500">{hasAsset ? 'Asset global activo.' : field.fallbackLabel} {acceptedAssetTypesLabel}. Máximo 2 MB.</p>
+                    <p className="mt-3 text-xs text-stone-500">{hasAsset ? 'Asset global activo.' : field.fallbackLabel} {acceptedAssetTypesLabel}. Máximo 3.2 MB.</p>
                     {value ? <p className="mt-2 break-all text-[11px] text-stone-400">URL actual: {value}</p> : null}
                     <details className="mt-3 rounded-2xl border border-stone-200 bg-white p-3">
                       <summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Modo avanzado: URL manual</summary>

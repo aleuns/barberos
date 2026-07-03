@@ -196,6 +196,7 @@ export function LandingAssistantWidget({
   salonName?: string | null;
   openWhatsappUrl?: string | null;
 }) {
+  const assistantSurfaceColor = '#ecebe7';
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -364,12 +365,13 @@ export function LandingAssistantWidget({
           <div className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-3 transition-colors duration-300" style={{ backgroundColor: `${accentColor}14` }}>
             <div className="flex min-w-0 items-center gap-3">
               <div
-                className={`grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-br transition-all duration-300 ${widgetVisualDescriptor.ringClass} ${widgetVisualDescriptor.bubbleClass}`}
+                className={`grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/90 transition-all duration-300 ${widgetVisualDescriptor.ringClass}`}
                 data-testid="landing-assistant-avatar"
                 data-visual-state={widgetVisualState}
+                style={{ backgroundColor: assistantSurfaceColor }}
               >
                 {widgetVisualAsset ? (
-                  <img src={resolveAssetUrl(widgetVisualAsset) || undefined} alt={assistant.assistantName} className="h-full w-full object-cover" />
+                  <img src={resolveAssetUrl(widgetVisualAsset) || undefined} alt={assistant.assistantName} className="h-full w-full object-contain p-1" />
                 ) : (
                   <MessageCircleMore size={22} style={{ color: accentColor }} />
                 )}
@@ -392,7 +394,7 @@ export function LandingAssistantWidget({
             </button>
           </div>
 
-          <div className="max-h-[55vh] min-h-[18rem] space-y-3 overflow-y-auto bg-stone-50 px-4 py-4">
+          <div className="max-h-[55vh] min-h-[18rem] space-y-3 overflow-y-auto px-4 py-4" style={{ backgroundColor: assistantSurfaceColor }}>
             {loading && messages.length === 0 ? <p className="text-sm text-stone-500">Iniciando asistente...</p> : null}
             {!loading && messages.length === 0 ? (
               <div className="rounded-[1.25rem] rounded-bl-md border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
@@ -427,13 +429,14 @@ export function LandingAssistantWidget({
             </div>
           ) : null}
 
-          <div className="border-t border-stone-200 bg-white px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className="border-t border-stone-200 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" style={{ backgroundColor: assistantSurfaceColor }}>
             <div className="flex items-end gap-2">
               <textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 placeholder="Escribí tu mensaje..."
                 className="min-h-[52px] flex-1 resize-none rounded-2xl border border-stone-300 px-4 py-3 text-sm text-ink outline-none transition focus:border-copper"
+                style={{ backgroundColor: assistantSurfaceColor }}
               />
               <button
                 type="button"
@@ -463,13 +466,14 @@ export function LandingAssistantWidget({
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
-          className={`grid h-16 w-16 place-items-center overflow-hidden rounded-full border border-white/80 bg-white shadow-[0_18px_48px_rgba(28,20,12,0.24)] transition-all duration-300 ${widgetVisualDescriptor.ringClass}`}
+          className={`grid h-14 w-14 place-items-center overflow-hidden rounded-full border border-white/80 shadow-[0_18px_48px_rgba(28,20,12,0.24)] transition-all duration-300 ${widgetVisualDescriptor.ringClass}`}
           aria-label={open ? 'Minimizar asistente de landing' : 'Abrir asistente de landing'}
           data-testid="landing-assistant-toggle"
           data-visual-state={widgetVisualState}
+          style={{ backgroundColor: assistantSurfaceColor }}
         >
           {widgetVisualAsset ? (
-            <img src={resolveAssetUrl(widgetVisualAsset) || undefined} alt={assistant.assistantName} className="h-full w-full object-cover" />
+            <img src={resolveAssetUrl(widgetVisualAsset) || undefined} alt={assistant.assistantName} className="h-full w-full object-contain p-1" />
           ) : (
             <div className={`grid h-full w-full place-items-center text-white transition-all duration-300 ${widgetVisualState === 'WAITING' || widgetVisualState === 'RESPONDING' ? 'scale-[1.02]' : ''}`} style={{ backgroundColor: accentColor }}>
               <MessageCircleMore size={26} />

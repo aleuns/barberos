@@ -64,7 +64,7 @@ export async function buildServer() {
 
   await app.register(multipart, {
     limits: {
-      fileSize: 2 * 1024 * 1024,
+      fileSize: Math.floor(3.2 * 1024 * 1024),
       files: 1,
     },
   });
