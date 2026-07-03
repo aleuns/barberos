@@ -19,6 +19,8 @@ type ThreadListItem = {
   sucursalId: string | null;
   lastMessageAt: string | null;
   messageCount: number | null;
+  pendingHuman: boolean | null;
+  unreadCount: number | null;
   lastMessage: {
     id: string;
     direction: ConversationDirection;
@@ -97,6 +99,8 @@ type ThreadDetailResponse = {
     request: {
       id: string;
       status: string;
+      publicRef: string | null;
+      whatsappThreadId: string | null;
       customerName: string;
       customerPhone: string | null;
       requestedStartsAt: string;
@@ -220,6 +224,27 @@ function resolveSessionLabel(state: BookingSessionState | null | undefined) {
     default:
       return state ?? 'Sin sesión';
   }
+}
+
+function resolveThreadStatusBadge(input: { pendingHuman: boolean | null; unreadCount: number | null; sessionState?: BookingSessionState | null }) {
+  if (input.pendingHuman || input.sessionState === 'HANDED_TO_HUMAN') {
+    return {
+      label: 'Esperando humano',
+      className: 'border-amber-200 bg-amber-50 text-amber-900',
+    };
+  }
+
+  if ((input.unreadCount ?? 0) > 0) {
+    return {
+      label: 'Sin leer',
+      className: 'border-sky-200 bg-sky-50 text-sky-900',
+    };
+  }
+
+  return {
+    label: 'Al día',
+    className: 'border-stone-200 bg-stone-50 text-stone-700',
+  };
 }
 
 export function WhatsAppInboxPage() {
@@ -410,6 +435,11 @@ export function WhatsAppInboxPage() {
             <div className="space-y-3">
               {threads.map((thread) => {
                 const active = thread.id === selectedThreadId;
+                const statusBadge = resolveThreadStatusBadge({
+                  pendingHuman: thread.pendingHuman,
+                  unreadCount: thread.unreadCount,
+                  sessionState: detail?.thread.id === thread.id ? detail.context.bookingSession?.state : null,
+                });
                 return (
                   <button
                     key={thread.id}
@@ -428,13 +458,18 @@ export function WhatsAppInboxPage() {
                         <p className="truncate text-sm font-semibold text-ink">{thread.displayName || thread.participantPhone || 'Contacto sin nombre'}</p>
                         <p className="mt-1 truncate text-xs text-stone-500">{thread.participantPhone || thread.participantNormalizedPhone || 'Sin teléfono visible'}</p>
                       </div>
-                      <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveResolutionTone(thread.resolutionStatus)}`}>
-                        {resolveResolutionLabel(thread.resolutionStatus)}
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveResolutionTone(thread.resolutionStatus)}`}>
+                          {resolveResolutionLabel(thread.resolutionStatus)}
+                        </span>
+                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${statusBadge.className}`}>
+                          {statusBadge.label}
+                        </span>
+                      </div>
                     </div>
                     <p className="mt-3 line-clamp-2 text-sm leading-5 text-stone-600">{thread.lastMessage?.textBody || 'Sin mensaje visible todavía.'}</p>
                     <div className="mt-3 flex items-center justify-between text-xs text-stone-500">
-                      <span>{thread.messageCount ?? 0} mensajes</span>
+                      <span>{thread.messageCount ?? 0} mensajes{(thread.unreadCount ?? 0) > 0 ? ` · ${thread.unreadCount} sin leer` : ''}</span>
                       <span>{formatDateTime(thread.lastMessageAt)}</span>
                     </div>
                   </button>
@@ -564,8 +599,8 @@ export function WhatsAppInboxPage() {
                       <p className="mt-1 text-sm text-stone-500">Profesional: {detail.context.request.barber.nombre} {detail.context.request.barber.apellido}</p>
                     ) : null}
                     {detail.context.request.id ? (
-                      <Link to="/app/solicitudes-publicas" className="mt-3 inline-flex text-sm font-semibold text-copper transition hover:text-ink">
-                        Abrir solicitudes
+                      <Link to={`/app/solicitudes-publicas?requestId=${encodeURIComponent(detail.context.request.id)}`} className="mt-3 inline-flex text-sm font-semibold text-copper transition hover:text-ink">
+                        Ver solicitud
                       </Link>
                     ) : null}
                   </>
@@ -585,8 +620,8 @@ export function WhatsAppInboxPage() {
                     <p className="mt-1 text-sm text-stone-600">{formatAbsoluteDate(detail.context.turno.fecha)} · {detail.context.turno.horaInicio} a {detail.context.turno.horaFin}</p>
                     <p className="mt-1 text-sm text-stone-500">Estado: {detail.context.turno.estado}</p>
                     <p className="mt-1 text-sm text-stone-500">Profesional: {detail.context.turno.barbero.nombre} {detail.context.turno.barbero.apellido}</p>
-                    <Link to="/app/turnos" className="mt-3 inline-flex text-sm font-semibold text-copper transition hover:text-ink">
-                      Abrir agenda
+                    <Link to={`/app/turnos?appointmentDate=${encodeURIComponent(detail.context.turno.fecha.slice(0, 10))}&openNewAppointment=1&appointmentStart=${encodeURIComponent(detail.context.turno.horaInicio)}&appointmentEnd=${encodeURIComponent(detail.context.turno.horaFin)}&appointmentBarberId=${encodeURIComponent(detail.context.turno.barbero.id)}&selectedClientId=${encodeURIComponent(detail.thread.clienteId ?? '')}&selectedServiceId=${encodeURIComponent(detail.context.turno.servicio.id)}`} className="mt-3 inline-flex text-sm font-semibold text-copper transition hover:text-ink">
+                      Ver turno
                     </Link>
                   </>
                 ) : (

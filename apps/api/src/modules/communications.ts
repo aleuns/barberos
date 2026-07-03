@@ -142,6 +142,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
       cuentaId: request.tenant!.accountId,
       barberiaId: request.tenant!.barberiaId,
       sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+      linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
       page: query.page,
       pageSize: query.pageSize,
     });
@@ -156,6 +157,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
         cuentaId: request.tenant!.accountId,
         barberiaId: request.tenant!.barberiaId,
         sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
         whatsappOwnerType: 'ACCOUNT',
         whatsappUseCase: 'TENANT_BOOKING',
       });
@@ -178,6 +180,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
         cuentaId: request.tenant!.accountId,
         barberiaId: request.tenant!.barberiaId,
         sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
         whatsappOwnerType: 'ACCOUNT',
         whatsappUseCase: 'TENANT_BOOKING',
         page: query.page,
@@ -202,6 +205,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
         cuentaId: request.tenant!.accountId,
         barberiaId: request.tenant!.barberiaId,
         sucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
+        linkedSucursalId: request.tenant!.allSucursales ? null : request.tenant!.sucursalId,
         whatsappOwnerType: 'ACCOUNT',
         whatsappUseCase: 'TENANT_BOOKING',
       });

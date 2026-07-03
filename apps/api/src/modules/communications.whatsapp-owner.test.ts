@@ -1623,6 +1623,158 @@ test('owner responde desde inbox usando el canal ACCOUNT del thread y persiste o
   }
 });
 
+test('thread con sucursal nula sigue visible en inbox si la solicitud WhatsApp asociada pertenece a la sucursal activa', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  const channel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      provider: 'META_CLOUD',
+      status: 'CONECTADO',
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      phoneNumberId: 'phone-null-branch-thread',
+      wabaId: 'waba-null-branch-thread',
+      connectedAt: new Date(),
+    },
+  });
+
+  const thread = await prisma.conversationThread.create({
+    data: {
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      whatsappChannelId: channel.id,
+      externalContactKey: `wa:${channel.id}:5491199990001`,
+      externalContactId: '5491199990001',
+      displayName: 'Gregorio Moreno',
+      participantPhone: '+5491199990001',
+      participantNormalizedPhone: '5491199990001',
+      participantKind: 'CLIENTE',
+      resolutionStatus: 'RESOLVED',
+      clienteId: fixture.clienteId,
+      cuentaId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: null,
+      lastInboundAt: new Date('2026-07-03T11:00:00.000Z'),
+      lastMessageAt: new Date('2026-07-03T11:00:00.000Z'),
+    },
+  });
+
+  await prisma.conversationMessage.create({
+    data: {
+      threadId: thread.id,
+      channel: 'WHATSAPP',
+      provider: 'META_CLOUD',
+      direction: 'INBOUND',
+      kind: 'TEXT',
+      textBody: 'Hola, quiero confirmar mi turno',
+      actorKind: 'CLIENTE',
+      clienteId: fixture.clienteId,
+      cuentaId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: null,
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: fixture.clienteId,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      fecha: new Date('2026-07-03T09:30:00.000Z'),
+      horaInicio: '09:30',
+      horaFin: '10:00',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 15000,
+    },
+  });
+
+  const request = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      barberId: fixture.barberoId,
+      serviceId: fixture.servicioId,
+      customerId: fixture.clienteId,
+      customerName: 'Gregorio Moreno',
+      customerPhone: '+5491199990001',
+      requestedStartsAt: new Date('2026-07-03T09:30:00.000Z'),
+      requestedEndsAt: new Date('2026-07-03T10:00:00.000Z'),
+      status: 'APPROVED',
+      source: 'WHATSAPP',
+      whatsappThreadId: thread.id,
+      whatsappHandoffStatus: 'RECEIVED',
+      approvedTurnoId: turno.id,
+    },
+  });
+
+  await prisma.whatsAppBookingSession.create({
+    data: {
+      threadId: thread.id,
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      whatsappChannelId: channel.id,
+      customerName: 'Gregorio Moreno',
+      customerPhone: '+5491199990001',
+      state: 'BOOKING_CREATED',
+      selectedSucursalId: fixture.sucursalId,
+      createdPublicBookingRequestId: request.id,
+      createdTurnoId: turno.id,
+    },
+  });
+
+  try {
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/me/communications/whatsapp/inbox/threads',
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+    });
+
+    assert.equal(listResponse.statusCode, 200);
+    const listBody = listResponse.json() as {
+      items: Array<{ id: string }>;
+    };
+    assert.ok(listBody.items.some((item) => item.id === thread.id));
+
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/me/communications/whatsapp/inbox/threads/${thread.id}`,
+      headers: authHeader(app, {
+        id: fixture.ownerId,
+        email: fixture.ownerEmail,
+        barberiaId: fixture.barberiaId,
+      }),
+    });
+
+    assert.equal(detailResponse.statusCode, 200);
+    const detailBody = detailResponse.json() as {
+      context: {
+        request: { id: string; status: string; sucursal: { id: string } } | null;
+        turno: { id: string } | null;
+        sucursal: { id: string; nombre: string } | null;
+      };
+    };
+    assert.equal(detailBody.context.request?.id, request.id);
+    assert.equal(detailBody.context.request?.status, 'APPROVED');
+    assert.equal(detailBody.context.request?.sucursal.id, fixture.sucursalId);
+    assert.equal(detailBody.context.turno?.id, turno.id);
+    assert.equal(detailBody.context.sucursal?.id, fixture.sucursalId);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('error del provider actualiza lastError del canal ACCOUNT', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

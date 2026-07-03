@@ -1138,7 +1138,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         approvedByUser: { select: { id: true, nombre: true, apellido: true } },
       },
       orderBy: [{ requestedStartsAt: 'asc' }, { createdAt: 'asc' }],
-    });
+    }).then((items) => items.map((item) => ({
+      ...item,
+      whatsappThreadId: item.whatsappThreadId,
+      approvedTurnoId: item.approvedTurnoId,
+    })));
   });
 
   app.get('/public-booking-requests/:id', { preHandler: publicBookingRequestsAccess }, async (request, reply) => {
@@ -1176,6 +1180,8 @@ export async function registerLandingRoutes(app: FastifyInstance) {
 
     return {
       ...bookingRequest,
+      whatsappThreadId: bookingRequest.whatsappThreadId,
+      approvedTurnoId: bookingRequest.approvedTurnoId,
       notification: buildPublicBookingNotificationPayload({
         businessName: bookingRequest.barberia.cuenta?.businessName,
         customerName: bookingRequest.customerName,

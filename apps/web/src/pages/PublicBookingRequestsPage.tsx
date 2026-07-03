@@ -19,6 +19,7 @@ type PublicBookingRequestFilter = 'ACTIVE' | 'APPROVED' | 'REJECTED' | 'CANCELLE
 type PublicBookingRequestRow = {
   id: string;
   approvedTurnoId?: string | null;
+  whatsappThreadId?: string | null;
   publicRef?: string | null;
   customerName: string;
   customerPhone: string;
@@ -195,6 +196,19 @@ function resolveWhatsappCommunicationLabel(request: Pick<PublicBookingRequestRow
   }
 
   return 'Disponible';
+}
+
+function buildWhatsAppConversationHref(request: Pick<PublicBookingRequestRow, 'whatsappThreadId' | 'customerName' | 'customerPhone'>) {
+  if (request.whatsappThreadId) {
+    return `/app/whatsapp?thread=${encodeURIComponent(request.whatsappThreadId)}`;
+  }
+
+  const fallbackSearch = request.customerPhone?.trim() || request.customerName.trim();
+  if (!fallbackSearch) {
+    return null;
+  }
+
+  return `/app/whatsapp?q=${encodeURIComponent(fallbackSearch)}`;
 }
 
 function statusClasses(status: PublicBookingRequestStatus) {
@@ -1111,6 +1125,11 @@ export function PublicBookingRequestsPage() {
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2">
+                          {buildWhatsAppConversationHref(selectedRequest) ? (
+                            <Link to={buildWhatsAppConversationHref(selectedRequest)!} className="rounded-2xl border border-emerald-200 px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50">
+                              Ver conversación WhatsApp
+                            </Link>
+                          ) : null}
                           <button type="button" className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 disabled:opacity-60" onClick={() => void handleNotify('whatsapp')} disabled={processingAction !== null || !hasWhatsappTarget}>
                             Reenviar WhatsApp
                           </button>
