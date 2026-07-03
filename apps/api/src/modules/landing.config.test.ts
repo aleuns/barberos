@@ -3,6 +3,7 @@ import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
+import { updateLandingAssistantPlatformConfig } from '../services/landing-assistant-config.service';
 
 type LandingFixture = {
   accountId: string;
@@ -310,6 +311,78 @@ test('PUT /api/landing-config persiste sólo el toggle del asistente de landing 
     const body = getResponse.json() as { config: { landingAssistantEnabled: boolean } };
     assert.equal(body.config.landingAssistantEnabled, true);
   } finally {
+    await cleanupLandingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('GET /api/landing-config y /api/landing/assistant/metrics siguen respondiendo si la config global del asistente usa /uploads relativos', async () => {
+  const app = await buildServer();
+  const fixture = await createLandingFixture();
+
+  try {
+    await updateLandingAssistantPlatformConfig({
+      actorUserId: fixture.ownerId,
+      config: {
+        assistantEnabledGlobally: true,
+        assistantName: 'Brisa',
+        welcomeMessage: 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?',
+        collapsedTooltip: '¿Necesitás ayuda?',
+        defaultPrimaryOptions: [
+          'Reservar turno',
+          'Ver servicios y precios',
+          'Cambiar o cancelar turno',
+          'Consultar horarios',
+          'Hablar con el salón',
+        ],
+        handoffEnabledByDefault: true,
+        askPhoneBeforeHandoff: true,
+        accentColor: '#9a5a2b',
+        assets: {
+          GREETING: '/uploads/system/landing-assistant/GREETING-example.gif',
+          RESTING: '/uploads/system/landing-assistant/RESTING-example.gif',
+          WAITING: null,
+          ALERT: null,
+          RESPONDING: null,
+          SCARED: null,
+          PROBLEM: null,
+          SUCCESS: null,
+        },
+      },
+    });
+
+    const putResponse = await app.inject({
+      method: 'PUT',
+      url: '/api/landing-config',
+      headers: {
+        ...authHeader(app, fixture),
+        'content-type': 'application/json',
+      },
+      payload: {
+        ...landingPayload('landing-assistant-relative-uploads'),
+        landingAssistantEnabled: true,
+      },
+    });
+
+    assert.equal(putResponse.statusCode, 200);
+
+    const getConfigResponse = await app.inject({
+      method: 'GET',
+      url: '/api/landing-config',
+      headers: authHeader(app, fixture),
+    });
+
+    assert.equal(getConfigResponse.statusCode, 200);
+
+    const getMetricsResponse = await app.inject({
+      method: 'GET',
+      url: '/api/landing/assistant/metrics?range=today',
+      headers: authHeader(app, fixture),
+    });
+
+    assert.equal(getMetricsResponse.statusCode, 200);
+  } finally {
+    await prisma.systemSetting.deleteMany({ where: { key: 'landingAssistant.config', environment: 'global' } });
     await cleanupLandingFixture(fixture);
     await app.close();
   }
