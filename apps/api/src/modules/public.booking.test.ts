@@ -1907,6 +1907,50 @@ test('POST /api/public/landing/by-slug/:slug/assistant/conversations crea conver
   }
 });
 
+test('POST /api/public/landing/by-slug/:slug/assistant/conversations evita findFirst sobre ConversationThread al abrir una sesión nueva', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+  const originalFindFirst = prisma.conversationThread.findFirst.bind(prisma.conversationThread);
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    prisma.conversationThread.findFirst = (async (args) => {
+      const where = args && typeof args === 'object' && 'where' in args ? args.where : null;
+      if (where && typeof where === 'object' && 'externalContactKey' in where) {
+        const error = new Error('WITHIN GROUP is required for ordered-set aggregate mode');
+        (error as Error & { code?: string }).code = '42809';
+        throw error;
+      }
+
+      return originalFindFirst(args as Parameters<typeof originalFindFirst>[0]);
+    }) as typeof prisma.conversationThread.findFirst;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-without-find-first',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      conversation: { id: string; channel: string; mode: string };
+      messages: Array<{ textBody: string | null }>;
+    };
+    assert.equal(body.conversation.channel, 'LANDING_ASSISTANT');
+    assert.equal(body.conversation.mode, 'BOT_ACTIVE');
+    assert.equal(body.messages[0]?.textBody, 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?');
+  } finally {
+    prisma.conversationThread.findFirst = originalFindFirst as typeof prisma.conversationThread.findFirst;
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/assistant/conversations rechaza si el asistente global está deshabilitado', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();
