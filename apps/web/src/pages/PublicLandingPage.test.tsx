@@ -684,6 +684,65 @@ describe('PublicLandingPage', () => {
     expect(await screen.findByText('Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.')).toBeTruthy();
   });
 
+  it('oculta quick actions globales cuando hay una reserva activa y el mensaje actual no trae acciones', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Reservar turno') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                conversation: {
+                  metadata: {
+                    state: 'IDLE',
+                    lastIntent: 'BOOK',
+                    booking: {
+                      step: 'AWAITING_DATE',
+                      branchId: 'branch_1',
+                      serviceId: 'service_1',
+                      barberId: 'professional_1',
+                    },
+                  },
+                },
+                messages: [
+                  {
+                    id: 'assistant-booking-active',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: Lucia Gomez.',
+                    visualState: 'WAITING',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:00:02.000Z',
+                  },
+                ],
+              }),
+            });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+
+    expect(await within(widget).findByText(/¿Qué día te gustaría\?/i)).toBeTruthy();
+    expect(within(widget).queryByRole('button', { name: 'Reservar turno' })).toBeNull();
+    expect(within(widget).queryByRole('button', { name: 'Ver servicios y precios' })).toBeNull();
+    expect(within(widget).queryByRole('button', { name: 'Cambiar o cancelar turno' })).toBeNull();
+  });
+
   it('hace polling y muestra la respuesta del staff cuando el salón toma la conversación', async () => {
     const response = buildPublicLandingResponse({
       landing: {
@@ -892,6 +951,12 @@ describe('PublicLandingPage', () => {
                     metadata: {
                       state: 'IDLE',
                       lastIntent: 'BOOK',
+                      booking: {
+                        step: 'AWAITING_DATE',
+                        branchId: 'branch_1',
+                        serviceId: 'service_1',
+                        anyBarber: true,
+                      },
                     },
                   },
                   messages: [
@@ -899,9 +964,14 @@ describe('PublicLandingPage', () => {
                       id: 'assistant-date-1',
                       direction: 'OUTBOUND',
                       senderType: 'BOT',
-                      textBody: '¿Qué día te gustaría?',
+                      textBody: 'Perfecto, voy a buscar el primer profesional disponible para ese servicio.\n\n¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: el primer profesional disponible.',
                       visualState: 'WAITING',
-                      quickActions: [],
+                      quickActions: [
+                        { id: 'CHANGE_SERVICE', label: 'Cambiar servicio' },
+                        { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+                        { id: 'CANCEL_BOOKING', label: 'Cancelar reserva' },
+                        { id: 'HUMAN', label: 'Hablar con el salón' },
+                      ],
                       createdAt: '2026-07-03T10:00:04.000Z',
                     },
                   ],
@@ -1055,7 +1125,11 @@ describe('PublicLandingPage', () => {
     expect(await within(widget).findByText('¿Con qué profesional querés atenderte?')).toBeTruthy();
     expectAssistantVisualState('WAITING');
     fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
-    expect(await within(widget).findByText('¿Qué día te gustaría?')).toBeTruthy();
+    expect(await within(widget).findByText(/Perfecto, voy a buscar el primer profesional disponible para ese servicio\./i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Cambiar servicio' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Cambiar fecha' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Cancelar reserva' })).toBeTruthy();
+    expect(within(widget).queryByRole('button', { name: 'Reservar turno' })).toBeNull();
     expectAssistantVisualState('WAITING');
 
     fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-10' } });

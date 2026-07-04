@@ -285,6 +285,26 @@ async function setOverlapPolicy(barberiaId: string, policy: 'BLOCK' | 'WARN' | '
   });
 }
 
+async function updatePublicBookingSettings(
+  barberiaId: string,
+  updates: Partial<{
+    publicBookingAllowChooseBranch: boolean;
+    publicBookingAllowChooseBarber: boolean;
+    publicBookingAllowAnyBarber: boolean;
+    publicBookingBranchMode: 'CHOOSE_BRANCH' | 'DEFAULT_BRANCH';
+    defaultSucursalId: string | null;
+  }>,
+) {
+  await prisma.barberiaSettings.upsert({
+    where: { barberiaId },
+    update: updates,
+    create: {
+      barberiaId,
+      ...updates,
+    },
+  });
+}
+
 async function createPendingBookingRequest(
   app: Awaited<ReturnType<typeof buildServer>>,
   fixture: BookingFixture,
@@ -1945,6 +1965,305 @@ test('POST /api/public/landing/by-slug/:slug/assistant/conversations evita findF
     assert.equal(body.messages[0]?.textBody, 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?');
   } finally {
     prisma.conversationThread.findFirst = originalFindFirst as typeof prisma.conversationThread.findFirst;
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT pregunta profesional antes de fecha si publicBookingAllowChooseBarber = true', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+    await updatePublicBookingSettings(fixture.barberiaId, {
+      publicBookingAllowChooseBarber: true,
+      publicBookingAllowAnyBarber: false,
+    });
+
+    const secondBarbero = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Mateo',
+        apellido: 'Caballito',
+        telefono: '5491111111199',
+        email: `mateo-${Date.now()}@example.com`,
+        activeForPublicBooking: true,
+        acceptsPublicBookings: true,
+        publicCanChoose: true,
+      },
+    });
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+    const primaryBarbero = await prisma.barbero.findUniqueOrThrow({
+      where: { id: fixture.barberoId },
+      select: { nombre: true, apellido: true },
+    });
+    const primaryBarberoName = `${primaryBarbero.nombre} ${primaryBarbero.apellido}`.trim();
+    const secondBarberoName = `${secondBarbero.nombre} ${secondBarbero.apellido}`.trim();
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+    await prisma.barbero.update({
+      where: { id: secondBarbero.id },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.createMany({
+      data: [
+        {
+          barberiaId: fixture.barberiaId,
+          professionalId: fixture.barberoId,
+          dayOfWeek: 4,
+          startTime: '15:00',
+          endTime: '18:00',
+        },
+        {
+          barberiaId: fixture.barberiaId,
+          professionalId: secondBarbero.id,
+          dayOfWeek: 4,
+          startTime: '15:00',
+          endTime: '18:00',
+        },
+      ],
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: { sessionId: 'landing-session-professional-choice' },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
+    });
+
+    const serviceResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
+    });
+
+    assert.equal(serviceResponse.statusCode, 200);
+    const body = serviceResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const lastMessage = body.messages.at(-1);
+    assert.equal(lastMessage?.textBody, '¿Con qué profesional querés atenderte?');
+    assert.deepEqual(
+      lastMessage?.quickActions.map((item) => item.label),
+      [primaryBarberoName, secondBarberoName, 'Cambiar servicio', 'Cancelar reserva', 'Hablar con el salón'],
+    );
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT no pregunta profesional y explica primero disponible cuando no corresponde elegirlo', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+    await updatePublicBookingSettings(fixture.barberiaId, {
+      publicBookingAllowChooseBarber: false,
+      publicBookingAllowAnyBarber: true,
+    });
+
+    const secondBarbero = await prisma.barbero.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Mateo',
+        apellido: 'Caballito',
+        telefono: '5491111111188',
+        email: `mateo-any-${Date.now()}@example.com`,
+        activeForPublicBooking: true,
+        acceptsPublicBookings: true,
+        publicCanChoose: true,
+      },
+    });
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+    await prisma.barbero.update({
+      where: { id: secondBarbero.id },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.createMany({
+      data: [
+        {
+          barberiaId: fixture.barberiaId,
+          professionalId: fixture.barberoId,
+          dayOfWeek: 4,
+          startTime: '15:00',
+          endTime: '18:00',
+        },
+        {
+          barberiaId: fixture.barberiaId,
+          professionalId: secondBarbero.id,
+          dayOfWeek: 4,
+          startTime: '15:00',
+          endTime: '18:00',
+        },
+      ],
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: { sessionId: 'landing-session-any-barber' },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
+    });
+
+    const serviceResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
+    });
+
+    assert.equal(serviceResponse.statusCode, 200);
+    const body = serviceResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const lastMessage = body.messages.at(-1);
+    assert.equal(
+      lastMessage?.textBody,
+      `Perfecto, voy a buscar el primer profesional disponible para ese servicio.\n\n¿Qué día te gustaría?\n\nServicio: ${service.nombre}\nSucursal: Sucursal Principal\nProfesional: el primer profesional disponible.`,
+    );
+    assert.deepEqual(
+      lastMessage?.quickActions.map((item) => item.label),
+      ['Cambiar servicio', 'Cambiar fecha', 'Cancelar reserva', 'Hablar con el salón'],
+    );
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Reservar turno'), false);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT explicita el profesional autoseleccionado cuando sólo hay uno válido', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+    await updatePublicBookingSettings(fixture.barberiaId, {
+      publicBookingAllowChooseBarber: true,
+      publicBookingAllowAnyBarber: false,
+    });
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+    const primaryBarbero = await prisma.barbero.findUniqueOrThrow({
+      where: { id: fixture.barberoId },
+      select: { nombre: true, apellido: true },
+    });
+    const primaryBarberoName = `${primaryBarbero.nombre} ${primaryBarbero.apellido}`.trim();
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '15:00',
+        endTime: '18:00',
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: { sessionId: 'landing-session-single-professional' },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
+    });
+
+    const serviceResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
+    });
+
+    assert.equal(serviceResponse.statusCode, 200);
+    const body = serviceResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const lastMessage = body.messages.at(-1);
+    assert.equal(
+      lastMessage?.textBody,
+      `Perfecto, ese servicio lo atiende ${primaryBarberoName}.\n\n¿Qué día te gustaría?\n\nServicio: ${service.nombre}\nSucursal: Sucursal Principal\nProfesional: ${primaryBarberoName}.`,
+    );
+    assert.deepEqual(
+      lastMessage?.quickActions.map((item) => item.label),
+      ['Cambiar servicio', 'Cambiar fecha', 'Cancelar reserva', 'Hablar con el salón'],
+    );
+  } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
     await app.close();

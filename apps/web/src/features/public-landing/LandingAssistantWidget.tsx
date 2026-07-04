@@ -44,6 +44,15 @@ type AssistantConversation = {
     state?: 'IDLE' | 'AWAITING_NAME' | 'AWAITING_PHONE' | 'HANDED_OFF';
     lastIntent?: string | null;
     bookingPath?: string | null;
+    booking?: {
+      step?: string;
+      branchId?: string | null;
+      serviceId?: string | null;
+      barberId?: string | null;
+      anyBarber?: boolean;
+      requestedDate?: string | null;
+      selectedStartsAt?: string | null;
+    } | null;
   };
 };
 
@@ -220,6 +229,10 @@ export function LandingAssistantWidget({
   const visibleQuickActions = useMemo(() => {
     if (conversation?.mode === 'HANDOFF_REQUESTED' || conversation?.mode === 'HUMAN_ACTIVE' || conversation?.mode === 'RESOLVED') {
       return [] as Array<{ id: string; label: string }>;
+    }
+
+    if (conversation?.metadata?.booking) {
+      return lastAssistantMessage?.quickActions ?? [];
     }
 
     if (lastAssistantMessage?.quickActions?.length) {

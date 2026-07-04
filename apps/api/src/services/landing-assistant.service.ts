@@ -105,6 +105,15 @@ const quickActions = {
   ],
 } as const;
 
+const bookingFlowActions = {
+  changeBranch: { id: 'CHANGE_BRANCH', label: 'Cambiar sucursal' },
+  changeService: { id: 'CHANGE_SERVICE', label: 'Cambiar servicio' },
+  changeProfessional: { id: 'CHANGE_PROFESSIONAL', label: 'Cambiar profesional' },
+  changeDate: { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+  cancel: { id: 'CANCEL_BOOKING', label: 'Cancelar reserva' },
+  human: { id: 'HUMAN', label: 'Hablar con el salón' },
+} as const;
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -132,6 +141,112 @@ function buildDefaultQuickActions(assistantConfig: Awaited<ReturnType<typeof get
     id: defaultIds[index] ?? `OPTION_${index + 1}`,
     label,
   }));
+}
+
+function canChooseBookingBranch(landing: LoadedLanding) {
+  return resolveBranchRequirement(landing) === null && resolveVisibleBranches(landing).length > 1;
+}
+
+function getBookingBranch(landing: LoadedLanding, branchId: string | null | undefined) {
+  if (!branchId) {
+    return null;
+  }
+
+  return resolveVisibleBranches(landing).find((item) => item.id === branchId) ?? null;
+}
+
+function getBookableServicesForBranch(landing: LoadedLanding, branchId: string | null | undefined) {
+  const branch = getBookingBranch(landing, branchId);
+  if (!branch) {
+    return [];
+  }
+
+  return resolveServicesForLanding(landing, branch).filter((service) => service.isPublicBookable);
+}
+
+function resolveProfessionalSelectionState(landing: LoadedLanding, branchId: string | null | undefined, serviceId: string | null | undefined) {
+  const branch = getBookingBranch(landing, branchId);
+  if (!branch || !serviceId) {
+    return {
+      selection: null,
+      choosableProfessionals: [],
+      canChooseProfessional: false,
+    };
+  }
+
+  const selection = resolveProfessionalCandidates(landing, {
+    branch,
+    serviceId,
+  });
+  const preferences = resolveBookingPreferences(landing);
+  const choosableProfessionals = selection.professionals.filter((item) => item.serialized.publicCanChoose);
+
+  return {
+    selection,
+    choosableProfessionals,
+    canChooseProfessional: preferences.allowChooseBarber && choosableProfessionals.length > 1,
+  };
+}
+
+function appendSupportQuickActions(
+  primaryActions: Array<{ id: string; label: string }>,
+  supportActions: Array<{ id: string; label: string }>,
+) {
+  const seen = new Set<string>();
+  const result: Array<{ id: string; label: string }> = [];
+
+  for (const action of [...primaryActions, ...supportActions]) {
+    if (seen.has(action.id)) {
+      continue;
+    }
+
+    seen.add(action.id);
+    result.push(action);
+  }
+
+  return result;
+}
+
+function buildBookingFlowSupportActions(input: {
+  landing: LoadedLanding;
+  metadata: LandingAssistantMetadata;
+  excludeIds?: string[];
+}) {
+  const booking = input.metadata.booking;
+  if (!booking) {
+    return [] as Array<{ id: string; label: string }>;
+  }
+
+  const excluded = new Set(input.excludeIds ?? []);
+  const actions: Array<{ id: string; label: string }> = [];
+  const services = getBookableServicesForBranch(input.landing, booking.branchId ?? null);
+  const professionalState = resolveProfessionalSelectionState(input.landing, booking.branchId ?? null, booking.serviceId ?? null);
+
+  if (canChooseBookingBranch(input.landing) && booking.step !== 'AWAITING_BRANCH') {
+    actions.push(bookingFlowActions.changeBranch);
+  }
+
+  if (services.length > 1 && booking.step !== 'AWAITING_SERVICE') {
+    actions.push(bookingFlowActions.changeService);
+  }
+
+  if (professionalState.canChooseProfessional && booking.step !== 'AWAITING_PROFESSIONAL') {
+    actions.push(bookingFlowActions.changeProfessional);
+  }
+
+  if (
+    booking.branchId
+    && booking.serviceId
+    && booking.step !== 'AWAITING_BRANCH'
+    && booking.step !== 'AWAITING_SERVICE'
+    && booking.step !== 'AWAITING_PROFESSIONAL'
+  ) {
+    actions.push(bookingFlowActions.changeDate);
+  }
+
+  actions.push(bookingFlowActions.cancel, bookingFlowActions.human);
+
+  return actions.filter((action) => !excluded.has(action.id));
 }
 
 function buildAssistantSecret() {
@@ -329,7 +444,27 @@ function isChangeDateAction(text: string) {
 }
 
 function buildChangeDateQuickAction() {
-  return { id: 'CHANGE_DATE', label: 'Cambiar fecha' };
+  return bookingFlowActions.changeDate;
+}
+
+function isAssistantAction(text: string, label: string) {
+  return normalizeComparableText(text) === normalizeComparableText(label);
+}
+
+function isChangeBranchAction(text: string) {
+  return isAssistantAction(text, bookingFlowActions.changeBranch.label);
+}
+
+function isChangeServiceAction(text: string) {
+  return isAssistantAction(text, bookingFlowActions.changeService.label);
+}
+
+function isChangeProfessionalAction(text: string) {
+  return isAssistantAction(text, bookingFlowActions.changeProfessional.label);
+}
+
+function isCancelBookingAction(text: string) {
+  return isAssistantAction(text, bookingFlowActions.cancel.label);
 }
 
 async function promptBookingService(input: {
@@ -357,7 +492,10 @@ async function promptBookingService(input: {
       senderType: 'BOT',
       textBody: 'Esta sucursal no tiene servicios públicos reservables en este momento.',
       visualState: 'PROBLEM',
-      quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+      quickActions: appendSupportQuickActions([], buildBookingFlowSupportActions({
+        landing: input.landing,
+        metadata: nextMetadata,
+      })),
     });
     return getLandingAssistantConversation({
       landing: input.landing,
@@ -401,7 +539,14 @@ async function promptBookingService(input: {
     senderType: 'BOT',
     textBody: `Perfecto, te ayudo a reservar.\n\n¿Qué servicio querés?`,
     visualState: 'RESPONDING',
-    quickActions: services.slice(0, 6).map((service) => ({ id: service.serviceId, label: service.name })),
+    quickActions: appendSupportQuickActions(
+      services.slice(0, 6).map((service) => ({ id: service.serviceId, label: service.name })),
+      buildBookingFlowSupportActions({
+        landing: input.landing,
+        metadata: nextMetadata,
+        excludeIds: [bookingFlowActions.changeService.id],
+      }),
+    ),
   });
 
   return getLandingAssistantConversation({
@@ -420,6 +565,7 @@ async function promptBookingDate(input: {
   serviceId: string;
   barberId?: string | null;
   anyBarber?: boolean;
+  introText?: string | null;
 }) {
   const cuentaId = resolveCuentaId(input.landing);
   const branch = resolveVisibleBranches(input.landing).find((item) => item.id === input.branchId) ?? null;
@@ -461,8 +607,12 @@ async function promptBookingDate(input: {
     cuentaId,
     direction: ConversationDirection.OUTBOUND,
     senderType: 'BOT',
-    textBody: `¿Qué día te gustaría?\n\nServicio: ${service.name}\nSucursal: ${branch.nombre}\nProfesional: ${professionalLabel}.`,
+    textBody: `${input.introText ? `${input.introText}\n\n` : ''}¿Qué día te gustaría?\n\nServicio: ${service.name}\nSucursal: ${branch.nombre}\nProfesional: ${professionalLabel}.`,
     visualState: 'WAITING',
+    quickActions: buildBookingFlowSupportActions({
+      landing: input.landing,
+      metadata: nextMetadata,
+    }),
   });
 
   return getLandingAssistantConversation({
@@ -497,6 +647,7 @@ async function promptBookingProfessionalOrDate(input: {
   }
 
   if (selection.professionals.length === 1) {
+    const selectedProfessional = selection.professionals[0]!;
     return promptBookingDate({
       landing: input.landing,
       thread: input.thread,
@@ -504,7 +655,8 @@ async function promptBookingProfessionalOrDate(input: {
       metadata: input.metadata,
       branchId: input.branchId,
       serviceId: input.serviceId,
-      barberId: selection.professionals[0].serialized.professionalId,
+      barberId: selectedProfessional.serialized.professionalId,
+      introText: `Perfecto, ese servicio lo atiende ${selectedProfessional.serialized.displayName}.`,
     });
   }
 
@@ -531,7 +683,14 @@ async function promptBookingProfessionalOrDate(input: {
       senderType: 'BOT',
       textBody: '¿Con qué profesional querés atenderte?',
       visualState: 'WAITING',
-      quickActions: quickActionItems,
+      quickActions: appendSupportQuickActions(
+        quickActionItems,
+        buildBookingFlowSupportActions({
+          landing: input.landing,
+          metadata: nextMetadata,
+          excludeIds: [bookingFlowActions.changeProfessional.id],
+        }),
+      ),
     });
     return getLandingAssistantConversation({
       landing: input.landing,
@@ -548,6 +707,9 @@ async function promptBookingProfessionalOrDate(input: {
     branchId: input.branchId,
     serviceId: input.serviceId,
     anyBarber: selection.professionals.length > 1,
+    introText: selection.professionals.length > 1
+      ? 'Perfecto, voy a buscar el primer profesional disponible para ese servicio.'
+      : null,
   });
 }
 
@@ -796,6 +958,125 @@ async function continueLandingAssistantBooking(input: {
   }
 
   try {
+    if (isCancelBookingAction(input.messageText)) {
+      const assistantConfig = await getAssistantConfig(input.landing);
+      const nextMetadata = clearBookingState(input.metadata);
+      await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+      await createThreadMessage({
+        threadId: input.thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: 'Listo, cancelé esta reserva en curso. Si querés, podemos empezar de nuevo.',
+        visualState: 'RESTING',
+        quickActions: buildDefaultQuickActions(assistantConfig),
+      });
+      return getLandingAssistantConversation({
+        landing: input.landing,
+        conversationId: input.thread.id,
+        sessionToken: input.sessionToken,
+      });
+    }
+
+    if (isChangeBranchAction(input.messageText)) {
+      const nextMetadata = {
+        ...input.metadata,
+        booking: {
+          step: 'AWAITING_BRANCH',
+        },
+      } satisfies LandingAssistantMetadata;
+      await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+      await createThreadMessage({
+        threadId: input.thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: 'Dale, cambiemos la sucursal. Elegí dónde querés reservar.',
+        visualState: 'RESPONDING',
+        quickActions: appendSupportQuickActions(
+          resolveVisibleBranches(input.landing).slice(0, 6).map((branchOption) => ({ id: branchOption.id, label: branchOption.nombre })),
+          buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: nextMetadata,
+            excludeIds: [bookingFlowActions.changeBranch.id],
+          }),
+        ),
+      });
+      return getLandingAssistantConversation({
+        landing: input.landing,
+        conversationId: input.thread.id,
+        sessionToken: input.sessionToken,
+      });
+    }
+
+    if (isChangeServiceAction(input.messageText) && booking.branchId) {
+      return promptBookingService({
+        landing: input.landing,
+        thread: input.thread,
+        sessionToken: input.sessionToken,
+        metadata: {
+          ...input.metadata,
+          booking: {
+            step: 'AWAITING_SERVICE',
+            branchId: booking.branchId,
+          },
+        },
+        branchId: booking.branchId,
+      });
+    }
+
+    if (isChangeProfessionalAction(input.messageText) && booking.branchId && booking.serviceId) {
+      return promptBookingProfessionalOrDate({
+        landing: input.landing,
+        thread: input.thread,
+        sessionToken: input.sessionToken,
+        metadata: {
+          ...input.metadata,
+          booking: {
+            step: 'AWAITING_PROFESSIONAL',
+            branchId: booking.branchId,
+            serviceId: booking.serviceId,
+          },
+        },
+        branchId: booking.branchId,
+        serviceId: booking.serviceId,
+      });
+    }
+
+    if (isChangeDateAction(input.messageText) && booking.branchId && booking.serviceId) {
+      const nextMetadata = {
+        ...input.metadata,
+        booking: {
+          ...booking,
+          step: 'AWAITING_DATE',
+          requestedDate: null,
+          selectedStartsAt: null,
+        },
+      } satisfies LandingAssistantMetadata;
+      await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+      await createThreadMessage({
+        threadId: input.thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: '¿Qué día te gustaría?',
+        visualState: 'WAITING',
+        quickActions: buildBookingFlowSupportActions({
+          landing: input.landing,
+          metadata: nextMetadata,
+          excludeIds: [bookingFlowActions.changeDate.id],
+        }),
+      });
+      return getLandingAssistantConversation({
+        landing: input.landing,
+        conversationId: input.thread.id,
+        sessionToken: input.sessionToken,
+      });
+    }
+
     if (booking.step === 'AWAITING_BRANCH') {
       const branch = resolveVisibleBranches(input.landing).find((item) => normalizeComparableText(item.nombre) === normalizeComparableText(input.messageText)) ?? null;
       if (!branch) {
@@ -807,7 +1088,14 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Elegí una de las sucursales sugeridas para seguir con la reserva.',
           visualState: 'SCARED',
-          quickActions: resolveVisibleBranches(input.landing).slice(0, 6).map((branchOption) => ({ id: branchOption.id, label: branchOption.nombre })),
+          quickActions: appendSupportQuickActions(
+            resolveVisibleBranches(input.landing).slice(0, 6).map((branchOption) => ({ id: branchOption.id, label: branchOption.nombre })),
+            buildBookingFlowSupportActions({
+              landing: input.landing,
+              metadata: input.metadata,
+              excludeIds: [bookingFlowActions.changeBranch.id],
+            }),
+          ),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -842,7 +1130,14 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Elegí uno de los servicios sugeridos para continuar.',
           visualState: 'SCARED',
-          quickActions: (branch ? resolveServicesForLanding(input.landing, branch) : []).filter((item) => item.isPublicBookable).slice(0, 6).map((item) => ({ id: item.serviceId, label: item.name })),
+          quickActions: appendSupportQuickActions(
+            (branch ? resolveServicesForLanding(input.landing, branch) : []).filter((item) => item.isPublicBookable).slice(0, 6).map((item) => ({ id: item.serviceId, label: item.name })),
+            buildBookingFlowSupportActions({
+              landing: input.landing,
+              metadata: input.metadata,
+              excludeIds: [bookingFlowActions.changeService.id],
+            }),
+          ),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -890,10 +1185,17 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Elegí una de las opciones sugeridas para seguir con la reserva.',
           visualState: 'SCARED',
-          quickActions: [
-            ...(resolveBookingPreferences(input.landing).allowAnyBarber ? [{ id: 'ANY_BARBER', label: 'Primero disponible' }] : []),
-            ...((selection?.professionals ?? []).filter((item) => item.serialized.publicCanChoose).slice(0, 5).map((item) => ({ id: item.serialized.professionalId, label: item.serialized.displayName }))),
-          ],
+          quickActions: appendSupportQuickActions(
+            [
+              ...(resolveBookingPreferences(input.landing).allowAnyBarber ? [{ id: 'ANY_BARBER', label: 'Primero disponible' }] : []),
+              ...((selection?.professionals ?? []).filter((item) => item.serialized.publicCanChoose).slice(0, 5).map((item) => ({ id: item.serialized.professionalId, label: item.serialized.displayName }))),
+            ],
+            buildBookingFlowSupportActions({
+              landing: input.landing,
+              metadata: input.metadata,
+              excludeIds: [bookingFlowActions.changeProfessional.id],
+            }),
+          ),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -924,7 +1226,10 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: '¿Qué día te gustaría?',
           visualState: 'WAITING',
-          quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: input.metadata,
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -943,7 +1248,10 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Necesito una fecha válida. Probá con AAAA-MM-DD o DD/MM/AAAA.',
           visualState: 'SCARED',
-          quickActions: [buildChangeDateQuickAction(), { id: 'HUMAN', label: 'Hablar con el salón' }],
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: input.metadata,
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -974,7 +1282,10 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'No encontré horarios disponibles para esa fecha.\n\nPodés probar otra fecha o pedir hablar con el salón.',
           visualState: 'PROBLEM',
-          quickActions: [buildChangeDateQuickAction(), { id: 'HUMAN', label: 'Hablar con el salón' }],
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: input.metadata,
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1001,13 +1312,19 @@ async function continueLandingAssistantBooking(input: {
         senderType: 'BOT',
         textBody: 'Estos horarios están disponibles:',
         visualState: 'WAITING',
-        quickActions: [
-          ...availableSlots.slice(0, 6).map((slot) => ({
-            id: `${parsedDate}:${slot.professionalId}:${slot.horaInicio}`,
-            label: buildSlotLabel(slot, includeProfessional),
-          })),
-          buildChangeDateQuickAction(),
-        ],
+        quickActions: appendSupportQuickActions(
+          [
+            ...availableSlots.slice(0, 6).map((slot) => ({
+              id: `${parsedDate}:${slot.professionalId}:${slot.horaInicio}`,
+              label: buildSlotLabel(slot, includeProfessional),
+            })),
+            buildChangeDateQuickAction(),
+          ],
+          buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: nextMetadata,
+          }),
+        ),
       });
       return getLandingAssistantConversation({
         landing: input.landing,
@@ -1038,6 +1355,10 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: '¿Qué día te gustaría?',
           visualState: 'WAITING',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: nextMetadata,
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1069,13 +1390,19 @@ async function continueLandingAssistantBooking(input: {
             ? 'Elegí uno de los horarios sugeridos para confirmar el turno.'
             : 'Elegí uno de los horarios sugeridos para generar la solicitud.',
           visualState: 'SCARED',
-          quickActions: [
-            ...availability.slots.filter((slot) => slot.status === 'AVAILABLE').slice(0, 6).map((slot) => ({
-              id: `${booking.requestedDate}:${slot.professionalId}:${slot.horaInicio}`,
-              label: buildSlotLabel(slot, includeProfessional),
-            })),
-            buildChangeDateQuickAction(),
-          ],
+          quickActions: appendSupportQuickActions(
+            [
+              ...availability.slots.filter((slot) => slot.status === 'AVAILABLE').slice(0, 6).map((slot) => ({
+                id: `${booking.requestedDate}:${slot.professionalId}:${slot.horaInicio}`,
+                label: buildSlotLabel(slot, includeProfessional),
+              })),
+              buildChangeDateQuickAction(),
+            ],
+            buildBookingFlowSupportActions({
+              landing: input.landing,
+              metadata: input.metadata,
+            }),
+          ),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1110,6 +1437,16 @@ async function continueLandingAssistantBooking(input: {
             ? '¿A nombre de quién dejamos el turno?'
             : '¿A nombre de quién dejamos la solicitud?',
           visualState: 'ALERT',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: {
+              ...input.metadata,
+              booking: {
+                ...nextMetadata.booking!,
+                step: 'AWAITING_NAME',
+              },
+            },
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1136,6 +1473,16 @@ async function continueLandingAssistantBooking(input: {
             ? 'Pasame tu WhatsApp para enviarte la confirmación.'
             : 'Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.',
           visualState: 'ALERT',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: {
+              ...input.metadata,
+              booking: {
+                ...nextMetadata.booking!,
+                step: 'AWAITING_PHONE',
+              },
+            },
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1177,6 +1524,10 @@ async function continueLandingAssistantBooking(input: {
           ? 'Pasame tu WhatsApp para enviarte la confirmación.'
           : 'Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.',
         visualState: 'ALERT',
+        quickActions: buildBookingFlowSupportActions({
+          landing: input.landing,
+          metadata: nextMetadata,
+        }),
       });
       return getLandingAssistantConversation({
         landing: input.landing,
@@ -1211,7 +1562,12 @@ async function continueLandingAssistantBooking(input: {
       senderType: 'BOT',
       textBody: message,
       visualState: 'PROBLEM',
-      quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+      quickActions: input.metadata.booking
+        ? buildBookingFlowSupportActions({
+          landing: input.landing,
+          metadata: input.metadata,
+        })
+        : [{ id: 'HUMAN', label: 'Hablar con el salón' }],
     });
     return getLandingAssistantConversation({
       landing: input.landing,
