@@ -2566,6 +2566,171 @@ test('respuesta staff en LANDING_ASSISTANT queda interna, visible para la landin
   }
 });
 
+test('mensaje del cliente después del handoff en LANDING_ASSISTANT queda en el mismo thread y actualiza timestamps del inbox', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: {
+        sessionId: 'landing-session-customer-after-handoff',
+      },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    const handoffResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/handoff`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        visitorName: 'Josefina Cliente',
+        visitorPhone: '+54 9 11 5555 1111',
+        reason: 'Hablar con el salón',
+      },
+    });
+    assert.equal(handoffResponse.statusCode, 200);
+
+    const taken = await takeConversationThread({
+      threadId: created.conversation.id,
+      requestedByUserId: fixture.ownerId,
+    });
+    assert.equal(taken.thread.mode, 'HUMAN_ACTIVE');
+
+    const customerReplyResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'Hola, sigo esperando respuesta.',
+      },
+    });
+    assert.equal(customerReplyResponse.statusCode, 200);
+
+    const thread = await prisma.conversationThread.findUniqueOrThrow({
+      where: { id: created.conversation.id },
+    });
+    assert.equal(thread.mode, 'HUMAN_ACTIVE');
+    assert.ok(thread.lastMessageAt);
+    assert.ok(thread.lastInboundAt);
+
+    const customerMessage = await prisma.conversationMessage.findFirst({
+      where: {
+        threadId: created.conversation.id,
+        textBody: 'Hola, sigo esperando respuesta.',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    assert.ok(customerMessage);
+    assert.equal(customerMessage?.actorKind, 'CLIENTE');
+    assert.equal(customerMessage?.direction, 'INBOUND');
+    assert.equal(customerMessage?.channel, 'LANDING_ASSISTANT');
+    assert.equal(thread.lastMessageAt?.toISOString(), customerMessage?.createdAt.toISOString());
+    assert.equal(thread.lastInboundAt?.toISOString(), customerMessage?.createdAt.toISOString());
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/me/conversations',
+      headers: ownerAuthHeader(app, fixture, { sucursalId: null }),
+    });
+    assert.equal(listResponse.statusCode, 200);
+    const listBody = listResponse.json() as {
+      items: Array<{
+        id: string;
+        lastMessage: { textBody: string | null; direction: 'INBOUND' | 'OUTBOUND' } | null;
+      }>;
+    };
+    const listedThread = listBody.items.find((item) => item.id === created.conversation.id);
+    assert.equal(listedThread?.lastMessage?.textBody, 'Hola, sigo esperando respuesta.');
+    assert.equal(listedThread?.lastMessage?.direction, 'INBOUND');
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT acepta fechas relativas y muestra horarios disponibles', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+    await updatePublicBookingSettings(fixture.barberiaId, {
+      publicBookingAllowChooseBarber: false,
+      publicBookingAllowAnyBarber: true,
+    });
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.createMany({
+      data: Array.from({ length: 7 }, (_, dayOfWeek) => ({
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek,
+        startTime: '09:00',
+        endTime: '18:00',
+      })),
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: { sessionId: 'landing-session-relative-date' },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
+    });
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
+    });
+
+    const dateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'pasado mañana' },
+    });
+    assert.equal(dateResponse.statusCode, 200);
+    const dateBody = dateResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const lastMessage = dateBody.messages.at(-1);
+    assert.equal(lastMessage?.textBody, 'Estos horarios están disponibles:');
+    assert.equal(lastMessage?.quickActions.some((item) => item.label.includes('09:00')), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cambiar fecha'), true);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/bookings rechaza cuando la landing usa modo WHATSAPP', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'WHATSAPP');

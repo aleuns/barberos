@@ -89,6 +89,8 @@ type ThreadMessagesResponse = {
   };
 };
 
+const INBOX_REFRESH_INTERVAL_MS = 10_000;
+
 type ThreadDetailResponse = {
   thread: ThreadListItem & {
     externalContactId: string | null;
@@ -502,7 +504,56 @@ function resolveRenderedMessageText(message: ThreadMessage) {
   return message.textBody?.trim() || extractMessagePayloadText(message.payloadJson) || 'Mensaje automático registrado';
 }
 
+function extractLandingSenderType(payload: unknown) {
+  const metadata = payload && typeof payload === 'object'
+    ? (payload as { metadata?: unknown }).metadata
+    : null;
+  if (!metadata || typeof metadata !== 'object') {
+    return null;
+  }
+
+  const senderType = (metadata as { senderType?: unknown }).senderType;
+  return typeof senderType === 'string' ? senderType : null;
+}
+
+function resolveMessageActorLabel(message: ThreadMessage, channel: ConversationChannel | null) {
+  if (message.direction === 'INBOUND') {
+    return 'Cliente';
+  }
+
+  if (channel === 'LANDING_ASSISTANT') {
+    const landingSenderType = extractLandingSenderType(message.payloadJson);
+    if (landingSenderType === 'STAFF' || message.actorKind === 'OWNER') {
+      return 'Owner/Staff';
+    }
+    if (landingSenderType === 'BOT') {
+      return 'Asistente';
+    }
+    if (landingSenderType === 'SYSTEM' || message.actorKind === 'UNKNOWN') {
+      return 'Sistema';
+    }
+  }
+
+  switch (message.actorKind) {
+    case 'OWNER':
+      return 'Owner/Staff';
+    case 'ADMINISTRATOR':
+      return 'Administrator';
+    case 'PROFESIONAL':
+      return 'Profesional';
+    case 'CLIENTE':
+      return 'Cliente';
+    default:
+      return 'Sistema';
+  }
+}
+
 function resolveThreadPreview(thread: ThreadListItem) {
+  const lastMessageText = thread.lastMessage?.textBody?.trim() || extractMessagePayloadText(thread.lastMessage?.payloadJson);
+  if (lastMessageText) {
+    return lastMessageText;
+  }
+
   if (thread.channel === 'LANDING_ASSISTANT' && thread.appointmentSummary) {
     return `Turno confirmado · ${thread.appointmentSummary.serviceName} · ${formatRelativeRequestMoment(thread.appointmentSummary.startsAt)}`;
   }
@@ -516,7 +567,7 @@ function resolveThreadPreview(thread: ThreadListItem) {
     return 'Quiere hablar con el salón';
   }
 
-  return thread.lastMessage?.textBody?.trim() || 'Sin mensaje visible';
+  return 'Sin actividad visible';
 }
 
 function buildTurnoHref(detail: ThreadDetailResponse | null) {
@@ -755,6 +806,21 @@ export function WhatsAppInboxPage() {
   }, [selectedThreadId]);
 
   useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+
+      void loadThreads(searchParams.get('q') ?? '');
+      if (selectedThreadId) {
+        void loadThread(selectedThreadId);
+      }
+    }, INBOX_REFRESH_INTERVAL_MS);
+
+    return () => window.clearInterval(intervalId);
+  }, [searchParams, selectedThreadId]);
+
+  useEffect(() => {
     setShowMobileContext(false);
   }, [selectedThreadId]);
 
@@ -928,30 +994,43 @@ export function WhatsAppInboxPage() {
       <section className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_300px]">
         <div className="rounded-[1.75rem] border border-stone-200 bg-white shadow-[0_18px_50px_rgba(28,20,12,0.06)]">
           <div className="border-b border-stone-200 p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold text-ink">Conversaciones</p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  ['ATENCION', 'Atención'],
-                  ['AUTOMATICAS', 'Automáticas'],
-                  ['TODAS', 'Todas'],
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      const nextParams = new URLSearchParams(searchParams);
-                      nextParams.set('tab', value);
-                      setSearchParams(nextParams, { replace: true });
-                    }}
-                    className={activeTab === value
-                      ? 'rounded-full border border-copper bg-copper/10 px-3 py-1 text-xs font-semibold text-copper'
-                      : 'rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-600'}
-                  >
-                    {label} {threadCounts[value as 'ATENCION' | 'AUTOMATICAS' | 'TODAS']}
-                  </button>
-                ))}
-              </div>
+            <div className="mb-3 grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Vista</span>
+                <select
+                  value={activeTab}
+                  onChange={(event) => {
+                    const nextParams = new URLSearchParams(searchParams);
+                    nextParams.set('tab', event.target.value);
+                    setSearchParams(nextParams, { replace: true });
+                  }}
+                  className="w-full rounded-2xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-sm font-medium text-ink outline-none transition focus:border-copper"
+                >
+                  <option value="ATENCION">Atención {threadCounts.ATENCION}</option>
+                  <option value="AUTOMATICAS">Automáticas {threadCounts.AUTOMATICAS}</option>
+                  <option value="TODAS">Todas {threadCounts.TODAS}</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Canal</span>
+                <select
+                  value={channelFilter}
+                  onChange={(event) => {
+                    const nextParams = new URLSearchParams(searchParams);
+                    if (event.target.value === 'ALL') {
+                      nextParams.delete('channel');
+                    } else {
+                      nextParams.set('channel', event.target.value);
+                    }
+                    setSearchParams(nextParams, { replace: true });
+                  }}
+                  className="w-full rounded-2xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-sm font-medium text-ink outline-none transition focus:border-copper"
+                >
+                  <option value="ALL">Todos</option>
+                  <option value="WHATSAPP">WhatsApp</option>
+                  <option value="LANDING_ASSISTANT">Asistente</option>
+                </select>
+              </label>
             </div>
             <label className="block">
               <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500">Buscar conversación</span>
@@ -973,38 +1052,6 @@ export function WhatsAppInboxPage() {
                 className="w-full rounded-2xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm text-ink outline-none transition focus:border-copper"
               />
             </label>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {[
-                { value: 'ALL', label: 'Todos', disabled: false },
-                { value: 'WHATSAPP', label: 'WhatsApp', disabled: false },
-                { value: 'LANDING_ASSISTANT', label: 'Asistente', disabled: false },
-                { value: 'PORTAL', label: 'Portal', disabled: true },
-              ].map(({ value, label, disabled }) => (
-                <button
-                  key={value}
-                  type="button"
-                  disabled={Boolean(disabled)}
-                  onClick={() => {
-                    if (disabled) {
-                      return;
-                    }
-
-                    const nextParams = new URLSearchParams(searchParams);
-                    if (value === 'ALL') {
-                      nextParams.delete('channel');
-                    } else {
-                      nextParams.set('channel', value);
-                    }
-                    setSearchParams(nextParams, { replace: true });
-                  }}
-                  className={channelFilter === value
-                    ? 'rounded-full border border-ink bg-ink px-3 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40'
-                    : 'rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-600 disabled:cursor-not-allowed disabled:opacity-40'}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="max-h-[72vh] overflow-y-auto p-2.5">
@@ -1046,8 +1093,8 @@ export function WhatsAppInboxPage() {
                       setSearchParams(nextParams);
                     }}
                     className={`${active
-                      ? 'w-full rounded-[1.25rem] border border-copper bg-copper/10 px-3 py-3 text-left shadow-[0_12px_30px_rgba(183,107,53,0.10)]'
-                      : 'w-full rounded-[1.25rem] border border-stone-200 bg-white px-3 py-3 text-left transition hover:border-stone-300 hover:bg-stone-50'} border-l-4 ${resolveChannelAccent(thread.channel)}`}
+                      ? 'w-full rounded-[1.1rem] border border-copper bg-copper/10 px-3 py-2.5 text-left shadow-[0_12px_30px_rgba(183,107,53,0.10)]'
+                      : 'w-full rounded-[1.1rem] border border-stone-200 bg-white px-3 py-2.5 text-left transition hover:border-stone-300 hover:bg-stone-50'} border-l-4 ${resolveChannelAccent(thread.channel)}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -1055,8 +1102,9 @@ export function WhatsAppInboxPage() {
                           <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-700">{resolveChannelLabel(thread.channel)}</span>
                           <p className="truncate text-sm font-semibold text-ink">{cardDisplayName}</p>
                         </div>
-                        <p className="mt-1 truncate text-xs text-stone-500">{resolveThreadPreview(thread)} · {formatCompactTime(thread.lastMessageAt) || 'Sin hora'}</p>
+                        <p className="mt-1 truncate text-xs text-stone-500">{resolveThreadPreview(thread)}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
+                          <span>{formatCompactTime(thread.lastMessageAt) || 'Sin hora'}</span>
                           {thread.appointmentSummary
                             ? <span>Turno confirmado</span>
                             : thread.requestSummary
@@ -1178,6 +1226,7 @@ export function WhatsAppInboxPage() {
                 const outbound = message.direction === 'OUTBOUND';
                 const renderedText = resolveRenderedMessageText(message);
                 const isAutomaticFallback = renderedText === 'Mensaje automático registrado';
+                const actorLabel = resolveMessageActorLabel(message, detail?.thread.channel ?? selectedThread?.channel ?? null);
 
                 return (
                   <div key={message.id} className={outbound ? 'flex justify-end' : 'flex justify-start'}>
@@ -1187,7 +1236,7 @@ export function WhatsAppInboxPage() {
                     >
                       <p className={isAutomaticFallback ? 'text-xs text-stone-400' : 'whitespace-pre-wrap leading-5'}>{renderedText}</p>
                       <div className={outbound ? 'mt-1.5 text-[10px] text-white/70' : 'mt-1.5 text-[10px] text-stone-500'}>
-                        {message.actorKind} · {formatAbsoluteDate(message.createdAt)}
+                        {actorLabel} · {formatAbsoluteDate(message.createdAt)}
                       </div>
                     </article>
                   </div>

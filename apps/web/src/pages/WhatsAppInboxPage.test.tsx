@@ -393,6 +393,7 @@ describe('WhatsAppInboxPage', () => {
     expect(screen.getByRole('button', { name: 'Tomar conversación' })).toBeTruthy();
     expect(screen.getByText('Solicitud asociada')).toBeTruthy();
     expect(screen.getAllByRole('link', { name: 'Ver solicitud' })[0]?.getAttribute('href')).toBe('/app/solicitudes-publicas?requestId=request-1');
+    expect(screen.getByText('+54 9 11 9999 0001')).toBeTruthy();
   });
 
   it('renderiza Turno confirmado para LANDING_ASSISTANT cuando la conversación ya quedó auto-confirmada', async () => {
@@ -445,5 +446,19 @@ describe('WhatsAppInboxPage', () => {
       text: 'Hola, te responde el salón.',
     }));
     expect(postMock.mock.calls.some(([url]) => String(url).includes('/communications/whatsapp'))).toBe(false);
+  });
+
+  it('mapea mensajes automáticos de LANDING_ASSISTANT a etiquetas legibles y evita UNKNOWN', async () => {
+    mockInboxData({ channel: 'LANDING_ASSISTANT', withTurno: false });
+
+    render(
+      <MemoryRouter initialEntries={['/app/conversaciones']}>
+        <WhatsAppInboxPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText('Ahora te responde el salón.')).toBeTruthy());
+    expect(screen.getByText(/Sistema ·/i)).toBeTruthy();
+    expect(screen.queryByText(/UNKNOWN ·/i)).toBeNull();
   });
 });

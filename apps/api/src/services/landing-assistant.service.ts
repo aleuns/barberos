@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { ConversationDirection, ConversationMessageKind, ConversationModeType, ConversationParticipantKind, type Prisma } from '@prisma/client';
-import { normalizeInternationalPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalPhone } from '@barberos/shared';
 import { env } from '../lib/env';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
@@ -338,19 +338,128 @@ function normalizeComparableText(value: string) {
     .trim();
 }
 
-function parseAssistantDateInput(value: string) {
-  const normalized = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
-    return normalized;
+const monthIndexByName: Record<string, number> = {
+  enero: 1,
+  febrero: 2,
+  marzo: 3,
+  abril: 4,
+  mayo: 5,
+  junio: 6,
+  julio: 7,
+  agosto: 8,
+  septiembre: 9,
+  setiembre: 9,
+  octubre: 10,
+  noviembre: 11,
+  diciembre: 12,
+};
+
+const weekdayIndexByName: Record<string, number> = {
+  domingo: 0,
+  lunes: 1,
+  martes: 2,
+  miercoles: 3,
+  miércoles: 3,
+  jueves: 4,
+  viernes: 5,
+  sabado: 6,
+  sábado: 6,
+};
+
+function addDaysToDateOnly(dateOnly: string, days: number) {
+  const value = new Date(`${dateOnly}T12:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return getLocalDateString(value, DEFAULT_BUSINESS_TIME_ZONE);
+}
+
+function isValidDateOnly(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
   }
 
-  const slashMatch = normalized.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (!slashMatch) {
+  const candidate = new Date(`${value}T12:00:00.000Z`);
+  return !Number.isNaN(candidate.getTime()) && getLocalDateString(candidate, DEFAULT_BUSINESS_TIME_ZONE) === value;
+}
+
+function buildDateOnly(year: number, month: number, day: number) {
+  const formatted = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return isValidDateOnly(formatted) ? formatted : null;
+}
+
+function parseAssistantDateInput(value: string, occurredAt = new Date()) {
+  const rawValue = value.trim();
+  const normalized = normalizeComparableText(value);
+  const today = getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
+
+  if (!normalized) {
     return null;
   }
 
-  const [, day, month, year] = slashMatch;
-  return `${year}-${month}-${day}`;
+  if (normalized === 'hoy') {
+    return today;
+  }
+
+  if (normalized === 'manana' || normalized === 'mañana') {
+    return addDaysToDateOnly(today, 1);
+  }
+
+  if (normalized === 'pasado manana' || normalized === 'pasadomanana' || normalized === 'pasado mañana') {
+    return addDaysToDateOnly(today, 2);
+  }
+
+  const weekday = weekdayIndexByName[normalized];
+  if (typeof weekday === 'number') {
+    const todayDate = new Date(`${today}T12:00:00.000Z`);
+    const delta = (weekday - todayDate.getUTCDay() + 7) % 7;
+    return addDaysToDateOnly(today, delta);
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
+    return rawValue;
+  }
+
+  const slashMatch = normalized.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (slashMatch) {
+    const [, dayRaw, monthRaw, yearRaw] = slashMatch;
+    const currentYear = Number(today.slice(0, 4));
+    let year = yearRaw
+      ? Number(yearRaw.length === 2 ? `20${yearRaw}` : yearRaw)
+      : currentYear;
+    const month = Number(monthRaw);
+    const day = Number(dayRaw);
+    let parsed = buildDateOnly(year, month, day);
+    if (!parsed) {
+      return null;
+    }
+    if (!yearRaw && parsed < today) {
+      parsed = buildDateOnly(year + 1, month, day);
+    }
+    return parsed;
+  }
+
+  const monthTextMatch = normalized.match(/^(\d{1,2})\s+de\s+([a-záéíóú]+)(?:\s+de\s+(\d{2,4}))?$/);
+  if (monthTextMatch) {
+    const [, dayRaw, monthNameRaw, yearRaw] = monthTextMatch;
+    const month = monthIndexByName[monthNameRaw];
+    if (!month) {
+      return null;
+    }
+    const currentYear = Number(today.slice(0, 4));
+    let year = yearRaw
+      ? Number(yearRaw.length === 2 ? `20${yearRaw}` : yearRaw)
+      : currentYear;
+    const day = Number(dayRaw);
+    let parsed = buildDateOnly(year, month, day);
+    if (!parsed) {
+      return null;
+    }
+    if (!yearRaw && parsed < today) {
+      parsed = buildDateOnly(year + 1, month, day);
+    }
+    return parsed;
+  }
+
+  return null;
 }
 
 function buildSlotStartsAt(date: string, horaInicio: string) {
@@ -1679,25 +1788,39 @@ async function createThreadMessage(input: {
       ? ConversationParticipantKind.OWNER
       : ConversationParticipantKind.UNKNOWN;
 
-  return prisma.conversationMessage.create({
-    data: {
-      threadId: input.threadId,
-      channel: 'LANDING_ASSISTANT',
-      provider: 'INTERNAL',
-      direction: input.direction,
-      kind: ConversationMessageKind.TEXT,
-      textBody: input.textBody,
-      actorKind,
-      cuentaId: input.cuentaId,
-      barberiaId: input.barberiaId,
-      payloadJson: {
-        metadata: {
-          senderType: input.senderType,
-          visualState: input.visualState,
-          quickActions: input.quickActions ?? [],
-        },
-      } as Prisma.InputJsonValue,
-    },
+  return prisma.$transaction(async (tx) => {
+    const message = await tx.conversationMessage.create({
+      data: {
+        threadId: input.threadId,
+        channel: 'LANDING_ASSISTANT',
+        provider: 'INTERNAL',
+        direction: input.direction,
+        kind: ConversationMessageKind.TEXT,
+        textBody: input.textBody,
+        actorKind,
+        cuentaId: input.cuentaId,
+        barberiaId: input.barberiaId,
+        payloadJson: {
+          metadata: {
+            senderType: input.senderType,
+            visualState: input.visualState,
+            quickActions: input.quickActions ?? [],
+          },
+        } as Prisma.InputJsonValue,
+      },
+    });
+
+    await tx.conversationThread.update({
+      where: { id: input.threadId },
+      data: {
+        lastMessageAt: message.createdAt,
+        ...(input.direction === ConversationDirection.INBOUND
+          ? { lastInboundAt: message.createdAt }
+          : { lastOutboundAt: message.createdAt }),
+      },
+    });
+
+    return message;
   });
 }
 
