@@ -2173,14 +2173,15 @@ test('LANDING_ASSISTANT no pregunta profesional y explica primero disponible cua
       messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
     };
     const lastMessage = body.messages.at(-1);
-    assert.equal(
-      lastMessage?.textBody,
-      `Perfecto, voy a buscar el primer profesional disponible para ese servicio.\n\n¿Qué día te gustaría?\n\nServicio: ${service.nombre}\nSucursal: Sucursal Principal\nProfesional: el primer profesional disponible.`,
-    );
-    assert.deepEqual(
-      lastMessage?.quickActions.map((item) => item.label),
-      ['Cambiar servicio', 'Cambiar fecha', 'Cancelar reserva', 'Hablar con el salón'],
-    );
+    assert.equal(lastMessage?.textBody?.includes('Elegí una fecha:'), true);
+    assert.equal(lastMessage?.textBody?.includes(`Servicio: ${service.nombre}`), true);
+    assert.equal(lastMessage?.quickActions[0]?.label.startsWith('Hoy · '), true);
+    assert.equal(lastMessage?.quickActions[1]?.label.startsWith('Mañana · '), true);
+    assert.equal(lastMessage?.quickActions[2]?.label.startsWith('Pasado mañana · '), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Otra fecha'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cambiar servicio'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cancelar reserva'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Hablar con el salón'), true);
     assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Reservar turno'), false);
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
@@ -2255,14 +2256,14 @@ test('LANDING_ASSISTANT explicita el profesional autoseleccionado cuando sólo h
       messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
     };
     const lastMessage = body.messages.at(-1);
-    assert.equal(
-      lastMessage?.textBody,
-      `Perfecto, ese servicio lo atiende ${primaryBarberoName}.\n\n¿Qué día te gustaría?\n\nServicio: ${service.nombre}\nSucursal: Sucursal Principal\nProfesional: ${primaryBarberoName}.`,
-    );
-    assert.deepEqual(
-      lastMessage?.quickActions.map((item) => item.label),
-      ['Cambiar servicio', 'Cambiar fecha', 'Cancelar reserva', 'Hablar con el salón'],
-    );
+    assert.equal(lastMessage?.textBody, `Perfecto, ese servicio lo atiende ${primaryBarberoName}.\n\nElegí una fecha:\n\nServicio: ${service.nombre}\nSucursal: Sucursal Principal\nProfesional: ${primaryBarberoName}.`);
+    assert.equal(lastMessage?.quickActions[0]?.label.startsWith('Hoy · '), true);
+    assert.equal(lastMessage?.quickActions[1]?.label.startsWith('Mañana · '), true);
+    assert.equal(lastMessage?.quickActions[2]?.label.startsWith('Pasado mañana · '), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Otra fecha'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cambiar servicio'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cancelar reserva'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Hablar con el salón'), true);
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
@@ -2655,7 +2656,7 @@ test('mensaje del cliente después del handoff en LANDING_ASSISTANT queda en el 
   }
 });
 
-test('LANDING_ASSISTANT acepta fechas relativas y muestra horarios disponibles', async () => {
+test('LANDING_ASSISTANT acepta fechas relativas desde Otra fecha y muestra horarios disponibles', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
@@ -2705,11 +2706,19 @@ test('LANDING_ASSISTANT acepta fechas relativas y muestra horarios disponibles',
       payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
     });
 
-    await app.inject({
+    const datePromptResponse = await app.inject({
       method: 'POST',
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
       payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
     });
+    assert.equal(datePromptResponse.statusCode, 200);
+
+    const manualDatePromptResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Otra fecha' },
+    });
+    assert.equal(manualDatePromptResponse.statusCode, 200);
 
     const dateResponse = await app.inject({
       method: 'POST',
@@ -2721,9 +2730,154 @@ test('LANDING_ASSISTANT acepta fechas relativas y muestra horarios disponibles',
       messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
     };
     const lastMessage = dateBody.messages.at(-1);
-    assert.equal(lastMessage?.textBody, 'Estos horarios están disponibles:');
+    assert.equal(lastMessage?.textBody?.includes('Estos son algunos horarios disponibles para'), true);
     assert.equal(lastMessage?.quickActions.some((item) => item.label.includes('09:00')), true);
     assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cambiar fecha'), true);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT usa fecha rápida sugerida y devuelve horarios', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.createMany({
+      data: Array.from({ length: 7 }, (_, dayOfWeek) => ({
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek,
+        startTime: '10:00',
+        endTime: '12:00',
+      })),
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: { sessionId: 'landing-session-guided-date' },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
+    });
+
+    const serviceResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
+    });
+    assert.equal(serviceResponse.statusCode, 200);
+    const serviceBody = serviceResponse.json() as {
+      messages: Array<{ quickActions: Array<{ label: string }> }>;
+    };
+    const suggestedDate = serviceBody.messages.at(-1)?.quickActions.find((item) => item.label.startsWith('Hoy · '))?.label;
+    assert.ok(suggestedDate);
+
+    const dateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: suggestedDate },
+    });
+    assert.equal(dateResponse.statusCode, 200);
+    const dateBody = dateResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const lastMessage = dateBody.messages.at(-1);
+    assert.equal(lastMessage?.textBody?.includes('Estos son algunos horarios disponibles para'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === '10:00'), true);
+  } finally {
+    await cleanupLandingAssistantConfig(fixture.ownerId);
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('LANDING_ASSISTANT sin horarios devuelve acciones contextuales', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await configureLandingAssistantForTest(fixture.ownerId);
+    await enableLandingAssistantOnLanding(fixture, true);
+
+    const service = await prisma.servicio.findUniqueOrThrow({
+      where: { id: fixture.serviceAId },
+      select: { nombre: true },
+    });
+
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    const createResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations`,
+      payload: { sessionId: 'landing-session-no-slots' },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const created = createResponse.json() as { conversation: { id: string; sessionToken: string } };
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'Reservar turno' },
+    });
+
+    const serviceResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: service.nombre },
+    });
+    const serviceBody = serviceResponse.json() as {
+      messages: Array<{ quickActions: Array<{ label: string }> }>;
+    };
+    const suggestedDate = serviceBody.messages.at(-1)?.quickActions.find((item) => item.label.startsWith('Hoy · '))?.label;
+    assert.ok(suggestedDate);
+
+    const dateResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: suggestedDate },
+    });
+    assert.equal(dateResponse.statusCode, 200);
+    const dateBody = dateResponse.json() as {
+      messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
+    };
+    const lastMessage = dateBody.messages.at(-1);
+    assert.equal(lastMessage?.textBody?.startsWith('No encontré horarios disponibles para '), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cambiar fecha'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Cambiar servicio'), true);
+    assert.equal(lastMessage?.quickActions.some((item) => item.label === 'Hablar con el salón'), true);
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);

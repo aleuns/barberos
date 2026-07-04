@@ -48,6 +48,7 @@ type LandingAssistantMetadata = {
     requestedDate?: string | null;
     selectedStartsAt?: string | null;
     requestId?: string | null;
+    slotPage?: number | null;
   } | null;
 };
 
@@ -110,9 +111,14 @@ const bookingFlowActions = {
   changeService: { id: 'CHANGE_SERVICE', label: 'Cambiar servicio' },
   changeProfessional: { id: 'CHANGE_PROFESSIONAL', label: 'Cambiar profesional' },
   changeDate: { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+  otherDate: { id: 'OTHER_DATE', label: 'Otra fecha' },
+  moreSlots: { id: 'MORE_SLOTS', label: 'Ver más horarios' },
   cancel: { id: 'CANCEL_BOOKING', label: 'Cancelar reserva' },
   human: { id: 'HUMAN', label: 'Hablar con el salón' },
 } as const;
+
+const LANDING_ASSISTANT_DATE_OPTIONS = 3;
+const LANDING_ASSISTANT_SLOT_OPTIONS = 6;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -323,6 +329,7 @@ function normalizeMetadata(value: Prisma.JsonValue | null | undefined): LandingA
         requestedDate: typeof bookingRecord.requestedDate === 'string' ? bookingRecord.requestedDate : null,
         selectedStartsAt: typeof bookingRecord.selectedStartsAt === 'string' ? bookingRecord.selectedStartsAt : null,
         requestId: typeof bookingRecord.requestId === 'string' ? bookingRecord.requestId : null,
+        slotPage: typeof bookingRecord.slotPage === 'number' ? bookingRecord.slotPage : null,
       }
       : null,
   };
@@ -395,15 +402,15 @@ function parseAssistantDateInput(value: string, occurredAt = new Date()) {
     return null;
   }
 
-  if (normalized === 'hoy') {
+  if (normalized === 'hoy' || normalized.startsWith('hoy ')) {
     return today;
   }
 
-  if (normalized === 'manana' || normalized === 'mañana') {
+  if (normalized === 'manana' || normalized === 'mañana' || normalized.startsWith('manana ')) {
     return addDaysToDateOnly(today, 1);
   }
 
-  if (normalized === 'pasado manana' || normalized === 'pasadomanana' || normalized === 'pasado mañana') {
+  if (normalized === 'pasado manana' || normalized === 'pasadomanana' || normalized === 'pasado mañana' || normalized.startsWith('pasado manana ')) {
     return addDaysToDateOnly(today, 2);
   }
 
@@ -474,8 +481,89 @@ function formatBookingDateLabel(date: string) {
   }).format(new Date(`${date}T12:00:00`));
 }
 
+function formatCompactBookingDate(date: string) {
+  return new Intl.DateTimeFormat('es-AR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(`${date}T12:00:00.000Z`)).replace(',', '');
+}
+
+function buildDateQuickActions(occurredAt: Date) {
+  const today = getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
+
+  return [0, 1, 2].slice(0, LANDING_ASSISTANT_DATE_OPTIONS).map((offset) => {
+    const date = addDaysToDateOnly(today, offset);
+    const label = offset === 0
+      ? `Hoy · ${formatCompactBookingDate(date)}`
+      : offset === 1
+        ? `Mañana · ${formatCompactBookingDate(date)}`
+        : `Pasado mañana · ${formatCompactBookingDate(date)}`;
+
+    return {
+      id: `DATE_OPTION:${date}`,
+      label,
+    };
+  });
+}
+
+function buildPromptDateQuickActions(input: {
+  occurredAt?: Date;
+  landing: LoadedLanding;
+  metadata: LandingAssistantMetadata;
+  excludeIds?: string[];
+}) {
+  return appendSupportQuickActions(
+    [...buildDateQuickActions(input.occurredAt ?? new Date()), bookingFlowActions.otherDate],
+    buildBookingFlowSupportActions({
+      landing: input.landing,
+      metadata: input.metadata,
+      excludeIds: input.excludeIds,
+    }),
+  );
+}
+
+function isOtherDateAction(text: string) {
+  return isAssistantAction(text, bookingFlowActions.otherDate.label);
+}
+
+function isMoreSlotsAction(text: string) {
+  return isAssistantAction(text, bookingFlowActions.moreSlots.label);
+}
+
 function buildSlotLabel(slot: { horaInicio: string; professionalName: string }, includeProfessional: boolean) {
-  return includeProfessional ? `${slot.horaInicio} con ${slot.professionalName}` : slot.horaInicio;
+  return includeProfessional ? `${slot.horaInicio} · ${slot.professionalName}` : slot.horaInicio;
+}
+
+function buildSlotQuickActions(input: {
+  slots: Array<{ horaInicio: string; horaFin: string; professionalId: string; professionalName: string; status: 'AVAILABLE' | 'UNAVAILABLE' }>;
+  date: string;
+  includeProfessional: boolean;
+  page?: number | null;
+  landing: LoadedLanding;
+  metadata: LandingAssistantMetadata;
+}) {
+  const availableSlots = input.slots.filter((slot) => slot.status === 'AVAILABLE');
+  const page = Math.max(0, input.page ?? 0);
+  const pageStart = page * LANDING_ASSISTANT_SLOT_OPTIONS;
+  const visibleSlots = availableSlots.slice(pageStart, pageStart + LANDING_ASSISTANT_SLOT_OPTIONS);
+
+  const primaryActions = visibleSlots.map((slot) => ({
+    id: `${input.date}:${slot.professionalId}:${slot.horaInicio}`,
+    label: buildSlotLabel(slot, input.includeProfessional),
+  }));
+
+  if (pageStart + LANDING_ASSISTANT_SLOT_OPTIONS < availableSlots.length) {
+    primaryActions.push(bookingFlowActions.moreSlots);
+  }
+
+  return appendSupportQuickActions(
+    primaryActions,
+    buildBookingFlowSupportActions({
+      landing: input.landing,
+      metadata: input.metadata,
+    }),
+  );
 }
 
 function resolveBookingPreferences(landing: LoadedLanding) {
@@ -706,6 +794,9 @@ async function promptBookingDate(input: {
       serviceId: service.serviceId,
       barberId: input.barberId ?? null,
       anyBarber: input.anyBarber === true,
+      requestedDate: null,
+      selectedStartsAt: null,
+      slotPage: 0,
     },
   } satisfies LandingAssistantMetadata;
 
@@ -716,11 +807,13 @@ async function promptBookingDate(input: {
     cuentaId,
     direction: ConversationDirection.OUTBOUND,
     senderType: 'BOT',
-    textBody: `${input.introText ? `${input.introText}\n\n` : ''}¿Qué día te gustaría?\n\nServicio: ${service.name}\nSucursal: ${branch.nombre}\nProfesional: ${professionalLabel}.`,
+    textBody: `${input.introText ? `${input.introText}\n\n` : ''}Elegí una fecha:\n\nServicio: ${service.name}\nSucursal: ${branch.nombre}\nProfesional: ${professionalLabel}.`,
     visualState: 'WAITING',
-    quickActions: buildBookingFlowSupportActions({
+    quickActions: buildPromptDateQuickActions({
+      occurredAt: new Date(),
       landing: input.landing,
       metadata: nextMetadata,
+      excludeIds: [bookingFlowActions.changeDate.id],
     }),
   });
 
@@ -1162,6 +1255,7 @@ async function continueLandingAssistantBooking(input: {
           step: 'AWAITING_DATE',
           requestedDate: null,
           selectedStartsAt: null,
+          slotPage: 0,
         },
       } satisfies LandingAssistantMetadata;
       await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
@@ -1171,9 +1265,9 @@ async function continueLandingAssistantBooking(input: {
         cuentaId,
         direction: ConversationDirection.OUTBOUND,
         senderType: 'BOT',
-        textBody: '¿Qué día te gustaría?',
+        textBody: 'Elegí una fecha:',
         visualState: 'WAITING',
-        quickActions: buildBookingFlowSupportActions({
+        quickActions: buildPromptDateQuickActions({
           landing: input.landing,
           metadata: nextMetadata,
           excludeIds: [bookingFlowActions.changeDate.id],
@@ -1333,11 +1427,34 @@ async function continueLandingAssistantBooking(input: {
           cuentaId,
           direction: ConversationDirection.OUTBOUND,
           senderType: 'BOT',
-          textBody: '¿Qué día te gustaría?',
+          textBody: 'Elegí una fecha:',
+          visualState: 'WAITING',
+          quickActions: buildPromptDateQuickActions({
+            landing: input.landing,
+            metadata: input.metadata,
+            excludeIds: [bookingFlowActions.changeDate.id],
+          }),
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+
+      if (isOtherDateAction(input.messageText)) {
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: 'Decime la fecha como hoy, mañana, pasado mañana, lunes, DD/MM o 5 de julio.',
           visualState: 'WAITING',
           quickActions: buildBookingFlowSupportActions({
             landing: input.landing,
             metadata: input.metadata,
+            excludeIds: [bookingFlowActions.changeDate.id],
           }),
         });
         return getLandingAssistantConversation({
@@ -1355,11 +1472,12 @@ async function continueLandingAssistantBooking(input: {
           cuentaId,
           direction: ConversationDirection.OUTBOUND,
           senderType: 'BOT',
-          textBody: 'Necesito una fecha válida. Probá con AAAA-MM-DD o DD/MM/AAAA.',
+          textBody: 'Necesito una fecha válida. Probá con hoy, mañana, pasado mañana, lunes, DD/MM o 5 de julio.',
           visualState: 'SCARED',
-          quickActions: buildBookingFlowSupportActions({
+          quickActions: buildPromptDateQuickActions({
             landing: input.landing,
             metadata: input.metadata,
+            excludeIds: [bookingFlowActions.changeDate.id],
           }),
         });
         return getLandingAssistantConversation({
@@ -1389,7 +1507,7 @@ async function continueLandingAssistantBooking(input: {
           cuentaId,
           direction: ConversationDirection.OUTBOUND,
           senderType: 'BOT',
-          textBody: 'No encontré horarios disponibles para esa fecha.\n\nPodés probar otra fecha o pedir hablar con el salón.',
+          textBody: `No encontré horarios disponibles para ${formatBookingDateLabel(parsedDate)}.`,
           visualState: 'PROBLEM',
           quickActions: buildBookingFlowSupportActions({
             landing: input.landing,
@@ -1410,6 +1528,8 @@ async function continueLandingAssistantBooking(input: {
           ...booking,
           step: 'AWAITING_SLOT',
           requestedDate: parsedDate,
+          selectedStartsAt: null,
+          slotPage: 0,
         },
       } satisfies LandingAssistantMetadata;
       await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
@@ -1419,21 +1539,16 @@ async function continueLandingAssistantBooking(input: {
         cuentaId,
         direction: ConversationDirection.OUTBOUND,
         senderType: 'BOT',
-        textBody: 'Estos horarios están disponibles:',
+        textBody: `Estos son algunos horarios disponibles para ${formatBookingDateLabel(parsedDate)}:`,
         visualState: 'WAITING',
-        quickActions: appendSupportQuickActions(
-          [
-            ...availableSlots.slice(0, 6).map((slot) => ({
-              id: `${parsedDate}:${slot.professionalId}:${slot.horaInicio}`,
-              label: buildSlotLabel(slot, includeProfessional),
-            })),
-            buildChangeDateQuickAction(),
-          ],
-          buildBookingFlowSupportActions({
-            landing: input.landing,
-            metadata: nextMetadata,
-          }),
-        ),
+        quickActions: buildSlotQuickActions({
+          slots: availability.slots,
+          date: parsedDate,
+          includeProfessional,
+          page: 0,
+          landing: input.landing,
+          metadata: nextMetadata,
+        }),
       });
       return getLandingAssistantConversation({
         landing: input.landing,
@@ -1453,6 +1568,7 @@ async function continueLandingAssistantBooking(input: {
             ...booking,
             step: 'AWAITING_DATE',
             selectedStartsAt: null,
+            slotPage: 0,
           },
         } satisfies LandingAssistantMetadata;
         await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
@@ -1462,9 +1578,57 @@ async function continueLandingAssistantBooking(input: {
           cuentaId,
           direction: ConversationDirection.OUTBOUND,
           senderType: 'BOT',
-          textBody: '¿Qué día te gustaría?',
+          textBody: 'Elegí una fecha:',
           visualState: 'WAITING',
-          quickActions: buildBookingFlowSupportActions({
+          quickActions: buildPromptDateQuickActions({
+            landing: input.landing,
+            metadata: nextMetadata,
+            excludeIds: [bookingFlowActions.changeDate.id],
+          }),
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+
+      if (isMoreSlotsAction(input.messageText)) {
+        const availability = await getPublicAvailability({
+          landing: input.landing,
+          date: booking.requestedDate,
+          sucursalId: booking.branchId,
+          serviceId: booking.serviceId,
+          barberId: booking.barberId ?? null,
+          anyBarber: booking.anyBarber === true,
+        });
+        if (availability.mode === 'WHATSAPP') {
+          throw new Error('La landing está configurada para derivar reservas por WhatsApp.');
+        }
+
+        const includeProfessional = !booking.barberId;
+        const nextPage = Math.max(0, booking.slotPage ?? 0) + 1;
+        const nextMetadata = {
+          ...input.metadata,
+          booking: {
+            ...booking,
+            slotPage: nextPage,
+          },
+        } satisfies LandingAssistantMetadata;
+        await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: `Estos son algunos horarios disponibles para ${formatBookingDateLabel(booking.requestedDate)}:`,
+          visualState: 'WAITING',
+          quickActions: buildSlotQuickActions({
+            slots: availability.slots,
+            date: booking.requestedDate,
+            includeProfessional,
+            page: nextPage,
             landing: input.landing,
             metadata: nextMetadata,
           }),
@@ -1499,19 +1663,14 @@ async function continueLandingAssistantBooking(input: {
             ? 'Elegí uno de los horarios sugeridos para confirmar el turno.'
             : 'Elegí uno de los horarios sugeridos para generar la solicitud.',
           visualState: 'SCARED',
-          quickActions: appendSupportQuickActions(
-            [
-              ...availability.slots.filter((slot) => slot.status === 'AVAILABLE').slice(0, 6).map((slot) => ({
-                id: `${booking.requestedDate}:${slot.professionalId}:${slot.horaInicio}`,
-                label: buildSlotLabel(slot, includeProfessional),
-              })),
-              buildChangeDateQuickAction(),
-            ],
-            buildBookingFlowSupportActions({
-              landing: input.landing,
-              metadata: input.metadata,
-            }),
-          ),
+          quickActions: buildSlotQuickActions({
+            slots: availability.slots,
+            date: booking.requestedDate,
+            includeProfessional,
+            page: booking.slotPage ?? 0,
+            landing: input.landing,
+            metadata: input.metadata,
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1526,6 +1685,7 @@ async function continueLandingAssistantBooking(input: {
           ...booking,
           barberId: matchedSlot.professionalId,
           selectedStartsAt: buildSlotStartsAt(booking.requestedDate, matchedSlot.horaInicio).toISOString(),
+          slotPage: booking.slotPage ?? 0,
         },
       } satisfies LandingAssistantMetadata;
       if (!input.metadata.visitorName) {

@@ -719,7 +719,7 @@ describe('PublicLandingPage', () => {
                     id: 'assistant-booking-active',
                     direction: 'OUTBOUND',
                     senderType: 'BOT',
-                    textBody: '¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: Lucia Gomez.',
+                      textBody: 'Elegí una fecha:\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: Lucia Gomez.',
                     visualState: 'WAITING',
                     quickActions: [],
                     createdAt: '2026-07-03T10:00:02.000Z',
@@ -737,7 +737,7 @@ describe('PublicLandingPage', () => {
     const widget = await openAssistantWidget();
     fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
 
-    expect(await within(widget).findByText(/¿Qué día te gustaría\?/i)).toBeTruthy();
+    expect(await within(widget).findByText(/Elegí una fecha:/i)).toBeTruthy();
     expect(within(widget).queryByRole('button', { name: 'Reservar turno' })).toBeNull();
     expect(within(widget).queryByRole('button', { name: 'Ver servicios y precios' })).toBeNull();
     expect(within(widget).queryByRole('button', { name: 'Cambiar o cancelar turno' })).toBeNull();
@@ -964,11 +964,14 @@ describe('PublicLandingPage', () => {
                       id: 'assistant-date-1',
                       direction: 'OUTBOUND',
                       senderType: 'BOT',
-                      textBody: 'Perfecto, voy a buscar el primer profesional disponible para ese servicio.\n\n¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: el primer profesional disponible.',
+                      textBody: 'Perfecto, voy a buscar el primer profesional disponible para ese servicio.\n\nElegí una fecha:\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: el primer profesional disponible.',
                       visualState: 'WAITING',
                       quickActions: [
+                        { id: 'DATE_OPTION:2026-07-10', label: 'Hoy · jue 10 jul' },
+                        { id: 'DATE_OPTION:2026-07-11', label: 'Mañana · vie 11 jul' },
+                        { id: 'DATE_OPTION:2026-07-12', label: 'Pasado mañana · sáb 12 jul' },
+                        { id: 'OTHER_DATE', label: 'Otra fecha' },
                         { id: 'CHANGE_SERVICE', label: 'Cambiar servicio' },
-                        { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
                         { id: 'CANCEL_BOOKING', label: 'Cancelar reserva' },
                         { id: 'HUMAN', label: 'Hablar con el salón' },
                       ],
@@ -977,7 +980,7 @@ describe('PublicLandingPage', () => {
                   ],
                 }),
               });
-            case '2026-07-10':
+            case 'Hoy · jue 10 jul':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   conversation: {
@@ -991,18 +994,22 @@ describe('PublicLandingPage', () => {
                       id: 'assistant-slot-1',
                       direction: 'OUTBOUND',
                       senderType: 'BOT',
-                      textBody: 'Estos horarios están disponibles:',
+                      textBody: 'Estos son algunos horarios disponibles para jueves, 10 de julio:',
                       visualState: 'WAITING',
                       quickActions: [
-                        { id: '2026-07-10:professional_1:10:00', label: '10:00 con Lucia Gomez' },
+                        { id: '2026-07-10:professional_1:10:00', label: '10:00 · Lucia Gomez' },
+                        { id: '2026-07-10:professional_1:10:30', label: '10:30 · Lucia Gomez' },
+                        { id: 'MORE_SLOTS', label: 'Ver más horarios' },
                         { id: 'CHANGE_DATE', label: 'Cambiar fecha' },
+                        { id: 'CHANGE_SERVICE', label: 'Cambiar servicio' },
+                        { id: 'HUMAN', label: 'Hablar con el salón' },
                       ],
                       createdAt: '2026-07-03T10:00:05.000Z',
                     },
                   ],
                 }),
               });
-            case '10:00 con Lucia Gomez':
+            case '10:00 · Lucia Gomez':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   conversation: {
@@ -1126,18 +1133,24 @@ describe('PublicLandingPage', () => {
     expectAssistantVisualState('WAITING');
     fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
     expect(await within(widget).findByText(/Perfecto, voy a buscar el primer profesional disponible para ese servicio\./i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Mañana · vie 11 jul' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Pasado mañana · sáb 12 jul' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Otra fecha' })).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Cambiar servicio' })).toBeTruthy();
-    expect(within(widget).getByRole('button', { name: 'Cambiar fecha' })).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Cancelar reserva' })).toBeTruthy();
     expect(within(widget).queryByRole('button', { name: 'Reservar turno' })).toBeNull();
     expectAssistantVisualState('WAITING');
 
-    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-10' } });
-    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
-    expect(await within(widget).findByText('Estos horarios están disponibles:')).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' }));
+    expect(await within(widget).findByText(/Estos son algunos horarios disponibles para/i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: '10:00 · Lucia Gomez' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: '10:30 · Lucia Gomez' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Ver más horarios' })).toBeTruthy();
+    expect(within(widget).queryByRole('button', { name: 'Reservar turno' })).toBeNull();
     expectAssistantVisualState('WAITING');
 
-    fireEvent.click(within(widget).getByRole('button', { name: '10:00 con Lucia Gomez' }));
+    fireEvent.click(within(widget).getByRole('button', { name: '10:00 · Lucia Gomez' }));
     expect(await within(widget).findByText('¿A nombre de quién dejamos la solicitud?')).toBeTruthy();
 
     fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Camila Torres' } });
@@ -1227,28 +1240,33 @@ describe('PublicLandingPage', () => {
                     id: 'assistant-auto-book-3',
                     direction: 'OUTBOUND',
                     senderType: 'BOT',
-                    textBody: '¿Qué día te gustaría?',
+                    textBody: 'Elegí una fecha:',
                     visualState: 'WAITING',
-                    quickActions: [],
+                    quickActions: [
+                      { id: 'DATE_OPTION:2026-07-10', label: 'Hoy · jue 10 jul' },
+                      { id: 'DATE_OPTION:2026-07-11', label: 'Mañana · vie 11 jul' },
+                      { id: 'DATE_OPTION:2026-07-12', label: 'Pasado mañana · sáb 12 jul' },
+                      { id: 'OTHER_DATE', label: 'Otra fecha' },
+                    ],
                     createdAt: '2026-07-03T10:20:02.000Z',
                   }],
                 }),
               });
-            case '2026-07-10':
+            case 'Hoy · jue 10 jul':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   messages: [{
                     id: 'assistant-auto-book-4',
                     direction: 'OUTBOUND',
                     senderType: 'BOT',
-                    textBody: 'Estos horarios están disponibles.',
+                    textBody: 'Estos son algunos horarios disponibles para jueves, 10 de julio:',
                     visualState: 'WAITING',
-                    quickActions: [{ id: '2026-07-10:professional_1:10:00', label: '10:00 con Lucia Gomez' }],
+                    quickActions: [{ id: '2026-07-10:professional_1:10:00', label: '10:00 · Lucia Gomez' }],
                     createdAt: '2026-07-03T10:20:03.000Z',
                   }],
                 }),
               });
-            case '10:00 con Lucia Gomez':
+            case '10:00 · Lucia Gomez':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   messages: [{
@@ -1352,11 +1370,11 @@ describe('PublicLandingPage', () => {
     fireEvent.click(within(widget).getByRole('button', { name: 'Corte y lavado' }));
     expect(await within(widget).findByText('¿Con qué profesional querés atenderte?')).toBeTruthy();
     fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
-    expect(await within(widget).findByText('¿Qué día te gustaría?')).toBeTruthy();
-    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2026-07-10' } });
-    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
-    expect(await within(widget).findByText('Estos horarios están disponibles.')).toBeTruthy();
-    fireEvent.click(within(widget).getByRole('button', { name: '10:00 con Lucia Gomez' }));
+    expect(await within(widget).findByText('Elegí una fecha:')).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' })).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' }));
+    expect(await within(widget).findByText(/Estos son algunos horarios disponibles para/i)).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: '10:00 · Lucia Gomez' }));
     expect(await within(widget).findByText('¿A nombre de quién dejamos el turno?')).toBeTruthy();
     fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Camila Torres' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));

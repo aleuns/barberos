@@ -1233,7 +1233,7 @@ export function WhatsAppInboxPage() {
         <div className="rounded-[1.75rem] border border-stone-200 bg-white shadow-[0_18px_50px_rgba(28,20,12,0.06)]">
           <div className="border-b border-stone-200 px-4 py-3 sm:px-5">
             <div className="flex items-start justify-between gap-4">
-              <div>
+              <div className="relative min-w-0 pr-24">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">Conversación activa</p>
                 <h2 className="mt-1 font-display text-xl text-ink">{selectedThread?.displayName || selectedThread?.participantPhone || 'Seleccioná una conversación'}</h2>
                 <p className="mt-1 text-xs text-stone-500">{selectedThread?.participantPhone || selectedThread?.participantNormalizedPhone || 'El historial aparecerá acá.'}</p>
@@ -1248,7 +1248,9 @@ export function WhatsAppInboxPage() {
                   </p>
                 ) : null}
                 {refreshingDetail ? (
-                  <p className="mt-2 text-[11px] text-stone-400">Actualizando…</p>
+                  <span className="pointer-events-none absolute right-0 top-0 z-10 rounded-full border border-stone-200 bg-white/92 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-stone-500 shadow-sm backdrop-blur">
+                    Actualizando
+                  </span>
                 ) : null}
               </div>
               <div className="flex items-center gap-2">

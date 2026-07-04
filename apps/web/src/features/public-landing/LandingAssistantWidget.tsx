@@ -194,6 +194,21 @@ function getVisualStateDescriptor(state: LandingAssistantVisualState): VisualSta
   }
 }
 
+function isCompactQuickAction(action: { id: string; label: string }) {
+  return action.id.startsWith('DATE_OPTION:')
+    || action.id === 'OTHER_DATE'
+    || action.id === 'MORE_SLOTS'
+    || /^\d{2}:\d{2}(?:\s·\s.+)?$/u.test(action.label);
+}
+
+function resolveQuickActionClassName(action: { id: string; label: string }) {
+  if (isCompactQuickAction(action)) {
+    return 'rounded-full border border-stone-300 bg-white px-3 py-2 text-[11px] font-semibold leading-none text-stone-700';
+  }
+
+  return 'rounded-full border border-stone-300 bg-white px-3 py-2.5 text-xs font-semibold text-stone-700';
+}
+
 export function LandingAssistantWidget({
   slug,
   assistant,
@@ -432,7 +447,7 @@ export function LandingAssistantWidget({
                 <button
                   key={action.id}
                   type="button"
-                  className="rounded-full border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-700"
+                  className={resolveQuickActionClassName(action)}
                   onClick={() => handleQuickAction(action)}
                   disabled={sending || loading}
                 >
