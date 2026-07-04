@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WhatsAppInboxPage } from './WhatsAppInboxPage';
@@ -23,6 +23,16 @@ vi.mock('../lib/notifications', () => ({
     pushToast: (...args: unknown[]) => pushToastMock(...args),
   }),
 }));
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function mockInboxData(options?: {
   withContext?: boolean;
@@ -288,6 +298,7 @@ describe('WhatsAppInboxPage', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
@@ -460,5 +471,403 @@ describe('WhatsAppInboxPage', () => {
     await waitFor(() => expect(screen.getByText('Ahora te responde el salón.')).toBeTruthy());
     expect(screen.getByText(/Sistema ·/i)).toBeTruthy();
     expect(screen.queryByText(/UNKNOWN ·/i)).toBeNull();
+  });
+
+  it('mantiene la conversación visible y el composer durante background refresh por polling', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const listResponses = [
+      {
+        data: {
+          items: [
+            {
+              id: 'thread-1',
+              channel: 'LANDING_ASSISTANT',
+              provider: 'INTERNAL',
+              mode: 'HUMAN_ACTIVE',
+              displayName: 'Josefina Cliente',
+              participantPhone: '+5491199990001',
+              participantNormalizedPhone: '5491199990001',
+              resolutionStatus: 'RESOLVED',
+              clienteId: 'cliente-1',
+              sucursalId: null,
+              lastMessageAt: '2026-07-03T11:00:00.000Z',
+              messageCount: 2,
+              pendingHuman: true,
+              unreadCount: 1,
+              assignedToUserId: null,
+              handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+              requestSummary: null,
+              appointmentSummary: null,
+              lastMessage: {
+                id: 'msg-1',
+                direction: 'INBOUND',
+                kind: 'TEXT',
+                textBody: 'Hola, sigo esperando respuesta.',
+                payloadJson: null,
+                externalStatus: null,
+                createdAt: '2026-07-03T11:00:00.000Z',
+              },
+            },
+          ],
+          pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        },
+      },
+      {
+        data: {
+          items: [
+            {
+              id: 'thread-1',
+              channel: 'LANDING_ASSISTANT',
+              provider: 'INTERNAL',
+              mode: 'HUMAN_ACTIVE',
+              displayName: 'Josefina Cliente',
+              participantPhone: '+5491199990001',
+              participantNormalizedPhone: '5491199990001',
+              resolutionStatus: 'RESOLVED',
+              clienteId: 'cliente-1',
+              sucursalId: null,
+              lastMessageAt: '2026-07-03T11:02:00.000Z',
+              messageCount: 3,
+              pendingHuman: true,
+              unreadCount: 2,
+              assignedToUserId: null,
+              handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+              requestSummary: null,
+              appointmentSummary: null,
+              lastMessage: {
+                id: 'msg-3',
+                direction: 'INBOUND',
+                kind: 'TEXT',
+                textBody: '¿Siguen ahí?',
+                payloadJson: null,
+                externalStatus: null,
+                createdAt: '2026-07-03T11:02:00.000Z',
+              },
+            },
+          ],
+          pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        },
+      },
+    ];
+
+    const detailPayload = {
+      data: {
+        thread: {
+          id: 'thread-1',
+          channel: 'LANDING_ASSISTANT',
+          provider: 'INTERNAL',
+          mode: 'HUMAN_ACTIVE',
+          displayName: 'Josefina Cliente',
+          participantPhone: '+5491199990001',
+          participantNormalizedPhone: '5491199990001',
+          resolutionStatus: 'RESOLVED',
+          clienteId: 'cliente-1',
+          sucursalId: null,
+          lastMessageAt: '2026-07-03T11:02:00.000Z',
+          messageCount: 3,
+          pendingHuman: true,
+          unreadCount: 2,
+          externalContactId: '5491199990001',
+          participantUserId: null,
+          barberoId: null,
+          cuentaId: 'cuenta-1',
+          barberiaId: 'barberia-1',
+          assignedToUserId: null,
+          handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+          requestSummary: null,
+          appointmentSummary: null,
+          lastMessage: null,
+        },
+        context: {
+          assistant: {
+            assistantName: 'Brisa',
+            lastIntent: 'HUMAN',
+          },
+          channel: null,
+          bookingSession: {
+            id: 'session-1',
+            state: 'HANDED_TO_HUMAN',
+            createdPublicBookingRequestId: 'request-1',
+            createdTurnoId: null,
+            selectedSucursalId: 'sucursal-1',
+            customerName: 'Josefina Cliente',
+            customerPhone: '+5491199990001',
+            handedToHumanAt: '2026-07-03T11:02:00.000Z',
+            updatedAt: '2026-07-03T11:02:00.000Z',
+          },
+          cliente: {
+            id: 'cliente-1',
+            nombre: 'Josefina',
+            apellido: 'Cliente',
+            telefono: '+5491199990001',
+            email: 'josefina@example.com',
+          },
+          request: null,
+          turno: null,
+          sucursal: {
+            id: 'sucursal-1',
+            nombre: 'Caballito',
+            telefono: '+54 9 11 4000-0001',
+            direccion: 'Rivadavia 1234',
+          },
+        },
+      },
+    };
+
+    const initialMessagesPayload = {
+      data: {
+        items: [
+          {
+            id: 'msg-1',
+            direction: 'INBOUND',
+            textBody: 'Hola, sigo esperando respuesta.',
+            payloadJson: null,
+            actorKind: 'CLIENTE',
+            createdAt: '2026-07-03T11:00:00.000Z',
+          },
+          {
+            id: 'msg-2',
+            direction: 'OUTBOUND',
+            textBody: 'Ahora te responde el salón.',
+            payloadJson: { metadata: { senderType: 'SYSTEM' } },
+            actorKind: 'UNKNOWN',
+            createdAt: '2026-07-03T11:01:00.000Z',
+          },
+        ],
+        pagination: { page: 1, pageSize: 100, total: 2, totalPages: 1, order: 'desc' },
+      },
+    };
+
+    const pollingMessagesPayload = {
+      data: {
+        items: [
+          {
+            id: 'msg-1',
+            direction: 'INBOUND',
+            textBody: 'Hola, sigo esperando respuesta.',
+            payloadJson: null,
+            actorKind: 'CLIENTE',
+            createdAt: '2026-07-03T11:00:00.000Z',
+          },
+          {
+            id: 'msg-2',
+            direction: 'OUTBOUND',
+            textBody: 'Ahora te responde el salón.',
+            payloadJson: { metadata: { senderType: 'SYSTEM' } },
+            actorKind: 'UNKNOWN',
+            createdAt: '2026-07-03T11:01:00.000Z',
+          },
+          {
+            id: 'msg-3',
+            direction: 'INBOUND',
+            textBody: '¿Siguen ahí?',
+            payloadJson: null,
+            actorKind: 'CLIENTE',
+            createdAt: '2026-07-03T11:02:00.000Z',
+          },
+        ],
+        pagination: { page: 1, pageSize: 100, total: 3, totalPages: 1, order: 'desc' },
+      },
+    };
+
+    let listCallCount = 0;
+    let detailCallCount = 0;
+    let messagesCallCount = 0;
+    let deferredDetail = createDeferred<typeof detailPayload>();
+    let deferredMessages = createDeferred<typeof pollingMessagesPayload>();
+
+    getMock.mockImplementation((url: string) => {
+      if (url === '/me/conversations') {
+        const response = listResponses[Math.min(listCallCount, listResponses.length - 1)];
+        listCallCount += 1;
+        return Promise.resolve(response);
+      }
+
+      if (url === '/me/conversations/thread-1') {
+        detailCallCount += 1;
+        if (detailCallCount === 1) {
+          return Promise.resolve(detailPayload);
+        }
+        return deferredDetail.promise;
+      }
+
+      if (url === '/me/conversations/thread-1/messages') {
+        messagesCallCount += 1;
+        if (messagesCallCount === 1) {
+          return Promise.resolve(initialMessagesPayload);
+        }
+        return deferredMessages.promise;
+      }
+
+      return Promise.resolve({ data: {} });
+    });
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/conversaciones']}>
+        <WhatsAppInboxPage />
+      </MemoryRouter>,
+    );
+
+    const composer = await screen.findByRole('textbox', { name: 'Responder en el asistente de landing' });
+    fireEvent.change(composer, { target: { value: 'respuesta en borrador' } });
+    await waitFor(() => expect(screen.getByText('Hola, sigo esperando respuesta.')).toBeTruthy());
+
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('heading', { name: 'Josefina Cliente', level: 2 })).toBeTruthy();
+    expect(screen.getByDisplayValue('respuesta en borrador')).toBeTruthy();
+    expect(screen.getByText('Hola, sigo esperando respuesta.')).toBeTruthy();
+    expect(screen.queryByText('Cargando historial...')).toBeNull();
+    expect(screen.queryByText('Seleccioná una conversación para ver el historial y responder.')).toBeNull();
+
+    await act(async () => {
+      deferredDetail.resolve(detailPayload);
+      deferredMessages.resolve(pollingMessagesPayload);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.getAllByText('¿Siguen ahí?').length).toBeGreaterThan(0));
+    expect(screen.getByText('Ahora te responde el salón.')).toBeTruthy();
+    expect(screen.getByDisplayValue('respuesta en borrador')).toBeTruthy();
+  });
+
+  it('mantiene el thread seleccionado cuando la lista se refresca con nuevas referencias', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    let listCallCount = 0;
+    getMock.mockImplementation((url: string) => {
+      if (url === '/me/conversations') {
+        listCallCount += 1;
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 'thread-1',
+                channel: 'LANDING_ASSISTANT',
+                provider: 'INTERNAL',
+                mode: 'HUMAN_ACTIVE',
+                displayName: 'Josefina Cliente',
+                participantPhone: '+5491199990001',
+                participantNormalizedPhone: '5491199990001',
+                resolutionStatus: 'RESOLVED',
+                clienteId: 'cliente-1',
+                sucursalId: null,
+                lastMessageAt: listCallCount > 1 ? '2026-07-03T11:03:00.000Z' : '2026-07-03T11:00:00.000Z',
+                messageCount: listCallCount > 1 ? 3 : 2,
+                pendingHuman: true,
+                unreadCount: listCallCount > 1 ? 2 : 1,
+                assignedToUserId: null,
+                handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+                requestSummary: null,
+                appointmentSummary: null,
+                lastMessage: {
+                  id: listCallCount > 1 ? 'msg-3' : 'msg-1',
+                  direction: 'INBOUND',
+                  kind: 'TEXT',
+                  textBody: listCallCount > 1 ? '¿Siguen ahí?' : 'Hola, sigo esperando respuesta.',
+                  payloadJson: null,
+                  externalStatus: null,
+                  createdAt: listCallCount > 1 ? '2026-07-03T11:03:00.000Z' : '2026-07-03T11:00:00.000Z',
+                },
+              },
+            ],
+            pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+          },
+        });
+      }
+
+      if (url === '/me/conversations/thread-1') {
+        return Promise.resolve({
+          data: {
+            thread: {
+              id: 'thread-1',
+              channel: 'LANDING_ASSISTANT',
+              provider: 'INTERNAL',
+              mode: 'HUMAN_ACTIVE',
+              displayName: 'Josefina Cliente',
+              participantPhone: '+5491199990001',
+              participantNormalizedPhone: '5491199990001',
+              resolutionStatus: 'RESOLVED',
+              clienteId: 'cliente-1',
+              sucursalId: null,
+              lastMessageAt: '2026-07-03T11:03:00.000Z',
+              messageCount: 3,
+              pendingHuman: true,
+              unreadCount: 2,
+              externalContactId: '5491199990001',
+              participantUserId: null,
+              barberoId: null,
+              cuentaId: 'cuenta-1',
+              barberiaId: 'barberia-1',
+              assignedToUserId: null,
+              handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+              requestSummary: null,
+              appointmentSummary: null,
+              lastMessage: null,
+            },
+            context: {
+              assistant: { assistantName: 'Brisa', lastIntent: 'HUMAN' },
+              channel: null,
+              bookingSession: null,
+              cliente: null,
+              request: null,
+              turno: null,
+              sucursal: null,
+            },
+          },
+        });
+      }
+
+      if (url === '/me/conversations/thread-1/messages') {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 'msg-1',
+                direction: 'INBOUND',
+                textBody: 'Hola, sigo esperando respuesta.',
+                payloadJson: null,
+                actorKind: 'CLIENTE',
+                createdAt: '2026-07-03T11:00:00.000Z',
+              },
+            ],
+            pagination: { page: 1, pageSize: 100, total: 1, totalPages: 1, order: 'desc' },
+          },
+        });
+      }
+
+      return Promise.resolve({ data: {} });
+    });
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/app/conversaciones']}>
+        <WhatsAppInboxPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Josefina Cliente', level: 2 })).toBeTruthy());
+
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.getByText('¿Siguen ahí?')).toBeTruthy());
+    expect(screen.getByRole('heading', { name: 'Josefina Cliente', level: 2 })).toBeTruthy();
+    expect(screen.queryByText('Cargando historial...')).toBeNull();
   });
 });

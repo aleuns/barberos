@@ -729,10 +729,19 @@ export function WhatsAppInboxPage() {
   const [composerText, setComposerText] = useState('');
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [refreshingThreads, setRefreshingThreads] = useState(false);
+  const [refreshingDetail, setRefreshingDetail] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMobileContext, setShowMobileContext] = useState(false);
   const timelineRef = useRef<HTMLDivElement | null>(null);
+  const selectedThreadIdRef = useRef(selectedThreadId);
+  const detailRequestVersionRef = useRef(0);
+  const pendingScrollBehaviorRef = useRef<ScrollBehavior | null>(null);
+
+  useEffect(() => {
+    selectedThreadIdRef.current = selectedThreadId;
+  }, [selectedThreadId]);
 
   function scrollTimelineToBottom(behavior: ScrollBehavior = 'smooth') {
     const container = timelineRef.current;
@@ -743,8 +752,23 @@ export function WhatsAppInboxPage() {
     container.scrollTo({ top: container.scrollHeight, behavior });
   }
 
-  async function loadThreads(query = searchParams.get('q') ?? '') {
-    setLoadingThreads(true);
+  function isTimelineNearBottom(threshold = 72) {
+    const container = timelineRef.current;
+    if (!container) {
+      return true;
+    }
+
+    const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
+    return remaining <= threshold;
+  }
+
+  async function loadThreads(query = searchParams.get('q') ?? '', options?: { background?: boolean }) {
+    const isBackgroundRefresh = options?.background === true && threads.length > 0;
+    if (isBackgroundRefresh) {
+      setRefreshingThreads(true);
+    } else {
+      setLoadingThreads(true);
+    }
     setError(null);
     try {
       const response = await api.get<ThreadListResponse>('/me/conversations', {
@@ -752,6 +776,11 @@ export function WhatsAppInboxPage() {
       });
       const nextThreads = response.data.items ?? [];
       setThreads(nextThreads);
+
+      const selectedStillExists = selectedThreadId
+        ? nextThreads.some((thread) => thread.id === selectedThreadId)
+        : false;
+
       if (!selectedThreadId && nextThreads.length > 0) {
         const nextParams = new URLSearchParams(searchParams);
         nextParams.set('thread', nextThreads[0]!.id);
@@ -759,22 +788,49 @@ export function WhatsAppInboxPage() {
           nextParams.set('q', query);
         }
         setSearchParams(nextParams, { replace: true });
+      } else if (selectedThreadId && !selectedStillExists) {
+        const nextParams = new URLSearchParams(searchParams);
+        if (nextThreads[0]?.id) {
+          nextParams.set('thread', nextThreads[0].id);
+        } else {
+          nextParams.delete('thread');
+        }
+        setSearchParams(nextParams, { replace: true });
       }
     } catch (loadError) {
       setError(humanizeApiError(loadError, { fallback: 'No pudimos cargar la bandeja de WhatsApp.' }));
     } finally {
-      setLoadingThreads(false);
+      if (isBackgroundRefresh) {
+        setRefreshingThreads(false);
+      } else {
+        setLoadingThreads(false);
+      }
     }
   }
 
-  async function loadThread(threadId: string) {
+  async function loadThread(threadId: string, options?: { background?: boolean }) {
     if (!threadId) {
       setDetail(null);
       setMessages([]);
+      setLoadingDetail(false);
+      setRefreshingDetail(false);
       return;
     }
 
-    setLoadingDetail(true);
+    const requestVersion = detailRequestVersionRef.current + 1;
+    detailRequestVersionRef.current = requestVersion;
+    const hasCurrentThreadData = detail?.thread.id === threadId;
+    const isBackgroundRefresh = options?.background === true && hasCurrentThreadData;
+    const shouldShowInitialDetailLoading = !hasCurrentThreadData;
+    const previousMessageCount = hasCurrentThreadData ? messages.length : 0;
+    const shouldAutoScrollOnUpdate = !hasCurrentThreadData || isTimelineNearBottom();
+
+    if (isBackgroundRefresh) {
+      setRefreshingDetail(true);
+    } else if (shouldShowInitialDetailLoading) {
+      setLoadingDetail(true);
+    }
+
     setError(null);
     try {
       const [detailResponse, messagesResponse] = await Promise.all([
@@ -783,12 +839,27 @@ export function WhatsAppInboxPage() {
           params: { pageSize: 100 },
         }),
       ]);
+
+      if (detailRequestVersionRef.current !== requestVersion || selectedThreadIdRef.current !== threadId) {
+        return;
+      }
+
+      const nextMessages = [...(messagesResponse.data.items ?? [])].reverse();
       setDetail(detailResponse.data);
-      setMessages([...(messagesResponse.data.items ?? [])].reverse());
+      setMessages(nextMessages);
+
+      if (!hasCurrentThreadData) {
+        pendingScrollBehaviorRef.current = 'auto';
+      } else if (shouldAutoScrollOnUpdate && nextMessages.length > previousMessageCount) {
+        pendingScrollBehaviorRef.current = 'smooth';
+      }
     } catch (loadError) {
       setError(humanizeApiError(loadError, { fallback: 'No pudimos abrir esta conversación.' }));
     } finally {
-      setLoadingDetail(false);
+      if (detailRequestVersionRef.current === requestVersion) {
+        setLoadingDetail(false);
+        setRefreshingDetail(false);
+      }
     }
   }
 
@@ -802,6 +873,11 @@ export function WhatsAppInboxPage() {
   useEffect(() => {
     if (selectedThreadId) {
       void loadThread(selectedThreadId);
+    } else {
+      setDetail(null);
+      setMessages([]);
+      setLoadingDetail(false);
+      setRefreshingDetail(false);
     }
   }, [selectedThreadId]);
 
@@ -811,9 +887,9 @@ export function WhatsAppInboxPage() {
         return;
       }
 
-      void loadThreads(searchParams.get('q') ?? '');
+      void loadThreads(searchParams.get('q') ?? '', { background: true });
       if (selectedThreadId) {
-        void loadThread(selectedThreadId);
+        void loadThread(selectedThreadId, { background: true });
       }
     }, INBOX_REFRESH_INTERVAL_MS);
 
@@ -825,10 +901,12 @@ export function WhatsAppInboxPage() {
   }, [selectedThreadId]);
 
   useEffect(() => {
-    if (!loadingDetail && messages.length > 0) {
-      scrollTimelineToBottom(messages.length > 8 ? 'auto' : 'smooth');
+    const pendingBehavior = pendingScrollBehaviorRef.current;
+    if (pendingBehavior && messages.length > 0) {
+      pendingScrollBehaviorRef.current = null;
+      requestAnimationFrame(() => scrollTimelineToBottom(pendingBehavior));
     }
-  }, [loadingDetail, messages]);
+  }, [messages]);
 
   const selectedThread = useMemo(
     () => threads.find((thread) => thread.id === selectedThreadId) ?? null,
@@ -898,9 +976,9 @@ export function WhatsAppInboxPage() {
   }, [channelFilter, threads]);
 
   async function handleRefresh() {
-    await loadThreads(searchParams.get('q') ?? '');
+    await loadThreads(searchParams.get('q') ?? '', { background: true });
     if (selectedThreadId) {
-      await loadThread(selectedThreadId);
+      await loadThread(selectedThreadId, { background: true });
     }
   }
 
@@ -923,9 +1001,9 @@ export function WhatsAppInboxPage() {
           ? 'La respuesta quedó disponible en el asistente de la landing.'
           : 'La respuesta salió por el WhatsApp del salón y quedó guardada en la conversación.',
       });
-      await loadThreads(searchParams.get('q') ?? '');
-      await loadThread(selectedThreadId);
-      requestAnimationFrame(() => scrollTimelineToBottom('smooth'));
+      await loadThreads(searchParams.get('q') ?? '', { background: true });
+      await loadThread(selectedThreadId, { background: true });
+      pendingScrollBehaviorRef.current = 'smooth';
     } catch (sendError) {
       const message = humanizeApiError(sendError, { fallback: 'No pudimos enviar el mensaje manual.' });
       setError(message);
@@ -967,6 +1045,10 @@ export function WhatsAppInboxPage() {
   }
 
   const turnoHref = buildTurnoHref(detail);
+  const hasThreadList = threads.length > 0;
+  const activeThreadMatchesDetail = detail?.thread.id === selectedThreadId;
+  const shouldShowDetailLoading = loadingDetail && !activeThreadMatchesDetail;
+  const shouldShowDetailEmpty = !shouldShowDetailLoading && selectedThreadId.length === 0;
 
   return (
     <div className="space-y-4">
@@ -1055,7 +1137,7 @@ export function WhatsAppInboxPage() {
           </div>
 
           <div className="max-h-[72vh] overflow-y-auto p-2.5">
-            {loadingThreads ? (
+            {loadingThreads && !hasThreadList ? (
               <div className="rounded-[1.25rem] border border-dashed border-stone-200 bg-stone-50 p-6 text-center text-sm text-stone-500">
                 Cargando conversaciones...
               </div>
@@ -1165,6 +1247,9 @@ export function WhatsAppInboxPage() {
                     Solicitud {resolveRequestStatusLabel(detail.context.request.status).toLowerCase()} · {detail.context.request.service.nombre} · {formatRelativeRequestMoment(detail.context.request.requestedStartsAt)}
                   </p>
                 ) : null}
+                {refreshingDetail ? (
+                  <p className="mt-2 text-[11px] text-stone-400">Actualizando…</p>
+                ) : null}
               </div>
               <div className="flex items-center gap-2">
                 {selectedThread ? (
@@ -1210,19 +1295,19 @@ export function WhatsAppInboxPage() {
 
           <div className="relative flex min-h-[62vh] flex-col">
             <div ref={timelineRef} className="flex-1 space-y-2 overflow-y-auto bg-[linear-gradient(180deg,#faf7f2_0%,#ffffff_20%)] px-4 py-4 pb-28 sm:px-5">
-              {loadingDetail ? (
+              {shouldShowDetailLoading ? (
                 <div className="rounded-[1.25rem] border border-dashed border-stone-200 bg-white/80 p-6 text-center text-sm text-stone-500">
                   Cargando historial...
                 </div>
               ) : null}
 
-              {!loadingDetail && messages.length === 0 ? (
+              {shouldShowDetailEmpty ? (
                 <div className="rounded-[1.25rem] border border-dashed border-stone-200 bg-white/80 p-6 text-center text-sm text-stone-500">
                   Seleccioná una conversación para ver el historial y responder.
                 </div>
               ) : null}
 
-              {!loadingDetail ? messages.map((message) => {
+              {!shouldShowDetailLoading ? messages.map((message) => {
                 const outbound = message.direction === 'OUTBOUND';
                 const renderedText = resolveRenderedMessageText(message);
                 const isAutomaticFallback = renderedText === 'Mensaje automático registrado';
