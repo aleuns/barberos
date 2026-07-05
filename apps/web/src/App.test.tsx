@@ -86,6 +86,17 @@ vi.mock('./pages/PublicLandingPage', () => ({
   },
 }));
 
+vi.mock('./pages/PublicBookingCustomerPortalPage', () => ({
+  PublicBookingCustomerPortalPage: () => {
+    const params = useParams();
+    return <div data-testid="public-booking-customer-portal">{params.token ?? 'missing'}</div>;
+  },
+}));
+
+vi.mock('./pages/PaymentMercadoPagoReturnPage', () => ({
+  PaymentMercadoPagoReturnPage: () => <div data-testid="payment-mercadopago-return-page">mercadopago-return</div>,
+}));
+
 vi.mock('./pages/LoginPage', () => ({
   LoginPage: () => <div data-testid="login-page">login</div>,
 }));
@@ -193,6 +204,32 @@ describe('App public landing routing', () => {
     expect(screen.queryByTestId('login-page')).toBeNull();
   });
 
+  it('prioriza /booking/:token sobre la landing cuando el host es publico', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue('josefina');
+
+    render(
+      <MemoryRouter initialEntries={['/booking/test-token']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('public-booking-customer-portal').textContent).toBe('test-token');
+    expect(screen.queryByTestId('public-landing')).toBeNull();
+  });
+
+  it('prioriza /payment/mercadopago/return sobre la landing cuando el host es publico', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue('josefina');
+
+    render(
+      <MemoryRouter initialEntries={['/payment/mercadopago/return?status=approved']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('payment-mercadopago-return-page').textContent).toBe('mercadopago-return');
+    expect(screen.queryByTestId('public-landing')).toBeNull();
+  });
+
   it('mantiene el fallback por ruta /landing/:publicSlug', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
 
@@ -203,6 +240,32 @@ describe('App public landing routing', () => {
     );
 
     expect(screen.getByTestId('public-landing').textContent).toBe('barberiademo');
+  });
+
+  it('mantiene el home de la landing para / en un host publico', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue('josefina');
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('public-landing').textContent).toBe('josefina');
+    expect(screen.queryByTestId('public-booking-customer-portal')).toBeNull();
+  });
+
+  it('mantiene /booking/:token en el host principal sin caer en landing', () => {
+    vi_resolveHostLandingSlugMock.mockReturnValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/booking/test-token']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('public-booking-customer-portal').textContent).toBe('test-token');
+    expect(screen.queryByTestId('public-landing')).toBeNull();
   });
 
   it('sin host publico no renderiza landing publica desde la raiz y cae en login privado', () => {

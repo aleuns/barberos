@@ -285,20 +285,9 @@ export default function App() {
     ? resolveHostLandingSlug(window.location.hostname)
     : null;
 
-  if (hostLandingSlug) {
-    return (
-      <>
-        <MetaPixelTracker hostLandingSlug={hostLandingSlug} />
-        <Routes>
-          <Route path="*" element={<PublicLandingPage publicSlug={hostLandingSlug} />} />
-        </Routes>
-      </>
-    );
-  }
-
   return (
     <>
-      <MetaPixelTracker hostLandingSlug={null} />
+      <MetaPixelTracker hostLandingSlug={hostLandingSlug} />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/smoke-login" element={smokeLoginEnabled && SmokeLoginPage ? <Suspense fallback={<div className="grid min-h-screen place-items-center text-stone-500">Cargando...</div>}><SmokeLoginPage /></Suspense> : <Navigate to="/login" replace />} />
@@ -314,6 +303,7 @@ export default function App() {
         <Route path="/landing/:publicSlug" element={<PublicLandingPage />} />
         <Route path="/turnos/:accountSlug" element={<PublicBookingPage />} />
         <Route path="/booking/:token" element={<PublicBookingCustomerPortalPage />} />
+        {hostLandingSlug ? <Route path="*" element={<PublicLandingPage publicSlug={hostLandingSlug} />} /> : null}
         <Route path="/app" element={<Protected />}>
         <Route element={<SecuritySetupGate />}>
           <Route index element={<AppEntry />} />
