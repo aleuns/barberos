@@ -16,13 +16,20 @@ type LandingAssistantConfig = {
   assets: Record<LandingAssistantVisualState, string | null>;
 };
 
+type AssistantQuickAction = {
+  id: string;
+  label: string;
+  actionGroup?: 'primary' | 'secondary';
+  actionKind?: 'professional' | 'navigation' | 'handoff' | 'generic';
+};
+
 type AssistantMessage = {
   id: string;
   direction: 'INBOUND' | 'OUTBOUND';
   senderType: 'CUSTOMER' | 'BOT' | 'STAFF' | 'SYSTEM';
   textBody: string | null;
   visualState: LandingAssistantVisualState;
-  quickActions: Array<{ id: string; label: string }>;
+  quickActions: AssistantQuickAction[];
   createdAt: string;
 };
 
@@ -207,7 +214,7 @@ function getVisualStateDescriptor(state: LandingAssistantVisualState): VisualSta
   }
 }
 
-function isCompactQuickAction(action: { id: string; label: string }) {
+function isCompactQuickAction(action: AssistantQuickAction) {
   return action.id.startsWith('DATE_OPTION:')
     || action.id === 'OTHER_DATE'
     || action.id === 'MORE_SLOTS'
@@ -215,7 +222,15 @@ function isCompactQuickAction(action: { id: string; label: string }) {
     || /^\d{2}:\d{2}(?:\s·\s.+)?$/u.test(action.label);
 }
 
-function resolveQuickActionClassName(action: { id: string; label: string }) {
+function resolveQuickActionClassName(action: AssistantQuickAction) {
+  if (action.actionGroup === 'secondary') {
+    return 'rounded-full border border-stone-200 bg-stone-50 px-3 py-2 text-[11px] font-medium text-stone-600';
+  }
+
+  if (action.actionKind === 'professional') {
+    return 'rounded-full border border-stone-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-stone-800 shadow-sm';
+  }
+
   if (isCompactQuickAction(action)) {
     return 'rounded-full border border-stone-300 bg-white px-3 py-2 text-[11px] font-semibold leading-none text-stone-700';
   }
@@ -266,11 +281,11 @@ export function LandingAssistantWidget({
     }
 
     if (conversation?.mode === 'HANDOFF_REQUESTED' || conversation?.mode === 'HUMAN_ACTIVE' || conversation?.mode === 'RESOLVED') {
-      return [] as Array<{ id: string; label: string }>;
+      return [] as AssistantQuickAction[];
     }
 
     if (requiresFreshConversation) {
-      return [] as Array<{ id: string; label: string }>;
+      return [] as AssistantQuickAction[];
     }
 
     if (conversation?.metadata?.booking) {
@@ -283,6 +298,14 @@ export function LandingAssistantWidget({
 
     return assistant.defaultPrimaryOptions.map((label, index) => ({ id: `DEFAULT_${index + 1}`, label }));
   }, [assistant.defaultPrimaryOptions, conversation?.mode, lastAssistantMessage?.quickActions, requiresFreshConversation, showSessionWarning]);
+  const primaryQuickActions = useMemo(
+    () => visibleQuickActions.filter((action) => action.actionGroup !== 'secondary'),
+    [visibleQuickActions],
+  );
+  const secondaryQuickActions = useMemo(
+    () => visibleQuickActions.filter((action) => action.actionGroup === 'secondary'),
+    [visibleQuickActions],
+  );
 
   function markSessionActivity() {
     setShowSessionWarning(false);
@@ -465,12 +488,13 @@ export function LandingAssistantWidget({
       markSessionActivity();
     } catch (sendError) {
       const responseStatus = (sendError as { response?: { status?: number } })?.response?.status;
+      const responseMessage = (sendError as { response?: { data?: { message?: string } } })?.response?.data?.message;
       if (responseStatus === 410) {
         clearConversationSession({ preserveOpen: true, notice: sessionClosedMessage, requireRestart: true });
         return;
       }
 
-      setError('No pudimos enviar tu mensaje. Intentá nuevamente.');
+      setError(responseMessage?.trim() || 'No pudimos enviar tu mensaje. Intentá nuevamente.');
     } finally {
       setSending(false);
     }
@@ -569,18 +593,41 @@ export function LandingAssistantWidget({
           </div>
 
           {visibleQuickActions.length > 0 ? (
-            <div className="flex flex-wrap gap-2 border-t border-stone-200 px-4 py-3">
-              {visibleQuickActions.map((action) => (
-                <button
-                  key={action.id}
-                  type="button"
-                  className={resolveQuickActionClassName(action)}
-                  onClick={() => handleQuickAction(action)}
-                  disabled={sending || loading}
-                >
-                  {action.label}
-                </button>
-              ))}
+            <div className="border-t border-stone-200 px-4 py-3">
+              {primaryQuickActions.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {primaryQuickActions.map((action) => (
+                    <button
+                      key={action.id}
+                      type="button"
+                      className={resolveQuickActionClassName(action)}
+                      onClick={() => handleQuickAction(action)}
+                      disabled={sending || loading}
+                      data-action-group={action.actionGroup ?? 'primary'}
+                      data-action-kind={action.actionKind ?? 'generic'}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {secondaryQuickActions.length > 0 ? (
+                <div className={`flex flex-wrap gap-2 ${primaryQuickActions.length > 0 ? 'mt-2.5 pt-2 border-t border-stone-100' : ''}`}>
+                  {secondaryQuickActions.map((action) => (
+                    <button
+                      key={action.id}
+                      type="button"
+                      className={resolveQuickActionClassName(action)}
+                      onClick={() => handleQuickAction(action)}
+                      disabled={sending || loading}
+                      data-action-group={action.actionGroup ?? 'primary'}
+                      data-action-kind={action.actionKind ?? 'generic'}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
 

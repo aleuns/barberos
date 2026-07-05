@@ -5,6 +5,7 @@ import {
   isValidInternationalPhone,
   buildWhatsappBookingMessage,
   buildWhatsappBookingUrl,
+  normalizeArgentinaCustomerPhone,
   normalizeInternationalPhone,
   isReservedPublicSubdomain,
   normalizeWhatsappPhone,
@@ -54,6 +55,17 @@ test('normalizeInternationalPhone exige E.164 y normaliza formato visual', () =>
   assert.equal(normalizeInternationalPhone('5491155554444'), null);
   assert.equal(normalizeInternationalPhone('11-5555'), null);
   assert.equal(normalizeInternationalPhone('+54 9 abc 123'), null);
+});
+
+test('normalizeArgentinaCustomerPhone acepta formatos locales simples y los normaliza de forma consistente', () => {
+  assert.equal(normalizeArgentinaCustomerPhone('2915044843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('291 504 4843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('0291 504 4843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('0291 15 504 4843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('+54 291 504 4843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('+54 9 291 504 4843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('54 9 291 504 4843'), '+542915044843');
+  assert.equal(normalizeArgentinaCustomerPhone('29150'), null);
 });
 
 test('normalizeWhatsappPhone y toWhatsappDigits generan dígitos para wa.me desde E.164', () => {

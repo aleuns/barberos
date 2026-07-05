@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { ConversationDirection, ConversationMessageKind, ConversationModeType, ConversationParticipantKind, type Prisma } from '@prisma/client';
-import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeArgentinaCustomerPhone, normalizeInternationalPhone } from '@barberos/shared';
 import { env } from '../lib/env';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
@@ -81,8 +81,20 @@ type SerializedAssistantMessage = {
   senderType: 'CUSTOMER' | 'BOT' | 'STAFF' | 'SYSTEM';
   textBody: string | null;
   visualState: 'GREETING' | 'RESTING' | 'WAITING' | 'ALERT' | 'RESPONDING' | 'SCARED' | 'PROBLEM' | 'SUCCESS';
-  quickActions: Array<{ id: string; label: string }>;
+  quickActions: Array<{
+    id: string;
+    label: string;
+    actionGroup?: 'primary' | 'secondary';
+    actionKind?: 'professional' | 'navigation' | 'handoff' | 'generic';
+  }>;
   createdAt: string;
+};
+
+type AssistantQuickAction = {
+  id: string;
+  label: string;
+  actionGroup?: 'primary' | 'secondary';
+  actionKind?: 'professional' | 'navigation' | 'handoff' | 'generic';
 };
 
 type SerializedAssistantConversation = {
@@ -335,11 +347,11 @@ function resolveProfessionalSelectionState(landing: LoadedLanding, branchId: str
 }
 
 function appendSupportQuickActions(
-  primaryActions: Array<{ id: string; label: string }>,
-  supportActions: Array<{ id: string; label: string }>,
+  primaryActions: AssistantQuickAction[],
+  supportActions: AssistantQuickAction[],
 ) {
   const seen = new Set<string>();
-  const result: Array<{ id: string; label: string }> = [];
+  const result: AssistantQuickAction[] = [];
 
   for (const action of [...primaryActions, ...supportActions]) {
     if (seen.has(action.id)) {
@@ -351,6 +363,44 @@ function appendSupportQuickActions(
   }
 
   return result;
+}
+
+function withQuickActionMetadata(action: { id: string; label: string }): AssistantQuickAction {
+  if (action.id === 'HUMAN') {
+    return { ...action, actionGroup: 'secondary', actionKind: 'handoff' };
+  }
+
+  if (action.id.startsWith('CHANGE_') || action.id === 'OTHER_DATE' || action.id === 'MORE_SLOTS') {
+    return { ...action, actionGroup: 'secondary', actionKind: 'navigation' };
+  }
+
+  return { ...action, actionGroup: 'primary', actionKind: 'generic' };
+}
+
+function buildProfessionalChoiceQuickActions(input: {
+  professionals: Array<{ id: string; name: string }>;
+  allowAnyBarber: boolean;
+  supportActions: Array<{ id: string; label: string }>;
+}) {
+  const primaryActions: AssistantQuickAction[] = [
+    ...input.professionals.map((professional) => ({
+      id: professional.id,
+      label: professional.name,
+      actionGroup: 'primary' as const,
+      actionKind: 'professional' as const,
+    })),
+    ...(input.allowAnyBarber
+      ? [{
+        id: 'ANY_BARBER',
+        label: 'Cualquier profesional',
+        actionGroup: 'primary' as const,
+        actionKind: 'professional' as const,
+      }]
+      : []),
+  ];
+
+  const secondaryActions = input.supportActions.map((action) => withQuickActionMetadata(action));
+  return appendSupportQuickActions(primaryActions, secondaryActions);
 }
 
 function buildBookingFlowSupportActions(input: {
@@ -726,12 +776,12 @@ function buildPromptDateQuickActions(input: {
   excludeIds?: string[];
 }) {
   return appendSupportQuickActions(
-    [...buildDateQuickActions(input.occurredAt ?? new Date()), bookingFlowActions.otherDate],
+    [...buildDateQuickActions(input.occurredAt ?? new Date()), bookingFlowActions.otherDate].map((action) => withQuickActionMetadata(action)),
     buildBookingFlowSupportActions({
       landing: input.landing,
       metadata: input.metadata,
       excludeIds: input.excludeIds,
-    }),
+    }).map((action) => withQuickActionMetadata(action)),
   );
 }
 
@@ -760,13 +810,13 @@ function buildSlotQuickActions(input: {
   const pageStart = page * LANDING_ASSISTANT_SLOT_OPTIONS;
   const visibleSlots = availableSlots.slice(pageStart, pageStart + LANDING_ASSISTANT_SLOT_OPTIONS);
 
-  const primaryActions = visibleSlots.map((slot) => ({
+  const primaryActions = visibleSlots.map((slot) => withQuickActionMetadata({
     id: `${input.date}:${slot.professionalId}:${slot.horaInicio}`,
     label: buildSlotLabel(slot, input.includeProfessional),
   }));
 
   if (pageStart + LANDING_ASSISTANT_SLOT_OPTIONS < availableSlots.length) {
-    primaryActions.push(bookingFlowActions.moreSlots);
+    primaryActions.push(withQuickActionMetadata(bookingFlowActions.moreSlots));
   }
 
   return appendSupportQuickActions(
@@ -774,7 +824,7 @@ function buildSlotQuickActions(input: {
     buildBookingFlowSupportActions({
       landing: input.landing,
       metadata: input.metadata,
-    }),
+    }).map((action) => withQuickActionMetadata(action)),
   );
 }
 
@@ -1006,11 +1056,17 @@ function buildCancellationQuestion(summary: string) {
   return `Encontré esta reserva:\n${summary}\n\n¿Querés cancelarla?`;
 }
 
+function buildBookingPhonePrompt(bookingMode: LoadedLanding['bookingMode']) {
+  return bookingMode === 'CALENDAR_AUTO'
+    ? 'Pasame tu WhatsApp con característica. Ej: 291 504 4843 o +54 9 291 504 4843.'
+    : 'Pasame tu WhatsApp con característica. Ej: 291 504 4843 o +54 9 291 504 4843.';
+}
+
 async function findCancelableReservationsByPhone(input: {
   landing: LoadedLanding;
   phone: string;
 }) {
-  const normalized = normalizeInternationalPhone(input.phone) ?? normalizePhone(input.phone);
+  const normalized = normalizeArgentinaCustomerPhone(input.phone) ?? normalizeInternationalPhone(input.phone) ?? normalizePhone(input.phone);
   if (!normalized) {
     return [] as Array<{
       kind: 'REQUEST' | 'TURNO';
@@ -1618,10 +1674,6 @@ async function promptBookingProfessionalOrDate(input: {
 
   if (preferences.allowChooseBarber && choosableProfessionals.length > 1) {
     const cuentaId = resolveCuentaId(input.landing);
-    const quickActionItems = [
-      ...(preferences.allowAnyBarber ? [{ id: 'ANY_BARBER', label: 'Primero disponible' }] : []),
-      ...choosableProfessionals.slice(0, 5).map((professional) => ({ id: professional.serialized.professionalId, label: professional.serialized.displayName })),
-    ];
     const nextMetadata = {
       ...input.metadata,
       booking: {
@@ -1637,16 +1689,20 @@ async function promptBookingProfessionalOrDate(input: {
       cuentaId,
       direction: ConversationDirection.OUTBOUND,
       senderType: 'BOT',
-      textBody: '¿Con qué profesional querés atenderte?',
+      textBody: 'Perfecto. ¿Con quién te querés atender?',
       visualState: 'WAITING',
-      quickActions: appendSupportQuickActions(
-        quickActionItems,
-        buildBookingFlowSupportActions({
+      quickActions: buildProfessionalChoiceQuickActions({
+        professionals: choosableProfessionals.slice(0, 5).map((professional) => ({
+          id: professional.serialized.professionalId,
+          name: professional.serialized.displayName,
+        })),
+        allowAnyBarber: preferences.allowAnyBarber,
+        supportActions: buildBookingFlowSupportActions({
           landing: input.landing,
           metadata: nextMetadata,
-          excludeIds: [bookingFlowActions.changeProfessional.id],
+          excludeIds: [bookingFlowActions.changeProfessional.id, bookingFlowActions.cancel.id],
         }),
-      ),
+      }),
     });
     return getLandingAssistantConversation({
       landing: input.landing,
@@ -2131,7 +2187,7 @@ async function continueLandingAssistantBooking(input: {
           serviceId: booking.serviceId,
         })
         : null;
-      const requestedAnyBarber = normalizeComparableText(input.messageText) === normalizeComparableText('Primero disponible');
+      const requestedAnyBarber = normalizeComparableText(input.messageText) === normalizeComparableText('Cualquier profesional');
       const professional = selection?.professionals.find((item) => normalizeComparableText(item.serialized.displayName) === normalizeComparableText(input.messageText)) ?? null;
       if (!branch || (!requestedAnyBarber && !professional)) {
         await createThreadMessage({
@@ -2142,17 +2198,18 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Elegí una de las opciones sugeridas para seguir con la reserva.',
           visualState: 'SCARED',
-          quickActions: appendSupportQuickActions(
-            [
-              ...(resolveBookingPreferences(input.landing).allowAnyBarber ? [{ id: 'ANY_BARBER', label: 'Primero disponible' }] : []),
-              ...((selection?.professionals ?? []).filter((item) => item.serialized.publicCanChoose).slice(0, 5).map((item) => ({ id: item.serialized.professionalId, label: item.serialized.displayName }))),
-            ],
-            buildBookingFlowSupportActions({
+          quickActions: buildProfessionalChoiceQuickActions({
+            professionals: (selection?.professionals ?? []).filter((item) => item.serialized.publicCanChoose).slice(0, 5).map((item) => ({
+              id: item.serialized.professionalId,
+              name: item.serialized.displayName,
+            })),
+            allowAnyBarber: resolveBookingPreferences(input.landing).allowAnyBarber,
+            supportActions: buildBookingFlowSupportActions({
               landing: input.landing,
               metadata: input.metadata,
-              excludeIds: [bookingFlowActions.changeProfessional.id],
+              excludeIds: [bookingFlowActions.changeProfessional.id, bookingFlowActions.cancel.id],
             }),
-          ),
+          }),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -2577,9 +2634,7 @@ async function continueLandingAssistantBooking(input: {
           cuentaId,
           direction: ConversationDirection.OUTBOUND,
           senderType: 'BOT',
-          textBody: input.landing.bookingMode === 'CALENDAR_AUTO'
-            ? 'Pasame tu WhatsApp para enviarte la confirmación.'
-            : 'Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.',
+          textBody: buildBookingPhonePrompt(input.landing.bookingMode),
           visualState: 'ALERT',
           quickActions: buildBookingFlowSupportActions({
             landing: input.landing,
@@ -2628,9 +2683,7 @@ async function continueLandingAssistantBooking(input: {
         cuentaId,
         direction: ConversationDirection.OUTBOUND,
         senderType: 'BOT',
-        textBody: input.landing.bookingMode === 'CALENDAR_AUTO'
-          ? 'Pasame tu WhatsApp para enviarte la confirmación.'
-          : 'Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.',
+        textBody: buildBookingPhonePrompt(input.landing.bookingMode),
         visualState: 'ALERT',
         quickActions: buildBookingFlowSupportActions({
           landing: input.landing,
@@ -2645,9 +2698,31 @@ async function continueLandingAssistantBooking(input: {
     }
 
     if (booking.step === 'AWAITING_PHONE') {
+      const normalizedVisitorPhone = normalizeArgentinaCustomerPhone(input.messageText) ?? normalizeInternationalPhone(input.messageText) ?? normalizePhone(input.messageText);
+      if (!normalizedVisitorPhone) {
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: 'No pude reconocer ese teléfono. Probá con característica, por ejemplo: 291 504 4843.',
+          visualState: 'PROBLEM',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: input.metadata,
+          }),
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+
       const nextMetadata = {
         ...input.metadata,
-        visitorPhone: normalizeInternationalPhone(input.messageText) ?? normalizePhone(input.messageText) ?? input.messageText,
+        visitorPhone: normalizedVisitorPhone,
       } satisfies LandingAssistantMetadata;
       return finalizeLandingAssistantBooking({
         landing: input.landing,
@@ -2725,7 +2800,16 @@ function serializeAssistantMessage(message: {
     ? metadata.quickActions
       .map((item) => asRecord(item))
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item.id === 'string' && typeof item.label === 'string'))
-      .map((item) => ({ id: item.id as string, label: item.label as string }))
+      .map((item) => ({
+        id: item.id as string,
+        label: item.label as string,
+        actionGroup: item.actionGroup === 'primary' || item.actionGroup === 'secondary'
+          ? item.actionGroup as 'primary' | 'secondary'
+          : undefined,
+        actionKind: item.actionKind === 'professional' || item.actionKind === 'navigation' || item.actionKind === 'handoff' || item.actionKind === 'generic'
+          ? item.actionKind as 'professional' | 'navigation' | 'handoff' | 'generic'
+          : undefined,
+      }))
     : [];
 
   return {
@@ -2779,7 +2863,7 @@ async function createThreadMessage(input: {
   direction: 'INBOUND' | 'OUTBOUND';
   senderType: 'CUSTOMER' | 'BOT' | 'STAFF' | 'SYSTEM';
   visualState: SerializedAssistantMessage['visualState'];
-  quickActions?: Array<{ id: string; label: string }>;
+  quickActions?: AssistantQuickAction[];
 }) {
   const actorKind = input.senderType === 'CUSTOMER'
     ? ConversationParticipantKind.CLIENTE

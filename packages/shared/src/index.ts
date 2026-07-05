@@ -1267,6 +1267,66 @@ export function isValidInternationalPhone(value: string | null | undefined) {
   return Boolean(normalizeInternationalPhone(value));
 }
 
+function stripArgentinaDomesticMobilePrefix(digits: string) {
+  for (const areaLength of [2, 3, 4]) {
+    if (digits.length <= areaLength + 2) {
+      continue;
+    }
+
+    if (digits.slice(areaLength, areaLength + 2) !== '15') {
+      continue;
+    }
+
+    const candidate = `${digits.slice(0, areaLength)}${digits.slice(areaLength + 2)}`;
+    if (candidate.length === 10) {
+      return candidate;
+    }
+  }
+
+  return digits;
+}
+
+export function normalizeArgentinaCustomerPhone(value: string | null | undefined) {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed || /[a-z]/i.test(trimmed)) {
+    return null;
+  }
+
+  const strict = normalizeInternationalPhone(trimmed);
+  if (strict && !strict.startsWith('+54')) {
+    return strict;
+  }
+
+  let digits = trimmed.replace(/\D+/g, '');
+  if (!digits) {
+    return null;
+  }
+
+  if (digits.startsWith('00')) {
+    const fromInternationalPrefix = normalizeInternationalPhone(`+${digits.slice(2)}`);
+    if (fromInternationalPrefix && !fromInternationalPrefix.startsWith('+54')) {
+      return fromInternationalPrefix;
+    }
+    digits = digits.slice(2);
+  }
+
+  if (digits.startsWith('54')) {
+    let localDigits = digits.slice(2);
+    if (localDigits.startsWith('9')) {
+      localDigits = localDigits.slice(1);
+    }
+    localDigits = stripArgentinaDomesticMobilePrefix(localDigits);
+    return localDigits.length === 10 ? `+54${localDigits}` : null;
+  }
+
+  if (digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+
+  digits = stripArgentinaDomesticMobilePrefix(digits);
+  return digits.length === 10 ? `+54${digits}` : null;
+}
+
 export function toWhatsappDigits(phoneE164: string | null | undefined) {
   const normalized = normalizeInternationalPhone(phoneE164);
   if (!normalized) {

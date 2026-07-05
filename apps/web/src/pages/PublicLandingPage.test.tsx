@@ -1264,18 +1264,22 @@ describe('PublicLandingPage', () => {
                       id: 'assistant-service-1',
                       direction: 'OUTBOUND',
                       senderType: 'BOT',
-                      textBody: '¿Con qué profesional querés atenderte?',
+                      textBody: 'Perfecto. ¿Con quién te querés atender?',
                       visualState: 'WAITING',
                       quickActions: [
-                        { id: 'ANY_BARBER', label: 'Primero disponible' },
-                        { id: 'professional_1', label: 'Lucia Gomez' },
+                        { id: 'professional_1', label: 'Lucia Gomez', actionGroup: 'primary', actionKind: 'professional' },
+                        { id: 'professional_2', label: 'Mateo Caballito', actionGroup: 'primary', actionKind: 'professional' },
+                        { id: 'ANY_BARBER', label: 'Cualquier profesional', actionGroup: 'primary', actionKind: 'professional' },
+                        { id: 'CHANGE_BRANCH', label: 'Cambiar sucursal', actionGroup: 'secondary', actionKind: 'navigation' },
+                        { id: 'CHANGE_SERVICE', label: 'Cambiar servicio', actionGroup: 'secondary', actionKind: 'navigation' },
+                        { id: 'HUMAN', label: 'Hablar con el salón', actionGroup: 'secondary', actionKind: 'handoff' },
                       ],
                       createdAt: '2026-07-03T10:00:03.000Z',
                     },
                   ],
                 }),
               });
-            case 'Primero disponible':
+            case 'Cualquier profesional':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   conversation: {
@@ -1377,7 +1381,7 @@ describe('PublicLandingPage', () => {
                       id: 'assistant-phone-1',
                       direction: 'OUTBOUND',
                       senderType: 'BOT',
-                      textBody: 'Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.',
+                      textBody: 'Pasame tu WhatsApp con característica. Ej: 291 504 4843 o +54 9 291 504 4843.',
                       visualState: 'ALERT',
                       quickActions: [],
                       createdAt: '2026-07-03T10:00:07.000Z',
@@ -1385,14 +1389,14 @@ describe('PublicLandingPage', () => {
                   ],
                 }),
               });
-            case '+54 9 291 123 4567':
+            case '2915044843':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   conversation: {
                     metadata: {
                       state: 'IDLE',
                       visitorName: 'Camila Torres',
-                      visitorPhone: '+54 9 291 123 4567',
+                      visitorPhone: '+542915044843',
                       publicBookingRequestId: 'request_1',
                       bookingFlow: {
                         completed: true,
@@ -1421,7 +1425,7 @@ describe('PublicLandingPage', () => {
                     metadata: {
                       state: 'IDLE',
                       visitorName: 'Camila Torres',
-                      visitorPhone: '+54 9 291 123 4567',
+                      visitorPhone: '+542915044843',
                       publicBookingRequestId: 'request_1',
                       bookingFlow: {
                         completed: true,
@@ -1460,9 +1464,21 @@ describe('PublicLandingPage', () => {
     expect(await within(widget).findByText(/Perfecto, te ayudo a reservar/i)).toBeTruthy();
     expectAssistantVisualState('RESPONDING');
     fireEvent.click(within(widget).getByRole('button', { name: 'Corte y lavado' }));
-    expect(await within(widget).findByText('¿Con qué profesional querés atenderte?')).toBeTruthy();
+    expect(await within(widget).findByText('Perfecto. ¿Con quién te querés atender?')).toBeTruthy();
+    const professionalButton = within(widget).getByRole('button', { name: 'Lucia Gomez' });
+    const anyProfessionalButton = within(widget).getByRole('button', { name: 'Cualquier profesional' });
+    const changeBranchButton = within(widget).getByRole('button', { name: 'Cambiar sucursal' });
+    const changeServiceButton = within(widget).getByRole('button', { name: 'Cambiar servicio' });
+    const handoffButton = within(widget).getByRole('button', { name: 'Hablar con el salón' });
+    expect(professionalButton.getAttribute('data-action-group')).toBe('primary');
+    expect(professionalButton.getAttribute('data-action-kind')).toBe('professional');
+    expect(anyProfessionalButton.getAttribute('data-action-group')).toBe('primary');
+    expect(changeBranchButton.getAttribute('data-action-group')).toBe('secondary');
+    expect(changeServiceButton.getAttribute('data-action-group')).toBe('secondary');
+    expect(handoffButton.getAttribute('data-action-group')).toBe('secondary');
+    expect(within(widget).queryByRole('button', { name: 'Cancelar reserva' })).toBeNull();
     expectAssistantVisualState('WAITING');
-    fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
+    fireEvent.click(anyProfessionalButton);
     expect(await within(widget).findByText(/Perfecto, voy a buscar el primer profesional disponible para ese servicio\./i)).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' })).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Mañana · vie 11 jul' })).toBeTruthy();
@@ -1486,16 +1502,16 @@ describe('PublicLandingPage', () => {
 
     fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Camila Torres' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
-    expect(await within(widget).findByText('Pasame tu WhatsApp o teléfono para que el salón pueda confirmarte.')).toBeTruthy();
+    expect(await within(widget).findByText('Pasame tu WhatsApp con característica. Ej: 291 504 4843 o +54 9 291 504 4843.')).toBeTruthy();
 
-    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '2915044843' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
 
     expect(await within(widget).findByText('¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.')).toBeTruthy();
     expectAssistantVisualState('SUCCESS');
     expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages', {
       sessionToken: 'session-token-1',
-      text: '+54 9 291 123 4567',
+      text: '2915044843',
     });
     fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'hola' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
@@ -1508,6 +1524,149 @@ describe('PublicLandingPage', () => {
     expect(screen.queryByText(/pagar/i)).toBeNull();
     expect(screen.queryByText(/turno confirmado/i)).toBeNull();
     expect(screen.queryByRole('link', { name: /iniciar sesión/i })).toBeNull();
+  });
+
+  it('muestra el mensaje funcional del backend si el teléfono es inválido y mantiene el input activo', async () => {
+    const baseResponse = buildPublicLandingResponse();
+    const response = buildPublicLandingResponse({
+      services: [
+        {
+          id: 'service_1',
+          name: 'Corte y lavado',
+          category: 'Cabello',
+        },
+      ],
+      landing: {
+        ...baseResponse.landing,
+        booking: {
+          ...baseResponse.landing.booking,
+          mode: 'CALENDAR_REQUEST',
+          confirmationMode: 'CALENDAR_REQUEST',
+          assistantEnabled: true,
+          settings: {
+            ...baseResponse.landing.booking.settings,
+            publicBookingAllowAnyBarber: true,
+          },
+        },
+        assistant: {
+          ...baseResponse.landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          switch (payload.text) {
+            case 'Reservar turno':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-booking-start',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Perfecto, te ayudo a reservar.\n\n¿Qué servicio querés?',
+                    visualState: 'RESPONDING',
+                    quickActions: [{ id: 'service_1', label: 'Corte y lavado' }],
+                    createdAt: '2026-07-03T10:20:00.000Z',
+                  }],
+                }),
+              });
+            case 'Corte y lavado':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-booking-professional',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Perfecto. ¿Con quién te querés atender?',
+                    visualState: 'WAITING',
+                    quickActions: [
+                      { id: 'ANY_BARBER', label: 'Cualquier profesional', actionGroup: 'primary', actionKind: 'professional' },
+                    ],
+                    createdAt: '2026-07-03T10:20:01.000Z',
+                  }],
+                }),
+              });
+            case 'Cualquier profesional':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-booking-date',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Elegí una fecha:',
+                    visualState: 'WAITING',
+                    quickActions: [
+                      { id: 'DATE_OPTION:2026-07-10', label: 'Hoy · jue 10 jul' },
+                    ],
+                    createdAt: '2026-07-03T10:20:02.000Z',
+                  }],
+                }),
+              });
+            case 'Hoy · jue 10 jul':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-booking-slot',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: 'Estos son algunos horarios disponibles para jueves, 10 de julio:',
+                    visualState: 'WAITING',
+                    quickActions: [{ id: '2026-07-10:professional_1:10:00', label: '10:00 · Lucia Gomez' }],
+                    createdAt: '2026-07-03T10:20:03.000Z',
+                  }],
+                }),
+              });
+            case '10:00 · Lucia Gomez':
+              return Promise.resolve({
+                data: buildAssistantConversationPayload(response, {
+                  messages: [{
+                    id: 'assistant-booking-name',
+                    direction: 'OUTBOUND',
+                    senderType: 'BOT',
+                    textBody: '¿A nombre de quién dejamos la solicitud?',
+                    visualState: 'ALERT',
+                    quickActions: [],
+                    createdAt: '2026-07-03T10:20:04.000Z',
+                  }],
+                }),
+              });
+            case '123':
+              return Promise.reject({
+                response: {
+                  status: 400,
+                  data: {
+                    message: 'No pude reconocer ese teléfono. Probá con característica, por ejemplo: 291 504 4843.',
+                  },
+                },
+              });
+            default:
+              return undefined;
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Corte y lavado' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Cualquier profesional' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Hoy · jue 10 jul' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: '10:00 · Lucia Gomez' }));
+    expect(await within(widget).findByText('¿A nombre de quién dejamos la solicitud?')).toBeTruthy();
+
+    const input = within(widget).getByPlaceholderText('Escribí tu mensaje...') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '123' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+
+    expect(await within(widget).findByText('No pude reconocer ese teléfono. Probá con característica, por ejemplo: 291 504 4843.')).toBeTruthy();
+    expect(within(widget).queryByText('No pudimos enviar tu mensaje. Intentá nuevamente.')).toBeNull();
+    expect((within(widget).getByPlaceholderText('Escribí tu mensaje...') as HTMLTextAreaElement).value).toBe('123');
   });
 
   it('confirma un turno en LANDING_ASSISTANT cuando la landing usa CALENDAR_AUTO', async () => {
@@ -1554,17 +1713,17 @@ describe('PublicLandingPage', () => {
                     id: 'assistant-auto-book-2',
                     direction: 'OUTBOUND',
                     senderType: 'BOT',
-                    textBody: '¿Con qué profesional querés atenderte?',
+                    textBody: 'Perfecto. ¿Con quién te querés atender?',
                     visualState: 'WAITING',
                     quickActions: [
-                      { id: 'ANY_BARBER', label: 'Primero disponible' },
+                      { id: 'ANY_BARBER', label: 'Cualquier profesional', actionGroup: 'primary', actionKind: 'professional' },
                       { id: 'professional_1', label: 'Lucia Gomez' },
                     ],
                     createdAt: '2026-07-03T10:20:01.000Z',
                   }],
                 }),
               });
-            case 'Primero disponible':
+            case 'Cualquier profesional':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   messages: [{
@@ -1625,21 +1784,21 @@ describe('PublicLandingPage', () => {
                     id: 'assistant-auto-book-6',
                     direction: 'OUTBOUND',
                     senderType: 'BOT',
-                    textBody: 'Pasame tu WhatsApp para enviarte la confirmación.',
+                    textBody: 'Pasame tu WhatsApp con característica. Ej: 291 504 4843 o +54 9 291 504 4843.',
                     visualState: 'ALERT',
                     quickActions: [],
                     createdAt: '2026-07-03T10:20:05.000Z',
                   }],
                 }),
               });
-            case '+54 9 291 123 4567':
+            case '291 504 4843':
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   conversation: {
                     metadata: {
                       state: 'IDLE',
                       visitorName: 'Camila Torres',
-                      visitorPhone: '+54 9 291 123 4567',
+                      visitorPhone: '+542915044843',
                       publicTurnoId: 'turno_1',
                       bookingFlow: {
                         completed: true,
@@ -1666,7 +1825,7 @@ describe('PublicLandingPage', () => {
                     metadata: {
                       state: 'IDLE',
                       visitorName: 'Camila Torres',
-                      visitorPhone: '+54 9 291 123 4567',
+                      visitorPhone: '+542915044843',
                       publicTurnoId: 'turno_1',
                       bookingFlow: {
                         completed: true,
@@ -1699,8 +1858,8 @@ describe('PublicLandingPage', () => {
     fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
     expect(await within(widget).findByText(/Perfecto, te ayudo a reservar/i)).toBeTruthy();
     fireEvent.click(within(widget).getByRole('button', { name: 'Corte y lavado' }));
-    expect(await within(widget).findByText('¿Con qué profesional querés atenderte?')).toBeTruthy();
-    fireEvent.click(within(widget).getByRole('button', { name: 'Primero disponible' }));
+    expect(await within(widget).findByText('Perfecto. ¿Con quién te querés atender?')).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cualquier profesional' }));
     expect(await within(widget).findByText('Elegí una fecha:')).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' })).toBeTruthy();
     fireEvent.click(within(widget).getByRole('button', { name: 'Hoy · jue 10 jul' }));
@@ -1709,8 +1868,8 @@ describe('PublicLandingPage', () => {
     expect(await within(widget).findByText('¿A nombre de quién dejamos el turno?')).toBeTruthy();
     fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: 'Camila Torres' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
-    expect(await within(widget).findByText('Pasame tu WhatsApp para enviarte la confirmación.')).toBeTruthy();
-    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    expect(await within(widget).findByText('Pasame tu WhatsApp con característica. Ej: 291 504 4843 o +54 9 291 504 4843.')).toBeTruthy();
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '291 504 4843' } });
     fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
     expect(await within(widget).findByText('¡Listo! Tu turno quedó confirmado.')).toBeTruthy();
     expectAssistantVisualState('SUCCESS');
@@ -1912,27 +2071,13 @@ describe('PublicLandingPage', () => {
               return Promise.resolve({
                 data: buildAssistantConversationPayload(response, {
                   messages: [{
-                    id: 'assistant-pro-ask',
-                    direction: 'OUTBOUND',
-                    senderType: 'BOT',
-                    textBody: '¿Con qué profesional querés atenderte?',
-                    visualState: 'WAITING',
-                    quickActions: [{ id: 'professional_1', label: 'Lucia Gomez' }],
-                    createdAt: '2026-07-03T10:20:01.000Z',
-                  }],
-                }),
-              });
-            case 'Lucia Gomez':
-              return Promise.resolve({
-                data: buildAssistantConversationPayload(response, {
-                  messages: [{
                     id: 'assistant-date-select',
                     direction: 'OUTBOUND',
                     senderType: 'BOT',
-                    textBody: '¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: Lucia Gomez.',
+                    textBody: 'Perfecto, ese servicio lo atiende Lucia Gomez.\n\n¿Qué día te gustaría?\n\nServicio: Corte y lavado\nSucursal: Sucursal Principal\nProfesional: Lucia Gomez.',
                     visualState: 'WAITING',
                     quickActions: [],
-                    createdAt: '2026-07-03T10:20:02.000Z',
+                    createdAt: '2026-07-03T10:20:01.000Z',
                   }],
                 }),
               });
@@ -1996,7 +2141,7 @@ describe('PublicLandingPage', () => {
     const widget = await openAssistantWidget();
     fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
     fireEvent.click(await within(widget).findByRole('button', { name: 'Corte y lavado' }));
-    fireEvent.click(await within(widget).findByRole('button', { name: 'Lucia Gomez' }));
+    expect(await within(widget).findByText(/Perfecto, ese servicio lo atiende Lucia Gomez\./i)).toBeTruthy();
     expect(await within(widget).findByText(/Servicio: Corte y lavado/i)).toBeTruthy();
     expect(within(widget).getByText(/Profesional: Lucia Gomez/i)).toBeTruthy();
 

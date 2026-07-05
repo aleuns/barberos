@@ -100,7 +100,7 @@ function sendPublicBookingPortalError(reply: FastifyReply, error: unknown) {
 }
 
 function isPublicPhoneValidationMessage(error: unknown): error is Error {
-  return error instanceof Error && error.message.startsWith('Ingresá un número válido con código de país.');
+  return error instanceof Error && error.message.startsWith('No pude reconocer ese teléfono.');
 }
 
 export async function registerPublicRoutes(app: FastifyInstance) {

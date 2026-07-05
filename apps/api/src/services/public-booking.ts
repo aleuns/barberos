@@ -1,6 +1,6 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
 import { buildLandingAssistantPublicConfig, getLandingAssistantPlatformConfig } from './landing-assistant-config.service';
-import { DEFAULT_BUSINESS_TIME_ZONE, buildNaiveDateStartValue, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatNaiveTimeInputValue, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildNaiveDateStartValue, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatNaiveTimeInputValue, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeArgentinaCustomerPhone, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -220,9 +220,9 @@ function normalizeIncomingWhatsappPhone(value: string | null | undefined) {
 }
 
 function validatePublicCustomerPhone(phone: string) {
-  const normalized = normalizeInternationalPhone(phone);
+  const normalized = normalizeArgentinaCustomerPhone(phone) ?? normalizeInternationalPhone(phone);
   if (!normalized) {
-    throw new Error('Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
+    throw new Error('No pude reconocer ese teléfono. Probá con característica, por ejemplo: 291 504 4843.');
   }
 
   return normalized;
@@ -1267,7 +1267,7 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
 }) {
   const email = params.email?.trim() || null;
   const phone = params.phone.trim();
-  const normalizedPhone = normalizeInternationalPhone(phone);
+  const normalizedPhone = normalizeArgentinaCustomerPhone(phone) ?? normalizeInternationalPhone(phone);
   const { nombre, apellido } = splitFullName(params.fullName);
 
   const normalizeComparableCustomerName = (value: string) => value
@@ -1638,7 +1638,7 @@ export async function createPublicBookingRequest(params: {
     : null);
   const normalizedCustomerPhone = params.customerPhone ? validatePublicCustomerPhone(params.customerPhone) : null;
   if (!normalizedCustomerPhone && !conversationContext?.whatsappContactId) {
-    throw new Error('Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.');
+    throw new Error('No pude reconocer ese teléfono. Probá con característica, por ejemplo: 291 504 4843.');
   }
 
   const availability = await getPublicAvailability({
