@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { formatUtcDateInputValue, formatUtcTimeInputValue, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, formatUtcDateInputValue, formatUtcTimeInputValue, normalizeWhatsappPhone } from '@barberos/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppointmentsBoard } from '../features/appointments/components/AppointmentsBoard';
@@ -27,6 +27,10 @@ type PublicBookingRequestRow = {
   publicLastEmailSentAt?: string | null;
   requestedStartsAt: string;
   requestedEndsAt: string;
+  requestedDateLocal?: string;
+  requestedStartTimeLocal?: string;
+  requestedEndTimeLocal?: string;
+  timezone?: string;
   message?: string | null;
   status: PublicBookingRequestStatus;
   whatsappHandoffStatus?: string | null;
@@ -40,6 +44,14 @@ type PublicBookingRequestRow = {
 
 type PublicBookingRequestDetail = PublicBookingRequestRow & {
   customer?: { id: string; nombre: string; apellido: string; telefono: string; email?: string | null } | null;
+  updateWarning?: string | null;
+  updateEmailDelivery?: {
+    attempted: boolean;
+    sent: boolean;
+    error?: string | null;
+    from?: string | null;
+    replyTo?: string | null;
+  } | null;
   notification?: {
     whatsappUrl: string | null;
     emailUrl: string | null;
@@ -270,9 +282,9 @@ function buildFormState(request: PublicBookingRequestDetail | null): RequestForm
     customerName: request.customerName,
     customerPhone: request.customerPhone,
     customerEmail: request.customerEmail ?? '',
-    requestedDate: formatLocalDateInput(request.requestedStartsAt),
-    horaInicio: formatLocalTimeInput(request.requestedStartsAt),
-    horaFin: formatLocalTimeInput(request.requestedEndsAt),
+    requestedDate: request.requestedDateLocal ?? formatLocalDateInput(request.requestedStartsAt),
+    horaInicio: request.requestedStartTimeLocal ?? formatLocalTimeInput(request.requestedStartsAt),
+    horaFin: request.requestedEndTimeLocal ?? formatLocalTimeInput(request.requestedEndsAt),
     barberId: request.barber?.id ?? '',
     serviceId: request.service.id,
     message: request.message ?? '',
@@ -358,6 +370,7 @@ export function PublicBookingRequestsPage() {
   const [processingAction, setProcessingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [overlapWarning, setOverlapWarning] = useState<OverlapResponse | null>(null);
   const [agendaRefreshPending, setAgendaRefreshPending] = useState(false);
   const agenda = useAppointmentsBoard({ sucursalIdOverride: selectedRequest?.sucursal.id ?? null });
@@ -701,6 +714,7 @@ export function PublicBookingRequestsPage() {
       setSavingRequest(true);
       setError(null);
       setSuccessMessage(null);
+      setWarningMessage(null);
       const response = await api.patch<PublicBookingRequestDetail>(`/public-booking-requests/${selectedRequestId}`, {
         customerName: requestForm.customerName,
         customerPhone: requestForm.customerPhone,
@@ -708,6 +722,7 @@ export function PublicBookingRequestsPage() {
         requestedDate: requestForm.requestedDate,
         horaInicio: requestForm.horaInicio,
         horaFin: requestForm.horaFin,
+        timezone: selectedRequest?.timezone ?? DEFAULT_BUSINESS_TIME_ZONE,
         barberId: requestForm.barberId || null,
         serviceId: requestForm.serviceId,
         message: requestForm.message || null,
@@ -723,7 +738,17 @@ export function PublicBookingRequestsPage() {
         agenda.setSelectedDate(nextDate);
       }
       setOverlapWarning(null);
-      setSuccessMessage('Cambios de la solicitud guardados correctamente.');
+      if (response.data.updateWarning) {
+        setWarningMessage(response.data.updateWarning);
+      } else if (response.data.updateEmailDelivery?.attempted && !response.data.updateEmailDelivery.sent) {
+        setWarningMessage(response.data.updateEmailDelivery.error ?? 'La solicitud se guardó, pero no se pudo enviar el email transaccional.');
+      }
+
+      if (response.data.updateEmailDelivery?.sent) {
+        setSuccessMessage('Cambios guardados y email transaccional enviado al cliente.');
+      } else {
+        setSuccessMessage('Cambios de la solicitud guardados correctamente.');
+      }
     } catch (saveError) {
       setError(humanizePublicBookingRequestError(saveError, 'No pudimos guardar los cambios de la solicitud.'));
     } finally {
@@ -740,6 +765,7 @@ export function PublicBookingRequestsPage() {
       setProcessingAction('approve');
       setError(null);
       setSuccessMessage(null);
+      setWarningMessage(null);
       const response = await api.post<PublicBookingApproveResponse>(`/public-booking-requests/${selectedRequestId}/approve`, forceOverlap ? { forceOverlap: true } : {});
       setOverlapWarning(null);
       await loadRequests();
@@ -772,6 +798,7 @@ export function PublicBookingRequestsPage() {
     try {
       setProcessingAction('reject');
       setError(null);
+      setWarningMessage(null);
       await api.post(`/public-booking-requests/${selectedRequestId}/reject`, { rejectionReason: null });
       if (selectedRequest) {
         const rejectedRequest = {
@@ -799,6 +826,7 @@ export function PublicBookingRequestsPage() {
       setProcessingAction(`notify:${channel}`);
       setError(null);
       setSuccessMessage(null);
+      setWarningMessage(null);
       const response = await api.post<PublicBookingNotifyResponse>(`/public-booking-requests/${selectedRequestId}/notify`, {
         channel,
       });
@@ -895,6 +923,7 @@ export function PublicBookingRequestsPage() {
     try {
       await navigator.clipboard.writeText(selectedNotification.messageText);
       setError(null);
+      setWarningMessage(null);
       setSuccessMessage('Resumen copiado al portapapeles para continuar la conversación.');
     } catch {
       setError('No pudimos copiar el resumen al portapapeles.');
@@ -922,6 +951,7 @@ export function PublicBookingRequestsPage() {
       ) : null}
 
       {error ? <div className="rounded-3xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">{error}</div> : null}
+      {warningMessage ? <div className="rounded-3xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-950">{warningMessage}</div> : null}
       {successMessage ? <div className="rounded-3xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">{successMessage}</div> : null}
 
       {!selectedRequestId ? (
@@ -1015,9 +1045,9 @@ export function PublicBookingRequestsPage() {
                           <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-semibold text-stone-700">{request.sucursal.nombre}</span>
                         </div>
                         <p className="mt-2 text-sm text-stone-600">
-                          <span>{formatRequestDateDisplay(request.requestedStartsAt)}</span>
+                          <span>{request.requestedDateLocal ? request.requestedDateLocal.split('-').reverse().join('/') : formatRequestDateDisplay(request.requestedStartsAt)}</span>
                           <span>{' · '}</span>
-                          <span>{formatLocalTimeInput(request.requestedStartsAt)} - {formatLocalTimeInput(request.requestedEndsAt)}</span>
+                          <span>{request.requestedStartTimeLocal ?? formatLocalTimeInput(request.requestedStartsAt)} - {request.requestedEndTimeLocal ?? formatLocalTimeInput(request.requestedEndsAt)}</span>
                         </p>
                         <p className="mt-1 text-sm text-stone-600">{request.barber ? `${request.barber.nombre} ${request.barber.apellido}` : 'Sin profesional'} · {request.service.nombre}</p>
                         {request.customerChangeRequestedAt ? <p className="mt-2 text-sm font-medium text-sky-700">Pidió reprogramar</p> : null}
@@ -1097,8 +1127,8 @@ export function PublicBookingRequestsPage() {
                 {!isEditingRequest ? (
                   <>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Fecha</p><p className="mt-2 font-semibold text-ink">{formatRequestDateDisplay(selectedRequest.requestedStartsAt)}</p></div>
-                      <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Horario</p><p className="mt-2 font-semibold text-ink">{formatLocalTimeInput(selectedRequest.requestedStartsAt)} - {formatLocalTimeInput(selectedRequest.requestedEndsAt)}</p></div>
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Fecha</p><p className="mt-2 font-semibold text-ink">{selectedRequest.requestedDateLocal ? selectedRequest.requestedDateLocal.split('-').reverse().join('/') : formatRequestDateDisplay(selectedRequest.requestedStartsAt)}</p></div>
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Horario</p><p className="mt-2 font-semibold text-ink">{selectedRequest.requestedStartTimeLocal ?? formatLocalTimeInput(selectedRequest.requestedStartsAt)} - {selectedRequest.requestedEndTimeLocal ?? formatLocalTimeInput(selectedRequest.requestedEndsAt)}</p></div>
                       <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Duración</p><p className="mt-2 font-semibold text-ink">{selectedRequest.service.duracionMinutos} min</p></div>
                       <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Profesional</p><p className="mt-2 font-semibold text-ink">{selectedRequest.barber ? `${selectedRequest.barber.nombre} ${selectedRequest.barber.apellido}` : 'Sin profesional'}</p></div>
                       <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Servicio</p><p className="mt-2 font-semibold text-ink">{selectedRequest.service.nombre}</p></div>

@@ -14,6 +14,19 @@ function normalizeToken(value: string) {
 
 export const DEFAULT_BUSINESS_TIME_ZONE = 'America/Argentina/Buenos_Aires';
 
+function isValidTimeZone(timeZone: string | null | undefined) {
+  if (!timeZone) {
+    return false;
+  }
+
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveLocalDateTimeParts(date: Date, timeZone?: string) {
   if (!timeZone) {
     return {
@@ -80,6 +93,10 @@ export function formatLocalDateInputValue(value: Date | string | number) {
   return getLocalDateString(value);
 }
 
+export function formatLocalDateInputValueForTimezone(value: Date | string | number, timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  return getLocalDateString(value, timeZone);
+}
+
 export function formatUtcDateInputValue(value: Date | string | number) {
   const date = value instanceof Date ? value : new Date(value);
   const year = date.getUTCFullYear();
@@ -95,6 +112,12 @@ export function formatUtcTimeInputValue(value: Date | string | number) {
   return `${hours}:${minutes}`;
 }
 
+export function formatLocalTimeInputValueForTimezone(value: Date | string | number, timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = resolveLocalDateTimeParts(date, timeZone);
+  return `${parts.hour}:${parts.minute}`;
+}
+
 export function formatNaiveDateInputValue(value: Date | string | number) {
   return formatUtcDateInputValue(value);
 }
@@ -107,8 +130,77 @@ export function buildNaiveDateStartValue(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
 }
 
-export function buildUtcDateTimeValue(date: string, time: string) {
-  return `${date}T${time}:00.000Z`;
+function buildUtcDateFromLocalParts(date: string, time: string, timeZone: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  const guessDate = new Date(utcGuess);
+  const localParts = resolveLocalDateTimeParts(guessDate, timeZone);
+  const asUtcForLocalParts = Date.UTC(
+    Number(localParts.year),
+    Number(localParts.month) - 1,
+    Number(localParts.day),
+    Number(localParts.hour),
+    Number(localParts.minute),
+    Number(localParts.second),
+    0,
+  );
+  const offsetMs = asUtcForLocalParts - utcGuess;
+  return new Date(utcGuess - offsetMs);
+}
+
+export function buildUtcDateTimeValue(date: string, time: string, timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  return buildUtcDateFromLocalParts(date, time, timeZone).toISOString();
+}
+
+export function buildUtcDateTime(date: string, time: string, timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  return buildUtcDateFromLocalParts(date, time, timeZone);
+}
+
+export function resolveBookingTimezone(
+  account?: { timeZone?: string | null; timezone?: string | null; countryCode?: string | null } | null,
+  barberia?: { timeZone?: string | null; timezone?: string | null; countryCode?: string | null; pais?: string | null } | null,
+  sucursal?: { timeZone?: string | null; timezone?: string | null; countryCode?: string | null } | null,
+  landingConfig?: { timeZone?: string | null; timezone?: string | null } | null,
+): string {
+  const explicitCandidates = [
+    sucursal?.timeZone,
+    sucursal?.timezone,
+    landingConfig?.timeZone,
+    landingConfig?.timezone,
+    barberia?.timeZone,
+    barberia?.timezone,
+    account?.timeZone,
+    account?.timezone,
+  ];
+
+  for (const candidate of explicitCandidates) {
+    if (isValidTimeZone(candidate)) {
+      return candidate as string;
+    }
+  }
+
+  const normalizedCountry = (sucursal?.countryCode ?? barberia?.countryCode ?? account?.countryCode ?? '').trim().toUpperCase();
+  if (normalizedCountry === 'AR') {
+    return DEFAULT_BUSINESS_TIME_ZONE;
+  }
+
+  if ((barberia?.pais ?? '').trim().toLowerCase() === 'argentina') {
+    return DEFAULT_BUSINESS_TIME_ZONE;
+  }
+
+  return DEFAULT_BUSINESS_TIME_ZONE;
+}
+
+const customerEmailSchema = z.string().trim().email();
+
+export function normalizeCustomerEmail(value: string | null | undefined) {
+  const normalized = (value ?? '').trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+
+  return customerEmailSchema.safeParse(normalized).success ? normalized : null;
 }
 
 export function normalizeReferralCode(value: string) {

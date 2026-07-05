@@ -153,6 +153,12 @@ type PublicAvailabilityResponse = {
     professionalId: string;
     professionalName: string;
     status: 'AVAILABLE' | 'UNAVAILABLE';
+    startsAtUtc: string;
+    endsAtUtc: string;
+    displayDate: string;
+    displayTime: string;
+    timezone: string;
+    label: string;
   }>;
   settings: PublicLandingResponse['landing']['booking']['settings'] & {
     publicBookingHoldMinutes: number;
@@ -1414,7 +1420,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
           serviceIds: selectedServiceIds,
           sucursalId: selectedBranch.sucursalId,
           barberId: selectedSlot.professionalId,
-          startsAt: combineDateAndTime(selectedDate, selectedSlot.horaInicio),
+          startsAt: selectedSlot.startsAtUtc,
           anyBarber,
         });
 
@@ -1452,7 +1458,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         serviceIds: selectedServiceIds,
         sucursalId: selectedBranch.sucursalId,
         barberId: selectedSlot.professionalId,
-        requestedStartsAt: combineDateAndTime(selectedDate, selectedSlot.horaInicio),
+        requestedStartsAt: selectedSlot.startsAtUtc,
         customerName: customer.customerName,
         customerPhone: customer.customerPhone,
         customerEmail: customer.customerEmail || null,
@@ -1517,6 +1523,12 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
                     professionalId: selectedSlot.professionalId,
                     professionalName: selectedSlot.professionalName,
                     status: 'UNAVAILABLE' as const,
+                    startsAtUtc: selectedSlot.startsAtUtc,
+                    endsAtUtc: selectedSlot.endsAtUtc,
+                    displayDate: selectedSlot.displayDate,
+                    displayTime: selectedSlot.displayTime,
+                    timezone: selectedSlot.timezone,
+                    label: selectedSlot.label,
                   },
                   ...current.slots,
                 ],

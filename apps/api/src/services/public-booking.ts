@@ -1,6 +1,6 @@
 import { Prisma, type BarberiaSettings, type LandingConfig, type ProfessionalAvailability, type PublicBookingMode, type Sucursal, type TurnoEstado } from '@prisma/client';
 import { buildLandingAssistantPublicConfig, getLandingAssistantPlatformConfig } from './landing-assistant-config.service';
-import { DEFAULT_BUSINESS_TIME_ZONE, buildNaiveDateStartValue, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatNaiveTimeInputValue, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeArgentinaCustomerPhone, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildNaiveDateStartValue, buildUtcDateTime, buildWhatsappBookingHandoffMessage, buildWhatsappBookingUrl, formatLocalDateInputValueForTimezone, formatLocalTimeInputValueForTimezone, formatNaiveTimeInputValue, formatUtcDateInputValue, formatUtcTimeInputValue, getBusinessNowForNaiveTimestamp, getLocalDateString, getLocalTimeMinutes, hasAccountFeature, normalizeArgentinaCustomerPhone, normalizeCustomerEmail, normalizeInternationalPhone, normalizeWhatsappPhone, resolveBookingTimezone } from '@barberos/shared';
 import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -69,6 +69,12 @@ type AvailabilitySlot = {
   professionalId: string;
   professionalName: string;
   status: 'AVAILABLE' | 'UNAVAILABLE';
+  startsAtUtc: string;
+  endsAtUtc: string;
+  displayDate: string;
+  displayTime: string;
+  timezone: string;
+  label: string;
 };
 
 type BusyRange = {
@@ -147,6 +153,15 @@ function formatPublicBookingHandoffTime(value: Date) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(value);
+}
+
+function resolveLandingBookingTimezone(landing: LoadedPublicLanding, _branch?: Pick<Sucursal, 'id'> | null): string {
+  return resolveBookingTimezone(
+    landing.barberia.cuenta ? { countryCode: landing.barberia.cuenta.countryCode } : null,
+    { pais: landing.barberia.pais },
+    null,
+    null,
+  );
 }
 
 function normalizePublicBookingRef(value: string | null | undefined) {
@@ -326,9 +341,11 @@ export async function evaluateAssistantAutoConfirmEligibility(params: {
     };
   }
 
+  const bookingTimezone = resolveLandingBookingTimezone(params.landing);
+
   const availability = await getPublicAvailability({
     landing: params.landing,
-    date: toDateOnly(params.requestedStartsAt),
+    date: formatLocalDateInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
     serviceId: params.serviceId,
     sucursalId: params.sucursalId,
     barberId: params.barberId,
@@ -347,9 +364,9 @@ export async function evaluateAssistantAutoConfirmEligibility(params: {
   const overlap = await enforceOverlapPolicy({
     barberiaId: params.landing.barberiaId,
     barberoId: slot.professionalId,
-    fecha: toDateOnly(params.requestedStartsAt),
-    horaInicio: formatNaiveTimeInputValue(params.requestedStartsAt),
-    horaFin: formatNaiveTimeInputValue(addMinutes(params.requestedStartsAt, availability.totalDurationMinutes)),
+    fecha: formatLocalDateInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
+    horaInicio: formatLocalTimeInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
+    horaFin: formatLocalTimeInputValueForTimezone(addMinutes(params.requestedStartsAt, availability.totalDurationMinutes), bookingTimezone),
   });
 
   if (!overlap) {
@@ -387,7 +404,7 @@ export async function approvePublicBookingRequestToTurno(params: {
     include: {
       customer: true,
       service: true,
-      barberia: { select: { cuenta: { select: { businessName: true } } } },
+      barberia: { select: { pais: true, cuenta: { select: { businessName: true, countryCode: true } } } },
       barber: {
         select: {
           id: true,
@@ -436,9 +453,15 @@ export async function approvePublicBookingRequestToTurno(params: {
     where: { barberiaId: params.barberiaId },
   });
   const effectiveSettings = extractSettings(settings);
-  const requestedDate = formatUtcDateInputValue(bookingRequest.requestedStartsAt);
-  const requestedStartTime = formatNaiveTimeInputValue(bookingRequest.requestedStartsAt);
-  const requestedEndTime = formatNaiveTimeInputValue(bookingRequest.requestedEndsAt);
+  const bookingTimezone = resolveBookingTimezone(
+    bookingRequest.barberia.cuenta ? { countryCode: bookingRequest.barberia.cuenta.countryCode } : null,
+    { pais: bookingRequest.barberia.pais },
+    null,
+    null,
+  );
+  const requestedDate = formatLocalDateInputValueForTimezone(bookingRequest.requestedStartsAt, bookingTimezone);
+  const requestedStartTime = formatLocalTimeInputValueForTimezone(bookingRequest.requestedStartsAt, bookingTimezone);
+  const requestedEndTime = formatLocalTimeInputValueForTimezone(bookingRequest.requestedEndsAt, bookingTimezone);
 
   const overlap = await enforceOverlapPolicy({
     barberiaId: params.barberiaId,
@@ -1127,6 +1150,7 @@ export async function getPublicAvailability(params: {
   if (!branch) {
     throw new Error('Debes elegir una sucursal para consultar disponibilidad.');
   }
+  const bookingTimezone = resolveLandingBookingTimezone(params.landing, branch);
 
   const { primaryService, services, totalDurationMinutes, totalEstimatedPrice, professionals } = resolveProfessionalCandidates(params.landing, {
     branch,
@@ -1162,7 +1186,10 @@ export async function getPublicAvailability(params: {
         sucursalId: branch.id,
         barberId: { in: professionalIds },
         status: 'ACTIVE',
-        startsAt: { gte: toDayStart(params.date), lte: toDayEnd(params.date) },
+        startsAt: {
+          gte: buildUtcDateTime(params.date, '00:00', bookingTimezone),
+          lte: buildUtcDateTime(params.date, '23:59', bookingTimezone),
+        },
       },
       select: { barberId: true, startsAt: true, endsAt: true },
     }),
@@ -1172,7 +1199,10 @@ export async function getPublicAvailability(params: {
         sucursalId: branch.id,
         status: { in: ['WAITING_WHATSAPP_CONFIRMATION', 'PENDING', 'APPROVED'] },
         customerCancelledAt: null,
-        requestedStartsAt: { gte: toDayStart(params.date), lte: toDayEnd(params.date) },
+        requestedStartsAt: {
+          gte: buildUtcDateTime(params.date, '00:00', bookingTimezone),
+          lte: buildUtcDateTime(params.date, '23:59', bookingTimezone),
+        },
         OR: [
           { barberId: { in: professionalIds } },
           { barberId: null },
@@ -1189,11 +1219,11 @@ export async function getPublicAvailability(params: {
   for (const professional of professionals) {
     const busyRanges: BusyRange[] = [
       ...turnos.filter((item) => item.barberoId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(item.horaInicio), end: toMinutes(item.horaFin), source: 'TURNO' as const })),
-      ...holds.filter((item) => item.barberId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.startsAt)), end: toMinutes(formatUtcTimeInputValue(item.endsAt)), source: 'HOLD' as const })),
+      ...holds.filter((item) => item.barberId === professional.serialized.professionalId).map((item) => ({ start: toMinutes(formatLocalTimeInputValueForTimezone(item.startsAt, bookingTimezone)), end: toMinutes(formatLocalTimeInputValueForTimezone(item.endsAt, bookingTimezone)), source: 'HOLD' as const })),
       ...requests
         .filter((item) => !item.approvedTurnoId)
         .filter((item) => item.barberId === null || item.barberId === professional.serialized.professionalId)
-        .map((item) => ({ start: toMinutes(formatUtcTimeInputValue(item.requestedStartsAt)), end: toMinutes(formatUtcTimeInputValue(item.requestedEndsAt)), source: 'REQUEST' as const })),
+        .map((item) => ({ start: toMinutes(formatLocalTimeInputValueForTimezone(item.requestedStartsAt, bookingTimezone)), end: toMinutes(formatLocalTimeInputValueForTimezone(item.requestedEndsAt, bookingTimezone)), source: 'REQUEST' as const })),
     ];
 
     const suggested = buildSlotsForProfessional({
@@ -1210,12 +1240,20 @@ export async function getPublicAvailability(params: {
     blockedByRequestsCount += suggested.filter((slot) => slot.status === 'UNAVAILABLE' && busyRanges.some((range) => range.source === 'REQUEST' && rangesOverlap(toMinutes(slot.horaInicio), toMinutes(slot.horaFin), range.start, range.end))).length;
 
     for (const slot of suggested) {
+      const startsAtUtc = buildUtcDateTime(params.date, slot.horaInicio, bookingTimezone);
+      const endsAtUtc = buildUtcDateTime(params.date, slot.horaFin, bookingTimezone);
       slots.push({
         horaInicio: slot.horaInicio,
         horaFin: slot.horaFin,
         professionalId: professional.serialized.professionalId,
         professionalName: professional.serialized.displayName,
         status: slot.status,
+        startsAtUtc: startsAtUtc.toISOString(),
+        endsAtUtc: endsAtUtc.toISOString(),
+        displayDate: params.date,
+        displayTime: slot.horaInicio,
+        timezone: bookingTimezone,
+        label: slot.horaInicio,
       });
     }
   }
@@ -1265,7 +1303,7 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
   source: 'PUBLIC_LANDING' | 'WHATSAPP';
   preserveDistinctNameOnPhoneMatch?: boolean;
 }) {
-  const email = params.email?.trim() || null;
+  const email = normalizeCustomerEmail(params.email);
   const phone = params.phone.trim();
   const normalizedPhone = normalizeArgentinaCustomerPhone(phone) ?? normalizeInternationalPhone(phone);
   const { nombre, apellido } = splitFullName(params.fullName);
@@ -1384,7 +1422,8 @@ async function upsertPublicClient(tx: Prisma.TransactionClient, params: {
 }
 
 function findMatchingAvailabilitySlot(slots: AvailabilitySlot[], startsAt: Date, barberId?: string | null) {
-  const targetStart = formatUtcTimeInputValue(startsAt);
+  const timeZone = slots[0]?.timezone ?? DEFAULT_BUSINESS_TIME_ZONE;
+  const targetStart = formatLocalTimeInputValueForTimezone(startsAt, timeZone);
   return slots.find((slot) => slot.status === 'AVAILABLE' && slot.horaInicio === targetStart && (!barberId || slot.professionalId === barberId)) ?? null;
 }
 
@@ -1397,9 +1436,10 @@ export async function createPublicBookingHold(params: {
   startsAt: Date;
   anyBarber?: boolean;
 }) {
+  const bookingTimezone = resolveLandingBookingTimezone(params.landing);
   const availability = await getPublicAvailability({
     landing: params.landing,
-    date: toDateOnly(params.startsAt),
+    date: formatLocalDateInputValueForTimezone(params.startsAt, bookingTimezone),
     serviceId: params.serviceId,
     serviceIds: params.serviceIds,
     sucursalId: params.sucursalId,
@@ -1461,6 +1501,7 @@ export async function confirmPublicAutoBooking(params: {
 }) {
   await cleanupExpiredPublicBookingHolds();
   validatePublicCustomerPhone(params.customerPhone);
+  const normalizedCustomerEmail = normalizeCustomerEmail(params.customerEmail);
 
   const settings = extractSettings(params.landing.barberia.settings);
   const hold = await prisma.publicBookingHold.findFirst({
@@ -1486,6 +1527,7 @@ export async function confirmPublicAutoBooking(params: {
   }
 
   const branch = params.landing.barberia.sucursales.find((item) => item.id === hold.sucursalId) ?? hold.sucursal;
+  const bookingTimezone = resolveLandingBookingTimezone(params.landing, branch);
   const service = getBranchSpecificService(hold.service as LoadedPublicLanding['barberia']['servicios'][number], hold.sucursalId);
   if (!branch || !service) {
     throw new Error('No pudimos reconstruir la reserva pública.');
@@ -1519,7 +1561,7 @@ export async function confirmPublicAutoBooking(params: {
       accountId: params.landing.barberia.cuenta!.id,
       fullName: params.customerName,
       phone: params.customerPhone,
-      email: params.customerEmail || null,
+      email: normalizedCustomerEmail,
       note: joinNotes(`Reserva pública desde landing ${params.landing.slug}`, selectedServicesNote),
       acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
       acceptsMarketingNotifications: params.acceptsMarketingNotifications,
@@ -1534,9 +1576,9 @@ export async function confirmPublicAutoBooking(params: {
         clienteId: cliente.id,
         barberoId: hold.barberId,
         servicioId: hold.serviceId,
-        fecha: buildNaiveDateStartValue(toDateOnly(hold.startsAt)),
-        horaInicio: formatNaiveTimeInputValue(hold.startsAt),
-        horaFin: formatNaiveTimeInputValue(hold.endsAt),
+        fecha: buildNaiveDateStartValue(formatLocalDateInputValueForTimezone(hold.startsAt, bookingTimezone)),
+        horaInicio: formatLocalTimeInputValueForTimezone(hold.startsAt, bookingTimezone),
+        horaFin: formatLocalTimeInputValueForTimezone(hold.endsAt, bookingTimezone),
         estado: 'CONFIRMADO',
         estadoAtencion: 'PENDIENTE',
         estadoCobro: 'PENDIENTE',
@@ -1554,7 +1596,7 @@ export async function confirmPublicAutoBooking(params: {
             clienteId: cliente.id,
             turnoId: turno.id,
             barberoId: hold.barberId,
-            fecha: buildNaiveDateStartValue(toDateOnly(hold.startsAt)),
+            fecha: buildNaiveDateStartValue(formatLocalDateInputValueForTimezone(hold.startsAt, bookingTimezone)),
             estado: 'BORRADOR',
             subtotal: selection.totalEstimatedPrice,
             descuentoTotal: 0,
@@ -1630,6 +1672,7 @@ export async function createPublicBookingRequest(params: {
   } | null;
 }) {
   await runPublicBookingMaintenance();
+  const normalizedCustomerEmail = normalizeCustomerEmail(params.customerEmail);
   const conversationContext = params.conversationContext ?? (params.whatsappConversationContext
     ? {
       ...params.whatsappConversationContext,
@@ -1641,9 +1684,11 @@ export async function createPublicBookingRequest(params: {
     throw new Error('No pude reconocer ese teléfono. Probá con característica, por ejemplo: 291 504 4843.');
   }
 
+  const bookingTimezone = resolveLandingBookingTimezone(params.landing);
+
   const availability = await getPublicAvailability({
     landing: params.landing,
-    date: toDateOnly(params.requestedStartsAt),
+    date: formatLocalDateInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
     serviceId: params.serviceId,
     serviceIds: params.serviceIds,
     sucursalId: params.sucursalId,
@@ -1672,7 +1717,7 @@ export async function createPublicBookingRequest(params: {
         accountId: params.landing.barberia.cuenta!.id,
         fullName: params.customerName,
         phone: params.customerPhone!,
-        email: params.customerEmail || null,
+        email: normalizedCustomerEmail,
         note: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),
         acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
         acceptsMarketingNotifications: params.acceptsMarketingNotifications,
@@ -1697,7 +1742,7 @@ export async function createPublicBookingRequest(params: {
         customerName: params.customerName,
         customerPhone: params.customerPhone ?? null,
         contactPhoneNormalized: normalizedCustomerPhone,
-        customerEmail: params.customerEmail || null,
+        customerEmail: normalizedCustomerEmail,
         requestedStartsAt: params.requestedStartsAt,
         requestedEndsAt: addMinutes(params.requestedStartsAt, availability.totalDurationMinutes),
         message: joinNotes(params.message || null, buildSelectedServicesNote(availability.services)),

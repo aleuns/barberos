@@ -4,7 +4,7 @@ import { copyFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
-import { DEFAULT_BUSINESS_TIME_ZONE, appointmentSettingsSchema, buildNaiveDateStartValue, formatNaiveDateInputValue, formatNaiveTimeInputValue, getBusinessNowForNaiveTimestamp, landingConfigSchema, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, appointmentSettingsSchema, buildNaiveDateStartValue, buildUtcDateTime, formatLocalDateInputValueForTimezone, formatLocalTimeInputValueForTimezone, formatNaiveDateInputValue, formatNaiveTimeInputValue, getBusinessNowForNaiveTimestamp, landingConfigSchema, normalizeCustomerEmail, normalizeWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema, publicBookingSettingsSchema, resolveBookingTimezone } from '@barberos/shared';
 import { z } from 'zod';
 import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
@@ -42,6 +42,7 @@ const publicBookingRequestUpdateSchema = z.object({
   requestedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   horaInicio: z.string().regex(/^\d{2}:\d{2}$/),
   horaFin: z.string().regex(/^\d{2}:\d{2}$/),
+  timezone: z.string().trim().min(1).optional(),
   customerName: z.string().trim().min(2).max(120),
   customerPhone: z.string().trim().min(3).max(40),
   customerEmail: z.string().trim().email().optional().or(z.literal('')).nullable(),
@@ -170,12 +171,43 @@ function toDateTimeFromDateAndTime(date: string, time: string) {
   return new Date(`${date}T${time}:00`);
 }
 
+function resolvePublicBookingRequestTimezone(input: {
+  accountCountryCode?: string | null;
+  barberiaPais?: string | null;
+}) {
+  return resolveBookingTimezone(
+    { countryCode: input.accountCountryCode ?? null },
+    { pais: input.barberiaPais ?? null },
+    null,
+    null,
+  );
+}
+
 function formatLocalDateInput(value: Date) {
   return formatNaiveDateInputValue(value);
 }
 
 function formatLocalTimeInput(value: Date) {
   return formatNaiveTimeInputValue(value);
+}
+
+function formatPublicBookingRequestStatusLabel(status: string) {
+  switch (status) {
+    case 'PENDING':
+      return 'Pendiente';
+    case 'WAITING_WHATSAPP_CONFIRMATION':
+      return 'Esperando WhatsApp';
+    case 'APPROVED':
+      return 'Aprobada';
+    case 'REJECTED':
+      return 'Rechazada';
+    case 'CANCELLED':
+      return 'Cancelada';
+    case 'EXPIRED':
+      return 'Expirada';
+    default:
+      return status;
+  }
 }
 
 function buildPublicBookingNotificationPayload(input: {
@@ -188,24 +220,22 @@ function buildPublicBookingNotificationPayload(input: {
   serviceName: string;
   barberName?: string | null;
   startsAt: Date;
+  timezone?: string;
+  statusLabel?: string;
   portalUrl?: string | null;
 }) {
-  const formattedDate = input.startsAt.toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const timezone = input.timezone ?? DEFAULT_BUSINESS_TIME_ZONE;
+  const formattedDate = `${formatLocalDateInputValueForTimezone(input.startsAt, timezone).split('-').reverse().join('/')} ${formatLocalTimeInputValueForTimezone(input.startsAt, timezone)}`;
   const businessName = input.businessName ?? 'la barbería';
   const whatsapp = normalizeWhatsappPhone(input.customerPhone);
-  const subject = `Actualización de solicitud en ${businessName}`;
+  const subject = 'Tu solicitud de turno fue actualizada';
   const textSections = [
     `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.`,
     `Sucursal: ${input.branchName}`,
     `Servicio: ${input.serviceName}`,
     `Profesional: ${input.barberName ?? 'A confirmar'}`,
     `Horario propuesto: ${formattedDate}`,
+    `Estado: ${input.statusLabel ?? 'Pendiente'}`,
   ];
 
   if (input.portalUrl) {
@@ -227,6 +257,22 @@ function buildPublicBookingNotificationPayload(input: {
     portalUrl: input.portalUrl ?? null,
     replyToEmail: input.replyToEmail ?? null,
     replyToConfigured: Boolean(input.replyToEmail),
+  };
+}
+
+function serializePublicBookingRequestTiming(input: {
+  requestedStartsAt: Date;
+  requestedEndsAt: Date;
+  accountCountryCode?: string | null;
+  barberiaPais?: string | null;
+}) {
+  const timezone = resolvePublicBookingRequestTimezone(input);
+
+  return {
+    timezone,
+    requestedDateLocal: formatLocalDateInputValueForTimezone(input.requestedStartsAt, timezone),
+    requestedStartTimeLocal: formatLocalTimeInputValueForTimezone(input.requestedStartsAt, timezone),
+    requestedEndTimeLocal: formatLocalTimeInputValueForTimezone(input.requestedEndsAt, timezone),
   };
 }
 
@@ -1164,12 +1210,19 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         sucursal: { select: { id: true, nombre: true } },
         customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
         approvedByUser: { select: { id: true, nombre: true, apellido: true } },
+        barberia: { select: { pais: true, cuenta: { select: { countryCode: true } } } },
       },
       orderBy: [{ requestedStartsAt: 'asc' }, { createdAt: 'asc' }],
     }).then((items) => items.map((item) => ({
       ...item,
       whatsappThreadId: item.whatsappThreadId,
       approvedTurnoId: item.approvedTurnoId,
+      ...serializePublicBookingRequestTiming({
+        requestedStartsAt: item.requestedStartsAt,
+        requestedEndsAt: item.requestedEndsAt,
+        accountCountryCode: item.barberia.cuenta?.countryCode ?? null,
+        barberiaPais: item.barberia.pais,
+      }),
     })));
   });
 
@@ -1191,7 +1244,8 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nombre: true,
-            cuenta: { select: { businessName: true } },
+            pais: true,
+            cuenta: { select: { businessName: true, countryCode: true } },
             landingConfig: { select: { publicEmail: true } },
           },
         },
@@ -1210,6 +1264,12 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       ...bookingRequest,
       whatsappThreadId: bookingRequest.whatsappThreadId,
       approvedTurnoId: bookingRequest.approvedTurnoId,
+      ...serializePublicBookingRequestTiming({
+        requestedStartsAt: bookingRequest.requestedStartsAt,
+        requestedEndsAt: bookingRequest.requestedEndsAt,
+        accountCountryCode: bookingRequest.barberia.cuenta?.countryCode ?? null,
+        barberiaPais: bookingRequest.barberia.pais,
+      }),
       notification: buildPublicBookingNotificationPayload({
         businessName: bookingRequest.barberia.cuenta?.businessName,
         customerName: bookingRequest.customerName,
@@ -1220,6 +1280,11 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         serviceName: bookingRequest.service.nombre,
         barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
         startsAt: bookingRequest.requestedStartsAt,
+        timezone: resolvePublicBookingRequestTimezone({
+          accountCountryCode: bookingRequest.barberia.cuenta?.countryCode ?? null,
+          barberiaPais: bookingRequest.barberia.pais,
+        }),
+        statusLabel: formatPublicBookingRequestStatusLabel(bookingRequest.status),
       }),
     };
   });
@@ -1240,7 +1305,13 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       },
       include: {
         sucursal: { select: { id: true, nombre: true } },
-        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barberia: {
+          select: {
+            pais: true,
+            cuenta: { select: { businessName: true, countryCode: true } },
+            landingConfig: { select: { publicEmail: true } },
+          },
+        },
       },
     });
 
@@ -1279,50 +1350,128 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return reply.badRequest('El servicio seleccionado no está disponible para este profesional.');
     }
 
-    const requestedStartsAt = toDateTimeFromDateAndTime(input.requestedDate, input.horaInicio);
-    const requestedEndsAt = toDateTimeFromDateAndTime(input.requestedDate, input.horaFin);
-
-    const updated = await prisma.publicBookingRequest.update({
-      where: { id: bookingRequest.id },
-      data: {
-        serviceId: service.id,
-        barberId: input.barberId,
-        customerName: input.customerName,
-        customerPhone: input.customerPhone,
-        customerEmail: input.customerEmail?.trim() || null,
-        message: input.message?.trim() || null,
-        requestedStartsAt,
-        requestedEndsAt,
-      },
-      include: {
-        barberia: {
-          select: {
-            id: true,
-            nombre: true,
-            cuenta: { select: { businessName: true } },
-            landingConfig: { select: { publicEmail: true } },
-          },
-        },
-        barber: { select: { id: true, nombre: true, apellido: true } },
-        service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
-        sucursal: { select: { id: true, nombre: true } },
-        customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
-      },
+    const requestTimezone = input.timezone?.trim() || resolvePublicBookingRequestTimezone({
+      accountCountryCode: bookingRequest.barberia.cuenta?.countryCode ?? null,
+      barberiaPais: bookingRequest.barberia.pais,
     });
+    const requestedStartsAt = buildUtcDateTime(input.requestedDate, input.horaInicio, requestTimezone);
+    const requestedEndsAt = buildUtcDateTime(input.requestedDate, input.horaFin, requestTimezone);
+    const normalizedCustomerEmail = normalizeCustomerEmail(input.customerEmail);
+    const hasRelevantChange = bookingRequest.serviceId !== service.id
+      || bookingRequest.barberId !== (input.barberId ?? null)
+      || bookingRequest.customerName !== input.customerName
+      || bookingRequest.customerPhone !== input.customerPhone
+      || (bookingRequest.customerEmail ?? null) !== normalizedCustomerEmail
+      || (bookingRequest.message ?? null) !== (input.message?.trim() || null)
+      || bookingRequest.requestedStartsAt.getTime() !== requestedStartsAt.getTime()
+      || bookingRequest.requestedEndsAt.getTime() !== requestedEndsAt.getTime();
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.publicBookingRequest.update({
+        where: { id: bookingRequest.id },
+        data: {
+          serviceId: service.id,
+          barberId: input.barberId,
+          customerName: input.customerName,
+          customerPhone: input.customerPhone,
+          customerEmail: normalizedCustomerEmail,
+          message: input.message?.trim() || null,
+          requestedStartsAt,
+          requestedEndsAt,
+        },
+        include: {
+          barberia: {
+            select: {
+              id: true,
+              nombre: true,
+              pais: true,
+              cuenta: { select: { businessName: true, countryCode: true } },
+              landingConfig: { select: { publicEmail: true } },
+            },
+          },
+          barber: { select: { id: true, nombre: true, apellido: true } },
+          service: { select: { id: true, nombre: true, duracionMinutos: true, precio: true } },
+          sucursal: { select: { id: true, nombre: true } },
+          customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
+        },
+      });
+
+      if (saved.customerId) {
+        await tx.cliente.update({
+          where: { id: saved.customerId },
+          data: {
+            email: normalizedCustomerEmail ?? undefined,
+          },
+        });
+      }
+
+      return saved;
+    });
+
+    const issuedPortalToken = hasRelevantChange
+      ? await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+        barberiaId: updated.barberia.id,
+        publicBookingRequestId: updated.id,
+        metadata: {
+          issuedFrom: 'INTERNAL_UPDATE',
+        },
+      }))
+      : null;
+
+    const replyTo = resolvePublicBookingReplyTo({
+      publicEmail: updated.barberia.landingConfig?.publicEmail ?? null,
+      businessName: updated.barberia.cuenta?.businessName ?? updated.barberia.nombre,
+    });
+    const timing = serializePublicBookingRequestTiming({
+      requestedStartsAt: updated.requestedStartsAt,
+      requestedEndsAt: updated.requestedEndsAt,
+      accountCountryCode: updated.barberia.cuenta?.countryCode ?? null,
+      barberiaPais: updated.barberia.pais,
+    });
+    const notificationPayload = buildPublicBookingNotificationPayload({
+      businessName: updated.barberia.cuenta?.businessName,
+      customerName: updated.customerName,
+      customerPhone: updated.customerPhone,
+      customerEmail: updated.customerEmail,
+      replyToEmail: updated.barberia.landingConfig?.publicEmail ?? null,
+      branchName: updated.sucursal.nombre,
+      serviceName: updated.service.nombre,
+      barberName: updated.barber ? `${updated.barber.nombre} ${updated.barber.apellido}` : null,
+      startsAt: updated.requestedStartsAt,
+      timezone: timing.timezone,
+      statusLabel: formatPublicBookingRequestStatusLabel(updated.status),
+      portalUrl: issuedPortalToken?.portalUrl ?? null,
+    });
+
+    let emailDelivery: Awaited<ReturnType<typeof deliverPublicBookingEmail>> | null = null;
+    let updateWarning: string | null = null;
+
+    if (hasRelevantChange) {
+      if (updated.customerEmail) {
+        emailDelivery = await deliverPublicBookingEmail({
+          to: updated.customerEmail,
+          subject: notificationPayload.subject,
+          messageText: notificationPayload.messageText,
+          replyTo,
+        });
+
+        if (emailDelivery.sent) {
+          await prisma.publicBookingRequest.update({
+            where: { id: updated.id },
+            data: { publicLastEmailSentAt: new Date() },
+          });
+        }
+      } else {
+        updateWarning = 'La solicitud se modificó, pero no se pudo enviar email porque el cliente no dejó correo.';
+      }
+    }
 
     return {
       ...updated,
-      notification: buildPublicBookingNotificationPayload({
-        businessName: updated.barberia.cuenta?.businessName,
-        customerName: updated.customerName,
-        customerPhone: updated.customerPhone,
-        customerEmail: updated.customerEmail,
-        replyToEmail: updated.barberia.landingConfig?.publicEmail ?? null,
-        branchName: updated.sucursal.nombre,
-        serviceName: updated.service.nombre,
-        barberName: updated.barber ? `${updated.barber.nombre} ${updated.barber.apellido}` : null,
-        startsAt: updated.requestedStartsAt,
-      }),
+      ...timing,
+      notification: notificationPayload,
+      updateWarning,
+      updateEmailDelivery: emailDelivery,
     };
   });
 

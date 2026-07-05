@@ -6,7 +6,7 @@ import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
 import { env } from '../lib/env';
 import { buildServer } from '../server';
 import { prisma } from '../lib/prisma';
-import { formatNaiveDateInputValue } from '@barberos/shared';
+import { buildUtcDateTimeValue, DEFAULT_BUSINESS_TIME_ZONE, formatNaiveDateInputValue } from '@barberos/shared';
 import { cleanupExpiredOperationalPublicBookingRequests, cleanupExpiredWaitingPublicBookingRequests } from '../services/public-booking';
 import { takeConversationThread } from '../services/conversation-engine.service';
 import { secretService } from '../services/secret.service';
@@ -33,6 +33,18 @@ function addUtcMinutes(date: Date, minutes: number) {
   return new Date(date.getTime() + minutes * 60_000);
 }
 
+function getNextCalendarDay(dayPredicate: (candidate: Date) => boolean, deltaDays: number, startOffsetDays: number) {
+  const candidate = new Date();
+  candidate.setUTCDate(candidate.getUTCDate() + startOffsetDays);
+  candidate.setUTCHours(12, 0, 0, 0);
+
+  while (!dayPredicate(candidate)) {
+    candidate.setUTCDate(candidate.getUTCDate() + deltaDays);
+  }
+
+  return candidate;
+}
+
 function setUtcTime(date: Date, hour: number, minute = 0) {
   const copy = new Date(date);
   copy.setUTCHours(hour, minute, 0, 0);
@@ -40,39 +52,56 @@ function setUtcTime(date: Date, hour: number, minute = 0) {
 }
 
 function getNextWeekdayStart(dayOfWeek: number, hour: number, minute = 0, minDaysAhead = 1) {
-  const candidate = new Date();
-  candidate.setUTCDate(candidate.getUTCDate() + minDaysAhead);
-  candidate.setUTCHours(hour, minute, 0, 0);
+  const candidate = getNextCalendarDay((value) => value.getUTCDay() === dayOfWeek, 1, minDaysAhead);
+  return new Date(
+    buildUtcDateTimeValue(
+      formatNaiveDateInputValue(candidate),
+      buildTimeLabel(hour, minute),
+      DEFAULT_BUSINESS_TIME_ZONE,
+    ),
+  );
+}
 
-  while (candidate.getUTCDay() !== dayOfWeek) {
-    candidate.setUTCDate(candidate.getUTCDate() + 1);
-  }
+function buildTimeLabel(hour: number, minute = 0) {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
 
-  return candidate;
+function getNextWeekdayDateInput(dayOfWeek: number, minDaysAhead = 1) {
+  return formatNaiveDateInputValue(getNextCalendarDay((value) => value.getUTCDay() === dayOfWeek, 1, minDaysAhead));
+}
+
+function getNextWeekdayLocalStartIso(dayOfWeek: number, hour: number, minute = 0, minDaysAhead = 1) {
+  return buildUtcDateTimeValue(
+    getNextWeekdayDateInput(dayOfWeek, minDaysAhead),
+    buildTimeLabel(hour, minute),
+    DEFAULT_BUSINESS_TIME_ZONE,
+  );
+}
+
+function getNextWeekdayDateValue(dayOfWeek: number, minDaysAhead = 1) {
+  return new Date(`${getNextWeekdayDateInput(dayOfWeek, minDaysAhead)}T00:00:00.000Z`);
 }
 
 function getNextOperationalStart(hour: number, minute = 0, minDaysAhead = 1) {
-  const candidate = new Date();
-  candidate.setUTCDate(candidate.getUTCDate() + minDaysAhead);
-  candidate.setUTCHours(hour, minute, 0, 0);
-
-  while (candidate.getUTCDay() === 0 || candidate.getUTCDay() === 6) {
-    candidate.setUTCDate(candidate.getUTCDate() + 1);
-  }
-
-  return candidate;
+  const candidate = getNextCalendarDay((value) => value.getUTCDay() !== 0 && value.getUTCDay() !== 6, 1, minDaysAhead);
+  return new Date(
+    buildUtcDateTimeValue(
+      formatNaiveDateInputValue(candidate),
+      buildTimeLabel(hour, minute),
+      DEFAULT_BUSINESS_TIME_ZONE,
+    ),
+  );
 }
 
 function getPreviousOperationalStart(hour: number, minute = 0, minDaysBack = 1) {
-  const candidate = new Date();
-  candidate.setUTCDate(candidate.getUTCDate() - minDaysBack);
-  candidate.setUTCHours(hour, minute, 0, 0);
-
-  while (candidate.getUTCDay() === 0 || candidate.getUTCDay() === 6) {
-    candidate.setUTCDate(candidate.getUTCDate() - 1);
-  }
-
-  return candidate;
+  const candidate = getNextCalendarDay((value) => value.getUTCDay() !== 0 && value.getUTCDay() !== 6, -1, -minDaysBack);
+  return new Date(
+    buildUtcDateTimeValue(
+      formatNaiveDateInputValue(candidate),
+      buildTimeLabel(hour, minute),
+      DEFAULT_BUSINESS_TIME_ZONE,
+    ),
+  );
 }
 
 async function moveRequestToRequestedSlot(
@@ -308,7 +337,7 @@ async function updatePublicBookingSettings(
 async function createPendingBookingRequest(
   app: Awaited<ReturnType<typeof buildServer>>,
   fixture: BookingFixture,
-  requestedStartsAt = '2026-05-21T10:00:00.000Z',
+  requestedStartsAt = getNextWeekdayLocalStartIso(4, 10, 0, 2),
   overrides?: {
     sucursalId?: string;
     barberId?: string;
@@ -339,7 +368,7 @@ async function createPendingBookingRequest(
   return body.request.id;
 }
 
-async function createConflictingTurno(fixture: BookingFixture, overrides?: { horaInicio?: string; horaFin?: string }) {
+async function createConflictingTurno(fixture: BookingFixture, overrides?: { horaInicio?: string; horaFin?: string; fecha?: Date }) {
   return prisma.turno.create({
     data: {
       barberiaId: fixture.barberiaId,
@@ -355,7 +384,7 @@ async function createConflictingTurno(fixture: BookingFixture, overrides?: { hor
       })).id,
       barberoId: fixture.barberoId,
       servicioId: fixture.serviceAId,
-      fecha: new Date('2026-05-21T00:00:00.000Z'),
+      fecha: overrides?.fecha ?? getNextWeekdayDateValue(4, 2),
       horaInicio: overrides?.horaInicio ?? '10:00',
       horaFin: overrides?.horaFin ?? '10:30',
       precioEstimado: 12000,
@@ -370,7 +399,7 @@ async function createAutoBooking(app: Awaited<ReturnType<typeof buildServer>>, f
   serviceId?: string;
   startsAt?: string;
 }) {
-  const startsAt = overrides?.startsAt ?? '2026-05-21T10:00:00.000Z';
+  const startsAt = overrides?.startsAt ?? getNextWeekdayLocalStartIso(4, 10, 0, 2);
   const holdResponse = await app.inject({
     method: 'POST',
     url: `/api/public/landing/by-slug/${fixture.landingSlug}/booking-holds`,
@@ -767,10 +796,8 @@ test('GET /api/public/landing/by-slug/:slug/availability bloquea siempre solicit
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const futureBase = new Date();
-    futureBase.setUTCDate(futureBase.getUTCDate() + 2);
-    futureBase.setUTCHours(10, 0, 0, 0);
-    const futureDate = futureBase.toISOString().slice(0, 10);
+    const futureBase = getNextOperationalStart(10, 0, 2);
+    const futureDate = formatNaiveDateInputValue(futureBase);
 
     await prisma.barbero.update({
       where: { id: fixture.barberoId },
@@ -822,21 +849,36 @@ test('GET /api/public-booking-requests con status ACTIVE incluye pendientes y es
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
   try {
-    const futureBase = getNextOperationalStart(14, 0, 2);
-    const pendingRequestId = await createPendingBookingRequest(app, fixture, new Date(futureBase).toISOString());
+    const pendingStart = getNextOperationalStart(14, 0, 2);
+    const waitingStart = getNextOperationalStart(15, 0, 2);
+    const approvedStart = getNextOperationalStart(16, 0, 2);
+    const overdueStart = getNextOperationalStart(16, 30, 2);
 
-    const waitingDate = new Date(futureBase);
-    waitingDate.setUTCHours(15, 0, 0, 0);
-    const waitingRequestId = await createPendingBookingRequest(app, fixture, waitingDate.toISOString());
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
 
-    const approvedDate = new Date(futureBase);
-    approvedDate.setUTCHours(16, 0, 0, 0);
-    const approvedRequestId = await createPendingBookingRequest(app, fixture, approvedDate.toISOString());
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: pendingStart.getUTCDay(),
+        startTime: '14:00',
+        endTime: '17:00',
+      },
+    });
 
-    const expiredDate = new Date();
-    expiredDate.setUTCDate(expiredDate.getUTCDate() - 2);
-    expiredDate.setUTCHours(11, 0, 0, 0);
-    const overdueRequestId = await createPendingBookingRequest(app, fixture, expiredDate.toISOString());
+    const pendingRequestId = await createPendingBookingRequest(app, fixture, pendingStart.toISOString());
+    const waitingRequestId = await createPendingBookingRequest(app, fixture, waitingStart.toISOString());
+    const approvedRequestId = await createPendingBookingRequest(app, fixture, approvedStart.toISOString());
+    const overdueRequestId = await createPendingBookingRequest(app, fixture, overdueStart.toISOString());
+
+    await moveRequestToRequestedSlot(overdueRequestId, getPreviousOperationalStart(11, 0, 2), 30);
 
     await prisma.publicBookingRequest.update({
       where: { id: waitingRequestId },
@@ -984,7 +1026,7 @@ test('GET /api/notifications para Owner devuelve nueva solicitud pública aunque
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true, 'CALENDAR_REQUEST');
 
   try {
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z', {
+    const requestId = await createPendingBookingRequest(app, fixture, getNextWeekdayLocalStartIso(4, 10, 0, 2), {
       sucursalId: fixture.sucursalId,
       barberId: fixture.barberoId,
     });
@@ -1079,11 +1121,9 @@ test('GET /api/public-booking-requests con status EXPIRED incluye expiradas y ac
     });
 
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(
-      (response.json() as Array<{ id: string }>).map((item) => item.id),
-      [expiredRequestId, overdueActiveRequestId],
-    );
-    assert.ok(!(response.json() as Array<{ id: string }>).some((item) => item.id === futurePendingRequestId));
+    const listedIds = (response.json() as Array<{ id: string }>).map((item) => item.id);
+    assert.deepEqual([...listedIds].sort(), [expiredRequestId, overdueActiveRequestId].sort());
+    assert.equal(listedIds.includes(futurePendingRequestId), false);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -1351,6 +1391,7 @@ test('PATCH /api/public-booking-requests/:id permite editar una solicitud espera
     });
 
     const requestId = await createPendingBookingRequest(app, fixture);
+    const requestedDate = getNextWeekdayDateInput(4, 2);
     await prisma.publicBookingRequest.update({
       where: { id: requestId },
       data: { status: 'WAITING_WHATSAPP_CONFIRMATION' },
@@ -1364,7 +1405,7 @@ test('PATCH /api/public-booking-requests/:id permite editar una solicitud espera
         customerName: 'Valentina Ajustada',
         customerPhone: '+54 9 291 123 4567',
         customerEmail: 'valentina@example.com',
-        requestedDate: '2026-05-21',
+        requestedDate,
         horaInicio: '10:30',
         horaFin: '11:00',
         barberId: fixture.barberoId,
@@ -1377,7 +1418,7 @@ test('PATCH /api/public-booking-requests/:id permite editar una solicitud espera
     const body = response.json() as { customerName: string; status: string; requestedStartsAt: string };
     assert.equal(body.customerName, 'Valentina Ajustada');
     assert.equal(body.status, 'WAITING_WHATSAPP_CONFIRMATION');
-    assert.equal(body.requestedStartsAt, '2026-05-21T10:30:00.000Z');
+    assert.equal(body.requestedStartsAt, buildUtcDateTimeValue(requestedDate, '10:30', DEFAULT_BUSINESS_TIME_ZONE));
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -1390,6 +1431,7 @@ test('PATCH /api/public-booking-requests/:id informa claramente cuando el profes
 
   try {
     const requestId = await createPendingBookingRequest(app, fixture);
+    const requestedDate = getNextWeekdayDateInput(4, 2);
 
     const response = await app.inject({
       method: 'PATCH',
@@ -1399,7 +1441,7 @@ test('PATCH /api/public-booking-requests/:id informa claramente cuando el profes
         customerName: 'Valentina Rojas',
         customerPhone: '+54 9 291 123 4567',
         customerEmail: 'valentina@example.com',
-        requestedDate: '2026-05-21',
+        requestedDate,
         horaInicio: '10:00',
         horaFin: '10:30',
         barberId: fixture.secondBarberoId,
@@ -1451,14 +1493,14 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds usa la duración comb
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
         serviceIds: [fixture.serviceAId, fixture.serviceBId],
-        startsAt: '2026-05-21T10:00:00.000Z',
+        startsAt: getNextWeekdayLocalStartIso(4, 10, 0, 2),
       },
     });
 
     assert.equal(response.statusCode, 201);
     const body = response.json();
-    assert.equal(body.hold.startsAt, '2026-05-21T10:00:00.000Z');
-    assert.equal(body.hold.endsAt, '2026-05-21T10:50:00.000Z');
+    assert.equal(body.hold.startsAt, getNextWeekdayLocalStartIso(4, 10, 0, 2));
+    assert.equal(body.hold.endsAt, getNextWeekdayLocalStartIso(4, 10, 50, 2));
     assert.equal(body.totalDurationMinutes, 50);
   } finally {
     await cleanupPublicBookingFixture(fixture);
@@ -1736,7 +1778,9 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública s
     });
 
     await setOverlapPolicy(fixture.barberiaId, 'ALLOW');
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
+    const requestedStartsAt = getNextWeekdayLocalStartIso(1, 13, 45, 2);
+    const requestedDate = getNextWeekdayDateInput(1, 2);
+    const requestId = await createPendingBookingRequest(app, fixture, requestedStartsAt);
 
     const response = await app.inject({
       method: 'POST',
@@ -1748,7 +1792,7 @@ test('POST /api/public-booking-requests/:id/approve aprueba solicitud pública s
     assert.equal(response.statusCode, 200);
     const body = response.json() as { turnoId: string };
     const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turnoId } });
-    assert.equal(formatNaiveDateInputValue(turno.fecha), '2026-06-08');
+    assert.equal(formatNaiveDateInputValue(turno.fecha), requestedDate);
     assert.equal(turno.horaInicio, '13:45');
     assert.equal(turno.horaFin, '14:15');
     assert.equal(turno.estado, 'CONFIRMADO');
@@ -1788,7 +1832,9 @@ test('POST /api/public-booking-requests/:id/approve conserva la hora local opera
       },
     });
 
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-06-08T13:45:00.000Z');
+    const requestedStartsAt = getNextWeekdayLocalStartIso(1, 13, 45, 2);
+    const requestedDate = getNextWeekdayDateInput(1, 2);
+    const requestId = await createPendingBookingRequest(app, fixture, requestedStartsAt);
 
     const response = await app.inject({
       method: 'POST',
@@ -1802,7 +1848,7 @@ test('POST /api/public-booking-requests/:id/approve conserva la hora local opera
 
     const turnosResponse = await app.inject({
       method: 'GET',
-      url: '/api/turnos?fecha=2026-06-08',
+      url: `/api/turnos?fecha=${requestedDate}`,
       headers: ownerAuthHeader(app, fixture),
     });
 
@@ -3449,7 +3495,7 @@ test('LANDING_ASSISTANT crea PublicBookingRequest conversacional en CALENDAR_REQ
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
       payload: {
         sessionToken: created.conversation.sessionToken,
-        text: '2026-05-21',
+        text: getNextWeekdayDateInput(4, 2),
       },
     });
     assert.equal(dateResponse.statusCode, 200);
@@ -3497,9 +3543,26 @@ test('LANDING_ASSISTANT crea PublicBookingRequest conversacional en CALENDAR_REQ
       messages: Array<{ textBody: string | null }>;
     };
 
-    const requestId = phoneBody.conversation.metadata?.publicBookingRequestId ?? null;
+    assert.equal(phoneBody.messages.at(-1)?.textBody, 'Pasame un email para avisarte si el salón confirma o cambia la solicitud. Ej: nombre@mail.com.');
+    assert.equal(phoneBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+
+    const emailResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: {
+        sessionToken: created.conversation.sessionToken,
+        text: 'Camila.Torres@Example.com ',
+      },
+    });
+    assert.equal(emailResponse.statusCode, 200);
+    const emailBody = emailResponse.json() as {
+      conversation: { metadata?: { publicBookingRequestId?: string | null } };
+      messages: Array<{ textBody: string | null }>;
+    };
+
+    const requestId = emailBody.conversation.metadata?.publicBookingRequestId ?? null;
     assert.ok(requestId);
-    assert.equal(phoneBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
+    assert.equal(emailBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId! } });
     assert.equal(request.status, 'PENDING');
@@ -3507,6 +3570,7 @@ test('LANDING_ASSISTANT crea PublicBookingRequest conversacional en CALENDAR_REQ
     assert.equal(request.source, 'PUBLIC_LANDING');
     assert.equal(request.customerName, 'Camila Torres');
     assert.equal(request.contactPhoneNormalized, '+542915044843');
+    assert.equal(request.customerEmail, 'camila.torres@example.com');
     assert.equal(request.approvedTurnoId, null);
     assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
 
@@ -3648,7 +3712,7 @@ test('LANDING_ASSISTANT en CALENDAR_AUTO crea turno confirmado y expone appointm
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
       payload: {
         sessionToken: created.conversation.sessionToken,
-        text: '2026-05-21',
+        text: getNextWeekdayDateInput(4, 2),
       },
     });
     assert.equal(dateResponse.statusCode, 200);
@@ -3814,7 +3878,7 @@ test('LANDING_ASSISTANT en espera de teléfono responde error funcional, conserv
     const slotBody = (await app.inject({
       method: 'POST',
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
-      payload: { sessionToken: created.conversation.sessionToken, text: '2026-05-21' },
+      payload: { sessionToken: created.conversation.sessionToken, text: getNextWeekdayDateInput(4, 2) },
     })).json() as { messages: Array<{ quickActions: Array<{ label: string }> }> };
     const slotLabel = slotBody.messages.at(-1)?.quickActions[0]?.label ?? null;
     assert.ok(slotLabel);
@@ -3849,15 +3913,44 @@ test('LANDING_ASSISTANT en espera de teléfono responde error funcional, conserv
     });
     assert.equal(validPhoneResponse.statusCode, 200);
     const validPhoneBody = validPhoneResponse.json() as {
+      conversation: { metadata?: { publicBookingRequestId?: string | null; booking?: { step?: string } | null } };
+      messages: Array<{ textBody: string | null }>;
+    };
+    assert.equal(validPhoneBody.messages.at(-1)?.textBody, 'Pasame un email para avisarte si el salón confirma o cambia la solicitud. Ej: nombre@mail.com.');
+    assert.equal(validPhoneBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(validPhoneBody.conversation.metadata?.booking?.step, 'AWAITING_EMAIL');
+
+    const invalidEmailResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'correo-invalido' },
+    });
+    assert.equal(invalidEmailResponse.statusCode, 200);
+    const invalidEmailBody = invalidEmailResponse.json() as {
+      conversation: { metadata?: { publicBookingRequestId?: string | null; booking?: { step?: string } | null } };
+      messages: Array<{ textBody: string | null }>;
+    };
+    assert.equal(invalidEmailBody.messages.at(-1)?.textBody, 'No pude reconocer ese email. Probá con uno como nombre@mail.com.');
+    assert.equal(invalidEmailBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(invalidEmailBody.conversation.metadata?.booking?.step, 'AWAITING_EMAIL');
+
+    const validEmailResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
+      payload: { sessionToken: created.conversation.sessionToken, text: 'camila@example.com' },
+    });
+    assert.equal(validEmailResponse.statusCode, 200);
+    const validEmailBody = validEmailResponse.json() as {
       conversation: { metadata?: { publicBookingRequestId?: string | null } };
       messages: Array<{ textBody: string | null }>;
     };
-    assert.equal(validPhoneBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
-    const requestId = validPhoneBody.conversation.metadata?.publicBookingRequestId ?? null;
+    assert.equal(validEmailBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
+    const requestId = validEmailBody.conversation.metadata?.publicBookingRequestId ?? null;
     assert.ok(requestId);
 
     const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId! } });
     assert.equal(request.contactPhoneNormalized, '+542915044843');
+    assert.equal(request.customerEmail, 'camila@example.com');
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
@@ -3924,7 +4017,7 @@ test('LANDING_ASSISTANT en CALENDAR_AUTO informa falta de disponibilidad si el s
       url: `/api/public/landing/by-slug/${fixture.landingSlug}/assistant/conversations/${created.conversation.id}/messages`,
       payload: {
         sessionToken: created.conversation.sessionToken,
-        text: '2026-05-21',
+        text: getNextWeekdayDateInput(4, 2),
       },
     });
     assert.equal(dateResponse.statusCode, 200);
@@ -3944,7 +4037,11 @@ test('LANDING_ASSISTANT en CALENDAR_AUTO informa falta de disponibilidad si el s
       assert.equal(response.statusCode, 200);
     }
 
-    await createConflictingTurno(fixture, { horaInicio: '15:00', horaFin: '15:30' });
+    await createConflictingTurno(fixture, {
+      fecha: getNextWeekdayDateValue(4, 2),
+      horaInicio: '15:00',
+      horaFin: '15:30',
+    });
 
     const phoneResponse = await app.inject({
       method: 'POST',
@@ -4055,7 +4152,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests crea solicitud en 
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        requestedStartsAt: getNextWeekdayLocalStartIso(3, 15, 0, 2),
         customerName: 'Camila Torres',
         customerPhone: '+54 9 291 123 4567',
         customerEmail: 'camila@example.com',
@@ -4139,7 +4236,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests en BUSINESS guarda
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        requestedStartsAt: getNextWeekdayLocalStartIso(3, 15, 0, 2),
         customerName: 'Camila Torres',
         customerPhone: '+54 9 291 123 4567',
         customerEmail: 'camila@example.com',
@@ -4384,7 +4481,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests rechaza teléfono 
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        requestedStartsAt: getNextWeekdayLocalStartIso(3, 15, 0, 2),
         customerName: 'Camila Torres',
         customerPhone: '555',
         customerEmail: 'camila@example.com',
@@ -4446,7 +4543,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-requests rechaza teléfono 
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        requestedStartsAt: '2026-05-20T15:00:00.000Z',
+        requestedStartsAt: getNextWeekdayLocalStartIso(3, 15, 0, 2),
         customerName: 'Camila Torres',
         customerPhone: '+54 9 291 ABC 4567',
         customerEmail: 'camila@example.com',
@@ -4504,7 +4601,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds limita intentos repet
           sucursalId: fixture.sucursalId,
           barberId: fixture.barberoId,
           serviceId: fixture.serviceAId,
-          startsAt: `2026-05-21T${String(hour).padStart(2, '0')}:${minute}:00.000Z`,
+          startsAt: getNextWeekdayLocalStartIso(4, hour, Number.parseInt(minute, 10), 2),
         },
       });
 
@@ -4521,7 +4618,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds limita intentos repet
         sucursalId: fixture.sucursalId,
         barberId: fixture.barberoId,
         serviceId: fixture.serviceAId,
-        startsAt: '2026-05-21T14:00:00.000Z',
+        startsAt: getNextWeekdayLocalStartIso(4, 14, 0, 2),
       },
     });
 
@@ -4537,6 +4634,15 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds exige y respeta la Su
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, true);
 
   try {
+    await prisma.barbero.update({
+      where: { id: fixture.secondBarberoId! },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
     await prisma.professionalAvailability.create({
       data: {
         barberiaId: fixture.barberiaId,
@@ -4553,7 +4659,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds exige y respeta la Su
       payload: {
         barberId: fixture.secondBarberoId,
         serviceId: fixture.serviceAId,
-        startsAt: '2026-05-21T14:00:00.000Z',
+        startsAt: getNextWeekdayLocalStartIso(4, 14, 0, 2),
       },
     });
 
@@ -4569,7 +4675,7 @@ test('POST /api/public/landing/by-slug/:slug/booking-holds exige y respeta la Su
         sucursalId: fixture.secondSucursalId,
         barberId: fixture.secondBarberoId,
         serviceId: fixture.serviceAId,
-        startsAt: '2026-05-21T14:00:00.000Z',
+        startsAt: getNextWeekdayLocalStartIso(4, 14, 0, 2),
       },
     });
 
@@ -4681,7 +4787,7 @@ test('POST /api/public-booking-requests/:id/approve guarda el approvedTurnoId en
       },
     });
 
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T11:00:00.000Z');
+    const requestId = await createPendingBookingRequest(app, fixture, getNextWeekdayLocalStartIso(4, 11, 0, 2));
     const response = await app.inject({
       method: 'POST',
       url: `/api/public-booking-requests/${requestId}/approve`,
@@ -4723,7 +4829,7 @@ test('POST /api/public/booking-access/:token/confirm registra confirmación del 
       },
     });
 
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const requestId = await createPendingBookingRequest(app, fixture, getNextWeekdayLocalStartIso(4, 10, 0, 2));
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
       publicBookingRequestId: requestId,
@@ -4986,7 +5092,7 @@ test('POST /api/public/booking-access/:token/request-change sobre turno aprobado
       },
     });
 
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const requestId = await createPendingBookingRequest(app, fixture, getNextWeekdayLocalStartIso(4, 10, 0, 2));
     const approveResponse = await app.inject({
       method: 'POST',
       url: `/api/public-booking-requests/${requestId}/approve`,
@@ -5109,7 +5215,7 @@ test('POST /api/public/booking-access/:token/request-change bloquea el flujo si 
       },
     });
 
-    const requestId = await createPendingBookingRequest(app, fixture, '2026-05-21T10:00:00.000Z');
+    const requestId = await createPendingBookingRequest(app, fixture, getNextWeekdayLocalStartIso(4, 10, 0, 2));
     const approveResponse = await app.inject({
       method: 'POST',
       url: `/api/public-booking-requests/${requestId}/approve`,

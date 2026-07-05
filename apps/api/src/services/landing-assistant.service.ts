@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { ConversationDirection, ConversationMessageKind, ConversationModeType, ConversationParticipantKind, type Prisma } from '@prisma/client';
-import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeArgentinaCustomerPhone, normalizeInternationalPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildUtcDateTime, getLocalDateString, normalizeArgentinaCustomerPhone, normalizeCustomerEmail, normalizeInternationalPhone } from '@barberos/shared';
 import { env } from '../lib/env';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
@@ -12,7 +12,7 @@ import { cancelTurnoWithSideEffects } from './turno-management.service';
 
 type LoadedLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
-type BookingStep = 'AWAITING_BRANCH' | 'AWAITING_SERVICE' | 'AWAITING_PROFESSIONAL' | 'AWAITING_DATE' | 'AWAITING_SLOT' | 'AWAITING_NAME' | 'AWAITING_PHONE';
+type BookingStep = 'AWAITING_BRANCH' | 'AWAITING_SERVICE' | 'AWAITING_PROFESSIONAL' | 'AWAITING_DATE' | 'AWAITING_SLOT' | 'AWAITING_NAME' | 'AWAITING_PHONE' | 'AWAITING_EMAIL';
 
 function resolveCuentaId(landing: LoadedLanding) {
   const cuentaId = landing.barberia.cuentaId ?? landing.barberia.cuenta?.id ?? null;
@@ -732,7 +732,19 @@ function parseAssistantDateInput(value: string, occurredAt = new Date()) {
 }
 
 function buildSlotStartsAt(date: string, horaInicio: string) {
-  return new Date(`${date}T${horaInicio}:00`);
+  return buildUtcDateTime(date, horaInicio, DEFAULT_BUSINESS_TIME_ZONE);
+}
+
+function assistantBookingRequiresEmail(landing: LoadedLanding) {
+  return landing.bookingMode === 'CALENDAR_REQUEST';
+}
+
+function buildBookingEmailPrompt() {
+  return 'Pasame un email para avisarte si el salón confirma o cambia la solicitud. Ej: nombre@mail.com.';
+}
+
+function buildBookingInvalidEmailMessage() {
+  return 'No pude reconocer ese email. Probá con uno como nombre@mail.com.';
 }
 
 function formatBookingDateLabel(date: string) {
@@ -2580,7 +2592,7 @@ async function continueLandingAssistantBooking(input: {
         booking: {
           ...booking,
           barberId: matchedSlot.professionalId,
-          selectedStartsAt: buildSlotStartsAt(booking.requestedDate, matchedSlot.horaInicio).toISOString(),
+          selectedStartsAt: matchedSlot.startsAtUtc,
           slotPage: booking.slotPage ?? 0,
         },
       } satisfies LandingAssistantMetadata;
@@ -2654,6 +2666,40 @@ async function continueLandingAssistantBooking(input: {
         });
       }
 
+      if (assistantBookingRequiresEmail(input.landing) && !input.metadata.visitorEmail) {
+        await updateThreadMetadata(input.thread.id, {
+          ...nextMetadata,
+          booking: {
+            ...nextMetadata.booking!,
+            step: 'AWAITING_EMAIL',
+          },
+        }, ConversationModeType.BOT_ACTIVE);
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: buildBookingEmailPrompt(),
+          visualState: 'ALERT',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: {
+              ...input.metadata,
+              booking: {
+                ...nextMetadata.booking!,
+                step: 'AWAITING_EMAIL',
+              },
+            },
+          }),
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+
       return finalizeLandingAssistantBooking({
         landing: input.landing,
         thread: input.thread,
@@ -2668,12 +2714,15 @@ async function continueLandingAssistantBooking(input: {
     }
 
     if (booking.step === 'AWAITING_NAME') {
+      const nextStep: BookingStep = assistantBookingRequiresEmail(input.landing) && input.metadata.visitorPhone && !input.metadata.visitorEmail
+        ? 'AWAITING_EMAIL'
+        : 'AWAITING_PHONE';
       const nextMetadata = {
         ...input.metadata,
         visitorName: input.messageText,
         booking: {
           ...booking,
-          step: 'AWAITING_PHONE',
+          step: nextStep,
         },
       } satisfies LandingAssistantMetadata;
       await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
@@ -2683,7 +2732,7 @@ async function continueLandingAssistantBooking(input: {
         cuentaId,
         direction: ConversationDirection.OUTBOUND,
         senderType: 'BOT',
-        textBody: buildBookingPhonePrompt(input.landing.bookingMode),
+        textBody: nextStep === 'AWAITING_EMAIL' ? buildBookingEmailPrompt() : buildBookingPhonePrompt(input.landing.bookingMode),
         visualState: 'ALERT',
         quickActions: buildBookingFlowSupportActions({
           landing: input.landing,
@@ -2724,11 +2773,75 @@ async function continueLandingAssistantBooking(input: {
         ...input.metadata,
         visitorPhone: normalizedVisitorPhone,
       } satisfies LandingAssistantMetadata;
+
+      if (assistantBookingRequiresEmail(input.landing) && !input.metadata.visitorEmail) {
+        const emailMetadata = {
+          ...nextMetadata,
+          booking: {
+            ...booking,
+            step: 'AWAITING_EMAIL',
+          },
+        } satisfies LandingAssistantMetadata;
+        await updateThreadMetadata(input.thread.id, emailMetadata, ConversationModeType.BOT_ACTIVE);
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: buildBookingEmailPrompt(),
+          visualState: 'ALERT',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: emailMetadata,
+          }),
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+
       return finalizeLandingAssistantBooking({
         landing: input.landing,
         thread: input.thread,
         sessionToken: input.sessionToken,
         metadata: nextMetadata,
+      });
+    }
+
+    if (booking.step === 'AWAITING_EMAIL') {
+      const normalizedVisitorEmail = normalizeCustomerEmail(input.messageText);
+      if (!normalizedVisitorEmail) {
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: buildBookingInvalidEmailMessage(),
+          visualState: 'PROBLEM',
+          quickActions: buildBookingFlowSupportActions({
+            landing: input.landing,
+            metadata: input.metadata,
+          }),
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+
+      return finalizeLandingAssistantBooking({
+        landing: input.landing,
+        thread: input.thread,
+        sessionToken: input.sessionToken,
+        metadata: {
+          ...input.metadata,
+          visitorEmail: normalizedVisitorEmail,
+        },
       });
     }
   } catch (error) {
