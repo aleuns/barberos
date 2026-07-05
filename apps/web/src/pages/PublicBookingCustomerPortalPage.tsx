@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../lib/api';
+import { api, resolveAssetUrl } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
 type PortalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 
 type PortalResponse = {
+  brand: {
+    businessName: string;
+    logoUrl?: string | null;
+    primaryColor?: string | null;
+    subtitle?: string | null;
+    publicSlug?: string | null;
+    publicAddress?: string | null;
+  };
   booking: {
     requestId: string;
     status: PortalStatus;
@@ -55,6 +63,8 @@ type PortalResponse = {
   contact: {
     businessName: string;
     replyToEmail?: string | null;
+    publicPhone?: string | null;
+    publicAddress?: string | null;
     replyToLabel?: string | null;
     whatsappPhone?: string | null;
     whatsappUrl?: string | null;
@@ -118,6 +128,8 @@ export function PublicBookingCustomerPortalPage() {
   const [requestedDate, setRequestedDate] = useState('');
   const [requestedTime, setRequestedTime] = useState('');
   const [confirmCancelAndRebook, setConfirmCancelAndRebook] = useState(false);
+
+  const accentColor = portal?.brand.primaryColor?.trim() || '#9a5a2b';
 
   useEffect(() => {
     if (!token) {
@@ -204,18 +216,29 @@ export function PublicBookingCustomerPortalPage() {
     return <div className="grid min-h-screen place-items-center bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] px-6 text-stone-500">Cargando tu solicitud...</div>;
   }
 
+  const brandLogoUrl = portal?.brand.logoUrl
+    ? (resolveAssetUrl(portal.brand.logoUrl) ?? undefined)
+    : undefined;
+
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] px-4 py-10 text-ink sm:px-6">
       <div className="mx-auto w-full max-w-4xl space-y-6">
         <section className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-xl sm:p-8">
-          <p className="text-sm uppercase tracking-[0.28em] text-copper">Gestión segura de turno</p>
+          <div className="flex flex-wrap items-center gap-4">
+            {brandLogoUrl ? <img src={brandLogoUrl} alt={portal?.brand.businessName} className="h-14 w-14 rounded-2xl object-cover ring-1 ring-stone-200" /> : null}
+            <div>
+              <p className="text-sm uppercase tracking-[0.28em]" style={{ color: accentColor }}>Gestión de tu reserva</p>
+              <p className="mt-1 text-sm text-stone-500">{portal?.brand.businessName ?? 'Tu reserva'}{portal?.brand.publicAddress ? ` · ${portal.brand.publicAddress}` : ''}</p>
+            </div>
+          </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-4xl">{portal?.contact.businessName ?? 'Tu solicitud de turno'}</h1>
+            <h1 className="font-display text-4xl">{portal?.brand.businessName ?? portal?.contact.businessName ?? 'Tu solicitud de turno'}</h1>
             {portal ? <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusClass(portal.booking.status)}`}>{statusLabel(portal.booking.status)}</span> : null}
           </div>
           <p className="mt-4 max-w-2xl text-sm leading-7 text-stone-600">
-            Desde este enlace podés confirmar el horario, cancelar el turno si ya no podés asistir o, si necesitás otro horario, seguir el flujo seguro para cancelar y reservar uno nuevo. No hace falta iniciar sesión.
+            Desde acá podés revisar el estado de tu solicitud o turno con {portal?.brand.businessName ?? 'el salón'}. No hace falta iniciar sesión y este enlace funciona aunque la conversación con Brisa ya no esté activa.
           </p>
+          {portal?.brand.subtitle ? <p className="mt-2 max-w-2xl text-sm leading-7 text-stone-500">{portal.brand.subtitle}</p> : null}
 
           {error ? <div className="mt-6 rounded-3xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">{error}</div> : null}
           {successMessage ? <div className="mt-6 rounded-3xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">{successMessage}</div> : null}
@@ -225,16 +248,16 @@ export function PublicBookingCustomerPortalPage() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
             <section className="space-y-6 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
               <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Resumen</p>
+                <p className="text-xs uppercase tracking-[0.2em] text-stone-500">Estado de la reserva</p>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div className="rounded-3xl border border-stone-200 bg-stone-50 px-4 py-4">
-                    <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Cliente</p>
+                    <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Datos del cliente</p>
                     <p className="mt-2 font-semibold text-ink">{portal.booking.customer.name}</p>
                     <p className="mt-1 text-sm text-stone-500">{portal.booking.customer.phone}</p>
                     {portal.booking.customer.email ? <p className="text-sm text-stone-500">{portal.booking.customer.email}</p> : null}
                   </div>
                   <div className="rounded-3xl border border-stone-200 bg-stone-50 px-4 py-4">
-                    <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Sucursal</p>
+                    <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Profesional y sucursal</p>
                     <p className="mt-2 font-semibold text-ink">{portal.booking.branch.name}</p>
                     <p className="mt-1 text-sm text-stone-500">{portal.booking.professional?.displayName ?? 'Profesional a confirmar'}</p>
                   </div>
@@ -242,7 +265,7 @@ export function PublicBookingCustomerPortalPage() {
               </div>
 
               <div className="rounded-3xl border border-stone-200 bg-stone-50 px-5 py-5">
-                <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Horario propuesto</p>
+                <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Servicio, fecha y horario</p>
                 <p className="mt-3 text-2xl font-semibold text-ink">{portal.booking.requestedSlot.formatted}</p>
                 <p className="mt-2 text-sm text-stone-600">{portal.booking.service.name} · {portal.booking.service.durationMinutes} min · ${portal.booking.service.price.toLocaleString('es-AR')}</p>
                 {portal.booking.approvedTurno ? (
@@ -268,8 +291,10 @@ export function PublicBookingCustomerPortalPage() {
 
             <section className="space-y-6 rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
               <div className="rounded-3xl border border-stone-200 bg-stone-50 px-5 py-5">
-                <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Contacto del salón</p>
+                <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Acciones disponibles y contacto del salón</p>
                 <div className="mt-3 space-y-2 text-sm text-stone-600">
+                  {portal.contact.publicAddress ? <p>Dirección: <span className="font-semibold text-ink">{portal.contact.publicAddress}</span></p> : null}
+                  {portal.contact.publicPhone ? <p>Teléfono: <span className="font-semibold text-ink">{portal.contact.publicPhone}</span></p> : null}
                   {portal.contact.replyToEmail ? <p>Email: <span className="font-semibold text-ink">{portal.contact.replyToEmail}</span></p> : <p>El salón no configuró un email público de respuesta.</p>}
                   {portal.contact.whatsappPhone ? <p>WhatsApp: <span className="font-semibold text-ink">{portal.contact.whatsappPhone}</span></p> : <p>No hay WhatsApp público configurado.</p>}
                 </div>
@@ -280,7 +305,7 @@ export function PublicBookingCustomerPortalPage() {
               </div>
 
               <div className="space-y-3">
-                <button type="button" className="w-full rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void runAction('confirm')} disabled={!portal.actions.canConfirm || processingAction !== null}>
+                <button type="button" className="w-full rounded-2xl px-4 py-3 text-sm font-semibold text-white disabled:opacity-60" style={{ backgroundColor: accentColor }} onClick={() => void runAction('confirm')} disabled={!portal.actions.canConfirm || processingAction !== null}>
                   {processingAction === 'confirm' ? 'Confirmando...' : portal.actions.confirmLabel}
                 </button>
 
@@ -312,7 +337,7 @@ export function PublicBookingCustomerPortalPage() {
                       {processingAction === 'request-change' ? 'Procesando...' : 'Cancelar turno y seguir con una nueva reserva'}
                     </button>
                     {portal.booking.customerActions.cancelledAt && portal.actions.rebookPath ? (
-                      <Link to={portal.actions.rebookPath} className="mt-3 inline-flex w-full items-center justify-center rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white">
+                      <Link to={portal.actions.rebookPath} className="mt-3 inline-flex w-full items-center justify-center rounded-2xl px-4 py-3 text-sm font-semibold text-white" style={{ backgroundColor: accentColor }}>
                         {portal.actions.rebookLabel ?? 'Reservar nuevo turno'}
                       </Link>
                     ) : null}
@@ -338,6 +363,14 @@ export function PublicBookingCustomerPortalPage() {
               </div>
             </section>
           </div>
+        ) : null}
+
+        {portal ? (
+          <footer className="rounded-[2rem] border border-stone-200 bg-white px-6 py-5 text-sm text-stone-500 shadow-sm">
+            <p className="font-semibold text-ink">{portal.brand.businessName}</p>
+            <p className="mt-1">{portal.contact.publicAddress ?? portal.brand.publicAddress ?? 'Gestión online de reservas y solicitudes.'}</p>
+            <p className="mt-2">Powered by Barberos.Fashion</p>
+          </footer>
         ) : null}
       </div>
     </div>

@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
-import { sendAppointmentCancelledWhatsApp, sendAppointmentConfirmedWhatsApp, sendAppointmentRescheduledWhatsApp } from '../services/appointment-whatsapp-notifications.service';
+import { sendAppointmentCancelledEmail, sendAppointmentCancelledWhatsApp, sendAppointmentConfirmedEmail, sendAppointmentConfirmedWhatsApp, sendAppointmentRescheduledEmail, sendAppointmentRescheduledWhatsApp } from '../services/appointment-whatsapp-notifications.service';
 import { cancelTurnoWithSideEffects, deriveAtencionEstado, deriveCobroEstado } from '../services/turno-management.service';
 import {
   assertTurnoFitsBarberoConfiguration,
@@ -266,6 +266,13 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
     });
 
     if (turno.estado === 'CONFIRMADO') {
+      void sendAppointmentConfirmedEmail({
+        turnoId: turno.id,
+        barberiaId,
+        cuentaId: request.tenant!.accountId,
+        requestedByUserId: request.authUser!.id,
+      }).catch(() => undefined);
+
       void sendAppointmentConfirmedWhatsApp({
         turnoId: turno.id,
         barberiaId,
@@ -329,6 +336,13 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       const turno = result.turno;
 
       if (current.estado !== 'CONFIRMADO' && turno.estado === 'CONFIRMADO') {
+        void sendAppointmentConfirmedEmail({
+          turnoId: turno.id,
+          barberiaId: request.tenant!.barberiaId,
+          cuentaId: request.tenant!.accountId,
+          requestedByUserId: request.authUser!.id,
+        }).catch(() => undefined);
+
         void sendAppointmentConfirmedWhatsApp({
           turnoId: turno.id,
           barberiaId: request.tenant!.barberiaId,
@@ -338,6 +352,20 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       }
 
       if (result.didOperationalRescheduleOccur) {
+        void sendAppointmentRescheduledEmail({
+          turnoId: turno.id,
+          barberiaId: request.tenant!.barberiaId,
+          cuentaId: request.tenant!.accountId,
+          requestedByUserId: request.authUser!.id,
+          previousState: {
+            fecha: current.fecha,
+            horaInicio: current.horaInicio,
+            barberoId: current.barberoId,
+            servicioId: current.servicioId,
+            sucursalId: current.sucursalId,
+          },
+        }).catch(() => undefined);
+
         void sendAppointmentRescheduledWhatsApp({
           turnoId: turno.id,
           barberiaId: request.tenant!.barberiaId,
@@ -354,6 +382,13 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       }
 
       if (current.estado !== 'CANCELADO' && turno.estado === 'CANCELADO') {
+        void sendAppointmentCancelledEmail({
+          turnoId: turno.id,
+          barberiaId: request.tenant!.barberiaId,
+          cuentaId: request.tenant!.accountId,
+          requestedByUserId: request.authUser!.id,
+        }).catch(() => undefined);
+
         void sendAppointmentCancelledWhatsApp({
           turnoId: turno.id,
           barberiaId: request.tenant!.barberiaId,

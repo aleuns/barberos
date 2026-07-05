@@ -18,14 +18,29 @@ const publicBookingAccessTokenInclude = {
               id: true,
               businessName: true,
               slug: true,
+              branding: {
+                select: {
+                  businessName: true,
+                  logoUrl: true,
+                  primaryColor: true,
+                  whatsappNumber: true,
+                },
+              },
             },
           },
           landingConfig: {
             select: {
+              slug: true,
+              title: true,
+              subtitle: true,
+              primaryColor: true,
               publicEmail: true,
+              publicPhone: true,
+              address: true,
+              city: true,
+              province: true,
               bookingWhatsapp: true,
               whatsapp: true,
-              publicPhone: true,
             },
           },
         },
@@ -109,6 +124,11 @@ function formatDate(value: Date) {
   }).format(value);
 }
 
+function normalizeBrandColor(value: string | null | undefined) {
+  const candidate = value?.trim() ?? '';
+  return /^#[0-9a-fA-F]{6}$/.test(candidate) ? candidate : null;
+}
+
 function appendObservation(existing: string | null | undefined, note: string) {
   const trimmedExisting = existing?.trim() ?? '';
   const trimmedNote = note.trim();
@@ -126,14 +146,38 @@ function appendObservation(existing: string | null | undefined, note: string) {
 
 function resolveCustomerPortalBaseUrl() {
   const candidate = [
+    process.env.PUBLIC_BOOKING_PORTAL_BASE_URL,
+    process.env.PUBLIC_MARKETING_SITE_URL,
     process.env.PUBLIC_WEB_BASE_URL,
     process.env.PUBLIC_APP_URL,
     process.env.APP_BASE_URL,
     process.env.WEB_BASE_URL,
-    'https://app.barberos.fashion',
-  ].find((value) => typeof value === 'string' && value.trim().length > 0);
+    'https://barberos.fashion',
+  ].find((value) => {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    const normalized = value.trim();
+    return normalized.length > 0 && normalized !== 'undefined' && normalized !== 'null';
+  });
 
   return candidate!.replace(/\/+$/, '');
+}
+
+function resolveCustomerPortalOrigin(publicSlug: string | null) {
+  const baseUrl = new URL(resolveCustomerPortalBaseUrl());
+
+  if (!baseUrl.hostname.startsWith('localhost') && baseUrl.hostname !== '127.0.0.1' && !baseUrl.hostname.startsWith('192.168.') && publicSlug) {
+    const bareHostname = baseUrl.hostname.startsWith('app.')
+      ? baseUrl.hostname.slice(4)
+      : baseUrl.hostname;
+    baseUrl.hostname = `${publicSlug}.${bareHostname}`;
+  } else if (baseUrl.hostname.startsWith('app.')) {
+    baseUrl.hostname = baseUrl.hostname.slice(4);
+  }
+
+  return baseUrl.origin.replace(/\/+$/, '');
 }
 
 function resolvePublicRebookingPath(record: PublicBookingAccessTokenRecord) {
@@ -213,6 +257,30 @@ function resolveReplyToEmail(input: { publicEmail?: string | null; businessName?
     : input.publicEmail;
 }
 
+function resolvePortalBranding(record: PublicBookingAccessTokenRecord) {
+  const accountBranding = record.publicBookingRequest.barberia.cuenta?.branding ?? null;
+  const landing = record.publicBookingRequest.barberia.landingConfig;
+  const businessName = accountBranding?.businessName?.trim()
+    || record.publicBookingRequest.barberia.cuenta?.businessName?.trim()
+    || landing?.title?.trim()
+    || record.publicBookingRequest.barberia.nombre.trim();
+  const subtitle = landing?.subtitle?.trim() || null;
+  const primaryColor = normalizeBrandColor(landing?.primaryColor) ?? normalizeBrandColor(accountBranding?.primaryColor) ?? '#9a5a2b';
+  const publicPhone = landing?.publicPhone?.trim() || accountBranding?.whatsappNumber?.trim() || null;
+  const locationParts = [landing?.address?.trim(), landing?.city?.trim(), landing?.province?.trim()].filter(Boolean);
+
+  return {
+    businessName,
+    logoUrl: accountBranding?.logoUrl?.trim() || null,
+    primaryColor,
+    subtitle,
+    publicEmail: landing?.publicEmail?.trim() || null,
+    publicPhone,
+    publicSlug: landing?.slug?.trim() || null,
+    publicAddress: locationParts.length > 0 ? locationParts.join(', ') : null,
+  };
+}
+
 function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
   const status = record.publicBookingRequest.status;
   const isClosed = status === 'REJECTED' || status === 'EXPIRED' || status === 'CANCELLED';
@@ -237,11 +305,20 @@ function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
 
 function serializeCustomerPortal(record: PublicBookingAccessTokenRecord) {
   const request = record.publicBookingRequest;
-  const businessName = request.barberia.cuenta?.businessName ?? request.barberia.nombre;
-  const replyToEmail = request.barberia.landingConfig?.publicEmail ?? null;
+  const branding = resolvePortalBranding(record);
+  const businessName = branding.businessName;
+  const replyToEmail = branding.publicEmail;
   const whatsapp = resolveWhatsappContact(record);
 
   return {
+    brand: {
+      businessName,
+      logoUrl: branding.logoUrl,
+      primaryColor: branding.primaryColor,
+      subtitle: branding.subtitle,
+      publicSlug: branding.publicSlug,
+      publicAddress: branding.publicAddress,
+    },
     booking: {
       requestId: request.id,
       status: request.status,
@@ -295,6 +372,8 @@ function serializeCustomerPortal(record: PublicBookingAccessTokenRecord) {
     contact: {
       businessName,
       replyToEmail,
+      publicPhone: branding.publicPhone,
+      publicAddress: branding.publicAddress,
       replyToLabel: resolveReplyToEmail({ publicEmail: replyToEmail, businessName }),
       whatsappPhone: whatsapp.phone,
       whatsappUrl: whatsapp.url,
@@ -464,7 +543,11 @@ async function notifyCustomerAction(
 }
 
 export function buildPublicBookingCustomerPortalUrl(rawToken: string) {
-  return `${resolveCustomerPortalBaseUrl()}${CUSTOMER_PORTAL_ROUTE}/${encodeURIComponent(rawToken)}`;
+  return `${resolveCustomerPortalOrigin(null)}${CUSTOMER_PORTAL_ROUTE}/${encodeURIComponent(rawToken)}`;
+}
+
+export function buildPublicBookingCustomerPortalUrlForSlug(rawToken: string, publicSlug?: string | null) {
+  return `${resolveCustomerPortalOrigin(publicSlug?.trim() || null)}${CUSTOMER_PORTAL_ROUTE}/${encodeURIComponent(rawToken)}`;
 }
 
 export function resolvePublicBookingReplyTo(input: { publicEmail?: string | null; businessName?: string | null }) {
@@ -480,6 +563,26 @@ export async function issuePublicBookingCustomerPortalToken(
     metadata?: Prisma.InputJsonValue;
   },
 ) {
+  const request = await tx.publicBookingRequest.findUnique({
+    where: { id: input.publicBookingRequestId },
+    select: {
+      barberiaId: true,
+      barberia: {
+        select: {
+          landingConfig: {
+            select: {
+              slug: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!request || request.barberiaId !== input.barberiaId) {
+    throw new PublicBookingCustomerPortalError('NOT_FOUND', 'La reserva pública no está disponible para emitir acceso.', 404);
+  }
+
   const rawToken = randomBytes(CUSTOMER_PORTAL_TOKEN_BYTES).toString('base64url');
   const tokenHash = hashPublicBookingAccessToken(rawToken);
 
@@ -496,7 +599,7 @@ export async function issuePublicBookingCustomerPortalToken(
 
   return {
     rawToken,
-    portalUrl: buildPublicBookingCustomerPortalUrl(rawToken),
+    portalUrl: buildPublicBookingCustomerPortalUrlForSlug(rawToken, request.barberia.landingConfig?.slug ?? null),
     expiresAt: input.expiresAt ?? null,
   };
 }

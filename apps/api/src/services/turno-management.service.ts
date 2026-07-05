@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { atencionEstadoSchema, cobroEstadoSchema, turnoEstadoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { sendAppointmentCancelledWhatsApp } from './appointment-whatsapp-notifications.service';
+import { sendAppointmentCancelledEmail, sendAppointmentCancelledWhatsApp } from './appointment-whatsapp-notifications.service';
 
 const turnoCancellationInclude = {
   cliente: true,
@@ -104,6 +104,13 @@ export async function cancelTurnoWithSideEffects(input: {
   }
 
   if (current.estado !== 'CANCELADO') {
+    void sendAppointmentCancelledEmail({
+      turnoId: turno.id,
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      requestedByUserId: input.requestedByUserId,
+    }).catch(() => undefined);
+
     void sendAppointmentCancelledWhatsApp({
       turnoId: turno.id,
       barberiaId: input.barberiaId,

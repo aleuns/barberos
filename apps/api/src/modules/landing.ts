@@ -10,6 +10,7 @@ import { requireAccountFeature } from '../lib/account';
 import { sendMail } from '../lib/mail';
 import { prisma } from '../lib/prisma';
 import { approvePublicBookingRequestToTurno, ensureBarberiaSettings } from '../services/public-booking';
+import { buildPublicBookingCustomerEmail } from '../services/public-booking-customer-notifications';
 import { sendAppointmentConfirmedWhatsApp } from '../services/appointment-whatsapp-notifications.service';
 import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from '../services/public-booking-access';
 import { requireAuth } from '../middlewares/auth';
@@ -211,11 +212,18 @@ function formatPublicBookingRequestStatusLabel(status: string) {
 }
 
 function buildPublicBookingNotificationPayload(input: {
+  subject?: string;
+  title?: string;
+  intro?: string;
   businessName: string | null | undefined;
+  brandLogoUrl?: string | null;
+  primaryColor?: string | null;
   customerName: string;
   customerPhone: string | null;
   customerEmail?: string | null;
   replyToEmail?: string | null;
+  publicPhone?: string | null;
+  publicAddress?: string | null;
   branchName: string;
   serviceName: string;
   barberName?: string | null;
@@ -225,12 +233,16 @@ function buildPublicBookingNotificationPayload(input: {
   portalUrl?: string | null;
 }) {
   const timezone = input.timezone ?? DEFAULT_BUSINESS_TIME_ZONE;
-  const formattedDate = `${formatLocalDateInputValueForTimezone(input.startsAt, timezone).split('-').reverse().join('/')} ${formatLocalTimeInputValueForTimezone(input.startsAt, timezone)}`;
+  const dateLabel = formatLocalDateInputValueForTimezone(input.startsAt, timezone).split('-').reverse().join('/');
+  const timeLabel = formatLocalTimeInputValueForTimezone(input.startsAt, timezone);
+  const formattedDate = `${dateLabel} ${timeLabel}`;
   const businessName = input.businessName ?? 'la barbería';
   const whatsapp = normalizeWhatsappPhone(input.customerPhone);
-  const subject = 'Tu solicitud de turno fue actualizada';
+  const subject = input.subject ?? 'Tu solicitud de turno fue actualizada';
+  const title = input.title ?? 'Tu solicitud fue actualizada';
+  const intro = input.intro ?? `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.`;
   const textSections = [
-    `Hola ${input.customerName}, actualizamos tu solicitud de turno en ${businessName}.`,
+    intro,
     `Sucursal: ${input.branchName}`,
     `Servicio: ${input.serviceName}`,
     `Profesional: ${input.barberName ?? 'A confirmar'}`,
@@ -248,12 +260,32 @@ function buildPublicBookingNotificationPayload(input: {
 
   textSections.push('', 'Si necesitás cambios, también podés responder este mensaje o usar el enlace seguro.');
   const text = textSections.join('\n');
+  const email = buildPublicBookingCustomerEmail({
+    subject,
+    title,
+    intro,
+    businessName,
+    logoUrl: input.brandLogoUrl ?? null,
+    primaryColor: input.primaryColor ?? null,
+    publicPhone: input.publicPhone ?? null,
+    publicEmail: input.replyToEmail ?? null,
+    publicAddress: input.publicAddress ?? null,
+    serviceName: input.serviceName,
+    professionalName: input.barberName ?? null,
+    branchName: input.branchName,
+    dateLabel,
+    timeLabel,
+    statusLabel: input.statusLabel ?? 'Pendiente',
+    portalUrl: input.portalUrl ?? null,
+    replyToEmail: input.replyToEmail ?? null,
+  });
 
   return {
     whatsappUrl: whatsapp ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}` : null,
     emailUrl: input.customerEmail ? `mailto:${encodeURIComponent(input.customerEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` : null,
     subject,
     messageText: text,
+    messageHtml: email.html,
     portalUrl: input.portalUrl ?? null,
     replyToEmail: input.replyToEmail ?? null,
     replyToConfigured: Boolean(input.replyToEmail),
@@ -276,10 +308,15 @@ function serializePublicBookingRequestTiming(input: {
   };
 }
 
+function isTimeAlignedToGrid(time: string, intervalMinutes: number) {
+  return toMinutes(time) % intervalMinutes === 0;
+}
+
 async function deliverPublicBookingEmail(params: {
   to: string | null | undefined;
   subject: string;
   messageText: string;
+  messageHtml?: string | null;
   replyTo?: string | null;
 }) {
   if (!params.to) {
@@ -298,7 +335,7 @@ async function deliverPublicBookingEmail(params: {
       to: params.to,
       subject: params.subject,
       text: params.messageText,
-      html: `<pre style="font-family:inherit;white-space:pre-wrap">${params.messageText}</pre>`,
+      html: params.messageHtml ?? `<pre style="font-family:inherit;white-space:pre-wrap">${params.messageText}</pre>`,
       from: PUBLIC_BOOKING_NOTIFICATIONS_FROM,
       replyTo: params.replyTo ?? undefined,
     });
@@ -1210,7 +1247,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         sucursal: { select: { id: true, nombre: true } },
         customer: { select: { id: true, nombre: true, apellido: true, telefono: true, email: true } },
         approvedByUser: { select: { id: true, nombre: true, apellido: true } },
-        barberia: { select: { pais: true, cuenta: { select: { countryCode: true } } } },
+        barberia: { select: { pais: true, cuenta: { select: { countryCode: true } }, settings: { select: { appointmentGridIntervalMinutes: true } } } },
       },
       orderBy: [{ requestedStartsAt: 'asc' }, { createdAt: 'asc' }],
     }).then((items) => items.map((item) => ({
@@ -1223,6 +1260,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         accountCountryCode: item.barberia.cuenta?.countryCode ?? null,
         barberiaPais: item.barberia.pais,
       }),
+      appointmentGridIntervalMinutes: item.barberia.settings?.appointmentGridIntervalMinutes ?? 15,
     })));
   });
 
@@ -1247,6 +1285,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
             pais: true,
             cuenta: { select: { businessName: true, countryCode: true } },
             landingConfig: { select: { publicEmail: true } },
+            settings: { select: { appointmentGridIntervalMinutes: true } },
           },
         },
         barber: { select: { id: true, nombre: true, apellido: true } },
@@ -1270,6 +1309,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         accountCountryCode: bookingRequest.barberia.cuenta?.countryCode ?? null,
         barberiaPais: bookingRequest.barberia.pais,
       }),
+      appointmentGridIntervalMinutes: bookingRequest.barberia.settings?.appointmentGridIntervalMinutes ?? 15,
       notification: buildPublicBookingNotificationPayload({
         businessName: bookingRequest.barberia.cuenta?.businessName,
         customerName: bookingRequest.customerName,
@@ -1310,6 +1350,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
             pais: true,
             cuenta: { select: { businessName: true, countryCode: true } },
             landingConfig: { select: { publicEmail: true } },
+            settings: { select: { appointmentGridIntervalMinutes: true } },
           },
         },
       },
@@ -1325,6 +1366,12 @@ export async function registerLandingRoutes(app: FastifyInstance) {
 
     if (request.tenant?.role === 'BARBERO' && input.barberId && input.barberId !== request.tenant.barberoId) {
       return reply.forbidden('Como barbero sólo podés operar sobre tus propias solicitudes.');
+    }
+
+    const appointmentGridIntervalMinutes = Math.max(1, bookingRequest.barberia.settings?.appointmentGridIntervalMinutes ?? 15);
+
+    if (!isTimeAlignedToGrid(input.horaInicio, appointmentGridIntervalMinutes) || !isTimeAlignedToGrid(input.horaFin, appointmentGridIntervalMinutes)) {
+      return reply.badRequest(`El horario debe estar alineado a intervalos de ${appointmentGridIntervalMinutes} minutos.`);
     }
 
     if (toMinutes(input.horaFin) <= toMinutes(input.horaInicio)) {
@@ -1385,8 +1432,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
               id: true,
               nombre: true,
               pais: true,
-              cuenta: { select: { businessName: true, countryCode: true } },
-              landingConfig: { select: { publicEmail: true } },
+              cuenta: { select: { businessName: true, countryCode: true, branding: { select: { logoUrl: true, primaryColor: true, businessName: true } } } },
+              landingConfig: { select: { publicEmail: true, publicPhone: true, address: true, city: true, province: true, primaryColor: true } },
+              settings: { select: { appointmentGridIntervalMinutes: true } },
             },
           },
           barber: { select: { id: true, nombre: true, apellido: true } },
@@ -1430,10 +1478,14 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     });
     const notificationPayload = buildPublicBookingNotificationPayload({
       businessName: updated.barberia.cuenta?.businessName,
+      brandLogoUrl: updated.barberia.cuenta?.branding?.logoUrl ?? null,
+      primaryColor: updated.barberia.landingConfig?.primaryColor ?? updated.barberia.cuenta?.branding?.primaryColor ?? null,
       customerName: updated.customerName,
       customerPhone: updated.customerPhone,
       customerEmail: updated.customerEmail,
       replyToEmail: updated.barberia.landingConfig?.publicEmail ?? null,
+      publicPhone: updated.barberia.landingConfig?.publicPhone ?? null,
+      publicAddress: [updated.barberia.landingConfig?.address, updated.barberia.landingConfig?.city, updated.barberia.landingConfig?.province].filter(Boolean).join(', ') || null,
       branchName: updated.sucursal.nombre,
       serviceName: updated.service.nombre,
       barberName: updated.barber ? `${updated.barber.nombre} ${updated.barber.apellido}` : null,
@@ -1452,6 +1504,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           to: updated.customerEmail,
           subject: notificationPayload.subject,
           messageText: notificationPayload.messageText,
+          messageHtml: notificationPayload.messageHtml,
           replyTo,
         });
 
@@ -1469,6 +1522,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     return {
       ...updated,
       ...timing,
+      appointmentGridIntervalMinutes: updated.barberia.settings?.appointmentGridIntervalMinutes ?? appointmentGridIntervalMinutes,
       notification: notificationPayload,
       updateWarning,
       updateEmailDelivery: emailDelivery,
@@ -1494,8 +1548,8 @@ export async function registerLandingRoutes(app: FastifyInstance) {
           select: {
             id: true,
             nombre: true,
-            cuenta: { select: { businessName: true } },
-            landingConfig: { select: { publicEmail: true } },
+            cuenta: { select: { businessName: true, branding: { select: { logoUrl: true, primaryColor: true, businessName: true } } } },
+            landingConfig: { select: { publicEmail: true, publicPhone: true, address: true, city: true, province: true, primaryColor: true } },
           },
         },
         barber: { select: { id: true, nombre: true, apellido: true } },
@@ -1519,10 +1573,14 @@ export async function registerLandingRoutes(app: FastifyInstance) {
     const replyToEmail = bookingRequest.barberia.landingConfig?.publicEmail ?? null;
     const notificationPayload = buildPublicBookingNotificationPayload({
       businessName: bookingRequest.barberia.cuenta?.businessName,
+      brandLogoUrl: bookingRequest.barberia.cuenta?.branding?.logoUrl ?? null,
+      primaryColor: bookingRequest.barberia.landingConfig?.primaryColor ?? bookingRequest.barberia.cuenta?.branding?.primaryColor ?? null,
       customerName: bookingRequest.customerName,
       customerPhone: bookingRequest.customerPhone,
       customerEmail: bookingRequest.customerEmail,
       replyToEmail,
+      publicPhone: bookingRequest.barberia.landingConfig?.publicPhone ?? null,
+      publicAddress: [bookingRequest.barberia.landingConfig?.address, bookingRequest.barberia.landingConfig?.city, bookingRequest.barberia.landingConfig?.province].filter(Boolean).join(', ') || null,
       branchName: bookingRequest.sucursal.nombre,
       serviceName: bookingRequest.service.nombre,
       barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
@@ -1563,6 +1621,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       to: bookingRequest.customerEmail,
       subject: notificationPayload.subject,
       messageText: notificationPayload.messageText,
+      messageHtml: notificationPayload.messageHtml,
       replyTo,
     });
 
@@ -1622,7 +1681,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       include: {
         customer: true,
         service: true,
-        barberia: { select: { cuenta: { select: { businessName: true } } } },
+        barberia: { select: { id: true, nombre: true, cuenta: { select: { businessName: true, branding: { select: { logoUrl: true, primaryColor: true, businessName: true } } } }, landingConfig: { select: { slug: true, publicEmail: true, publicPhone: true, address: true, city: true, province: true, primaryColor: true } } } },
         barber: { select: { id: true, nombre: true, apellido: true } },
         sucursal: { select: { id: true, nombre: true } },
       },
@@ -1670,6 +1729,58 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       requestedByUserId: request.authUser!.id,
     }).catch(() => undefined);
 
+    const issuedPortalToken = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: bookingRequest.barberia.id,
+      publicBookingRequestId: bookingRequest.id,
+      metadata: {
+        issuedFrom: 'REQUEST_APPROVED',
+        turnoId: approval.turno.id,
+      },
+    }));
+
+    const replyTo = resolvePublicBookingReplyTo({
+      publicEmail: bookingRequest.barberia.landingConfig?.publicEmail ?? null,
+      businessName: bookingRequest.barberia.cuenta?.businessName ?? bookingRequest.barberia.nombre,
+    });
+
+    const approvalNotification = buildPublicBookingNotificationPayload({
+      subject: 'Tu turno fue confirmado',
+      title: 'Tu turno fue confirmado',
+      intro: `Hola ${bookingRequest.customerName}, confirmamos tu turno en ${bookingRequest.barberia.cuenta?.businessName ?? bookingRequest.barberia.nombre}.`,
+      businessName: bookingRequest.barberia.cuenta?.businessName,
+      brandLogoUrl: bookingRequest.barberia.cuenta?.branding?.logoUrl ?? null,
+      primaryColor: bookingRequest.barberia.landingConfig?.primaryColor ?? bookingRequest.barberia.cuenta?.branding?.primaryColor ?? null,
+      customerName: bookingRequest.customerName,
+      customerPhone: bookingRequest.customerPhone,
+      customerEmail: bookingRequest.customerEmail,
+      replyToEmail: bookingRequest.barberia.landingConfig?.publicEmail ?? null,
+      publicPhone: bookingRequest.barberia.landingConfig?.publicPhone ?? null,
+      publicAddress: [bookingRequest.barberia.landingConfig?.address, bookingRequest.barberia.landingConfig?.city, bookingRequest.barberia.landingConfig?.province].filter(Boolean).join(', ') || null,
+      branchName: bookingRequest.sucursal.nombre,
+      serviceName: bookingRequest.service.nombre,
+      barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
+      startsAt: bookingRequest.requestedStartsAt,
+      statusLabel: 'Aprobada',
+      portalUrl: issuedPortalToken.portalUrl,
+    });
+
+    if (bookingRequest.customerEmail) {
+      const emailDelivery = await deliverPublicBookingEmail({
+        to: bookingRequest.customerEmail,
+        subject: approvalNotification.subject,
+        messageText: approvalNotification.messageText,
+        messageHtml: approvalNotification.messageHtml,
+        replyTo,
+      });
+
+      if (emailDelivery.sent) {
+        await prisma.publicBookingRequest.update({
+          where: { id: bookingRequest.id },
+          data: { publicLastEmailSentAt: new Date() },
+        });
+      }
+    }
+
     return {
       ok: true,
       turnoId: approval.turno.id,
@@ -1698,7 +1809,12 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         barberiaId: request.tenant!.barberiaId,
         barberId: request.tenant?.role === 'BARBERO' ? request.tenant.barberoId : undefined,
       },
-      select: { id: true },
+      include: {
+        service: true,
+        barber: { select: { id: true, nombre: true, apellido: true } },
+        sucursal: { select: { id: true, nombre: true } },
+        barberia: { select: { id: true, nombre: true, cuenta: { select: { businessName: true, branding: { select: { logoUrl: true, primaryColor: true, businessName: true } } } }, landingConfig: { select: { slug: true, publicEmail: true, publicPhone: true, address: true, city: true, province: true, primaryColor: true } } } },
+      },
     });
 
     if (!bookingRequest) {
@@ -1722,6 +1838,56 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         rejectionReason: decision.rejectionReason?.trim() || null,
       },
     });
+
+    const issuedPortalToken = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: bookingRequest.barberia.id,
+      publicBookingRequestId: bookingRequest.id,
+      metadata: {
+        issuedFrom: 'REQUEST_REJECTED',
+      },
+    }));
+
+    if (bookingRequest.customerEmail) {
+      const replyTo = resolvePublicBookingReplyTo({
+        publicEmail: bookingRequest.barberia.landingConfig?.publicEmail ?? null,
+        businessName: bookingRequest.barberia.cuenta?.businessName ?? bookingRequest.barberia.nombre,
+      });
+      const rejectionNotification = buildPublicBookingNotificationPayload({
+        subject: 'No pudimos confirmar tu solicitud',
+        title: 'No pudimos confirmar tu solicitud',
+        intro: `Hola ${bookingRequest.customerName}, no pudimos confirmar la solicitud que habías hecho en ${bookingRequest.barberia.cuenta?.businessName ?? bookingRequest.barberia.nombre}.`,
+        businessName: bookingRequest.barberia.cuenta?.businessName,
+        brandLogoUrl: bookingRequest.barberia.cuenta?.branding?.logoUrl ?? null,
+        primaryColor: bookingRequest.barberia.landingConfig?.primaryColor ?? bookingRequest.barberia.cuenta?.branding?.primaryColor ?? null,
+        customerName: bookingRequest.customerName,
+        customerPhone: bookingRequest.customerPhone,
+        customerEmail: bookingRequest.customerEmail,
+        replyToEmail: bookingRequest.barberia.landingConfig?.publicEmail ?? null,
+        publicPhone: bookingRequest.barberia.landingConfig?.publicPhone ?? null,
+        publicAddress: [bookingRequest.barberia.landingConfig?.address, bookingRequest.barberia.landingConfig?.city, bookingRequest.barberia.landingConfig?.province].filter(Boolean).join(', ') || null,
+        branchName: bookingRequest.sucursal.nombre,
+        serviceName: bookingRequest.service.nombre,
+        barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
+        startsAt: bookingRequest.requestedStartsAt,
+        statusLabel: 'Rechazada',
+        portalUrl: issuedPortalToken.portalUrl,
+      });
+
+      const emailDelivery = await deliverPublicBookingEmail({
+        to: bookingRequest.customerEmail,
+        subject: rejectionNotification.subject,
+        messageText: rejectionNotification.messageText,
+        messageHtml: rejectionNotification.messageHtml,
+        replyTo,
+      });
+
+      if (emailDelivery.sent) {
+        await prisma.publicBookingRequest.update({
+          where: { id: bookingRequest.id },
+          data: { publicLastEmailSentAt: new Date() },
+        });
+      }
+    }
 
     return { ok: true };
   });

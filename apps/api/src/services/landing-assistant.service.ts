@@ -636,25 +636,26 @@ function buildDateOnly(year: number, month: number, day: number) {
 function parseAssistantDateInput(value: string, occurredAt = new Date()) {
   const rawValue = value.trim();
   const normalized = normalizeComparableText(value);
+  const normalizedQuickAction = normalized.replace(/[·.,;:!?()\[\]{}|\\-]+/g, ' ').replace(/\s+/g, ' ').trim();
   const today = getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
 
-  if (!normalized) {
+  if (!normalizedQuickAction) {
     return null;
   }
 
-  if (normalized === 'hoy' || normalized.startsWith('hoy ')) {
+  if (normalizedQuickAction === 'hoy' || normalizedQuickAction.startsWith('hoy ')) {
     return today;
   }
 
-  if (normalized === 'manana' || normalized === 'mañana' || normalized.startsWith('manana ')) {
+  if (normalizedQuickAction === 'manana' || normalizedQuickAction === 'mañana' || normalizedQuickAction.startsWith('manana ')) {
     return addDaysToDateOnly(today, 1);
   }
 
-  if (normalized === 'pasado manana' || normalized === 'pasadomanana' || normalized === 'pasado mañana' || normalized.startsWith('pasado manana ')) {
+  if (normalizedQuickAction === 'pasado manana' || normalizedQuickAction === 'pasadomanana' || normalizedQuickAction === 'pasado mañana' || normalizedQuickAction.startsWith('pasado manana ')) {
     return addDaysToDateOnly(today, 2);
   }
 
-  const weekday = weekdayIndexByName[normalized];
+  const weekday = weekdayIndexByName[normalizedQuickAction];
   if (typeof weekday === 'number') {
     const todayDate = new Date(`${today}T12:00:00.000Z`);
     const delta = (weekday - todayDate.getUTCDay() + 7) % 7;
@@ -684,7 +685,7 @@ function parseAssistantDateInput(value: string, occurredAt = new Date()) {
     return parsed;
   }
 
-  const monthTextMatch = normalized.match(/^(\d{1,2})\s+de\s+([a-záéíóú]+)(?:\s+de\s+(\d{2,4}))?$/);
+  const monthTextMatch = normalizedQuickAction.match(/^(\d{1,2})\s+de\s+([a-záéíóú]+)(?:\s+de\s+(\d{2,4}))?$/);
   if (monthTextMatch) {
     const [, dayRaw, monthNameRaw, yearRaw] = monthTextMatch;
     const month = monthIndexByName[monthNameRaw];
@@ -706,7 +707,7 @@ function parseAssistantDateInput(value: string, occurredAt = new Date()) {
     return parsed;
   }
 
-  const compactLabelMatch = normalized.match(/^(?:(?:hoy|manana|pasado manana)\s+)?(?:(?:dom|lun|mar|mie|mier|jue|vie|sab)\s+)?(\d{1,2})\s+([a-z]+)$/);
+  const compactLabelMatch = normalizedQuickAction.match(/^(?:(?:hoy|manana|pasado manana)\s+)?(?:(?:dom|lun|mar|mie|mier|jue|vie|sab)\s+)?(\d{1,2})\s+([a-z]+)$/);
   if (compactLabelMatch) {
     const [, dayRaw, monthNameRaw] = compactLabelMatch;
     const month = monthIndexByName[monthNameRaw];

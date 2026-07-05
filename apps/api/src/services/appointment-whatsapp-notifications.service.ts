@@ -1,11 +1,15 @@
 import { Prisma } from '@prisma/client';
 import { normalizeWhatsappPhone } from '@barberos/shared';
+import { sendMail } from '../lib/mail';
 import { prisma } from '../lib/prisma';
+import { buildPublicBookingCustomerEmail } from './public-booking-customer-notifications';
 import { resolveCommunicationProvider } from './communication-providers.service';
-import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
+import { issuePublicBookingCustomerPortalToken, resolvePublicBookingReplyTo } from './public-booking-access';
 import { secretService } from './secret.service';
 import { buildWhatsAppChannelSecretEnvironment, getTenantAccountWhatsAppChannel, updateAccountWhatsAppChannelLastError } from './whatsapp-channel.service';
 import { whatsappSecretKeys } from './whatsapp-config.service';
+
+const APPOINTMENT_NOTIFICATIONS_FROM = 'Turnos Barberos <turnos@barberos.fashion>';
 
 type AppointmentConfirmationInput = {
   turnoId: string;
@@ -36,11 +40,29 @@ type AppointmentReminder24hSweepInput = {
   limit?: number;
 };
 
+type AppointmentReminder24hSweepResult = {
+  turnoId: string;
+  sent: boolean;
+  skipped: boolean;
+  reason: string | null;
+  channelId: string | null;
+  providerMessageId: string | null;
+  emailSent: boolean;
+  emailSkipped: boolean;
+  emailReason: string | null;
+  emailMessageId: string | null;
+};
+
 type AppointmentNotificationTurno = Prisma.TurnoGetPayload<{
   include: {
     cliente: true;
     barbero: true;
     servicio: true;
+    sucursal: {
+      select: {
+        nombre: true;
+      };
+    };
     barberia: {
       select: {
         nombre: true;
@@ -48,6 +70,24 @@ type AppointmentNotificationTurno = Prisma.TurnoGetPayload<{
         cuenta: {
           select: {
             businessName: true;
+            branding: {
+              select: {
+                businessName: true;
+                logoUrl: true;
+                primaryColor: true;
+                whatsappNumber: true;
+              };
+            };
+          };
+        };
+        landingConfig: {
+          select: {
+            primaryColor: true;
+            publicEmail: true;
+            publicPhone: true;
+            address: true;
+            city: true;
+            province: true;
           };
         };
       };
@@ -56,6 +96,7 @@ type AppointmentNotificationTurno = Prisma.TurnoGetPayload<{
       select: {
         id: true;
         customerName: true;
+        customerEmail: true;
       };
     };
   };
@@ -74,6 +115,14 @@ type AppointmentNotificationResult = {
   channelId: string | null;
   providerMessageId: string | null;
   usedPlatformFallback: false;
+  portalUrlIncluded: boolean;
+};
+
+type AppointmentEmailNotificationResult = {
+  sent: boolean;
+  skipped: boolean;
+  reason: string | null;
+  messageId: string | null;
   portalUrlIncluded: boolean;
 };
 
@@ -224,6 +273,44 @@ async function findSuccessfulAppointmentRescheduledAudit(turnoId: string, eventK
   return null;
 }
 
+async function findSuccessfulAppointmentEmailAudit(input: {
+  turnoId: string;
+  action: string;
+  eventKey?: string;
+}) {
+  const audits = await prisma.technicalAuditLog.findMany({
+    where: {
+      action: input.action,
+      entityType: 'Turno',
+      entityId: input.turnoId,
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+    select: {
+      id: true,
+      createdAt: true,
+      metadataJson: true,
+    },
+  });
+
+  for (const audit of audits) {
+    if (input.eventKey) {
+      const previousEventKey = readAuditStringMetadata(audit.metadataJson, 'eventKey');
+      if (previousEventKey !== input.eventKey) {
+        continue;
+      }
+    }
+
+    return {
+      id: audit.id,
+      createdAt: audit.createdAt,
+      messageId: readAuditStringMetadata(audit.metadataJson, 'messageId'),
+    };
+  }
+
+  return null;
+}
+
 async function loadTurnoForNotification(input: AppointmentConfirmationInput) {
   return prisma.turno.findFirst({
     where: {
@@ -234,6 +321,11 @@ async function loadTurnoForNotification(input: AppointmentConfirmationInput) {
       cliente: true,
       barbero: true,
       servicio: true,
+      sucursal: {
+        select: {
+          nombre: true,
+        },
+      },
       barberia: {
         select: {
           nombre: true,
@@ -241,6 +333,24 @@ async function loadTurnoForNotification(input: AppointmentConfirmationInput) {
           cuenta: {
             select: {
               businessName: true,
+              branding: {
+                select: {
+                  businessName: true,
+                  logoUrl: true,
+                  primaryColor: true,
+                  whatsappNumber: true,
+                },
+              },
+            },
+          },
+          landingConfig: {
+            select: {
+              primaryColor: true,
+              publicEmail: true,
+              publicPhone: true,
+              address: true,
+              city: true,
+              province: true,
             },
           },
         },
@@ -249,10 +359,81 @@ async function loadTurnoForNotification(input: AppointmentConfirmationInput) {
         select: {
           id: true,
           customerName: true,
+          customerEmail: true,
         },
       },
     },
   });
+}
+
+function resolveAppointmentBusinessName(turno: AppointmentNotificationTurno) {
+  return turno.barberia.cuenta?.branding?.businessName?.trim()
+    || turno.barberia.cuenta?.businessName?.trim()
+    || turno.barberia.nombre.trim();
+}
+
+function resolveAppointmentPublicAddress(turno: AppointmentNotificationTurno) {
+  const parts = [
+    turno.barberia.landingConfig?.address,
+    turno.barberia.landingConfig?.city,
+    turno.barberia.landingConfig?.province,
+  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+function resolveAppointmentNotificationEmail(turno: AppointmentNotificationTurno) {
+  const customerEmail = turno.cliente.email?.trim();
+  if (customerEmail) {
+    return customerEmail;
+  }
+
+  const requestEmail = turno.approvedPublicBookingRequest?.customerEmail?.trim();
+  return requestEmail && requestEmail.length > 0 ? requestEmail : null;
+}
+
+function resolveAppointmentReplyTo(turno: AppointmentNotificationTurno) {
+  return resolvePublicBookingReplyTo({
+    publicEmail: turno.barberia.landingConfig?.publicEmail ?? null,
+    businessName: resolveAppointmentBusinessName(turno),
+  });
+}
+
+function buildAppointmentEmailPayload(input: {
+  turno: AppointmentNotificationTurno;
+  subject: string;
+  title: string;
+  intro: string;
+  statusLabel: string;
+  portalUrl: string | null;
+}) {
+  const email = buildPublicBookingCustomerEmail({
+    subject: input.subject,
+    title: input.title,
+    intro: input.intro,
+    businessName: resolveAppointmentBusinessName(input.turno),
+    logoUrl: input.turno.barberia.cuenta?.branding?.logoUrl ?? null,
+    primaryColor: input.turno.barberia.landingConfig?.primaryColor ?? input.turno.barberia.cuenta?.branding?.primaryColor ?? null,
+    publicPhone: input.turno.barberia.landingConfig?.publicPhone ?? input.turno.barberia.cuenta?.branding?.whatsappNumber ?? null,
+    publicEmail: input.turno.barberia.landingConfig?.publicEmail ?? null,
+    publicAddress: resolveAppointmentPublicAddress(input.turno),
+    serviceName: input.turno.servicio.nombre,
+    professionalName: `${input.turno.barbero.nombre} ${input.turno.barbero.apellido}`.trim(),
+    branchName: input.turno.sucursal.nombre,
+    dateLabel: formatAppointmentDate(input.turno.fecha),
+    timeLabel: input.turno.horaInicio,
+    statusLabel: input.statusLabel,
+    portalUrl: input.portalUrl,
+    replyToEmail: input.turno.barberia.landingConfig?.publicEmail ?? null,
+  });
+
+  return {
+    to: resolveAppointmentNotificationEmail(input.turno),
+    replyTo: resolveAppointmentReplyTo(input.turno),
+    subject: email.subject,
+    messageText: email.text,
+    messageHtml: email.html,
+  };
 }
 
 function buildTurnoStartAt(turno: Pick<AppointmentNotificationTurno, 'fecha' | 'horaInicio'>) {
@@ -273,6 +454,11 @@ function isTurnoWithinReminder24hWindow(turno: Pick<AppointmentNotificationTurno
   const windowStartAt = now.getTime() + (23 * 60 * 60 * 1000);
   const windowEndAt = now.getTime() + (25 * 60 * 60 * 1000);
   return turnoStartAt >= windowStartAt && turnoStartAt <= windowEndAt;
+}
+
+function wasTurnoBookedMoreThan24hAhead(turno: Pick<AppointmentNotificationTurno, 'fecha' | 'horaInicio' | 'createdAt'>) {
+  const turnoStartAt = buildTurnoStartAt(turno).getTime();
+  return (turnoStartAt - turno.createdAt.getTime()) > (24 * 60 * 60 * 1000);
 }
 
 function buildReminderWindowDateBounds(now: Date) {
@@ -325,7 +511,7 @@ async function issuePortalUrlIfApplicable(turno: AppointmentNotificationTurno) {
 
 function buildAppointmentConfirmedMessage(turno: AppointmentNotificationTurno, portalUrl: string | null) {
   const clientName = resolveClientName(turno);
-  const salonName = turno.barberia.cuenta?.businessName?.trim() || turno.barberia.nombre.trim();
+  const salonName = resolveAppointmentBusinessName(turno);
   const professionalName = `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim();
   const formattedDate = formatAppointmentDate(turno.fecha);
 
@@ -345,7 +531,7 @@ function buildAppointmentConfirmedMessage(turno: AppointmentNotificationTurno, p
 
 function buildAppointmentReminder24hMessage(turno: AppointmentNotificationTurno, portalUrl: string | null) {
   const clientName = resolveClientName(turno);
-  const salonName = turno.barberia.cuenta?.businessName?.trim() || turno.barberia.nombre.trim();
+  const salonName = resolveAppointmentBusinessName(turno);
   const formattedDate = formatAppointmentDate(turno.fecha);
 
   const lines = [
@@ -358,10 +544,16 @@ function buildAppointmentReminder24hMessage(turno: AppointmentNotificationTurno,
   return lines.join(' ');
 }
 
-function buildAppointmentCancelledMessage(turno: AppointmentNotificationTurno) {
+function buildAppointmentCancelledMessage(turno: AppointmentNotificationTurno, portalUrl: string | null) {
   const clientName = resolveClientName(turno);
+  const lines = [
+    `Hola ${clientName}, tu turno fue cancelado.`,
+    portalUrl
+      ? `Podés revisar el estado o gestionar una nueva reserva desde este enlace seguro: ${portalUrl}`
+      : 'Si necesitás ayuda para reservar de nuevo, comunicate con el salón.',
+  ];
 
-  return `Hola ${clientName}, tu turno fue cancelado.`;
+  return lines.join(' ');
 }
 
 function buildAppointmentRescheduledEventKey(input: AppointmentRescheduledStateInput) {
@@ -376,7 +568,7 @@ function buildAppointmentRescheduledEventKey(input: AppointmentRescheduledStateI
 
 function buildAppointmentRescheduledMessage(turno: AppointmentNotificationTurno, portalUrl: string | null) {
   const clientName = resolveClientName(turno);
-  const salonName = turno.barberia.cuenta?.businessName?.trim() || turno.barberia.nombre.trim();
+  const salonName = resolveAppointmentBusinessName(turno);
   const formattedDate = formatAppointmentDate(turno.fecha);
   const professionalName = `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim();
 
@@ -408,6 +600,16 @@ function buildSkippedAppointmentNotificationResult(
   };
 }
 
+function buildSkippedAppointmentEmailNotificationResult(reason: string, messageId: string | null = null): AppointmentEmailNotificationResult {
+  return {
+    sent: false,
+    skipped: true,
+    reason,
+    messageId,
+    portalUrlIncluded: false,
+  };
+}
+
 async function createAppointmentAuditLog(input: {
   requestedByUserId?: string | null;
   action: string;
@@ -423,6 +625,328 @@ async function createAppointmentAuditLog(input: {
       metadataJson: input.metadataJson,
     },
   });
+}
+
+export async function sendAppointmentConfirmedEmail(input: AppointmentConfirmationInput): Promise<AppointmentEmailNotificationResult> {
+  const turno = await loadTurnoForNotification(input);
+  if (!turno || turno.estado !== 'CONFIRMADO') {
+    return buildSkippedAppointmentEmailNotificationResult('TURNO_NOT_CONFIRMED');
+  }
+
+  const existingSuccess = await findSuccessfulAppointmentEmailAudit({
+    turnoId: turno.id,
+    action: 'EMAIL_APPOINTMENT_CONFIRMATION_SENT',
+  });
+  if (existingSuccess) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CONFIRMATION_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_CONFIRMATION_ALREADY_SENT',
+        previousAuditLogId: existingSuccess.id,
+        previousMessageId: existingSuccess.messageId,
+        previousSentAt: existingSuccess.createdAt.toISOString(),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_CONFIRMATION_ALREADY_SENT', existingSuccess.messageId);
+  }
+
+  const portalUrl = await issuePortalUrlIfApplicable(turno);
+  const payload = buildAppointmentEmailPayload({
+    turno,
+    subject: 'Tu turno fue confirmado',
+    title: 'Tu turno fue confirmado',
+    intro: `Hola ${resolveClientName(turno)}, confirmamos tu turno en ${resolveAppointmentBusinessName(turno)}.`,
+    statusLabel: 'Confirmado',
+    portalUrl,
+  });
+
+  if (!payload.to) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CONFIRMATION_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'CUSTOMER_EMAIL_MISSING',
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('CUSTOMER_EMAIL_MISSING');
+  }
+
+  try {
+    const result = await sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.messageText,
+      html: payload.messageHtml,
+      from: APPOINTMENT_NOTIFICATIONS_FROM,
+      replyTo: payload.replyTo ?? undefined,
+    });
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CONFIRMATION_SENT',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_confirmed',
+        recipientEmail: payload.to,
+        messageId: result.messageId ?? null,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return {
+      sent: true,
+      skipped: false,
+      reason: null,
+      messageId: result.messageId ?? null,
+      portalUrlIncluded: Boolean(portalUrl),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No pudimos enviar la confirmación por email.';
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CONFIRMATION_FAILED',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_confirmed',
+        recipientEmail: payload.to,
+        message,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    throw error;
+  }
+}
+
+export async function sendAppointmentCancelledEmail(input: AppointmentConfirmationInput): Promise<AppointmentEmailNotificationResult> {
+  const turno = await loadTurnoForNotification(input);
+  if (!turno || turno.estado !== 'CANCELADO') {
+    return buildSkippedAppointmentEmailNotificationResult('TURNO_NOT_CANCELLED');
+  }
+
+  const existingSuccess = await findSuccessfulAppointmentEmailAudit({
+    turnoId: turno.id,
+    action: 'EMAIL_APPOINTMENT_CANCELLED_SENT',
+  });
+  if (existingSuccess) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CANCELLED_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_CANCELLED_ALREADY_SENT',
+        previousAuditLogId: existingSuccess.id,
+        previousMessageId: existingSuccess.messageId,
+        previousSentAt: existingSuccess.createdAt.toISOString(),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_CANCELLED_ALREADY_SENT', existingSuccess.messageId);
+  }
+
+  const portalUrl = await issuePortalUrlIfApplicable(turno);
+  const payload = buildAppointmentEmailPayload({
+    turno,
+    subject: 'Tu turno fue cancelado',
+    title: 'Tu turno fue cancelado',
+    intro: `Hola ${resolveClientName(turno)}, tu turno en ${resolveAppointmentBusinessName(turno)} fue cancelado.`,
+    statusLabel: 'Cancelado',
+    portalUrl,
+  });
+
+  if (!payload.to) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CANCELLED_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'CUSTOMER_EMAIL_MISSING',
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('CUSTOMER_EMAIL_MISSING');
+  }
+
+  try {
+    const result = await sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.messageText,
+      html: payload.messageHtml,
+      from: APPOINTMENT_NOTIFICATIONS_FROM,
+      replyTo: payload.replyTo ?? undefined,
+    });
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CANCELLED_SENT',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_cancelled',
+        recipientEmail: payload.to,
+        messageId: result.messageId ?? null,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return {
+      sent: true,
+      skipped: false,
+      reason: null,
+      messageId: result.messageId ?? null,
+      portalUrlIncluded: Boolean(portalUrl),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No pudimos enviar la cancelación por email.';
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_CANCELLED_FAILED',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_cancelled',
+        recipientEmail: payload.to,
+        message,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    throw error;
+  }
+}
+
+export async function sendAppointmentRescheduledEmail(input: AppointmentRescheduledInput): Promise<AppointmentEmailNotificationResult> {
+  const turno = await loadTurnoForNotification(input);
+  if (!turno || turno.estado !== 'CONFIRMADO') {
+    return buildSkippedAppointmentEmailNotificationResult('TURNO_NOT_CONFIRMED');
+  }
+
+  const previousEventKey = buildAppointmentRescheduledEventKey(input.previousState);
+  const currentEventKey = buildAppointmentRescheduledEventKey({
+    fecha: turno.fecha,
+    horaInicio: turno.horaInicio,
+    barberoId: turno.barberoId,
+    servicioId: turno.servicioId,
+    sucursalId: turno.sucursalId,
+  });
+
+  if (previousEventKey === currentEventKey) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_RESCHEDULED_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_RESCHEDULED_OPERATIONAL_DATA_UNCHANGED',
+        eventKey: currentEventKey,
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_RESCHEDULED_OPERATIONAL_DATA_UNCHANGED');
+  }
+
+  const existingSuccess = await findSuccessfulAppointmentEmailAudit({
+    turnoId: turno.id,
+    action: 'EMAIL_APPOINTMENT_RESCHEDULED_SENT',
+    eventKey: currentEventKey,
+  });
+  if (existingSuccess) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_RESCHEDULED_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_RESCHEDULED_ALREADY_SENT',
+        eventKey: currentEventKey,
+        previousAuditLogId: existingSuccess.id,
+        previousMessageId: existingSuccess.messageId,
+        previousSentAt: existingSuccess.createdAt.toISOString(),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_RESCHEDULED_ALREADY_SENT', existingSuccess.messageId);
+  }
+
+  const portalUrl = await issuePortalUrlIfApplicable(turno);
+  const payload = buildAppointmentEmailPayload({
+    turno,
+    subject: 'Tu turno fue reprogramado',
+    title: 'Tu turno fue reprogramado',
+    intro: `Hola ${resolveClientName(turno)}, tu turno en ${resolveAppointmentBusinessName(turno)} fue reprogramado.`,
+    statusLabel: 'Reprogramado',
+    portalUrl,
+  });
+
+  if (!payload.to) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_RESCHEDULED_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'CUSTOMER_EMAIL_MISSING',
+        eventKey: currentEventKey,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('CUSTOMER_EMAIL_MISSING');
+  }
+
+  try {
+    const result = await sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.messageText,
+      html: payload.messageHtml,
+      from: APPOINTMENT_NOTIFICATIONS_FROM,
+      replyTo: payload.replyTo ?? undefined,
+    });
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_RESCHEDULED_SENT',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_rescheduled',
+        eventKey: currentEventKey,
+        recipientEmail: payload.to,
+        messageId: result.messageId ?? null,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return {
+      sent: true,
+      skipped: false,
+      reason: null,
+      messageId: result.messageId ?? null,
+      portalUrlIncluded: Boolean(portalUrl),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No pudimos enviar la reprogramación por email.';
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_RESCHEDULED_FAILED',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_rescheduled',
+        eventKey: currentEventKey,
+        recipientEmail: payload.to,
+        message,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    throw error;
+  }
 }
 
 export async function sendAppointmentConfirmedWhatsApp(input: AppointmentConfirmationInput) {
@@ -695,7 +1219,7 @@ export async function sendAppointmentConfirmedWhatsApp(input: AppointmentConfirm
   }
 }
 
-export async function sendAppointmentReminder24hWhatsApp(input: AppointmentReminder24hInput) {
+export async function sendAppointmentReminder24hWhatsApp(input: AppointmentReminder24hInput): Promise<AppointmentNotificationResult> {
   const turno = await loadTurnoForNotification(input);
   if (!turno || turno.estado !== 'CONFIRMADO') {
     return {
@@ -991,6 +1515,135 @@ export async function sendAppointmentReminder24hWhatsApp(input: AppointmentRemin
   }
 }
 
+export async function sendAppointmentReminder24hEmail(input: AppointmentReminder24hInput): Promise<AppointmentEmailNotificationResult> {
+  const turno = await loadTurnoForNotification(input);
+  if (!turno || turno.estado !== 'CONFIRMADO') {
+    return buildSkippedAppointmentEmailNotificationResult('TURNO_NOT_CONFIRMED');
+  }
+
+  const now = input.now ?? new Date();
+  if (!isTurnoWithinReminder24hWindow(turno, now)) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_REMINDER_24H_OUTSIDE_WINDOW',
+        now: now.toISOString(),
+        turnoStartAt: buildTurnoStartAt(turno).toISOString(),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_REMINDER_24H_OUTSIDE_WINDOW');
+  }
+
+  if (!wasTurnoBookedMoreThan24hAhead(turno)) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_REMINDER_24H_BOOKED_WITHIN_24H',
+        createdAt: turno.createdAt.toISOString(),
+        turnoStartAt: buildTurnoStartAt(turno).toISOString(),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_REMINDER_24H_BOOKED_WITHIN_24H');
+  }
+
+  const existingSuccess = await findSuccessfulAppointmentEmailAudit({
+    turnoId: turno.id,
+    action: 'EMAIL_APPOINTMENT_REMINDER_24H_SENT',
+  });
+  if (existingSuccess) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'APPOINTMENT_REMINDER_24H_ALREADY_SENT',
+        previousAuditLogId: existingSuccess.id,
+        previousMessageId: existingSuccess.messageId,
+        previousSentAt: existingSuccess.createdAt.toISOString(),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('APPOINTMENT_REMINDER_24H_ALREADY_SENT', existingSuccess.messageId);
+  }
+
+  const portalUrl = await issuePortalUrlIfApplicable(turno);
+  const payload = buildAppointmentEmailPayload({
+    turno,
+    subject: 'Recordatorio de tu turno de mañana',
+    title: 'Recordatorio de tu turno de mañana',
+    intro: `Hola ${resolveClientName(turno)}, te recordamos tu turno de mañana en ${resolveAppointmentBusinessName(turno)}.`,
+    statusLabel: 'Confirmado',
+    portalUrl,
+  });
+
+  if (!payload.to) {
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED',
+      turnoId: turno.id,
+      metadataJson: {
+        reason: 'CUSTOMER_EMAIL_MISSING',
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return buildSkippedAppointmentEmailNotificationResult('CUSTOMER_EMAIL_MISSING');
+  }
+
+  try {
+    const result = await sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.messageText,
+      html: payload.messageHtml,
+      from: APPOINTMENT_NOTIFICATIONS_FROM,
+      replyTo: payload.replyTo ?? undefined,
+    });
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_REMINDER_24H_SENT',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_reminder_24h',
+        recipientEmail: payload.to,
+        messageId: result.messageId ?? null,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    return {
+      sent: true,
+      skipped: false,
+      reason: null,
+      messageId: result.messageId ?? null,
+      portalUrlIncluded: Boolean(portalUrl),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No pudimos enviar el recordatorio por email.';
+
+    await createAppointmentAuditLog({
+      requestedByUserId: input.requestedByUserId,
+      action: 'EMAIL_APPOINTMENT_REMINDER_24H_FAILED',
+      turnoId: turno.id,
+      metadataJson: {
+        event: 'appointment_reminder_24h',
+        recipientEmail: payload.to,
+        message,
+        portalUrlIncluded: Boolean(portalUrl),
+      },
+    });
+
+    throw error;
+  }
+}
+
 export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirmationInput): Promise<AppointmentNotificationResult> {
   const turno = await loadTurnoForNotification(input);
   if (!turno || turno.estado !== 'CANCELADO') {
@@ -1114,6 +1767,7 @@ export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirm
     return buildSkippedAppointmentNotificationResult('WHATSAPP_ACCOUNT_CHANNEL_MISSING_CREDENTIALS', channel.id);
   }
 
+  const portalUrl = await issuePortalUrlIfApplicable(turno);
   const provider = resolveCommunicationProvider({ channel: 'WHATSAPP', provider: 'META_CLOUD' });
 
   try {
@@ -1121,7 +1775,7 @@ export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirm
       channel: 'WHATSAPP',
       provider: 'META_CLOUD',
       to: `+${customerPhone}`,
-      text: buildAppointmentCancelledMessage(turno),
+      text: buildAppointmentCancelledMessage(turno, portalUrl),
       actorKind: 'OWNER',
       requiredOwnerType: 'ACCOUNT',
       recipientScope: 'CUSTOMER_FINAL',
@@ -1136,6 +1790,7 @@ export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirm
         event: 'appointment_cancelled',
         turnoId: turno.id,
         whatsappChannelId: channel.id,
+        portalUrlIncluded: Boolean(portalUrl),
       },
       whatsappRuntimeOverride: {
         phoneNumberId: channel.phoneNumberId,
@@ -1157,6 +1812,7 @@ export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirm
         channelId: channel.id,
         providerMessageId: result.externalMessageId,
         externalRecipientId: result.externalRecipientId,
+        portalUrlIncluded: Boolean(portalUrl),
         usedPlatformFallback: false,
       },
     });
@@ -1168,7 +1824,7 @@ export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirm
       channelId: channel.id,
       providerMessageId: result.externalMessageId,
       usedPlatformFallback: false,
-      portalUrlIncluded: false,
+      portalUrlIncluded: Boolean(portalUrl),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No pudimos enviar la cancelación por WhatsApp.';
@@ -1186,6 +1842,7 @@ export async function sendAppointmentCancelledWhatsApp(input: AppointmentConfirm
         event: 'appointment_cancelled',
         channelId: channel.id,
         message,
+        portalUrlIncluded: Boolean(portalUrl),
         usedPlatformFallback: false,
       },
     });
@@ -1474,24 +2131,17 @@ export async function runAppointmentReminder24hSweep(input: AppointmentReminder2
   });
 
   const candidates = turnos.filter((turno) => isTurnoWithinReminder24hWindow(turno, now));
-  const results: Array<{ turnoId: string; sent: boolean; skipped: boolean; reason: string | null; channelId: string | null; providerMessageId: string | null }> = [];
+  const results: AppointmentReminder24hSweepResult[] = [];
 
   for (const turno of candidates) {
+    let whatsappResult: AppointmentNotificationResult;
     try {
-      const result = await sendAppointmentReminder24hWhatsApp({
+      whatsappResult = await sendAppointmentReminder24hWhatsApp({
         turnoId: turno.id,
         barberiaId: turno.barberiaId,
         cuentaId: turno.barberia.cuentaId ?? null,
         requestedByUserId: input.requestedByUserId,
         now,
-      });
-      results.push({
-        turnoId: turno.id,
-        sent: result.sent,
-        skipped: result.skipped,
-        reason: result.reason,
-        channelId: result.channelId,
-        providerMessageId: result.providerMessageId,
       });
     } catch (error) {
       results.push({
@@ -1501,6 +2151,46 @@ export async function runAppointmentReminder24hSweep(input: AppointmentReminder2
         reason: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
         channelId: null,
         providerMessageId: null,
+        emailSent: false,
+        emailSkipped: false,
+        emailReason: null,
+        emailMessageId: null,
+      });
+      continue;
+    }
+
+    try {
+      const emailResult = await sendAppointmentReminder24hEmail({
+        turnoId: turno.id,
+        barberiaId: turno.barberiaId,
+        cuentaId: turno.barberia.cuentaId ?? null,
+        requestedByUserId: input.requestedByUserId,
+        now,
+      });
+      results.push({
+        turnoId: turno.id,
+        sent: whatsappResult.sent,
+        skipped: whatsappResult.skipped,
+        reason: whatsappResult.reason,
+        channelId: whatsappResult.channelId,
+        providerMessageId: whatsappResult.providerMessageId,
+        emailSent: emailResult.sent,
+        emailSkipped: emailResult.skipped,
+        emailReason: emailResult.reason,
+        emailMessageId: emailResult.messageId,
+      });
+    } catch (error) {
+      results.push({
+        turnoId: turno.id,
+        sent: whatsappResult.sent,
+        skipped: whatsappResult.skipped,
+        reason: whatsappResult.reason,
+        channelId: whatsappResult.channelId,
+        providerMessageId: whatsappResult.providerMessageId,
+        emailSent: false,
+        emailSkipped: false,
+        emailReason: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
+        emailMessageId: null,
       });
     }
   }
@@ -1514,6 +2204,9 @@ export async function runAppointmentReminder24hSweep(input: AppointmentReminder2
     sent: results.filter((item) => item.sent).length,
     skipped: results.filter((item) => item.skipped).length,
     failed: results.filter((item) => !item.sent && !item.skipped).length,
+    emailSent: results.filter((item) => item.emailSent).length,
+    emailSkipped: results.filter((item) => item.emailSkipped).length,
+    emailFailed: results.filter((item) => !item.emailSent && !item.emailSkipped).length,
     results,
   };
 }

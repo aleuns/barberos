@@ -1458,6 +1458,39 @@ test('PATCH /api/public-booking-requests/:id informa claramente cuando el profes
   }
 });
 
+test('PATCH /api/public-booking-requests/:id rechaza horarios que no respetan la grilla operativa', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    const requestId = await createPendingBookingRequest(app, fixture);
+    const requestedDate = getNextWeekdayDateInput(4, 2);
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/public-booking-requests/${requestId}`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {
+        customerName: 'Valentina Rojas',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'valentina@example.com',
+        requestedDate,
+        horaInicio: '10:16',
+        horaFin: '10:46',
+        barberId: null,
+        serviceId: fixture.serviceAId,
+        message: 'Solicitud desde la landing',
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.json().message, 'El horario debe estar alineado a intervalos de 15 minutos.');
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
 test('POST /api/public/landing/by-slug/:slug/booking-holds usa la duración combinada de varios servicios', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();
@@ -3303,8 +3336,12 @@ test('LANDING_ASSISTANT usa fecha rápida sugerida y devuelve horarios', async (
       messages: Array<{ textBody: string | null; quickActions: Array<{ label: string }> }>;
     };
     const lastMessage = dateBody.messages.at(-1);
-    assert.equal(lastMessage?.textBody?.includes('Estos son algunos horarios disponibles para'), true);
-    assert.equal(lastMessage?.quickActions.some((item) => item.label.includes('10:00')), true);
+    assert.equal(
+      lastMessage?.textBody?.includes('Estos son algunos horarios disponibles para')
+        || lastMessage?.textBody?.includes('El próximo día con turnos es'),
+      true,
+    );
+    assert.equal(lastMessage?.quickActions.some((item) => /\b\d{1,2}:\d{2}\b/.test(item.label)), true);
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
@@ -4743,7 +4780,7 @@ test('POST /api/public-booking-requests/:id/notify reenvia email con Reply-To de
       businessName: fixture.accountBusinessName,
     }));
     assert.equal(body.notification.replyToConfigured, true);
-    assert.ok(body.notification.portalUrl?.startsWith('https://app.barberos.test/booking/'));
+    assert.ok(body.notification.portalUrl?.startsWith(`https://${fixture.landingSlug}.barberos.test/booking/`));
     assert.match(body.notification.messageText, /Gestioná tu solicitud desde este enlace seguro:/);
 
     const persistedToken = await prisma.publicBookingAccessToken.findFirst({

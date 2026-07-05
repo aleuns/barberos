@@ -9,6 +9,12 @@ type MailInput = {
   replyTo?: string;
 };
 
+let mailSender: typeof sendSmtpMail = sendSmtpMail;
+
 export async function sendMail(input: MailInput) {
-  await sendSmtpMail(input);
+  return mailSender(input);
+}
+
+export function setMailSenderForTests(sender: typeof sendSmtpMail | null) {
+  mailSender = sender ?? sendSmtpMail;
 }

@@ -87,6 +87,11 @@ const inactivityCloseGraceMs = 30 * 1000;
 
 const sessionWarningMessage = 'Por seguridad y para mantener ordenado el chat, voy a cerrar esta sesión en unos segundos. Si querés seguir, escribime o tocá una opción.';
 const sessionClosedMessage = 'Sesión finalizada por inactividad. Abrí Brisa cuando quieras y empezamos de nuevo.';
+const autoScrollBottomThresholdPx = 96;
+
+function isNearScrollBottom(element: HTMLElement) {
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= autoScrollBottomThresholdPx;
+}
 
 function readStoredSession(slug: string): StoredLandingAssistantSession | null {
   if (typeof window === 'undefined') {
@@ -262,7 +267,12 @@ export function LandingAssistantWidget({
   const [requiresFreshConversation, setRequiresFreshConversation] = useState(false);
   const [closedNotice, setClosedNotice] = useState<string | null>(null);
   const [activityTick, setActivityTick] = useState(0);
+  const [viewportInset, setViewportInset] = useState(0);
   const lastKnownMessageIdRef = useRef<string | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const shouldStickToBottomRef = useRef(true);
+  const forceNextScrollRef = useRef(false);
 
   const accentColor = assistant.accentColor || '#9a5a2b';
   const lastAssistantMessage = useMemo(
@@ -326,6 +336,30 @@ export function LandingAssistantWidget({
     if (!options?.preserveOpen) {
       setOpen(false);
     }
+  }
+
+  function scheduleScrollToLatestContent(force = false) {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    window.requestAnimationFrame(() => {
+      const scrollArea = scrollAreaRef.current;
+      const endMarker = messagesEndRef.current;
+
+      if (!scrollArea || !endMarker) {
+        return;
+      }
+
+      if (!force && !shouldStickToBottomRef.current) {
+        return;
+      }
+
+      endMarker.scrollIntoView({ block: 'end' });
+      scrollArea.scrollTop = scrollArea.scrollHeight;
+      shouldStickToBottomRef.current = true;
+      forceNextScrollRef.current = false;
+    });
   }
 
   async function refreshConversation(currentSession: StoredLandingAssistantSession) {
@@ -444,6 +478,40 @@ export function LandingAssistantWidget({
     };
   }, [activityTick, open, requiresFreshConversation, session?.conversationId, session?.sessionToken]);
 
+  useEffect(() => {
+    if (!open) {
+      setViewportInset(0);
+      return;
+    }
+
+    if (typeof window === 'undefined' || !window.visualViewport) {
+      return;
+    }
+
+    const viewport = window.visualViewport;
+    const updateViewportInset = () => {
+      const nextInset = Math.max(0, window.innerHeight - (viewport.height + viewport.offsetTop));
+      setViewportInset(nextInset);
+    };
+
+    updateViewportInset();
+    viewport.addEventListener('resize', updateViewportInset);
+    viewport.addEventListener('scroll', updateViewportInset);
+
+    return () => {
+      viewport.removeEventListener('resize', updateViewportInset);
+      viewport.removeEventListener('scroll', updateViewportInset);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    scheduleScrollToLatestContent(forceNextScrollRef.current);
+  }, [open, messages.length, lastAssistantMessage?.id, primaryQuickActions.length, secondaryQuickActions.length, showSessionWarning, error, loading]);
+
   if (!assistant.enabled) {
     return null;
   }
@@ -468,6 +536,7 @@ export function LandingAssistantWidget({
 
     setSending(true);
     setError(null);
+  forceNextScrollRef.current = true;
     markSessionActivity();
     try {
       const response = conversation?.metadata?.state === 'AWAITING_PHONE'
@@ -501,6 +570,8 @@ export function LandingAssistantWidget({
   }
 
   function handleQuickAction(action: { id: string; label: string }) {
+    forceNextScrollRef.current = true;
+
     if (action.id === 'CONTINUE_SESSION') {
       void handleSendMessage('__KEEPALIVE__');
       return;
@@ -522,6 +593,9 @@ export function LandingAssistantWidget({
   function handleToggleOpen() {
     setOpen((current) => {
       const nextOpen = !current;
+      if (nextOpen) {
+        forceNextScrollRef.current = true;
+      }
       if (nextOpen && requiresFreshConversation) {
         setRequiresFreshConversation(false);
         setClosedNotice(null);
@@ -531,7 +605,7 @@ export function LandingAssistantWidget({
   }
 
   return (
-    <div className="pointer-events-none fixed bottom-20 right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6" data-testid="landing-assistant-widget" data-visual-state={widgetVisualState}>
+    <div className="pointer-events-none fixed bottom-20 right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6" data-testid="landing-assistant-widget" data-visual-state={widgetVisualState} style={viewportInset > 0 ? { bottom: `${viewportInset + 16}px` } : undefined}>
       {open ? (
         <div className="pointer-events-auto w-[min(26rem,calc(100vw-1rem))] overflow-hidden rounded-[1.75rem] border border-stone-200 bg-white shadow-[0_24px_70px_rgba(28,20,12,0.22)] sm:w-[min(26rem,calc(100vw-1rem))]">
           <div className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-3 transition-colors duration-300" style={{ backgroundColor: `${accentColor}14` }}>
@@ -566,7 +640,15 @@ export function LandingAssistantWidget({
             </button>
           </div>
 
-          <div className="max-h-[55vh] min-h-[18rem] space-y-3 overflow-y-auto px-4 py-4" style={{ backgroundColor: assistantSurfaceColor }}>
+          <div
+            ref={scrollAreaRef}
+            className="max-h-[55vh] min-h-[18rem] space-y-3 overflow-y-auto px-4 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
+            style={{ backgroundColor: assistantSurfaceColor }}
+            data-testid="landing-assistant-scroll-area"
+            onScroll={(event) => {
+              shouldStickToBottomRef.current = isNearScrollBottom(event.currentTarget);
+            }}
+          >
             {loading && messages.length === 0 ? <p className="text-sm text-stone-500">Iniciando asistente...</p> : null}
             {!loading && messages.length === 0 ? (
               <div className="rounded-[1.25rem] rounded-bl-md border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
@@ -590,10 +672,9 @@ export function LandingAssistantWidget({
               </div>
             ) : null}
             {error ? <p className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
-          </div>
 
-          {visibleQuickActions.length > 0 ? (
-            <div className="border-t border-stone-200 px-4 py-3">
+            {visibleQuickActions.length > 0 ? (
+              <div className="space-y-2 border-t border-stone-200 pt-3">
               {primaryQuickActions.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {primaryQuickActions.map((action) => (
@@ -628,8 +709,11 @@ export function LandingAssistantWidget({
                   ))}
                 </div>
               ) : null}
-            </div>
-          ) : null}
+              </div>
+            ) : null}
+
+            <div ref={messagesEndRef} aria-hidden="true" className="h-px w-full" />
+          </div>
 
           <div className="border-t border-stone-200 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" style={{ backgroundColor: assistantSurfaceColor }}>
             <div className="flex items-end gap-2">

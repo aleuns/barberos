@@ -383,6 +383,54 @@ describe('PublicBookingRequestsPage timezone handling', () => {
     await waitFor(() => expect(screen.getByTestId('appointments-board').textContent).toContain('agenda:2026-05-26'));
   });
 
+  it('usa intervalos de 15 minutos por defecto en la edición de solicitudes públicas', async () => {
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar solicitud' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Editar solicitud' }));
+
+    const startSelect = await screen.findByLabelText('Desde');
+    const optionValues = Array.from((startSelect as HTMLSelectElement).options).map((option) => option.value);
+
+    expect(optionValues).toContain('02:15');
+    expect(optionValues).toContain('02:30');
+    expect(optionValues).not.toContain('02:16');
+  });
+
+  it('usa la grilla configurada del salón cuando la solicitud la expone', async () => {
+    currentTimezoneRequestDetail = {
+      ...timezoneRequest,
+      appointmentGridIntervalMinutes: 30,
+      requestedStartTimeLocal: '02:30',
+      requestedEndTimeLocal: '03:00',
+      requestedStartsAt: '2026-05-26T02:30:00.000Z',
+      requestedEndsAt: '2026-05-26T03:00:00.000Z',
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/app/solicitudes']}>
+        <PublicBookingRequestsPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.queryByText('Juan')).not.toBeNull());
+    fireEvent.click(screen.getByText('Juan').closest('button') as HTMLButtonElement);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar solicitud' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Editar solicitud' }));
+
+    const startSelect = await screen.findByLabelText('Desde');
+    const optionValues = Array.from((startSelect as HTMLSelectElement).options).map((option) => option.value);
+
+    expect(optionValues).toContain('02:30');
+    expect(optionValues).not.toContain('02:15');
+  });
+
   it('keeps the approved request visible and refreshes the side agenda after creating the appointment', async () => {
     agendaStore.turnosByKey['sucursal-1:2026-05-26'] = [];
     postMock.mockImplementation(async () => {

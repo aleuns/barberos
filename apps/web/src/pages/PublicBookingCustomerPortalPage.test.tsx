@@ -15,9 +15,18 @@ vi.mock('../lib/api', () => ({
     get: apiGetMock,
     post: apiPostMock,
   },
+  resolveAssetUrl: (value: string) => value,
 }));
 
 const basePortalResponse = {
+  brand: {
+    businessName: 'Barbería Norte',
+    logoUrl: 'https://cdn.barberianorte.test/logo.png',
+    primaryColor: '#9a5a2b',
+    subtitle: 'Turnos y cuidado personal',
+    publicSlug: 'barberia-norte',
+    publicAddress: 'Av. Siempreviva 742, Bahía Blanca',
+  },
   booking: {
     requestId: 'req_1',
     status: 'PENDING',
@@ -58,6 +67,8 @@ const basePortalResponse = {
   contact: {
     businessName: 'Barbería Norte',
     replyToEmail: 'turnos@barberianorte.test',
+    publicPhone: '+54 9 291 555 4444',
+    publicAddress: 'Av. Siempreviva 742, Bahía Blanca',
     replyToLabel: 'Barbería Norte <turnos@barberianorte.test>',
     whatsappPhone: '5491155554444',
     whatsappUrl: 'https://wa.me/5491155554444',
@@ -114,7 +125,7 @@ describe('PublicBookingCustomerPortalPage', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Barbería Norte')).not.toBeNull();
+      expect(screen.getAllByText('Barbería Norte').length).toBeGreaterThan(0);
     });
 
     expect(screen.getByText('21/05/2026, 10:00')).not.toBeNull();
@@ -201,7 +212,7 @@ describe('PublicBookingCustomerPortalPage', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Barbería Norte')).not.toBeNull();
+      expect(screen.getAllByText('Barbería Norte').length).toBeGreaterThan(0);
     });
 
     expect(screen.getByText('Para elegir otro horario, primero se cancelará este turno y después podrás hacer una nueva reserva desde la página del salón.')).not.toBeNull();

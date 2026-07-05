@@ -18,6 +18,7 @@ type PublicBookingRequestFilter = 'ACTIVE' | 'APPROVED' | 'REJECTED' | 'CANCELLE
 
 type PublicBookingRequestRow = {
   id: string;
+  appointmentGridIntervalMinutes?: number | null;
   approvedTurnoId?: string | null;
   whatsappThreadId?: string | null;
   publicRef?: string | null;
@@ -294,6 +295,33 @@ function buildFormState(request: PublicBookingRequestDetail | null): RequestForm
 function toMinutes(time: string) {
   const [hours, minutes] = time.split(':').map(Number);
   return hours * 60 + minutes;
+}
+
+function normalizeAppointmentGridIntervalMinutes(value: number | null | undefined) {
+  return Number.isFinite(value) && Number(value) > 0 ? Number(value) : 15;
+}
+
+function formatTimeOption(totalMinutes: number) {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function buildTimeOptions(intervalMinutes: number, currentValues: string[]) {
+  const safeInterval = normalizeAppointmentGridIntervalMinutes(intervalMinutes);
+  const options = new Set<string>();
+
+  for (let minutes = 0; minutes < 24 * 60; minutes += safeInterval) {
+    options.add(formatTimeOption(minutes));
+  }
+
+  for (const value of currentValues) {
+    if (typeof value === 'string' && /^\d{2}:\d{2}$/.test(value)) {
+      options.add(value);
+    }
+  }
+
+  return [...options].sort((left, right) => toMinutes(left) - toMinutes(right));
 }
 
 function extractRequestedServicesSummary(message: string, primaryServiceName: string) {
@@ -704,6 +732,14 @@ export function PublicBookingRequestsPage() {
 
     return agenda.turnos.filter((item) => item.barbero.id === requestForm.barberId);
   }, [agenda.turnos, isAgendaSynced, requestForm.barberId]);
+  const appointmentGridIntervalMinutes = useMemo(
+    () => normalizeAppointmentGridIntervalMinutes(selectedRequest?.appointmentGridIntervalMinutes),
+    [selectedRequest?.appointmentGridIntervalMinutes],
+  );
+  const requestTimeOptions = useMemo(
+    () => buildTimeOptions(appointmentGridIntervalMinutes, [requestForm.horaInicio, requestForm.horaFin]),
+    [appointmentGridIntervalMinutes, requestForm.horaFin, requestForm.horaInicio],
+  );
 
   async function handleSaveRequest() {
     if (!selectedRequestId) {
@@ -1223,11 +1259,35 @@ export function PublicBookingRequestsPage() {
                       </label>
                       <label className="text-sm text-stone-700">
                         <span className="mb-1 block font-medium">Desde</span>
-                        <input type="time" step={900} className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.horaInicio} onChange={(event) => setRequestForm((current) => ({ ...current, horaInicio: event.target.value }))} />
+                        <select
+                          className="w-full rounded-2xl border border-stone-300 px-3 py-2.5"
+                          value={requestForm.horaInicio}
+                          onChange={(event) => setRequestForm((current) => {
+                            const nextHoraInicio = event.target.value;
+                            const currentDuration = Math.max(toMinutes(current.horaFin) - toMinutes(current.horaInicio), appointmentGridIntervalMinutes);
+                            const currentHoraFin = toMinutes(current.horaFin);
+                            const nextHoraInicioMinutes = toMinutes(nextHoraInicio);
+                            const nextSuggestedHoraFin = formatTimeOption(Math.min(nextHoraInicioMinutes + currentDuration, (24 * 60) - appointmentGridIntervalMinutes));
+
+                            return {
+                              ...current,
+                              horaInicio: nextHoraInicio,
+                              horaFin: currentHoraFin > nextHoraInicioMinutes ? current.horaFin : nextSuggestedHoraFin,
+                            };
+                          })}
+                        >
+                          {requestTimeOptions.map((timeOption) => (
+                            <option key={`start-${timeOption}`} value={timeOption}>{timeOption}</option>
+                          ))}
+                        </select>
                       </label>
                       <label className="text-sm text-stone-700">
                         <span className="mb-1 block font-medium">Hasta</span>
-                        <input type="time" step={900} className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.horaFin} onChange={(event) => setRequestForm((current) => ({ ...current, horaFin: event.target.value }))} />
+                        <select className="w-full rounded-2xl border border-stone-300 px-3 py-2.5" value={requestForm.horaFin} onChange={(event) => setRequestForm((current) => ({ ...current, horaFin: event.target.value }))}>
+                          {requestTimeOptions.map((timeOption) => (
+                            <option key={`end-${timeOption}`} value={timeOption}>{timeOption}</option>
+                          ))}
+                        </select>
                       </label>
                     </div>
 

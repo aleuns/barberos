@@ -3,13 +3,18 @@ import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
 import { env } from '../lib/env';
+import { setMailSenderForTests } from '../lib/mail';
 import { prisma } from '../lib/prisma';
 import { secretService } from '../services/secret.service';
 import {
   runAppointmentReminder24hSweep,
+  sendAppointmentCancelledEmail,
   sendAppointmentCancelledWhatsApp,
+  sendAppointmentConfirmedEmail,
   sendAppointmentConfirmedWhatsApp,
+  sendAppointmentReminder24hEmail,
   sendAppointmentReminder24hWhatsApp,
+  sendAppointmentRescheduledEmail,
   sendAppointmentRescheduledWhatsApp,
 } from '../services/appointment-whatsapp-notifications.service';
 import {
@@ -2117,6 +2122,264 @@ test('appointment_confirmed no duplica ni reemite portal seguro para turnos apro
   }
 });
 
+test('appointment_confirmed por email envía branding y evita duplicados', async () => {
+  const fixture = await createFixture();
+
+  await prisma.cliente.update({
+    where: { id: fixture.clienteId },
+    data: { email: 'cliente-confirmado@example.com' },
+  });
+
+  const bookingRequest = await prisma.publicBookingRequest.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      serviceId: fixture.servicioId,
+      customerName: 'Lucia Cliente',
+      customerPhone: '5491112345678',
+      customerEmail: 'cliente-confirmado@example.com',
+      requestedStartsAt: new Date('2026-08-20T14:00:00.000Z'),
+      requestedEndsAt: new Date('2026-08-20T14:30:00.000Z'),
+      status: 'APPROVED',
+      source: 'PUBLIC_LANDING',
+      approvedAt: new Date('2026-08-19T18:00:00.000Z'),
+    },
+  });
+
+  await prisma.landingConfig.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      enabled: true,
+      bookingEnabled: true,
+      slug: `landing-email-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      publicEmail: 'turnos-salon@example.com',
+      publicPhone: '11 5555-4444',
+      address: 'Calle Falsa 123',
+      city: 'Buenos Aires',
+      province: 'Buenos Aires',
+      primaryColor: '#7a4b2a',
+    },
+  });
+
+  await prisma.accountBranding.update({
+    where: { accountId: fixture.accountId },
+    data: {
+      businessName: 'Salon Norte',
+      logoUrl: '/uploads/barberos/logo.png',
+      primaryColor: '#7a4b2a',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: fixture.clienteId,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      fecha: new Date('2026-08-20T00:00:00.000Z'),
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 15000,
+      source: 'PUBLIC_LANDING',
+    },
+  });
+
+  await prisma.publicBookingRequest.update({
+    where: { id: bookingRequest.id },
+    data: { approvedTurnoId: turno.id },
+  });
+
+  const sentEmails: Array<{ to: string; subject: string; html?: string; replyTo?: string }> = [];
+  setMailSenderForTests(async (input) => {
+    sentEmails.push(input);
+    return {
+      accepted: [input.to],
+      rejected: [],
+      pending: [],
+      response: 'queued',
+      envelope: { from: input.from ?? 'turnos@barberos.fashion', to: [input.to] },
+      messageId: 'email-confirmed-1',
+    } as any;
+  });
+
+  try {
+    const result = await sendAppointmentConfirmedEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+    });
+    const duplicateResult = await sendAppointmentConfirmedEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+    });
+
+    assert.equal(result.sent, true);
+    assert.equal(result.portalUrlIncluded, true);
+    assert.equal(duplicateResult.sent, false);
+    assert.equal(duplicateResult.reason, 'APPOINTMENT_CONFIRMATION_ALREADY_SENT');
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0]?.to, 'cliente-confirmado@example.com');
+    assert.match(sentEmails[0]?.subject ?? '', /confirmado/i);
+    assert.match(sentEmails[0]?.html ?? '', /Gestión de tu reserva/i);
+    assert.match(sentEmails[0]?.html ?? '', /booking\//i);
+    assert.match(sentEmails[0]?.replyTo ?? '', /turnos-salon@example.com/i);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CONFIRMATION_SENT'), 1);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CONFIRMATION_SKIPPED', 'APPOINTMENT_CONFIRMATION_ALREADY_SENT'), 1);
+  } finally {
+    setMailSenderForTests(null);
+    await cleanupFixture(fixture);
+  }
+});
+
+test('appointment_cancelled por email envía una sola vez', async () => {
+  const fixture = await createFixture();
+
+  await prisma.cliente.update({
+    where: { id: fixture.clienteId },
+    data: { email: 'cliente-cancelado@example.com' },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: fixture.clienteId,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      fecha: new Date('2026-08-20T00:00:00.000Z'),
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      estado: 'CANCELADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 15000,
+    },
+  });
+
+  const sentEmails: Array<{ subject: string; text: string }> = [];
+  setMailSenderForTests(async (input) => {
+    sentEmails.push({ subject: input.subject, text: input.text });
+    return {
+      accepted: [input.to],
+      rejected: [],
+      pending: [],
+      response: 'queued',
+      envelope: { from: input.from ?? 'turnos@barberos.fashion', to: [input.to] },
+      messageId: 'email-cancelled-1',
+    } as any;
+  });
+
+  try {
+    const result = await sendAppointmentCancelledEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+    });
+    const duplicateResult = await sendAppointmentCancelledEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+    });
+
+    assert.equal(result.sent, true);
+    assert.equal(duplicateResult.sent, false);
+    assert.equal(duplicateResult.reason, 'APPOINTMENT_CANCELLED_ALREADY_SENT');
+    assert.equal(sentEmails.length, 1);
+    assert.match(sentEmails[0]?.subject ?? '', /cancelado/i);
+    assert.match(sentEmails[0]?.text ?? '', /Estado actual: Cancelado/i);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CANCELLED_SENT'), 1);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CANCELLED_SKIPPED', 'APPOINTMENT_CANCELLED_ALREADY_SENT'), 1);
+  } finally {
+    setMailSenderForTests(null);
+    await cleanupFixture(fixture);
+  }
+});
+
+test('appointment_rescheduled por email usa eventKey para duplicados', async () => {
+  const fixture = await createFixture();
+
+  await prisma.cliente.update({
+    where: { id: fixture.clienteId },
+    data: { email: 'cliente-reprogramado@example.com' },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: fixture.clienteId,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      fecha: new Date('2026-08-20T00:00:00.000Z'),
+      horaInicio: '16:00',
+      horaFin: '16:30',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 15000,
+    },
+  });
+
+  const sentEmails: Array<{ subject: string; text: string }> = [];
+  setMailSenderForTests(async (input) => {
+    sentEmails.push({ subject: input.subject, text: input.text });
+    return {
+      accepted: [input.to],
+      rejected: [],
+      pending: [],
+      response: 'queued',
+      envelope: { from: input.from ?? 'turnos@barberos.fashion', to: [input.to] },
+      messageId: `email-rescheduled-${sentEmails.length + 1}`,
+    } as any;
+  });
+
+  try {
+    const previousState = {
+      fecha: new Date('2026-08-20T00:00:00.000Z'),
+      horaInicio: '14:00',
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      sucursalId: fixture.sucursalId,
+    };
+
+    const result = await sendAppointmentRescheduledEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+      previousState,
+    });
+    const duplicateResult = await sendAppointmentRescheduledEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+      previousState,
+    });
+
+    assert.equal(result.sent, true);
+    assert.equal(duplicateResult.sent, false);
+    assert.equal(duplicateResult.reason, 'APPOINTMENT_RESCHEDULED_ALREADY_SENT');
+    assert.equal(sentEmails.length, 1);
+    assert.match(sentEmails[0]?.subject ?? '', /reprogramado/i);
+    assert.match(sentEmails[0]?.text ?? '', /Horario: 16:00/i);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_RESCHEDULED_SENT'), 1);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_RESCHEDULED_SKIPPED', 'APPOINTMENT_RESCHEDULED_ALREADY_SENT'), 1);
+  } finally {
+    setMailSenderForTests(null);
+    await cleanupFixture(fixture);
+  }
+});
+
 test('appointment_confirmed ante error del provider actualiza lastError del canal ACCOUNT', async () => {
   const fixture = await createFixture();
   const previousFetch = globalThis.fetch;
@@ -3110,6 +3373,144 @@ test('appointment_reminder_24h envía desde ACCOUNT activo y registra SENT sin f
   }
 });
 
+test('appointment_reminder_24h por email envía una sola vez si la reserva fue creada con más de 24h de anticipación', async () => {
+  const fixture = await createFixture();
+
+  await prisma.cliente.update({
+    where: { id: fixture.clienteId },
+    data: { email: 'cliente-reminder@example.com' },
+  });
+
+  await prisma.landingConfig.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      enabled: true,
+      bookingEnabled: true,
+      slug: `landing-reminder-email-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      publicEmail: 'turnos-reminder@example.com',
+    },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: fixture.clienteId,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      fecha: new Date('2026-08-21T00:00:00.000Z'),
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 15000,
+      createdAt: new Date('2026-08-18T12:00:00.000Z'),
+    },
+  });
+
+  const sentEmails: Array<{ to: string; subject: string; text: string }> = [];
+  setMailSenderForTests(async (input) => {
+    sentEmails.push({ to: input.to, subject: input.subject, text: input.text });
+    return {
+      accepted: [input.to],
+      rejected: [],
+      pending: [],
+      response: 'queued',
+      envelope: { from: input.from ?? 'turnos@barberos.fashion', to: [input.to] },
+      messageId: 'email-reminder-1',
+    } as any;
+  });
+
+  try {
+    const first = await sendAppointmentReminder24hEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+      now: new Date('2026-08-20T14:30:00.000Z'),
+    });
+    const duplicate = await sendAppointmentReminder24hEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+      now: new Date('2026-08-20T14:30:00.000Z'),
+    });
+
+    assert.equal(first.sent, true);
+    assert.equal(duplicate.sent, false);
+    assert.equal(duplicate.reason, 'APPOINTMENT_REMINDER_24H_ALREADY_SENT');
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0]?.to, 'cliente-reminder@example.com');
+    assert.match(sentEmails[0]?.subject ?? '', /recordatorio/i);
+    assert.match(sentEmails[0]?.text ?? '', /Fecha:/i);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_REMINDER_24H_SENT'), 1);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED', 'APPOINTMENT_REMINDER_24H_ALREADY_SENT'), 1);
+  } finally {
+    setMailSenderForTests(null);
+    await cleanupFixture(fixture);
+  }
+});
+
+test('appointment_reminder_24h por email no envía si la reserva fue creada con menos de 24h de anticipación', async () => {
+  const fixture = await createFixture();
+
+  await prisma.cliente.update({
+    where: { id: fixture.clienteId },
+    data: { email: 'cliente-reminder-short@example.com' },
+  });
+
+  const turno = await prisma.turno.create({
+    data: {
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      clienteId: fixture.clienteId,
+      barberoId: fixture.barberoId,
+      servicioId: fixture.servicioId,
+      fecha: new Date('2026-08-21T00:00:00.000Z'),
+      horaInicio: '14:00',
+      horaFin: '14:30',
+      estado: 'CONFIRMADO',
+      estadoAtencion: 'PENDIENTE',
+      estadoCobro: 'PENDIENTE',
+      precioEstimado: 15000,
+      createdAt: new Date('2026-08-20T15:00:00.000Z'),
+    },
+  });
+
+  let emailCalls = 0;
+  setMailSenderForTests(async (input) => {
+    emailCalls += 1;
+    return {
+      accepted: [input.to],
+      rejected: [],
+      pending: [],
+      response: 'queued',
+      envelope: { from: input.from ?? 'turnos@barberos.fashion', to: [input.to] },
+      messageId: 'email-reminder-should-not-send',
+    } as any;
+  });
+
+  try {
+    const result = await sendAppointmentReminder24hEmail({
+      turnoId: turno.id,
+      barberiaId: fixture.barberiaId,
+      cuentaId: fixture.accountId,
+      requestedByUserId: fixture.ownerId,
+      now: new Date('2026-08-20T14:30:00.000Z'),
+    });
+
+    assert.equal(result.sent, false);
+    assert.equal(result.reason, 'APPOINTMENT_REMINDER_24H_BOOKED_WITHIN_24H');
+    assert.equal(emailCalls, 0);
+    assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED', 'APPOINTMENT_REMINDER_24H_BOOKED_WITHIN_24H'), 1);
+  } finally {
+    setMailSenderForTests(null);
+    await cleanupFixture(fixture);
+  }
+});
+
 test('appointment_reminder_24h fuera de ventana o no confirmado no envía', async () => {
   const fixture = await createFixture();
   const previousFetch = globalThis.fetch;
@@ -3600,9 +4001,12 @@ test('runAppointmentReminder24hSweep respeta tenant y ventana 24h', async () => 
     assert.equal(summary.candidates, 2);
     assert.equal(summary.failed, 0);
     assert.equal(summary.skipped, 0);
+    assert.equal(summary.emailSent, 0);
+    assert.equal(summary.emailSkipped, 2);
     assert.equal(fetchCalls, 2);
     assert.equal(summary.results.some((item) => item.turnoId === eligibleTurno.id && item.sent), true);
     assert.equal(summary.results.some((item) => item.turnoId === otherTenantTurno.id && item.sent), true);
+    assert.equal(summary.results.every((item) => item.emailReason === 'CUSTOMER_EMAIL_MISSING'), true);
     assert.equal(summary.results.some((item) => item.turnoId === outsideTurno.id), false);
   } finally {
     secretService.getSecret = realGetSecret;

@@ -483,6 +483,77 @@ describe('PublicLandingPage', () => {
     expectAssistantVisualState('GREETING');
   });
 
+  it('hace scroll al final cuando una quick action renderiza el siguiente bloque de opciones', async () => {
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Reservar turno') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                messages: [{
+                  id: 'assistant-booking-step-1',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Elegí una sucursal para seguir.',
+                  visualState: 'WAITING',
+                  quickActions: [
+                    { id: 'branch-1', label: 'Sucursal Principal', actionKind: 'generic' },
+                    { id: 'OTHER_DATE', label: 'Otra fecha', actionGroup: 'secondary', actionKind: 'navigation' },
+                  ],
+                  createdAt: '2026-07-03T10:00:02.000Z',
+                }],
+              }),
+            });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    scrollIntoViewMock.mockClear();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));
+
+    expect(await within(widget).findByText('Elegí una sucursal para seguir.')).toBeTruthy();
+    await waitFor(() => expect(scrollIntoViewMock).toHaveBeenCalled());
+    expect(within(widget).getByRole('button', { name: 'Sucursal Principal' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Otra fecha' })).toBeTruthy();
+  });
+
+  it('no fuerza focus del input al abrir el widget en mobile', async () => {
+    stubMatchMedia(true);
+    const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');
+
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    }));
+
+    await openAssistantWidget();
+
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
+
   it('click en modificar reserva pide WhatsApp antes de buscar reservas', async () => {
     const response = buildPublicLandingResponse({
       landing: {
