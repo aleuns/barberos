@@ -247,6 +247,10 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         sessionToken: query.sessionToken,
       });
     } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_SESSION_EXPIRED') {
+        return reply.code(410).send({ message: 'La sesión pública del asistente ya expiró.' });
+      }
+
       if (error instanceof Error && error.name === 'LANDING_ASSISTANT_FORBIDDEN') {
         return reply.code(403).send({ message: 'No pudimos validar la sesión pública del asistente.' });
       }
@@ -286,6 +290,10 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         text: input.text,
       });
     } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_SESSION_EXPIRED') {
+        return reply.code(410).send({ message: 'La sesión pública del asistente ya expiró.' });
+      }
+
       if (error instanceof Error && error.name === 'LANDING_ASSISTANT_FORBIDDEN') {
         return reply.code(403).send({ message: 'No pudimos validar la sesión pública del asistente.' });
       }
@@ -327,6 +335,10 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         reason: input.reason ?? null,
       });
     } catch (error) {
+      if (error instanceof Error && error.name === 'LANDING_ASSISTANT_SESSION_EXPIRED') {
+        return reply.code(410).send({ message: 'La sesión pública del asistente ya expiró.' });
+      }
+
       if (error instanceof Error && error.name === 'LANDING_ASSISTANT_FORBIDDEN') {
         return reply.code(403).send({ message: 'No pudimos validar la sesión pública del asistente.' });
       }

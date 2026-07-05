@@ -4,9 +4,11 @@ import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalP
 import { env } from '../lib/env';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
+import { createAppointmentRequestUpdatedNotifications } from './notifications';
 import { getLandingAssistantPlatformConfig, buildLandingAssistantPublicConfig } from './landing-assistant-config.service';
 import { createWhatsAppAssistantHandoffNotifications } from './notifications';
 import { confirmPublicAutoBooking, createPublicBookingHold, createPublicBookingRequest, getPublicAvailability, loadPublicLandingContext, resolveBranchRequirement, resolveProfessionalCandidates, resolveServicesForLanding, resolveVisibleBranches } from './public-booking';
+import { cancelTurnoWithSideEffects } from './turno-management.service';
 
 type LoadedLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -24,10 +26,31 @@ function resolveCuentaId(landing: LoadedLanding) {
 type LandingAssistantMetadata = {
   landingSlug?: string;
   assistantName?: string;
+  identifiedClienteId?: string | null;
   visitorName?: string | null;
   visitorPhone?: string | null;
   visitorEmail?: string | null;
   state?: 'IDLE' | 'AWAITING_NAME' | 'AWAITING_PHONE' | 'HANDED_OFF';
+  supportFlow?: {
+    step: 'AWAITING_PHONE_FOR_MODIFY' | 'AWAITING_PHONE_FOR_CANCEL' | 'AWAITING_CANCELLATION_SELECTION' | 'AWAITING_CANCELLATION_CONFIRMATION';
+    candidates?: Array<{
+      kind: 'REQUEST' | 'TURNO';
+      id: string;
+      label: string;
+      summary: string;
+      successMessage: string;
+    }> | null;
+    selectedCandidateId?: string | null;
+  } | null;
+  session?: {
+    status?: 'ACTIVE' | 'WARNING' | 'EXPIRED' | null;
+    startedAt?: string | null;
+    lastActivityAt?: string | null;
+    warningAt?: string | null;
+    expiresAt?: string | null;
+    closedAt?: string | null;
+    closeReason?: string | null;
+  } | null;
   lastIntent?: string | null;
   bookingPath?: string | null;
   servicesPath?: string | null;
@@ -96,9 +119,8 @@ type VerifiedLandingAssistantThread = Awaited<ReturnType<typeof prisma.conversat
 const quickActions = {
   default: [
     { id: 'BOOK', label: 'Reservar turno' },
-    { id: 'SERVICES', label: 'Ver servicios y precios' },
-    { id: 'CHANGE_CANCEL', label: 'Cambiar o cancelar turno' },
-    { id: 'HOURS', label: 'Consultar horarios' },
+    { id: 'MODIFY_BOOKING', label: 'Modificar reserva' },
+    { id: 'CANCEL_EXISTING_BOOKING', label: 'Cancelar reserva' },
     { id: 'HUMAN', label: 'Hablar con el salón' },
   ],
   handoff: [
@@ -119,6 +141,9 @@ const bookingFlowActions = {
 
 const LANDING_ASSISTANT_DATE_OPTIONS = 3;
 const LANDING_ASSISTANT_SLOT_OPTIONS = 6;
+const LANDING_ASSISTANT_INACTIVITY_WARNING_MS = 4 * 60 * 1000;
+const LANDING_ASSISTANT_INACTIVITY_CLOSE_GRACE_MS = 30 * 1000;
+const LANDING_ASSISTANT_SESSION_CLOSE_MS = LANDING_ASSISTANT_INACTIVITY_WARNING_MS + LANDING_ASSISTANT_INACTIVITY_CLOSE_GRACE_MS;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -142,11 +167,126 @@ async function getAssistantConfig(landing: LoadedLanding) {
 }
 
 function buildDefaultQuickActions(assistantConfig: Awaited<ReturnType<typeof getAssistantConfig>>) {
-  const defaultIds = ['BOOK', 'SERVICES', 'CHANGE_CANCEL', 'HOURS', 'HUMAN'] as const;
+  const defaultIds = ['BOOK', 'MODIFY_BOOKING', 'CANCEL_EXISTING_BOOKING', 'HUMAN'] as const;
   return assistantConfig.defaultPrimaryOptions.map((label, index) => ({
     id: defaultIds[index] ?? `OPTION_${index + 1}`,
     label,
   }));
+}
+
+function createSessionLifecycleMetadata(now = new Date()): NonNullable<LandingAssistantMetadata['session']> {
+  return {
+    status: 'ACTIVE',
+    startedAt: now.toISOString(),
+    lastActivityAt: now.toISOString(),
+    warningAt: new Date(now.getTime() + LANDING_ASSISTANT_INACTIVITY_WARNING_MS).toISOString(),
+    expiresAt: new Date(now.getTime() + LANDING_ASSISTANT_SESSION_CLOSE_MS).toISOString(),
+    closedAt: null,
+    closeReason: null,
+  };
+}
+
+function refreshSessionLifecycleMetadata(metadata: LandingAssistantMetadata, now = new Date()): LandingAssistantMetadata {
+  return {
+    ...metadata,
+    session: {
+      ...(metadata.session ?? {}),
+      status: 'ACTIVE',
+      startedAt: metadata.session?.startedAt ?? now.toISOString(),
+      lastActivityAt: now.toISOString(),
+      warningAt: new Date(now.getTime() + LANDING_ASSISTANT_INACTIVITY_WARNING_MS).toISOString(),
+      expiresAt: new Date(now.getTime() + LANDING_ASSISTANT_SESSION_CLOSE_MS).toISOString(),
+      closedAt: null,
+      closeReason: null,
+    },
+  };
+}
+
+function markSessionExpired(metadata: LandingAssistantMetadata, now = new Date()): LandingAssistantMetadata {
+  return {
+    ...metadata,
+    booking: null,
+    supportFlow: null,
+    session: {
+      ...(metadata.session ?? {}),
+      status: 'EXPIRED',
+      closedAt: now.toISOString(),
+      closeReason: 'INACTIVITY',
+      expiresAt: metadata.session?.expiresAt ?? now.toISOString(),
+      lastActivityAt: metadata.session?.lastActivityAt ?? now.toISOString(),
+    },
+  };
+}
+
+function parseSessionDate(value?: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function hasSessionExpired(metadata: LandingAssistantMetadata, now = new Date()) {
+  const expiresAt = parseSessionDate(metadata.session?.expiresAt);
+  return Boolean(expiresAt && expiresAt.getTime() <= now.getTime());
+}
+
+function isSessionWarningDue(metadata: LandingAssistantMetadata, now = new Date()) {
+  const warningAt = parseSessionDate(metadata.session?.warningAt);
+  const expiresAt = parseSessionDate(metadata.session?.expiresAt);
+  return Boolean(warningAt && expiresAt && warningAt.getTime() <= now.getTime() && expiresAt.getTime() > now.getTime());
+}
+
+function shouldHideExpiredBotOnlyThread(thread: {
+  channel: string;
+  mode: ConversationModeType;
+  metadataJson: Prisma.JsonValue | null;
+  messages?: Array<{ actorKind: ConversationParticipantKind }>;
+}) {
+  if (thread.channel !== 'LANDING_ASSISTANT') {
+    return false;
+  }
+
+  if (thread.mode === ConversationModeType.HANDOFF_REQUESTED || thread.mode === ConversationModeType.HUMAN_ACTIVE) {
+    return false;
+  }
+
+  const metadata = normalizeMetadata(thread.metadataJson);
+  if (metadata.session?.status !== 'EXPIRED' || metadata.session?.closeReason !== 'INACTIVITY') {
+    return false;
+  }
+
+  if (metadata.publicBookingRequestId || metadata.publicTurnoId) {
+    return false;
+  }
+
+  return !(thread.messages ?? []).some((message) => message.actorKind === ConversationParticipantKind.OWNER);
+}
+
+function buildReservationSupportActions() {
+  return [
+    { id: 'VIEW_BOOKING', label: 'Ver reserva' },
+    { id: 'CHANGE_DATE_EXISTING', label: 'Cambiar fecha' },
+    { id: 'CHANGE_SLOT_EXISTING', label: 'Cambiar horario' },
+    { id: 'BOOK_ANOTHER', label: 'Reservar otro turno' },
+    { id: 'HUMAN', label: 'Hablar con el salón' },
+  ];
+}
+
+function buildCancellationSupportActions() {
+  return [
+    { id: 'CONFIRM_CANCELLATION', label: 'Sí, cancelar reserva' },
+    { id: 'KEEP_RESERVATION', label: 'No, mantener reserva' },
+    { id: 'HUMAN', label: 'Hablar con el salón' },
+  ];
+}
+
+function buildPostCancellationActions() {
+  return [
+    { id: 'BOOK_ANOTHER', label: 'Reservar nuevo turno' },
+    { id: 'HUMAN', label: 'Hablar con el salón' },
+  ];
 }
 
 function canChooseBookingBranch(landing: LoadedLanding) {
@@ -299,13 +439,51 @@ function buildThreadKey(barberiaId: string, sessionId: string) {
 function normalizeMetadata(value: Prisma.JsonValue | null | undefined): LandingAssistantMetadata {
   const record = asRecord(value);
   const bookingRecord = asRecord(record?.booking);
+  const supportFlowRecord = asRecord(record?.supportFlow);
+  const sessionRecord = asRecord(record?.session);
   return {
     landingSlug: typeof record?.landingSlug === 'string' ? record.landingSlug : undefined,
     assistantName: typeof record?.assistantName === 'string' ? record.assistantName : undefined,
+    identifiedClienteId: typeof record?.identifiedClienteId === 'string' ? record.identifiedClienteId : null,
     visitorName: typeof record?.visitorName === 'string' ? record.visitorName : null,
     visitorPhone: typeof record?.visitorPhone === 'string' ? record.visitorPhone : null,
     visitorEmail: typeof record?.visitorEmail === 'string' ? record.visitorEmail : null,
     state: record?.state === 'AWAITING_NAME' || record?.state === 'AWAITING_PHONE' || record?.state === 'HANDED_OFF' ? record.state : 'IDLE',
+    supportFlow: supportFlowRecord && (
+      supportFlowRecord.step === 'AWAITING_PHONE_FOR_MODIFY'
+      || supportFlowRecord.step === 'AWAITING_PHONE_FOR_CANCEL'
+      || supportFlowRecord.step === 'AWAITING_CANCELLATION_SELECTION'
+      || supportFlowRecord.step === 'AWAITING_CANCELLATION_CONFIRMATION'
+    )
+      ? {
+        step: supportFlowRecord.step,
+        candidates: Array.isArray(supportFlowRecord.candidates)
+          ? supportFlowRecord.candidates
+              .map((value) => asRecord(value))
+              .filter((value): value is Record<string, unknown> => Boolean(value))
+              .filter((value) => (value.kind === 'REQUEST' || value.kind === 'TURNO') && typeof value.id === 'string' && typeof value.label === 'string' && typeof value.summary === 'string' && typeof value.successMessage === 'string')
+              .map((value) => ({
+                kind: value.kind as 'REQUEST' | 'TURNO',
+                id: value.id as string,
+                label: value.label as string,
+                summary: value.summary as string,
+                successMessage: value.successMessage as string,
+              }))
+          : null,
+        selectedCandidateId: typeof supportFlowRecord.selectedCandidateId === 'string' ? supportFlowRecord.selectedCandidateId : null,
+      }
+      : null,
+    session: sessionRecord
+      ? {
+        status: sessionRecord.status === 'WARNING' || sessionRecord.status === 'EXPIRED' ? sessionRecord.status : 'ACTIVE',
+        startedAt: typeof sessionRecord.startedAt === 'string' ? sessionRecord.startedAt : null,
+        lastActivityAt: typeof sessionRecord.lastActivityAt === 'string' ? sessionRecord.lastActivityAt : null,
+        warningAt: typeof sessionRecord.warningAt === 'string' ? sessionRecord.warningAt : null,
+        expiresAt: typeof sessionRecord.expiresAt === 'string' ? sessionRecord.expiresAt : null,
+        closedAt: typeof sessionRecord.closedAt === 'string' ? sessionRecord.closedAt : null,
+        closeReason: typeof sessionRecord.closeReason === 'string' ? sessionRecord.closeReason : null,
+      }
+      : null,
     lastIntent: typeof record?.lastIntent === 'string' ? record.lastIntent : null,
     bookingPath: typeof record?.bookingPath === 'string' ? record.bookingPath : null,
     servicesPath: typeof record?.servicesPath === 'string' ? record.servicesPath : null,
@@ -347,18 +525,30 @@ function normalizeComparableText(value: string) {
 
 const monthIndexByName: Record<string, number> = {
   enero: 1,
+  ene: 1,
   febrero: 2,
+  feb: 2,
   marzo: 3,
+  mar: 3,
   abril: 4,
+  abr: 4,
   mayo: 5,
   junio: 6,
+  jun: 6,
   julio: 7,
+  jul: 7,
   agosto: 8,
+  ago: 8,
   septiembre: 9,
+  sep: 9,
+  sept: 9,
   setiembre: 9,
   octubre: 10,
+  oct: 10,
   noviembre: 11,
+  nov: 11,
   diciembre: 12,
+  dic: 12,
 };
 
 const weekdayIndexByName: Record<string, number> = {
@@ -466,6 +656,28 @@ function parseAssistantDateInput(value: string, occurredAt = new Date()) {
     return parsed;
   }
 
+  const compactLabelMatch = normalized.match(/^(?:(?:hoy|manana|pasado manana)\s+)?(?:(?:dom|lun|mar|mie|mier|jue|vie|sab)\s+)?(\d{1,2})\s+([a-z]+)$/);
+  if (compactLabelMatch) {
+    const [, dayRaw, monthNameRaw] = compactLabelMatch;
+    const month = monthIndexByName[monthNameRaw];
+    if (!month) {
+      return null;
+    }
+
+    const currentYear = Number(today.slice(0, 4));
+    const day = Number(dayRaw);
+    let parsed = buildDateOnly(currentYear, month, day);
+    if (!parsed) {
+      return null;
+    }
+
+    if (parsed < today) {
+      parsed = buildDateOnly(currentYear + 1, month, day);
+    }
+
+    return parsed;
+  }
+
   return null;
 }
 
@@ -566,6 +778,98 @@ function buildSlotQuickActions(input: {
   );
 }
 
+function diffDateOnlyInDays(fromDate: string, toDate: string) {
+  const fromValue = new Date(`${fromDate}T12:00:00.000Z`);
+  const toValue = new Date(`${toDate}T12:00:00.000Z`);
+  return Math.round((toValue.getTime() - fromValue.getTime()) / 86_400_000);
+}
+
+function buildSuggestedDateLabel(date: string, occurredAt: Date) {
+  const today = getLocalDateString(occurredAt, DEFAULT_BUSINESS_TIME_ZONE);
+  const delta = diffDateOnlyInDays(today, date);
+
+  if (delta === 0) {
+    return `Hoy · ${formatCompactBookingDate(date)}`;
+  }
+
+  if (delta === 1) {
+    return `Mañana · ${formatCompactBookingDate(date)}`;
+  }
+
+  if (delta === 2) {
+    return `Pasado mañana · ${formatCompactBookingDate(date)}`;
+  }
+
+  return formatCompactBookingDate(date);
+}
+
+async function findNextAvailableBookingDates(input: {
+  landing: LoadedLanding;
+  branchId: string;
+  serviceId: string;
+  barberId?: string | null;
+  anyBarber?: boolean;
+  fromDate?: string;
+  fromDateTime?: Date;
+  maxDays?: number;
+  maxDates?: number;
+}) {
+  const startDate = input.fromDate ?? getLocalDateString(input.fromDateTime ?? new Date(), DEFAULT_BUSINESS_TIME_ZONE);
+  const maxDays = Math.max(1, input.maxDays ?? 30);
+  const maxDates = Math.max(1, input.maxDates ?? 3);
+  const matches: Array<{
+    date: string;
+    slots: Array<{ horaInicio: string; horaFin: string; professionalId: string; professionalName: string; status: 'AVAILABLE' | 'UNAVAILABLE' }>;
+  }> = [];
+
+  for (let offset = 0; offset < maxDays && matches.length < maxDates; offset += 1) {
+    const date = addDaysToDateOnly(startDate, offset);
+    const availability = await getPublicAvailability({
+      landing: input.landing,
+      date,
+      sucursalId: input.branchId,
+      serviceId: input.serviceId,
+      barberId: input.barberId ?? null,
+      anyBarber: input.anyBarber === true,
+    });
+
+    if (availability.mode === 'WHATSAPP') {
+      throw new Error('La landing está configurada para derivar reservas por WhatsApp.');
+    }
+
+    const slots = availability.slots.filter((slot) => slot.status === 'AVAILABLE');
+    if (slots.length > 0) {
+      matches.push({ date, slots: availability.slots });
+    }
+  }
+
+  return matches;
+}
+
+async function findNextAvailableSlotSet(input: {
+  landing: LoadedLanding;
+  branchId: string;
+  serviceId: string;
+  barberId?: string | null;
+  anyBarber?: boolean;
+  afterDate: string;
+  maxDays?: number;
+}) {
+  const nextStartDate = addDaysToDateOnly(input.afterDate, 1);
+  const matches = await findNextAvailableBookingDates({
+    landing: input.landing,
+    branchId: input.branchId,
+    serviceId: input.serviceId,
+    barberId: input.barberId ?? null,
+    anyBarber: input.anyBarber,
+    fromDate: nextStartDate,
+    maxDays: input.maxDays ?? 30,
+    maxDates: 1,
+  });
+
+  return matches[0] ?? null;
+}
+
 function resolveBookingPreferences(landing: LoadedLanding) {
   const settings = asRecord(landing.barberia.settings);
   return {
@@ -662,6 +966,415 @@ function isChangeProfessionalAction(text: string) {
 
 function isCancelBookingAction(text: string) {
   return isAssistantAction(text, bookingFlowActions.cancel.label);
+}
+
+function isModifyBookingMenuAction(text: string) {
+  return isAssistantAction(text, 'Modificar reserva');
+}
+
+function isCancelExistingBookingMenuAction(text: string) {
+  return isAssistantAction(text, 'Cancelar reserva');
+}
+
+function isBookAnotherAction(text: string) {
+  return isAssistantAction(text, 'Reservar otro turno');
+}
+
+function isRequestCancellationAction(text: string) {
+  return isAssistantAction(text, 'Sí, cancelar reserva');
+}
+
+function isKeepReservationAction(text: string) {
+  return isAssistantAction(text, 'No, mantener reserva');
+}
+
+function isKeepAliveAction(text: string) {
+  return text.trim() === '__KEEPALIVE__';
+}
+
+function formatTurnoDateTime(fecha: Date, horaInicio: string) {
+  const dateOnly = fecha.toISOString().slice(0, 10);
+  return `${formatBookingDateLabel(dateOnly)} a las ${horaInicio}`;
+}
+
+function formatCandidateChipLabel(input: { startsAt: Date; serviceName: string }) {
+  const dateOnly = input.startsAt.toISOString().slice(0, 10);
+  return `${formatCompactBookingDate(dateOnly)} ${input.startsAt.toISOString().slice(11, 16)} · ${input.serviceName}`;
+}
+
+function buildCancellationQuestion(summary: string) {
+  return `Encontré esta reserva:\n${summary}\n\n¿Querés cancelarla?`;
+}
+
+async function findCancelableReservationsByPhone(input: {
+  landing: LoadedLanding;
+  phone: string;
+}) {
+  const normalized = normalizeInternationalPhone(input.phone) ?? normalizePhone(input.phone);
+  if (!normalized) {
+    return [] as Array<{
+      kind: 'REQUEST' | 'TURNO';
+      id: string;
+      clienteId: string | null;
+      phone: string;
+      label: string;
+      summary: string;
+      successMessage: string;
+    }>;
+  }
+
+  const now = new Date();
+  const startOfToday = new Date(`${getLocalDateString(now, DEFAULT_BUSINESS_TIME_ZONE)}T00:00:00.000Z`);
+  const [turnos, requests] = await prisma.$transaction([
+    prisma.turno.findMany({
+      where: {
+        barberiaId: input.landing.barberiaId,
+        fecha: { gte: startOfToday },
+        estado: { in: ['PENDIENTE', 'CONFIRMADO'] },
+        estadoAtencion: { notIn: ['ATENDIDO', 'EN_ATENCION', 'CANCELADO', 'NO_ASISTIO'] },
+        venta: null,
+        cliente: {
+          OR: [
+            { telefono: normalized },
+            { normalizedPhone: normalized },
+          ],
+        },
+      },
+      orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }],
+      select: {
+        id: true,
+        clienteId: true,
+        fecha: true,
+        horaInicio: true,
+        estado: true,
+        sucursal: { select: { nombre: true } },
+        servicio: { select: { nombre: true } },
+        barbero: { select: { nombre: true, apellido: true } },
+        cliente: { select: { nombre: true, apellido: true, telefono: true } },
+      },
+    }),
+    prisma.publicBookingRequest.findMany({
+      where: {
+        barberiaId: input.landing.barberiaId,
+        contactPhoneNormalized: normalized,
+        status: 'PENDING',
+        customerCancelledAt: null,
+        approvedTurnoId: null,
+      },
+      orderBy: { requestedStartsAt: 'asc' },
+      select: {
+        id: true,
+        customerId: true,
+        customerName: true,
+        customerPhone: true,
+        requestedStartsAt: true,
+        sucursal: { select: { nombre: true } },
+        service: { select: { nombre: true } },
+        barber: { select: { nombre: true, apellido: true } },
+      },
+    }),
+  ]);
+
+  const turnoCandidates = turnos
+    .map((turno) => {
+      const startsAt = new Date(`${turno.fecha.toISOString().slice(0, 10)}T${turno.horaInicio}:00.000Z`);
+      if (startsAt.getTime() <= now.getTime()) {
+        return null;
+      }
+
+      const professionalName = `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim();
+      return {
+        kind: 'TURNO' as const,
+        id: turno.id,
+        clienteId: turno.clienteId,
+        phone: turno.cliente.telefono,
+        label: formatCandidateChipLabel({ startsAt, serviceName: turno.servicio.nombre }),
+        summary: `${turno.servicio.nombre}\n${formatBookingDateLabel(turno.fecha.toISOString().slice(0, 10))} ${turno.horaInicio}\n${turno.sucursal.nombre}\nProfesional: ${professionalName}`,
+        successMessage: `Listo, cancelé tu turno del ${formatBookingDateLabel(turno.fecha.toISOString().slice(0, 10))} a las ${turno.horaInicio}.`,
+      };
+    })
+    .filter((value): value is NonNullable<typeof value> => Boolean(value));
+
+  const requestCandidates = requests
+    .filter((request) => request.requestedStartsAt.getTime() > now.getTime())
+    .map((request) => ({
+      kind: 'REQUEST' as const,
+      id: request.id,
+      clienteId: request.customerId ?? null,
+      phone: request.customerPhone ?? normalized,
+      label: formatCandidateChipLabel({ startsAt: request.requestedStartsAt, serviceName: request.service.nombre }),
+      summary: `${request.service.nombre}\n${formatBookingDateLabel(request.requestedStartsAt.toISOString().slice(0, 10))} ${request.requestedStartsAt.toISOString().slice(11, 16)}\n${request.sucursal.nombre}${request.barber ? `\nProfesional: ${`${request.barber.nombre} ${request.barber.apellido}`.trim()}` : ''}`,
+      successMessage: 'Listo, cancelé tu solicitud de turno.',
+    }));
+
+  return [...requestCandidates, ...turnoCandidates]
+    .sort((left, right) => left.label.localeCompare(right.label, 'es-AR'));
+}
+
+async function cancelReservationCandidate(input: {
+  landing: LoadedLanding;
+  cuentaId: string;
+  candidate: {
+    kind: 'REQUEST' | 'TURNO';
+    id: string;
+    successMessage: string;
+  };
+}) {
+  if (input.candidate.kind === 'REQUEST') {
+    const current = await prisma.publicBookingRequest.findFirst({
+      where: {
+        id: input.candidate.id,
+        barberiaId: input.landing.barberiaId,
+        status: 'PENDING',
+        customerCancelledAt: null,
+        approvedTurnoId: null,
+      },
+      include: {
+        barberia: {
+          include: {
+            cuenta: { select: { id: true } },
+          },
+        },
+      },
+    });
+
+    if (!current || current.requestedStartsAt.getTime() <= Date.now()) {
+      return false;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const cancelledAt = new Date();
+      await tx.publicBookingRequest.update({
+        where: { id: current.id },
+        data: {
+          status: 'CANCELLED',
+          customerCancelledAt: cancelledAt,
+        },
+      });
+
+      await createAppointmentRequestUpdatedNotifications(tx, {
+        barberiaId: current.barberiaId,
+        cuentaId: current.barberia.cuenta?.id ?? input.cuentaId,
+        requestId: current.id,
+        title: 'Cliente canceló una solicitud desde LANDING_ASSISTANT',
+        message: `${current.customerName} canceló desde la landing la solicitud para ${current.requestedStartsAt.toISOString()}.`,
+        severity: 'ACTION_REQUIRED',
+      });
+
+      await tx.technicalAuditLog.create({
+        data: {
+          actorUserId: null,
+          action: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED',
+          entityType: 'PublicBookingRequest',
+          entityId: current.id,
+          metadataJson: {
+            source: 'LANDING_ASSISTANT',
+          },
+        },
+      });
+    });
+
+    return true;
+  }
+
+  const current = await prisma.turno.findFirst({
+    where: {
+      id: input.candidate.id,
+      barberiaId: input.landing.barberiaId,
+      estado: { in: ['PENDIENTE', 'CONFIRMADO'] },
+      estadoAtencion: { notIn: ['ATENDIDO', 'EN_ATENCION', 'CANCELADO', 'NO_ASISTIO'] },
+      venta: null,
+    },
+    select: {
+      id: true,
+      fecha: true,
+      horaInicio: true,
+    },
+  });
+
+  if (!current) {
+    return false;
+  }
+
+  const startsAt = new Date(`${current.fecha.toISOString().slice(0, 10)}T${current.horaInicio}:00.000Z`);
+  if (startsAt.getTime() <= Date.now()) {
+    return false;
+  }
+
+  await cancelTurnoWithSideEffects({
+    turnoId: current.id,
+    barberiaId: input.landing.barberiaId,
+    cuentaId: input.cuentaId,
+    requestedByUserId: null,
+    observationNote: 'Cancelado por el cliente desde LANDING_ASSISTANT.',
+    auditAction: 'TURNO_CANCELLED_FROM_LANDING_ASSISTANT',
+    auditMetadata: {
+      source: 'LANDING_ASSISTANT',
+    },
+  });
+
+  return true;
+}
+
+async function expireLandingAssistantThread(thread: VerifiedLandingAssistantThread) {
+  const metadata = normalizeMetadata(thread.metadataJson);
+  if (metadata.session?.status === 'EXPIRED') {
+    return thread;
+  }
+
+  return prisma.conversationThread.update({
+    where: { id: thread.id },
+    data: {
+      mode: ConversationModeType.RESOLVED,
+      metadataJson: markSessionExpired(metadata) as Prisma.InputJsonValue,
+    },
+    include: {
+      messages: {
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  }) as Promise<VerifiedLandingAssistantThread>;
+}
+
+async function promptReservationLookupByPhone(input: {
+  landing: LoadedLanding;
+  threadId: string;
+  metadata: LandingAssistantMetadata;
+  cuentaId: string;
+  step: 'AWAITING_PHONE_FOR_MODIFY' | 'AWAITING_PHONE_FOR_CANCEL';
+}) {
+  const nextMetadata = {
+    ...clearBookingState(input.metadata),
+    supportFlow: { step: input.step },
+  } satisfies LandingAssistantMetadata;
+  await updateThreadMetadata(input.threadId, nextMetadata, ConversationModeType.BOT_ACTIVE);
+  await createThreadMessage({
+    threadId: input.threadId,
+    barberiaId: input.landing.barberiaId,
+    cuentaId: input.cuentaId,
+    direction: ConversationDirection.OUTBOUND,
+    senderType: 'BOT',
+    textBody: 'Decime tu WhatsApp para buscar tus reservas.',
+    visualState: 'ALERT',
+    quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+  });
+}
+
+async function respondWithReservationLookup(input: {
+  landing: LoadedLanding;
+  threadId: string;
+  metadata: LandingAssistantMetadata;
+  cuentaId: string;
+  phone: string;
+  kind: 'MODIFY' | 'CANCEL';
+}) {
+  const reservations = input.kind === 'CANCEL'
+    ? await findCancelableReservationsByPhone({
+      landing: input.landing,
+      phone: input.phone,
+    })
+    : await findCancelableReservationsByPhone({
+      landing: input.landing,
+      phone: input.phone,
+    });
+  const reservation = reservations[0] ?? null;
+
+  const nextMetadata = {
+    ...input.metadata,
+    visitorPhone: input.phone,
+    identifiedClienteId: reservation?.clienteId ?? input.metadata.identifiedClienteId ?? null,
+    supportFlow: null,
+    lastIntent: input.kind === 'MODIFY' ? 'MODIFY_BOOKING' : 'CANCEL_EXISTING_BOOKING',
+  } satisfies LandingAssistantMetadata;
+  await updateThreadMetadata(input.threadId, nextMetadata, ConversationModeType.BOT_ACTIVE);
+
+  if (!reservation) {
+    await createThreadMessage({
+      threadId: input.threadId,
+      barberiaId: input.landing.barberiaId,
+      cuentaId: input.cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: input.kind === 'CANCEL'
+        ? 'No encontré reservas activas para cancelar con ese WhatsApp.'
+        : 'No encontré reservas activas con ese WhatsApp.',
+      visualState: 'PROBLEM',
+      quickActions: [
+        { id: 'BOOK_ANOTHER', label: 'Reservar nuevo turno' },
+        { id: 'HUMAN', label: 'Hablar con el salón' },
+      ],
+    });
+    return;
+  }
+
+  if (input.kind === 'CANCEL') {
+    if (reservations.length === 1) {
+      const nextCancelMetadata = {
+        ...nextMetadata,
+        supportFlow: {
+          step: 'AWAITING_CANCELLATION_CONFIRMATION',
+          candidates: reservations.map((item) => ({
+            kind: item.kind,
+            id: item.id,
+            label: item.label,
+            summary: item.summary,
+            successMessage: item.successMessage,
+          })),
+          selectedCandidateId: reservation.id,
+        },
+      } satisfies LandingAssistantMetadata;
+      await updateThreadMetadata(input.threadId, nextCancelMetadata, ConversationModeType.BOT_ACTIVE);
+      await createThreadMessage({
+        threadId: input.threadId,
+        barberiaId: input.landing.barberiaId,
+        cuentaId: input.cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: buildCancellationQuestion(reservation.summary),
+        visualState: 'WAITING',
+        quickActions: buildCancellationSupportActions(),
+      });
+      return;
+    }
+
+    const nextCancelMetadata = {
+      ...nextMetadata,
+      supportFlow: {
+        step: 'AWAITING_CANCELLATION_SELECTION',
+        candidates: reservations.map((item) => ({
+          kind: item.kind,
+          id: item.id,
+          label: item.label,
+          summary: item.summary,
+          successMessage: item.successMessage,
+        })),
+        selectedCandidateId: null,
+      },
+    } satisfies LandingAssistantMetadata;
+    await updateThreadMetadata(input.threadId, nextCancelMetadata, ConversationModeType.BOT_ACTIVE);
+    await createThreadMessage({
+      threadId: input.threadId,
+      barberiaId: input.landing.barberiaId,
+      cuentaId: input.cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: 'Encontré estas reservas. Elegí cuál querés cancelar:',
+      visualState: 'WAITING',
+      quickActions: [...reservations.map((item) => ({ id: item.id, label: item.label })), { id: 'HUMAN', label: 'Hablar con el salón' }],
+    });
+    return;
+  }
+
+  await createThreadMessage({
+    threadId: input.threadId,
+    barberiaId: input.landing.barberiaId,
+    cuentaId: input.cuentaId,
+    direction: ConversationDirection.OUTBOUND,
+    senderType: 'BOT',
+    textBody: reservation.summary,
+    visualState: 'RESPONDING',
+    quickActions: input.kind === 'MODIFY' ? buildReservationSupportActions() : buildCancellationSupportActions(),
+  });
 }
 
 async function promptBookingService(input: {
@@ -800,6 +1513,39 @@ async function promptBookingDate(input: {
     },
   } satisfies LandingAssistantMetadata;
 
+  const suggestedDates = await findNextAvailableBookingDates({
+    landing: input.landing,
+    branchId: branch.id,
+    serviceId: service.serviceId,
+    barberId: input.barberId ?? null,
+    anyBarber: input.anyBarber === true,
+    fromDateTime: new Date(),
+    maxDays: 30,
+    maxDates: LANDING_ASSISTANT_DATE_OPTIONS,
+  });
+
+  if (suggestedDates.length === 0) {
+    await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+    await createThreadMessage({
+      threadId: input.thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: 'No encontré horarios disponibles para este servicio en los próximos días.',
+      visualState: 'PROBLEM',
+      quickActions: buildBookingFlowSupportActions({
+        landing: input.landing,
+        metadata: nextMetadata,
+      }),
+    });
+    return getLandingAssistantConversation({
+      landing: input.landing,
+      conversationId: input.thread.id,
+      sessionToken: input.sessionToken,
+    });
+  }
+
   await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
   await createThreadMessage({
     threadId: input.thread.id,
@@ -809,12 +1555,20 @@ async function promptBookingDate(input: {
     senderType: 'BOT',
     textBody: `${input.introText ? `${input.introText}\n\n` : ''}Elegí una fecha:\n\nServicio: ${service.name}\nSucursal: ${branch.nombre}\nProfesional: ${professionalLabel}.`,
     visualState: 'WAITING',
-    quickActions: buildPromptDateQuickActions({
-      occurredAt: new Date(),
-      landing: input.landing,
-      metadata: nextMetadata,
-      excludeIds: [bookingFlowActions.changeDate.id],
-    }),
+    quickActions: appendSupportQuickActions(
+      [
+        ...suggestedDates.map((match) => ({
+          id: `DATE_OPTION:${match.date}`,
+          label: buildSuggestedDateLabel(match.date, new Date()),
+        })),
+        bookingFlowActions.otherDate,
+      ],
+      buildBookingFlowSupportActions({
+        landing: input.landing,
+        metadata: nextMetadata,
+        excludeIds: [bookingFlowActions.changeDate.id],
+      }),
+    ),
   });
 
   return getLandingAssistantConversation({
@@ -1421,6 +2175,16 @@ async function continueLandingAssistantBooking(input: {
 
     if (booking.step === 'AWAITING_DATE') {
       if (isChangeDateAction(input.messageText)) {
+        const suggestedDates = await findNextAvailableBookingDates({
+          landing: input.landing,
+          branchId: booking.branchId,
+          serviceId: booking.serviceId,
+          barberId: booking.barberId ?? null,
+          anyBarber: booking.anyBarber === true,
+          fromDateTime: new Date(),
+          maxDays: 30,
+          maxDates: LANDING_ASSISTANT_DATE_OPTIONS,
+        });
         await createThreadMessage({
           threadId: input.thread.id,
           barberiaId: input.landing.barberiaId,
@@ -1429,11 +2193,20 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Elegí una fecha:',
           visualState: 'WAITING',
-          quickActions: buildPromptDateQuickActions({
-            landing: input.landing,
-            metadata: input.metadata,
-            excludeIds: [bookingFlowActions.changeDate.id],
-          }),
+          quickActions: appendSupportQuickActions(
+            [
+              ...suggestedDates.map((match) => ({
+                id: `DATE_OPTION:${match.date}`,
+                label: buildSuggestedDateLabel(match.date, new Date()),
+              })),
+              bookingFlowActions.otherDate,
+            ],
+            buildBookingFlowSupportActions({
+              landing: input.landing,
+              metadata: input.metadata,
+              excludeIds: [bookingFlowActions.changeDate.id],
+            }),
+          ),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1466,6 +2239,16 @@ async function continueLandingAssistantBooking(input: {
 
       const parsedDate = parseAssistantDateInput(input.messageText);
       if (!parsedDate) {
+        const suggestedDates = await findNextAvailableBookingDates({
+          landing: input.landing,
+          branchId: booking.branchId,
+          serviceId: booking.serviceId,
+          barberId: booking.barberId ?? null,
+          anyBarber: booking.anyBarber === true,
+          fromDateTime: new Date(),
+          maxDays: 30,
+          maxDates: LANDING_ASSISTANT_DATE_OPTIONS,
+        });
         await createThreadMessage({
           threadId: input.thread.id,
           barberiaId: input.landing.barberiaId,
@@ -1474,11 +2257,20 @@ async function continueLandingAssistantBooking(input: {
           senderType: 'BOT',
           textBody: 'Necesito una fecha válida. Probá con hoy, mañana, pasado mañana, lunes, DD/MM o 5 de julio.',
           visualState: 'SCARED',
-          quickActions: buildPromptDateQuickActions({
-            landing: input.landing,
-            metadata: input.metadata,
-            excludeIds: [bookingFlowActions.changeDate.id],
-          }),
+          quickActions: appendSupportQuickActions(
+            [
+              ...suggestedDates.map((match) => ({
+                id: `DATE_OPTION:${match.date}`,
+                label: buildSuggestedDateLabel(match.date, new Date()),
+              })),
+              bookingFlowActions.otherDate,
+            ],
+            buildBookingFlowSupportActions({
+              landing: input.landing,
+              metadata: input.metadata,
+              excludeIds: [bookingFlowActions.changeDate.id],
+            }),
+          ),
         });
         return getLandingAssistantConversation({
           landing: input.landing,
@@ -1501,13 +2293,60 @@ async function continueLandingAssistantBooking(input: {
 
       const availableSlots = availability.slots.filter((slot) => slot.status === 'AVAILABLE');
       if (availableSlots.length === 0) {
+        const nextAvailable = await findNextAvailableSlotSet({
+          landing: input.landing,
+          branchId: booking.branchId,
+          serviceId: booking.serviceId,
+          barberId: booking.barberId ?? null,
+          anyBarber: booking.anyBarber === true,
+          afterDate: parsedDate,
+          maxDays: 30,
+        });
+
+        if (nextAvailable) {
+          const includeProfessional = !booking.barberId;
+          const nextMetadata = {
+            ...input.metadata,
+            booking: {
+              ...booking,
+              step: 'AWAITING_SLOT',
+              requestedDate: nextAvailable.date,
+              selectedStartsAt: null,
+              slotPage: 0,
+            },
+          } satisfies LandingAssistantMetadata;
+          await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+          await createThreadMessage({
+            threadId: input.thread.id,
+            barberiaId: input.landing.barberiaId,
+            cuentaId,
+            direction: ConversationDirection.OUTBOUND,
+            senderType: 'BOT',
+            textBody: `Para ${formatBookingDateLabel(parsedDate)} no encontré horarios disponibles. El próximo día con turnos es ${formatBookingDateLabel(nextAvailable.date)}:`,
+            visualState: 'WAITING',
+            quickActions: buildSlotQuickActions({
+              slots: nextAvailable.slots,
+              date: nextAvailable.date,
+              includeProfessional,
+              page: 0,
+              landing: input.landing,
+              metadata: nextMetadata,
+            }),
+          });
+          return getLandingAssistantConversation({
+            landing: input.landing,
+            conversationId: input.thread.id,
+            sessionToken: input.sessionToken,
+          });
+        }
+
         await createThreadMessage({
           threadId: input.thread.id,
           barberiaId: input.landing.barberiaId,
           cuentaId,
           direction: ConversationDirection.OUTBOUND,
           senderType: 'BOT',
-          textBody: `No encontré horarios disponibles para ${formatBookingDateLabel(parsedDate)}.`,
+          textBody: 'No encontré horarios disponibles para este servicio en los próximos 30 días.',
           visualState: 'PROBLEM',
           quickActions: buildBookingFlowSupportActions({
             landing: input.landing,
@@ -1949,6 +2788,11 @@ async function createThreadMessage(input: {
       : ConversationParticipantKind.UNKNOWN;
 
   return prisma.$transaction(async (tx) => {
+    const thread = await tx.conversationThread.findUnique({
+      where: { id: input.threadId },
+      select: { metadataJson: true },
+    });
+    const nextMetadata = refreshSessionLifecycleMetadata(normalizeMetadata(thread?.metadataJson ?? null));
     const message = await tx.conversationMessage.create({
       data: {
         threadId: input.threadId,
@@ -1973,6 +2817,7 @@ async function createThreadMessage(input: {
     await tx.conversationThread.update({
       where: { id: input.threadId },
       data: {
+        metadataJson: nextMetadata as Prisma.InputJsonValue,
         lastMessageAt: message.createdAt,
         ...(input.direction === ConversationDirection.INBOUND
           ? { lastInboundAt: message.createdAt }
@@ -1985,10 +2830,11 @@ async function createThreadMessage(input: {
 }
 
 async function updateThreadMetadata(threadId: string, metadata: LandingAssistantMetadata, mode?: ConversationModeType) {
+  const nextMetadata = refreshSessionLifecycleMetadata(metadata);
   return prisma.conversationThread.update({
     where: { id: threadId },
     data: {
-      metadataJson: metadata as Prisma.InputJsonValue,
+      metadataJson: nextMetadata as Prisma.InputJsonValue,
       ...(mode ? { mode } : {}),
       lastMessageAt: new Date(),
       ...(mode === ConversationModeType.HANDOFF_REQUESTED ? { botPausedAt: new Date(), handoffReason: 'CUSTOMER_REQUESTED_HUMAN' } : {}),
@@ -1997,28 +2843,49 @@ async function updateThreadMetadata(threadId: string, metadata: LandingAssistant
 }
 
 function extractIntent(text: string) {
-  const normalized = text.trim().toLowerCase();
+  const raw = text.trim().toLowerCase();
+  const normalized = normalizeComparableText(text);
   if (!normalized) {
     return 'MENU' as const;
   }
 
-  if (['1', 'reservar', 'reserva', 'turno'].some((item) => normalized.includes(item))) {
+  if (normalized === '1') {
     return 'BOOK' as const;
   }
 
-  if (['2', 'servicios', 'precios'].some((item) => normalized.includes(item))) {
+  if (normalized === '2') {
     return 'SERVICES' as const;
   }
 
-  if (['3', 'cambiar', 'cancelar', 'reprogramar'].some((item) => normalized.includes(item))) {
+  if (normalized === '3') {
     return 'CHANGE_CANCEL' as const;
   }
 
-  if (['4', 'horario', 'horarios', 'disponibilidad'].some((item) => normalized.includes(item))) {
+  if (normalized === '4') {
     return 'HOURS' as const;
   }
 
-  if (['5', 'humano', 'persona', 'salón', 'salon', 'alguien', 'hablar'].some((item) => normalized.includes(item))) {
+  if (normalized === '5') {
+    return 'HUMAN' as const;
+  }
+
+  if (['reservar', 'reserva', 'turno'].some((item) => raw.includes(item))) {
+    return 'BOOK' as const;
+  }
+
+  if (['servicios', 'precios'].some((item) => raw.includes(item))) {
+    return 'SERVICES' as const;
+  }
+
+  if (['cambiar', 'cancelar', 'reprogramar'].some((item) => raw.includes(item))) {
+    return 'CHANGE_CANCEL' as const;
+  }
+
+  if (['horario', 'horarios', 'disponibilidad'].some((item) => raw.includes(item))) {
+    return 'HOURS' as const;
+  }
+
+  if (['humano', 'persona', 'salón', 'salon', 'alguien', 'hablar'].some((item) => raw.includes(item))) {
     return 'HUMAN' as const;
   }
 
@@ -2118,6 +2985,14 @@ async function loadVerifiedLandingAssistantThread(input: {
   })) {
     const error = new Error('LANDING_ASSISTANT_FORBIDDEN');
     error.name = 'LANDING_ASSISTANT_FORBIDDEN';
+    throw error;
+  }
+
+  const metadata = normalizeMetadata(thread.metadataJson);
+  if (hasSessionExpired(metadata)) {
+    await expireLandingAssistantThread(thread as VerifiedLandingAssistantThread);
+    const error = new Error('LANDING_ASSISTANT_SESSION_EXPIRED');
+    error.name = 'LANDING_ASSISTANT_SESSION_EXPIRED';
     throw error;
   }
 
@@ -2247,7 +3122,19 @@ async function ensureAssistantThread(input: { landing: LoadedLanding; sessionId:
   });
 
   if (existing) {
-    return existing;
+    const metadata = normalizeMetadata(existing.metadataJson);
+    if (!hasSessionExpired(metadata)) {
+      return existing;
+    }
+
+    await prisma.conversationThread.update({
+      where: { id: existing.id },
+      data: {
+        externalContactKey: `${existing.externalContactKey}:expired:${Date.now()}`,
+        metadataJson: markSessionExpired(metadata) as Prisma.InputJsonValue,
+        mode: ConversationModeType.RESOLVED,
+      },
+    });
   }
 
   const assistantConfig = await getAssistantConfig(input.landing);
@@ -2270,9 +3157,11 @@ async function ensureAssistantThread(input: { landing: LoadedLanding; sessionId:
         landingSlug: input.landing.slug,
         assistantName: assistantConfig.assistantName,
         state: 'IDLE',
+        supportFlow: null,
         bookingPath: paths.bookingPath,
         servicesPath: paths.servicesPath,
         hoursPath: paths.hoursPath,
+        session: createSessionLifecycleMetadata(),
       },
       lastMessageAt: new Date(),
     },
@@ -2366,6 +3255,11 @@ export async function appendLandingAssistantMessage(input: {
   const defaultQuickActions = buildDefaultQuickActions(assistantConfig);
   const messageText = input.text.trim();
   if (!messageText) {
+    return getLandingAssistantConversation(input);
+  }
+
+  if (isKeepAliveAction(messageText)) {
+    await updateThreadMetadata(thread.id, normalizeMetadata(thread.metadataJson), thread.mode);
     return getLandingAssistantConversation(input);
   }
 
@@ -2464,7 +3358,188 @@ export async function appendLandingAssistantMessage(input: {
     return getLandingAssistantConversation(input);
   }
 
-  if (metadata.booking && (contextualIntent === 'HUMAN' || contextualIntent === 'CHANGE_CANCEL')) {
+  if (metadata.supportFlow?.step === 'AWAITING_PHONE_FOR_MODIFY' || metadata.supportFlow?.step === 'AWAITING_PHONE_FOR_CANCEL') {
+    if (!normalizedPhone) {
+      await createThreadMessage({
+        threadId: thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: 'Necesito un WhatsApp válido para buscar tus reservas.',
+        visualState: 'SCARED',
+        quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+      });
+      return getLandingAssistantConversation(input);
+    }
+
+    await respondWithReservationLookup({
+      landing: input.landing,
+      threadId: thread.id,
+      metadata,
+      cuentaId,
+      phone: normalizedPhone,
+      kind: metadata.supportFlow.step === 'AWAITING_PHONE_FOR_MODIFY' ? 'MODIFY' : 'CANCEL',
+    });
+    return getLandingAssistantConversation(input);
+  }
+
+  if (metadata.supportFlow?.step === 'AWAITING_CANCELLATION_SELECTION') {
+    const selectedCandidate = (metadata.supportFlow.candidates ?? []).find((item) => normalizeComparableText(item.label) === normalizeComparableText(messageText)) ?? null;
+    if (!selectedCandidate) {
+      await createThreadMessage({
+        threadId: thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: 'Elegí una de las reservas sugeridas para cancelarla.',
+        visualState: 'SCARED',
+        quickActions: [...(metadata.supportFlow.candidates ?? []).map((item) => ({ id: item.id, label: item.label })), { id: 'HUMAN', label: 'Hablar con el salón' }],
+      });
+      return getLandingAssistantConversation(input);
+    }
+
+    const nextMetadata = {
+      ...metadata,
+      supportFlow: {
+        ...metadata.supportFlow,
+        step: 'AWAITING_CANCELLATION_CONFIRMATION',
+        selectedCandidateId: selectedCandidate.id,
+      },
+    } satisfies LandingAssistantMetadata;
+    await updateThreadMetadata(thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
+    await createThreadMessage({
+      threadId: thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: `¿Confirmás que querés cancelar esta reserva?\n\n${selectedCandidate.summary}`,
+      visualState: 'WAITING',
+      quickActions: buildCancellationSupportActions(),
+    });
+    return getLandingAssistantConversation(input);
+  }
+
+  if (metadata.supportFlow?.step === 'AWAITING_CANCELLATION_CONFIRMATION') {
+    if (isKeepReservationAction(messageText)) {
+      await updateThreadMetadata(thread.id, {
+        ...metadata,
+        supportFlow: null,
+      }, ConversationModeType.BOT_ACTIVE);
+      await createThreadMessage({
+        threadId: thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: 'Perfecto, mantenemos tu reserva.',
+        visualState: 'RESPONDING',
+        quickActions: buildPostCancellationActions(),
+      });
+      return getLandingAssistantConversation(input);
+    }
+
+    if (isRequestCancellationAction(messageText)) {
+      const selectedCandidate = (metadata.supportFlow.candidates ?? []).find((item) => item.id === metadata.supportFlow?.selectedCandidateId) ?? null;
+      if (!selectedCandidate) {
+        await createThreadMessage({
+          threadId: thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: 'Esta reserva ya no está disponible para cancelar desde el chat.',
+          visualState: 'PROBLEM',
+          quickActions: buildPostCancellationActions(),
+        });
+        return getLandingAssistantConversation(input);
+      }
+
+      const cancelled = await cancelReservationCandidate({
+        landing: input.landing,
+        cuentaId,
+        candidate: selectedCandidate,
+      });
+
+      await updateThreadMetadata(thread.id, {
+        ...metadata,
+        supportFlow: null,
+      }, ConversationModeType.BOT_ACTIVE);
+      await createThreadMessage({
+        threadId: thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: cancelled ? selectedCandidate.successMessage : 'Esta reserva ya no está disponible para cancelar desde el chat.',
+        visualState: cancelled ? 'SUCCESS' : 'PROBLEM',
+        quickActions: buildPostCancellationActions(),
+      });
+      return getLandingAssistantConversation(input);
+    }
+
+    await createThreadMessage({
+      threadId: thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: 'Confirmame si querés cancelarla o mantenerla.',
+      visualState: 'SCARED',
+      quickActions: buildCancellationSupportActions(),
+    });
+    return getLandingAssistantConversation(input);
+  }
+
+  if (isModifyBookingMenuAction(messageText)) {
+    await promptReservationLookupByPhone({
+      landing: input.landing,
+      threadId: thread.id,
+      metadata,
+      cuentaId,
+      step: 'AWAITING_PHONE_FOR_MODIFY',
+    });
+    return getLandingAssistantConversation(input);
+  }
+
+  if (isCancelExistingBookingMenuAction(messageText)) {
+    await promptReservationLookupByPhone({
+      landing: input.landing,
+      threadId: thread.id,
+      metadata,
+      cuentaId,
+      step: 'AWAITING_PHONE_FOR_CANCEL',
+    });
+    return getLandingAssistantConversation(input);
+  }
+
+  if (isBookAnotherAction(messageText)) {
+    return appendLandingAssistantMessage({
+      ...input,
+      text: 'Reservar turno',
+    });
+  }
+
+  if (isAssistantAction(messageText, 'Cambiar fecha') || isAssistantAction(messageText, 'Cambiar horario') || isAssistantAction(messageText, 'Ver reserva')) {
+    const reservation = metadata.visitorPhone
+      ? (await findCancelableReservationsByPhone({ landing: input.landing, phone: metadata.visitorPhone }))[0] ?? null
+      : null;
+    await createThreadMessage({
+      threadId: thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: reservation?.summary ?? 'Veo que tenés una reserva activa. Si querés cambiarla, te puedo derivar con el salón o ayudarte a reservar otro turno.',
+      visualState: 'RESPONDING',
+      quickActions: buildReservationSupportActions(),
+    });
+    return getLandingAssistantConversation(input);
+  }
+
+  if (metadata.booking && contextualIntent === 'HUMAN') {
     return continueLandingAssistantHandoff({
       landing: input.landing,
       thread,
@@ -2573,13 +3648,24 @@ export async function appendLandingAssistantMessage(input: {
     return getLandingAssistantConversation(input);
   }
 
-  if (intent === 'CHANGE_CANCEL' || intent === 'HUMAN') {
+  if (intent === 'HUMAN') {
     return continueLandingAssistantHandoff({
       landing: input.landing,
       thread,
       metadata: nextMetadata,
       preview: messageText,
     });
+  }
+
+  if (intent === 'CHANGE_CANCEL') {
+    await promptReservationLookupByPhone({
+      landing: input.landing,
+      threadId: thread.id,
+      metadata: nextMetadata,
+      cuentaId,
+      step: 'AWAITING_PHONE_FOR_MODIFY',
+    });
+    return getLandingAssistantConversation(input);
   }
 
   await updateThreadMetadata(thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);

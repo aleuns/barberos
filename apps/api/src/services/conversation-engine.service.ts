@@ -685,6 +685,35 @@ function serializeConversationThread(thread: {
   };
 }
 
+function shouldHideExpiredBotOnlyLandingAssistantThread(thread: {
+  channel: string;
+  mode: string;
+  metadataJson: Prisma.JsonValue | null;
+  messages?: Array<{ actorKind?: string | null }>;
+}) {
+  if (thread.channel !== 'LANDING_ASSISTANT') {
+    return false;
+  }
+
+  if (thread.mode === ConversationModeType.HANDOFF_REQUESTED || thread.mode === ConversationModeType.HUMAN_ACTIVE) {
+    return false;
+  }
+
+  const metadata = thread.metadataJson && typeof thread.metadataJson === 'object' && !Array.isArray(thread.metadataJson)
+    ? thread.metadataJson as Record<string, unknown>
+    : null;
+  const session = metadata?.session && typeof metadata.session === 'object' && !Array.isArray(metadata.session)
+    ? metadata.session as Record<string, unknown>
+    : null;
+  const hasAssociatedOperation = typeof metadata?.publicTurnoId === 'string' || typeof metadata?.publicBookingRequestId === 'string';
+
+  if (session?.status !== 'EXPIRED' || session?.closeReason !== 'INACTIVITY' || hasAssociatedOperation) {
+    return false;
+  }
+
+  return !(thread.messages ?? []).some((message) => message.actorKind === ConversationParticipantKind.OWNER);
+}
+
 async function resolveExistingThreadContext(externalContactKey: string) {
   const thread = await prisma.conversationThread.findUnique({
     where: { externalContactKey },
@@ -1285,7 +1314,8 @@ export async function listConversationThreads(input?: {
     }),
   ]);
 
-  const threadIds = items.map((item) => item.id);
+  const visibleItems = items.filter((item) => !shouldHideExpiredBotOnlyLandingAssistantThread(item));
+  const threadIds = visibleItems.map((item) => item.id);
   const requestIds = items
     .map((item) => item.bookingSession?.createdPublicBookingRequestId ?? null)
     .filter((value): value is string => Boolean(value));
@@ -1385,7 +1415,7 @@ export async function listConversationThreads(input?: {
   );
 
   return {
-    items: items.map((item) => {
+    items: visibleItems.map((item) => {
       const metadata = extractConversationThreadMetadata(item.metadataJson);
       const request = (item.bookingSession?.createdPublicBookingRequestId
         ? requestById.get(item.bookingSession.createdPublicBookingRequestId)

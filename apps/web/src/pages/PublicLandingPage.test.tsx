@@ -103,15 +103,14 @@ function buildPublicLandingResponse(overrides?: Partial<Record<string, unknown>>
       assistant: {
         enabled: false,
         assistantName: 'Brisa',
-        welcomeMessage: 'Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?',
+        welcomeMessage: 'Hola, soy Brisa. ¿En qué te puedo ayudar?',
         collapsedHelpText: '¿Necesitás ayuda?',
         handoffEnabled: true,
         askPhoneBeforeHandoff: true,
         defaultPrimaryOptions: [
           'Reservar turno',
-          'Ver servicios y precios',
-          'Cambiar o cancelar turno',
-          'Consultar horarios',
+          'Modificar reserva',
+          'Cancelar reserva',
           'Hablar con el salón',
         ],
         accentColor: '#9a5a2b',
@@ -314,13 +313,17 @@ function renderPublicLanding(
       return Promise.resolve({ data: response });
     }
 
-    if (url.startsWith('/public/landing/by-slug/josefina/availability?')) {
-      return Promise.resolve({ data: buildAvailabilityResponse({ mode: response.landing.booking.mode }) });
-    }
-
     const customResponse = options?.onGet?.(url);
     if (customResponse) {
       return customResponse;
+    }
+
+    if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1') {
+      return Promise.resolve({ data: buildAssistantConversationPayload(response) });
+    }
+
+    if (url.startsWith('/public/landing/by-slug/josefina/availability?')) {
+      return Promise.resolve({ data: buildAvailabilityResponse({ mode: response.landing.booking.mode }) });
     }
 
     throw new Error(`Unexpected GET ${url}`);
@@ -471,10 +474,255 @@ describe('PublicLandingPage', () => {
     const widget = await screen.findByTestId('landing-assistant-widget');
     expect(await screen.findByText('Brisa')).toBeTruthy();
     expect(screen.getByText(/Rulos Josefina · atención por landing/i)).toBeTruthy();
-    expect(screen.getAllByText('Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Hola, soy Brisa. ¿En qué te puedo ayudar?').length).toBeGreaterThan(0);
     expect(within(widget).getByRole('button', { name: 'Reservar turno' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Modificar reserva' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Cancelar reserva' })).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Hablar con el salón' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Reservar turno' }).className).toContain('rounded-full');
     expectAssistantVisualState('GREETING');
+  });
+
+  it('click en modificar reserva pide WhatsApp antes de buscar reservas', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Modificar reserva') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                conversation: {
+                  metadata: {
+                    state: 'IDLE',
+                    lastIntent: 'MODIFY_BOOKING',
+                  },
+                },
+                messages: [{
+                  id: 'assistant-modify-phone',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Decime tu WhatsApp para buscar tus reservas.',
+                  visualState: 'ALERT',
+                  quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                  createdAt: '2026-07-03T10:00:02.000Z',
+                }],
+              }),
+            });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Modificar reserva' }));
+    expect(await within(widget).findByText('Decime tu WhatsApp para buscar tus reservas.')).toBeTruthy();
+  });
+
+  it('click en cancelar reserva pide WhatsApp antes de continuar', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Cancelar reserva') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                conversation: {
+                  metadata: {
+                    state: 'IDLE',
+                    lastIntent: 'CANCEL_EXISTING_BOOKING',
+                  },
+                },
+                messages: [{
+                  id: 'assistant-cancel-phone',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Decime tu WhatsApp para buscar tus reservas.',
+                  visualState: 'ALERT',
+                  quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                  createdAt: '2026-07-03T10:00:02.000Z',
+                }],
+              }),
+            });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cancelar reserva' }));
+    expect(await within(widget).findByText('Decime tu WhatsApp para buscar tus reservas.')).toBeTruthy();
+  });
+
+  it('si hay una reserva cancelable muestra resumen y opción de confirmar cancelación', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Cancelar reserva') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                messages: [{
+                  id: 'assistant-cancel-phone',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Decime tu WhatsApp para buscar tus reservas.',
+                  visualState: 'ALERT',
+                  quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+                  createdAt: '2026-07-03T10:00:02.000Z',
+                }],
+              }),
+            });
+          }
+
+          if (payload.text === '+54 9 291 123 4567') {
+            return Promise.resolve({
+              data: buildAssistantConversationPayload(response, {
+                messages: [{
+                  id: 'assistant-cancel-confirm',
+                  direction: 'OUTBOUND',
+                  senderType: 'BOT',
+                  textBody: 'Encontré esta reserva:\nCorte y lavado\nmartes 8 de julio 10:00\nSucursal Principal\nProfesional: Lucia Gomez\n\n¿Querés cancelarla?',
+                  visualState: 'WAITING',
+                  quickActions: [
+                    { id: 'CONFIRM_CANCELLATION', label: 'Sí, cancelar reserva' },
+                    { id: 'KEEP_RESERVATION', label: 'No, mantener reserva' },
+                    { id: 'HUMAN', label: 'Hablar con el salón' },
+                  ],
+                  createdAt: '2026-07-03T10:00:03.000Z',
+                }],
+              }),
+            });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cancelar reserva' }));
+    await within(widget).findByText('Decime tu WhatsApp para buscar tus reservas.');
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+
+    expect(await within(widget).findByText(/Encontré esta reserva:/i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Sí, cancelar reserva' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'No, mantener reserva' })).toBeTruthy();
+  });
+
+  it('tras cancelación exitosa muestra éxito y no inicia handoff automático', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Cancelar reserva') {
+            return Promise.resolve({ data: buildAssistantConversationPayload(response, { messages: [{ id: 'assistant-cancel-phone', direction: 'OUTBOUND', senderType: 'BOT', textBody: 'Decime tu WhatsApp para buscar tus reservas.', visualState: 'ALERT', quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }], createdAt: '2026-07-03T10:00:02.000Z' }] }) });
+          }
+          if (payload.text === '+54 9 291 123 4567') {
+            return Promise.resolve({ data: buildAssistantConversationPayload(response, { messages: [{ id: 'assistant-cancel-confirm', direction: 'OUTBOUND', senderType: 'BOT', textBody: 'Encontré esta reserva:\nCorte y lavado\nmartes 8 de julio 10:00\nSucursal Principal\nProfesional: Lucia Gomez\n\n¿Querés cancelarla?', visualState: 'WAITING', quickActions: [{ id: 'CONFIRM_CANCELLATION', label: 'Sí, cancelar reserva' }, { id: 'KEEP_RESERVATION', label: 'No, mantener reserva' }, { id: 'HUMAN', label: 'Hablar con el salón' }], createdAt: '2026-07-03T10:00:03.000Z' }] }) });
+          }
+          if (payload.text === 'Sí, cancelar reserva') {
+            return Promise.resolve({ data: buildAssistantConversationPayload(response, { conversation: { mode: 'BOT_ACTIVE' }, messages: [{ id: 'assistant-cancel-success', direction: 'OUTBOUND', senderType: 'BOT', textBody: 'Listo, cancelé tu turno del martes 8 de julio a las 10:00.', visualState: 'SUCCESS', quickActions: [{ id: 'BOOK_ANOTHER', label: 'Reservar nuevo turno' }, { id: 'HUMAN', label: 'Hablar con el salón' }], createdAt: '2026-07-03T10:00:04.000Z' }] }) });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cancelar reserva' }));
+    await within(widget).findByText('Decime tu WhatsApp para buscar tus reservas.');
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+    fireEvent.click(await within(widget).findByRole('button', { name: 'Sí, cancelar reserva' }));
+
+    expect(await within(widget).findByText(/Listo, cancelé tu turno/i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Reservar nuevo turno' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hablar con el salón' })).toBeTruthy();
+    expect(within(widget).queryByText(/te derivo con el salón/i)).toBeNull();
+  });
+
+  it('si no hay reservas cancelables informa el vacío y ofrece reservar nuevo turno o hablar con el salón', async () => {
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === 'Cancelar reserva') {
+            return Promise.resolve({ data: buildAssistantConversationPayload(response, { messages: [{ id: 'assistant-cancel-phone', direction: 'OUTBOUND', senderType: 'BOT', textBody: 'Decime tu WhatsApp para buscar tus reservas.', visualState: 'ALERT', quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }], createdAt: '2026-07-03T10:00:02.000Z' }] }) });
+          }
+          if (payload.text === '+54 9 291 123 4567') {
+            return Promise.resolve({ data: buildAssistantConversationPayload(response, { messages: [{ id: 'assistant-cancel-empty', direction: 'OUTBOUND', senderType: 'BOT', textBody: 'No encontré reservas activas para cancelar con ese WhatsApp.', visualState: 'PROBLEM', quickActions: [{ id: 'BOOK_ANOTHER', label: 'Reservar nuevo turno' }, { id: 'HUMAN', label: 'Hablar con el salón' }], createdAt: '2026-07-03T10:00:03.000Z' }] }) });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Cancelar reserva' }));
+    await within(widget).findByText('Decime tu WhatsApp para buscar tus reservas.');
+    fireEvent.change(within(widget).getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(within(widget).getByRole('button', { name: 'Enviar mensaje al asistente' }));
+
+    expect(await within(widget).findByText('No encontré reservas activas para cancelar con ese WhatsApp.')).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Reservar nuevo turno' })).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Hablar con el salón' })).toBeTruthy();
   });
 
   it('si no hay GIF neutral muestra fallback sin romper', async () => {
@@ -739,8 +987,8 @@ describe('PublicLandingPage', () => {
 
     expect(await within(widget).findByText(/Elegí una fecha:/i)).toBeTruthy();
     expect(within(widget).queryByRole('button', { name: 'Reservar turno' })).toBeNull();
-    expect(within(widget).queryByRole('button', { name: 'Ver servicios y precios' })).toBeNull();
-    expect(within(widget).queryByRole('button', { name: 'Cambiar o cancelar turno' })).toBeNull();
+    expect(within(widget).queryByRole('button', { name: 'Modificar reserva' })).toBeNull();
+    expect(within(widget).queryByRole('button', { name: 'Cancelar reserva' })).toBeNull();
   });
 
   it('hace polling y muestra la respuesta del staff cuando el salón toma la conversación', async () => {
@@ -846,6 +1094,89 @@ describe('PublicLandingPage', () => {
 
     await waitFor(() => expect(screen.getByText('Ahora te responde el salón.')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('Hola, soy Carla del salón. Ya te ayudamos por acá.')).toBeTruthy());
+  });
+
+  it('muestra aviso de cierre por inactividad y permite seguir conversando', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+
+    renderPublicLanding(response, {
+      onPost: (url, body) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages') {
+          const payload = body as { text?: string };
+          if (payload.text === '__KEEPALIVE__') {
+            return Promise.resolve({ data: buildAssistantConversationPayload(response) });
+          }
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
+
+    expect(within(widget).getByText('Por seguridad y para mantener ordenado el chat, voy a cerrar esta sesión en unos segundos. Si querés seguir, escribime o tocá una opción.')).toBeTruthy();
+    fireEvent.click(within(widget).getByRole('button', { name: 'Seguir conversando' }));
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages', {
+      sessionToken: 'session-token-1',
+      text: '__KEEPALIVE__',
+    }));
+    expect(within(widget).queryByText(/voy a cerrar esta sesión/i)).toBeNull();
+  });
+
+  it('cierra la sesión por inactividad, limpia el chat y al reabrir crea una conversación nueva', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    const response = buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    });
+    let createCount = 0;
+
+    renderPublicLanding(response, {
+      onPost: (url) => {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations') {
+          createCount += 1;
+          return Promise.resolve({
+            data: buildAssistantConversationPayload(response, {
+              conversation: {
+                id: `conversation-${createCount}`,
+                sessionToken: `session-token-${createCount}`,
+              },
+            }),
+          });
+        }
+
+        return undefined;
+      },
+    });
+
+    const widget = await openAssistantWidget();
+    await vi.advanceTimersByTimeAsync((4 * 60 * 1000) + (30 * 1000));
+
+    expect(within(widget).getByText('Sesión finalizada por inactividad. Abrí Brisa cuando quieras y empezamos de nuevo.')).toBeTruthy();
+    expect(window.localStorage.getItem('landing-assistant-session:josefina')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Minimizar asistente de landing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir asistente de landing' }));
+
+    await waitFor(() => expect(createCount).toBe(2));
+    expect(await within(screen.getByTestId('landing-assistant-widget')).findByText('Hola, soy Brisa. ¿En qué te puedo ayudar?')).toBeTruthy();
   });
 
   it('recorre el camino feliz de Reservar turno en LANDING_ASSISTANT sin login ni pago', async () => {
@@ -1122,7 +1453,7 @@ describe('PublicLandingPage', () => {
     });
 
     const widget = await openAssistantWidget();
-    expect(within(widget).getAllByText('Hola. Soy el asistente del salón. ¿En qué te puedo ayudar hoy?').length).toBeGreaterThan(0);
+    expect(within(widget).getAllByText('Hola, soy Brisa. ¿En qué te puedo ayudar?').length).toBeGreaterThan(0);
     expect(within(widget).getByRole('button', { name: 'Reservar turno' })).toBeTruthy();
 
     fireEvent.click(within(widget).getByRole('button', { name: 'Reservar turno' }));

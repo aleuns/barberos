@@ -1430,9 +1430,8 @@ export const landingAssistantPlatformConfigSchema = z.object({
   collapsedTooltip: z.string().trim().max(120).default('¿Necesitás ayuda?'),
   defaultPrimaryOptions: z.array(z.string().trim().min(1).max(80)).max(8).default([
     'Reservar turno',
-    'Ver servicios y precios',
-    'Cambiar o cancelar turno',
-    'Consultar horarios',
+    'Modificar reserva',
+    'Cancelar reserva',
     'Hablar con el salón',
   ]),
   handoffEnabledByDefault: z.boolean().default(true),
@@ -1461,9 +1460,8 @@ export const landingAssistantPublicConfigSchema = z.object({
   askPhoneBeforeHandoff: z.boolean().default(true),
   defaultPrimaryOptions: z.array(z.string().trim().min(1).max(80)).max(8).default([
     'Reservar turno',
-    'Ver servicios y precios',
-    'Cambiar o cancelar turno',
-    'Consultar horarios',
+    'Modificar reserva',
+    'Cancelar reserva',
     'Hablar con el salón',
   ]),
   accentColor: z.string().trim().max(20).optional().nullable(),

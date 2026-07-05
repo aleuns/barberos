@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircleMore, Send, X } from 'lucide-react';
 import { api, resolveAssetUrl } from '../../lib/api';
 
@@ -75,6 +75,11 @@ type VisualStateDescriptor = {
 };
 
 const storagePrefix = 'landing-assistant-session';
+const inactivityWarningAfterMs = 4 * 60 * 1000;
+const inactivityCloseGraceMs = 30 * 1000;
+
+const sessionWarningMessage = 'Por seguridad y para mantener ordenado el chat, voy a cerrar esta sesión en unos segundos. Si querés seguir, escribime o tocá una opción.';
+const sessionClosedMessage = 'Sesión finalizada por inactividad. Abrí Brisa cuando quieras y empezamos de nuevo.';
 
 function readStoredSession(slug: string): StoredLandingAssistantSession | null {
   if (typeof window === 'undefined') {
@@ -108,6 +113,14 @@ function writeStoredSession(slug: string, value: StoredLandingAssistantSession) 
   }
 
   window.localStorage.setItem(`${storagePrefix}:${slug}`, JSON.stringify(value));
+}
+
+function clearStoredSession(slug: string) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  window.localStorage.removeItem(`${storagePrefix}:${slug}`);
 }
 
 function createEphemeralSessionId() {
@@ -198,6 +211,7 @@ function isCompactQuickAction(action: { id: string; label: string }) {
   return action.id.startsWith('DATE_OPTION:')
     || action.id === 'OTHER_DATE'
     || action.id === 'MORE_SLOTS'
+    || action.id === 'CONTINUE_SESSION'
     || /^\d{2}:\d{2}(?:\s·\s.+)?$/u.test(action.label);
 }
 
@@ -229,6 +243,11 @@ export function LandingAssistantWidget({
   const [session, setSession] = useState<StoredLandingAssistantSession | null>(() => readStoredSession(slug));
   const [conversation, setConversation] = useState<AssistantConversation | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [showSessionWarning, setShowSessionWarning] = useState(false);
+  const [requiresFreshConversation, setRequiresFreshConversation] = useState(false);
+  const [closedNotice, setClosedNotice] = useState<string | null>(null);
+  const [activityTick, setActivityTick] = useState(0);
+  const lastKnownMessageIdRef = useRef<string | null>(null);
 
   const accentColor = assistant.accentColor || '#9a5a2b';
   const lastAssistantMessage = useMemo(
@@ -242,7 +261,15 @@ export function LandingAssistantWidget({
   const widgetVisualAsset = resolveAssetForState(widgetVisualState, conversation?.visualAssets ?? assistant.assets);
   const widgetVisualDescriptor = getVisualStateDescriptor(widgetVisualState);
   const visibleQuickActions = useMemo(() => {
+    if (showSessionWarning) {
+      return [{ id: 'CONTINUE_SESSION', label: 'Seguir conversando' }];
+    }
+
     if (conversation?.mode === 'HANDOFF_REQUESTED' || conversation?.mode === 'HUMAN_ACTIVE' || conversation?.mode === 'RESOLVED') {
+      return [] as Array<{ id: string; label: string }>;
+    }
+
+    if (requiresFreshConversation) {
       return [] as Array<{ id: string; label: string }>;
     }
 
@@ -255,22 +282,60 @@ export function LandingAssistantWidget({
     }
 
     return assistant.defaultPrimaryOptions.map((label, index) => ({ id: `DEFAULT_${index + 1}`, label }));
-  }, [assistant.defaultPrimaryOptions, conversation?.mode, lastAssistantMessage?.quickActions]);
+  }, [assistant.defaultPrimaryOptions, conversation?.mode, lastAssistantMessage?.quickActions, requiresFreshConversation, showSessionWarning]);
 
-  async function refreshConversation(currentSession: StoredLandingAssistantSession) {
-    const response = await api.get<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}`, {
-      params: { sessionToken: currentSession.sessionToken },
-    });
-
-    setConversation(response.data.conversation);
-    setMessages(response.data.messages ?? []);
+  function markSessionActivity() {
+    setShowSessionWarning(false);
+    setClosedNotice(null);
+    setActivityTick((current) => current + 1);
   }
 
-  async function ensureConversation() {
+  function clearConversationSession(options?: { preserveOpen?: boolean; notice?: string | null; requireRestart?: boolean }) {
+    clearStoredSession(slug);
+    setSession(null);
+    setConversation(null);
+    setMessages([]);
+    setDraft('');
+    setShowSessionWarning(false);
+    setClosedNotice(options?.notice ?? null);
+    setRequiresFreshConversation(options?.requireRestart ?? true);
+    lastKnownMessageIdRef.current = null;
+    if (!options?.preserveOpen) {
+      setOpen(false);
+    }
+  }
+
+  async function refreshConversation(currentSession: StoredLandingAssistantSession) {
+    try {
+      const response = await api.get<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}`, {
+        params: { sessionToken: currentSession.sessionToken },
+      });
+
+      const nextMessages = response.data.messages ?? [];
+      const nextLastMessageId = nextMessages.at(-1)?.id ?? null;
+      if (nextLastMessageId && lastKnownMessageIdRef.current && nextLastMessageId !== lastKnownMessageIdRef.current) {
+        markSessionActivity();
+      }
+      lastKnownMessageIdRef.current = nextLastMessageId;
+      setConversation(response.data.conversation);
+      setMessages(nextMessages);
+      return response;
+    } catch (loadError) {
+      const responseStatus = (loadError as { response?: { status?: number } })?.response?.status;
+      if (responseStatus === 410) {
+        clearConversationSession({ preserveOpen: true, notice: sessionClosedMessage, requireRestart: true });
+        return null;
+      }
+
+      throw loadError;
+    }
+  }
+
+  async function ensureConversation(forceFresh = false) {
     setLoading(true);
     setError(null);
     try {
-      const effectiveSession = session ?? {
+      const effectiveSession = !forceFresh && session ? session : {
         sessionId: createEphemeralSessionId(),
         conversationId: '',
         sessionToken: '',
@@ -288,6 +353,9 @@ export function LandingAssistantWidget({
       setSession(nextSession);
       setConversation(nextConversation);
       setMessages(response.data.messages ?? []);
+      lastKnownMessageIdRef.current = (response.data.messages ?? []).at(-1)?.id ?? null;
+      setRequiresFreshConversation(false);
+      markSessionActivity();
       return nextSession;
     } catch (loadError) {
       setError('No pudimos iniciar el asistente ahora. Intentá nuevamente en unos minutos.');
@@ -302,6 +370,10 @@ export function LandingAssistantWidget({
       return;
     }
 
+    if (requiresFreshConversation) {
+      return;
+    }
+
     if (!session?.conversationId || !session.sessionToken) {
       void ensureConversation();
       return;
@@ -310,7 +382,7 @@ export function LandingAssistantWidget({
     void refreshConversation(session).catch(() => {
       setError('No pudimos actualizar la conversación.');
     });
-  }, [assistant.enabled, open, session?.conversationId, session?.sessionToken]);
+  }, [assistant.enabled, open, requiresFreshConversation, session?.conversationId, session?.sessionToken]);
 
   useEffect(() => {
     if (!open || !session?.conversationId || !session.sessionToken) {
@@ -330,6 +402,25 @@ export function LandingAssistantWidget({
     return () => window.clearInterval(intervalId);
   }, [conversation?.mode, open, session]);
 
+  useEffect(() => {
+    if (!open || !session?.conversationId || !session.sessionToken || requiresFreshConversation) {
+      return;
+    }
+
+    const warningTimeout = window.setTimeout(() => {
+      setShowSessionWarning(true);
+    }, inactivityWarningAfterMs);
+
+    const closeTimeout = window.setTimeout(() => {
+      clearConversationSession({ preserveOpen: true, notice: sessionClosedMessage, requireRestart: true });
+    }, inactivityWarningAfterMs + inactivityCloseGraceMs);
+
+    return () => {
+      window.clearTimeout(warningTimeout);
+      window.clearTimeout(closeTimeout);
+    };
+  }, [activityTick, open, requiresFreshConversation, session?.conversationId, session?.sessionToken]);
+
   if (!assistant.enabled) {
     return null;
   }
@@ -341,6 +432,10 @@ export function LandingAssistantWidget({
     }
 
     let currentSession = session;
+    if (requiresFreshConversation) {
+      return;
+    }
+
     if (!currentSession?.conversationId || !currentSession.sessionToken) {
       currentSession = await ensureConversation();
       if (!currentSession?.conversationId || !currentSession.sessionToken) {
@@ -350,6 +445,7 @@ export function LandingAssistantWidget({
 
     setSending(true);
     setError(null);
+    markSessionActivity();
     try {
       const response = conversation?.metadata?.state === 'AWAITING_PHONE'
         ? await api.post<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}/handoff`, {
@@ -362,10 +458,18 @@ export function LandingAssistantWidget({
           sessionToken: currentSession.sessionToken,
           text: normalizedText,
         });
+      lastKnownMessageIdRef.current = (response.data.messages ?? []).at(-1)?.id ?? null;
       setConversation(response.data.conversation);
       setMessages(response.data.messages ?? []);
       setDraft('');
-    } catch {
+      markSessionActivity();
+    } catch (sendError) {
+      const responseStatus = (sendError as { response?: { status?: number } })?.response?.status;
+      if (responseStatus === 410) {
+        clearConversationSession({ preserveOpen: true, notice: sessionClosedMessage, requireRestart: true });
+        return;
+      }
+
       setError('No pudimos enviar tu mensaje. Intentá nuevamente.');
     } finally {
       setSending(false);
@@ -373,6 +477,11 @@ export function LandingAssistantWidget({
   }
 
   function handleQuickAction(action: { id: string; label: string }) {
+    if (action.id === 'CONTINUE_SESSION') {
+      void handleSendMessage('__KEEPALIVE__');
+      return;
+    }
+
     if (action.id === 'OPEN_WHATSAPP' && openWhatsappUrl) {
       window.open(openWhatsappUrl, '_blank', 'noopener,noreferrer');
       return;
@@ -384,6 +493,17 @@ export function LandingAssistantWidget({
     }
 
     void handleSendMessage(action.label);
+  }
+
+  function handleToggleOpen() {
+    setOpen((current) => {
+      const nextOpen = !current;
+      if (nextOpen && requiresFreshConversation) {
+        setRequiresFreshConversation(false);
+        setClosedNotice(null);
+      }
+      return nextOpen;
+    });
   }
 
   return (
@@ -426,7 +546,7 @@ export function LandingAssistantWidget({
             {loading && messages.length === 0 ? <p className="text-sm text-stone-500">Iniciando asistente...</p> : null}
             {!loading && messages.length === 0 ? (
               <div className="rounded-[1.25rem] rounded-bl-md border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
-                <p>{assistant.welcomeMessage}</p>
+                <p>{closedNotice ?? assistant.welcomeMessage}</p>
               </div>
             ) : null}
             {messages.map((message) => (
@@ -438,6 +558,13 @@ export function LandingAssistantWidget({
                 </div>
               </div>
             ))}
+            {showSessionWarning ? (
+              <div className="flex justify-start">
+                <div className="max-w-[85%] rounded-[1.25rem] rounded-bl-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                  <p>{sessionWarningMessage}</p>
+                </div>
+              </div>
+            ) : null}
             {error ? <p className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
           </div>
 
@@ -468,7 +595,7 @@ export function LandingAssistantWidget({
               />
               <button
                 type="button"
-                disabled={sending || loading || !draft.trim() || !session?.conversationId}
+                disabled={sending || loading || !draft.trim() || !session?.conversationId || requiresFreshConversation}
                 className="grid h-[52px] w-[52px] place-items-center rounded-2xl text-white disabled:cursor-not-allowed disabled:opacity-50"
                 style={{ backgroundColor: accentColor }}
                 onClick={() => void handleSendMessage(draft)}
@@ -485,7 +612,7 @@ export function LandingAssistantWidget({
         {assistant.collapsedHelpText ? (
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={handleToggleOpen}
             className="hidden rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-medium text-stone-700 shadow-lg sm:block"
           >
             {assistant.collapsedHelpText}
@@ -493,7 +620,7 @@ export function LandingAssistantWidget({
         ) : null}
         <button
           type="button"
-          onClick={() => setOpen((current) => !current)}
+          onClick={handleToggleOpen}
           className={`grid h-14 w-14 place-items-center overflow-hidden rounded-full border border-white/80 shadow-[0_18px_48px_rgba(28,20,12,0.24)] transition-all duration-300 ${widgetVisualDescriptor.ringClass}`}
           aria-label={open ? 'Minimizar asistente de landing' : 'Abrir asistente de landing'}
           data-testid="landing-assistant-toggle"
