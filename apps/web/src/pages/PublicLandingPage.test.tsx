@@ -473,7 +473,7 @@ describe('PublicLandingPage', () => {
 
     const widget = await screen.findByTestId('landing-assistant-widget');
     expect(await screen.findByText('Brisa')).toBeTruthy();
-    expect(screen.getByText(/Rulos Josefina · atención por landing/i)).toBeTruthy();
+    expect(screen.getByText(/Rulos Josefina · asistente del salón/i)).toBeTruthy();
     expect(screen.getAllByText('Hola, soy Brisa. ¿En qué te puedo ayudar?').length).toBeGreaterThan(0);
     expect(within(widget).getByRole('button', { name: 'Reservar turno' })).toBeTruthy();
     expect(within(widget).getByRole('button', { name: 'Modificar reserva' })).toBeTruthy();
@@ -552,6 +552,56 @@ describe('PublicLandingPage', () => {
     await openAssistantWidget();
 
     expect(focusSpy).not.toHaveBeenCalled();
+  });
+
+  it('abre Brisa en mobile como bottom sheet con bienvenida visible y bloquea el scroll del body', async () => {
+    stubMatchMedia(true);
+
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    }));
+
+    const widget = await openAssistantWidget();
+    expect(widget.getAttribute('data-mobile-sheet')).toBe('true');
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(screen.getByRole('dialog', { name: 'Brisa' })).toBeTruthy();
+    expect(within(widget).getByTestId('landing-assistant-initial-context')).toBeTruthy();
+    expect(within(widget).getByText('Hola, soy tu asistente del salón. ¿En qué te puedo ayudar?')).toBeTruthy();
+    expect(within(widget).getByText(/Rulos Josefina · asistente del salón/i)).toBeTruthy();
+    expect(within(widget).getByRole('button', { name: 'Reservar turno' })).toBeTruthy();
+    expect(within(widget).queryByTestId('landing-assistant-toggle')).toBeNull();
+
+    fireEvent.click(within(widget).getByRole('button', { name: /cerrar/i }));
+    await waitFor(() => expect(document.body.style.overflow).toBe(''));
+  });
+
+  it('en el estado inicial mobile no autoscrollea ocultando la bienvenida', async () => {
+    stubMatchMedia(true);
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    renderPublicLanding(buildPublicLandingResponse({
+      landing: {
+        ...buildPublicLandingResponse().landing,
+        assistant: {
+          ...buildPublicLandingResponse().landing.assistant,
+          enabled: true,
+        },
+      },
+    }));
+
+    const widget = await openAssistantWidget();
+    const scrollArea = within(widget).getByTestId('landing-assistant-scroll-area');
+
+    await waitFor(() => expect(scrollArea.scrollTop).toBe(0));
+    expect(within(widget).getByTestId('landing-assistant-initial-context')).toBeTruthy();
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
   });
 
   it('click en modificar reserva pide WhatsApp antes de buscar reservas', async () => {

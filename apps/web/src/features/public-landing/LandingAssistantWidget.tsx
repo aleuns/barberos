@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircleMore, Send, X } from 'lucide-react';
 import { api, resolveAssetUrl } from '../../lib/api';
+import { useIsMobileLayout } from '../../shared/hooks/useIsMobileLayout';
 
 type LandingAssistantVisualState = 'GREETING' | 'RESTING' | 'WAITING' | 'ALERT' | 'RESPONDING' | 'SCARED' | 'PROBLEM' | 'SUCCESS';
 
@@ -255,6 +256,7 @@ export function LandingAssistantWidget({
   openWhatsappUrl?: string | null;
 }) {
   const assistantSurfaceColor = '#ecebe7';
+  const isMobileLayout = useIsMobileLayout();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -316,6 +318,17 @@ export function LandingAssistantWidget({
     () => visibleQuickActions.filter((action) => action.actionGroup === 'secondary'),
     [visibleQuickActions],
   );
+  const hasCustomerMessages = useMemo(
+    () => messages.some((message) => message.direction === 'INBOUND' || message.senderType === 'CUSTOMER'),
+    [messages],
+  );
+  const isInitialPresentation = !requiresFreshConversation
+    && !showSessionWarning
+    && !closedNotice
+    && !conversation?.metadata?.booking
+    && !conversation?.metadata?.lastIntent
+    && !hasCustomerMessages
+    && messages.length <= 1;
 
   function markSessionActivity() {
     setShowSessionWarning(false);
@@ -505,12 +518,37 @@ export function LandingAssistantWidget({
   }, [open]);
 
   useEffect(() => {
+    if (!open || !isMobileLayout) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isMobileLayout, open]);
+
+  useEffect(() => {
     if (!open) {
       return;
     }
 
+    const scrollArea = scrollAreaRef.current;
+    if (!scrollArea) {
+      return;
+    }
+
+    if (isInitialPresentation) {
+      scrollArea.scrollTop = 0;
+      shouldStickToBottomRef.current = true;
+      forceNextScrollRef.current = false;
+      return;
+    }
+
     scheduleScrollToLatestContent(forceNextScrollRef.current);
-  }, [open, messages.length, lastAssistantMessage?.id, primaryQuickActions.length, secondaryQuickActions.length, showSessionWarning, error, loading]);
+  }, [open, messages.length, lastAssistantMessage?.id, primaryQuickActions.length, secondaryQuickActions.length, showSessionWarning, error, loading, isInitialPresentation]);
 
   if (!assistant.enabled) {
     return null;
@@ -604,11 +642,36 @@ export function LandingAssistantWidget({
     });
   }
 
+  const isMobileSheet = open && isMobileLayout;
+  const widgetRootClassName = isMobileLayout
+    ? 'pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-end gap-3'
+    : 'pointer-events-none fixed bottom-20 right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6';
+  const widgetRootStyle = isMobileSheet
+    ? undefined
+    : (viewportInset > 0 ? { bottom: `${viewportInset + 16}px` } : undefined);
+  const mobilePanelStyle = isMobileSheet
+    ? {
+        height: 'min(42rem, calc(100dvh - env(safe-area-inset-top, 0px) - 0.75rem))',
+        maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - 0.75rem)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+      }
+    : undefined;
+
   return (
-    <div className="pointer-events-none fixed bottom-20 right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6" data-testid="landing-assistant-widget" data-visual-state={widgetVisualState} style={viewportInset > 0 ? { bottom: `${viewportInset + 16}px` } : undefined}>
+    <div className={widgetRootClassName} data-testid="landing-assistant-widget" data-visual-state={widgetVisualState} data-mobile-sheet={isMobileSheet ? 'true' : 'false'} style={widgetRootStyle}>
+      {isMobileSheet ? <div className="pointer-events-auto fixed inset-0 z-40 bg-black/28" aria-hidden="true" /> : null}
       {open ? (
-        <div className="pointer-events-auto w-[min(26rem,calc(100vw-1rem))] overflow-hidden rounded-[1.75rem] border border-stone-200 bg-white shadow-[0_24px_70px_rgba(28,20,12,0.22)] sm:w-[min(26rem,calc(100vw-1rem))]">
-          <div className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-3 transition-colors duration-300" style={{ backgroundColor: `${accentColor}14` }}>
+        <div
+          role="dialog"
+          aria-modal={isMobileSheet ? 'true' : 'false'}
+          aria-label="Brisa"
+          className={isMobileSheet
+            ? 'pointer-events-auto fixed inset-x-0 bottom-0 z-50 flex w-full flex-col overflow-hidden rounded-t-[2rem] border border-stone-200 bg-white shadow-[0_-18px_48px_rgba(28,20,12,0.22)]'
+            : 'pointer-events-auto w-[min(26rem,calc(100vw-1rem))] overflow-hidden rounded-[1.75rem] border border-stone-200 bg-white shadow-[0_24px_70px_rgba(28,20,12,0.22)] sm:w-[min(26rem,calc(100vw-1rem))]'}
+          style={mobilePanelStyle}
+        >
+          {isMobileSheet ? <div className="mx-auto mt-2 h-1.5 w-14 shrink-0 rounded-full bg-stone-300" aria-hidden="true" /> : null}
+          <div className="shrink-0 flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-3 transition-colors duration-300" style={{ backgroundColor: `${accentColor}14` }}>
             <div className="flex min-w-0 items-center gap-3">
               <div
                 className={`grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/90 transition-all duration-300 ${widgetVisualDescriptor.ringClass}`}
@@ -625,7 +688,7 @@ export function LandingAssistantWidget({
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-ink">{conversation?.assistantName ?? assistant.assistantName}</p>
                 <div className="flex min-w-0 items-center gap-2 text-xs text-stone-500">
-                  <p className="truncate">{salonName ? `${salonName} · atención por landing` : 'Chats, asistente y atención del salón'}</p>
+                  <p className="truncate">{salonName ? `${salonName} · asistente del salón` : 'Asistente del salón'}</p>
                   <span
                     className={`hidden shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold sm:inline-flex ${widgetVisualDescriptor.toneClass}`}
                     data-testid="landing-assistant-status"
@@ -635,14 +698,22 @@ export function LandingAssistantWidget({
                 </div>
               </div>
             </div>
-            <button type="button" className="rounded-full border border-stone-300 bg-white p-2 text-stone-600" onClick={() => setOpen(false)}>
+            <button type="button" aria-label="Cerrar asistente de landing" className="rounded-full border border-stone-300 bg-white p-2 text-stone-600" onClick={() => setOpen(false)}>
               <X size={16} />
             </button>
           </div>
 
+          {isInitialPresentation ? (
+            <div className="shrink-0 border-b border-stone-200 bg-white px-4 py-3" data-testid="landing-assistant-initial-context">
+              <p className="text-sm font-medium text-ink">{closedNotice ?? 'Hola, soy tu asistente del salón. ¿En qué te puedo ayudar?'}</p>
+            </div>
+          ) : null}
+
           <div
             ref={scrollAreaRef}
-            className="max-h-[55vh] min-h-[18rem] space-y-3 overflow-y-auto px-4 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
+            className={isMobileSheet
+              ? 'min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))]'
+              : 'max-h-[55vh] min-h-[18rem] space-y-3 overflow-y-auto px-4 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))]'}
             style={{ backgroundColor: assistantSurfaceColor }}
             data-testid="landing-assistant-scroll-area"
             onScroll={(event) => {
@@ -650,7 +721,7 @@ export function LandingAssistantWidget({
             }}
           >
             {loading && messages.length === 0 ? <p className="text-sm text-stone-500">Iniciando asistente...</p> : null}
-            {!loading && messages.length === 0 ? (
+            {!loading && messages.length === 0 && !isInitialPresentation ? (
               <div className="rounded-[1.25rem] rounded-bl-md border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
                 <p>{closedNotice ?? assistant.welcomeMessage}</p>
               </div>
@@ -715,7 +786,7 @@ export function LandingAssistantWidget({
             <div ref={messagesEndRef} aria-hidden="true" className="h-px w-full" />
           </div>
 
-          <div className="border-t border-stone-200 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" style={{ backgroundColor: assistantSurfaceColor }}>
+          <div className="shrink-0 border-t border-stone-200 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]" style={{ backgroundColor: assistantSurfaceColor }}>
             <div className="flex items-end gap-2">
               <textarea
                 value={draft}
@@ -739,7 +810,7 @@ export function LandingAssistantWidget({
         </div>
       ) : null}
 
-      <div className="pointer-events-auto flex items-center gap-3">
+      {!isMobileSheet ? <div className="pointer-events-auto flex items-center gap-3">
         {assistant.collapsedHelpText ? (
           <button
             type="button"
@@ -766,7 +837,7 @@ export function LandingAssistantWidget({
             </div>
           )}
         </button>
-      </div>
+      </div> : null}
     </div>
   );
 }
