@@ -2193,7 +2193,7 @@ test('appointment_confirmed por email envía branding y evita duplicados', async
     data: { approvedTurnoId: turno.id },
   });
 
-  const sentEmails: Array<{ to: string; subject: string; html?: string; replyTo?: string }> = [];
+  const sentEmails: Array<{ to: string; subject: string; html?: string; text?: string; replyTo?: string }> = [];
   setMailSenderForTests(async (input) => {
     sentEmails.push(input);
     return {
@@ -2227,9 +2227,18 @@ test('appointment_confirmed por email envía branding y evita duplicados', async
     assert.equal(sentEmails.length, 1);
     assert.equal(sentEmails[0]?.to, 'cliente-confirmado@example.com');
     assert.match(sentEmails[0]?.subject ?? '', /confirmado/i);
-    assert.match(sentEmails[0]?.html ?? '', /Gestión de tu reserva/i);
+    assert.match(sentEmails[0]?.html ?? '', /Gestión de reserva/i);
+    assert.match(sentEmails[0]?.html ?? '', /Salon Norte/);
+    assert.match(sentEmails[0]?.html ?? '', /20\/08\/2026/);
+    assert.match(sentEmails[0]?.html ?? '', /14:00/);
+    assert.match(sentEmails[0]?.html ?? '', /Corte clásico/);
+    assert.match(sentEmails[0]?.html ?? '', /Barbero Principal/);
+    assert.match(sentEmails[0]?.html ?? '', /Ver mi reserva/);
+    assert.doesNotMatch(sentEmails[0]?.html ?? '', /app\.barberos\.fashion/);
+    assert.doesNotMatch(sentEmails[0]?.html ?? '', /undefined|null/);
     assert.match(sentEmails[0]?.html ?? '', /booking\//i);
     assert.match(sentEmails[0]?.replyTo ?? '', /turnos-salon@example.com/i);
+    assert.match(sentEmails[0]?.text ?? '', /Gestión online facilitada por Barberos\.Fashion/i);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CONFIRMATION_SENT'), 1);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CONFIRMATION_SKIPPED', 'APPOINTMENT_CONFIRMATION_ALREADY_SENT'), 1);
   } finally {
@@ -2295,7 +2304,7 @@ test('appointment_cancelled por email envía una sola vez', async () => {
     assert.equal(duplicateResult.reason, 'APPOINTMENT_CANCELLED_ALREADY_SENT');
     assert.equal(sentEmails.length, 1);
     assert.match(sentEmails[0]?.subject ?? '', /cancelado/i);
-    assert.match(sentEmails[0]?.text ?? '', /Estado actual: Cancelado/i);
+    assert.match(sentEmails[0]?.text ?? '', /Estado: Cancelado/i);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CANCELLED_SENT'), 1);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_CANCELLED_SKIPPED', 'APPOINTMENT_CANCELLED_ALREADY_SENT'), 1);
   } finally {
@@ -2371,7 +2380,7 @@ test('appointment_rescheduled por email usa eventKey para duplicados', async () 
     assert.equal(duplicateResult.reason, 'APPOINTMENT_RESCHEDULED_ALREADY_SENT');
     assert.equal(sentEmails.length, 1);
     assert.match(sentEmails[0]?.subject ?? '', /reprogramado/i);
-    assert.match(sentEmails[0]?.text ?? '', /Horario: 16:00/i);
+    assert.match(sentEmails[0]?.text ?? '', /16:00/i);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_RESCHEDULED_SENT'), 1);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_RESCHEDULED_SKIPPED', 'APPOINTMENT_RESCHEDULED_ALREADY_SENT'), 1);
   } finally {
@@ -3444,7 +3453,7 @@ test('appointment_reminder_24h por email envía una sola vez si la reserva fue c
     assert.equal(sentEmails.length, 1);
     assert.equal(sentEmails[0]?.to, 'cliente-reminder@example.com');
     assert.match(sentEmails[0]?.subject ?? '', /recordatorio/i);
-    assert.match(sentEmails[0]?.text ?? '', /Fecha:/i);
+    assert.match(sentEmails[0]?.text ?? '', /21\/08\/2026 · 14:00/i);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_REMINDER_24H_SENT'), 1);
     assert.equal(await countAppointmentAudit(turno.id, 'EMAIL_APPOINTMENT_REMINDER_24H_SKIPPED', 'APPOINTMENT_REMINDER_24H_ALREADY_SENT'), 1);
   } finally {
