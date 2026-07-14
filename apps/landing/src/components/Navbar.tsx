@@ -20,7 +20,7 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
       className={`fixed inset-x-0 top-0 z-50 transition-all ${scrolled ? 'border-b border-white/10 bg-charcoal/90 shadow-panel backdrop-blur-xl' : 'bg-transparent'}`}
     >
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-        <a href="#inicio" className="flex items-center gap-3">
+        <a href="/" className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-full border border-gold/40 bg-gold/10 text-gold">
             <Scissors size={18} />
           </span>

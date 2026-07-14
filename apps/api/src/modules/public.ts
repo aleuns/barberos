@@ -32,6 +32,7 @@ import {
   requestPublicBookingCustomerChange,
 } from '../services/public-booking-access';
 import { previewBenefitCode } from '../services/benefit-codes.service';
+import { getPublicSpecialtyBySlug, listPublicSpecialtyAreas } from '../services/specialty.service';
 
 const contactLeadSchema = z.object({
   fullName: z.string().trim().min(2),
@@ -104,6 +105,28 @@ function isPublicPhoneValidationMessage(error: unknown): error is Error {
 }
 
 export async function registerPublicRoutes(app: FastifyInstance) {
+  app.get('/public/specialty-areas', async () => {
+    return {
+      items: await listPublicSpecialtyAreas(),
+    };
+  });
+
+  app.get('/public/specialties/:slug', async (request, reply) => {
+    const params = request.params as { slug?: string };
+    const slug = params.slug?.trim();
+
+    if (!slug) {
+      return reply.notFound('Especialidad no encontrada');
+    }
+
+    const specialty = await getPublicSpecialtyBySlug(slug);
+    if (!specialty) {
+      return reply.notFound('Especialidad no encontrada');
+    }
+
+    return { specialty };
+  });
+
   app.get('/public/benefit-codes/:code/preview', async (request) => {
     const params = request.params as { code?: string };
     return previewBenefitCode(params.code ?? '');

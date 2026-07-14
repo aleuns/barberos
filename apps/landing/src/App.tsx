@@ -13,6 +13,9 @@ import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
 import { PrivacyPage, TermsPage } from './components/LegalPage';
+import { SpecialtiesHomeSection } from './components/specialties/SpecialtiesHomeSection';
+import { SpecialtiesIndexPage } from './components/specialties/SpecialtiesIndexPage';
+import { SpecialtyLandingPage } from './components/specialties/SpecialtyLandingPage';
 import { appLoginUrl, appPublicUrl, appRegisterUrl, landingApiUrl } from './data/config';
 import { buildCommercialRegisterHref } from './data/register';
 
@@ -41,10 +44,11 @@ type MercadoPagoReturnPayload = {
 };
 
 type LandingRoute = {
-  mode: 'default' | 'referral' | 'widget' | 'paymentReturn' | 'privacy' | 'terms';
+  mode: 'default' | 'referral' | 'widget' | 'paymentReturn' | 'privacy' | 'terms' | 'specialtiesIndex' | 'specialtyLanding';
   referralCode: string;
   benefitCode: string;
   redirectToCanonical?: boolean;
+  specialtySlug?: string;
 };
 
 function hasMercadoPagoReturnParams(url: URL) {
@@ -135,6 +139,24 @@ function useLandingRoute() {
         referralCode: '',
         benefitCode: '',
         redirectToCanonical: true,
+      };
+    }
+
+    if (pathname === '/especialidades') {
+      return {
+        mode: 'specialtiesIndex' as const,
+        referralCode: '',
+        benefitCode: normalizeBenefitCode(url.searchParams.get('code') ?? url.searchParams.get('promo') ?? ''),
+      };
+    }
+
+    if (pathname.startsWith('/especialidades/')) {
+      const specialtySlug = decodeURIComponent(pathname.slice('/especialidades/'.length)).replace(/^\/+|\/+$/g, '');
+      return {
+        mode: 'specialtyLanding' as const,
+        referralCode: '',
+        benefitCode: normalizeBenefitCode(url.searchParams.get('code') ?? url.searchParams.get('promo') ?? ''),
+        specialtySlug,
       };
     }
 
@@ -501,6 +523,32 @@ export default function App() {
     return loadingPayload ? <ReferralWidget payload={null} /> : <ReferralWidget payload={payload} />;
   }
 
+  if (route.mode === 'specialtiesIndex') {
+    return (
+      <div className="min-h-screen bg-obsidian text-ivory">
+        <Navbar benefitCode={route.benefitCode} />
+        <main>
+          <SpecialtiesIndexPage />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (route.mode === 'specialtyLanding') {
+    return (
+      <div className="min-h-screen bg-obsidian text-ivory">
+        <Navbar benefitCode={route.benefitCode} />
+        <main>
+          <SpecialtyLandingPage slug={route.specialtySlug ?? ''} />
+          <PlansSection benefitCode={route.benefitCode} />
+          <ContactSection />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
   const referralCode = payload?.code ?? route.referralCode;
   const benefitCode = route.benefitCode;
 
@@ -529,6 +577,7 @@ export default function App() {
         <HeroSection referralCode={referralCode} benefitCode={benefitCode} />
         <ProblemSection />
         <BenefitsSection />
+        <SpecialtiesHomeSection />
         <ReportsSection />
         <HowItWorksSection />
         <PlansSection referralCode={referralCode} benefitCode={benefitCode} />

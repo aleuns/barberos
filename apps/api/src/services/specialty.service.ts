@@ -107,6 +107,12 @@ type SpecialtyWithArea = Prisma.SpecialtyGetPayload<{
   include: { area: true };
 }>;
 
+type PublicSpecialtyAreaWithSpecialties = Prisma.SpecialtyAreaGetPayload<{
+  include: {
+    specialties: true;
+  };
+}>;
+
 export type ListSpecialtiesInput = {
   areaId?: string;
   status?: SpecialtyStatus;
@@ -271,6 +277,105 @@ function serializeSpecialty(item: SpecialtyWithArea) {
       slug: item.area.slug,
       name: item.area.name,
       status: item.area.status,
+      displayOrder: item.area.displayOrder,
+    },
+  };
+}
+
+function asStringArray(value: unknown) {
+  if (!Array.isArray(value)) {
+    return [] as string[];
+  }
+
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+type PublicFaqItem = {
+  question: string;
+  answer: string;
+};
+
+function asFaqArray(value: unknown) {
+  if (!Array.isArray(value)) {
+    return [] as PublicFaqItem[];
+  }
+
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const question = typeof (item as { question?: unknown }).question === 'string'
+      ? (item as { question: string }).question.trim()
+      : '';
+    const answer = typeof (item as { answer?: unknown }).answer === 'string'
+      ? (item as { answer: string }).answer.trim()
+      : '';
+
+    if (!question || !answer) {
+      return [];
+    }
+
+    return [{ question, answer }];
+  });
+}
+
+function serializePublicSpecialtyCard(item: Prisma.SpecialtyGetPayload<Record<string, never>>) {
+  return {
+    id: item.id,
+    areaId: item.areaId,
+    slug: item.slug,
+    name: item.name,
+    pluralName: item.pluralName,
+    status: item.status,
+    summary: item.seoDescription ?? item.positioning ?? null,
+    heroTitle: item.heroTitle,
+    canonicalPath: item.canonicalPath,
+    displayOrder: item.displayOrder,
+  };
+}
+
+function serializePublicSpecialtyArea(area: PublicSpecialtyAreaWithSpecialties) {
+  return {
+    id: area.id,
+    slug: area.slug,
+    name: area.name,
+    description: area.description,
+    displayOrder: area.displayOrder,
+    specialties: area.specialties.map(serializePublicSpecialtyCard),
+  };
+}
+
+function serializePublicSpecialtyDetail(item: SpecialtyWithArea) {
+  return {
+    id: item.id,
+    slug: item.slug,
+    name: item.name,
+    pluralName: item.pluralName,
+    aliases: asStringArray(item.aliasesJson),
+    seoTitle: item.seoTitle,
+    seoDescription: item.seoDescription,
+    heroTitle: item.heroTitle,
+    heroSubtitle: item.heroSubtitle,
+    positioning: item.positioning,
+    painPoints: asStringArray(item.painPointsJson),
+    adaptedFeatures: asStringArray(item.adaptedFeaturesJson),
+    exampleServices: asStringArray(item.exampleServicesJson),
+    serviceCategories: asStringArray(item.serviceCategoriesJson),
+    recommendedPlan: item.recommendedPlan,
+    benefitCode: item.benefitCode,
+    campaignCode: item.campaignCode ?? buildSpecialtyCampaignCode(item.slug),
+    primaryCtaLabel: item.primaryCtaLabel,
+    secondaryCtaLabel: item.secondaryCtaLabel,
+    canonicalPath: item.canonicalPath ?? buildSpecialtyCanonicalPath(item.slug),
+    sitemapPriority: item.sitemapPriority,
+    sitemapChangefreq: item.sitemapChangefreq,
+    faq: asFaqArray(item.faqJson),
+    area: {
+      id: item.area.id,
+      slug: item.area.slug,
+      name: item.area.name,
+      description: item.area.description,
       displayOrder: item.area.displayOrder,
     },
   };
@@ -585,4 +690,53 @@ export async function updateSpecialty(id: string, input: UpdateSpecialtyInput, d
     }
     throw error;
   }
+}
+
+export async function listPublicSpecialtyAreas(db: DbClient = prisma) {
+  const items = await db.specialtyArea.findMany({
+    where: {
+      status: SpecialtyStatus.ACTIVE,
+      specialties: {
+        some: {
+          status: SpecialtyStatus.ACTIVE,
+        },
+      },
+    },
+    include: {
+      specialties: {
+        where: { status: SpecialtyStatus.ACTIVE },
+        include: { area: true },
+        orderBy: [
+          { displayOrder: 'asc' },
+          { name: 'asc' },
+        ],
+      },
+    },
+    orderBy: [
+      { displayOrder: 'asc' },
+      { name: 'asc' },
+    ],
+  });
+
+  return items.map(serializePublicSpecialtyArea);
+}
+
+export async function getPublicSpecialtyBySlug(slug: string, db: DbClient = prisma) {
+  const normalizedSlug = normalizeSpecialtySlug(slug);
+  const item = await db.specialty.findFirst({
+    where: {
+      slug: normalizedSlug,
+      status: SpecialtyStatus.ACTIVE,
+      area: {
+        status: SpecialtyStatus.ACTIVE,
+      },
+    },
+    include: { area: true },
+  });
+
+  if (!item) {
+    return null;
+  }
+
+  return serializePublicSpecialtyDetail(item);
 }
