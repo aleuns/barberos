@@ -1,4 +1,5 @@
 import { MedioPago, MovimientoCategoria, MovimientoCuentaClienteTipo, MovimientoCuentaProveedorTipo, MovimientoInventarioOrigen, MovimientoInventarioTipo, MovimientoTipo, Prisma } from '@prisma/client';
+import { medioPagoImpactsCash } from '@barberos/shared';
 
 type Tx = Prisma.TransactionClient;
 
@@ -185,7 +186,7 @@ export async function createCashMovement(tx: Tx, params: {
   ventaId?: string | null;
   observaciones?: string | null;
 }) {
-  if (params.medioPago === 'CUENTA_CORRIENTE') {
+  if (!medioPagoImpactsCash(params.medioPago)) {
     return null;
   }
 

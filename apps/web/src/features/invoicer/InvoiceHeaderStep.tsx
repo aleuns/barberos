@@ -19,6 +19,12 @@ export function InvoiceHeaderStep({ form, clientes, barberos, turnoSummary, onCh
         <p className="mt-2 text-sm text-stone-600">Definí quién compra, quién atiende y el contexto general de la operación.</p>
       </div>
 
+      {!turnoSummary && !form.clienteId ? (
+        <div className="mt-5 rounded-[1.5rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Seleccioná un cliente para continuar con la venta.
+        </div>
+      ) : null}
+
       {turnoSummary ? (
         <div className="mt-5 rounded-[1.75rem] border border-copper/30 bg-copper/5 p-5">
           <p className="text-sm uppercase tracking-[0.18em] text-copper">Pedido preparado desde turno</p>

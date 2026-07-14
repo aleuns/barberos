@@ -286,7 +286,7 @@ export function ClientesPage() {
     {
       id: 'email',
       header: 'Email',
-      render: (item) => item.email ?? 'Sin email',
+      render: (item) => item.email ?? 'Legado sin email',
       hiddenOnMobile: true,
     },
     {
@@ -480,6 +480,7 @@ export function ClientesPage() {
             </label>
             <label className="block text-sm text-stone-700">
               <span className="mb-2 block">Email</span>
+              <span className="mb-2 block text-xs text-stone-500">Obligatorio para nuevas altas y ediciones.</span>
               <input required type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} className="w-full rounded-2xl border border-stone-300 px-4 py-3" />
             </label>
           </div>

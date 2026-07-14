@@ -1,3 +1,4 @@
+import { getMedioPagoLabel, medioPagoUiOrder } from '@barberos/shared';
 import { PaymentsTable } from './PaymentsTable';
 import type { PaymentDraftState, PaymentEntry } from './types';
 
@@ -28,11 +29,9 @@ export function InvoicePaymentsStep({ paymentDraft, payments, total, totalPaid, 
         <div className="mt-4 grid gap-3 lg:grid-cols-[160px,170px,minmax(0,1fr),minmax(0,1fr),auto]">
           <input disabled={disabled} type="date" className="rounded-2xl border border-stone-300 px-4 py-3 disabled:bg-stone-100" value={paymentDraft.fecha} onChange={(event) => onChangeDraft({ fecha: event.target.value })} />
           <select disabled={disabled} className="rounded-2xl border border-stone-300 px-4 py-3 disabled:bg-stone-100" value={paymentDraft.medioPago} onChange={(event) => onChangeDraft({ medioPago: event.target.value })}>
-            <option value="EFECTIVO">Efectivo</option>
-            <option value="MERCADO_PAGO">Mercado Pago</option>
-            <option value="TARJETA_CREDITO">Tarjeta</option>
-            <option value="TRANSFERENCIA">Transferencia</option>
-            <option value="CUENTA_CORRIENTE">Cuenta corriente</option>
+            {medioPagoUiOrder.map((medioPago) => (
+              <option key={medioPago} value={medioPago}>{getMedioPagoLabel(medioPago)}</option>
+            ))}
           </select>
           <input disabled={disabled} type="number" min={0} className="rounded-2xl border border-stone-300 px-4 py-3 disabled:bg-stone-100" placeholder="Importe" value={paymentDraft.monto} onChange={(event) => onChangeDraft({ monto: event.target.value })} />
           <input disabled={disabled} className="rounded-2xl border border-stone-300 px-4 py-3 disabled:bg-stone-100" placeholder="Referencia o comprobante" value={paymentDraft.referencia} onChange={(event) => onChangeDraft({ referencia: event.target.value })} />

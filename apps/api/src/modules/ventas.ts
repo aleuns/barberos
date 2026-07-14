@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import { cobroClienteSchema, ventaPatchSchema, ventaSchema } from '@barberos/shared';
+import { cobroClienteSchema, ventaManualSchema, ventaPatchSchema } from '@barberos/shared';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
@@ -78,6 +78,10 @@ function normalizeVentaItemsForBarbero<T extends { tipoItem: string; barberoId?:
       barberoId: item.barberoId || scopedBarberoId,
     };
   });
+}
+
+function isManualSaleWithoutCustomer(input: { clienteId?: string | null; turnoId?: string | null }) {
+  return !input.turnoId && !input.clienteId;
 }
 
 async function validateVentaReferences(tx: Tx, barberiaId: string, input: { clienteId?: string | null; barberoId?: string | null; turnoId?: string | null; items: Array<{ servicioId?: string | null; productoId?: string | null; tipoItem: string; barberoId?: string | null }> }, scopedBarberoId?: string | null) {
@@ -319,7 +323,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
   });
 
   app.post('/ventas', { preHandler: saleAccess }, async (request, reply) => {
-    const input = ventaSchema.parse(request.body);
+    const input = ventaManualSchema.parse(request.body);
     const { barberiaId, sucursalId } = request.tenant!;
     const scopedBarberoId = getScopedBarberoId(request);
     const activeSucursalId = requireConcreteSucursal(reply, sucursalId);
@@ -347,7 +351,7 @@ export async function registerVentaRoutes(app: FastifyInstance) {
           data: {
             barberiaId,
             sucursalId: activeSucursalId,
-            clienteId: scopedInput.clienteId || null,
+            clienteId: scopedInput.clienteId,
             turnoId: scopedInput.turnoId || null,
             barberoId: scopedInput.barberoId || null,
             fecha: new Date(scopedInput.fecha),
@@ -459,6 +463,13 @@ export async function registerVentaRoutes(app: FastifyInstance) {
       items: scopedItems,
     };
 
+    const nextClienteId = input.clienteId === undefined ? current.clienteId : input.clienteId;
+    const nextTurnoId = input.turnoId === undefined ? current.turnoId : input.turnoId;
+
+    if (isManualSaleWithoutCustomer({ clienteId: nextClienteId, turnoId: nextTurnoId })) {
+      return reply.badRequest('Seleccioná un cliente para continuar con la venta.');
+    }
+
     if (scopedInput.items || input.clienteId || scopedInput.barberoId || input.turnoId) {
       await prisma.$transaction(async (tx) => {
         await validateVentaReferences(
@@ -530,6 +541,10 @@ export async function registerVentaRoutes(app: FastifyInstance) {
       return reply.notFound('Venta no encontrada');
     }
 
+    if (isManualSaleWithoutCustomer(venta)) {
+      return reply.badRequest('Seleccioná un cliente para confirmar la venta.');
+    }
+
     try {
       const result = await prisma.$transaction((tx) => confirmVenta(tx, venta.id));
       return result;
@@ -562,6 +577,10 @@ export async function registerVentaRoutes(app: FastifyInstance) {
 
         if (current.estado === 'ANULADA') {
           throw new Error('La venta está anulada');
+        }
+
+        if (isManualSaleWithoutCustomer(current)) {
+          throw new Error('Seleccioná un cliente para cobrar la venta.');
         }
 
         if (!current.clienteId && (input.medioPago === 'CUENTA_CORRIENTE' || input.monto < current.total)) {

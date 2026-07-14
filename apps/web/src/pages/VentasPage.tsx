@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatLocalDateInputValue } from '@barberos/shared';
+import { formatLocalDateInputValue, getMedioPagoLabel } from '@barberos/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { InvoiceHeaderStep } from '../features/invoicer/InvoiceHeaderStep';
@@ -73,7 +73,7 @@ function resolvePaymentSummary(venta: Venta) {
     return 'Sin cobros';
   }
 
-  const methods = [...new Set(venta.cobros.map((payment) => payment.medioPago).filter(Boolean))];
+  const methods = [...new Set(venta.cobros.map((payment) => getMedioPagoLabel(payment.medioPago)).filter(Boolean))];
   if (methods.length === 1) {
     return methods[0];
   }
@@ -1086,7 +1086,7 @@ export function VentasPage() {
     }));
 
     const payload = {
-      clienteId: ventaForm.clienteId || null,
+      clienteId: ventaForm.clienteId,
       turnoId: ventaForm.turnoId || null,
       barberoId: ventaForm.barberoId || null,
       fecha: ventaForm.fecha,

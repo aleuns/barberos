@@ -1,4 +1,4 @@
-import { formatLocalDateInputValue } from '@barberos/shared';
+import { formatLocalDateInputValue, getMedioPagoLabel } from '@barberos/shared';
 import type { DraftItemState, InvoiceStep, PaymentDraftState, PaymentEntry, TurnoDraftSummary, Venta, VentaFormState, VentaItem } from './types';
 
 export const invoiceSteps: Array<{ id: InvoiceStep; label: string; shortLabel: string }> = [
@@ -50,22 +50,7 @@ export function createEmptyPaymentDraft(): PaymentDraftState {
 }
 
 export function paymentMethodLabel(medioPago: string) {
-  switch (medioPago) {
-    case 'EFECTIVO':
-      return 'Efectivo';
-    case 'MERCADO_PAGO':
-      return 'Mercado Pago';
-    case 'TARJETA_DEBITO':
-      return 'Tarjeta débito';
-    case 'TARJETA_CREDITO':
-      return 'Tarjeta';
-    case 'TRANSFERENCIA':
-      return 'Transferencia';
-    case 'CUENTA_CORRIENTE':
-      return 'Cuenta corriente';
-    default:
-      return medioPago;
-  }
+  return getMedioPagoLabel(medioPago);
 }
 
 export function buildTurnoSummary(venta: Venta): TurnoDraftSummary | null {
@@ -201,7 +186,7 @@ export function getWorkflowStatus(activeStep: InvoiceStep, turnoSummary: TurnoDr
 
 export function validateHeader(form: VentaFormState) {
   if (!form.clienteId) {
-    return 'Seleccioná un cliente antes de continuar.';
+    return 'Seleccioná un cliente para registrar la venta.';
   }
 
   if (!form.barberoId) {

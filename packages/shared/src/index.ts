@@ -915,11 +915,13 @@ export const movimientoCategoriaSchema = z.enum([
 ]);
 export const medioPagoSchema = z.enum([
   'EFECTIVO',
-  'POSTNET',
-  'TARJETA_DEBITO',
-  'TARJETA_CREDITO',
   'TRANSFERENCIA',
   'MERCADO_PAGO',
+  'QR_MERCADO_PAGO',
+  'CUENTA_DNI',
+  'TARJETA_DEBITO',
+  'TARJETA_CREDITO',
+  'POS_EXTERNO',
   'CUENTA_CORRIENTE',
   'OTRO',
 ]);
@@ -1288,7 +1290,7 @@ export const clienteSchema = z.object({
   nombre: z.string().min(2),
   apellido: z.string().min(2),
   telefono: z.string().min(6),
-  email: z.string().email().optional().or(z.literal('')),
+  email: z.string().trim().email(),
   fechaNacimiento: optionalNullableString,
   observaciones: optionalNullableString,
   source: z.enum(['ADMIN', 'PUBLIC_LANDING', 'WHATSAPP', 'IMPORT']).optional().default('ADMIN'),
@@ -2042,6 +2044,14 @@ export const ventaSchema = ventaBaseSchema.superRefine((value, context) => {
   }
 });
 
+export const ventaManualSchema = ventaBaseSchema.extend({
+  clienteId: z.string().cuid(),
+}).superRefine((value, context) => {
+  if (value.total < 0) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['total'], message: 'El total no puede ser negativo' });
+  }
+});
+
 export const ventaPatchSchema = ventaBaseSchema.partial();
 
 export const cobroClienteSchema = z.object({
@@ -2050,6 +2060,46 @@ export const cobroClienteSchema = z.object({
   monto: z.number().int().positive(),
   observacion: optionalNullableString,
 });
+
+export type MedioPago = z.infer<typeof medioPagoSchema>;
+
+export const medioPagoLabels: Record<MedioPago, string> = {
+  EFECTIVO: 'Efectivo',
+  TRANSFERENCIA: 'Transferencia',
+  MERCADO_PAGO: 'Mercado Pago',
+  QR_MERCADO_PAGO: 'QR Mercado Pago',
+  CUENTA_DNI: 'Cuenta DNI',
+  TARJETA_DEBITO: 'Tarjeta de débito',
+  TARJETA_CREDITO: 'Tarjeta de crédito',
+  POS_EXTERNO: 'POS externo',
+  CUENTA_CORRIENTE: 'Cuenta corriente',
+  OTRO: 'Otro',
+};
+
+export const medioPagoUiOrder: MedioPago[] = [
+  'EFECTIVO',
+  'TRANSFERENCIA',
+  'QR_MERCADO_PAGO',
+  'MERCADO_PAGO',
+  'CUENTA_DNI',
+  'TARJETA_DEBITO',
+  'TARJETA_CREDITO',
+  'POS_EXTERNO',
+  'CUENTA_CORRIENTE',
+  'OTRO',
+];
+
+export function getMedioPagoLabel(medioPago: MedioPago | string | null | undefined) {
+  if (!medioPago) {
+    return 'Sin medio';
+  }
+
+  return medioPagoLabels[medioPago as MedioPago] ?? medioPago;
+}
+
+export function medioPagoImpactsCash(medioPago: MedioPago) {
+  return medioPago !== 'CUENTA_CORRIENTE';
+}
 
 export const compraDetalleSchema = z.object({
   productoId: z.string().cuid(),
@@ -2134,6 +2184,7 @@ export type TurnoInput = z.infer<typeof turnoSchema>;
 export type MovimientoCajaInput = z.infer<typeof movimientoCajaSchema>;
 export type AjusteInventarioInput = z.infer<typeof ajusteInventarioSchema>;
 export type VentaInput = z.infer<typeof ventaSchema>;
+export type VentaManualInput = z.infer<typeof ventaManualSchema>;
 export type CobroClienteInput = z.infer<typeof cobroClienteSchema>;
 export type CompraInput = z.infer<typeof compraSchema>;
 export type PagoProveedorInput = z.infer<typeof pagoProveedorSchema>;

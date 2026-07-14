@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatLocalDateInputValue } from '@barberos/shared';
+import { formatLocalDateInputValue, getMedioPagoLabel } from '@barberos/shared';
 import { api } from '../lib/api';
 import { StatCard } from '../components/StatCard';
 import { useAuth } from '../lib/auth';
@@ -26,10 +26,10 @@ function resolveMovementSearchValue(item: any, target: CashSearchTarget) {
   }
 
   if (target === 'medioPago') {
-    return item.medioPago || '';
+    return getMedioPagoLabel(item.medioPago) || '';
   }
 
-  return [item.descripcion, item.tipo, item.categoria, item.medioPago].filter(Boolean).join(' ');
+  return [item.descripcion, item.tipo, item.categoria, getMedioPagoLabel(item.medioPago)].filter(Boolean).join(' ');
 }
 
 const cashSearchPlaceholderByTarget: Record<CashSearchTarget, string> = {
@@ -126,7 +126,7 @@ export function CajaDiariaPage() {
       id: 'medioPago',
       header: 'Medio',
       searchable: true,
-      render: (item) => item.medioPago || 'Sin medio',
+      render: (item) => getMedioPagoLabel(item.medioPago),
       hiddenOnMobile: true,
       width: '160px',
     },
