@@ -220,6 +220,20 @@ server {
     root /var/www/barber-web/dist;
     index index.html;
 
+    location = /sitemap.xml {
+        proxy_pass http://127.0.0.1:4000/api/public/sitemap.xml;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header Pragma "no-cache" always;
+        add_header Expires "0" always;
+    }
+
     location = /payment/mercadopago/return {
         proxy_pass http://web:80/payment/mercadopago/return.html;
         proxy_http_version 1.1;
@@ -269,6 +283,7 @@ Notas de uso:
 
 - `app.barberos.fashion` queda explícito para que no dependa del wildcard.
 - `barberos.fashion` y `*.barberos.fashion` sirven el mismo bundle `web`, que contiene la landing pública por ruta y por host.
+- `https://barberos.fashion/sitemap.xml` debe proxear internamente a `GET /api/public/sitemap.xml`; no usar redirect visible ni un índice estático que apunte a `api.barberos.fashion`.
 - `api.barberos.fashion` se proxea al backend Fastify.
 - si el panel interno se despliega en otro host o bucket, reemplazar el bloque `app.barberos.fashion` por su destino real.
 
