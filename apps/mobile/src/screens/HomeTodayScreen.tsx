@@ -109,7 +109,7 @@ export function HomeTodayScreen() {
       {homeQuery.isLoading ? (
         <BFEmptyState
           title="Cargando operación del día"
-          description="Estamos trayendo agenda, notificaciones y caja con los endpoints actuales." 
+          description="Estamos trayendo agenda, notificaciones y caja con los endpoints actuales."
         />
       ) : homeQuery.isError ? (
         <BFEmptyState
@@ -129,7 +129,7 @@ export function HomeTodayScreen() {
       ) : (
         <BFEmptyState
           title="No hay turnos para hoy"
-          description="La base de Home Hoy ya está lista para conectarse a agenda completa en el próximo slice." 
+          description="La base de Home Hoy ya está lista para conectarse a agenda completa en el próximo slice."
         />
       )}
 

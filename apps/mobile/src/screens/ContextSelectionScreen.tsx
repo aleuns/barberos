@@ -56,7 +56,7 @@ export function ContextSelectionScreen() {
       <BFHeader
         eyebrow="Contexto operativo"
         title="Elegí dónde operar"
-        subtitle="Este slice deja listo el cambio de barbería y sucursal usando los endpoints reales del backend." 
+        subtitle="Este slice deja listo el cambio de barbería y sucursal usando los endpoints reales del backend."
       />
 
       <BFCard>

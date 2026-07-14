@@ -414,7 +414,7 @@ export function QuickSaleScreen({ navigation }: Props) {
         <BFInlineNotice
           tone="warning"
           title="Alcance del rol BARBERO"
-          description="Podés intentar cobrar desde tu scope, pero el backend sigue validando que la venta quede vinculada a tu perfil operativo." 
+          description="Podés intentar cobrar desde tu scope, pero el backend sigue validando que la venta quede vinculada a tu perfil operativo."
         />
       ) : null}
 
@@ -511,7 +511,7 @@ export function QuickSaleScreen({ navigation }: Props) {
                 <BFInlineNotice
                   tone="warning"
                   title="Datos mínimos obligatorios"
-                  description="La alta rápida exige nombre, apellido, teléfono y email válidos. La venta no se registra sin ese cliente real." 
+                  description="La alta rápida exige nombre, apellido, teléfono y email válidos. La venta no se registra sin ese cliente real."
                 />
                 <BFTextInput
                   label="Nombre"

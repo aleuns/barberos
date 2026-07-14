@@ -30,7 +30,7 @@ export function BFStatusBadge({ status, label }: BFStatusBadgeProps) {
   };
 
   return (
-    <View style={[styles.base, { backgroundColor: tone.backgroundColor }]}> 
+    <View style={[styles.base, { backgroundColor: tone.backgroundColor }]}>
       <Text style={[styles.label, { color: tone.color }]}>{label ?? tone.label}</Text>
     </View>
   );
