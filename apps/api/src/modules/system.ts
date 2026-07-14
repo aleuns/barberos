@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, landingAssistantVisualStateSchema, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
-import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SpecialtyStatus, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
 import { buildAccessDecision } from '../lib/account-access';
@@ -47,6 +47,7 @@ import { bootstrapPreviewGeoMarket, isGeoMarketStorageUnavailable, listGeoCities
 import { listMarketingDiscoveryRuns, listMarketingOutreachQueueItems, runMarketingDiscovery, updateMarketingOutreachQueueItem } from '../services/marketing-discovery.service';
 import { createMarketingMessageTemplate, listMarketingMessageTemplates, normalizeMarketingMessageTemplateCode, updateMarketingMessageTemplate, validateMarketingTemplateVariables } from '../services/marketing-message-template.service';
 import { listRenderedMarketingOutreachQueueItems } from '../services/marketing-outreach-render.service';
+import { createSpecialty, createSpecialtyArea, getSpecialtyById, listSpecialties, listSpecialtyAreas, updateSpecialty, updateSpecialtyArea } from '../services/specialty.service';
 import { systemSettingsService } from '../services/system-settings.service';
 import { getSystemVersionSnapshot } from '../services/system-version.service';
 import { applyBenefitCodeToAccount, getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow, normalizeBenefitCode, validateBenefitCodeFormat, type BenefitCodeValidationError } from '../services/benefit-codes.service';
@@ -484,6 +485,78 @@ const benefitCodeApplySchema = z.object({
 
 const benefitCodeApplyByCodeSchema = benefitCodeApplySchema.extend({
   code: z.string().trim().min(1).max(40),
+});
+
+const specialtyAreaParamsSchema = z.object({
+  id: z.string().trim().min(1),
+});
+
+const specialtyAreaCreateSchema = z.object({
+  slug: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  description: z.string().trim().max(1000).nullable().optional(),
+  status: z.nativeEnum(SpecialtyStatus).default(SpecialtyStatus.ACTIVE),
+  displayOrder: z.number().int().optional(),
+});
+
+const specialtyAreaUpdateSchema = specialtyAreaCreateSchema.partial().refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
+});
+
+const specialtyParamsSchema = z.object({
+  id: z.string().trim().min(1),
+});
+
+const specialtyQuerySchema = z.object({
+  areaId: z.string().trim().min(1).optional(),
+  status: z.nativeEnum(SpecialtyStatus).optional(),
+  q: z.string().trim().min(1).optional(),
+  search: z.string().trim().min(1).optional(),
+  incomplete: booleanQueryParamSchema.optional(),
+});
+
+const specialtyJsonFieldSchema: z.ZodType<Prisma.InputJsonValue> = z.custom<Prisma.InputJsonValue>((value) => {
+  if (Array.isArray(value)) {
+    return true;
+  }
+
+  return Boolean(value) && typeof value === 'object';
+}, {
+  message: 'Debés enviar un array u objeto JSON válido.',
+});
+
+const specialtyCreateSchema = z.object({
+  areaId: z.string().trim().min(1),
+  slug: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  pluralName: z.string().trim().max(200).nullable().optional(),
+  aliasesJson: specialtyJsonFieldSchema.nullable().optional(),
+  status: z.nativeEnum(SpecialtyStatus).default(SpecialtyStatus.ACTIVE),
+  displayOrder: z.number().int().optional(),
+  recommendedPlan: accountPlanSchema.nullable().optional(),
+  benefitCode: z.string().trim().max(80).nullable().optional(),
+  campaignCode: z.string().trim().max(120).nullable().optional(),
+  seoTitle: z.string().trim().max(200).nullable().optional(),
+  seoDescription: z.string().trim().max(300).nullable().optional(),
+  heroTitle: z.string().trim().max(200).nullable().optional(),
+  heroSubtitle: z.string().trim().max(300).nullable().optional(),
+  positioning: z.string().trim().max(400).nullable().optional(),
+  painPointsJson: specialtyJsonFieldSchema.nullable().optional(),
+  adaptedFeaturesJson: specialtyJsonFieldSchema.nullable().optional(),
+  exampleServicesJson: specialtyJsonFieldSchema.nullable().optional(),
+  serviceCategoriesJson: specialtyJsonFieldSchema.nullable().optional(),
+  faqJson: specialtyJsonFieldSchema.nullable().optional(),
+  canonicalPath: z.string().trim().max(300).nullable().optional(),
+  sitemapPriority: z.number().min(0).max(1).nullable().optional(),
+  sitemapChangefreq: z.string().trim().max(40).nullable().optional(),
+  primaryCtaLabel: z.string().trim().max(120).nullable().optional(),
+  secondaryCtaLabel: z.string().trim().max(120).nullable().optional(),
+});
+
+const specialtyUpdateSchema = specialtyCreateSchema.partial().extend({
+  areaId: z.string().trim().min(1),
+}).refine((value) => Object.keys(value).length > 0, {
+  message: 'Debés enviar al menos un cambio.',
 });
 
 const marketingCampaignQuerySchema = z.object({
@@ -5726,6 +5799,101 @@ export async function registerSystemRoutes(app: FastifyInstance) {
         ok: false,
         message,
       });
+    }
+  });
+
+  app.get('/system/specialty-areas', systemAccess, async () => {
+    return { items: await listSpecialtyAreas(prisma) };
+  });
+
+  app.post('/system/specialty-areas', systemAccess, async (request, reply) => {
+    const input = specialtyAreaCreateSchema.parse(request.body ?? {});
+
+    try {
+      return reply.code(201).send({ item: await createSpecialtyArea(input, prisma) });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'SPECIALTY_AREA_SLUG_CONFLICT') {
+        return reply.conflict(error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/system/specialty-areas/:id', systemAccess, async (request, reply) => {
+    const params = specialtyAreaParamsSchema.parse(request.params ?? {});
+    const input = specialtyAreaUpdateSchema.parse(request.body ?? {});
+
+    try {
+      return { item: await updateSpecialtyArea(params.id, input, prisma) };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'SPECIALTY_AREA_NOT_FOUND') {
+        return reply.notFound(error.message);
+      }
+      if (error instanceof Error && error.name === 'SPECIALTY_AREA_SLUG_CONFLICT') {
+        return reply.conflict(error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.get('/system/specialties', systemAccess, async (request) => {
+    const query = specialtyQuerySchema.parse(request.query ?? {});
+    return {
+      items: await listSpecialties({
+        areaId: query.areaId,
+        status: query.status,
+        search: query.search ?? query.q,
+        incompleteOnly: query.incomplete,
+      }, prisma),
+    };
+  });
+
+  app.post('/system/specialties', systemAccess, async (request, reply) => {
+    const input = specialtyCreateSchema.parse(request.body ?? {});
+
+    try {
+      return reply.code(201).send({ item: await createSpecialty(input, prisma) });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'SPECIALTY_AREA_NOT_FOUND') {
+        return reply.notFound(error.message);
+      }
+      if (error instanceof Error && error.name === 'SPECIALTY_SLUG_CONFLICT') {
+        return reply.conflict(error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.get('/system/specialties/:id', systemAccess, async (request, reply) => {
+    const params = specialtyParamsSchema.parse(request.params ?? {});
+
+    try {
+      return { item: await getSpecialtyById(params.id, prisma) };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'SPECIALTY_NOT_FOUND') {
+        return reply.notFound(error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/system/specialties/:id', systemAccess, async (request, reply) => {
+    const params = specialtyParamsSchema.parse(request.params ?? {});
+    const input = specialtyUpdateSchema.parse(request.body ?? {});
+
+    try {
+      return { item: await updateSpecialty(params.id, input, prisma) };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'SPECIALTY_NOT_FOUND') {
+        return reply.notFound(error.message);
+      }
+      if (error instanceof Error && error.name === 'SPECIALTY_AREA_NOT_FOUND') {
+        return reply.notFound(error.message);
+      }
+      if (error instanceof Error && error.name === 'SPECIALTY_SLUG_CONFLICT') {
+        return reply.conflict(error.message);
+      }
+      throw error;
     }
   });
 

@@ -254,6 +254,11 @@ enum MarketingOutreachQueueStatus {
   CANCELLED
 }
 
+enum SpecialtyStatus {
+  ACTIVE
+  INACTIVE
+}
+
 enum PaymentProvider {
   MERCADO_PAGO
   REBILL
@@ -860,6 +865,54 @@ model PlanCatalog {
   accounts          Cuenta[]
 
   @@index([active, publiclyAvailable, sortOrder])
+}
+
+model SpecialtyArea {
+  id           String           @id @default(cuid())
+  slug         String           @unique
+  name         String
+  description  String?
+  status       SpecialtyStatus  @default(ACTIVE)
+  displayOrder Int              @default(0)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  specialties  Specialty[]
+
+  @@index([status, displayOrder])
+}
+
+model Specialty {
+  id                    String           @id @default(cuid())
+  areaId                String
+  slug                  String           @unique
+  name                  String
+  pluralName            String?
+  aliasesJson           Json?
+  status                SpecialtyStatus  @default(ACTIVE)
+  displayOrder          Int              @default(0)
+  recommendedPlan       AccountPlan?     @default(PROFESSIONAL)
+  benefitCode           String           @default("LANDING30")
+  campaignCode          String?
+  seoTitle              String?
+  seoDescription        String?
+  heroTitle             String?
+  heroSubtitle          String?
+  positioning           String?
+  painPointsJson        Json?
+  adaptedFeaturesJson   Json?
+  exampleServicesJson   Json?
+  serviceCategoriesJson Json?
+  faqJson               Json?
+  canonicalPath         String?
+  sitemapPriority       Float?
+  sitemapChangefreq     String?
+  primaryCtaLabel       String?
+  secondaryCtaLabel     String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  area                  SpecialtyArea    @relation(fields: [areaId], references: [id], onDelete: Restrict)
+
+  @@index([areaId, status, displayOrder])
 }
 
 model PlanPrice {

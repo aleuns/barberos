@@ -18,6 +18,7 @@ export const systemDashboardLinks = [
 
 export const systemConfigurationLinks: readonly SystemConfigurationLink[] = [
   { to: '/app/sistema/configuraciones/planes', label: 'Planes' },
+  { to: '/app/sistema/configuraciones/especialidades', label: 'Especialidades' },
   { to: '/app/sistema/configuraciones/providers-saas', label: 'Providers SaaS' },
   { to: '/app/sistema/configuraciones/mensajeria', label: 'Motor de Mensajería', sidebarLabel: 'Mensajería' },
   { to: '/app/sistema/configuraciones/asistente-landing', label: 'Asistente de landing' },

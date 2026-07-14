@@ -11,6 +11,7 @@ import { registerRoutes } from './routes';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
 import { ensurePlanCatalogSeeded } from './services/plan-catalog.service';
+import { ensureSpecialtiesSeeded } from './services/specialty.service';
 
 export async function buildServer() {
   const app = Fastify({ logger: true });
@@ -49,6 +50,7 @@ export async function buildServer() {
 
   await ensureUploadsDirectories();
   await ensurePlanCatalogSeeded(prisma);
+  await ensureSpecialtiesSeeded(prisma);
 
   await app.register(cors, {
     origin(origin, callback) {
