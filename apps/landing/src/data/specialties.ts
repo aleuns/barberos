@@ -101,14 +101,12 @@ export async function fetchPublicSpecialtyBySlug(slug: string) {
 }
 
 export function buildSpecialtyRegisterHref(specialty: Pick<PublicSpecialtyDetail, 'slug' | 'benefitCode' | 'campaignCode'>) {
-  const href = buildCommercialRegisterHref({
+  return buildCommercialRegisterHref({
     plan: 'PROFESSIONAL',
     benefitCode: specialty.benefitCode || 'LANDING30',
     campaignCode: specialty.campaignCode || buildCampaignFallback(specialty.slug),
+    specialtySlug: specialty.slug,
   });
-  const url = new URL(href);
-  url.searchParams.set('specialty', specialty.slug);
-  return url.toString();
 }
 
 export function pickFeaturedSpecialties(areas: PublicSpecialtyArea[]) {

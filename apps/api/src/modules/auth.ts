@@ -1342,6 +1342,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           || input.prospectId
           || input.referralCode
           || input.benefitCode
+          || input.specialtySlug
           || input.utmSource
           || input.utmMedium
           || input.utmCampaign
@@ -1358,6 +1359,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               rawCampaignCode: campaignLookupCode || null,
               rawReferralCode: input.referralCode ?? null,
               rawBenefitCode: input.benefitCode ?? null,
+              specialtySlug: input.specialtySlug ?? null,
               utmSource: trimToNullable(input.utmSource),
               utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
               utmCampaign: trimToNullable(input.utmCampaign),
@@ -1373,6 +1375,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               rawCampaignCode: campaignLookupCode || null,
               rawReferralCode: input.referralCode ?? null,
               rawBenefitCode: input.benefitCode ?? null,
+              specialtySlug: input.specialtySlug ?? null,
               utmSource: trimToNullable(input.utmSource),
               utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
               utmCampaign: trimToNullable(input.utmCampaign),

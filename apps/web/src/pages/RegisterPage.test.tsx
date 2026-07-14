@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePostRegisterDestination } from './RegisterPage';
+import { resolveRegisterEntry } from '@barberos/shared';
+import { buildRegisterAttribution, resolvePostRegisterDestination } from './RegisterPage';
 
 describe('resolvePostRegisterDestination', () => {
   it('usa accessDecision para enviar al onboarding cuando puede acceder aunque la suscripcion legacy diga lo contrario', () => {
@@ -71,6 +72,26 @@ describe('resolvePostRegisterDestination', () => {
     })).toEqual({
       to: '/app/onboarding',
       replace: false,
+    });
+  });
+});
+
+describe('buildRegisterAttribution', () => {
+  it('preserva specialty, campaign, code, ref, utm y fbclid desde la URL de registro', () => {
+    const entry = resolveRegisterEntry('?plan=pro&ref=ACTIVO60&code=LANDING30&campaign=SEO_DEPILACION_CERA&specialty=depilacion-cera&utm_source=meta&utm_medium=paid_social&utm_campaign=winter&utm_content=hero-video&utm_term=barber-software&fbclid=fbclid-123');
+
+    expect(buildRegisterAttribution(entry)).toEqual({
+      referralCode: 'ACTIVO60',
+      benefitCode: 'LANDING30',
+      campaignCode: 'SEO_DEPILACION_CERA',
+      specialtySlug: 'depilacion-cera',
+      prospectId: undefined,
+      utmSource: 'meta',
+      utmMedium: 'paid_social',
+      utmCampaign: 'winter',
+      utmContent: 'hero-video',
+      utmTerm: 'barber-software',
+      fbclid: 'fbclid-123',
     });
   });
 });

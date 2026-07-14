@@ -82,6 +82,7 @@ export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl
     referralCode,
     benefitCode: currentAttribution?.benefitCode || undefined,
     campaignCode: currentAttribution?.campaignCode || undefined,
+    specialtySlug: currentAttribution?.specialtySlug || undefined,
     prospectId: currentAttribution?.prospectId || undefined,
     utmSource: currentAttribution?.utmSource || undefined,
     utmMedium: currentAttribution?.utmMedium || undefined,

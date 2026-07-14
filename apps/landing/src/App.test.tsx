@@ -132,6 +132,22 @@ describe('Landing referral CTA', () => {
     expect(url.searchParams.get('fbclid')).toBe('fbclid-123');
   });
 
+  it('preserva specialty hacia registro desde la landing comercial', async () => {
+    window.history.replaceState({}, '', '/especialidades/depilacion-cera?specialty=depilacion-cera&campaign=SEO_DEPILACION_CERA&code=LANDING30');
+
+    render(<App />);
+
+    const registerCtas = await waitFor(() => screen.getAllByRole('link', { name: /Probar gratis/i }));
+    const href = registerCtas[0]?.getAttribute('href');
+
+    expect(href).not.toBeNull();
+
+    const url = new URL(href!);
+    expect(url.searchParams.get('specialty')).toBe('depilacion-cera');
+    expect(url.searchParams.get('campaign')).toBe('SEO_DEPILACION_CERA');
+    expect(url.searchParams.get('code')).toBe('LANDING30');
+  });
+
   it('inicializa Meta Pixel, envía PageView y trackea el CTA principal', async () => {
     const fbq = vi.fn();
     vi.stubEnv('VITE_META_PIXEL_ID', '1410850501093945');

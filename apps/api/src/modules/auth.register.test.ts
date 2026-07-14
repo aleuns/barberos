@@ -695,6 +695,7 @@ test('register links prospect to created account and persists attribution with n
         plan: 'PROFESSIONAL',
         password: 'secret123',
         campaignCode: 'BAHIA2026',
+        specialtySlug: 'depilacion-cera',
         prospectId: prospect.id,
         benefitCode: 'LANDING30',
         utmSource: 'instagram',
@@ -719,6 +720,7 @@ test('register links prospect to created account and persists attribution with n
         benefitCodeId: true,
         rawCampaignCode: true,
         rawBenefitCode: true,
+        specialtySlug: true,
         utmSource: true,
         utmMedium: true,
         utmCampaign: true,
@@ -731,6 +733,7 @@ test('register links prospect to created account and persists attribution with n
     assert.equal(attribution.benefitCodeId, benefitFixture.codeId);
     assert.equal(attribution.rawCampaignCode, 'BAHIA2026');
     assert.equal(attribution.rawBenefitCode, 'LANDING30');
+    assert.equal(attribution.specialtySlug, 'depilacion-cera');
     assert.equal(attribution.utmSource, 'instagram');
     assert.equal(attribution.utmMedium, 'dm');
     assert.equal(attribution.utmCampaign, 'BAHIA2026');
@@ -815,10 +818,11 @@ test('register keeps succeeding when marketing prospect conversion update fails'
 
     const attribution = await prisma.marketingAttribution.findUnique({
       where: { accountId: body.account!.id },
-      select: { accountId: true, prospectId: true },
+      select: { accountId: true, prospectId: true, specialtySlug: true },
     });
     assert.equal(attribution?.accountId, body.account!.id);
     assert.equal(attribution?.prospectId, prospect.id);
+    assert.equal(attribution?.specialtySlug, null);
 
     const untouchedProspect = await prisma.marketingProspect.findUniqueOrThrow({
       where: { id: prospect.id },
@@ -829,6 +833,56 @@ test('register keeps succeeding when marketing prospect conversion update fails'
     prisma.marketingProspect.update = originalUpdate;
     await cleanupRegisterResult(createdIds);
     await cleanupMarketingFixtures({ prospectId: prospect.id, campaignId: campaign.id });
+    await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register descarta specialty inválida sin romper el alta', async () => {
+  const app = await buildServer();
+  const benefitFixture = await createBenefitCodeFixture({
+    code: 'LANDING30',
+    scope: 'CAMPAIGN',
+    durationDays: 30,
+    effectivePlan: 'PROFESSIONAL',
+  });
+  const email = `register-invalid-specialty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Specialty Invalida',
+        countryCode: 'AR',
+        plan: 'PROFESSIONAL',
+        password: 'secret123',
+        benefitCode: 'LANDING30',
+        specialtySlug: 'https://example.com/depilacion-cera',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as {
+      user?: { id: string };
+      account?: { id: string };
+    };
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+
+    const attribution = await prisma.marketingAttribution.findUnique({
+      where: { accountId: body.account!.id },
+      select: { rawBenefitCode: true, specialtySlug: true },
+    });
+
+    assert.equal(attribution?.rawBenefitCode, 'LANDING30');
+    assert.equal(attribution?.specialtySlug, null);
+  } finally {
+    await cleanupRegisterResult(createdIds);
     await cleanupBenefitCodeFixture(benefitFixture);
     await app.close();
   }

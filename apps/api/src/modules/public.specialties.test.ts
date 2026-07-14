@@ -193,3 +193,26 @@ test('GET /api/public/specialties/:slug devuelve 404 si el slug es de un área',
     await app.close();
   }
 });
+
+test('GET /api/public/sitemap.xml incluye home, hub y especialidades activas, y excluye áreas o inactivas', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const response = await app.inject({ method: 'GET', url: '/api/public/sitemap.xml' });
+
+    assert.equal(response.statusCode, 200);
+    assert.match(response.headers['content-type'] ?? '', /application\/xml/);
+    assert.match(response.body, /<\?xml version="1\.0" encoding="UTF-8"\?>/);
+    assert.match(response.body, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+    assert.match(response.body, /<loc>https:\/\/barberos\.fashion\/<\/loc>/);
+    assert.match(response.body, /<loc>https:\/\/barberos\.fashion\/especialidades<\/loc>/);
+    assert.match(response.body, /<loc>https:\/\/barberos\.fashion\/especialidades\/depilacion-cera<\/loc>/);
+    assert.doesNotMatch(response.body, new RegExp(`/especialidades/${fixture.inactiveSpecialtySlug}`));
+    assert.doesNotMatch(response.body, new RegExp(`/especialidades/${fixture.inactiveAreaSlug}`));
+    assert.doesNotMatch(response.body, new RegExp(`/especialidades/${fixture.inactiveAreaSpecialtySlug}`));
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});

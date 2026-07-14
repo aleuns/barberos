@@ -113,6 +113,15 @@ type PublicSpecialtyAreaWithSpecialties = Prisma.SpecialtyAreaGetPayload<{
   };
 }>;
 
+type PublicSpecialtySitemapItem = Prisma.SpecialtyGetPayload<{
+  select: {
+    slug: true;
+    canonicalPath: true;
+    sitemapPriority: true;
+    sitemapChangefreq: true;
+  };
+}>;
+
 export type ListSpecialtiesInput = {
   areaId?: string;
   status?: SpecialtyStatus;
@@ -320,6 +329,15 @@ function asFaqArray(value: unknown) {
   });
 }
 
+function escapeXml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 function serializePublicSpecialtyCard(item: Prisma.SpecialtyGetPayload<Record<string, never>>) {
   return {
     id: item.id,
@@ -397,6 +415,43 @@ export function buildSpecialtyCampaignCode(slug: string) {
 
 export function buildSpecialtyCanonicalPath(slug: string) {
   return `/especialidades/${normalizeSpecialtySlug(slug)}`;
+}
+
+export function buildPublicSitemapXml(items: Array<{
+  canonicalPath: string | null;
+  slug: string;
+  sitemapPriority: number | null;
+  sitemapChangefreq: string | null;
+}>, siteOrigin = 'https://barberos.fashion') {
+  const normalizedOrigin = siteOrigin.replace(/\/+$/, '');
+  const urls = [
+    { loc: `${normalizedOrigin}/`, priority: '1.0', changefreq: 'daily' },
+    { loc: `${normalizedOrigin}/especialidades`, priority: '0.9', changefreq: 'weekly' },
+    ...items.map((item) => ({
+      loc: `${normalizedOrigin}${item.canonicalPath ?? buildSpecialtyCanonicalPath(item.slug)}`,
+      priority: item.sitemapPriority == null ? null : item.sitemapPriority.toFixed(1),
+      changefreq: item.sitemapChangefreq ?? null,
+    })),
+  ];
+
+  const body = urls.map((item) => {
+    const priorityLine = item.priority ? `    <priority>${escapeXml(item.priority)}</priority>\n` : '';
+    const changefreqLine = item.changefreq ? `    <changefreq>${escapeXml(item.changefreq)}</changefreq>\n` : '';
+    return [
+      '  <url>',
+      `    <loc>${escapeXml(item.loc)}</loc>`,
+      priorityLine.trimEnd(),
+      changefreqLine.trimEnd(),
+      '  </url>',
+    ].filter(Boolean).join('\n');
+  }).join('\n');
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    body,
+    '</urlset>',
+  ].join('\n');
 }
 
 export async function ensureSpecialtiesSeeded(db: DbClient = prisma) {
@@ -739,4 +794,32 @@ export async function getPublicSpecialtyBySlug(slug: string, db: DbClient = pris
   }
 
   return serializePublicSpecialtyDetail(item);
+}
+
+export async function listPublicSpecialtySitemapItems(db: DbClient = prisma) {
+  const items = await db.specialty.findMany({
+    where: {
+      status: SpecialtyStatus.ACTIVE,
+      area: {
+        status: SpecialtyStatus.ACTIVE,
+      },
+    },
+    select: {
+      slug: true,
+      canonicalPath: true,
+      sitemapPriority: true,
+      sitemapChangefreq: true,
+    },
+    orderBy: [
+      { displayOrder: 'asc' },
+      { name: 'asc' },
+    ],
+  });
+
+  return items.map((item: PublicSpecialtySitemapItem) => ({
+    slug: item.slug,
+    canonicalPath: item.canonicalPath,
+    sitemapPriority: item.sitemapPriority,
+    sitemapChangefreq: item.sitemapChangefreq,
+  }));
 }

@@ -212,6 +212,21 @@ export function normalizeReferralCode(value: string) {
     .replace(/[^A-Z0-9]/g, '');
 }
 
+export function normalizeSpecialtySlug(value: string | null | undefined) {
+  const trimmed = (value ?? '').trim();
+
+  if (!trimmed || /^https?:\/\//i.test(trimmed) || /[/?#&=]/.test(trimmed)) {
+    return '';
+  }
+
+  return trimmed
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 export function normalizeBenefitCode(value: string) {
   return value
     .normalize('NFD')
@@ -277,6 +292,7 @@ export function buildRegisterPath(options: {
   referralCode?: string | null;
   benefitCode?: string | null;
   campaignCode?: string | null;
+  specialtySlug?: string | null;
   prospectId?: string | null;
   utmSource?: string | null;
   utmMedium?: string | null;
@@ -301,6 +317,11 @@ export function buildRegisterPath(options: {
   const campaignCode = normalizeMarketingCampaignCode(options.campaignCode ?? '');
   if (campaignCode) {
     params.set('campaign', campaignCode);
+  }
+
+  const specialtySlug = normalizeSpecialtySlug(options.specialtySlug);
+  if (specialtySlug) {
+    params.set('specialty', specialtySlug);
   }
 
   const prospectId = options.prospectId?.trim();
@@ -456,6 +477,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   const referralCode = normalizeReferralCode(params.get('ref') ?? '');
   const benefitCode = normalizeBenefitCode(params.get('code') ?? params.get('promo') ?? '');
   const campaignCode = normalizeMarketingCampaignCode(params.get('campaign') ?? params.get('utm_campaign') ?? '');
+  const specialtySlug = normalizeSpecialtySlug(params.get('specialty'));
   const prospectId = params.get('prospect')?.trim() ?? '';
   const plan = resolveRegisterPlanParam(params.get('plan'));
   const utmSource = params.get('utm_source')?.trim() ?? '';
@@ -470,6 +492,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
     referralCode,
     benefitCode,
     campaignCode,
+    specialtySlug,
     prospectId,
     utmSource,
     utmMedium,
@@ -1184,6 +1207,10 @@ export const registerSchema = z.object({
   }).optional(),
   campaignCode: z.union([z.string(), z.undefined()]).transform((value) => {
     const normalized = normalizeMarketingCampaignCode(value ?? '');
+    return normalized.length > 0 ? normalized : undefined;
+  }).optional(),
+  specialtySlug: z.union([z.string(), z.undefined()]).transform((value) => {
+    const normalized = normalizeSpecialtySlug(value);
     return normalized.length > 0 ? normalized : undefined;
   }).optional(),
   prospectId: z.string().trim().min(1).optional(),

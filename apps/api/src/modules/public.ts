@@ -32,7 +32,7 @@ import {
   requestPublicBookingCustomerChange,
 } from '../services/public-booking-access';
 import { previewBenefitCode } from '../services/benefit-codes.service';
-import { getPublicSpecialtyBySlug, listPublicSpecialtyAreas } from '../services/specialty.service';
+import { buildPublicSitemapXml, getPublicSpecialtyBySlug, listPublicSpecialtyAreas, listPublicSpecialtySitemapItems } from '../services/specialty.service';
 
 const contactLeadSchema = z.object({
   fullName: z.string().trim().min(2),
@@ -125,6 +125,12 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     }
 
     return { specialty };
+  });
+
+  app.get('/public/sitemap.xml', async (_request, reply) => {
+    const sitemap = buildPublicSitemapXml(await listPublicSpecialtySitemapItems());
+    reply.header('content-type', 'application/xml; charset=utf-8');
+    return reply.send(sitemap);
   });
 
   app.get('/public/benefit-codes/:code/preview', async (request) => {

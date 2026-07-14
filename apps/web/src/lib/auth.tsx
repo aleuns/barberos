@@ -212,6 +212,7 @@ type AuthContextValue = AuthState & {
     referralCode?: string;
     benefitCode?: string;
     campaignCode?: string;
+    specialtySlug?: string;
     prospectId?: string;
     utmSource?: string;
     utmMedium?: string;
@@ -337,6 +338,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     referralCode?: string;
     benefitCode?: string;
     campaignCode?: string;
+    specialtySlug?: string;
     prospectId?: string;
     utmSource?: string;
     utmMedium?: string;

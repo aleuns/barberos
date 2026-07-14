@@ -14,7 +14,7 @@ test('resolveRegisterEntry no preselecciona plan cuando solo llega ref', () => {
 
   assert.equal(entry.plan, null);
   assert.equal(entry.referralCode, 'ATLASBARBE');
-  assert.equal(entry.redirectTo, '/?ref=ATLASBARBE#planes');
+  assert.equal(entry.redirectTo, null);
 });
 
 test('resolveRegisterEntry separa plan y ref cuando ambos llegan por URL', () => {
@@ -35,6 +35,27 @@ test('buildRegisterPath construye links de planes preservando ref cuando existe'
   assert.equal(buildRegisterPath({ plan: 'INITIAL' }), '/register?plan=inicial');
   assert.equal(buildRegisterPath({ plan: 'PROFESSIONAL', referralCode: 'ATLASBARBE' }), '/register?plan=pro&ref=ATLASBARBE');
   assert.equal(buildRegisterPath({ plan: 'MULTI_BRANCH', referralCode: 'atlasbarbe' }), '/register?plan=multi&ref=ATLASBARBE');
+});
+
+test('buildRegisterPath agrega specialty normalizada sin romper campaign ni benefit code', () => {
+  assert.equal(
+    buildRegisterPath({
+      plan: 'PROFESSIONAL',
+      benefitCode: 'landing30',
+      campaignCode: 'seo_depilacion_cera',
+      specialtySlug: ' Depilación cera ',
+    }),
+    '/register?plan=pro&code=LANDING30&campaign=SEO_DEPILACION_CERA&specialty=depilacion-cera',
+  );
+});
+
+test('resolveRegisterEntry devuelve specialtySlug normalizada y descarta URLs completas', () => {
+  const validEntry = resolveRegisterEntry('?plan=pro&specialty=Manicur%C3%ADa%20y%20u%C3%B1as&campaign=SEO_MANICURIA');
+  assert.equal(validEntry.specialtySlug, 'manicuria-y-unas');
+  assert.equal(validEntry.campaignCode, 'SEO_MANICURIA');
+
+  const invalidEntry = resolveRegisterEntry('?specialty=https://example.com/depilacion');
+  assert.equal(invalidEntry.specialtySlug, '');
 });
 
 test('buildReferralInvitationPath apunta a la landing y no directo al registro', () => {

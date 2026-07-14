@@ -9,6 +9,7 @@ function resolveCurrentAttribution() {
       referralCode: undefined,
       benefitCode: undefined,
       campaignCode: undefined,
+      specialtySlug: undefined,
       prospectId: undefined,
       utmSource: undefined,
       utmMedium: undefined,
@@ -25,6 +26,7 @@ function resolveCurrentAttribution() {
     referralCode: entry.referralCode || undefined,
     benefitCode: entry.benefitCode || undefined,
     campaignCode: entry.campaignCode || undefined,
+    specialtySlug: entry.specialtySlug || undefined,
     prospectId: entry.prospectId || undefined,
     utmSource: entry.utmSource || undefined,
     utmMedium: entry.utmMedium || undefined,
@@ -42,6 +44,7 @@ export function buildCommercialRegisterHref(
     plan?: AccountPlan;
     baseUrl?: string;
     campaignCode?: string | null;
+    specialtySlug?: string | null;
     prospectId?: string | null;
     utmSource?: string | null;
     utmMedium?: string | null;
@@ -57,6 +60,7 @@ export function buildCommercialRegisterHref(
     referralCode: options?.referralCode ?? currentAttribution.referralCode,
     benefitCode: options?.benefitCode ?? currentAttribution.benefitCode ?? landingCommercialBenefitCode,
     campaignCode: options?.campaignCode ?? currentAttribution.campaignCode,
+    specialtySlug: options?.specialtySlug ?? currentAttribution.specialtySlug,
     prospectId: options?.prospectId ?? currentAttribution.prospectId,
     utmSource: options?.utmSource ?? currentAttribution.utmSource,
     utmMedium: options?.utmMedium ?? currentAttribution.utmMedium,

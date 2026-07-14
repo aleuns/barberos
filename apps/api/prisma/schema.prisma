@@ -1543,6 +1543,7 @@ model MarketingAttribution {
   rawCampaignCode String?
   rawReferralCode String?
   rawBenefitCode  String?
+  specialtySlug   String?
   utmSource       String?
   utmMedium       String?
   utmCampaign     String?

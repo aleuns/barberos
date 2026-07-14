@@ -79,6 +79,22 @@ export function resolvePostRegisterDestination(input: {
 
 const countryOptions = listBillingCountryOptions();
 
+export function buildRegisterAttribution(entry: ReturnType<typeof resolveRegisterEntry>) {
+  return {
+    referralCode: entry.referralCode || undefined,
+    benefitCode: entry.benefitCode || undefined,
+    campaignCode: entry.campaignCode || undefined,
+    specialtySlug: entry.specialtySlug || undefined,
+    prospectId: entry.prospectId || undefined,
+    utmSource: entry.utmSource || undefined,
+    utmMedium: entry.utmMedium || undefined,
+    utmCampaign: entry.utmCampaign || undefined,
+    utmContent: entry.utmContent || undefined,
+    utmTerm: entry.utmTerm || undefined,
+    fbclid: entry.fbclid || undefined,
+  };
+}
+
 export function RegisterPage() {
   const { register, logout, token } = useAuth();
   const navigate = useNavigate();
@@ -86,6 +102,7 @@ export function RegisterPage() {
   const [searchParams] = useSearchParams();
   const { t } = useI18n();
   const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
+  const registerAttribution = useMemo(() => buildRegisterAttribution(registerEntry), [registerEntry]);
   const selectedPlan = registerEntry.plan;
   const initialReferralCode = registerEntry.referralCode;
   const initialBenefitCode = registerEntry.benefitCode;
@@ -133,14 +150,15 @@ export function RegisterPage() {
       plan,
       referralCode: initialReferralCode || undefined,
       benefitCode: initialBenefitCode || undefined,
-      campaignCode: registerEntry.campaignCode || undefined,
-      prospectId: registerEntry.prospectId || undefined,
-      utmSource: registerEntry.utmSource || undefined,
-      utmMedium: registerEntry.utmMedium || undefined,
-      utmCampaign: registerEntry.utmCampaign || undefined,
-      utmContent: registerEntry.utmContent || undefined,
-      utmTerm: registerEntry.utmTerm || undefined,
-      fbclid: registerEntry.fbclid || undefined,
+      campaignCode: registerAttribution.campaignCode,
+      specialtySlug: registerAttribution.specialtySlug,
+      prospectId: registerAttribution.prospectId,
+      utmSource: registerAttribution.utmSource,
+      utmMedium: registerAttribution.utmMedium,
+      utmCampaign: registerAttribution.utmCampaign,
+      utmContent: registerAttribution.utmContent,
+      utmTerm: registerAttribution.utmTerm,
+      fbclid: registerAttribution.fbclid,
     }));
   }
 
@@ -149,14 +167,15 @@ export function RegisterPage() {
       plan: 'PROFESSIONAL',
       referralCode: initialReferralCode || undefined,
       benefitCode: initialBenefitCode || publicProfessionalTrialBenefitCode,
-      campaignCode: registerEntry.campaignCode || undefined,
-      prospectId: registerEntry.prospectId || undefined,
-      utmSource: registerEntry.utmSource || undefined,
-      utmMedium: registerEntry.utmMedium || undefined,
-      utmCampaign: registerEntry.utmCampaign || undefined,
-      utmContent: registerEntry.utmContent || undefined,
-      utmTerm: registerEntry.utmTerm || undefined,
-      fbclid: registerEntry.fbclid || undefined,
+      campaignCode: registerAttribution.campaignCode,
+      specialtySlug: registerAttribution.specialtySlug,
+      prospectId: registerAttribution.prospectId,
+      utmSource: registerAttribution.utmSource,
+      utmMedium: registerAttribution.utmMedium,
+      utmCampaign: registerAttribution.utmCampaign,
+      utmContent: registerAttribution.utmContent,
+      utmTerm: registerAttribution.utmTerm,
+      fbclid: registerAttribution.fbclid,
     }));
   }
 
@@ -343,13 +362,14 @@ export function RegisterPage() {
         countryCode: normalizedCountryCode,
         referralCode: normalizeReferralCode(form.referralCode) || undefined,
         benefitCode: normalizeBenefitCode(form.benefitCode) || undefined,
-        campaignCode: registerEntry.campaignCode || undefined,
-        prospectId: registerEntry.prospectId || undefined,
-        utmSource: registerEntry.utmSource || undefined,
-        utmMedium: registerEntry.utmMedium || undefined,
-        utmCampaign: registerEntry.utmCampaign || undefined,
-        utmContent: registerEntry.utmContent || undefined,
-        utmTerm: registerEntry.utmTerm || undefined,
+        campaignCode: registerAttribution.campaignCode,
+        specialtySlug: registerAttribution.specialtySlug,
+        prospectId: registerAttribution.prospectId,
+        utmSource: registerAttribution.utmSource,
+        utmMedium: registerAttribution.utmMedium,
+        utmCampaign: registerAttribution.utmCampaign,
+        utmContent: registerAttribution.utmContent,
+        utmTerm: registerAttribution.utmTerm,
       });
       const resolvedBenefitCode = session.registerBenefitCode?.code ?? normalizeBenefitCode(form.benefitCode) ?? undefined;
 
