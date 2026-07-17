@@ -233,3 +233,26 @@ When touching schema or business logic, prefer this order:
   - inventory movement
 - If editing sales or purchases after creation, be careful with already confirmed stock or account side effects.
 - Before changing turnos, confirm whether the desired action belongs in agenda state management or in the sales flow.
+
+## TurnoGestor Evolution Documentation
+
+The repository is evolving from BarberOS/Barberos.Fashion toward a configurable platform with TurnoGestor as the shared core and TurnoSalón and TurnoConsulta as commercial verticals.
+
+For any change related to product evolution, areas, specialties, UI, mobile, shared components, branding or configurable records:
+
+1. Read `docs/evolucion-turnogestor/00-README.md`.
+2. Read the confirmed state and current checkpoint.
+3. Read the applicable workstream.
+4. Verify the current code before trusting historical documentation.
+5. Follow `docs/evolucion-turnogestor/11-mantenimiento-documental-para-agentes.md`.
+6. Update the workstream and checkpoint when the change is material.
+7. Create or update an ADR when changing a durable product or architecture decision.
+
+Non-negotiable documentation rules:
+
+- Do not mark designed work as implemented.
+- Do not present unpushed local changes as confirmed repository state.
+- Do not finish a material task without recording validation, remaining work and the next step.
+- Do not create a fork per vertical or specialty without an explicit accepted ADR.
+- Preserve compatibility with `barberiaId` and legacy contracts until a planned migration is accepted.
+- When UI work introduces a reusable pattern, update the design-system contract and reuse the shared implementation or explain the platform-specific exception.
