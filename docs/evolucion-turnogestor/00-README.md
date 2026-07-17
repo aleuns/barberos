@@ -1,0 +1,69 @@
+# Evolución hacia TurnoGestor
+
+Este directorio es la fuente de verdad para la evolución de BarberOS/Barberos.Fashion hacia una plataforma configurable por áreas y especialidades.
+
+## Propósito
+
+La documentación debe permitir que Alejandro y cualquier agente puedan responder sin depender del historial de conversaciones:
+
+- qué producto se está construyendo;
+- qué está confirmado en el código;
+- hacia dónde se dirige la arquitectura;
+- cuál es la fase activa;
+- qué decisiones ya fueron tomadas;
+- qué debe actualizarse al modificar código;
+- cuál es el próximo paso verificable.
+
+## Modelo de producto
+
+- **TurnoGestor**: plataforma, cuenta, suscripción y núcleo tecnológico compartido.
+- **TurnoSalón**: vertical comercial inicial para peluquerías, barberías, estética y bienestar.
+- **TurnoConsulta**: vertical posterior para profesionales y centros de consulta.
+- **Barberos.Fashion / BarberOS**: producto y marca de origen. Debe conservar compatibilidad mientras se define su migración comercial hacia TurnoSalón.
+
+La estrategia objetivo es un solo núcleo, no aplicaciones y backends independientes por vertical.
+
+## Orden de lectura para agentes
+
+Antes de modificar código relacionado con esta evolución:
+
+1. Leer este índice.
+2. Leer [01-visión-producto-y-negocio.md](./01-vision-producto-y-negocio.md).
+3. Leer [02-estado-actual-confirmado.md](./02-estado-actual-confirmado.md).
+4. Leer [10-estado-y-proximo-paso.md](./10-estado-y-proximo-paso.md).
+5. Leer el documento de arquitectura, diseño o línea de trabajo que corresponda.
+6. Verificar el código antes de asumir que la documentación continúa vigente.
+7. Aplicar las reglas de [11-mantenimiento-documental-para-agentes.md](./11-mantenimiento-documental-para-agentes.md).
+
+## Documentos
+
+| Documento | Función | Frecuencia esperada |
+|---|---|---|
+| 01-vision-producto-y-negocio.md | Dirección de producto y límites estratégicos | Baja |
+| 02-estado-actual-confirmado.md | Estado comprobado en el repositorio | Después de relevamientos o cambios estructurales |
+| 03-arquitectura-objetivo.md | Arquitectura funcional objetivo | Cuando cambia una decisión estructural |
+| 04-sistema-de-diseno.md | Principios y contrato de interfaz | Durante la construcción del sistema de diseño |
+| 05-roadmap-de-migracion.md | Secuencia de fases | Al cerrar o reordenar fases |
+| 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
+| 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
+| decisiones/ | Decisiones arquitectónicas duraderas | Una entrada por decisión relevante |
+| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas | Durante cada iniciativa |
+
+## Estados admitidos
+
+- PROPUESTA: todavía requiere decisión.
+- RELEVAMIENTO: se está comprobando el estado.
+- LISTA: alcance acordado y listo para implementar.
+- EN_CURSO: existen cambios activos.
+- BLOQUEADA: no puede continuar; debe explicar el bloqueo.
+- VALIDACION: implementación terminada, pendiente de pruebas o revisión.
+- COMPLETADA: cumple criterios y tiene evidencias.
+- PAUSADA: se decidió detenerla sin descartarla.
+
+## Fuente de verdad
+
+- El código y las migraciones determinan lo implementado.
+- Esta documentación explica intención, estado, decisiones y secuencia.
+- Los documentos históricos no prevalecen sobre el código actual.
+- Los mensajes de conversación y prompts no son fuente de verdad permanente.
+- Si un cambio local de Alejandro todavía no fue subido, debe declararse como **no verificado** hasta que esté disponible en el repositorio.
