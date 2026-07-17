@@ -1,0 +1,139 @@
+# Roadmap de migración
+
+Estado: **PROPUESTA VIGENTE**
+
+El roadmap es progresivo. Sólo la fase activa se descompone en tareas técnicas detalladas.
+
+## Fase 0 — Fundación documental
+
+Estado: **EN CURSO**
+
+- índice;
+- visión;
+- estado confirmado;
+- arquitectura objetivo;
+- sistema de diseño;
+- roadmap;
+- checkpoint;
+- reglas para agentes;
+- primera línea de trabajo.
+
+## Fase 1 — Relevamiento de interfaz
+
+Estado: **PRÓXIMA**
+
+- inventario de web y móvil;
+- tokens y estilos;
+- iconos;
+- patrones duplicados;
+- pantallas de mayor frecuencia;
+- deuda mobile;
+- candidatos compartibles;
+- mapa de dependencias.
+
+Resultado: diagnóstico verificable y alcance de la biblioteca inicial.
+
+## Fase 2 — Fundamentos de diseño
+
+- tokens semánticos;
+- iconografía funcional;
+- primitivas críticas;
+- overlays;
+- estados;
+- catálogo visual;
+- reglas responsive.
+
+Resultado: base suficiente para construir un nuevo flujo sin componentes locales.
+
+## Fase 3 — Shell e Inicio
+
+- cabecera;
+- contexto de cuenta y sucursal;
+- notificaciones;
+- navegación inferior;
+- tarjeta de hoy;
+- acciones rápidas;
+- pendientes;
+- métricas;
+- personalización por rol.
+
+Resultado: primera pantalla patrón de la nueva experiencia.
+
+## Fase 4 — Agenda y turno
+
+- agenda móvil;
+- filtros;
+- detalle;
+- ActionSheet;
+- alta guiada;
+- reprogramación;
+- cancelación;
+- solicitudes públicas.
+
+Resultado: flujo operativo principal consistente.
+
+## Fase 5 — Clientes y profesionales
+
+- listas;
+- búsqueda;
+- detalle en lectura;
+- edición por secciones;
+- historial;
+- acciones contextuales.
+
+## Fase 6 — Áreas, especialidades y onboarding
+
+- contrato central de configuración;
+- terminología;
+- presets;
+- módulos visibles;
+- acciones rápidas;
+- demo adaptada;
+- atribución completa.
+
+La implementación SEO ya existente debe preservarse y conectarse con la configuración real.
+
+## Fase 7 — Registro de atención
+
+- entidad genérica;
+- vínculo con turno, persona y profesional;
+- permisos;
+- adjuntos;
+- auditoría;
+- presentación por vertical.
+
+## Fase 8 — Formularios configurables
+
+- plantillas;
+- secciones;
+- campos básicos;
+- orden;
+- validaciones;
+- respuestas;
+- vista previa;
+- clonación.
+
+El drag and drop visual no es requisito de la primera versión.
+
+## Fase 9 — TurnoSalón
+
+- presets prioritarios;
+- recursos;
+- historial de servicios;
+- fotos;
+- señas;
+- vertical comercial;
+- migración progresiva de Barberos.Fashion.
+
+## Fase 10 — Piloto TurnoConsulta
+
+- especialidad piloto;
+- sesiones recurrentes;
+- registros;
+- privacidad;
+- facturación;
+- validación con usuarios reales.
+
+## Criterios para reordenar
+
+Una fase puede adelantarse si desbloquea venta, corrige riesgo crítico, reduce soporte o habilita varias fases posteriores. Toda reordenación debe actualizar este documento y el checkpoint.

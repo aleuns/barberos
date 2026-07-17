@@ -1,0 +1,66 @@
+# Arquitectura objetivo
+
+Estado: **PROPUESTA VIGENTE**
+
+## Decisión principal
+
+TurnoGestor será un núcleo único configurado por marca, vertical, área y especialidad. TurnoSalón y TurnoConsulta no deben convertirse en forks del producto.
+
+## Capas conceptuales
+
+1. Plataforma: identidad, autenticación, seguridad, cuenta, suscripción y operación global.
+2. Tenant: cuenta y frontera operativa compatible con barberiaId mientras dure la transición.
+3. Contexto: sucursal, profesional y rol activos.
+4. Núcleo: personas, servicios, agenda, reservas, ventas, cobros, comunicaciones y reportes.
+5. Configuración vertical: marca, dominio, módulos, terminología, navegación y acciones frecuentes.
+6. Configuración por especialidad: presets, recursos, formularios, automatizaciones y contenido SEO.
+7. Experiencia: sistema de diseño, iconos y patrones coherentes en cada plataforma.
+
+## Arquitectura de experiencia
+
+- compartir tokens, semántica, iconografía, contratos y patrones;
+- no asumir que un componente React DOM puede reutilizarse sin adaptación en React Native;
+- permitir implementaciones por plataforma cuando sean necesarias;
+- evitar que cada pantalla decida colores, espaciado, overlays o estados;
+- construir páginas mediante patrones compartidos, no mediante estilos locales.
+
+## Configuración de cuenta
+
+La elección de especialidad debería poder determinar progresivamente:
+
+- terminología visible;
+- servicios iniciales;
+- duraciones;
+- recursos;
+- módulos principales;
+- acciones rápidas;
+- plantillas;
+- automatizaciones;
+- demo;
+- contenido público.
+
+La especialidad no debe crear bifurcaciones distribuidas por el código. Debe resolverse desde un contrato central.
+
+## Evolución de dominio
+
+Conceptos objetivo:
+
+- Persona atendida: cliente o paciente según configuración.
+- Profesional: generalización visible del barbero.
+- Servicio: prestación reservable.
+- Recurso: sillón, gabinete, consultorio, camilla, equipo o sala.
+- Turno: reserva de tiempo, profesional y recursos.
+- Registro de atención: evidencia estructurada posterior a un turno.
+- Plantilla: definición reutilizable del registro.
+- Automatización: reacción configurable a eventos del ciclo de atención.
+
+## Compatibilidad
+
+- barberiaId mantiene su función técnica hasta una migración planificada.
+- Las rutas y contratos existentes no se renombran por motivos puramente cosméticos.
+- La neutralización comienza en modelos de presentación y contratos nuevos.
+- Toda migración estructural futura necesita ADR, compatibilidad y plan de datos.
+
+## Dependencias
+
+El constructor de formularios depende de un sistema de diseño suficiente para no crear una segunda interfaz incoherente. El lanzamiento de TurnoConsulta depende además de permisos, privacidad, auditoría y registros de atención.
