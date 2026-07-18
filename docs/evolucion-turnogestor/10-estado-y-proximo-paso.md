@@ -38,23 +38,48 @@ TurnoGestor, TurnoSalón y TurnoConsulta funcionan en producción como tres entr
 - contenedores API, web, landing y gateway recreados;
 - PostgreSQL permaneció saludable y no se ejecutaron migraciones ni operaciones de datos.
 
+## Línea operativa activa: reproducibilidad de producción
+
+Estado: **EN_CURSO**
+
+Reproducibilidad desde un clon limpio: **BLOQUEADA**
+
+Confirmado en `main`:
+
+- `nginx.prod.conf` está versionado;
+- existen instrucciones para proteger backups y secretos;
+- el flujo público de dominios puede verificarse sin modificar producción.
+
+Bloqueo pendiente:
+
+- `docker-compose.prod.yml` no está versionado;
+- los Dockerfiles de API, web y landing no están versionados;
+- `.dockerignore` y los Nginx internos de web y landing no están versionados;
+- estos archivos deben recuperarse desde el servidor, revisarse sin secretos y validarse desde un clon limpio.
+
+No afirmar que producción es reproducible hasta cerrar esos puntos con evidencia.
+
 ## Deuda posterior no bloqueante
 
 1. Crear activos sociales estáticos propios para cada dominio.
 2. Revisar jurídicamente política y términos antes de captar cuentas reales.
-3. Revisar y limpiar backups sueltos del checkout productivo.
+3. Revisar y limpiar backups sueltos del checkout productivo después de confirmar los nuevos ignores.
 4. Resolver fuera de producción el stash y la rama backup creados para preservar cambios locales anteriores.
 
-## Próximo paso de producto
+## Próximo paso verificable
 
-Retomar la Fase 1: inventario de componentes, iconos, tokens, pantallas y deuda responsive para definir la primera biblioteca compartida y migrar el Home móvil.
+1. Revisar y fusionar la protección de ignores, runbooks y smoke test.
+2. Ejecutar el runbook de recuperación en una rama aislada.
+3. Validar Compose, Nginx, cache y ausencia de secretos.
+4. Demostrar build desde un clon limpio.
+5. Recién entonces marcar la Fase 0.6 como COMPLETADA y retomar la Fase 1 de interfaz.
 
 ## Decisiones vigentes
 
 - TurnoGestor es el núcleo y catálogo general.
 - TurnoSalón y TurnoConsulta son verticales comerciales, no forks.
 - No se renombran identificadores técnicos legacy en esta fase.
-- No hay cuentas activas; se priorizó una migración rápida del modelo comercial.
+- No hay cuentas activas; se prioriza velocidad sin versionar secretos ni depender del estado manual del servidor.
 - Toda nueva vertical debe agregarse al registro compartido y cubrirse con pruebas.
 
 ## Regla de actualización
