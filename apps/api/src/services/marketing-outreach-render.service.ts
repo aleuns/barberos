@@ -1,8 +1,7 @@
 import { buildMarketingLandingPath } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
+import { getPublicMarketingUrl } from '../lib/public-urls';
 import type { MarketingOutreachChannelValue, MarketingOutreachQueueStatusValue } from './marketing-discovery.service';
-
-const MARKETING_SITE_ORIGIN = 'https://barberos.fashion';
 
 function normalizeMarketingUtmMedium(value?: string | null) {
   const trimmed = value?.trim();
@@ -18,6 +17,7 @@ function buildMarketingShareLink(input: {
   utmMedium?: string | null;
   utmCampaign?: string | null;
 }) {
+  const marketingSiteOrigin = getPublicMarketingUrl();
   const sharePath = buildMarketingLandingPath({
     landingPath: input.landingPath,
     benefitCode: input.benefitCode ?? undefined,
@@ -28,7 +28,7 @@ function buildMarketingShareLink(input: {
     utmCampaign: input.utmCampaign ?? undefined,
   });
 
-  return `${MARKETING_SITE_ORIGIN}${sharePath.startsWith('/') ? sharePath : `/${sharePath}`}`;
+  return `${marketingSiteOrigin}${sharePath.startsWith('/') ? sharePath : `/${sharePath}`}`;
 }
 
 function renderTemplateBody(templateBody: string, variables: Record<string, string>) {

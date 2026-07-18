@@ -1,5 +1,6 @@
 import { Prisma, WhatsAppChannelOwnerType, WhatsAppChannelStatus, WhatsAppChannelUseCase } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { getPublicApiUrl } from '../lib/public-urls';
 import { secretService } from './secret.service';
 import { resolveWhatsAppRuntimeConfig, whatsappSecretKeys } from './whatsapp-config.service';
 
@@ -166,7 +167,7 @@ function buildPlatformMode(channel: ResolvedWhatsAppChannel): PlatformDiagnostic
 }
 
 function getExpectedPlatformWebhookUrl() {
-  return 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
+  return `${getPublicApiUrl()}/api/communications/whatsapp/webhook`;
 }
 
 function buildLegacyThreadWhere(): Prisma.ConversationThreadWhereInput {

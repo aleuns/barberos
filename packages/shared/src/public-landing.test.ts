@@ -42,7 +42,7 @@ test('resolveLandingSlugFromHost resuelve subdominios de cuenta y descarta los i
 });
 
 test('buildPublicLandingUrl construye URL pública por subdominio en producción', () => {
-  assert.equal(buildPublicLandingUrl('cintia', { useSubdomain: true }), 'https://cintia.barberos.fashion');
+  assert.equal(buildPublicLandingUrl('cintia', { useSubdomain: true }), 'https://cintia.turnogestor.com');
 });
 
 test('buildPublicLandingUrl conserva fallback local por ruta', () => {

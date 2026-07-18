@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://barberos.fashion/sitemap.xml
+Sitemap: https://turnogestor.com/sitemap.xml

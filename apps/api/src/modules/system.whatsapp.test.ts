@@ -13,6 +13,7 @@ type Fixture = {
 };
 
 const originalWhatsAppEnv = {
+  apiPublicUrl: env.API_PUBLIC_URL,
   provider: env.WHATSAPP_PROVIDER,
   enabled: env.WHATSAPP_ENABLED,
   phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
@@ -100,6 +101,7 @@ async function cleanupFixture(fixture: Fixture) {
 }
 
 function restoreWhatsAppEnv() {
+  env.API_PUBLIC_URL = originalWhatsAppEnv.apiPublicUrl;
   env.WHATSAPP_PROVIDER = originalWhatsAppEnv.provider;
   env.WHATSAPP_ENABLED = originalWhatsAppEnv.enabled;
   env.WHATSAPP_PHONE_NUMBER_ID = originalWhatsAppEnv.phoneNumberId;
@@ -122,6 +124,7 @@ function setWhatsAppEnvDisabled() {
 }
 
 function setWhatsAppEnvOperational() {
+  env.API_PUBLIC_URL = 'https://api.turnogestor.com';
   env.WHATSAPP_PROVIDER = 'META_CLOUD';
   env.WHATSAPP_ENABLED = true;
   env.WHATSAPP_PHONE_NUMBER_ID = 'phone-number-test';
@@ -129,7 +132,7 @@ function setWhatsAppEnvOperational() {
   env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
   env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
   env.WHATSAPP_APP_SECRET = '1234567890abcdef1234567890abcdef';
-  env.WHATSAPP_WEBHOOK_URL = 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
+  env.WHATSAPP_WEBHOOK_URL = 'https://api.turnogestor.com/api/communications/whatsapp/webhook';
 }
 
 function authHeader(app: Awaited<ReturnType<typeof buildServer>>, input: { id: string; email: string; platformRole?: 'USER' | 'SUPERADMIN' }) {
@@ -171,7 +174,7 @@ test('GET /api/system/communications/whatsapp/status expone diagnóstico seguro 
     assert.equal(body.diagnostics.configSource, 'ENV');
     assert.equal(body.diagnostics.appSecret, 'set');
     assert.equal(body.diagnostics.verifyToken, 'set');
-    assert.equal(body.diagnostics.webhookUrl, 'https://api.barberos.fashion/api/communications/whatsapp/webhook');
+    assert.equal(body.diagnostics.webhookUrl, 'https://api.turnogestor.com/api/communications/whatsapp/webhook');
     assert.equal('appSecret' in body, false);
     assert.equal('verifyToken' in body, false);
   } finally {
@@ -192,7 +195,7 @@ test('POST /api/system/communications/whatsapp/import-env requiere replaceExisti
   env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
   env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
   env.WHATSAPP_APP_SECRET = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa1111';
-  env.WHATSAPP_WEBHOOK_URL = 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
+  env.WHATSAPP_WEBHOOK_URL = 'https://api.turnogestor.com/api/communications/whatsapp/webhook';
 
   try {
     const firstImport = await app.inject({
@@ -617,7 +620,7 @@ test('GET /api/system/communications/whatsapp/platform/diagnostic no expone secr
     assert.equal(body.accessTokenConfigured, true);
     assert.equal(body.appSecretConfigured, true);
     assert.equal(body.verifyTokenConfigured, true);
-    assert.equal(body.expectedWebhookUrl, 'https://api.barberos.fashion/api/communications/whatsapp/webhook');
+    assert.equal(body.expectedWebhookUrl, 'https://api.turnogestor.com/api/communications/whatsapp/webhook');
     assert.equal(body.channel.accountId, null);
     assert.equal(body.channel.barberiaId, null);
     assert.equal('accessToken' in body, false);
@@ -733,7 +736,7 @@ test('GET /api/system/communications/whatsapp/platform/checklist marca MISSING c
   env.WHATSAPP_ACCESS_TOKEN = 'whatsapp-access-token-test';
   env.WHATSAPP_VERIFY_TOKEN = 'verify-token-test';
   env.WHATSAPP_APP_SECRET = '1234567890abcdef1234567890abcdef';
-  env.WHATSAPP_WEBHOOK_URL = 'https://api.barberos.fashion/api/communications/whatsapp/webhook';
+  env.WHATSAPP_WEBHOOK_URL = 'https://api.turnogestor.com/api/communications/whatsapp/webhook';
 
   try {
     const response = await app.inject({

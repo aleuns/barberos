@@ -1,5 +1,5 @@
 import { Copy, Facebook, Linkedin, MessageCircle, Share2 } from 'lucide-react';
-import { shareText } from '../data/config';
+import { marketingBaseUrl, shareText } from '../data/config';
 import { useState } from 'react';
 
 const socialLinks = (url: string) => [
@@ -12,7 +12,7 @@ const socialLinks = (url: string) => [
 export function ShareSection() {
   const [copied, setCopied] = useState(false);
 
-  const shareUrl = typeof window !== 'undefined' ? window.location.href : 'https://barberos.fashion';
+  const shareUrl = typeof window !== 'undefined' ? window.location.href : marketingBaseUrl;
 
   const handleShare = async () => {
     if (navigator.share) {

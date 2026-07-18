@@ -60,7 +60,7 @@ export function LoginScreen() {
                 keyboardType="email-address"
                 onBlur={onBlur}
                 onChangeText={onChange}
-                placeholder="owner@barberos.fashion"
+                placeholder="owner@turnogestor.com"
                 placeholderTextColor={colors.muted}
                 style={styles.input}
                 value={value}

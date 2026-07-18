@@ -12,8 +12,8 @@ const referralPayload = {
   publicName: 'Embajador Barber',
   promotionType: 'FREE_DAYS' as const,
   freeDays: 60,
-  publicLink: 'https://barberos.fashion/r/ACTIVO60',
-  widgetLink: 'https://barberos.fashion/widgets/referral?code=ACTIVO60',
+  publicLink: 'https://turnogestor.com/r/ACTIVO60',
+  widgetLink: 'https://turnogestor.com/widgets/referral?code=ACTIVO60',
   qrSvgUrl: null,
   qrPngUrl: null,
   widgetSnippet: '<iframe></iframe>',
@@ -57,30 +57,30 @@ describe('Landing referral CTA', () => {
   it('resuelve la app local para localhost o red privada y usa el host configurado en produccion', () => {
     expect(resolveAppPublicUrl({
       location: { protocol: 'http:', hostname: 'localhost' },
-      configuredUrl: 'https://app.barberos.fashion',
+      configuredUrl: 'https://app.turnogestor.com',
       isDev: false,
     })).toBe('http://localhost:5174');
 
     expect(resolveAppPublicUrl({
       location: { protocol: 'http:', hostname: '192.168.1.25' },
-      configuredUrl: 'https://app.barberos.fashion',
+      configuredUrl: 'https://app.turnogestor.com',
       isDev: false,
     })).toBe('http://192.168.1.25:5174');
 
-    const productionHref = buildRegisterHref('ACTIVO60', 'https://app.barberos.fashion/register');
+    const productionHref = buildRegisterHref('ACTIVO60', 'https://app.turnogestor.com/register');
     const productionUrl = new URL(productionHref);
 
     expect(resolveAppPublicUrl({
-      location: { protocol: 'https:', hostname: 'barberos.fashion' },
-      configuredUrl: 'https://app.barberos.fashion',
+      location: { protocol: 'https:', hostname: 'turnogestor.com' },
+      configuredUrl: 'https://app.turnogestor.com',
       isDev: false,
-    })).toBe('https://app.barberos.fashion');
+    })).toBe('https://app.turnogestor.com');
     expect(resolveLandingApiUrl({
-      location: { protocol: 'https:', hostname: 'barberos.fashion' },
+      location: { protocol: 'https:', hostname: 'turnogestor.com' },
       configuredUrl: undefined,
       isDev: false,
-    })).toBe('https://api.barberos.fashion/api');
-    expect(productionUrl.origin).toBe('https://app.barberos.fashion');
+    })).toBe('https://api.turnogestor.com/api');
+    expect(productionUrl.origin).toBe('https://app.turnogestor.com');
     expect(productionUrl.pathname).toBe('/register');
     expect(productionUrl.searchParams.get('ref')).toBe('ACTIVO60');
     expect(resolveRegisterEntry(productionUrl.searchParams).plan).toBe('INITIAL');
@@ -88,10 +88,10 @@ describe('Landing referral CTA', () => {
   });
 
   it('arma el CTA comercial con LANDING30 y conserva el referido cuando existe', () => {
-    const href = buildCommercialRegisterHref({ referralCode: 'ACTIVO60', baseUrl: 'https://app.barberos.fashion/register' });
+    const href = buildCommercialRegisterHref({ referralCode: 'ACTIVO60', baseUrl: 'https://app.turnogestor.com/register' });
     const url = new URL(href);
 
-    expect(url.origin).toBe('https://app.barberos.fashion');
+    expect(url.origin).toBe('https://app.turnogestor.com');
     expect(url.pathname).toBe('/register');
     expect(url.searchParams.get('plan')).toBe('pro');
     expect(url.searchParams.get('code')).toBe('LANDING30');
@@ -313,7 +313,7 @@ describe('Landing legal pages', () => {
 
     expect(screen.getByRole('heading', { name: 'Condiciones generales de uso de BarberOS / Barberos.Fashion' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Ingresar' }).getAttribute('href')).toContain('/login');
-    expect(screen.getByRole('link', { name: 'BarberOS FashionBarberos.Fashion' }).getAttribute('href')).toBe('/');
+    expect(screen.getByRole('link', { name: 'TurnoGestorBarberos.Fashion' }).getAttribute('href')).toBe('/');
   });
 
   it('muestra los links legales en el footer comercial', () => {

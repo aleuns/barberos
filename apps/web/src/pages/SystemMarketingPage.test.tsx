@@ -22,7 +22,7 @@ vi.mock('../lib/api', () => ({
 }));
 
 vi.mock('../lib/marketingSite', () => ({
-  buildMarketingSiteUrl: (path: string) => `https://barberos.fashion${path.startsWith('/') ? path : `/${path}`}`,
+  buildMarketingSiteUrl: (path: string) => `https://turnogestor.com${path.startsWith('/') ? path : `/${path}`}`,
 }));
 
 const campaignsResponse = {
@@ -161,6 +161,26 @@ function setupDefaultGet() {
       return { data: benefitCodesResponse };
     }
 
+    if (url === '/system/marketing/geo/provinces') {
+      return { data: { items: [] } };
+    }
+
+    if (url === '/system/marketing/geo/cities') {
+      return { data: { items: [] } };
+    }
+
+    if (url === '/system/marketing/discovery-runs') {
+      return { data: { items: [] } };
+    }
+
+    if (url === '/system/marketing/outreach-queue/rendered') {
+      return { data: { items: [] } };
+    }
+
+    if (url === '/system/marketing/message-templates') {
+      return { data: { items: [] } };
+    }
+
     throw new Error(`Unexpected GET ${url}`);
   });
 }
@@ -215,7 +235,7 @@ describe('SystemMarketingPage', () => {
     })));
   });
 
-  it('copia link de prospecto con campaign, code, prospect y utms sobre barberos.fashion', async () => {
+  it('copia link de prospecto con campaign, code, prospect y utms sobre turnogestor.com', async () => {
     setupDefaultGet();
     writeTextMock.mockResolvedValue(undefined);
 
@@ -231,7 +251,7 @@ describe('SystemMarketingPage', () => {
     const copiedUrl = String(writeTextMock.mock.calls[0][0]);
     const parsed = new URL(copiedUrl);
 
-    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://barberos.fashion/');
+    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://turnogestor.com/');
     expect(parsed.searchParams.get('campaign')).toBe('BAHIA2026');
     expect(parsed.searchParams.get('code')).toBe('LANDING30');
     expect(parsed.searchParams.get('prospect')).toBe('prospect-1');
@@ -261,7 +281,7 @@ describe('SystemMarketingPage', () => {
     const copiedUrl = String(writeTextMock.mock.calls[0][0]);
     const parsed = new URL(copiedUrl);
 
-    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://barberos.fashion/');
+    expect(`${parsed.origin}${parsed.pathname}`).toBe('https://turnogestor.com/');
     expect(parsed.searchParams.get('plan')).toBeNull();
     expect(parsed.searchParams.get('code')).toBe('LANDING30');
     expect(parsed.searchParams.get('campaign')).toBe('BAHIA2026');

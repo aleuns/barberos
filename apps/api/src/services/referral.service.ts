@@ -17,6 +17,7 @@ import {
 import { DEFAULT_REFERRAL_FREE_DAYS, buildReferralInvitationPath, normalizeReferralCode } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { sendMail } from '../lib/mail';
+import { getPublicMarketingUrl } from '../lib/public-urls';
 import { maskEmail } from '../lib/two-factor';
 import { emitReferralAccountConvertedNotification } from './notifications';
 import { getEffectiveBenefitCodeStatus, isBenefitCodeApplicableNow } from './benefit-codes.service';
@@ -161,12 +162,7 @@ const defaultReferralRewardPolicies: ReferralRewardPolicySnapshot[] = [
 const referralStorageModels = ['ReferralCode', 'Referral', 'ReferralPointLedger'] as const;
 
 function resolvePublicReferralOrigin() {
-  const configuredOrigin = process.env.PUBLIC_MARKETING_ORIGIN?.trim().replace(/\/+$/, '');
-  if (configuredOrigin) {
-    return configuredOrigin;
-  }
-
-  return process.env.NODE_ENV === 'test' ? 'http://localhost:5175' : 'https://barberos.fashion';
+  return process.env.NODE_ENV === 'test' ? 'http://localhost:5175' : getPublicMarketingUrl();
 }
 
 function buildPublicReferralPath(referralCode?: string | null) {
@@ -217,7 +213,7 @@ function resolveReferrerPublicName(input: {
   return input.publicName?.trim()
     || input.displayName?.trim()
     || input.accountBusinessName?.trim()
-    || 'Barberos.Fashion';
+    || 'TurnoGestor';
 }
 
 function escapeHtml(value: string) {

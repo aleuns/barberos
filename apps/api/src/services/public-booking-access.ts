@@ -152,7 +152,8 @@ function resolveCustomerPortalBaseUrl() {
     process.env.PUBLIC_APP_URL,
     process.env.APP_BASE_URL,
     process.env.WEB_BASE_URL,
-    'https://barberos.fashion',
+    process.env.PUBLIC_MARKETING_URL,
+    'https://turnogestor.com',
   ].find((value) => {
     if (typeof value !== 'string') {
       return false;
@@ -168,7 +169,7 @@ function resolveCustomerPortalBaseUrl() {
 function resolveCustomerPortalOrigin(publicSlug: string | null) {
   const baseUrl = new URL(resolveCustomerPortalBaseUrl());
 
-  if (!baseUrl.hostname.startsWith('localhost') && baseUrl.hostname !== '127.0.0.1' && !baseUrl.hostname.startsWith('192.168.') && publicSlug) {
+  if (!baseUrl.hostname.startsWith('localhost') && baseUrl.hostname !== '127.0.0.1' && !baseUrl.hostname.startsWith('192.168.') && publicSlug && !['turnogestor.com', 'www.turnogestor.com', 'turnosalon.com', 'turnoconsulta.com'].includes(baseUrl.hostname)) {
     const bareHostname = baseUrl.hostname.startsWith('app.')
       ? baseUrl.hostname.slice(4)
       : baseUrl.hostname;

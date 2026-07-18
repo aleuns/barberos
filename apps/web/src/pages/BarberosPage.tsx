@@ -868,8 +868,8 @@ export function BarberosPage() {
               <input
                 type="email"
                 inputMode="email"
-                placeholder="Ej: profesional@barberos.fashion"
-                title="Ingresá un correo válido. Ejemplo: profesional@barberos.fashion"
+                placeholder="Ej: profesional@turnogestor.com"
+                title="Ingresá un correo válido. Ejemplo: profesional@turnogestor.com"
                 className="w-full rounded-2xl border border-stone-300 px-4 py-3 disabled:cursor-not-allowed disabled:bg-stone-100"
                 value={form.email}
                 disabled={editingBarber?.accessStatus === 'LINKED'}

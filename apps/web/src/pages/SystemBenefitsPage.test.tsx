@@ -22,7 +22,7 @@ vi.mock('../lib/api', () => ({
 }));
 
 vi.mock('../lib/marketingSite', () => ({
-  buildMarketingSiteUrl: (path: string) => `https://barberos.fashion${path.startsWith('/') ? path : `/${path}`}`,
+  buildMarketingSiteUrl: (path: string) => `https://turnogestor.com${path.startsWith('/') ? path : `/${path}`}`,
 }));
 
 const templatesResponse = {
@@ -292,16 +292,16 @@ describe('SystemBenefitsPage', () => {
     expect(simonCard).not.toBeNull();
 
     fireEvent.click(within(landingCard!).getByRole('button', { name: 'Copiar link' }));
-    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('https://barberos.fashion/?code=LANDING30'));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('https://turnogestor.com/?code=LANDING30'));
     expect(within(landingCard!).getByRole('button', { name: 'Link copiado' })).not.toBeNull();
 
     fireEvent.click(within(simonCard!).getByRole('button', { name: 'Copiar link' }));
-    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('https://barberos.fashion/?code=SIMON2026'));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('https://turnogestor.com/?code=SIMON2026'));
 
     const copiedUrls = writeTextMock.mock.calls.map((call) => String(call[0]));
-    expect(copiedUrls.every((value) => value.startsWith('https://barberos.fashion/'))).toBe(true);
+    expect(copiedUrls.every((value) => value.startsWith('https://turnogestor.com/'))).toBe(true);
     expect(copiedUrls.every((value) => value.includes('code='))).toBe(true);
-    expect(copiedUrls.every((value) => !value.includes('https://app.barberos.fashion/register'))).toBe(true);
+    expect(copiedUrls.every((value) => !value.includes('https://app.turnogestor.com/register'))).toBe(true);
   });
 
   it('muestra advertencia para beneficio permanente', async () => {
@@ -355,7 +355,7 @@ describe('SystemBenefitsPage', () => {
     expect(screen.getAllByText('Profesional').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Sofi Superadmin').length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Ver detalle' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver' })[0]!);
 
     expect(screen.getByRole('dialog', { name: 'Detalle de asignación' })).not.toBeNull();
     expect(screen.getByText('Motivo: Soporte premium')).not.toBeNull();
@@ -416,7 +416,7 @@ describe('SystemBenefitsPage', () => {
 
     expect(screen.getAllByTestId('assignment-compact-item').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Revocar').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Ver detalle').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Ver').length).toBeGreaterThan(0);
   });
 
   it('crea código, lo normaliza a uppercase y muestra ayuda de no modificar pagos', async () => {

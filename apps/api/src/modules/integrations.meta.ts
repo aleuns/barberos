@@ -66,7 +66,7 @@ function collectStringValues(value: unknown, keys: string[], results = new Map<s
 }
 
 function buildDataDeletionStatusUrl(confirmationCode: string) {
-  const baseOrigin = normalizeOptionalString(env.WEB_ORIGIN) ?? 'https://app.barberos.fashion';
+  const baseOrigin = normalizeOptionalString(env.WEB_ORIGIN) ?? 'https://app.turnogestor.com';
   return `${baseOrigin}/api/integrations/meta/data-deletion/status/${encodeURIComponent(confirmationCode)}`;
 }
 

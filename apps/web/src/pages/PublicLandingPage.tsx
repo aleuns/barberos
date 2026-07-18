@@ -2101,7 +2101,7 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
             <div className="max-w-xl">
               <p className="font-semibold text-stone-900">{data.account.name}</p>
-              <p className="mt-2 leading-6 text-stone-600">Sitio web y reservas online impulsadas por <a href="https://barberos.fashion" target="_blank" rel="noopener noreferrer" className="font-semibold text-stone-900 underline decoration-stone-300 underline-offset-4 transition hover:text-copper">BarberOS Fashion</a>.</p>
+              <p className="mt-2 leading-6 text-stone-600">Sitio web y reservas online impulsadas por <a href="https://turnogestor.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-stone-900 underline decoration-stone-300 underline-offset-4 transition hover:text-copper">TurnoGestor</a>.</p>
             </div>
 
             <nav className="flex flex-wrap gap-x-5 gap-y-3 text-sm font-medium text-stone-700 lg:justify-end">
@@ -2126,17 +2126,17 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
 
           <div className="flex flex-col gap-4 rounded-[1.5rem] border border-stone-200/80 bg-white/45 px-4 py-4 backdrop-blur-sm md:px-5 md:py-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-stone-500">Powered by BarberOS Fashion</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-stone-500">Powered by TurnoGestor</p>
               <p className="text-sm leading-6 text-stone-700">Ayuda a peluquerías, barberías y salones a gestionar turnos, caja, y mucho más.</p>
             </div>
 
             <a
-              href="https://barberos.fashion"
+              href="https://turnogestor.com"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center rounded-full border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 transition hover:border-copper/45 hover:bg-stone-50 hover:text-copper lg:shrink-0"
             >
-              Conocer BarberOS Fashion
+              Conocer TurnoGestor
             </a>
           </div>
         </div>

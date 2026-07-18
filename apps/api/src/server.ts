@@ -6,6 +6,7 @@ import jwt from '@fastify/jwt';
 import sensible from '@fastify/sensible';
 import { ZodError } from 'zod';
 import { env } from './lib/env';
+import { getPublicMarketingUrl } from './lib/public-urls';
 import { buildValidationErrorPayload } from './lib/validation-errors';
 import { registerRoutes } from './routes';
 import { prisma } from './lib/prisma';
@@ -24,7 +25,10 @@ export async function buildServer() {
         return false;
       }
 
-      return parsed.hostname === 'barberos.fashion' || parsed.hostname.endsWith('.barberos.fashion');
+      const marketingHostname = new URL(getPublicMarketingUrl()).hostname;
+      const trustedHostnames = [marketingHostname, 'turnosalon.com', 'turnoconsulta.com', 'barberos.fashion'];
+
+      return trustedHostnames.some((hostname) => parsed.hostname === hostname || parsed.hostname.endsWith(`.${hostname}`));
     } catch {
       return false;
     }

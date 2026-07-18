@@ -35,7 +35,7 @@ const publicBookingRequestNotifySchema = z.object({
   channel: z.enum(['whatsapp', 'email']).default('whatsapp'),
 });
 
-const PUBLIC_BOOKING_NOTIFICATIONS_FROM = 'Turnos Barberos <turnos@barberos.fashion>';
+const PUBLIC_BOOKING_NOTIFICATIONS_FROM = 'Turnos TurnoGestor <turnos@turnogestor.com>';
 
 const publicBookingRequestUpdateSchema = z.object({
   serviceId: z.string().cuid(),

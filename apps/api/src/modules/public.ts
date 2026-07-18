@@ -33,6 +33,7 @@ import {
 } from '../services/public-booking-access';
 import { previewBenefitCode } from '../services/benefit-codes.service';
 import { buildPublicSitemapXml, getPublicSpecialtyBySlug, listPublicSpecialtyAreas, listPublicSpecialtySitemapItems } from '../services/specialty.service';
+import { getPublicContactEmail, getSitemapBaseUrl } from '../lib/public-urls';
 
 const contactLeadSchema = z.object({
   fullName: z.string().trim().min(2),
@@ -128,7 +129,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
   });
 
   app.get('/public/sitemap.xml', async (_request, reply) => {
-    const sitemap = buildPublicSitemapXml(await listPublicSpecialtySitemapItems());
+    const sitemap = buildPublicSitemapXml(await listPublicSpecialtySitemapItems(), getSitemapBaseUrl());
     reply.header('content-type', 'application/xml; charset=utf-8');
     return reply.send(sitemap);
   });
@@ -177,7 +178,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     ].join('\n');
 
     await sendMail({
-      to: 'info@barberos.fashion',
+      to: getPublicContactEmail(),
       subject: `Nuevo lead landing: ${input.barbershopName}`,
       text,
       html: `

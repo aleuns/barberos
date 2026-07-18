@@ -11,6 +11,12 @@ describe('public landing routing helpers', () => {
     expect(resolveHostLandingSlug('api.barberos.fashion')).toBeNull();
     expect(resolveHostLandingSlug('www.barberos.fashion')).toBeNull();
     expect(resolveHostLandingSlug('barberos.fashion')).toBeNull();
+    expect(resolveHostLandingSlug('app.turnogestor.com')).toBeNull();
+    expect(resolveHostLandingSlug('api.turnogestor.com')).toBeNull();
+    expect(resolveHostLandingSlug('www.turnogestor.com')).toBeNull();
+    expect(resolveHostLandingSlug('turnogestor.com')).toBeNull();
+    expect(resolveHostLandingSlug('turnosalon.com')).toBeNull();
+    expect(resolveHostLandingSlug('turnoconsulta.com')).toBeNull();
   });
 
   it('resolvePublicLandingSlug prioriza prop sobre ruta y host', () => {

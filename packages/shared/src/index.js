@@ -839,7 +839,7 @@ export function validateLandingSlug(slug) {
 }
 export function resolveLandingSlugFromHost(hostname, options) {
     const normalizedHost = normalizeHostname(hostname);
-    const baseDomain = normalizeHostname(options?.baseDomain ?? 'barberos.fashion');
+    const baseDomain = normalizeHostname(options?.baseDomain ?? 'turnogestor.com');
     if (!normalizedHost || isLocalHostname(normalizedHost) || normalizedHost === baseDomain) {
         return null;
     }
@@ -860,7 +860,7 @@ export function buildPublicLandingUrl(slug, options) {
         return null;
     }
     if (options?.useSubdomain) {
-        const baseDomain = normalizeHostname(options.baseDomain ?? 'barberos.fashion');
+        const baseDomain = normalizeHostname(options.baseDomain ?? 'turnogestor.com');
         return `https://${validation.slug}.${baseDomain}`;
     }
     const pathPrefix = `/${(options?.pathPrefix ?? 'landing').replace(/^\/+|\/+$/g, '')}`;

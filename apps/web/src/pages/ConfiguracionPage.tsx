@@ -711,7 +711,7 @@ export function ConfiguracionPage() {
   const shouldUseSubdomainPreview = !import.meta.env.DEV;
   const landingPreviewUrl = landingSlugValidation.ok
     ? buildPublicLandingUrl(landingSlugValidation.slug, shouldUseSubdomainPreview
-      ? { useSubdomain: true }
+      ? { useSubdomain: true, baseDomain: 'turnogestor.com' }
       : { localOrigin: typeof window !== 'undefined' ? window.location.origin : null })
     : null;
   const canPreviewLanding = Boolean(landingPreviewUrl) && landingForm.landingEnabled;

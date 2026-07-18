@@ -10,18 +10,18 @@ test('CORS permite la landing publica apex en /api/payments/plans', async () => 
       method: 'GET',
       url: '/api/payments/plans',
       headers: {
-        origin: 'https://barberos.fashion',
+        origin: 'https://turnogestor.com',
       },
     });
 
     assert.equal(response.statusCode, 200);
-    assert.equal(response.headers['access-control-allow-origin'], 'https://barberos.fashion');
+    assert.equal(response.headers['access-control-allow-origin'], 'https://turnogestor.com');
   } finally {
     await app.close();
   }
 });
 
-test('CORS permite subdominios publicos de barberos.fashion en /api/payments/plans', async () => {
+test('CORS permite dominios verticales públicos en /api/payments/plans', async () => {
   const app = await buildServer();
 
   try {
@@ -29,12 +29,12 @@ test('CORS permite subdominios publicos de barberos.fashion en /api/payments/pla
       method: 'GET',
       url: '/api/payments/plans',
       headers: {
-        origin: 'https://demo.barberos.fashion',
+        origin: 'https://turnosalon.com',
       },
     });
 
     assert.equal(response.statusCode, 200);
-    assert.equal(response.headers['access-control-allow-origin'], 'https://demo.barberos.fashion');
+    assert.equal(response.headers['access-control-allow-origin'], 'https://turnosalon.com');
   } finally {
     await app.close();
   }

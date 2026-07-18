@@ -113,9 +113,9 @@ describe('SystemReferralsPage', () => {
                 estimatedRewardPoints: 0,
                 lastReferralAt: null,
                 status: 'ACTIVE',
-                publicLink: 'https://barberos.fashion/r/NUEVO60',
+                publicLink: 'https://turnogestor.com/r/NUEVO60',
                 publicPath: '/r/NUEVO60',
-                widgetLink: 'https://barberos.fashion/widgets/referral?code=NUEVO60',
+                widgetLink: 'https://turnogestor.com/widgets/referral?code=NUEVO60',
                 widgetSnippet: '<iframe></iframe>',
                 qrSvgUrl: null,
                 qrPngUrl: null,
@@ -361,7 +361,7 @@ describe('SystemReferralsPage', () => {
     expect(assetsSection).not.toBeNull();
     const assetsScope = within(assetsSection!);
 
-    expect(qrContainer.getAttribute('data-qr-value')).toBe('https://barberos.fashion/r/NUEVO60');
+    expect(qrContainer.getAttribute('data-qr-value')).toBe('https://turnogestor.com/r/NUEVO60');
     expect(qrContainer.querySelector('svg')).not.toBeNull();
     expect(screen.queryByAltText(/QR/i)).toBeNull();
     expect(screen.getAllByText('NUEVO60').length).toBeGreaterThan(1);
@@ -373,7 +373,7 @@ describe('SystemReferralsPage', () => {
     expect(assetsScope.getByRole('button', { name: 'Copiar iframe' })).not.toBeNull();
     expect(assetsScope.queryByRole('button', { name: 'Copiar resumen' })).toBeNull();
     expect(assetsScope.queryByRole('button', { name: 'Copiar assets' })).toBeNull();
-    expect(assetsScope.getByRole('link', { name: 'Abrir link público' }).getAttribute('href')).toBe('https://barberos.fashion/r/NUEVO60');
+    expect(assetsScope.getByRole('link', { name: 'Abrir link público' }).getAttribute('href')).toBe('https://turnogestor.com/r/NUEVO60');
     expect(assetsScope.getByText(/\/widgets\/referral\?code=NUEVO60/)).not.toBeNull();
     expect(screen.getAllByRole('button', { name: 'Enviar kit' }).length).toBeGreaterThan(1);
     expect(screen.getByRole('button', { name: 'Renovar código' })).not.toBeNull();
@@ -405,7 +405,7 @@ describe('SystemReferralsPage', () => {
 
     fireEvent.click(assetsScope.getByRole('button', { name: 'Copiar link público' }));
 
-    expect(writeTextMock).toHaveBeenCalledWith('https://barberos.fashion/r/NUEVO60');
+    expect(writeTextMock).toHaveBeenCalledWith('https://turnogestor.com/r/NUEVO60');
 
     const accountsRequest = getMock.mock.calls.find(([url]) => String(url).startsWith('/admin/referrals/accounts?'))?.[0] as string;
     const auditRequest = getMock.mock.calls.find(([url]) => String(url).startsWith('/admin/referrals/audit?'))?.[0] as string;

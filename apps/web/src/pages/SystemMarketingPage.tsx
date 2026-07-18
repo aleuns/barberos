@@ -643,7 +643,7 @@ function renderMarketingTemplatePreview(value: string) {
     .replace(/{{\s*province\s*}}/g, 'Buenos Aires')
     .replace(/{{\s*campaignName\s*}}/g, 'Launch')
     .replace(/{{\s*benefitCode\s*}}/g, 'PROMO60')
-    .replace(/{{\s*shareLink\s*}}/g, 'https://barberos.fashion/landing/barberias?code=PROMO60');
+    .replace(/{{\s*shareLink\s*}}/g, buildMarketingSiteUrl('/?code=PROMO60'));
 }
 
 function DetailShell({

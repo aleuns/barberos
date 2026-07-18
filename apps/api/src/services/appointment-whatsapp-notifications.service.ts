@@ -9,7 +9,7 @@ import { secretService } from './secret.service';
 import { buildWhatsAppChannelSecretEnvironment, getTenantAccountWhatsAppChannel, updateAccountWhatsAppChannelLastError } from './whatsapp-channel.service';
 import { whatsappSecretKeys } from './whatsapp-config.service';
 
-const APPOINTMENT_NOTIFICATIONS_FROM = 'Turnos Barberos <turnos@barberos.fashion>';
+const APPOINTMENT_NOTIFICATIONS_FROM = 'Turnos TurnoGestor <turnos@turnogestor.com>';
 
 type AppointmentConfirmationInput = {
   turnoId: string;

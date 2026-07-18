@@ -4,7 +4,7 @@ import { buildRegisterPath, type AccountPlan } from '@barberos/shared';
 import { QRCodeSVG } from 'qrcode.react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { buildMarketingSiteUrl } from '../lib/marketingSite';
+import { buildMarketingSiteUrl, buildPublicReferralUrl, buildPublicWidgetUrl, marketingSiteOrigin } from '../lib/marketingSite';
 import { SystemBreadcrumb, SystemPageHeader, formatDateTime } from './SystemShared';
 
 type Pagination = {
@@ -299,16 +299,28 @@ function referrerStatusTone(status: string) {
 }
 
 function getReferralPublicUrl(item: Pick<AdminReferralAccount, 'publicLink' | 'publicPath' | 'code'>) {
+  const normalizePublicUrl = (value: string) => {
+    const url = new URL(value, `${marketingSiteOrigin}/`);
+
+    if (url.hostname === 'barberos.fashion' || url.hostname.endsWith('.barberos.fashion')) {
+      const target = new URL(marketingSiteOrigin);
+      url.protocol = target.protocol;
+      url.host = target.host;
+    }
+
+    return url.toString();
+  };
+
   if (item.publicLink?.trim()) {
-    return item.publicLink.trim();
+    return normalizePublicUrl(item.publicLink.trim());
   }
 
   if (item.publicPath?.trim()) {
-    return new URL(item.publicPath.trim(), 'https://barberos.fashion').toString();
+    return normalizePublicUrl(item.publicPath.trim());
   }
 
   if (item.code?.trim()) {
-    return `https://barberos.fashion/r/${encodeURIComponent(item.code.trim())}`;
+    return buildPublicReferralUrl(item.code);
   }
 
   return '';
@@ -319,7 +331,7 @@ function getReferralWidgetUrl(item: Pick<AdminReferralAccount, 'code'>) {
     return '';
   }
 
-  return `https://barberos.fashion/widgets/referral?code=${encodeURIComponent(item.code.trim())}`;
+  return buildPublicWidgetUrl(item.code);
 }
 
 function getReferralWidgetSnippet(item: Pick<AdminReferralAccount, 'code'>) {

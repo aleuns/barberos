@@ -1,11 +1,10 @@
 import { buildMarketingLandingPath } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
+import { getPublicMarketingUrl } from '../lib/public-urls';
 import { resolveWhatsAppRuntimeConfig } from './whatsapp-config.service';
 
-const MARKETING_SITE_ORIGIN = 'https://barberos.fashion';
-
 const MENU_MESSAGE = [
-  'Hola. Soy el asistente institucional de BarberOS Fashion.',
+  'Hola. Soy el asistente institucional de TurnoGestor.',
   '',
   'Puedo ayudarte con estas opciones:',
   '1. Conocer BarberOS',
@@ -16,7 +15,7 @@ const MENU_MESSAGE = [
   '6. Hablar con humano',
 ].join('\n');
 
-const BOOKING_GUARDRAIL_MESSAGE = 'Este es el WhatsApp de BarberOS Fashion. Para modificar o consultar un turno tenés que comunicarte con el salón donde reservaste.';
+const BOOKING_GUARDRAIL_MESSAGE = 'Este es el WhatsApp de TurnoGestor. Para modificar o consultar un turno tenés que comunicarte con el salón donde reservaste.';
 
 function normalizeText(value?: string | null) {
   return value?.trim().toLowerCase() ?? '';
@@ -36,6 +35,7 @@ function isBookingIntent(normalizedText: string) {
 }
 
 function buildTrialLink() {
+  const marketingSiteOrigin = getPublicMarketingUrl();
   const path = buildMarketingLandingPath({
     landingPath: null,
     benefitCode: 'LANDING30',
@@ -44,7 +44,7 @@ function buildTrialLink() {
     utmCampaign: 'landing30',
   });
 
-  return `${MARKETING_SITE_ORIGIN}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${marketingSiteOrigin}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 function resolveBotReply(normalizedText: string) {
@@ -61,7 +61,7 @@ function resolveBotReply(normalizedText: string) {
   if (plain === '1' || plain.includes('conocer')) {
     return {
       kind: 'INFO' as const,
-      text: 'BarberOS.Fashion ayuda a peluquerías, barberías y centros de estética a ordenar agenda, reservas online, clientes, caja, ventas, productos, stock, profesionales, sucursales y reportes.',
+      text: 'TurnoGestor ayuda a peluquerías, barberías y centros de estética a ordenar agenda, reservas online, clientes, caja, ventas, productos, stock, profesionales, sucursales y reportes.',
       metadata: { intent: 'KNOW_BARBEROS' },
     };
   }
