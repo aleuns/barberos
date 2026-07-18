@@ -55,7 +55,7 @@ Estado confirmado:
 - el registro puede persistir specialtySlug;
 - existe administración del catálogo.
 
-En validación en la rama `agent/domain-vertical-foundation`:
+Integrado en `main` mediante el PR #3 y el commit `d046784`:
 
 - registro compartido de TurnoGestor, TurnoSalón y TurnoConsulta;
 - resolución de identidad por hostname;
