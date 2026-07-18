@@ -1,5 +1,5 @@
 import { Copy, Facebook, Linkedin, MessageCircle, Share2 } from 'lucide-react';
-import { marketingBaseUrl, shareText } from '../data/config';
+import { currentMarketingSite, marketingBaseUrl, productName, shareText } from '../data/config';
 import { useState } from 'react';
 
 const socialLinks = (url: string) => [
@@ -16,7 +16,7 @@ export function ShareSection() {
 
   const handleShare = async () => {
     if (navigator.share) {
-      await navigator.share({ title: 'Barberos', text: shareText, url: shareUrl });
+      await navigator.share({ title: productName, text: shareText, url: shareUrl });
       return;
     }
 
@@ -38,8 +38,8 @@ export function ShareSection() {
           <div className="grid gap-8 lg:grid-cols-[1fr,auto] lg:items-center">
             <div>
               <p className="text-xs uppercase tracking-[0.3em] text-gold/75">Compartir</p>
-              <h2 className="mt-3 font-display text-4xl text-ivory">Comparti BarberOS.Fashion con Peluquerías, Barberías y Salones</h2>
-              <p className="mt-4 max-w-2xl text-base leading-8 text-mist">Sistema online para gestionar turnos, caja, ventas e inventario de barberias, sin instalar nada y con acceso desde cualquier lugar.</p>
+              <h2 className="mt-3 font-display text-4xl text-ivory">Compartí ${productName} con profesionales y equipos que trabajan con turnos</h2>
+              <p className="mt-4 max-w-2xl text-base leading-8 text-mist">{currentMarketingSite.description}</p>
             </div>
 
             <div className="flex flex-wrap gap-3">
