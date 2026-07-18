@@ -1,4 +1,4 @@
-import { appLoginUrl, contactEmail, contactWhatsapp, navigationLinks, productName } from '../data/config';
+import { appLoginUrl, contactEmail, contactWhatsapp, currentMarketingSite, navigationLinks, productName } from '../data/config';
 
 export function Footer() {
   return (
@@ -6,7 +6,7 @@ export function Footer() {
       <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:px-6 lg:grid-cols-[1.2fr,0.8fr,0.8fr] lg:px-8">
         <div>
           <h2 className="font-display text-4xl text-ivory">{productName}</h2>
-          <p className="mt-3 text-sm leading-7 text-mist">Plataforma premium para negocios de belleza y estética. Tu equipo organizado, tus clientes registrados y tu caja clara.</p>
+          <p className="mt-3 text-sm leading-7 text-mist">{currentMarketingSite.description}</p>
           <p className="mt-4 text-xs leading-6 text-mist/60">Producto en evolucion. Algunas funcionalidades pueden estar disponibles segun el plan o etapa de implementacion.</p>
         </div>
 
