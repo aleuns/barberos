@@ -18,6 +18,7 @@ elif [[ -f "$REPO_ROOT/.env" ]]; then
 fi
 
 BACKUP_DIR="${BACKUP_DIR:-/home/ubuntu/backups/barber-manager}"
+BACKUP_ALLOWED_ROOT="${BACKUP_ALLOWED_ROOT:-/home/ubuntu/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_MIN_KEEP="${BACKUP_MIN_KEEP:-3}"
 BACKUP_DATABASE_NAME="${BACKUP_DATABASE_NAME:-barberia_manager}"
@@ -82,9 +83,29 @@ record_backup_run() {
 }
 
 validate_backup_dir() {
+  local allowed_root_real
+  local backup_dir_real
+
+  if [[ -z "$BACKUP_ALLOWED_ROOT" || "$BACKUP_ALLOWED_ROOT" != /* || "$BACKUP_ALLOWED_ROOT" == "/" ]]; then
+    fail "BACKUP_ALLOWED_ROOT invalido. Debe ser una carpeta absoluta distinta de /."
+  fi
+
   if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" != /* || "$BACKUP_DIR" == "/" ]]; then
     fail "BACKUP_DIR invalido. Debe ser una carpeta absoluta y segura."
   fi
+
+  allowed_root_real="$(realpath -m -- "$BACKUP_ALLOWED_ROOT")" ||
+    fail "No se pudo resolver BACKUP_ALLOWED_ROOT"
+  backup_dir_real="$(realpath -m -- "$BACKUP_DIR")" ||
+    fail "No se pudo resolver BACKUP_DIR"
+
+  case "$backup_dir_real" in
+    "$allowed_root_real"/*) ;;
+    *) fail "BACKUP_DIR debe estar contenido en BACKUP_ALLOWED_ROOT" ;;
+  esac
+
+  BACKUP_ALLOWED_ROOT="$allowed_root_real"
+  BACKUP_DIR="$backup_dir_real"
 }
 
 apply_retention() {
