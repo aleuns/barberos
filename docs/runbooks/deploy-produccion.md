@@ -36,6 +36,27 @@ git status --short --branch
 git rev-parse --short HEAD
 git rev-parse --short origin/main
 
+current_branch="$(git branch --show-current)"
+test "$current_branch" = "main" || {
+  echo "STOP: la rama activa es $current_branch; debe ser main" >&2
+  exit 1
+}
+
+git diff --quiet || {
+  echo "STOP: hay cambios tracked sin stage" >&2
+  exit 1
+}
+
+git diff --cached --quiet || {
+  echo "STOP: hay cambios tracked staged" >&2
+  exit 1
+}
+
+git merge-base --is-ancestor HEAD origin/main || {
+  echo "STOP: main local contiene commits no publicados o diverge de origin/main" >&2
+  exit 1
+}
+
 docker compose \
   --project-directory "$repo" \
   -f "$compose" \
@@ -77,6 +98,10 @@ Sólo con el checkout limpio y revisado:
 ```bash
 git pull --ff-only origin main
 git rev-parse --short HEAD
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || {
+  echo "STOP: HEAD no coincide exactamente con origin/main" >&2
+  exit 1
+}
 ```
 
 ## 4. Build
@@ -125,11 +150,13 @@ No recrear PostgreSQL salvo que el cambio aprobado lo requiera explícitamente.
 ## 7. Validación
 
 ```bash
-docker compose \
-  --project-directory "$repo" \
-  -f "$compose" \
-  --env-file "$env_file" \
-  exec -T gateway nginx -t
+for service in gateway web landing; do
+  docker compose \
+    --project-directory "$repo" \
+    -f "$compose" \
+    --env-file "$env_file" \
+    exec -T "$service" nginx -t
+done
 
 bash scripts/smoke-public-domains.sh
 ```
