@@ -1,12 +1,12 @@
 # Estado actual confirmado
 
-Estado: **RELEVAMIENTO INICIAL**
+Estado: **RELEVAMIENTO ACTUALIZADO**
 
-Fecha de corte: 2026-07-17
+Fecha de corte: 2026-07-18
 
 Rama base relevada: main
 
-Commit de corte: 9d2d10437d8f45e86a45802f8befee57f75a653f
+Commit base de corte: 9f9b10c86726bd249d584dbd5643d6764123258f
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -55,6 +55,14 @@ Estado confirmado:
 - el registro puede persistir specialtySlug;
 - existe administración del catálogo.
 
+En validación en la rama `agent/domain-vertical-foundation`:
+
+- registro compartido de TurnoGestor, TurnoSalón y TurnoConsulta;
+- resolución de identidad por hostname;
+- filtrado de áreas y especialidades por vertical;
+- canonical y sitemap por dominio;
+- una misma landing y API para las tres entradas comerciales.
+
 Pendiente de comprobar:
 
 - configuración efectiva de la cuenta después del registro;
@@ -82,6 +90,14 @@ Pendiente de relevar:
 - distancia entre móvil nativo y web responsive;
 - límites para compartir implementación entre React DOM y React Native.
 
+## Infraestructura y dominios
+
+- `nginx.prod.conf` está versionado y contiene los dominios nuevos y certificados de producción.
+- Los tres dominios ya resuelven hacia la landing desplegada.
+- La separación comercial por host todavía requiere desplegar y validar la rama de fundación.
+- Barberos.Fashion debe redirigir a TurnoSalón según ADR-002.
+- No existen cuentas activas que requieran migración de datos o compatibilidad progresiva.
+
 ## Deuda documental
 
 - README.md todavía presenta “Barbería Manager SaaS”.
@@ -102,4 +118,4 @@ Pendiente de relevar:
 
 ## Próximo relevamiento
 
-La primera línea de trabajo debe inventariar componentes de web y mobile, tokens, iconos, pantallas frecuentes, patrones duplicados, deuda responsive, candidatos compartibles y límites entre tokens comunes y componentes específicos por plataforma.
+Después de cerrar la fundación de dominios, la siguiente línea prioritaria inventaría componentes de web y mobile, tokens, iconos, pantallas frecuentes, patrones duplicados y deuda responsive.
