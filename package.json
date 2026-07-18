@@ -14,7 +14,7 @@
     "android:mobile:build": "npm run android:build -w @barberos/mobile",
     "android:mobile:prod": "npm run android:prod:install -w @barberos/mobile",
     "android:mobile:prod:apk": "npm run android:prod:apk -w @barberos/mobile",
-    "typecheck:mobile": "npm run build -w @barberos/ui-foundation && npm run typecheck -w @barberos/mobile",
+    "typecheck:mobile": "npm run build -w @barberos/ui-foundation && npm run build -w @barberos/shared && npm run build -w @barberos/api-client && npm run typecheck -w @barberos/mobile",
     "build:api-client": "npm run build -w @barberos/api-client",
     "dev:all": "concurrently -n API,WEB,LANDING \"env -u NODE_OPTIONS npm run dev:api\" \"env -u NODE_OPTIONS npm run dev:web\" \"env -u NODE_OPTIONS npm run dev:landing\"",
     "dev:api": "npm run dev -w @barberos/api",
