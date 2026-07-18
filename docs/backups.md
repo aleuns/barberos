@@ -21,6 +21,7 @@ Variables principales:
 
 ```env
 BACKUP_DIR=/home/ubuntu/backups/barber-manager
+BACKUP_ALLOWED_ROOT=/home/ubuntu/backups
 BACKUP_SCHEDULE_ENABLED=true
 BACKUP_SCHEDULE_CRON=0 3 * * *
 BACKUP_SCHEDULE_TIME=03:00
@@ -65,6 +66,7 @@ Ejemplo de producción:
 
 ```env
 BACKUP_DIR=/home/ubuntu/backups/barber-manager
+BACKUP_ALLOWED_ROOT=/home/ubuntu/backups
 BACKUP_SCHEDULE_ENABLED=true
 BACKUP_SCHEDULE_CRON=0 3 * * *
 BACKUP_SCHEDULE_TIME=03:00
@@ -85,6 +87,7 @@ Script principal:
 
 Responsabilidades:
 
+- exige que `BACKUP_DIR` sea descendiente canónico de `BACKUP_ALLOWED_ROOT`;
 - crea `BACKUP_DIR` si no existe;
 - genera archivos `backup-YYYYMMDD-HHMMSS.sql.gz`;
 - ejecuta `pg_dump` vía `docker compose exec -T`;
