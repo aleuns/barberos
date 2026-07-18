@@ -16,7 +16,15 @@ import { PrivacyPage, TermsPage } from './components/LegalPage';
 import { SpecialtiesHomeSection } from './components/specialties/SpecialtiesHomeSection';
 import { SpecialtiesIndexPage } from './components/specialties/SpecialtiesIndexPage';
 import { SpecialtyLandingPage } from './components/specialties/SpecialtyLandingPage';
-import { appLoginUrl, appPublicUrl, appRegisterUrl, landingApiUrl } from './data/config';
+import {
+  appLoginUrl,
+  appPublicUrl,
+  appRegisterUrl,
+  buildCanonicalUrl,
+  currentMarketingSite,
+  landingApiUrl,
+} from './data/config';
+import { setLandingSeoMetadata } from './lib/landingSeo';
 import { buildCommercialRegisterHref } from './data/register';
 
 type ReferralPublicPayload = {
@@ -390,6 +398,20 @@ export default function App() {
   const [payload, setPayload] = useState<ReferralPublicPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(route.mode === 'referral' || route.mode === 'widget');
   const metaPixelId = (import.meta.env.VITE_META_PIXEL_ID as string | undefined)?.trim() ?? '';
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+
+    document.documentElement.dataset.marketingSite = currentMarketingSite.id;
+    setLandingSeoMetadata({
+      title: currentMarketingSite.title,
+      description: currentMarketingSite.description,
+      canonical: buildCanonicalUrl(window.location.pathname),
+      siteName: currentMarketingSite.productName,
+    });
+  }, [route.mode]);
 
   useEffect(() => {
     if (!metaPixelId) {
