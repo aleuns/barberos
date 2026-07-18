@@ -151,9 +151,9 @@ export async function registerPublicRoutes(app: FastifyInstance) {
   });
 
   app.get('/public/sitemap.xml', async (request, reply) => {
-    const { scope } = getPublicSpecialtyScope(request, { sitemap: true });
+    const { site, scope } = getPublicSpecialtyScope(request, { sitemap: true });
     const items = await listPublicSpecialtySitemapItems(scope);
-    const sitemap = buildPublicSitemapXml(items, getSitemapBaseUrl(request.hostname));
+    const sitemap = buildPublicSitemapXml(items, getSitemapBaseUrl(request.hostname, site.id));
     reply.header('content-type', 'application/xml; charset=utf-8');
     return reply.send(sitemap);
   });
