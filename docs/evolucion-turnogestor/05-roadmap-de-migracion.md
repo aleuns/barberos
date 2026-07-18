@@ -20,7 +20,7 @@ Estado: **COMPLETADA**
 
 ## Fase 0.5 — Fundación de dominios y verticales
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 - registro central de sitios públicos;
 - propuesta y marca por hostname;
