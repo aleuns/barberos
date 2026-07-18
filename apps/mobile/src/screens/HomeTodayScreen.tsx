@@ -1,7 +1,8 @@
+import { defineQuickActions } from '@barberos/ui-foundation';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { resolveAppointmentCustomerName } from '../api/appointmentsApi';
 import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
@@ -9,6 +10,7 @@ import { BFChip } from '../ui/BFChip';
 import { BFEmptyState } from '../ui/BFEmptyState';
 import { BFHeader } from '../ui/BFHeader';
 import { BFMetricCard } from '../ui/BFMetricCard';
+import { BFQuickActionRail } from '../ui/BFQuickActionRail';
 import { BFScreen } from '../ui/BFScreen';
 import { BFTurnCard } from '../ui/BFTurnCard';
 import { useAuth } from '../auth/AuthProvider';
@@ -43,6 +45,36 @@ export function HomeTodayScreen() {
   const unreadTotal = homeQuery.data?.notifications?.total ?? 0;
   const activeRole = typeof activeBarberia?.rol === 'string' ? activeBarberia.rol : null;
   const canOpenQuickSale = activeRole === 'OWNER' || activeRole === 'ADMIN' || activeRole === 'CAJERO' || activeRole === 'BARBERO';
+
+  const quickActions = useMemo(() => {
+    const definitions = defineQuickActions([
+      {
+        id: 'agenda',
+        label: 'Agenda',
+        description: 'Abrir turnos del día',
+        icon: 'calendar',
+        tone: 'primary',
+        accessibilityLabel: 'Abrir agenda de turnos del día',
+      },
+      ...(canOpenQuickSale
+        ? [{
+            id: 'quick-sale',
+            label: 'Nueva venta',
+            description: 'Cobrar sin turno',
+            icon: 'receipt',
+            tone: 'neutral',
+            accessibilityLabel: 'Crear una nueva venta sin turno',
+          }] as const
+        : []),
+    ] as const);
+
+    return definitions.map((action) => ({
+      ...action,
+      onPress: action.id === 'agenda'
+        ? () => navigation.navigate('Agenda')
+        : () => navigation.navigate('QuickSale'),
+    }));
+  }, [canOpenQuickSale, navigation]);
 
   return (
     <BFScreen>
@@ -81,24 +113,8 @@ export function HomeTodayScreen() {
 
       <BFCard>
         <Text style={styles.sectionTitle}>Accesos rápidos</Text>
-        <View style={styles.quickActions}>
-          {[
-            { label: 'Agenda', enabled: true, onPress: () => navigation.navigate('Agenda'), hint: 'Abrir turnos del día' },
-            { label: 'Nueva venta', enabled: canOpenQuickSale, onPress: () => navigation.navigate('QuickSale'), hint: canOpenQuickSale ? 'Cobrar sin turno' : 'Rol no incluido' },
-            { label: 'Solicitudes', enabled: false, onPress: undefined, hint: 'Próximo slice' },
-            { label: 'Caja', enabled: false, onPress: undefined, hint: 'Próximo slice' },
-          ].map((item) => (
-            <Pressable
-              key={item.label}
-              disabled={!item.enabled}
-              onPress={item.onPress}
-              style={({ pressed }) => [styles.quickActionTile, pressed && item.enabled ? styles.quickActionPressed : null, !item.enabled ? styles.quickActionDisabled : null]}
-            >
-              <Text style={styles.quickActionTitle}>{item.label}</Text>
-              <Text style={styles.quickActionHint}>{item.hint}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <Text style={styles.sectionDescription}>Acciones frecuentes disponibles para tu rol actual.</Text>
+        <BFQuickActionRail actions={quickActions} />
       </BFCard>
 
       <View style={styles.sectionHeaderRow}>
@@ -158,36 +174,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 15,
     lineHeight: 22,
-  },
-  quickActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  quickActionTile: {
-    minWidth: '47%',
-    flexGrow: 1,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 18,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  quickActionPressed: {
-    transform: [{ scale: 0.99 }],
-  },
-  quickActionDisabled: {
-    opacity: 0.7,
-  },
-  quickActionTitle: {
-    color: colors.ink,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  quickActionHint: {
-    color: colors.muted,
-    fontSize: 13,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
