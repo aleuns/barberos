@@ -756,93 +756,93 @@ enum BarberInvitationStatus {
 }
 
 model Usuario {
-  id                            String                       @id @default(cuid())
-  nombre                        String
-  apellido                      String
-  email                         String                       @unique
-  phone                         String?
-  passwordHash                  String
-  activo                        Boolean                      @default(true)
-  platformRole                  PlatformRole                 @default(USER)
-  twoFactorEnabled              Boolean                      @default(false)
-  twoFactorMethod               TwoFactorMethod?
-  twoFactorSecretCiphertext     String?
-  twoFactorRecoveryCodesJson    Json?
-  twoFactorEnabledAt            DateTime?
-  emailVerifiedAt               DateTime?
-  phoneVerifiedAt               DateTime?
-  phoneVerificationRequestedAt  DateTime?
-  emailVerificationHash         String?
-  emailVerificationSentAt       DateTime?
-  emailVerificationExpiresAt    DateTime?
-  createdAt                     DateTime                     @default(now())
-  updatedAt                     DateTime                     @updatedAt
-  ownedAccount                  Cuenta?                      @relation("CuentaOwner")
-  barberias                     UsuarioBarberia[]
-  barberoProfiles               Barbero[]
-  barberAccesses                BarberAccess[]               @relation("BarberAccessUser")
-  barberAccessesInvited         BarberAccess[]               @relation("BarberAccessInvitedByUser")
-  barberAccessesLinked          BarberAccess[]               @relation("BarberAccessLinkedByUser")
-  barberInvitationsSent         BarberInvitation[]           @relation("BarberInvitationInvitedByUser")
-  barberInvitationsAccepted     BarberInvitation[]           @relation("BarberInvitationAcceptedByUser")
-  movimientosInventario         MovimientoInventario[]
-  conteosInventario             ConteoInventario[]
-  createdPlanPrices             PlanPrice[]                  @relation("PlanPriceCreatedBy")
-  performedSubscriptionEvents   SubscriptionEvent[]          @relation("SubscriptionEventPerformedBy")
-  updatedSystemSecrets          SystemSecret[]               @relation("SystemSecretUpdatedBy")
-  updatedSystemSettings         SystemSetting[]              @relation("SystemSettingUpdatedBy")
-  technicalAuditLogs            TechnicalAuditLog[]
-  phoneVerificationChallenges   PhoneVerificationChallenge[]
-  approvedPublicBookingRequests PublicBookingRequest[]       @relation("ApprovedPublicBookingRequests")
-  appNotifications              AppNotification[]
-  authChallenges                AuthChallenge[]
-  trustedDevices                TrustedDevice[]
+  id                    String                 @id @default(cuid())
+  nombre                String
+  apellido              String
+  email                 String                 @unique
+  phone                 String?
+  passwordHash          String
+  activo                Boolean                @default(true)
+  platformRole          PlatformRole           @default(USER)
+  twoFactorEnabled      Boolean                @default(false)
+  twoFactorMethod       TwoFactorMethod?
+  twoFactorSecretCiphertext String?
+  twoFactorRecoveryCodesJson Json?
+  twoFactorEnabledAt    DateTime?
+  emailVerifiedAt       DateTime?
+  phoneVerifiedAt       DateTime?
+  phoneVerificationRequestedAt DateTime?
+  emailVerificationHash String?
+  emailVerificationSentAt DateTime?
+  emailVerificationExpiresAt DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  ownedAccount          Cuenta?                @relation("CuentaOwner")
+  barberias             UsuarioBarberia[]
+  barberoProfiles       Barbero[]
+  barberAccesses        BarberAccess[]         @relation("BarberAccessUser")
+  barberAccessesInvited BarberAccess[]         @relation("BarberAccessInvitedByUser")
+  barberAccessesLinked  BarberAccess[]         @relation("BarberAccessLinkedByUser")
+  barberInvitationsSent BarberInvitation[]     @relation("BarberInvitationInvitedByUser")
+  barberInvitationsAccepted BarberInvitation[] @relation("BarberInvitationAcceptedByUser")
+  movimientosInventario MovimientoInventario[]
+  conteosInventario     ConteoInventario[]
+  createdPlanPrices     PlanPrice[]             @relation("PlanPriceCreatedBy")
+  performedSubscriptionEvents SubscriptionEvent[] @relation("SubscriptionEventPerformedBy")
+  updatedSystemSecrets  SystemSecret[]          @relation("SystemSecretUpdatedBy")
+  updatedSystemSettings SystemSetting[]         @relation("SystemSettingUpdatedBy")
+  technicalAuditLogs    TechnicalAuditLog[]
+  phoneVerificationChallenges PhoneVerificationChallenge[]
+  approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
+  appNotifications      AppNotification[]
+  authChallenges        AuthChallenge[]
+  trustedDevices        TrustedDevice[]
 }
 
 model Cuenta {
-  id                             String                      @id @default(cuid())
-  ownerId                        String                      @unique
-  plan                           AccountPlan                 @default(INITIAL)
-  businessName                   String
-  phone                          String?
-  countryCode                    String                      @default("AR")
-  slug                           String                      @unique
-  primarySpecialtyId             String?
-  isActive                       Boolean                     @default(true)
-  deletedAt                      DateTime?
-  deletedBy                      String?
-  deletionReason                 String?
-  deletionRequestedAt            DateTime?
-  deletionSource                 AccountDeletionSource?
-  canBeRestored                  Boolean                     @default(true)
-  createdAt                      DateTime                    @default(now())
-  updatedAt                      DateTime                    @updatedAt
-  owner                          Usuario                     @relation("CuentaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  primarySpecialty               Specialty?                  @relation("CuentaPrimarySpecialty", fields: [primarySpecialtyId], references: [id], onDelete: SetNull)
-  branding                       AccountBranding?
-  subscription                   AccountSubscription?
-  planCatalog                    PlanCatalog?                @relation(fields: [plan], references: [code])
-  referralReferrer               ReferralReferrer?
-  referralCodes                  ReferralCode[]
-  referralsMade                  Referral[]                  @relation("ReferralReferrerAccount")
-  referralsReceived              Referral[]                  @relation("ReferralReferredAccount")
-  referralLedger                 ReferralPointLedger[]
-  referralRewardLedgerAsReferrer ReferralPointLedger[]       @relation("ReferralRewardReferrerAccount")
-  addonSubscriptions             AccountAddonSubscription[]
-  benefitAssignments             BenefitAssignment[]
-  accessOverlays                 AccountAccessOverlay[]
-  barberias                      Barberia[]
-  clientes                       Cliente[]
-  barberos                       Barbero[]
-  paymentWebhookEvents           PaymentWebhookEvent[]
-  subscriptionChanges            AccountSubscriptionChange[]
-  subscriptionEvents             SubscriptionEvent[]
-  appNotifications               AppNotification[]
-  marketingProspects             MarketingProspect[]
-  marketingAttribution           MarketingAttribution?
-  barberAccesses                 BarberAccess[]
-  barberInvitations              BarberInvitation[]
-  whatsappChannels               WhatsAppChannel[]
+  id           String          @id @default(cuid())
+  ownerId      String          @unique
+  plan         AccountPlan     @default(INITIAL)
+  businessName String
+  phone        String?
+  countryCode  String          @default("AR")
+  slug         String          @unique
+  primarySpecialtyId String?
+  isActive     Boolean         @default(true)
+  deletedAt    DateTime?
+  deletedBy    String?
+  deletionReason String?
+  deletionRequestedAt DateTime?
+  deletionSource AccountDeletionSource?
+  canBeRestored Boolean        @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  owner        Usuario         @relation("CuentaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  primarySpecialty Specialty?  @relation("CuentaPrimarySpecialty", fields: [primarySpecialtyId], references: [id], onDelete: SetNull)
+  branding     AccountBranding?
+  subscription AccountSubscription?
+  planCatalog  PlanCatalog?    @relation(fields: [plan], references: [code])
+  referralReferrer ReferralReferrer?
+  referralCodes ReferralCode[]
+  referralsMade Referral[]      @relation("ReferralReferrerAccount")
+  referralsReceived Referral[]  @relation("ReferralReferredAccount")
+  referralLedger ReferralPointLedger[]
+  referralRewardLedgerAsReferrer ReferralPointLedger[] @relation("ReferralRewardReferrerAccount")
+  addonSubscriptions AccountAddonSubscription[]
+  benefitAssignments BenefitAssignment[]
+  accessOverlays AccountAccessOverlay[]
+  barberias    Barberia[]
+  clientes     Cliente[]
+  barberos     Barbero[]
+  paymentWebhookEvents PaymentWebhookEvent[]
+  subscriptionChanges AccountSubscriptionChange[]
+  subscriptionEvents SubscriptionEvent[]
+  appNotifications   AppNotification[]
+  marketingProspects MarketingProspect[]
+  marketingAttribution MarketingAttribution?
+  barberAccesses     BarberAccess[]
+  barberInvitations  BarberInvitation[]
+  whatsappChannels   WhatsAppChannel[]
 
   @@index([isActive, deletedAt])
   @@index([primarySpecialtyId])
@@ -871,30 +871,30 @@ model PlanCatalog {
 }
 
 model SpecialtyArea {
-  id           String          @id @default(cuid())
-  slug         String          @unique
+  id           String           @id @default(cuid())
+  slug         String           @unique
   name         String
   description  String?
-  status       SpecialtyStatus @default(ACTIVE)
-  displayOrder Int             @default(0)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  status       SpecialtyStatus  @default(ACTIVE)
+  displayOrder Int              @default(0)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
   specialties  Specialty[]
 
   @@index([status, displayOrder])
 }
 
 model Specialty {
-  id                    String          @id @default(cuid())
+  id                    String           @id @default(cuid())
   areaId                String
-  slug                  String          @unique
+  slug                  String           @unique
   name                  String
   pluralName            String?
   aliasesJson           Json?
-  status                SpecialtyStatus @default(ACTIVE)
-  displayOrder          Int             @default(0)
-  recommendedPlan       AccountPlan?    @default(PROFESSIONAL)
-  benefitCode           String          @default("LANDING30")
+  status                SpecialtyStatus  @default(ACTIVE)
+  displayOrder          Int              @default(0)
+  recommendedPlan       AccountPlan?     @default(PROFESSIONAL)
+  benefitCode           String           @default("LANDING30")
   campaignCode          String?
   seoTitle              String?
   seoDescription        String?
@@ -911,16 +911,16 @@ model Specialty {
   sitemapChangefreq     String?
   primaryCtaLabel       String?
   secondaryCtaLabel     String?
-  createdAt             DateTime        @default(now())
-  updatedAt             DateTime        @updatedAt
-  area                  SpecialtyArea   @relation(fields: [areaId], references: [id], onDelete: Restrict)
-  primaryAccounts       Cuenta[]        @relation("CuentaPrimarySpecialty")
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  area                  SpecialtyArea    @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  primaryAccounts       Cuenta[]         @relation("CuentaPrimarySpecialty")
 
   @@index([areaId, status, displayOrder])
 }
 
 model PlanPrice {
-  id              String           @id @default(cuid())
+  id              String      @id @default(cuid())
   planId          String
   billingCycle    PlanBillingCycle @default(MONTHLY)
   amount          Int
@@ -928,58 +928,58 @@ model PlanPrice {
   validFrom       DateTime
   validTo         DateTime?
   createdByUserId String?
-  createdAt       DateTime         @default(now())
-  plan            PlanCatalog      @relation(fields: [planId], references: [id], onDelete: Cascade)
-  createdByUser   Usuario?         @relation("PlanPriceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime    @default(now())
+  plan            PlanCatalog @relation(fields: [planId], references: [id], onDelete: Cascade)
+  createdByUser   Usuario?    @relation("PlanPriceCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([planId, billingCycle, validFrom])
   @@index([planId, billingCycle, validTo])
 }
 
 model AccountSubscription {
-  id                             String                        @id @default(cuid())
-  accountId                      String                        @unique
-  planCatalogId                  String?
-  plan                           AccountPlan
-  countryCode                    String
-  status                         AccountSubscriptionStatus     @default(TRIAL)
-  provider                       PaymentProvider?
-  externalReference              String                        @unique
-  providerReferenceType          PaymentProviderReferenceType?
-  providerReferenceId            String?
-  providerPaymentId              String?
-  changeStatus                   AccountPlanChangeStatus       @default(NONE)
-  pendingPlan                    AccountPlan?
-  changeEffectiveAt              DateTime?
-  cancelAtPeriodEnd              Boolean                       @default(false)
-  pauseRequestedAt               DateTime?
-  pausedAt                       DateTime?
-  checkoutUrl                    String?
-  lastProviderStatus             String?
-  lastPaymentStatus              String?
-  lastPaymentAt                  DateTime?
-  activatedAt                    DateTime?
-  currentPeriodStart             DateTime?
-  currentPeriodEnd               DateTime?
-  nextBillingAt                  DateTime?
-  gracePeriodEndsAt              DateTime?
-  cancelledAt                    DateTime?
-  planPriceAtSubscription        Int?
-  planCurrencyAtSubscription     String?
-  recurringAmount                Int?
-  recurringCurrency              String?
-  recurringInterval              Int?
-  recurringIntervalUnit          String?
-  previousProviderReferenceId    String?
+  id                 String                    @id @default(cuid())
+  accountId          String                    @unique
+  planCatalogId      String?
+  plan               AccountPlan
+  countryCode        String
+  status             AccountSubscriptionStatus @default(TRIAL)
+  provider           PaymentProvider?
+  externalReference  String                    @unique
+  providerReferenceType PaymentProviderReferenceType?
+  providerReferenceId String?
+  providerPaymentId  String?
+  changeStatus       AccountPlanChangeStatus   @default(NONE)
+  pendingPlan        AccountPlan?
+  changeEffectiveAt  DateTime?
+  cancelAtPeriodEnd  Boolean                   @default(false)
+  pauseRequestedAt   DateTime?
+  pausedAt           DateTime?
+  checkoutUrl        String?
+  lastProviderStatus String?
+  lastPaymentStatus  String?
+  lastPaymentAt      DateTime?
+  activatedAt        DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  nextBillingAt      DateTime?
+  gracePeriodEndsAt  DateTime?
+  cancelledAt        DateTime?
+  planPriceAtSubscription Int?
+  planCurrencyAtSubscription String?
+  recurringAmount    Int?
+  recurringCurrency  String?
+  recurringInterval  Int?
+  recurringIntervalUnit String?
+  previousProviderReferenceId String?
   replacementProviderReferenceId String?
-  changeReason                   String?
-  createdAt                      DateTime                      @default(now())
-  updatedAt                      DateTime                      @updatedAt
-  account                        Cuenta                        @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  planCatalog                    PlanCatalog?                  @relation(fields: [planCatalogId], references: [id], onDelete: SetNull)
-  webhookEvents                  PaymentWebhookEvent[]
-  changes                        AccountSubscriptionChange[]
-  events                         SubscriptionEvent[]
+  changeReason       String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  account            Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  planCatalog        PlanCatalog?              @relation(fields: [planCatalogId], references: [id], onDelete: SetNull)
+  webhookEvents      PaymentWebhookEvent[]
+  changes            AccountSubscriptionChange[]
+  events             SubscriptionEvent[]
 
   @@index([status])
   @@index([planCatalogId])
@@ -994,22 +994,22 @@ model AccountSubscription {
 }
 
 model AccountSubscriptionChange {
-  id                      String                        @id @default(cuid())
-  accountId               String
-  subscriptionId          String?
-  type                    AccountSubscriptionChangeType
-  status                  AccountPlanChangeStatus?
-  fromPlan                AccountPlan?
-  toPlan                  AccountPlan?
+  id                    String                        @id @default(cuid())
+  accountId             String
+  subscriptionId        String?
+  type                  AccountSubscriptionChangeType
+  status                AccountPlanChangeStatus?
+  fromPlan              AccountPlan?
+  toPlan                AccountPlan?
   fromProviderReferenceId String?
-  toProviderReferenceId   String?
-  effectiveAt             DateTime?
-  note                    String?
-  payloadJson             Json?
-  processedAt             DateTime?
-  createdAt               DateTime                      @default(now())
-  account                 Cuenta                        @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  subscription            AccountSubscription?          @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  toProviderReferenceId String?
+  effectiveAt           DateTime?
+  note                  String?
+  payloadJson           Json?
+  processedAt           DateTime?
+  createdAt             DateTime                      @default(now())
+  account               Cuenta                        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  subscription          AccountSubscription?          @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
 
   @@index([accountId, createdAt])
   @@index([subscriptionId])
@@ -1018,49 +1018,49 @@ model AccountSubscriptionChange {
 }
 
 model BenefitTemplate {
-  id                  String                    @id @default(cuid())
-  code                String                    @unique
-  name                String
-  description         String?
-  kind                BenefitTemplateKind       @default(ACCESS_OVERLAY)
-  active              Boolean                   @default(true)
-  accessStatus        AccountSubscriptionStatus @default(ACTIVE)
-  effectivePlan       AccountPlan?
-  allowsPermanent     Boolean                   @default(false)
+  id                 String                    @id @default(cuid())
+  code               String                    @unique
+  name               String
+  description        String?
+  kind               BenefitTemplateKind       @default(ACCESS_OVERLAY)
+  active             Boolean                   @default(true)
+  accessStatus       AccountSubscriptionStatus @default(ACTIVE)
+  effectivePlan      AccountPlan?
+  allowsPermanent    Boolean                   @default(false)
   defaultDurationDays Int?
-  createdByUserId     String?
-  updatedByUserId     String?
-  createdAt           DateTime                  @default(now())
-  updatedAt           DateTime                  @updatedAt
-  benefitCodes        BenefitCode[]
-  assignments         BenefitAssignment[]
+  createdByUserId    String?
+  updatedByUserId    String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  benefitCodes       BenefitCode[]
+  assignments        BenefitAssignment[]
 
   @@index([active, kind])
 }
 
 model BenefitCode {
-  id                           String                       @id @default(cuid())
-  code                         String                       @unique
-  benefitTemplateId            String
-  assignedReferrerId           String?
-  scope                        BenefitCodeScope             @default(SUPERADMIN)
-  status                       BenefitCodeStatus            @default(ACTIVE)
-  maxUses                      Int?
-  usedCount                    Int                          @default(0)
-  startsAt                     DateTime?
-  expiresAt                    DateTime?
-  createdByUserId              String?
-  reason                       String?
-  metadataJson                 Json?
-  createdAt                    DateTime                     @default(now())
-  updatedAt                    DateTime                     @updatedAt
-  template                     BenefitTemplate              @relation(fields: [benefitTemplateId], references: [id], onDelete: Cascade)
-  assignedReferrer             ReferralReferrer?            @relation(fields: [assignedReferrerId], references: [id], onDelete: SetNull)
-  defaultForReferralCodes      ReferralCode[]               @relation("ReferralCodeDefaultBenefit")
-  defaultForMarketingCampaigns MarketingCampaign[]          @relation("MarketingCampaignDefaultBenefit")
-  assignments                  BenefitAssignment[]
-  marketingAttributions        MarketingAttribution[]       @relation("MarketingAttributionBenefitCode")
-  marketingOutreachQueueItems  MarketingOutreachQueueItem[]
+  id                String             @id @default(cuid())
+  code              String             @unique
+  benefitTemplateId String
+  assignedReferrerId String?
+  scope             BenefitCodeScope   @default(SUPERADMIN)
+  status            BenefitCodeStatus  @default(ACTIVE)
+  maxUses           Int?
+  usedCount         Int                @default(0)
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  createdByUserId   String?
+  reason            String?
+  metadataJson      Json?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  template          BenefitTemplate    @relation(fields: [benefitTemplateId], references: [id], onDelete: Cascade)
+  assignedReferrer  ReferralReferrer?  @relation(fields: [assignedReferrerId], references: [id], onDelete: SetNull)
+  defaultForReferralCodes ReferralCode[] @relation("ReferralCodeDefaultBenefit")
+  defaultForMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignDefaultBenefit")
+  assignments       BenefitAssignment[]
+  marketingAttributions MarketingAttribution[] @relation("MarketingAttributionBenefitCode")
+  marketingOutreachQueueItems MarketingOutreachQueueItem[]
 
   @@index([benefitTemplateId, status])
   @@index([assignedReferrerId, status])
@@ -1069,25 +1069,25 @@ model BenefitCode {
 }
 
 model BenefitAssignment {
-  id              String                  @id @default(cuid())
-  templateId      String
-  benefitCodeId   String?
-  accountId       String
-  status          BenefitAssignmentStatus @default(ACTIVE)
-  note            String?
-  startsAt        DateTime                @default(now())
-  endsAt          DateTime?
-  permanent       Boolean                 @default(false)
-  grantedByUserId String
-  revokedAt       DateTime?
-  revokedByUserId String?
-  revokeReason    String?
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
-  template        BenefitTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  benefitCode     BenefitCode?            @relation(fields: [benefitCodeId], references: [id], onDelete: SetNull)
-  account         Cuenta                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  accessOverlay   AccountAccessOverlay?
+  id               String                  @id @default(cuid())
+  templateId       String
+  benefitCodeId    String?
+  accountId        String
+  status           BenefitAssignmentStatus @default(ACTIVE)
+  note             String?
+  startsAt         DateTime                @default(now())
+  endsAt           DateTime?
+  permanent        Boolean                 @default(false)
+  grantedByUserId  String
+  revokedAt        DateTime?
+  revokedByUserId  String?
+  revokeReason     String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  template         BenefitTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  benefitCode      BenefitCode?            @relation(fields: [benefitCodeId], references: [id], onDelete: SetNull)
+  account          Cuenta                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accessOverlay    AccountAccessOverlay?
 
   @@index([accountId, status, startsAt, endsAt])
   @@index([templateId, status])
@@ -1095,43 +1095,43 @@ model BenefitAssignment {
 }
 
 model AccountAccessOverlay {
-  id                  String                     @id @default(cuid())
+  id                  String                    @id @default(cuid())
   accountId           String
-  benefitAssignmentId String                     @unique
+  benefitAssignmentId String                    @unique
   status              AccountAccessOverlayStatus @default(ACTIVE)
   displayName         String
   reasonCode          String
-  accessStatus        AccountSubscriptionStatus  @default(ACTIVE)
+  accessStatus        AccountSubscriptionStatus @default(ACTIVE)
   effectivePlan       AccountPlan?
-  startsAt            DateTime                   @default(now())
+  startsAt            DateTime                  @default(now())
   endsAt              DateTime?
-  permanent           Boolean                    @default(false)
+  permanent           Boolean                   @default(false)
   revokedAt           DateTime?
   metadataJson        Json?
-  createdAt           DateTime                   @default(now())
-  updatedAt           DateTime                   @updatedAt
-  account             Cuenta                     @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  benefitAssignment   BenefitAssignment          @relation(fields: [benefitAssignmentId], references: [id], onDelete: Cascade)
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  account             Cuenta                    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  benefitAssignment   BenefitAssignment         @relation(fields: [benefitAssignmentId], references: [id], onDelete: Cascade)
 
   @@index([accountId, status, startsAt, endsAt])
 }
 
 model PaymentWebhookEvent {
-  id                String               @id @default(cuid())
-  provider          PaymentProvider
-  eventType         String?
-  action            String?
-  resourceType      String?
-  resourceId        String?
+  id               String          @id @default(cuid())
+  provider         PaymentProvider
+  eventType        String?
+  action           String?
+  resourceType     String?
+  resourceId       String?
   externalReference String?
-  requestId         String?
-  accountId         String?
-  subscriptionId    String?
-  payloadJson       Json?
-  processedAt       DateTime?
-  createdAt         DateTime             @default(now())
-  account           Cuenta?              @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  subscription      AccountSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  requestId        String?
+  accountId        String?
+  subscriptionId   String?
+  payloadJson      Json?
+  processedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  account          Cuenta?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  subscription     AccountSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
 
   @@index([provider, resourceType, resourceId])
   @@index([accountId])
@@ -1140,24 +1140,24 @@ model PaymentWebhookEvent {
 }
 
 model SubscriptionEvent {
-  id                  String                @id @default(cuid())
-  accountId           String
-  subscriptionId      String?
-  eventType           SubscriptionEventType
-  fromPlanCode        AccountPlan?
-  toPlanCode          AccountPlan?
-  amount              Int?
-  currency            String?
-  proratedAmount      Int?
-  creditAmount        Int?
-  provider            PaymentProvider?
+  id                String                @id @default(cuid())
+  accountId         String
+  subscriptionId    String?
+  eventType         SubscriptionEventType
+  fromPlanCode      AccountPlan?
+  toPlanCode        AccountPlan?
+  amount            Int?
+  currency          String?
+  proratedAmount    Int?
+  creditAmount      Int?
+  provider          PaymentProvider?
   providerReferenceId String?
-  metadataJson        Json?
-  performedByUserId   String?
-  createdAt           DateTime              @default(now())
-  account             Cuenta                @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  subscription        AccountSubscription?  @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
-  performedByUser     Usuario?              @relation("SubscriptionEventPerformedBy", fields: [performedByUserId], references: [id], onDelete: SetNull)
+  metadataJson      Json?
+  performedByUserId String?
+  createdAt         DateTime              @default(now())
+  account           Cuenta                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  subscription      AccountSubscription?  @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  performedByUser   Usuario?              @relation("SubscriptionEventPerformedBy", fields: [performedByUserId], references: [id], onDelete: SetNull)
 
   @@index([accountId, createdAt])
   @@index([subscriptionId, createdAt])
@@ -1181,22 +1181,22 @@ model AccountBranding {
 }
 
 model ReferralReferrer {
-  id                   String                 @id @default(cuid())
-  type                 ReferralReferrerType   @default(ACCOUNT)
-  accountId            String?                @unique
-  displayName          String
-  publicName           String?
-  email                String?
-  phone                String?
-  status               ReferralReferrerStatus @default(ACTIVE)
-  notes                String?
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
-  account              Cuenta?                @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  codes                ReferralCode[]
+  id           String                 @id @default(cuid())
+  type         ReferralReferrerType   @default(ACCOUNT)
+  accountId    String?                @unique
+  displayName  String
+  publicName   String?
+  email        String?
+  phone        String?
+  status       ReferralReferrerStatus @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  account      Cuenta?                @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  codes        ReferralCode[]
   assignedBenefitCodes BenefitCode[]
-  referrals            Referral[]
-  rewardLedger         ReferralPointLedger[]
+  referrals    Referral[]
+  rewardLedger ReferralPointLedger[]
 
   @@index([type, status])
   @@index([displayName])
@@ -1204,21 +1204,21 @@ model ReferralReferrer {
 }
 
 model ReferralCode {
-  id                    String                 @id @default(cuid())
-  referrerId            String
-  accountId             String?
-  code                  String                 @unique
-  active                Boolean                @default(true)
-  referrerType          ReferralReferrerType   @default(ACCOUNT)
-  promotionType         ReferralPromotionType  @default(FREE_DAYS)
-  freeDays              Int                    @default(60)
-  defaultBenefitCodeId  String?
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
-  referrer              ReferralReferrer       @relation(fields: [referrerId], references: [id], onDelete: Cascade)
-  account               Cuenta?                @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  defaultBenefitCode    BenefitCode?           @relation("ReferralCodeDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
-  referrals             Referral[]
+  id            String                @id @default(cuid())
+  referrerId    String
+  accountId     String?
+  code          String                @unique
+  active        Boolean               @default(true)
+  referrerType  ReferralReferrerType  @default(ACCOUNT)
+  promotionType ReferralPromotionType @default(FREE_DAYS)
+  freeDays      Int                   @default(60)
+  defaultBenefitCodeId String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  referrer      ReferralReferrer      @relation(fields: [referrerId], references: [id], onDelete: Cascade)
+  account       Cuenta?               @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  defaultBenefitCode BenefitCode?     @relation("ReferralCodeDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
+  referrals     Referral[]
   marketingAttributions MarketingAttribution[]
 
   @@index([active])
@@ -1229,27 +1229,27 @@ model ReferralCode {
 }
 
 model Referral {
-  id                      String                @id @default(cuid())
-  referralCodeId          String
-  referrerId              String
-  referrerAccountId       String?
-  referredAccountId       String                @unique
-  status                  ReferralStatus        @default(PENDING)
-  initialPlan             AccountPlan?
-  awardedPlan             AccountPlan?
-  referrerAwardedPoints   Int                   @default(0)
-  referredAwardedPoints   Int                   @default(0)
-  registeredAt            DateTime              @default(now())
-  activatedAt             DateTime?
-  referrerPointsAwardedAt DateTime?
-  referredPointsAwardedAt DateTime?
-  createdAt               DateTime              @default(now())
-  updatedAt               DateTime              @updatedAt
-  referralCode            ReferralCode          @relation(fields: [referralCodeId], references: [id], onDelete: Restrict)
-  referrer                ReferralReferrer      @relation(fields: [referrerId], references: [id], onDelete: Cascade)
-  referrerAccount         Cuenta?               @relation("ReferralReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
-  referredAccount         Cuenta                @relation("ReferralReferredAccount", fields: [referredAccountId], references: [id], onDelete: Cascade)
-  pointLedger             ReferralPointLedger[]
+  id                       String         @id @default(cuid())
+  referralCodeId           String
+  referrerId               String
+  referrerAccountId        String?
+  referredAccountId        String         @unique
+  status                   ReferralStatus @default(PENDING)
+  initialPlan              AccountPlan?
+  awardedPlan              AccountPlan?
+  referrerAwardedPoints    Int            @default(0)
+  referredAwardedPoints    Int            @default(0)
+  registeredAt             DateTime       @default(now())
+  activatedAt              DateTime?
+  referrerPointsAwardedAt  DateTime?
+  referredPointsAwardedAt  DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+  referralCode             ReferralCode   @relation(fields: [referralCodeId], references: [id], onDelete: Restrict)
+  referrer                 ReferralReferrer @relation(fields: [referrerId], references: [id], onDelete: Cascade)
+  referrerAccount          Cuenta?        @relation("ReferralReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
+  referredAccount          Cuenta         @relation("ReferralReferredAccount", fields: [referredAccountId], references: [id], onDelete: Cascade)
+  pointLedger              ReferralPointLedger[]
 
   @@index([referralCodeId])
   @@index([referrerId, status])
@@ -1260,26 +1260,26 @@ model Referral {
 }
 
 model ReferralPointLedger {
-  id                String                      @id @default(cuid())
-  accountId         String?
-  referrerId        String?
+  id               String                    @id @default(cuid())
+  accountId        String?
+  referrerId       String?
   referrerAccountId String?
-  referralId        String?
-  type              ReferralPointLedgerType
-  event             ReferralRewardTriggerEvent?
-  points            Int
-  description       String?
-  reason            String?
-  status            ReferralRewardLedgerStatus  @default(CONFIRMED)
-  metadataJson      Json?
-  confirmedAt       DateTime?
-  settledAt         DateTime?
-  createdAt         DateTime                    @default(now())
-  updatedAt         DateTime                    @updatedAt
-  account           Cuenta?                     @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  referrer          ReferralReferrer?           @relation(fields: [referrerId], references: [id], onDelete: SetNull)
-  referrerAccount   Cuenta?                     @relation("ReferralRewardReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
-  referral          Referral?                   @relation(fields: [referralId], references: [id], onDelete: SetNull)
+  referralId       String?
+  type             ReferralPointLedgerType
+  event            ReferralRewardTriggerEvent?
+  points           Int
+  description      String?
+  reason           String?
+  status           ReferralRewardLedgerStatus @default(CONFIRMED)
+  metadataJson     Json?
+  confirmedAt      DateTime?
+  settledAt        DateTime?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+  account          Cuenta?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  referrer         ReferralReferrer?         @relation(fields: [referrerId], references: [id], onDelete: SetNull)
+  referrerAccount  Cuenta?                   @relation("ReferralRewardReferrerAccount", fields: [referrerAccountId], references: [id], onDelete: SetNull)
+  referral         Referral?                 @relation(fields: [referralId], references: [id], onDelete: SetNull)
 
   @@index([accountId, createdAt])
   @@index([referrerId, createdAt])
@@ -1291,33 +1291,33 @@ model ReferralPointLedger {
 }
 
 model ReferralRewardPolicy {
-  id                     String                     @id @default(cuid())
-  name                   String
-  referrerType           ReferralReferrerType       @default(ACCOUNT)
-  triggerEvent           ReferralRewardTriggerEvent
-  rewardType             ReferralRewardType         @default(POINTS)
-  points                 Int?
-  creditAmount           Int?
-  currency               String?
-  freeDays               Int?
-  addonCode              AccountAddonCode?
-  requiresPaidConversion Boolean                    @default(false)
-  status                 ReferralRewardPolicyStatus @default(ACTIVE)
-  createdAt              DateTime                   @default(now())
-  updatedAt              DateTime                   @updatedAt
+  id                    String                     @id @default(cuid())
+  name                  String
+  referrerType          ReferralReferrerType      @default(ACCOUNT)
+  triggerEvent          ReferralRewardTriggerEvent
+  rewardType            ReferralRewardType        @default(POINTS)
+  points                Int?
+  creditAmount          Int?
+  currency              String?
+  freeDays              Int?
+  addonCode             AccountAddonCode?
+  requiresPaidConversion Boolean                  @default(false)
+  status                ReferralRewardPolicyStatus @default(ACTIVE)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
 
   @@index([referrerType, triggerEvent, status])
 }
 
 model GeoProvince {
-  id          String    @id @default(cuid())
-  countryCode String    @default("AR")
+  id          String   @id @default(cuid())
+  countryCode String   @default("AR")
   code        String?
   name        String
-  slug        String    @unique
+  slug        String   @unique
   georefId    String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
   cities      GeoCity[]
 
   @@index([countryCode])
@@ -1336,14 +1336,14 @@ model GeoCity {
   populationYear      Int?
   populationSource    String?
   eligibleForLaunch   Boolean                      @default(false)
-  marketTier          MarketingMarketTier          @default(SMALL)
+  marketTier          MarketingMarketTier         @default(SMALL)
   latitude            Float?
   longitude           Float?
   discoveryStatus     MarketingCityDiscoveryStatus @default(NOT_DISCOVERED)
   discoveredAt        DateTime?
   discoveryForcedAt   DateTime?
   discoveryRunCount   Int                          @default(0)
-  outreachStatus      MarketingCityOutreachStatus  @default(NOT_STARTED)
+  outreachStatus      MarketingCityOutreachStatus @default(NOT_STARTED)
   outreachStartedAt   DateTime?
   outreachExhaustedAt DateTime?
   createdAt           DateTime                     @default(now())
@@ -1362,11 +1362,11 @@ model GeoCity {
 }
 
 model MarketingCampaign {
-  id                   String                       @id @default(cuid())
-  code                 String                       @unique
+  id                   String                  @id @default(cuid())
+  code                 String                  @unique
   name                 String
   description          String?
-  status               MarketingCampaignStatus      @default(DRAFT)
+  status               MarketingCampaignStatus @default(DRAFT)
   channel              String?
   utmSource            String?
   utmMedium            String?
@@ -1379,9 +1379,9 @@ model MarketingCampaign {
   notes                String?
   createdByUserId      String?
   updatedByUserId      String?
-  createdAt            DateTime                     @default(now())
-  updatedAt            DateTime                     @updatedAt
-  defaultBenefitCode   BenefitCode?                 @relation("MarketingCampaignDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  defaultBenefitCode   BenefitCode?            @relation("MarketingCampaignDefaultBenefit", fields: [defaultBenefitCodeId], references: [id], onDelete: SetNull)
   prospects            MarketingProspect[]
   attributions         MarketingAttribution[]
   discoveryRuns        MarketingDiscoveryRun[]
@@ -1410,30 +1410,30 @@ model MarketingMessageTemplate {
 }
 
 model MarketingDiscoveryRun {
-  id                 String                       @id @default(cuid())
-  cityId             String
-  campaignId         String?
-  source             MarketingDiscoverySource     @default(GOOGLE_PLACES)
-  mode               MarketingDiscoveryRunMode    @default(INITIAL)
-  status             MarketingDiscoveryRunStatus  @default(PENDING)
-  startedAt          DateTime?
-  finishedAt         DateTime?
-  forcedReason       String?
-  requestedByUserId  String?
-  totalResults       Int                          @default(0)
-  prospectsCreated   Int                          @default(0)
-  prospectsQueued    Int                          @default(0)
-  duplicatesSkipped  Int                          @default(0)
-  noContactSkipped   Int                          @default(0)
-  errorsCount        Int                          @default(0)
-  queryConfigJson    Json
-  metadataJson       Json?
-  errorMessage       String?
-  createdAt          DateTime                     @default(now())
-  updatedAt          DateTime                     @updatedAt
-  city               GeoCity                      @relation(fields: [cityId], references: [id])
-  campaign           MarketingCampaign?           @relation(fields: [campaignId], references: [id])
-  prospects          MarketingProspect[]
+  id                String                      @id @default(cuid())
+  cityId            String
+  campaignId        String?
+  source            MarketingDiscoverySource    @default(GOOGLE_PLACES)
+  mode              MarketingDiscoveryRunMode   @default(INITIAL)
+  status            MarketingDiscoveryRunStatus @default(PENDING)
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  forcedReason      String?
+  requestedByUserId String?
+  totalResults      Int                         @default(0)
+  prospectsCreated  Int                         @default(0)
+  prospectsQueued   Int                         @default(0)
+  duplicatesSkipped Int                         @default(0)
+  noContactSkipped  Int                         @default(0)
+  errorsCount       Int                         @default(0)
+  queryConfigJson   Json
+  metadataJson      Json?
+  errorMessage      String?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+  city              GeoCity                     @relation(fields: [cityId], references: [id])
+  campaign          MarketingCampaign?          @relation(fields: [campaignId], references: [id])
+  prospects         MarketingProspect[]
   outreachQueueItems MarketingOutreachQueueItem[]
 
   @@index([cityId])
@@ -1443,13 +1443,13 @@ model MarketingDiscoveryRun {
 }
 
 model MarketingProspect {
-  id                 String                       @id @default(cuid())
+  id                 String                  @id @default(cuid())
   campaignId         String?
   convertedAccountId String?
   geoCityId          String?
   discoveryRunId     String?
-  status             MarketingProspectStatus      @default(NEW)
-  source             MarketingProspectSource      @default(MANUAL)
+  status             MarketingProspectStatus @default(NEW)
+  source             MarketingProspectSource @default(MANUAL)
   fullName           String
   businessName       String?
   businessType       String?
@@ -1462,7 +1462,7 @@ model MarketingProspect {
   longitude          Float?
   rating             Float?
   reviewsCount       Int?
-  hasContact         Boolean                      @default(false)
+  hasContact         Boolean                 @default(false)
   instagram          String?
   facebookUrl        String?
   tiktokUrl          String?
@@ -1477,12 +1477,12 @@ model MarketingProspect {
   qualifiedAt        DateTime?
   convertedAt        DateTime?
   discardedAt        DateTime?
-  createdAt          DateTime                     @default(now())
-  updatedAt          DateTime                     @updatedAt
-  campaign           MarketingCampaign?           @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  convertedAccount   Cuenta?                      @relation(fields: [convertedAccountId], references: [id], onDelete: SetNull)
-  geoCity            GeoCity?                     @relation(fields: [geoCityId], references: [id], onDelete: SetNull)
-  discoveryRun       MarketingDiscoveryRun?       @relation(fields: [discoveryRunId], references: [id], onDelete: SetNull)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  campaign           MarketingCampaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  convertedAccount   Cuenta?                 @relation(fields: [convertedAccountId], references: [id], onDelete: SetNull)
+  geoCity            GeoCity?                @relation(fields: [geoCityId], references: [id], onDelete: SetNull)
+  discoveryRun       MarketingDiscoveryRun?  @relation(fields: [discoveryRunId], references: [id], onDelete: SetNull)
   attributions       MarketingAttribution[]
   outreachQueueItems MarketingOutreachQueueItem[]
 
@@ -1538,29 +1538,29 @@ model MarketingOutreachQueueItem {
 }
 
 model MarketingAttribution {
-  id                String             @id @default(cuid())
-  accountId         String             @unique
-  prospectId        String?
-  campaignId        String?
-  referralCodeId    String?
-  benefitCodeId     String?
-  rawCampaignCode   String?
-  rawReferralCode   String?
-  rawBenefitCode    String?
-  specialtySlug     String?
+  id              String             @id @default(cuid())
+  accountId       String             @unique
+  prospectId      String?
+  campaignId      String?
+  referralCodeId  String?
+  benefitCodeId   String?
+  rawCampaignCode String?
+  rawReferralCode String?
+  rawBenefitCode  String?
+  specialtySlug   String?
   acquisitionSiteId String?
-  utmSource         String?
-  utmMedium         String?
-  utmCampaign       String?
-  utmContent        String?
-  utmTerm           String?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-  account           Cuenta             @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  prospect          MarketingProspect? @relation(fields: [prospectId], references: [id], onDelete: SetNull)
-  campaign          MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  referralCode      ReferralCode?      @relation(fields: [referralCodeId], references: [id], onDelete: SetNull)
-  benefitCode       BenefitCode?       @relation("MarketingAttributionBenefitCode", fields: [benefitCodeId], references: [id], onDelete: SetNull)
+  utmSource       String?
+  utmMedium       String?
+  utmCampaign     String?
+  utmContent      String?
+  utmTerm         String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  account         Cuenta             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  prospect        MarketingProspect? @relation(fields: [prospectId], references: [id], onDelete: SetNull)
+  campaign        MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  referralCode    ReferralCode?      @relation(fields: [referralCodeId], references: [id], onDelete: SetNull)
+  benefitCode     BenefitCode?       @relation("MarketingAttributionBenefitCode", fields: [benefitCodeId], references: [id], onDelete: SetNull)
 
   @@index([campaignId, createdAt])
   @@index([prospectId])
@@ -1571,17 +1571,17 @@ model MarketingAttribution {
 }
 
 model AccountAddonSubscription {
-  id           String             @id @default(cuid())
-  accountId    String
-  code         AccountAddonCode
-  status       AccountAddonStatus @default(ACTIVE)
-  quantity     Int                @default(1)
-  startsAt     DateTime           @default(now())
-  endsAt       DateTime?
+  id          String            @id @default(cuid())
+  accountId   String
+  code        AccountAddonCode
+  status      AccountAddonStatus @default(ACTIVE)
+  quantity    Int               @default(1)
+  startsAt    DateTime          @default(now())
+  endsAt      DateTime?
   metadataJson Json?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  account      Cuenta             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  account     Cuenta            @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, status, code])
   @@index([startsAt])
@@ -1638,35 +1638,35 @@ model Barberia {
 }
 
 model Sucursal {
-  id                        String                      @id @default(cuid())
-  barberiaId                String
-  nombre                    String
-  direccion                 String?
-  telefono                  String?
-  activa                    Boolean                     @default(true)
-  deleted                   Boolean                     @default(false)
-  deletedAt                 DateTime?
-  isPublicVisible           Boolean                     @default(true)
-  acceptsPublicBookings     Boolean                     @default(true)
+  id              String           @id @default(cuid())
+  barberiaId      String
+  nombre          String
+  direccion       String?
+  telefono        String?
+  activa          Boolean          @default(true)
+  deleted         Boolean          @default(false)
+  deletedAt       DateTime?
+  isPublicVisible Boolean          @default(true)
+  acceptsPublicBookings Boolean    @default(true)
   publicBookingModeOverride PublicBookingMode?
-  publicWhatsappPhone       String?
-  publicAddressVisible      Boolean                     @default(true)
-  publicOpeningHours        Json?
-  createdAt                 DateTime                    @default(now())
-  updatedAt                 DateTime                    @updatedAt
-  barberia                  Barberia                    @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  clientes                  Cliente[]
-  barberos                  Barbero[]
-  turnos                    Turno[]
-  ventas                    Venta[]
-  movimientosCaja           MovimientoCaja[]
-  defaultSettings           BarberiaSettings[]          @relation("DefaultPublicBookingBranch")
-  serviceAvailabilities     ServiceBranchAvailability[]
-  publicBookingRequests     PublicBookingRequest[]
-  publicBookingHolds        PublicBookingHold[]
-  publicBookingLeads        PublicBookingLead[]
-  barberAccesses            BarberAccess[]
-  barberInvitations         BarberInvitation[]
+  publicWhatsappPhone String?
+  publicAddressVisible Boolean     @default(true)
+  publicOpeningHours Json?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  barberia        Barberia         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  clientes        Cliente[]
+  barberos        Barbero[]
+  turnos          Turno[]
+  ventas          Venta[]
+  movimientosCaja MovimientoCaja[]
+  defaultSettings BarberiaSettings[] @relation("DefaultPublicBookingBranch")
+  serviceAvailabilities ServiceBranchAvailability[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds PublicBookingHold[]
+  publicBookingLeads PublicBookingLead[]
+  barberAccesses      BarberAccess[]
+  barberInvitations   BarberInvitation[]
 
   @@index([barberiaId])
   @@index([barberiaId, deleted])
@@ -1689,36 +1689,36 @@ model UsuarioBarberia {
 }
 
 model Cliente {
-  id                                String                    @id @default(cuid())
-  cuentaId                          String?
-  barberiaId                        String
-  sucursalId                        String
-  nombre                            String
-  apellido                          String
-  telefono                          String
-  email                             String?
-  fechaNacimiento                   String?
-  observaciones                     String?
-  activo                            Boolean                   @default(true)
-  source                            ClienteSource             @default(ADMIN)
-  normalizedPhone                   String?
-  acceptsTransactionalNotifications Boolean                   @default(true)
-  acceptsMarketingNotifications     Boolean                   @default(false)
-  preferredChannel                  PreferredContactChannel?
-  saldoCuentaCorriente              Int                       @default(0)
-  createdAt                         DateTime                  @default(now())
-  updatedAt                         DateTime                  @updatedAt
-  cuenta                            Cuenta?                   @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
-  barberia                          Barberia                  @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal                          Sucursal                  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  turnos                            Turno[]
-  ventas                            Venta[]
-  cobros                            CobroCliente[]
-  movimientosCaja                   MovimientoCaja[]
-  movimientosCuenta                 MovimientoCuentaCliente[]
-  publicBookingRequests             PublicBookingRequest[]
-  publicBookingHolds                PublicBookingHold[]
-  publicBookingLeads                PublicBookingLead[]
+  id                   String                    @id @default(cuid())
+  cuentaId             String?
+  barberiaId           String
+  sucursalId           String
+  nombre               String
+  apellido             String
+  telefono             String
+  email                String?
+  fechaNacimiento      String?
+  observaciones        String?
+  activo               Boolean                   @default(true)
+  source               ClienteSource             @default(ADMIN)
+  normalizedPhone      String?
+  acceptsTransactionalNotifications Boolean      @default(true)
+  acceptsMarketingNotifications Boolean          @default(false)
+  preferredChannel     PreferredContactChannel?
+  saldoCuentaCorriente Int                       @default(0)
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  cuenta               Cuenta?                   @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
+  barberia             Barberia                  @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal             Sucursal                  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  turnos               Turno[]
+  ventas               Venta[]
+  cobros               CobroCliente[]
+  movimientosCaja      MovimientoCaja[]
+  movimientosCuenta    MovimientoCuentaCliente[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds   PublicBookingHold[]
+  publicBookingLeads   PublicBookingLead[]
 
   @@index([cuentaId])
   @@index([barberiaId, activo])
@@ -1727,48 +1727,48 @@ model Cliente {
 }
 
 model Barbero {
-  id                          String                     @id @default(cuid())
-  usuarioId                   String?
-  cuentaId                    String?
-  barberiaId                  String
-  sucursalId                  String
-  nombre                      String
-  apellido                    String
-  telefono                    String
-  email                       String?
-  fotoUrl                     String?
-  fotoMimeType                String?
-  fotoUpdatedAt               DateTime?
-  colorCalendario             String                     @default("#a95d2d")
-  porcentajeComision          Int                        @default(0)
-  activo                      Boolean                    @default(true)
-  activeForPublicBooking      Boolean                    @default(true)
-  acceptsPublicBookings       Boolean                    @default(true)
-  publicCanChoose             Boolean                    @default(true)
-  maxSimultaneousAppointments Int                        @default(1)
-  publicRole                  String?
-  bioShort                    String?
-  especialidades              String?
-  instagramUrl                String?
-  facebookUrl                 String?
-  tiktokUrl                   String?
-  observaciones               String?
-  createdAt                   DateTime                   @default(now())
-  updatedAt                   DateTime                   @updatedAt
-  usuario                     Usuario?                   @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
-  cuenta                      Cuenta?                    @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
-  barberia                    Barberia                   @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal                    Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  turnos                      Turno[]
-  ventas                      Venta[]
-  movimientosCaja             MovimientoCaja[]
-  professionalServices        ProfessionalService[]
-  publicAvailability          ProfessionalAvailability[]
-  publicBookingRequests       PublicBookingRequest[]
-  publicBookingHolds          PublicBookingHold[]
-  publicBookingLeads          PublicBookingLead[]
-  barberAccesses              BarberAccess[]
-  barberInvitations           BarberInvitation[]
+  id                 String           @id @default(cuid())
+  usuarioId          String?
+  cuentaId           String?
+  barberiaId         String
+  sucursalId         String
+  nombre             String
+  apellido           String
+  telefono           String
+  email              String?
+  fotoUrl            String?
+  fotoMimeType       String?
+  fotoUpdatedAt      DateTime?
+  colorCalendario    String           @default("#a95d2d")
+  porcentajeComision Int              @default(0)
+  activo             Boolean          @default(true)
+  activeForPublicBooking Boolean      @default(true)
+  acceptsPublicBookings Boolean       @default(true)
+  publicCanChoose    Boolean          @default(true)
+  maxSimultaneousAppointments Int     @default(1)
+  publicRole         String?
+  bioShort           String?
+  especialidades     String?
+  instagramUrl       String?
+  facebookUrl        String?
+  tiktokUrl          String?
+  observaciones      String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  usuario            Usuario?         @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  cuenta             Cuenta?          @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
+  barberia           Barberia         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal           Sucursal         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  turnos             Turno[]
+  ventas             Venta[]
+  movimientosCaja    MovimientoCaja[]
+  professionalServices ProfessionalService[]
+  publicAvailability ProfessionalAvailability[]
+  publicBookingRequests PublicBookingRequest[]
+  publicBookingHolds PublicBookingHold[]
+  publicBookingLeads PublicBookingLead[]
+  barberAccesses     BarberAccess[]
+  barberInvitations  BarberInvitation[]
 
   @@index([usuarioId])
   @@index([cuentaId])
@@ -1812,31 +1812,31 @@ model BarberAccess {
 }
 
 model BarberInvitation {
-  id                       String                 @id @default(cuid())
-  cuentaId                 String?
-  barberiaId               String
-  sucursalId               String?
-  barberId                 String
-  email                    String
-  status                   BarberInvitationStatus @default(PENDING)
-  tokenHash                String                 @unique
-  invitedByUserId          String
-  acceptedByUserId         String?
+  id                    String                 @id @default(cuid())
+  cuentaId              String?
+  barberiaId            String
+  sucursalId            String?
+  barberId              String
+  email                 String
+  status                BarberInvitationStatus @default(PENDING)
+  tokenHash             String                 @unique
+  invitedByUserId       String
+  acceptedByUserId      String?
   supersededByInvitationId String?
-  expiresAt                DateTime
-  lastSentAt               DateTime?
-  acceptedAt               DateTime?
-  revokedAt                DateTime?
-  revokeReason             String?
-  createdAt                DateTime               @default(now())
-  updatedAt                DateTime               @updatedAt
-  cuenta                   Cuenta?                @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
-  barberia                 Barberia               @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal                 Sucursal?              @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
-  barber                   Barbero                @relation(fields: [barberId], references: [id], onDelete: Cascade)
-  invitedByUser            Usuario                @relation("BarberInvitationInvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
-  acceptedByUser           Usuario?               @relation("BarberInvitationAcceptedByUser", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
-  barberAccesses           BarberAccess[]
+  expiresAt             DateTime
+  lastSentAt            DateTime?
+  acceptedAt            DateTime?
+  revokedAt             DateTime?
+  revokeReason          String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  cuenta                Cuenta?                @relation(fields: [cuentaId], references: [id], onDelete: SetNull)
+  barberia              Barberia               @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal              Sucursal?              @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  barber                Barbero                @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  invitedByUser         Usuario                @relation("BarberInvitationInvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+  acceptedByUser        Usuario?               @relation("BarberInvitationAcceptedByUser", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  barberAccesses        BarberAccess[]
 
   @@index([cuentaId, status, createdAt])
   @@index([barberiaId, status, createdAt])
@@ -1848,30 +1848,30 @@ model BarberInvitation {
 }
 
 model Servicio {
-  id                    String                      @id @default(cuid())
-  barberiaId            String
-  nombre                String
-  categoria             String
-  duracionMinutos       Int
-  precio                Int
-  activo                Boolean                     @default(true)
-  isPublicVisible       Boolean                     @default(true)
-  isPublicBookable      Boolean                     @default(true)
-  bufferAfterMinutes    Int                         @default(0)
-  requiresApproval      Boolean                     @default(false)
-  showPricePublicly     Boolean                     @default(true)
-  descripcion           String?
-  createdAt             DateTime                    @default(now())
-  updatedAt             DateTime                    @updatedAt
-  barberia              Barberia                    @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  turnos                Turno[]
-  ventaItems            VentaItem[]
-  movimientosCaja       MovimientoCaja[]
-  professionalServices  ProfessionalService[]
-  branchAvailabilities  ServiceBranchAvailability[]
+  id              String         @id @default(cuid())
+  barberiaId      String
+  nombre          String
+  categoria       String
+  duracionMinutos Int
+  precio          Int
+  activo          Boolean        @default(true)
+  isPublicVisible Boolean        @default(true)
+  isPublicBookable Boolean       @default(true)
+  bufferAfterMinutes Int         @default(0)
+  requiresApproval Boolean       @default(false)
+  showPricePublicly Boolean      @default(true)
+  descripcion     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  barberia        Barberia       @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  turnos          Turno[]
+  ventaItems      VentaItem[]
+  movimientosCaja MovimientoCaja[]
+  professionalServices ProfessionalService[]
+  branchAvailabilities ServiceBranchAvailability[]
   publicBookingRequests PublicBookingRequest[]
-  publicBookingHolds    PublicBookingHold[]
-  publicBookingLeads    PublicBookingLead[]
+  publicBookingHolds PublicBookingHold[]
+  publicBookingLeads PublicBookingLead[]
 
   @@index([barberiaId, activo])
 }
@@ -1902,33 +1902,33 @@ model Proveedor {
 }
 
 model Producto {
-  id                    String                    @id @default(cuid())
+  id                    String                 @id @default(cuid())
   barberiaId            String
   nombre                String
   marca                 String?
   descripcion           String?
   categoria             String
-  tipoInventario        ProductoTipoInventario    @default(RETAIL)
+  tipoInventario        ProductoTipoInventario @default(RETAIL)
   proveedorPrincipalId  String?
   codigoInterno         String?
   codigoBarras          String?
-  unidadMedida          UnidadMedida              @default(UNIDAD)
-  precioCompra          Int                       @default(0) @map("costo")
+  unidadMedida          UnidadMedida           @default(UNIDAD)
+  precioCompra          Int                    @default(0) @map("costo")
   precioVenta           Int
-  stockActual           Int                       @default(0)
-  stockMinimo           Int                       @default(0)
+  stockActual           Int                    @default(0)
+  stockMinimo           Int                    @default(0)
   stockMaximo           Int?
   ubicacion             String?
   fechaVencimiento      DateTime?
-  activo                Boolean                   @default(true)
-  permiteVenta          Boolean                   @default(true)
-  controlaStock         Boolean                   @default(true)
-  esConsumoInterno      Boolean                   @default(false)
+  activo                Boolean                @default(true)
+  permiteVenta          Boolean                @default(true)
+  controlaStock         Boolean                @default(true)
+  esConsumoInterno      Boolean                @default(false)
   observaciones         String?
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
-  barberia              Barberia                  @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  proveedorPrincipal    Proveedor?                @relation("ProveedorPrincipalProducto", fields: [proveedorPrincipalId], references: [id], onDelete: SetNull)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  barberia              Barberia               @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  proveedorPrincipal    Proveedor?             @relation("ProveedorPrincipalProducto", fields: [proveedorPrincipalId], references: [id], onDelete: SetNull)
   ventaItems            VentaItem[]
   compraDetalles        CompraDetalle[]
   movimientosCaja       MovimientoCaja[]
@@ -1941,32 +1941,32 @@ model Producto {
 }
 
 model Turno {
-  id                           String                @id @default(cuid())
-  barberiaId                   String
-  sucursalId                   String
-  clienteId                    String
-  barberoId                    String
-  servicioId                   String
-  fecha                        DateTime
-  horaInicio                   String
-  horaFin                      String
-  source                       TurnoSource           @default(ADMIN)
-  estado                       TurnoEstado           @default(PENDIENTE)
-  estadoAtencion               AtencionEstado        @default(PENDIENTE)
-  estadoCobro                  CobroEstado           @default(PENDIENTE)
-  precioEstimado               Int                   @default(0)
-  precioFinal                  Int?
-  observaciones                String?
-  movimientoCajaId             String?               @unique
-  createdAt                    DateTime              @default(now())
-  updatedAt                    DateTime              @updatedAt
-  barberia                     Barberia              @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal                     Sucursal              @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  cliente                      Cliente               @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  barbero                      Barbero               @relation(fields: [barberoId], references: [id], onDelete: Restrict)
-  servicio                     Servicio              @relation(fields: [servicioId], references: [id], onDelete: Restrict)
-  movimientoCaja               MovimientoCaja?       @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
-  venta                        Venta?
+  id               String          @id @default(cuid())
+  barberiaId       String
+  sucursalId       String
+  clienteId        String
+  barberoId        String
+  servicioId       String
+  fecha            DateTime
+  horaInicio       String
+  horaFin          String
+  source           TurnoSource     @default(ADMIN)
+  estado           TurnoEstado     @default(PENDIENTE)
+  estadoAtencion   AtencionEstado  @default(PENDIENTE)
+  estadoCobro      CobroEstado     @default(PENDIENTE)
+  precioEstimado   Int             @default(0)
+  precioFinal      Int?
+  observaciones    String?
+  movimientoCajaId String?         @unique
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  barberia         Barberia        @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal         Sucursal        @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  cliente          Cliente         @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  barbero          Barbero         @relation(fields: [barberoId], references: [id], onDelete: Restrict)
+  servicio         Servicio        @relation(fields: [servicioId], references: [id], onDelete: Restrict)
+  movimientoCaja   MovimientoCaja? @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
+  venta            Venta?
   approvedPublicBookingRequest PublicBookingRequest? @relation("ApprovedPublicBookingTurno")
 
   @@index([barberiaId, fecha])
@@ -2001,45 +2001,45 @@ model Compra {
 }
 
 model CompraDetalle {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   compraId      String
   productoId    String
   descripcion   String
   cantidad      Int
   costoUnitario Int
-  descuento     Int      @default(0)
+  descuento     Int       @default(0)
   subtotal      Int
-  createdAt     DateTime @default(now())
-  compra        Compra   @relation(fields: [compraId], references: [id], onDelete: Cascade)
-  producto      Producto @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  createdAt     DateTime  @default(now())
+  compra        Compra    @relation(fields: [compraId], references: [id], onDelete: Cascade)
+  producto      Producto  @relation(fields: [productoId], references: [id], onDelete: Restrict)
 
   @@index([compraId])
   @@index([productoId])
 }
 
 model Venta {
-  id                String                    @id @default(cuid())
+  id                String                      @id @default(cuid())
   barberiaId        String
   sucursalId        String
   clienteId         String?
-  turnoId           String?                   @unique
+  turnoId           String?                     @unique
   barberoId         String?
   fecha             DateTime
-  estado            VentaEstado               @default(BORRADOR)
-  subtotal          Int                       @default(0)
-  descuentoTotal    Int                       @default(0)
-  total             Int                       @default(0)
-  saldoPendiente    Int                       @default(0)
+  estado            VentaEstado                 @default(BORRADOR)
+  subtotal          Int                         @default(0)
+  descuentoTotal    Int                         @default(0)
+  total             Int                         @default(0)
+  saldoPendiente    Int                         @default(0)
   medioPago         MedioPago?
-  observacion       String?                   @map("observaciones")
-  stockDescontado   Boolean                   @default(false)
-  createdAt         DateTime                  @default(now())
-  updatedAt         DateTime                  @updatedAt
-  barberia          Barberia                  @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal          Sucursal                  @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  cliente           Cliente?                  @relation(fields: [clienteId], references: [id], onDelete: SetNull)
-  turno             Turno?                    @relation(fields: [turnoId], references: [id], onDelete: SetNull)
-  barbero           Barbero?                  @relation(fields: [barberoId], references: [id], onDelete: SetNull)
+  observacion       String?                     @map("observaciones")
+  stockDescontado   Boolean                     @default(false)
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+  barberia          Barberia                    @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal          Sucursal                    @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  cliente           Cliente?                    @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  turno             Turno?                      @relation(fields: [turnoId], references: [id], onDelete: SetNull)
+  barbero           Barbero?                    @relation(fields: [barberoId], references: [id], onDelete: SetNull)
   items             VentaItem[]
   cobros            CobroCliente[]
   movimientosCuenta MovimientoCuentaCliente[]
@@ -2139,7 +2139,7 @@ model MovimientoInventario {
 }
 
 model MovimientoCuentaCliente {
-  id             String                      @id @default(cuid())
+  id             String                       @id @default(cuid())
   barberiaId     String
   clienteId      String
   cobroId        String?
@@ -2148,22 +2148,22 @@ model MovimientoCuentaCliente {
   referenciaTipo String?
   referenciaId   String?
   fecha          DateTime
-  debe           Int                         @default(0)
-  haber          Int                         @default(0)
-  saldo          Int                         @default(0)
+  debe           Int                          @default(0)
+  haber          Int                          @default(0)
+  saldo          Int                          @default(0)
   observacion    String?
-  createdAt      DateTime                    @default(now())
-  barberia       Barberia                    @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  cliente        Cliente                     @relation(fields: [clienteId], references: [id], onDelete: Restrict)
-  cobro          CobroCliente?               @relation(fields: [cobroId], references: [id], onDelete: SetNull)
-  venta          Venta?                      @relation(fields: [ventaId], references: [id], onDelete: SetNull)
+  createdAt      DateTime                     @default(now())
+  barberia       Barberia                     @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  cliente        Cliente                      @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  cobro          CobroCliente?                @relation(fields: [cobroId], references: [id], onDelete: SetNull)
+  venta          Venta?                       @relation(fields: [ventaId], references: [id], onDelete: SetNull)
 
   @@index([barberiaId, fecha])
   @@index([clienteId, fecha])
 }
 
 model MovimientoCuentaProveedor {
-  id             String                        @id @default(cuid())
+  id             String                         @id @default(cuid())
   barberiaId     String
   proveedorId    String
   compraId       String?
@@ -2172,31 +2172,31 @@ model MovimientoCuentaProveedor {
   referenciaTipo String?
   referenciaId   String?
   fecha          DateTime
-  debe           Int                           @default(0)
-  haber          Int                           @default(0)
-  saldo          Int                           @default(0)
+  debe           Int                            @default(0)
+  haber          Int                            @default(0)
+  saldo          Int                            @default(0)
   observacion    String?
-  createdAt      DateTime                      @default(now())
-  barberia       Barberia                      @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  proveedor      Proveedor                     @relation(fields: [proveedorId], references: [id], onDelete: Restrict)
-  compra         Compra?                       @relation(fields: [compraId], references: [id], onDelete: SetNull)
-  pago           PagoProveedor?                @relation(fields: [pagoId], references: [id], onDelete: SetNull)
+  createdAt      DateTime                       @default(now())
+  barberia       Barberia                       @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  proveedor      Proveedor                      @relation(fields: [proveedorId], references: [id], onDelete: Restrict)
+  compra         Compra?                        @relation(fields: [compraId], references: [id], onDelete: SetNull)
+  pago           PagoProveedor?                 @relation(fields: [pagoId], references: [id], onDelete: SetNull)
 
   @@index([barberiaId, fecha])
   @@index([proveedorId, fecha])
 }
 
 model ConteoInventario {
-  id          String                    @id @default(cuid())
+  id          String                   @id @default(cuid())
   barberiaId  String
   usuarioId   String?
   fecha       DateTime
-  estado      ConteoInventarioEstado    @default(BORRADOR)
+  estado      ConteoInventarioEstado   @default(BORRADOR)
   observacion String?
-  createdAt   DateTime                  @default(now())
-  updatedAt   DateTime                  @updatedAt
-  barberia    Barberia                  @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  usuario     Usuario?                  @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  barberia    Barberia                 @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  usuario     Usuario?                 @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
   detalles    ConteoInventarioDetalle[]
 
   @@index([barberiaId, fecha])
@@ -2219,7 +2219,7 @@ model ConteoInventarioDetalle {
 }
 
 model MovimientoCaja {
-  id            String              @id @default(cuid())
+  id            String           @id @default(cuid())
   barberiaId    String
   sucursalId    String
   fecha         DateTime
@@ -2234,19 +2234,19 @@ model MovimientoCaja {
   ventaId       String?
   importe       Int
   medioPago     MedioPago
-  estado        MovimientoEstado    @default(CONFIRMADO)
+  estado        MovimientoEstado @default(CONFIRMADO)
   observaciones String?
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  barberia      Barberia            @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal      Sucursal            @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  cliente       Cliente?            @relation(fields: [clienteId], references: [id], onDelete: SetNull)
-  barbero       Barbero?            @relation(fields: [barberoId], references: [id], onDelete: SetNull)
-  servicio      Servicio?           @relation(fields: [servicioId], references: [id], onDelete: SetNull)
-  producto      Producto?           @relation(fields: [productoId], references: [id], onDelete: SetNull)
-  turno         Turno?              @relation("MovimientoDeTurno")
-  cobroCliente  CobroCliente?       @relation("MovimientoDeCobroCliente")
-  pagoProveedor PagoProveedor?      @relation("MovimientoDePagoProveedor")
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  barberia      Barberia         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal      Sucursal         @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  cliente       Cliente?         @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  barbero       Barbero?         @relation(fields: [barberoId], references: [id], onDelete: SetNull)
+  servicio      Servicio?        @relation(fields: [servicioId], references: [id], onDelete: SetNull)
+  producto      Producto?        @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  turno         Turno?           @relation("MovimientoDeTurno")
+  cobroCliente  CobroCliente?    @relation("MovimientoDeCobroCliente")
+  pagoProveedor PagoProveedor?   @relation("MovimientoDePagoProveedor")
 
   @@index([barberiaId, fecha])
   @@index([estado])
@@ -2298,51 +2298,51 @@ model BackupRun {
 }
 
 model LandingConfig {
-  id                         String                           @id @default(cuid())
-  barberiaId                 String                           @unique
-  enabled                    Boolean                          @default(false)
-  bookingEnabled             Boolean                          @default(false)
-  bookingMode                PublicBookingMode                @default(WHATSAPP)
-  bookingConfirmationMode    PublicBookingMode                @default(CALENDAR_REQUEST)
+  id             String   @id @default(cuid())
+  barberiaId     String   @unique
+  enabled        Boolean  @default(false)
+  bookingEnabled Boolean  @default(false)
+  bookingMode    PublicBookingMode @default(WHATSAPP)
+  bookingConfirmationMode PublicBookingMode @default(CALENDAR_REQUEST)
   bookingWhatsappDestination PublicBookingWhatsappDestination @default(BUSINESS)
-  bookingWhatsapp            String?
-  bookingWhatsappText        String?
-  whatsappAssistantEnabled   Boolean                          @default(false)
-  assistantConfigJson        Json?
-  showAboutSection           Boolean                          @default(true)
-  showPrices                 Boolean                          @default(true)
-  showBarbers                Boolean                          @default(true)
-  showServices               Boolean                          @default(true)
-  showGallery                Boolean                          @default(true)
-  showAddress                Boolean                          @default(true)
-  showBookingButton          Boolean                          @default(true)
-  showWhatsappButton         Boolean                          @default(true)
-  slug                       String                           @unique
-  title                      String?
-  subtitle                   String?
-  bannerImageUrl             String?
-  bannerPhrase               String?
-  aboutEyebrow               String?
-  aboutTitle                 String?
-  aboutText                  String?
-  aboutMarca                 String?
-  aboutEquipo                String?
-  aboutTurnos                String?
-  primaryColor               String?
-  whatsapp                   String?
-  instagramUrl               String?
-  facebookUrl                String?
-  tiktokUrl                  String?
-  websiteUrl                 String?
-  publicEmail                String?
-  publicPhone                String?
-  address                    String?
-  city                       String?
-  province                   String?
-  galleryItems               Json?
-  createdAt                  DateTime                         @default(now())
-  updatedAt                  DateTime                         @updatedAt
-  barberia                   Barberia                         @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  bookingWhatsapp String?
+  bookingWhatsappText String?
+  whatsappAssistantEnabled Boolean @default(false)
+  assistantConfigJson Json?
+  showAboutSection Boolean @default(true)
+  showPrices     Boolean  @default(true)
+  showBarbers    Boolean  @default(true)
+  showServices   Boolean  @default(true)
+  showGallery    Boolean  @default(true)
+  showAddress    Boolean  @default(true)
+  showBookingButton Boolean @default(true)
+  showWhatsappButton Boolean @default(true)
+  slug           String   @unique
+  title          String?
+  subtitle       String?
+  bannerImageUrl String?
+  bannerPhrase   String?
+  aboutEyebrow   String?
+  aboutTitle     String?
+  aboutText      String?
+  aboutMarca     String?
+  aboutEquipo    String?
+  aboutTurnos    String?
+  primaryColor   String?
+  whatsapp       String?
+  instagramUrl   String?
+  facebookUrl    String?
+  tiktokUrl      String?
+  websiteUrl     String?
+  publicEmail    String?
+  publicPhone    String?
+  address        String?
+  city           String?
+  province       String?
+  galleryItems   Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  barberia       Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
 
   @@index([enabled])
 }
@@ -2379,93 +2379,93 @@ model ProfessionalAvailability {
 }
 
 model BarberiaSettings {
-  id                                       String                   @id @default(cuid())
-  barberiaId                               String                   @unique
-  appointmentOverlapPolicy                 AppointmentOverlapPolicy @default(BLOCK)
-  appointmentGridIntervalMinutes           Int                      @default(15)
-  appointmentDefaultStatus                 TurnoEstado              @default(PENDIENTE)
-  createDraftSaleFromAppointment           Boolean                  @default(false)
-  publicBookingHoldMinutes                 Int                      @default(10)
-  publicBookingDefaultAppointmentStatus    TurnoEstado              @default(PENDIENTE)
-  publicBookingCreateDraftSale             Boolean                  @default(false)
-  publicBookingAllowChooseBranch           Boolean                  @default(true)
-  publicBookingAllowChooseBarber           Boolean                  @default(true)
-  publicBookingAllowAnyBarber              Boolean                  @default(false)
-  publicBookingBranchMode                  PublicBookingBranchMode  @default(CHOOSE_BRANCH)
-  defaultSucursalId                        String?
-  publicBookingRequirePhone                Boolean                  @default(true)
-  publicBookingRequireEmail                Boolean                  @default(false)
-  publicBookingRequireTransactionalConsent Boolean                  @default(true)
-  publicBookingAskMarketingConsent         Boolean                  @default(true)
-  createdAt                                DateTime                 @default(now())
-  updatedAt                                DateTime                 @updatedAt
-  barberia                                 Barberia                 @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  defaultSucursal                          Sucursal?                @relation("DefaultPublicBookingBranch", fields: [defaultSucursalId], references: [id], onDelete: SetNull)
+  id                                   String                   @id @default(cuid())
+  barberiaId                           String                   @unique
+  appointmentOverlapPolicy             AppointmentOverlapPolicy @default(BLOCK)
+  appointmentGridIntervalMinutes       Int                      @default(15)
+  appointmentDefaultStatus             TurnoEstado              @default(PENDIENTE)
+  createDraftSaleFromAppointment       Boolean                  @default(false)
+  publicBookingHoldMinutes             Int                      @default(10)
+  publicBookingDefaultAppointmentStatus TurnoEstado             @default(PENDIENTE)
+  publicBookingCreateDraftSale         Boolean                  @default(false)
+  publicBookingAllowChooseBranch       Boolean                  @default(true)
+  publicBookingAllowChooseBarber       Boolean                  @default(true)
+  publicBookingAllowAnyBarber          Boolean                  @default(false)
+  publicBookingBranchMode              PublicBookingBranchMode  @default(CHOOSE_BRANCH)
+  defaultSucursalId                    String?
+  publicBookingRequirePhone            Boolean                  @default(true)
+  publicBookingRequireEmail            Boolean                  @default(false)
+  publicBookingRequireTransactionalConsent Boolean              @default(true)
+  publicBookingAskMarketingConsent     Boolean                  @default(true)
+  createdAt                            DateTime                 @default(now())
+  updatedAt                            DateTime                 @updatedAt
+  barberia                             Barberia                 @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  defaultSucursal                      Sucursal?                @relation("DefaultPublicBookingBranch", fields: [defaultSucursalId], references: [id], onDelete: SetNull)
 
   @@index([defaultSucursalId])
 }
 
 model ServiceBranchAvailability {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   serviceId        String
   sucursalId       String
-  isAvailable      Boolean  @default(true)
+  isAvailable      Boolean   @default(true)
   priceOverride    Int?
   durationOverride Int?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  service          Servicio @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  sucursal         Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  service          Servicio  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  sucursal         Sucursal  @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
 
   @@unique([serviceId, sucursalId])
   @@index([sucursalId])
 }
 
 model PublicBookingRequest {
-  id                                    String                             @id @default(cuid())
-  barberiaId                            String
-  sucursalId                            String
-  barberId                              String?
-  serviceId                             String
-  customerId                            String?
-  customerName                          String
-  customerPhone                         String?
-  contactPhoneNormalized                String?
-  customerEmail                         String?
-  requestedStartsAt                     DateTime
-  requestedEndsAt                       DateTime
-  message                               String?
-  status                                PublicBookingRequestStatus         @default(PENDING)
-  source                                PublicBookingSource                @default(PUBLIC_LANDING)
-  publicRef                             String?                            @unique
-  publicRefExpiresAt                    DateTime?
-  whatsappHandoffStatus                 PublicBookingWhatsappHandoffStatus @default(NONE)
-  whatsappThreadId                      String?
-  whatsappContactId                     String?
-  whatsappWaId                          String?
-  receivedViaWhatsAppAt                 DateTime?
-  createdAt                             DateTime                           @default(now())
-  updatedAt                             DateTime                           @updatedAt
-  approvedAt                            DateTime?
-  approvedByUserId                      String?
-  approvedTurnoId                       String?                            @unique
-  rejectedAt                            DateTime?
-  rejectionReason                       String?
-  customerConfirmedAt                   DateTime?
-  customerCancelledAt                   DateTime?
-  customerChangeRequestedAt             DateTime?
-  customerChangeRequestMessage          String?
+  id                String                     @id @default(cuid())
+  barberiaId        String
+  sucursalId        String
+  barberId          String?
+  serviceId         String
+  customerId        String?
+  customerName      String
+  customerPhone     String?
+  contactPhoneNormalized String?
+  customerEmail     String?
+  requestedStartsAt DateTime
+  requestedEndsAt   DateTime
+  message           String?
+  status            PublicBookingRequestStatus @default(PENDING)
+  source            PublicBookingSource        @default(PUBLIC_LANDING)
+  publicRef         String?                    @unique
+  publicRefExpiresAt DateTime?
+  whatsappHandoffStatus PublicBookingWhatsappHandoffStatus @default(NONE)
+  whatsappThreadId  String?
+  whatsappContactId String?
+  whatsappWaId      String?
+  receivedViaWhatsAppAt DateTime?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  approvedAt        DateTime?
+  approvedByUserId  String?
+  approvedTurnoId   String?                    @unique
+  rejectedAt        DateTime?
+  rejectionReason   String?
+  customerConfirmedAt DateTime?
+  customerCancelledAt DateTime?
+  customerChangeRequestedAt DateTime?
+  customerChangeRequestMessage String?
   customerChangeRequestedDatePreference String?
   customerChangeRequestedTimePreference String?
-  publicLastEmailSentAt                 DateTime?
-  barberia                              Barberia                           @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal                              Sucursal                           @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  barber                                Barbero?                           @relation(fields: [barberId], references: [id], onDelete: SetNull)
-  service                               Servicio                           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  customer                              Cliente?                           @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  approvedByUser                        Usuario?                           @relation("ApprovedPublicBookingRequests", fields: [approvedByUserId], references: [id], onDelete: SetNull)
-  approvedTurno                         Turno?                             @relation("ApprovedPublicBookingTurno", fields: [approvedTurnoId], references: [id], onDelete: SetNull)
-  accessTokens                          PublicBookingAccessToken[]
+  publicLastEmailSentAt DateTime?
+  barberia          Barberia                   @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal          Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  barber            Barbero?                   @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  service           Servicio                   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  customer          Cliente?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  approvedByUser    Usuario?                   @relation("ApprovedPublicBookingRequests", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  approvedTurno     Turno?                     @relation("ApprovedPublicBookingTurno", fields: [approvedTurnoId], references: [id], onDelete: SetNull)
+  accessTokens      PublicBookingAccessToken[]
 
   @@index([barberiaId, status, requestedStartsAt])
   @@index([sucursalId, requestedStartsAt])
@@ -2477,19 +2477,19 @@ model PublicBookingRequest {
 }
 
 model PublicBookingAccessToken {
-  id                     String                          @id @default(cuid())
+  id                     String                         @id @default(cuid())
   barberiaId             String
   publicBookingRequestId String
   purpose                PublicBookingAccessTokenPurpose @default(CUSTOMER_PORTAL)
-  tokenHash              String                          @unique
+  tokenHash              String                         @unique
   expiresAt              DateTime?
   revokedAt              DateTime?
   lastUsedAt             DateTime?
-  createdAt              DateTime                        @default(now())
-  updatedAt              DateTime                        @updatedAt
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @updatedAt
   metadataJson           Json?
-  barberia               Barberia                        @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  publicBookingRequest   PublicBookingRequest            @relation(fields: [publicBookingRequestId], references: [id], onDelete: Cascade)
+  barberia               Barberia                       @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  publicBookingRequest   PublicBookingRequest           @relation(fields: [publicBookingRequestId], references: [id], onDelete: Cascade)
 
   @@index([barberiaId, purpose, revokedAt])
   @@index([publicBookingRequestId, purpose, revokedAt])
@@ -2507,15 +2507,15 @@ model PublicBookingHold {
   endsAt      DateTime
   expiresAt   DateTime
   status      PublicBookingHoldStatus @default(ACTIVE)
-  source      PublicBookingSource     @default(PUBLIC_LANDING)
-  createdAt   DateTime                @default(now())
-  updatedAt   DateTime                @updatedAt
+  source      PublicBookingSource      @default(PUBLIC_LANDING)
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
   confirmedAt DateTime?
-  barberia    Barberia                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal    Sucursal                @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  barber      Barbero                 @relation(fields: [barberId], references: [id], onDelete: Restrict)
-  service     Servicio                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  customer    Cliente?                @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  barberia    Barberia                 @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  sucursal    Sucursal                 @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
+  barber      Barbero                  @relation(fields: [barberId], references: [id], onDelete: Restrict)
+  service     Servicio                 @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  customer    Cliente?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([barberiaId, status, startsAt, endsAt])
   @@index([barberId, status, startsAt, endsAt])
@@ -2551,29 +2551,29 @@ model PublicBookingLead {
 }
 
 model AppNotification {
-  id             String                  @id @default(cuid())
+  id             String                @id @default(cuid())
   barberiaId     String?
   cuentaId       String?
   userId         String
   type           AppNotificationType
   severity       AppNotificationSeverity @default(INFO)
-  status         AppNotificationStatus   @default(UNREAD)
-  primaryChannel AppNotificationChannel  @default(IN_APP)
-  area           AppNotificationArea     @default(GENERAL)
+  status         AppNotificationStatus @default(UNREAD)
+  primaryChannel AppNotificationChannel @default(IN_APP)
+  area           AppNotificationArea   @default(GENERAL)
   title          String
   message        String
   targetUrl      String?
   entityType     String?
   entityId       String?
   metadata       Json?
-  createdAt      DateTime                @default(now())
-  updatedAt      DateTime                @updatedAt
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
   readAt         DateTime?
   archivedAt     DateTime?
   resolvedAt     DateTime?
-  barberia       Barberia?               @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  cuenta         Cuenta?                 @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
-  user           Usuario                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barberia       Barberia?             @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  cuenta         Cuenta?               @relation(fields: [cuentaId], references: [id], onDelete: Cascade)
+  user           Usuario               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status, createdAt])
   @@index([barberiaId, status, createdAt])
@@ -2584,16 +2584,16 @@ model AppNotification {
 }
 
 model TechnicalAuditLog {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   actorUserId  String?
   action       String
   entityType   String
   entityId     String?
   ip           String?
   userAgent    String?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
   metadataJson Json?
-  actorUser    Usuario? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorUser    Usuario?  @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([action, createdAt])
   @@index([entityType, entityId])
@@ -2601,29 +2601,29 @@ model TechnicalAuditLog {
 }
 
 model WhatsAppChannel {
-  id                  String                      @id @default(cuid())
-  ownerType           WhatsAppChannelOwnerType
-  useCase             WhatsAppChannelUseCase
-  provider            String                      @default("META_CLOUD")
-  status              WhatsAppChannelStatus       @default(NO_CONECTADO)
-  accountId           String?
-  barberiaId          String?
-  wabaId              String?
-  phoneNumberId       String?                     @unique
-  displayPhoneNumber  String?
-  verifiedName        String?
-  connectedAt         DateTime?
-  disconnectedAt      DateTime?
+  id                 String                   @id @default(cuid())
+  ownerType          WhatsAppChannelOwnerType
+  useCase            WhatsAppChannelUseCase
+  provider           String                   @default("META_CLOUD")
+  status             WhatsAppChannelStatus    @default(NO_CONECTADO)
+  accountId          String?
+  barberiaId         String?
+  wabaId             String?
+  phoneNumberId      String?                  @unique
+  displayPhoneNumber String?
+  verifiedName       String?
+  connectedAt        DateTime?
+  disconnectedAt     DateTime?
   webhookSubscribedAt DateTime?
-  lastError           String?
-  metadataJson        Json?
-  createdAt           DateTime                    @default(now())
-  updatedAt           DateTime                    @updatedAt
-  account             Cuenta?                     @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  barberia            Barberia?                   @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  lastError          String?
+  metadataJson       Json?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  account            Cuenta?                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  barberia           Barberia?                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   conversationThreads ConversationThread[]
-  bookingSessions     WhatsAppBookingSession[]
-  webhookEvents       CommunicationWebhookEvent[]
+  bookingSessions    WhatsAppBookingSession[]
+  webhookEvents      CommunicationWebhookEvent[]
 
   @@index([ownerType, useCase, status])
   @@index([accountId, status, createdAt])
@@ -2700,35 +2700,35 @@ enum WhatsAppBookingSessionState {
 }
 
 model WhatsAppBookingSession {
-  id                            String                       @id @default(cuid())
-  threadId                      String                       @unique
-  accountId                     String
-  barberiaId                    String
-  whatsappChannelId             String
-  customerWaId                  String?
-  customerPhone                 String?
-  customerName                  String?
-  source                        WhatsAppBookingSessionSource @default(UNKNOWN)
-  sourceCode                    String?
-  state                         WhatsAppBookingSessionState  @default(STARTED)
-  selectedSucursalId            String?
-  selectedServiceId             String?
-  selectedProfessionalId        String?
-  selectedAnyProfessional       Boolean                      @default(false)
-  selectedSlotStart             DateTime?
-  selectedSlotEnd               DateTime?
+  id                String                       @id @default(cuid())
+  threadId          String                       @unique
+  accountId         String
+  barberiaId        String
+  whatsappChannelId String
+  customerWaId      String?
+  customerPhone     String?
+  customerName      String?
+  source            WhatsAppBookingSessionSource @default(UNKNOWN)
+  sourceCode        String?
+  state             WhatsAppBookingSessionState  @default(STARTED)
+  selectedSucursalId String?
+  selectedServiceId String?
+  selectedProfessionalId String?
+  selectedAnyProfessional Boolean                @default(false)
+  selectedSlotStart  DateTime?
+  selectedSlotEnd    DateTime?
   createdPublicBookingRequestId String?
-  createdTurnoId                String?
-  handedToHumanAt               DateTime?
-  lastInboundMessageId          String?
-  lastInboundAt                 DateTime?
-  lastOutboundAt                DateTime?
-  expiresAt                     DateTime?
-  metadataJson                  Json?
-  createdAt                     DateTime                     @default(now())
-  updatedAt                     DateTime                     @updatedAt
-  thread                        ConversationThread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  whatsappChannel               WhatsAppChannel              @relation(fields: [whatsappChannelId], references: [id], onDelete: Cascade)
+  createdTurnoId     String?
+  handedToHumanAt   DateTime?
+  lastInboundMessageId String?
+  lastInboundAt     DateTime?
+  lastOutboundAt    DateTime?
+  expiresAt         DateTime?
+  metadataJson      Json?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  thread            ConversationThread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  whatsappChannel   WhatsAppChannel              @relation(fields: [whatsappChannelId], references: [id], onDelete: Cascade)
 
   @@index([accountId, barberiaId, state, updatedAt])
   @@index([whatsappChannelId, state, updatedAt])
@@ -2769,25 +2769,25 @@ model ConversationMessage {
 }
 
 model CommunicationWebhookEvent {
-  id                 String                               @id @default(cuid())
-  channel            ConversationChannelType
-  provider           String
-  eventType          String
-  providerEventId    String?
-  whatsappChannelId  String?
-  phoneNumberId      String?
-  externalContactId  String?
-  occurredAt         DateTime?
-  payloadJson        Json?
-  processingStatus   CommunicationWebhookProcessingStatus @default(RECEIVED)
-  dedupeKey          String                               @unique
+  id               String                               @id @default(cuid())
+  channel          ConversationChannelType
+  provider         String
+  eventType        String
+  providerEventId  String?
+  whatsappChannelId String?
+  phoneNumberId    String?
+  externalContactId String?
+  occurredAt       DateTime?
+  payloadJson      Json?
+  processingStatus CommunicationWebhookProcessingStatus @default(RECEIVED)
+  dedupeKey        String                               @unique
   rawBodyFingerprint String?
-  errorMessage       String?
-  receivedAt         DateTime                             @default(now())
-  processedAt        DateTime?
-  createdAt          DateTime                             @default(now())
-  updatedAt          DateTime                             @updatedAt
-  whatsappChannel    WhatsAppChannel?                     @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
+  errorMessage     String?
+  receivedAt       DateTime                             @default(now())
+  processedAt      DateTime?
+  createdAt        DateTime                             @default(now())
+  updatedAt        DateTime                             @updatedAt
+  whatsappChannel  WhatsAppChannel?                     @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
 
   @@index([channel, provider, receivedAt])
   @@index([processingStatus, receivedAt])
@@ -2797,13 +2797,13 @@ model CommunicationWebhookEvent {
 }
 
 model DevOpsAuthorizedSender {
-  id          String                     @id @default(cuid())
-  phoneE164   String                     @unique
+  id         String                     @id @default(cuid())
+  phoneE164  String                     @unique
   displayName String
-  role        DevOpsAuthorizedSenderRole @default(VIEWER)
-  active      Boolean                    @default(true)
-  createdAt   DateTime                   @default(now())
-  updatedAt   DateTime                   @updatedAt
+  role       DevOpsAuthorizedSenderRole @default(VIEWER)
+  active     Boolean                    @default(true)
+  createdAt  DateTime                   @default(now())
+  updatedAt  DateTime                   @updatedAt
 
   @@index([active, role, createdAt])
 }
@@ -2827,9 +2827,9 @@ model DevOpsWorker {
 }
 
 model DevOpsJob {
-  id                         String             @id @default(cuid())
-  code                       String             @unique
-  source                     DevOpsJobSource    @default(WHATSAPP)
+  id                         String              @id @default(cuid())
+  code                       String              @unique
+  source                     DevOpsJobSource     @default(WHATSAPP)
   requestedByPhone           String
   requestedByPhoneNormalized String?
   sourceThreadId             String?
@@ -2838,8 +2838,8 @@ model DevOpsJob {
   claimedByWorkerId          String?
   prompt                     String
   normalizedPrompt           String
-  status                     DevOpsJobStatus    @default(PENDING)
-  riskLevel                  DevOpsJobRiskLevel @default(LOW)
+  status                     DevOpsJobStatus     @default(PENDING)
+  riskLevel                  DevOpsJobRiskLevel  @default(LOW)
   branchName                 String?
   stdoutSnippet              String?
   stderrSnippet              String?
@@ -2851,11 +2851,11 @@ model DevOpsJob {
   deployApprovedAt           DateTime?
   deployStartedAt            DateTime?
   deployFinishedAt           DateTime?
-  createdAt                  DateTime           @default(now())
-  updatedAt                  DateTime           @updatedAt
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
   startedAt                  DateTime?
   finishedAt                 DateTime?
-  claimedByWorker            DevOpsWorker?      @relation("DevOpsJobClaimedByWorker", fields: [claimedByWorkerId], references: [id], onDelete: SetNull)
+  claimedByWorker            DevOpsWorker?       @relation("DevOpsJobClaimedByWorker", fields: [claimedByWorkerId], references: [id], onDelete: SetNull)
   events                     DevOpsJobEvent[]
   approvals                  DevOpsApproval[]
 
@@ -2866,13 +2866,13 @@ model DevOpsJob {
 }
 
 model DevOpsJobEvent {
-  id           String             @id @default(cuid())
-  jobId        String
+  id           String              @id @default(cuid())
+  jobId         String
   type         DevOpsJobEventType
   message      String
   metadataJson Json?
-  createdAt    DateTime           @default(now())
-  job          DevOpsJob          @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  createdAt    DateTime            @default(now())
+  job          DevOpsJob           @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@index([jobId, createdAt])
   @@index([type, createdAt])
@@ -2880,7 +2880,7 @@ model DevOpsJobEvent {
 
 model DevOpsApproval {
   id                        String               @id @default(cuid())
-  jobId                     String
+  jobId                      String
   type                      DevOpsApprovalType
   status                    DevOpsApprovalStatus @default(PENDING)
   requiredPhrase            String
@@ -2933,24 +2933,24 @@ model PhoneVerificationChallenge {
 }
 
 model TrustedDevice {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   userId      String
-  tokenHash   String    @unique
+  tokenHash   String   @unique
   deviceLabel String?
   userAgent   String?
   ip          String?
   expiresAt   DateTime
   revokedAt   DateTime?
   lastUsedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  user        Usuario   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  user        Usuario  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
   @@index([userId, revokedAt])
 }
 
 model SystemSecret {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   key             String
   encryptedValue  String
   iv              String
@@ -2961,50 +2961,50 @@ model SystemSecret {
   lastFour        String?
   metadataJson    Json?
   updatedByUserId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  updatedByUser   Usuario? @relation("SystemSecretUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  updatedByUser   Usuario?  @relation("SystemSecretUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
 
   @@unique([key, environment])
   @@index([category, environment])
 }
 
 model SystemSetting {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   key             String
   value           String
   category        String?
-  environment     String   @default("global")
+  environment     String    @default("global")
   metadataJson    Json?
   updatedByUserId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  updatedByUser   Usuario? @relation("SystemSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  updatedByUser   Usuario?  @relation("SystemSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
 
   @@unique([key, environment])
   @@index([category, environment])
 }
 
 model SeedBatch {
-  id           String            @id @default(cuid())
-  name         String
-  origin       String
-  environment  String
-  createdBy    String?
+  id          String           @id @default(cuid())
+  name        String
+  origin      String
+  environment String
+  createdBy   String?
   metadataJson Json?
-  createdAt    DateTime          @default(now())
-  entities     SeedBatchEntity[]
+  createdAt   DateTime         @default(now())
+  entities    SeedBatchEntity[]
 
   @@index([origin, environment, createdAt])
 }
 
 model SeedBatchEntity {
-  id          String    @id @default(cuid())
+  id         String    @id @default(cuid())
   seedBatchId String
-  entityType  String
-  entityId    String
-  createdAt   DateTime  @default(now())
-  seedBatch   SeedBatch @relation(fields: [seedBatchId], references: [id], onDelete: Cascade)
+  entityType String
+  entityId   String
+  createdAt  DateTime  @default(now())
+  seedBatch  SeedBatch @relation(fields: [seedBatchId], references: [id], onDelete: Cascade)
 
   @@unique([seedBatchId, entityType, entityId])
   @@index([entityType, entityId])
