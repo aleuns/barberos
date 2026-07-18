@@ -34,7 +34,12 @@ export function getPublicMarketingUrl(siteId: PublicMarketingSiteId = 'main') {
   ) ?? site.origin;
 }
 
-export function getSitemapBaseUrl(hostname?: string | null) {
+export function getSitemapBaseUrl(hostname?: string | null, siteId?: PublicMarketingSiteId | null) {
+  const explicitSite = resolvePublicMarketingSiteById(siteId);
+  if (explicitSite) {
+    return explicitSite.origin;
+  }
+
   const requestSite = findPublicMarketingSiteByHostname(hostname);
   if (requestSite) {
     return requestSite.origin;
