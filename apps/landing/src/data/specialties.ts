@@ -1,5 +1,5 @@
 import { buildCommercialRegisterHref } from './register';
-import { landingApiUrl } from './config';
+import { landingApiUrl, marketingSiteId } from './config';
 
 export type PublicSpecialtyCard = {
   id: string;
@@ -61,23 +61,48 @@ export type PublicSpecialtyDetail = {
   };
 };
 
-export const prioritizedSpecialtySlugs = [
-  'peluqueria',
-  'barberia',
-  'manicuria-y-unas',
-  'depilacion-con-cera',
-  'pestanas-y-cejas',
-  'estetica',
-  'masajes',
-  'spa',
-] as const;
+const prioritizedSpecialtySlugsBySite = {
+  main: [
+    'peluqueria',
+    'psicologia',
+    'kinesiologia',
+    'barberia',
+    'estetica',
+    'fonoaudiologia',
+    'masajes',
+    'manicuria-y-unas',
+  ],
+  salon: [
+    'peluqueria',
+    'barberia',
+    'manicuria-y-unas',
+    'depilacion-con-cera',
+    'pestanas-y-cejas',
+    'estetica',
+    'masajes',
+    'spa',
+  ],
+  consulta: [
+    'psicologia',
+    'kinesiologia',
+    'fonoaudiologia',
+    'terapia-ocupacional',
+    'terapia-de-pareja-y-familiar',
+    'psicopedagogia',
+    'orientacion-vocacional',
+    'podologia',
+  ],
+} as const;
+
+export const prioritizedSpecialtySlugs = prioritizedSpecialtySlugsBySite[marketingSiteId];
 
 function buildCampaignFallback(slug: string) {
   return `SEO_${slug.replace(/-/g, '_').toUpperCase()}`;
 }
 
 export async function fetchPublicSpecialtyAreas() {
-  const response = await fetch(`${landingApiUrl}/public/specialty-areas`);
+  const query = new URLSearchParams({ site: marketingSiteId });
+  const response = await fetch(`${landingApiUrl}/public/specialty-areas?${query.toString()}`);
   if (!response.ok) {
     throw new Error('No pudimos cargar las especialidades públicas.');
   }
@@ -87,7 +112,8 @@ export async function fetchPublicSpecialtyAreas() {
 }
 
 export async function fetchPublicSpecialtyBySlug(slug: string) {
-  const response = await fetch(`${landingApiUrl}/public/specialties/${encodeURIComponent(slug)}`);
+  const query = new URLSearchParams({ site: marketingSiteId });
+  const response = await fetch(`${landingApiUrl}/public/specialties/${encodeURIComponent(slug)}?${query.toString()}`);
   if (response.status === 404) {
     return null;
   }
