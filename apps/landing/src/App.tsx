@@ -8,7 +8,6 @@ import { BenefitsSection } from './components/BenefitsSection';
 import { ReportsSection } from './components/ReportsSection';
 import { HowItWorksSection } from './components/HowItWorksSection';
 import { PlansSection } from './components/PlansSection';
-import { TestimonialsSection } from './components/TestimonialsSection';
 import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
@@ -604,7 +603,6 @@ export default function App() {
         <ReportsSection />
         <HowItWorksSection />
         <PlansSection referralCode={referralCode} benefitCode={benefitCode} />
-        <TestimonialsSection />
         <RoadmapSection />
         <ContactSection />
         <ShareSection />
