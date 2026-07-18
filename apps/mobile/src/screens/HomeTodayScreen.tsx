@@ -1,4 +1,5 @@
 import { defineQuickActions } from '@barberos/ui-foundation';
+import { canAccessPermission, userRoleSchema } from '@barberos/shared';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { useMemo } from 'react';
@@ -17,6 +18,26 @@ import { useAuth } from '../auth/AuthProvider';
 import { useHomeToday } from '../hooks/useHomeToday';
 import type { RootStackParamList } from '../navigation/types';
 import { colors, spacing } from '../theme/tokens';
+
+type HomeQuickActionId = 'agenda' | 'quick-sale';
+type HomeNavigation = NativeStackNavigationProp<RootStackParamList>;
+
+function assertNeverAction(actionId: never): never {
+  throw new Error(`Acción rápida de Home sin destino: ${String(actionId)}`);
+}
+
+function openQuickAction(actionId: HomeQuickActionId, navigation: HomeNavigation) {
+  switch (actionId) {
+    case 'agenda':
+      navigation.navigate('Agenda');
+      return;
+    case 'quick-sale':
+      navigation.navigate('QuickSale');
+      return;
+    default:
+      return assertNeverAction(actionId);
+  }
+}
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('es-AR', {
@@ -43,8 +64,9 @@ export function HomeTodayScreen() {
 
   const appointmentRequestCount = homeQuery.data?.notifications?.byArea.appointmentRequests ?? 0;
   const unreadTotal = homeQuery.data?.notifications?.total ?? 0;
-  const activeRole = typeof activeBarberia?.rol === 'string' ? activeBarberia.rol : null;
-  const canOpenQuickSale = activeRole === 'OWNER' || activeRole === 'ADMIN' || activeRole === 'CAJERO' || activeRole === 'BARBERO';
+  const activeRoleResult = userRoleSchema.safeParse(activeBarberia?.rol);
+  const activeRole = activeRoleResult.success ? activeRoleResult.data : null;
+  const canOpenQuickSale = canAccessPermission(activeRole, 'sales');
 
   const quickActions = useMemo(() => {
     const definitions = defineQuickActions([
@@ -70,9 +92,7 @@ export function HomeTodayScreen() {
 
     return definitions.map((action) => ({
       ...action,
-      onPress: action.id === 'agenda'
-        ? () => navigation.navigate('Agenda')
-        : () => navigation.navigate('QuickSale'),
+      onPress: () => openQuickAction(action.id, navigation),
     }));
   }, [canOpenQuickSale, navigation]);
 
