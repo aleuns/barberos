@@ -5,6 +5,7 @@ import {
   buildReferralInvitationPath,
   buildReferralPlanSelectionPath,
   buildRegisterPath,
+  registerSchema,
   resolveRegisterEntry,
   resolveRegisterPlanParam,
 } from './index';
@@ -72,6 +73,22 @@ test('resolveRegisterEntry devuelve specialtySlug normalizada y descarta URLs co
 test('resolveRegisterEntry acepta sólo sitios públicos conocidos', () => {
   assert.equal(resolveRegisterEntry('?site=salon').acquisitionSiteId, 'salon');
   assert.equal(resolveRegisterEntry('?site=desconocido').acquisitionSiteId, '');
+});
+
+test('registerSchema acepta sitios conocidos y rechaza valores fuera del registro público', () => {
+  const basePayload = {
+    nombre: 'Alejandro',
+    apellido: 'Moreno',
+    email: 'alejandro@example.com',
+    telefono: '29044843',
+    businessName: 'Cuenta Demo',
+    countryCode: 'AR',
+    plan: 'INITIAL' as const,
+    password: 'secret123',
+  };
+
+  assert.equal(registerSchema.safeParse({ ...basePayload, acquisitionSiteId: 'consulta' }).success, true);
+  assert.equal(registerSchema.safeParse({ ...basePayload, acquisitionSiteId: 'desconocido' }).success, false);
 });
 
 test('buildReferralInvitationPath apunta a la landing y no directo al registro', () => {
