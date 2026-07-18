@@ -112,6 +112,16 @@ Resultado: flujo operativo principal consistente.
 
 ## Fase 6 — Áreas, especialidades y onboarding
 
+Estado: **INICIADA EN PARALELO POR DEPENDENCIA ESTRUCTURAL**
+
+Primer slice:
+
+- vínculo opcional entre cuenta y especialidad activa;
+- separación entre atribución comercial y configuración real;
+- origen de adquisición por sitio público;
+- perfil de producto resuelto en sesión;
+- compatibilidad para registros generales sin especialidad.
+
 - contrato central de configuración;
 - terminología;
 - presets;
@@ -121,6 +131,8 @@ Resultado: flujo operativo principal consistente.
 - atribución completa.
 
 La implementación SEO ya existente debe preservarse y conectarse con la configuración real.
+
+Este primer slice no habilita todavía terminología adaptativa, presets, formularios, módulos ni cambios de onboarding.
 
 ## Fase 7 — Registro de atención
 

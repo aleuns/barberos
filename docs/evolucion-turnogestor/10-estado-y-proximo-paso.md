@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-18
 
-Estado general: **FUNDACIÓN UI EN VALIDACIÓN**
+Estado general: **ESPECIALIDAD POR CUENTA EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -12,7 +12,7 @@ Estado general: **FUNDACIÓN UI EN VALIDACIÓN**
 - No hay cuentas activas que requieran migración progresiva de datos.
 - TurnoGestor es el núcleo y catálogo general; TurnoSalón y TurnoConsulta son verticales comerciales, no forks.
 
-## Hechos implementados en la línea activa
+## Hechos confirmados ya absorbidos por `main`
 
 - `packages/ui-foundation` centraliza tokens, temas, nombres de iconos y contratos de acciones rápidas sin compartir JSX.
 - React Native resuelve el código fuente del paquete sin depender de `dist` mediante el campo y la condición `react-native`.
@@ -24,23 +24,35 @@ Estado general: **FUNDACIÓN UI EN VALIDACIÓN**
 - Nueva venta se habilita con la política compartida `sales`, sin duplicar roles;
 - los handlers de acciones de Home son exhaustivos por identificador.
 
+## Hechos implementados en la línea activa
+
+Rama de producto en validación: `agent/account-specialty-profile`
+
+Alcance candidato: convertir la especialidad de adquisición en configuración real y opcional de la cuenta, sin presets, formularios adaptativos ni cambios visuales todavía.
+
+- `Cuenta.primarySpecialtyId` pasa a ser un dato opcional de configuración.
+- el registro público puede persistir `specialtySlug` válida y asociarla a la cuenta creada.
+- `MarketingAttribution.acquisitionSiteId` conserva el sitio comercial de origen.
+- el perfil de producto de la sesión devuelve especialidad y área cuando existen.
+- las altas generales siguen funcionando sin especialidad.
+- una especialidad inválida, inactiva o perteneciente a un área inactiva devuelve `422 INVALID_SPECIALTY`.
+- el alta inválida no debe dejar usuario, cuenta ni atribución parcialmente creados.
+
 ## Validación ejecutada
 
-- build TypeScript de `packages/ui-foundation`: correcto;
-- tests del paquete: 4 de 4 correctos;
-- smoke de resolución de consumidor con condición `react-native`: correcto;
-- typecheck focal estricto de tokens, icono y rail mobile: correcto;
-- transpilación TSX focal de Home: correcta.
+- pruebas focales de registro y especialidad en API: agregadas en rama;
+- contrato compartido para `specialtySlug` y `acquisitionSiteId`: agregado en rama;
+- la validación integral de Prisma, builds y tests sigue siendo bloqueante hasta ejecutarse sobre un entorno sano.
 
 ## Pendiente real
 
-1. Ejecutar `npm run typecheck:mobile` en un checkout integral con todas las dependencias.
-2. Iniciar Metro desde un clon limpio sin artefactos previos de `packages/ui-foundation`.
-3. Realizar QA visual de Home en 360, 390 y 430 px.
-4. Corregir los hallazgos antes de declarar COMPLETADA la línea de fundamentos.
+1. Validar migración, schema Prisma y generación de cliente sin introducir ruido de formato ajeno.
+2. Ejecutar builds de shared, api-client, api, web y landing sobre la rama rebasada.
+3. Ejecutar las pruebas focales de registro, especialidad y contrato compartido.
+4. Confirmar que el diff final no arrastre cambios de infraestructura ni de UI foundation ya absorbidos en `main`.
 
 ## Próximo paso verificable
-Completar las tres validaciones integrales anteriores. Después, continuar con un slice pequeño de Agenda y Detalle que reutilice los fundamentos existentes y agregue sólo los patrones exigidos por esos consumidores.
+Completar las validaciones integrales anteriores. Después, si la rama queda estable, continuar con slices posteriores sin presentar presets, formularios adaptativos o comportamiento visual específico por especialidad como implementados.
 
 Infraestructura ya fusionada en `main`:
 
@@ -49,7 +61,14 @@ Infraestructura ya fusionada en `main`:
 - hay documentación para proteger backups y secretos;
 - el smoke público de dominios quedó incorporado a la línea principal.
 
-La línea activa de esta rama sigue siendo la fundación visual/mobile. No reabrir la discusión de infraestructura dentro de PR #5 salvo para reflejar el estado confirmado de `main`.
+La línea activa de esta rama es perfil de especialidad por cuenta. No reabrir aquí la discusión de infraestructura o fundación UI salvo para reflejar su estado ya confirmado en `main`.
+
+## Próximo paso de producto
+
+1. Validar e integrar el primer slice de especialidad como configuración opcional de cuenta.
+2. Recién después retomar slices posteriores de experiencia sobre la base visual ya fusionada en `main`.
+
+La implementación en rama debe considerarse incompleta hasta ejecutar migración, generación Prisma, builds y pruebas enfocadas en un entorno con dependencias sanas.
 
 ## Decisiones vigentes
 
