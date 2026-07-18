@@ -1,38 +1,30 @@
+import { getTheme, radii as foundationRadii, spacing as foundationSpacing } from '@barberos/ui-foundation';
+
+const theme = getTheme('turnosalon');
+
 export const colors = {
-  background: '#f3efe7',
-  surface: '#fffaf3',
-  surfaceStrong: '#ffffff',
-  ink: '#16110c',
-  muted: '#6b6256',
-  border: '#e2d7c6',
-  accent: '#c76f2b',
-  accentSoft: '#f6d9bf',
-  success: '#1f8f63',
-  successSoft: '#d9f2e7',
-  warning: '#a35d15',
-  warningSoft: '#f9e4c8',
-  danger: '#b23939',
-  dangerSoft: '#f8d7d7',
-  info: '#2762b6',
-  infoSoft: '#d8e5fb',
-  chipDark: '#2d241c',
+  background: theme.colors.background,
+  surface: theme.colors.surface,
+  surfaceStrong: theme.colors.surfaceStrong,
+  ink: theme.colors.text,
+  muted: theme.colors.textMuted,
+  border: theme.colors.border,
+  accent: theme.colors.primary,
+  accentSoft: theme.colors.primarySoft,
+  success: theme.colors.success,
+  successSoft: theme.colors.successSoft,
+  warning: theme.colors.warning,
+  warningSoft: theme.colors.warningSoft,
+  danger: theme.colors.danger,
+  dangerSoft: theme.colors.dangerSoft,
+  info: theme.colors.info,
+  infoSoft: theme.colors.infoSoft,
+  chipDark: theme.colors.text,
 } as const;
 
-export const spacing = {
-  xs: 6,
-  sm: 10,
-  md: 16,
-  lg: 20,
-  xl: 24,
-  xxl: 32,
-} as const;
+export const spacing = foundationSpacing;
 
-export const radii = {
-  sm: 12,
-  md: 18,
-  lg: 24,
-  pill: 999,
-} as const;
+export const radii = foundationRadii;
 
 export const shadows = {
   card: {

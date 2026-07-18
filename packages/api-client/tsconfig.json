@@ -6,8 +6,8 @@
     "declaration": true,
     "sourceMap": true,
     "paths": {
-      "@barberos/shared": ["packages/shared/dist/index.d.ts"],
-      "@barberos/shared/*": ["packages/shared/dist/*"]
+      "@barberos/shared": ["../shared/dist/index.d.ts"],
+      "@barberos/shared/*": ["../shared/dist/*"]
     }
   },
   "include": ["src"]

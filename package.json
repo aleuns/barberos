@@ -7,14 +7,14 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @barberos/shared && npm run build -w @barberos/api && npm run build -w @barberos/web && npm run build -w @barberos/landing",
+    "build": "npm run build -w @barberos/ui-foundation && npm run build -w @barberos/shared && npm run build -w @barberos/api && npm run build -w @barberos/web && npm run build -w @barberos/landing",
     "dev": "concurrently \"npm run dev -w @barberos/api\" \"npm run dev -w @barberos/web\"",
     "dev:mobile": "npm run start -w @barberos/mobile",
     "android:mobile": "npm run android -w @barberos/mobile",
     "android:mobile:build": "npm run android:build -w @barberos/mobile",
     "android:mobile:prod": "npm run android:prod:install -w @barberos/mobile",
     "android:mobile:prod:apk": "npm run android:prod:apk -w @barberos/mobile",
-    "typecheck:mobile": "npm run typecheck -w @barberos/mobile",
+    "typecheck:mobile": "npm run build -w @barberos/ui-foundation && npm run build -w @barberos/shared && npm run build -w @barberos/api-client && npm run typecheck -w @barberos/mobile",
     "build:api-client": "npm run build -w @barberos/api-client",
     "dev:all": "concurrently -n API,WEB,LANDING \"env -u NODE_OPTIONS npm run dev:api\" \"env -u NODE_OPTIONS npm run dev:web\" \"env -u NODE_OPTIONS npm run dev:landing\"",
     "dev:api": "npm run dev -w @barberos/api",
@@ -35,7 +35,8 @@
     "seed:superadmin": "npm run seed:superadmin -w @barberos/api",
     "seed:demo": "npm run seed:demo -w @barberos/api",
     "seed:dev": "npm run seed:dev -w @barberos/api",
-    "seed:devops": "npm run seed:devops -w @barberos/api"
+    "seed:devops": "npm run seed:devops -w @barberos/api",
+    "build:ui-foundation": "npm run build -w @barberos/ui-foundation"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

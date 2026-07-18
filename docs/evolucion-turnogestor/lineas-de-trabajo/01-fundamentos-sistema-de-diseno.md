@@ -1,75 +1,105 @@
 # Línea 01 — Fundamentos del sistema de diseño
 
-Estado: **RELEVAMIENTO**
+Estado: **VALIDACION**
 
 Prioridad: P0
 
-Última actualización: 2026-07-17
+Última actualización: 2026-07-18
 
-## Problema
+## Problema confirmado
 
-Web y móvil contienen interfaces extensas, poca jerarquía visual y componentes con distintos niveles de reutilización. Todavía no existe evidencia suficiente para definir qué debe compartirse como implementación y qué debe compartir sólo tokens y contrato.
+Web y mobile tienen bases visuales distintas y todavía ligadas a la identidad legacy. También existen pantallas extensas y patrones reutilizables incompletos.
 
-## Resultado esperado
+Evidencia principal:
 
-Un inventario comprobado y una propuesta mínima de biblioteca que permita construir el nuevo Home sin introducir componentes locales ni iniciar una reescritura total.
+- web define una paleta corta en `apps/web/tailwind.config.ts` y usa numerosos valores directos en páginas;
+- mobile concentra colores, espaciado y radios en `apps/mobile/src/theme/tokens.ts`;
+- mobile ya tenía componentes `BF*`, aunque sin contrato compartido ni rail de acciones;
+- `apps/mobile/src/screens/QuickSaleScreen.tsx` supera 800 líneas;
+- web ya tiene `DataGrid` responsive y chrome mobile, pero su adopción no cubre todas las pantallas operativas;
+- no existía un registro propio de iconos compartido entre plataformas.
 
-## Alcance inicial
+## Decisión vigente
 
-- apps/web;
-- apps/mobile;
-- componentes BF;
-- estilos y tokens;
-- iconos;
-- navegación;
-- overlays;
-- formularios;
-- estados;
-- pantallas más frecuentes;
-- responsive móvil.
+`packages/ui-foundation` es un paquete TypeScript puro, sin React ni React Native.
+
+Comparte solamente:
+
+- tokens de espaciado, radios, tipografía, movimiento, capas y targets táctiles;
+- colores semánticos y contraste verificable;
+- temas `turnogestor`, `turnosalon` y `turnoconsulta`;
+- `IconName`;
+- contrato y validador de `QuickAction`.
+
+Las implementaciones visuales continúan siendo específicas por plataforma. No se comparte JSX entre React DOM y React Native.
+
+## Hechos implementados
+
+### Resolución del paquete
+
+`packages/ui-foundation/package.json` expone `src/index.ts` a React Native mediante el campo `react-native` y la condición homónima de `exports`. Esto permite que Metro resuelva el paquete sin un `dist` previo. Los consumidores no nativos y las declaraciones TypeScript continúan usando `dist`, generado por el build del workspace.
+
+### Compatibilidad BF
+
+`apps/mobile/src/theme/tokens.ts` adapta el tema semántico `turnosalon` a los nombres consumidos por los componentes BF:
+
+- `ink` desde `text`;
+- `muted` desde `textMuted`;
+- `accent` desde `primary`;
+- `accentSoft` desde `primarySoft`.
+
+Los componentes `BF*` no se eliminan y la migración visual no es masiva. Web todavía no consume este paquete.
+
+### Primer consumidor real
+
+Se agregaron:
+
+- `apps/mobile/src/ui/BFIcon.tsx`;
+- `apps/mobile/src/ui/BFQuickActionRail.tsx`.
+
+`BFIcon` usa un switch exhaustivo. Un nuevo `IconName` produce un error de compilación hasta que el adaptador lo implemente.
+
+El catálogo inicial es deliberadamente pequeño:
+
+- `calendar`;
+- `receipt`.
+
+`HomeTodayScreen` usa el rail con:
+
+- Agenda, siempre disponible;
+- Nueva venta, sólo cuando la política compartida `canAccessPermission(activeRole, 'sales')` lo permite.
+
+Los destinos se resuelven mediante un handler exhaustivo por `HomeQuickActionId`. No se duplican roles ni se usa un fallback implícito. Los tiles deshabilitados de Solicitudes y Caja fueron retirados.
+
+### Accesibilidad cromática
+
+El tema TurnoSalón usa `#994a1e` como primario. Los tests cubren una relación mínima 4.5:1 en las combinaciones semánticas de texto de los tres temas.
+
+## Validaciones ejecutadas
+
+- build TypeScript de `packages/ui-foundation`: correcto;
+- tests del paquete: 4 de 4 correctos;
+- smoke de resolución de consumidor con condición `react-native`: correcto;
+- typecheck estricto focal de `tokens.ts`, `BFIcon.tsx` y `BFQuickActionRail.tsx`: correcto;
+- transpilación TSX focal de `HomeTodayScreen.tsx`: correcta;
+- estructura del workspace y dependencia mobile: comprobada.
+
+El comando completo `npm run typecheck:mobile`, el arranque real de Metro y el QA visual siguen pendientes. No se presentan como ejecutados.
 
 ## Fuera de alcance
 
-- rediseñar todas las páginas;
-- implementar el constructor de formularios;
-- renombrar entidades legacy;
-- crear el catálogo completo de iconos de especialidad;
-- decidir definitivamente la tecnología de catálogo antes del relevamiento.
+- BottomNavigation;
+- ActionSheet o BottomSheet genérico;
+- rediseño de Agenda, Detalle, Cobro o Venta rápida;
+- integración web;
+- iconos de especialidad;
+- constructor de formularios;
+- cambios de API, Prisma o matriz de permisos.
 
-## Tareas de relevamiento
+## Próximo paso verificable
 
-- listar componentes por plataforma;
-- localizar duplicados;
-- detectar estilos directos;
-- identificar librerías externas;
-- inventariar iconos;
-- relevar Home, Agenda, Clientes y Profesionales;
-- probar anchos 360, 390 y 430;
-- identificar formularios largos;
-- clasificar BottomSheet, modal, drawer y ActionSheet;
-- documentar estados faltantes;
-- separar candidatos compartibles de específicos por plataforma.
-
-## Entregables
-
-1. Inventario de componentes.
-2. Inventario de pantallas.
-3. Mapa de patrones repetidos.
-4. Propuesta de tokens.
-5. Propuesta de biblioteca inicial.
-6. Plan de migración del Home.
-7. Riesgos y deuda no abordada.
-
-## Criterios de aceptación
-
-- cada afirmación relevante enlaza archivos reales;
-- web y móvil se evalúan por separado;
-- se explica qué se comparte y qué no;
-- la propuesta inicial tiene alcance acotado;
-- no se construyen componentes teóricos sin consumidor;
-- el Home puede ser la primera implementación de referencia;
-- el checkpoint queda actualizado.
-
-## Validaciones esperadas
-
-En esta fase predominan inspección de código y QA visual. Si se cambia código, agregar build, typecheck y pruebas de las superficies afectadas.
+1. Ejecutar `npm install` y `npm run typecheck:mobile` en un checkout integral.
+2. Iniciar Metro desde un clon limpio sin `packages/ui-foundation/dist`.
+3. Hacer QA visual de Home a 360, 390 y 430 px.
+4. Corregir hallazgos y, sólo con esas evidencias, cambiar el estado a COMPLETADA.
+5. Continuar con Agenda y Detalle como un slice pequeño, agregando patrones sólo cuando tengan un consumidor real.
