@@ -724,7 +724,7 @@ test('register links prospect to created account and persists attribution with n
         plan: 'PROFESSIONAL',
         password: 'secret123',
         campaignCode: 'BAHIA2026',
-        specialtySlug: 'depilacion-cera',
+        specialtySlug: 'depilacion-con-cera',
         prospectId: prospect.id,
         benefitCode: 'LANDING30',
         utmSource: 'instagram',
@@ -762,7 +762,7 @@ test('register links prospect to created account and persists attribution with n
     assert.equal(attribution.benefitCodeId, benefitFixture.codeId);
     assert.equal(attribution.rawCampaignCode, 'BAHIA2026');
     assert.equal(attribution.rawBenefitCode, 'LANDING30');
-    assert.equal(attribution.specialtySlug, 'depilacion-cera');
+    assert.equal(attribution.specialtySlug, 'depilacion-con-cera');
     assert.equal(attribution.utmSource, 'instagram');
     assert.equal(attribution.utmMedium, 'dm');
     assert.equal(attribution.utmCampaign, 'BAHIA2026');
