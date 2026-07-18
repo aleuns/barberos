@@ -25,8 +25,8 @@ export const typography = {
 } as const;
 
 export const touchTargets = {
-  minimum: 44,
-  comfortable: 48,
+  minimum: 48,
+  comfortable: 52,
 } as const;
 
 export const motion = {
