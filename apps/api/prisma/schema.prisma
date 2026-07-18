@@ -807,6 +807,7 @@ model Cuenta {
   phone        String?
   countryCode  String          @default("AR")
   slug         String          @unique
+  primarySpecialtyId String?
   isActive     Boolean         @default(true)
   deletedAt    DateTime?
   deletedBy    String?
@@ -817,6 +818,7 @@ model Cuenta {
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   owner        Usuario         @relation("CuentaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  primarySpecialty Specialty?  @relation("CuentaPrimarySpecialty", fields: [primarySpecialtyId], references: [id], onDelete: SetNull)
   branding     AccountBranding?
   subscription AccountSubscription?
   planCatalog  PlanCatalog?    @relation(fields: [plan], references: [code])
@@ -843,6 +845,7 @@ model Cuenta {
   whatsappChannels   WhatsAppChannel[]
 
   @@index([isActive, deletedAt])
+  @@index([primarySpecialtyId])
 }
 
 model PlanCatalog {
@@ -911,6 +914,7 @@ model Specialty {
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
   area                  SpecialtyArea    @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  primaryAccounts       Cuenta[]         @relation("CuentaPrimarySpecialty")
 
   @@index([areaId, status, displayOrder])
 }
@@ -1544,6 +1548,7 @@ model MarketingAttribution {
   rawReferralCode String?
   rawBenefitCode  String?
   specialtySlug   String?
+  acquisitionSiteId String?
   utmSource       String?
   utmMedium       String?
   utmCampaign     String?
@@ -1561,6 +1566,7 @@ model MarketingAttribution {
   @@index([prospectId])
   @@index([referralCodeId])
   @@index([benefitCodeId])
+  @@index([acquisitionSiteId, createdAt])
   @@index([utmCampaign, createdAt])
 }
 
