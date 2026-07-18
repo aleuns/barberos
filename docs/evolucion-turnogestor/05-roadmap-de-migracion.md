@@ -29,7 +29,23 @@ Estado: **COMPLETADA**
 - redirección de Barberos.Fashion a TurnoSalón;
 - documentación y pruebas de regresión.
 
-Resultado: tres entradas comerciales sobre un solo producto, listas para despliegue y validación en vivo.
+Resultado: tres entradas comerciales sobre un solo producto, desplegadas y verificadas en vivo.
+
+## Fase 0.6 — Reproducibilidad de producción
+
+Estado: **EN_CURSO**
+
+Bloqueo para completarla: el servidor utiliza `docker-compose.prod.yml`, Dockerfiles, `.dockerignore` y Nginx internos que todavía no están versionados. Hasta recuperarlos y validarlos, producción no puede reconstruirse de forma confirmada desde un clon limpio.
+
+- endurecer ignores de secretos y backups;
+- documentar recuperación segura desde el servidor;
+- documentar el flujo de deploy y sus bloqueos;
+- automatizar smoke tests públicos no destructivos;
+- recuperar únicamente los archivos productivos permitidos;
+- validar Compose, Dockerfiles, Nginx y políticas de cache;
+- demostrar reconstrucción desde un clon limpio.
+
+Resultado esperado: infraestructura reproducible sin secretos ni dependencia de archivos excluidos del servidor.
 
 ## Fase 1 — Relevamiento de interfaz
 
