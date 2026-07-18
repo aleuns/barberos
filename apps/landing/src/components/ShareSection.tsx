@@ -38,7 +38,7 @@ export function ShareSection() {
           <div className="grid gap-8 lg:grid-cols-[1fr,auto] lg:items-center">
             <div>
               <p className="text-xs uppercase tracking-[0.3em] text-gold/75">Compartir</p>
-              <h2 className="mt-3 font-display text-4xl text-ivory">Compartí ${productName} con profesionales y equipos que trabajan con turnos</h2>
+              <h2 className="mt-3 font-display text-4xl text-ivory">Compartí {productName} con profesionales y equipos que trabajan con turnos</h2>
               <p className="mt-4 max-w-2xl text-base leading-8 text-mist">{currentMarketingSite.description}</p>
             </div>
 
