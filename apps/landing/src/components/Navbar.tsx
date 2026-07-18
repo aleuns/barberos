@@ -1,12 +1,17 @@
-import { Menu, Scissors, X } from 'lucide-react';
+import { CalendarDays, Menu, Scissors, Stethoscope, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { appLoginUrl, navigationLinks, productName } from '../data/config';
+import { appLoginUrl, currentMarketingSite, navigationLinks, productName } from '../data/config';
 import { buildCommercialRegisterHref } from '../data/register';
 
 export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?: string; benefitCode?: string }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const primaryCta = buildCommercialRegisterHref({ referralCode, benefitCode: benefitCode || undefined });
+  const BrandIcon = currentMarketingSite.id === 'salon'
+    ? Scissors
+    : currentMarketingSite.id === 'consulta'
+      ? Stethoscope
+      : CalendarDays;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 14);
@@ -22,11 +27,11 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
         <a href="/" className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-full border border-gold/40 bg-gold/10 text-gold">
-            <Scissors size={18} />
+            <BrandIcon size={18} />
           </span>
           <span>
             <span className="block font-display text-2xl text-ivory">{productName}</span>
-            <span className="block text-xs uppercase tracking-[0.32em] text-mist">Para Peluquerías y Barberías.</span>
+            <span className="block text-xs uppercase tracking-[0.32em] text-mist">{currentMarketingSite.tagline}</span>
           </span>
         </a>
 
