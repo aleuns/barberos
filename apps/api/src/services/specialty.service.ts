@@ -431,7 +431,7 @@ export function buildPublicSitemapXml(items: Array<{
   slug: string;
   sitemapPriority: number | null;
   sitemapChangefreq: string | null;
-}>, siteOrigin = 'https://barberos.fashion') {
+}>, siteOrigin = 'https://turnogestor.com') {
   const normalizedOrigin = siteOrigin.replace(/\/+$/, '');
   const urls = [
     { loc: `${normalizedOrigin}/`, priority: '1.0', changefreq: 'daily' },
