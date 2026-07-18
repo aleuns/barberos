@@ -6,7 +6,7 @@ El roadmap es progresivo. Sólo la fase activa se descompone en tareas técnicas
 
 ## Fase 0 — Fundación documental
 
-Estado: **EN CURSO**
+Estado: **COMPLETADA**
 
 - índice;
 - visión;
@@ -17,6 +17,19 @@ Estado: **EN CURSO**
 - checkpoint;
 - reglas para agentes;
 - primera línea de trabajo.
+
+## Fase 0.5 — Fundación de dominios y verticales
+
+Estado: **VALIDACION**
+
+- registro central de sitios públicos;
+- propuesta y marca por hostname;
+- catálogo de especialidades filtrado por vertical;
+- canonical y sitemap por dominio;
+- redirección de Barberos.Fashion a TurnoSalón;
+- documentación y pruebas de regresión.
+
+Resultado: tres entradas comerciales sobre un solo producto, listas para despliegue y validación en vivo.
 
 ## Fase 1 — Relevamiento de interfaz
 
