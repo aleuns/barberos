@@ -164,7 +164,7 @@ describe('Landing specialties routes', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: /Tu salón siempre ordenado, siempre bajo control\./i })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /Tu actividad ordenada, en un solo sistema\./i })).toBeTruthy();
   });
 
   it('el navbar muestra el link Especialidades', async () => {
