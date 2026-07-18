@@ -193,6 +193,5 @@ export const navigationLinks = [
   { label: 'Funciones', href: '/#funciones' },
   { label: 'Reportes', href: '/#reportes' },
   { label: 'Planes', href: '/#planes' },
-  { label: 'Opiniones', href: '/#opiniones' },
   { label: 'Contacto', href: '/#contacto' },
 ] as const;
