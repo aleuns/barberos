@@ -4,7 +4,7 @@ import { MobileAutoCarousel } from './MobileAutoCarousel';
 import { SectionHeading } from './SectionHeading';
 
 const summaryMetrics = [
-  { icon: CalendarCheck2, label: 'Turnos de hoy', value: '42', hint: '4 barberos con agenda completa' },
+  { icon: CalendarCheck2, label: 'Turnos de hoy', value: '42', hint: '4 profesionales con agenda completa' },
   { icon: CircleDollarSign, label: 'Caja del dia', value: '$286.400', hint: 'Ingresos y egresos claros' },
   { icon: PackageSearch, label: 'Stock bajo', value: '7', hint: 'Alertas antes de quedarte sin producto' },
   { icon: TrendingUp, label: 'Ventas del mes', value: '$3.8M', hint: 'Ticket promedio y medios de cobro' },
@@ -27,7 +27,7 @@ export function ReportsSection() {
         <SectionHeading
           eyebrow="Indicadores y reportes"
           title="Para la toma de decisiones"
-          description="Gráficos para ver ingresos, rendimiento e inventario sin depender de planillas paralelas."
+          description="Una vista demostrativa de ingresos, actividad y operación sin depender de planillas paralelas."
           align="left"
         />
 
