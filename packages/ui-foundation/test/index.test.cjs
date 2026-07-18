@@ -11,7 +11,7 @@ test('expone los tres temas comerciales con los mismos colores semanticos', () =
 });
 
 test('mantiene targets tactiles accesibles', () => {
-  assert.ok(touchTargets.minimum >= 44);
+  assert.ok(touchTargets.minimum >= 48);
   assert.ok(touchTargets.comfortable >= touchTargets.minimum);
 });
 
