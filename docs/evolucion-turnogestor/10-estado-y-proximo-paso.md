@@ -2,47 +2,50 @@
 
 Última actualización: 2026-07-18
 
-Estado general: **FUNDACIÓN DE DOMINIOS EN VALIDACIÓN**
+Estado general: **DOMINIOS INTEGRADOS; VALIDACIÓN DE DESPLIEGUE PENDIENTE**
 
-Rama: `agent/domain-vertical-foundation`
+Rama: `main`
 
-Base: `main@9f9b10c86726bd249d584dbd5643d6764123258f`
+Integración: PR #3, commit `d046784d4f05bcc1abc805b47da5f3b4401d8d6b`
 
-## Objetivo actual
+## Objetivo alcanzado
 
-Publicar TurnoGestor, TurnoSalón y TurnoConsulta como tres entradas comerciales coherentes sobre una sola aplicación y una sola API.
+TurnoGestor, TurnoSalón y TurnoConsulta ya están implementados como tres entradas comerciales sobre una sola landing y una sola API.
 
-## Completado en esta rama
+## Integrado en main
 
 - registro central y tipado de sitios públicos;
 - marca, propuesta y SEO dinámicos por hostname;
 - filtrado público de áreas y especialidades;
 - canonical y sitemap por vertical;
-- textos comerciales neutralizados;
+- textos comerciales y contactos neutralizados;
 - testimonios y cifras sin evidencia removidos;
 - política y términos reidentificados como TurnoGestor;
-- ADR-002 y línea de trabajo 02 documentados.
+- ADR-002, arquitectura y roadmap actualizados;
+- configuración Nginx de producción versionada.
 
-## Verificación
+## Verificación ejecutada
 
 - registro de sitios: 5/5 pruebas;
 - landing y especialidades: 7/7 pruebas;
 - build shared: correcto;
 - build landing: correcto;
-- revisión de referencias visibles a la marca anterior: sin deuda comercial, salvo el nombre heredado del archivo de imagen social.
+- revisión focalizada de API: correcta;
+- PR fusionado sin divergencia ni conflictos.
 
-## Falta para completar
+## Falta para completar la línea
 
-1. Ejecutar build y pruebas focalizadas de API con el repositorio completo.
-2. Revisar el diff consolidado y fusionar a `main`.
-3. Desplegar y verificar los tres dominios y sus sitemaps.
-4. Confirmar la redirección de Barberos.Fashion a TurnoSalón.
-5. Crear activos sociales propios por dominio.
-6. Obtener revisión jurídica antes de captar cuentas reales.
+1. En el checkout completo, ejecutar build y pruebas focalizadas de API.
+2. Desplegar `main`.
+3. Verificar en vivo marca, catálogo y navegación de los tres dominios.
+4. Verificar `/sitemap.xml` y `/robots.txt` por dominio.
+5. Confirmar la redirección de Barberos.Fashion a TurnoSalón.
+6. Crear activos sociales propios por dominio.
+7. Obtener revisión jurídica antes de captar cuentas reales.
 
-## Próximo paso después del despliegue
+## Próximo paso de producto
 
-Retomar la Fase 1: inventario de componentes, iconos, tokens, pantallas y deuda responsive para definir la primera biblioteca compartida y migrar el Home móvil.
+Después de la validación del despliegue, retomar la Fase 1: inventario de componentes, iconos, tokens, pantallas y deuda responsive para definir la primera biblioteca compartida y migrar el Home móvil.
 
 ## Decisiones vigentes
 
