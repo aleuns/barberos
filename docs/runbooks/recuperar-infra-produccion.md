@@ -1,8 +1,8 @@
 # Recuperar infraestructura de producción sin exponer secretos
 
-Estado: **BLOQUEADA HASTA REVISIÓN DEL PARCHE**
+Estado: **BLOQUEADA HASTA FUSIONAR ESTE PR**
 
-Este procedimiento recupera desde el servidor los archivos productivos que hoy no están en Git. No copia `.env.production`, certificados ni volúmenes y no ejecuta Docker, migraciones o despliegues.
+Este procedimiento recupera desde el servidor los archivos productivos que hoy no están en Git. No copia `.env.production`, certificados ni volúmenes; tampoco inicia o modifica contenedores, ejecuta migraciones ni realiza despliegues. Sólo usa `docker compose config` para validar la definición.
 
 ## Alcance permitido
 
@@ -64,6 +64,13 @@ git status --short --ignored=matching --untracked-files=all -- "${infra[@]}"
 recovery="$(mktemp -d /tmp/barberos-infra-recovery.XXXXXX)"
 chmod 700 "$recovery"
 
+cleanup_recovery() {
+  if [[ -n "${recovery:-}" && "$recovery" == /tmp/barberos-infra-recovery.* && -d "$recovery" ]]; then
+    rm -rf -- "$recovery"
+  fi
+}
+trap cleanup_recovery EXIT
+
 for file in "${infra[@]}"; do
   install -D -m 0600 -- "$repo/$file" "$recovery/$file"
 done
@@ -117,6 +124,10 @@ for file in "${infra[@]}"; do
   install -D -m 0644 -- "$recovery/$file" "$worktree/$file"
 done
 
+cleanup_recovery
+recovery=""
+trap - EXIT
+
 if ! cmp -s "$repo/nginx.prod.conf" "$worktree/nginx.prod.conf"; then
   echo "STOP: nginx.prod.conf productivo difiere de origin/main"
   git diff --no-index --stat "$worktree/nginx.prod.conf" "$repo/nginx.prod.conf" || true
@@ -130,13 +141,13 @@ fi
 
 ```bash
 docker compose \
-  --project-directory "$repo" \
+  --project-directory "$worktree" \
   -f "$worktree/docker-compose.prod.yml" \
   --env-file "$repo/.env.production" \
   config --quiet
 
 services="$(docker compose \
-  --project-directory "$repo" \
+  --project-directory "$worktree" \
   -f "$worktree/docker-compose.prod.yml" \
   --env-file "$repo/.env.production" \
   config --services)"
