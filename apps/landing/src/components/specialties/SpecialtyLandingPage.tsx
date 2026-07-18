@@ -85,9 +85,17 @@ export function SpecialtyLandingPage({ slug }: SpecialtyLandingPageProps) {
     }
 
     const canonicalSite = resolvePublicMarketingSiteForArea(specialty.area.slug);
+    const defaultTitle = `${specialty.name} | ${canonicalSite.productName}`;
+    const title = specialty.seoTitle
+      ? specialty.seoTitle.replace(/Barberos(?:\.Fashion)?/gi, canonicalSite.productName)
+      : defaultTitle;
+    const description = specialty.seoDescription
+      ? specialty.seoDescription.replace(/Barberos(?:\.Fashion)?/gi, canonicalSite.productName)
+      : specialty.positioning || `Conocé cómo ${canonicalSite.productName} se adapta a ${specialty.pluralName || specialty.name}.`;
+
     setLandingSeoMetadata({
-      title: specialty.seoTitle || `${specialty.name} | ${canonicalSite.productName}`,
-      description: specialty.seoDescription || specialty.positioning || `Conocé cómo ${canonicalSite.productName} se adapta a ${specialty.pluralName || specialty.name}.`,
+      title,
+      description,
       canonical: buildCanonicalUrl(specialty.canonicalPath || `/especialidades/${specialty.slug}`, canonicalSite),
       siteName: canonicalSite.productName,
     });
