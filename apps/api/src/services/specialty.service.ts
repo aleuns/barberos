@@ -119,8 +119,17 @@ type PublicSpecialtySitemapItem = Prisma.SpecialtyGetPayload<{
     canonicalPath: true;
     sitemapPriority: true;
     sitemapChangefreq: true;
+    area: {
+      select: {
+        slug: true;
+      };
+    };
   };
 }>;
+
+export type PublicSpecialtyScope = {
+  areaSlugs?: readonly string[];
+};
 
 export type ListSpecialtiesInput = {
   areaId?: string;
@@ -747,10 +756,14 @@ export async function updateSpecialty(id: string, input: UpdateSpecialtyInput, d
   }
 }
 
-export async function listPublicSpecialtyAreas(db: DbClient = prisma) {
+export async function listPublicSpecialtyAreas(
+  scope: PublicSpecialtyScope = {},
+  db: DbClient = prisma,
+) {
   const items = await db.specialtyArea.findMany({
     where: {
       status: SpecialtyStatus.ACTIVE,
+      ...(scope.areaSlugs === undefined ? {} : { slug: { in: [...scope.areaSlugs] } }),
       specialties: {
         some: {
           status: SpecialtyStatus.ACTIVE,
@@ -776,7 +789,11 @@ export async function listPublicSpecialtyAreas(db: DbClient = prisma) {
   return items.map(serializePublicSpecialtyArea);
 }
 
-export async function getPublicSpecialtyBySlug(slug: string, db: DbClient = prisma) {
+export async function getPublicSpecialtyBySlug(
+  slug: string,
+  scope: PublicSpecialtyScope = {},
+  db: DbClient = prisma,
+) {
   const normalizedSlug = normalizeSpecialtySlug(slug);
   const item = await db.specialty.findFirst({
     where: {
@@ -784,6 +801,7 @@ export async function getPublicSpecialtyBySlug(slug: string, db: DbClient = pris
       status: SpecialtyStatus.ACTIVE,
       area: {
         status: SpecialtyStatus.ACTIVE,
+        ...(scope.areaSlugs === undefined ? {} : { slug: { in: [...scope.areaSlugs] } }),
       },
     },
     include: { area: true },
@@ -796,12 +814,16 @@ export async function getPublicSpecialtyBySlug(slug: string, db: DbClient = pris
   return serializePublicSpecialtyDetail(item);
 }
 
-export async function listPublicSpecialtySitemapItems(db: DbClient = prisma) {
+export async function listPublicSpecialtySitemapItems(
+  scope: PublicSpecialtyScope = {},
+  db: DbClient = prisma,
+) {
   const items = await db.specialty.findMany({
     where: {
       status: SpecialtyStatus.ACTIVE,
       area: {
         status: SpecialtyStatus.ACTIVE,
+        ...(scope.areaSlugs === undefined ? {} : { slug: { in: [...scope.areaSlugs] } }),
       },
     },
     select: {
@@ -809,6 +831,11 @@ export async function listPublicSpecialtySitemapItems(db: DbClient = prisma) {
       canonicalPath: true,
       sitemapPriority: true,
       sitemapChangefreq: true,
+      area: {
+        select: {
+          slug: true,
+        },
+      },
     },
     orderBy: [
       { displayOrder: 'asc' },
@@ -818,6 +845,7 @@ export async function listPublicSpecialtySitemapItems(db: DbClient = prisma) {
 
   return items.map((item: PublicSpecialtySitemapItem) => ({
     slug: item.slug,
+    areaSlug: item.area.slug,
     canonicalPath: item.canonicalPath,
     sitemapPriority: item.sitemapPriority,
     sitemapChangefreq: item.sitemapChangefreq,
