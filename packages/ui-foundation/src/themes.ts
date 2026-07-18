@@ -57,7 +57,7 @@ export const themes: Record<ThemeName, UiTheme> = {
     colors: {
       ...operationalColors,
       background: '#f3efe7',
-      primary: '#c76f2b',
+      primary: '#994a1e',
       primarySoft: '#f6d9bf',
     },
   },
