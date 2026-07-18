@@ -76,6 +76,13 @@ check_html() {
     return
   fi
 
+  if ! grep -Eiq '^cache-control:.*no-cache' "$headers_file" ||
+    ! grep -Eiq '^cache-control:.*no-store' "$headers_file" ||
+    ! grep -Eiq '^cache-control:.*must-revalidate' "$headers_file"; then
+    fail "$label: Cache-Control HTML no impide contenido obsoleto"
+    return
+  fi
+
   pass "$label"
 }
 
@@ -102,6 +109,8 @@ check_sitemap() {
   local domain="$1"
   local status
   local url="https://$domain/sitemap.xml"
+  local location
+  local -a locations=()
 
   if ! status="$(request "$url")"; then
     fail "$domain sitemap.xml: error de conexión"
@@ -113,10 +122,23 @@ check_sitemap() {
     return
   fi
 
-  if ! grep -Eq '<urlset([[:space:]>])' "$body_file" || ! grep -Fq "https://$domain" "$body_file"; then
-    fail "$domain sitemap.xml: XML o dominio canónico incorrectos"
+  if ! grep -Eq '<urlset([[:space:]>])' "$body_file"; then
+    fail "$domain sitemap.xml: XML incorrecto"
     return
   fi
+
+  mapfile -t locations < <(grep -oE '<loc>[^<]+</loc>' "$body_file" | sed -E 's#</?loc>##g')
+  if ((${#locations[@]} == 0)); then
+    fail "$domain sitemap.xml: no contiene URLs"
+    return
+  fi
+
+  for location in "${locations[@]}"; do
+    if [[ "$location" != "https://$domain" && "$location" != "https://$domain/"* ]]; then
+      fail "$domain sitemap.xml: URL fuera del dominio ($location)"
+      return
+    fi
+  done
 
   if grep -Fq 'barberos.fashion' "$body_file"; then
     fail "$domain sitemap.xml: contiene dominio legado"
