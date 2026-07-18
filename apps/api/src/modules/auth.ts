@@ -78,6 +78,9 @@ const authAccountInclude: Prisma.CuentaInclude = {
   branding: true,
   subscription: true,
   accessOverlays: activeAccessOverlaysInclude,
+  primarySpecialty: {
+    include: { area: true },
+  },
 };
 
 const authAccountIncludeFallback: Prisma.CuentaInclude = {
@@ -355,6 +358,20 @@ async function serializeAccount(account: any) {
     accessReason: entitlements?.accessReason ?? null,
     accessSource: entitlements?.accessReason ?? null,
     activeOverlay,
+    productProfile: {
+      specialty: account.primarySpecialty
+        ? {
+            id: account.primarySpecialty.id,
+            slug: account.primarySpecialty.slug,
+            name: account.primarySpecialty.name,
+            area: {
+              id: account.primarySpecialty.area.id,
+              slug: account.primarySpecialty.area.slug,
+              name: account.primarySpecialty.area.name,
+            },
+          }
+        : null,
+    },
     canConfigureLanding: effectiveFeatures.includes('ACCOUNT_LANDING'),
     canConfigurePublicBooking: effectiveFeatures.includes('PUBLIC_BOOKING'),
     businessName: account.businessName,
@@ -505,15 +522,7 @@ async function resolveUpToDateAccessibleAccount(user: any, activeBarberiaId?: st
 
     return await prisma.cuenta.findUnique({
       where: { id: accessibleAccount.id },
-      include: {
-        branding: true,
-        subscription: true,
-        accessOverlays: {
-          where: { status: 'ACTIVE' },
-          orderBy: [{ startsAt: 'desc' }, { createdAt: 'desc' }],
-          take: 5,
-        },
-      },
+      include: authAccountInclude,
     });
   } catch (error) {
     if (!isAuthAccountStorageUnavailable(error)) {
@@ -1173,6 +1182,16 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         });
 
         const slug = await buildUniqueAccountSlug(tx, input.businessName);
+        const primarySpecialty = input.specialtySlug
+          ? await tx.specialty.findFirst({
+              where: {
+                slug: input.specialtySlug,
+                status: 'ACTIVE',
+                area: { status: 'ACTIVE' },
+              },
+              select: { id: true },
+            })
+          : null;
 
         await tx.cuenta.create({
           data: {
@@ -1182,6 +1201,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             phone: input.telefono,
             countryCode: input.countryCode,
             slug,
+            primarySpecialtyId: primarySpecialty?.id ?? null,
             branding: {
               create: {
                 businessName: input.businessName,
@@ -1219,10 +1239,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           where: { id: user.id },
           include: {
             barberias: {
-              include: { barberia: { include: { cuenta: { include: { branding: true, subscription: true } } } } },
+              include: { barberia: { include: { cuenta: { include: authAccountInclude } } } },
               orderBy: { createdAt: 'asc' },
             },
-            ownedAccount: { include: { branding: true, subscription: true } },
+            ownedAccount: { include: authAccountInclude },
           },
         });
 
@@ -1343,6 +1363,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           || input.referralCode
           || input.benefitCode
           || input.specialtySlug
+          || input.acquisitionSiteId
           || input.utmSource
           || input.utmMedium
           || input.utmCampaign
@@ -1360,6 +1381,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               rawReferralCode: input.referralCode ?? null,
               rawBenefitCode: input.benefitCode ?? null,
               specialtySlug: input.specialtySlug ?? null,
+              acquisitionSiteId: input.acquisitionSiteId ?? null,
               utmSource: trimToNullable(input.utmSource),
               utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
               utmCampaign: trimToNullable(input.utmCampaign),
@@ -1376,6 +1398,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               rawReferralCode: input.referralCode ?? null,
               rawBenefitCode: input.benefitCode ?? null,
               specialtySlug: input.specialtySlug ?? null,
+              acquisitionSiteId: input.acquisitionSiteId ?? null,
               utmSource: trimToNullable(input.utmSource),
               utmMedium: normalizeMarketingUtmMedium(input.utmMedium),
               utmCampaign: trimToNullable(input.utmCampaign),

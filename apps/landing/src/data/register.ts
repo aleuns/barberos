@@ -1,5 +1,5 @@
 import { buildRegisterPath, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
-import { appRegisterUrl } from './config';
+import { appRegisterUrl, marketingSiteId } from './config';
 
 export const landingCommercialBenefitCode = 'LANDING30';
 
@@ -10,6 +10,7 @@ function resolveCurrentAttribution() {
       benefitCode: undefined,
       campaignCode: undefined,
       specialtySlug: undefined,
+      acquisitionSiteId: undefined,
       prospectId: undefined,
       utmSource: undefined,
       utmMedium: undefined,
@@ -27,6 +28,7 @@ function resolveCurrentAttribution() {
     benefitCode: entry.benefitCode || undefined,
     campaignCode: entry.campaignCode || undefined,
     specialtySlug: entry.specialtySlug || undefined,
+    acquisitionSiteId: entry.acquisitionSiteId || undefined,
     prospectId: entry.prospectId || undefined,
     utmSource: entry.utmSource || undefined,
     utmMedium: entry.utmMedium || undefined,
@@ -45,6 +47,7 @@ export function buildCommercialRegisterHref(
     baseUrl?: string;
     campaignCode?: string | null;
     specialtySlug?: string | null;
+    acquisitionSiteId?: 'main' | 'salon' | 'consulta' | null;
     prospectId?: string | null;
     utmSource?: string | null;
     utmMedium?: string | null;
@@ -61,6 +64,7 @@ export function buildCommercialRegisterHref(
     benefitCode: options?.benefitCode ?? currentAttribution.benefitCode ?? landingCommercialBenefitCode,
     campaignCode: options?.campaignCode ?? currentAttribution.campaignCode,
     specialtySlug: options?.specialtySlug ?? currentAttribution.specialtySlug,
+    acquisitionSiteId: options?.acquisitionSiteId ?? currentAttribution.acquisitionSiteId ?? marketingSiteId,
     prospectId: options?.prospectId ?? currentAttribution.prospectId,
     utmSource: options?.utmSource ?? currentAttribution.utmSource,
     utmMedium: options?.utmMedium ?? currentAttribution.utmMedium,
