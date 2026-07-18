@@ -1,6 +1,6 @@
 # Línea de trabajo 02 — Fundación de dominios y verticales
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Última actualización: 2026-07-18
 
@@ -34,13 +34,17 @@ Hacer que TurnoGestor, TurnoSalón y TurnoConsulta sean entradas comerciales dis
 - build de `@barberos/landing`: correcto;
 - revisión de marca residual: sólo quedan nombres técnicos heredados, compatibilidad SEO de datos existentes y el nombre del archivo de imagen social.
 
-## Pendiente antes de cerrar
+## Cierre verificado en producción
 
-- ejecutar build y pruebas focalizadas de API con el repositorio completo;
-- revisar el diff consolidado;
-- desplegar;
-- verificar en vivo los tres dominios, sus endpoints y sitemaps;
-- confirmar redirección de Barberos.Fashion a TurnoSalón;
+- builds de shared, landing, web y API correctos;
+- tres portadas con marca y canonical propios;
+- robots y sitemaps correctos por dominio;
+- API saludable;
+- redirecciones legacy correctas;
+- sin cambios de datos ni migraciones.
+
+## Deuda posterior no bloqueante
+
 - reemplazar `barberos-fashion-preview.png` por activos sociales de cada vertical;
 - revisar jurídicamente la política y los términos antes de captar cuentas reales.
 
