@@ -158,16 +158,17 @@ ls -1t /home/ubuntu/backups/barber-manager/backup-*.sql.gz
 
 ## Restore manual en ambiente de prueba
 
-Elegir un backup y restaurarlo en un ambiente de prueba o staging, no sobre producción directamente:
+Elegir un backup y restaurarlo en un ambiente de prueba o staging, no sobre producción directamente. Si se usa el mismo host, apuntar a una base temporal distinta de `barberia_manager` o a un contenedor aislado antes de validar el restore.
 
 ```bash
-gunzip -c /home/ubuntu/backups/barber-manager/backup-YYYYMMDD-HHMMSS.sql.gz | docker compose -f /home/ubuntu/apps/barber-manager/docker-compose.prod.yml --env-file /home/ubuntu/apps/barber-manager/.env.production exec -T postgres psql -U barberia barberia_manager
+createdb -h localhost -p 5433 -U barberia barberia_manager_restore_test
+gunzip -c /home/ubuntu/backups/barber-manager/backup-YYYYMMDD-HHMMSS.sql.gz | docker compose -f /home/ubuntu/apps/barber-manager/docker-compose.prod.yml --env-file /home/ubuntu/apps/barber-manager/.env.production exec -T postgres psql -U barberia barberia_manager_restore_test
 ```
 
 Procedimiento recomendado:
 
 1. Generar un backup previo adicional antes de cualquier restore.
-2. Restaurar en una base temporal o staging.
+2. Restaurar en una base temporal o staging, nunca sobre la base viva `barberia_manager`.
 3. Verificar login, carga del tenant, ventas y turnos.
 4. Marcar `restore probado` desde `Superadmin > Sistema > Backups` cuando corresponda.
 
