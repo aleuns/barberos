@@ -50,14 +50,25 @@ Detenerse si existen cambios tracked o si la rama local diverge. No resolver una
 
 ## 2. Backup previo
 
-Cuando corresponda proteger datos reales:
+El script carga `.env.production` antes de comprobar `BACKUP_MANUAL_RUN_ENABLED`. Por eso un prefijo inline como `BACKUP_MANUAL_RUN_ENABLED=true bash ...` puede ser reemplazado por el valor del archivo y no es un override confiable.
+
+Cuando corresponda proteger datos reales, habilitar temporalmente `BACKUP_MANUAL_RUN_ENABLED=true` en `.env.production` mediante el procedimiento seguro de operación. Verificar el valor sin imprimir el entorno y ejecutar:
 
 ```bash
-BACKUP_MANUAL_RUN_ENABLED=true \
-  bash scripts/backup-postgres.sh --manual
+(
+  set -a
+  source "$env_file"
+  set +a
+  test "${BACKUP_MANUAL_RUN_ENABLED:-false}" = "true"
+) || {
+  echo "STOP: BACKUP_MANUAL_RUN_ENABLED no está habilitado en .env.production" >&2
+  exit 1
+}
+
+bash scripts/backup-postgres.sh --manual
 ```
 
-Confirmar archivo, tamaño mayor a cero y checksum antes de seguir.
+Confirmar archivo, tamaño mayor a cero y checksum antes de seguir. Después de la ventana aprobada, volver a deshabilitar la ejecución manual.
 
 ## 3. Alinear código
 
@@ -129,6 +140,14 @@ El smoke comprueba:
 - `robots.txt` y `sitemap.xml` de cada sitio;
 - health de la API;
 - redirecciones de apex, www, app y API de Barberos.Fashion.
+
+Limitación deliberada: el shell smoke sólo recibe el `index.html` estático compartido, cuya metadata base corresponde a TurnoGestor. La landing asigna `data-marketing-site` y actualiza título y canonical por dominio después de ejecutar JavaScript. Por eso la identidad runtime debe validarse con navegador:
+
+- `turnogestor.com`: `data-marketing-site="main"` y canonical `https://turnogestor.com/`;
+- `turnosalon.com`: `data-marketing-site="salon"` y canonical `https://turnosalon.com/`;
+- `turnoconsulta.com`: `data-marketing-site="consulta"` y canonical `https://turnoconsulta.com/`.
+
+No agregar aserciones de marca/canonical al curl contra el HTML base: producirían falsos positivos para TurnoGestor o falsos negativos para las verticales.
 
 ## 8. TLS
 
