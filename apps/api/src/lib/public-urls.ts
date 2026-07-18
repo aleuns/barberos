@@ -1,6 +1,11 @@
+import {
+  findPublicMarketingSiteByHostname,
+  PUBLIC_MARKETING_SITES,
+  type PublicMarketingSiteId,
+  resolvePublicMarketingSiteById,
+} from '@barberos/shared';
 import { env } from './env';
 
-const DEFAULT_MARKETING_URL = 'https://turnogestor.com';
 const DEFAULT_APP_URL = 'https://app.turnogestor.com';
 const DEFAULT_API_URL = 'https://api.turnogestor.com';
 const DEFAULT_CONTACT_EMAIL = 'info@turnogestor.com';
@@ -15,15 +20,26 @@ function normalizeUrl(value?: string | null) {
   return trimmed.replace(/\/+$/, '');
 }
 
-export function getPublicMarketingUrl() {
+export function getPublicMarketingUrl(siteId: PublicMarketingSiteId = 'main') {
+  const site = resolvePublicMarketingSiteById(siteId) ?? PUBLIC_MARKETING_SITES.main;
+
+  if (site.id !== 'main') {
+    return site.origin;
+  }
+
   return normalizeUrl(
     env.PUBLIC_MARKETING_URL
     ?? process.env.PUBLIC_MARKETING_ORIGIN
     ?? process.env.PUBLIC_MARKETING_SITE_URL,
-  ) ?? DEFAULT_MARKETING_URL;
+  ) ?? site.origin;
 }
 
-export function getSitemapBaseUrl() {
+export function getSitemapBaseUrl(hostname?: string | null) {
+  const requestSite = findPublicMarketingSiteByHostname(hostname);
+  if (requestSite) {
+    return requestSite.origin;
+  }
+
   return normalizeUrl(env.SITEMAP_BASE_URL) ?? getPublicMarketingUrl();
 }
 
