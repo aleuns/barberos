@@ -29,6 +29,14 @@ let phoneVerificationStorageWarningLogged = false;
 const PHONE_VERIFICATION_TTL_MINUTES = 10;
 const PHONE_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
 const PHONE_VERIFICATION_MAX_ATTEMPTS = 5;
+const INVALID_REGISTRATION_SPECIALTY_MESSAGE = 'La especialidad seleccionada no está disponible.';
+
+class InvalidRegistrationSpecialtyError extends Error {
+  constructor() {
+    super(INVALID_REGISTRATION_SPECIALTY_MESSAGE);
+    this.name = 'InvalidRegistrationSpecialtyError';
+  }
+}
 
 function trimToNullable(value?: string | null) {
   const trimmed = value?.trim();
@@ -1193,6 +1201,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             })
           : null;
 
+        if (input.specialtySlug && !primarySpecialty) {
+          throw new InvalidRegistrationSpecialtyError();
+        }
+
         await tx.cuenta.create({
           data: {
             ownerId: user.id,
@@ -1267,6 +1279,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           }
         : null;
     } catch (error) {
+      if (error instanceof InvalidRegistrationSpecialtyError) {
+        return reply.code(422).send({
+          code: 'INVALID_SPECIALTY',
+          message: error.message,
+        });
+      }
+
       if (error instanceof Error && (error.message === INVALID_REFERRAL_CODE_MESSAGE || error.message.includes('referido'))) {
         return reply.badRequest(error.message);
       }
