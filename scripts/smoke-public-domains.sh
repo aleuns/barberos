@@ -51,6 +51,11 @@ request() {
     "$url"
 }
 
+# Esta comprobación usa curl y, por lo tanto, sólo observa el index.html estático.
+# La identidad específica por dominio no es estable en ese HTML compartido:
+# App.tsx asigna data-marketing-site y actualiza title/canonical después de ejecutar
+# JavaScript. La marca y canonical main/salon/consulta deben cubrirse con un smoke
+# de navegador; no se fuerzan aquí contra la metadata base de TurnoGestor.
 check_html() {
   local label="$1"
   local url="$2"
