@@ -2,6 +2,22 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { defineQuickActions, getTheme, iconNames, themes, touchTargets } = require('../dist');
 
+function relativeLuminance(hexColor) {
+  const channels = hexColor
+    .slice(1)
+    .match(/.{2}/g)
+    .map((value) => Number.parseInt(value, 16) / 255)
+    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+
+  return (0.2126 * channels[0]) + (0.7152 * channels[1]) + (0.0722 * channels[2]);
+}
+
+function contrastRatio(firstColor, secondColor) {
+  const first = relativeLuminance(firstColor);
+  const second = relativeLuminance(secondColor);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
 test('expone los tres temas comerciales con los mismos colores semanticos', () => {
   const semanticKeys = Object.keys(themes.turnogestor.colors).sort();
 
@@ -13,6 +29,23 @@ test('expone los tres temas comerciales con los mismos colores semanticos', () =
 test('mantiene targets tactiles accesibles', () => {
   assert.ok(touchTargets.minimum >= 48);
   assert.ok(touchTargets.comfortable >= touchTargets.minimum);
+});
+
+test('mantiene contraste AA en combinaciones semanticas de texto', () => {
+  for (const theme of Object.values(themes)) {
+    assert.ok(
+      contrastRatio(theme.colors.primary, theme.colors.onPrimary) >= 4.5,
+      `${theme.name}: primary/onPrimary debe cumplir WCAG AA`,
+    );
+    assert.ok(
+      contrastRatio(theme.colors.primary, theme.colors.primarySoft) >= 4.5,
+      `${theme.name}: primary/primarySoft debe cumplir WCAG AA`,
+    );
+    assert.ok(
+      contrastRatio(theme.colors.text, theme.colors.background) >= 4.5,
+      `${theme.name}: text/background debe cumplir WCAG AA`,
+    );
+  }
 });
 
 test('el contrato de acciones conserva iconos validos y rechaza ids duplicados', () => {
