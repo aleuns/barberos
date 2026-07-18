@@ -81,14 +81,18 @@ record_backup_run() {
   fi
 }
 
+validate_backup_dir() {
+  if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" != /* || "$BACKUP_DIR" == "/" ]]; then
+    fail "BACKUP_DIR invalido. Debe ser una carpeta absoluta y segura."
+  fi
+}
+
 apply_retention() {
   local deleted=0
   local cutoff_epoch
   cutoff_epoch="$(date -d "-${BACKUP_RETENTION_DAYS} days" +%s)"
 
-  if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" == "/" ]]; then
-    fail "BACKUP_DIR invalido para aplicar retencion"
-  fi
+  validate_backup_dir
 
   mapfile -t backup_files < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'backup-*.sql.gz' -printf '%f\n' | sort -r)
 
@@ -113,7 +117,7 @@ apply_retention() {
 
     rm -- "$full_path"
     deleted=$((deleted + 1))
-    log "Retencion aplicada: eliminado $full_path"
+    log "Retencion aplicada: eliminado $full_path" >&2
   done
 
   printf '%s' "$deleted"
@@ -128,11 +132,13 @@ if [[ "$RUN_MODE" == "cron" && "$BACKUP_CRON_ENABLED" != "true" ]]; then
   exit 0
 fi
 
-if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" == "/" ]]; then
-  fail "BACKUP_DIR invalido. Debe ser una carpeta absoluta y segura."
-fi
+validate_backup_dir
 
 mkdir -p "$BACKUP_DIR"
+
+if [[ -L "$BACKUP_DIR" ]]; then
+  fail "BACKUP_DIR no puede ser un enlace simbolico"
+fi
 
 if [[ ! -d "$BACKUP_DIR" ]]; then
   fail "No se pudo crear BACKUP_DIR=$BACKUP_DIR"
@@ -172,6 +178,13 @@ if [[ "$file_size" -le 0 ]]; then
   finished_at="$(date --iso-8601=seconds)"
   record_backup_run "FAILED" "$started_at" "$finished_at" "$backup_path" "0" "" "El backup generado tiene tamano cero" "0"
   fail "El backup generado tiene tamano cero"
+fi
+
+if ! gzip -t "$temp_path"; then
+  rm -f -- "$temp_path"
+  finished_at="$(date --iso-8601=seconds)"
+  record_backup_run "FAILED" "$started_at" "$finished_at" "$backup_path" "0" "" "El backup generado no es un gzip valido" "0"
+  fail "El backup generado no es un gzip valido"
 fi
 
 mv -- "$temp_path" "$backup_path"
