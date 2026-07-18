@@ -6,6 +6,17 @@ Estado: **PROPUESTA VIGENTE**
 
 TurnoGestor será un núcleo único configurado por marca, vertical, área y especialidad. TurnoSalón y TurnoConsulta no deben convertirse en forks del producto.
 
+## Topología comercial confirmada
+
+| Entrada | Responsabilidad |
+|---|---|
+| turnogestor.com | plataforma general y catálogo completo |
+| turnosalon.com | adquisición para estética, bienestar, peluquería y barbería |
+| turnoconsulta.com | adquisición para salud, salud mental, rehabilitación y consulta profesional |
+| barberos.fashion | compatibilidad de dominio mediante redirección a TurnoSalón |
+
+La identidad pública se resuelve desde un registro compartido. Landing y API son únicas; cada sitio filtra catálogo, metadata, canonical y sitemap. Ver ADR-002.
+
 ## Capas conceptuales
 
 1. Plataforma: identidad, autenticación, seguridad, cuenta, suscripción y operación global.
