@@ -4,9 +4,9 @@ Estado: **VALIDACION**
 
 Última actualización: 2026-07-18
 
-Rama: `agent/domain-vertical-foundation`
+Integración: `main@d046784` mediante PR #3
 
-Base: `main@9f9b10c`
+Base original: `main@9f9b10c`
 
 ## Objetivo
 
@@ -38,7 +38,6 @@ Hacer que TurnoGestor, TurnoSalón y TurnoConsulta sean entradas comerciales dis
 
 - ejecutar build y pruebas focalizadas de API con el repositorio completo;
 - revisar el diff consolidado;
-- fusionar a `main`;
 - desplegar;
 - verificar en vivo los tres dominios, sus endpoints y sitemaps;
 - confirmar redirección de Barberos.Fashion a TurnoSalón;
