@@ -7,7 +7,7 @@ export function BenefitsSection() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Beneficios"
-          title="Tu barbería de un solo lugar"
+          title="Toda tu operación en un solo lugar"
           description="Menos doble carga, más orden y mejor visibilidad para tomar decisiones desde cualquier lugar."
           align="center"
         />

@@ -1,58 +1,56 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-17
+Última actualización: 2026-07-18
 
-Estado general: **FUNDACIÓN DOCUMENTAL EN CURSO**
+Estado general: **FUNDACIÓN DE DOMINIOS EN VALIDACIÓN**
 
-Rama: agent/turnogestor-documentation-foundation
+Rama: `agent/domain-vertical-foundation`
 
-Base: main @ 9d2d10437d8f45e86a45802f8befee57f75a653f
+Base: `main@9f9b10c86726bd249d584dbd5643d6764123258f`
 
 ## Objetivo actual
 
-Crear una fuente de verdad permanente y una forma de trabajo que permita evolucionar el producto mediante agentes sin perder decisiones, estado o trazabilidad.
+Publicar TurnoGestor, TurnoSalón y TurnoConsulta como tres entradas comerciales coherentes sobre una sola aplicación y una sola API.
 
 ## Completado en esta rama
 
-- índice documental;
-- visión de producto;
-- estado inicial confirmado;
-- arquitectura objetivo;
-- principios del sistema de diseño;
-- roadmap incremental;
-- reglas de mantenimiento documental;
-- primera línea de trabajo;
-- ADR de núcleo único.
+- registro central y tipado de sitios públicos;
+- marca, propuesta y SEO dinámicos por hostname;
+- filtrado público de áreas y especialidades;
+- canonical y sitemap por vertical;
+- textos comerciales neutralizados;
+- testimonios y cifras sin evidencia removidos;
+- política y términos reidentificados como TurnoGestor;
+- ADR-002 y línea de trabajo 02 documentados.
 
-## Confirmaciones importantes
+## Verificación
 
-- áreas y especialidades ya tienen una implementación material en main;
-- existe una aplicación móvil y una primera familia de componentes BF;
-- README y AGENTS.md necesitan actualización;
-- todavía no existe un inventario completo de componentes y pantallas;
-- el último estado local de Alejandro puede diferir de main.
+- registro de sitios: 5/5 pruebas;
+- landing y especialidades: 7/7 pruebas;
+- build shared: correcto;
+- build landing: correcto;
+- revisión de referencias visibles a la marca anterior: sin deuda comercial, salvo el nombre heredado del archivo de imagen social.
 
-## No realizado
+## Falta para completar
 
-- no se modificó código de producto;
-- no se creó todavía la biblioteca nueva;
-- no se renombraron modelos o rutas;
-- no se evaluó visualmente cada pantalla;
-- no se validó la última versión local no subida.
+1. Ejecutar build y pruebas focalizadas de API con el repositorio completo.
+2. Revisar el diff consolidado y fusionar a `main`.
+3. Desplegar y verificar los tres dominios y sus sitemaps.
+4. Confirmar la redirección de Barberos.Fashion a TurnoSalón.
+5. Crear activos sociales propios por dominio.
+6. Obtener revisión jurídica antes de captar cuentas reales.
 
-## Próximas tres acciones
+## Próximo paso después del despliegue
 
-1. Relevar componentes, estilos, tokens e iconos de apps/web y apps/mobile.
-2. Construir el inventario de pantallas priorizado por frecuencia e impacto.
-3. Proponer el alcance exacto de la primera biblioteca y la migración del Home.
+Retomar la Fase 1: inventario de componentes, iconos, tokens, pantallas y deuda responsive para definir la primera biblioteca compartida y migrar el Home móvil.
 
-## Decisiones pendientes
+## Decisiones vigentes
 
-- relación definitiva entre Barberos.Fashion y TurnoSalón;
-- estrategia de paquetes compartidos entre React DOM y React Native;
-- herramienta de catálogo visual;
-- primera especialidad piloto de TurnoConsulta;
-- modelo comercial definitivo de TurnoGestor.
+- TurnoGestor es el núcleo y catálogo general.
+- TurnoSalón y TurnoConsulta son verticales comerciales, no forks.
+- No se renombran identificadores técnicos legacy en esta fase.
+- No hay cuentas activas; se prioriza una migración rápida del modelo comercial.
+- Toda nueva vertical debe agregarse al registro compartido y cubrirse con pruebas.
 
 ## Regla de actualización
 

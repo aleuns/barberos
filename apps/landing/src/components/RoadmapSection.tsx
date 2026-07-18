@@ -17,8 +17,8 @@ export function RoadmapSection() {
             </div>
 
             <p className="max-w-2xl text-sm leading-6 text-mist">
-              Tu salón trabaja con la última versión disponible, con mejoras de agenda,
-              caja, ventas e inventario que se incorporan progresivamente sin servidor
+              Tu actividad trabaja con la última versión disponible, con mejoras de agenda,
+              profesionales, cobros y operación que se incorporan progresivamente sin servidor
               propio ni actualizaciones manuales.
             </p>
           </div>

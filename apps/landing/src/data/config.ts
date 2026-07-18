@@ -1,4 +1,10 @@
-export const productName = 'TurnoGestor';
+import {
+  PUBLIC_MARKETING_SITES,
+  buildPublicMarketingUrl,
+  findPublicMarketingSiteByHostname,
+  resolvePublicMarketingSite,
+  type PublicMarketingSite,
+} from '@barberos/shared';
 
 type BrowserLocationLike = {
   protocol: string;
@@ -82,11 +88,22 @@ export function resolveLandingApiUrl(options?: {
 }
 
 export function resolveMarketingBaseUrl(options?: {
+  location?: BrowserLocationLike | null;
   configuredUrl?: string | null;
   isDev?: boolean;
 }) {
-  const configuredUrl = normalizeUrl(options?.configuredUrl);
+  const location = options?.location ?? getBrowserLocation();
+  const browserLocalUrl = resolveBrowserLocalOrigin(location, 5175);
+  if (browserLocalUrl) {
+    return browserLocalUrl;
+  }
 
+  const requestSite = findPublicMarketingSiteByHostname(location?.hostname);
+  if (requestSite) {
+    return requestSite.origin;
+  }
+
+  const configuredUrl = normalizeUrl(options?.configuredUrl);
   if (configuredUrl) {
     return configuredUrl;
   }
@@ -95,7 +112,7 @@ export function resolveMarketingBaseUrl(options?: {
     return 'http://localhost:5175';
   }
 
-  return 'https://turnogestor.com';
+  return PUBLIC_MARKETING_SITES.main.origin;
 }
 
 export function resolveAppPublicUrl(options?: {
@@ -108,8 +125,7 @@ export function resolveAppPublicUrl(options?: {
     return browserLocalUrl;
   }
 
-  const configuredUrl = options?.configuredUrl?.trim().replace(/\/+$/, '');
-
+  const configuredUrl = normalizeUrl(options?.configuredUrl);
   if (configuredUrl) {
     return configuredUrl;
   }
@@ -122,37 +138,16 @@ export function resolveAppPublicUrl(options?: {
 }
 
 export function resolveMarketingHostContext(hostname?: string | null) {
-  const normalizedHostname = hostname?.trim().toLowerCase().replace(/:\d+$/, '') ?? '';
-
-  if (!normalizedHostname) {
-    return 'main' as const;
-  }
-
-  if (normalizedHostname === 'turnosalon.com' || normalizedHostname === 'www.turnosalon.com') {
-    return 'salon' as const;
-  }
-
-  if (normalizedHostname === 'turnoconsulta.com' || normalizedHostname === 'www.turnoconsulta.com') {
-    return 'consulta' as const;
-  }
-
-  return 'main' as const;
+  return resolvePublicMarketingSite(hostname).id;
 }
 
-export function buildCanonicalUrl(path = '/') {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${marketingBaseUrl}${normalizedPath === '/' ? '/' : normalizedPath}`;
+export function resolveCurrentMarketingSite(location = getBrowserLocation()): PublicMarketingSite {
+  return resolvePublicMarketingSite(location?.hostname);
 }
 
-export function buildRegisterUrl(params?: ConstructorParameters<typeof URLSearchParams>[0]) {
-  const url = new URL(appRegisterUrl);
-
-  if (params) {
-    url.search = new URLSearchParams(params).toString();
-  }
-
-  return url.toString();
-}
+export const currentMarketingSite = resolveCurrentMarketingSite();
+export const marketingSiteId = currentMarketingSite.id;
+export const productName = currentMarketingSite.productName;
 
 export const marketingBaseUrl = resolveMarketingBaseUrl({
   configuredUrl: (import.meta.env.VITE_MARKETING_BASE_URL as string | undefined)
@@ -168,17 +163,35 @@ export const apiBaseUrl = resolveLandingApiUrl({
 export const appPublicUrl = appBaseUrl;
 export const landingApiUrl = apiBaseUrl;
 
+export function buildCanonicalUrl(path = '/', site: PublicMarketingSite = currentMarketingSite) {
+  if (resolveBrowserLocalOrigin(getBrowserLocation(), 5175)) {
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    return `${marketingBaseUrl}${normalizedPath === '/' ? '/' : normalizedPath}`;
+  }
+
+  return buildPublicMarketingUrl(site, path);
+}
+
+export function buildRegisterUrl(params?: ConstructorParameters<typeof URLSearchParams>[0]) {
+  const url = new URL(appRegisterUrl);
+
+  if (params) {
+    url.search = new URLSearchParams(params).toString();
+  }
+
+  return url.toString();
+}
+
 export const appLoginUrl = `${appBaseUrl}/login`;
 export const appRegisterUrl = `${appBaseUrl}/register`;
 export const contactEmail = 'info@turnogestor.com';
 export const contactWhatsapp = '5492915044843';
-export const shareText = 'Conocé TurnoGestor, un sistema online para turnos, caja, ventas, inventario y operación por sucursal.';
+export const shareText = `Conocé ${productName}, un sistema online para organizar turnos, profesionales, servicios, cobros y operación por sucursal.`;
 
 export const navigationLinks = [
   { label: 'Especialidades', href: '/especialidades' },
   { label: 'Funciones', href: '/#funciones' },
   { label: 'Reportes', href: '/#reportes' },
   { label: 'Planes', href: '/#planes' },
-  { label: 'Opiniones', href: '/#opiniones' },
   { label: 'Contacto', href: '/#contacto' },
 ] as const;

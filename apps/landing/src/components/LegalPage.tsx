@@ -7,14 +7,14 @@ type LegalSection = {
 };
 
 const legalContactEmail = 'aleuns@gmail.com';
-const legalUpdatedAt = '27 de junio de 2026';
+const legalUpdatedAt = '18 de julio de 2026';
 
 const privacySections: LegalSection[] = [
   {
-    title: '1. Quien es BarberOS / Barberos.Fashion',
+    title: '1. Qué es TurnoGestor',
     body: [
-      'BarberOS / Barberos.Fashion es una plataforma SaaS orientada a peluquerias, barberias y centros de estetica para administrar agenda, reservas online, clientes, profesionales, sucursales, servicios, ventas, caja, inventario, reportes y comunicaciones operativas.',
-      'A los efectos de esta politica, BarberOS / Barberos.Fashion actua como proveedor de tecnologia y puede tratar datos personales vinculados a las cuentas que usan el servicio.',
+      'TurnoGestor es una plataforma SaaS para profesionales y organizaciones que necesitan administrar agenda, reservas online, clientes o pacientes, profesionales, sedes, prestaciones, operaciones, reportes y comunicaciones.',
+      'A los efectos de esta política, TurnoGestor actúa como proveedor de tecnología y puede tratar datos personales vinculados a las cuentas que usan el servicio.',
     ],
   },
   {
@@ -25,24 +25,24 @@ const privacySections: LegalSection[] = [
     ],
   },
   {
-    title: '3. Datos de cuentas, salones y profesionales',
+    title: '3. Datos de cuentas, organizaciones y profesionales',
     body: [
-      'Las cuentas usuarias pueden cargar informacion de sus salones, sucursales, profesionales, horarios, servicios, precios, stock, ventas y configuraciones internas.',
-      'Esos datos se usan para brindar las funcionalidades propias de la plataforma y para permitir la operacion diaria del salon dentro de BarberOS / Barberos.Fashion.',
+      'Las cuentas usuarias pueden cargar información de sus organizaciones, sedes, profesionales, horarios, prestaciones, precios y configuraciones internas.',
+      'Esos datos se usan para brindar las funcionalidades propias de la plataforma y permitir la operación diaria dentro de TurnoGestor.',
     ],
   },
   {
-    title: '4. Datos de clientes finales cargados por los salones',
+    title: '4. Datos de clientes o pacientes cargados por las cuentas',
     body: [
-      'Los salones pueden cargar o recibir datos de clientes finales, como nombre, telefono, correo electronico, historial de reservas, observaciones operativas y preferencias vinculadas al servicio.',
-      'En esos casos, el salon actua como responsable principal de los datos de sus clientes y BarberOS / Barberos.Fashion actua como proveedor de la plataforma que permite almacenarlos y operarlos segun instrucciones del salon.',
+      'Las cuentas pueden cargar o recibir datos de clientes o pacientes, como nombre, teléfono, correo electrónico, historial de reservas y observaciones vinculadas a la prestación.',
+      'En esos casos, la cuenta usuaria actúa como responsable principal de los datos y TurnoGestor como proveedor de la plataforma que permite almacenarlos y operarlos según sus instrucciones.',
     ],
   },
   {
     title: '5. Uso de WhatsApp, email y proveedores externos',
     body: [
       'La plataforma puede integrarse con proveedores externos para enviar comunicaciones operativas, como correos electronicos, recordatorios y mensajes de WhatsApp vinculados a turnos, confirmaciones, cancelaciones o gestiones similares.',
-      'El uso de estos canales puede implicar que ciertos datos operativos se procesen a traves de proveedores externos seleccionados por BarberOS / Barberos.Fashion o por el propio salon, segun la configuracion activa.',
+      'El uso de estos canales puede implicar que ciertos datos operativos se procesen a través de proveedores externos seleccionados por TurnoGestor o por la propia cuenta, según la configuración activa.',
     ],
   },
   {
@@ -70,7 +70,7 @@ const privacySections: LegalSection[] = [
     title: '9. Derechos del titular',
     body: [
       'Las personas titulares de datos personales pueden solicitar acceso, actualizacion, rectificacion o supresion de sus datos, segun corresponda y dentro del marco legal aplicable.',
-      'Cuando los datos hayan sido cargados por un salon dentro de su base operativa, la solicitud puede requerir intervencion de ese salon como responsable principal de la relacion con el cliente final o profesional.',
+      'Cuando los datos hayan sido cargados por una cuenta dentro de su base operativa, la solicitud puede requerir su intervención como responsable principal de la relación con el cliente, paciente o profesional.',
     ],
   },
   {
@@ -85,14 +85,14 @@ const termsSections: LegalSection[] = [
   {
     title: '1. Objeto del servicio',
     body: [
-      'BarberOS / Barberos.Fashion ofrece una plataforma SaaS para negocios de belleza y estetica que centraliza agenda, reservas, clientes, profesionales, sucursales, servicios, ventas, caja, inventario, reportes y comunicaciones operativas.',
+      'TurnoGestor ofrece una plataforma SaaS para profesionales y organizaciones que centraliza agenda, reservas, clientes o pacientes, profesionales, sedes, prestaciones, operaciones, reportes y comunicaciones.',
       'El servicio se brinda en modalidad online y puede evolucionar en sus funcionalidades, alcances, integraciones y planes comerciales con el tiempo.',
     ],
   },
   {
-    title: '2. Uso por parte de salones y cuentas usuarias',
+    title: '2. Uso por parte de organizaciones y cuentas usuarias',
     body: [
-      'La plataforma esta destinada a cuentas de salones, barberias, peluquerias y centros de estetica que gestionan su propia operacion comercial y administrativa.',
+      'La plataforma está destinada a profesionales y organizaciones que gestionan su propia operación y administración.',
       'Cada cuenta es responsable de los usuarios que habilita, de los permisos internos que asigna y del uso que hagan sus integrantes dentro del sistema.',
     ],
   },
@@ -104,23 +104,23 @@ const termsSections: LegalSection[] = [
     ],
   },
   {
-    title: '4. Datos cargados por el salon',
+    title: '4. Datos cargados por la cuenta usuaria',
     body: [
       'La cuenta usuaria es responsable por los datos que carga o importa en la plataforma, incluyendo clientes, profesionales, servicios, precios, turnos, ventas, inventario y comunicaciones operativas.',
-      'BarberOS / Barberos.Fashion no revisa previamente cada dato cargado y no asume responsabilidad por errores, omisiones o decisiones comerciales tomadas por el salon con base en esa informacion.',
+      'TurnoGestor no revisa previamente cada dato cargado y no asume responsabilidad por errores, omisiones o decisiones tomadas por la cuenta usuaria con base en esa información.',
     ],
   },
   {
     title: '5. Comunicaciones con clientes',
     body: [
-      'El salon es responsable de definir y usar correctamente sus canales de comunicacion con clientes finales, incluyendo correo electronico, WhatsApp u otros medios habilitados en la plataforma.',
+      'La cuenta usuaria es responsable de definir y usar correctamente sus canales de comunicación con clientes o pacientes, incluyendo correo electrónico, WhatsApp u otros medios habilitados en la plataforma.',
       'Cuando existan integraciones con proveedores externos, su disponibilidad puede depender tambien de condiciones tecnicas, comerciales o regulatorias de esos terceros.',
     ],
   },
   {
     title: '6. Planes, pruebas y pagos',
     body: [
-      'BarberOS / Barberos.Fashion puede ofrecer distintos planes, pruebas, promociones o beneficios comerciales, sujetos a cambios, vigencia limitada o condiciones especificas.',
+      'TurnoGestor puede ofrecer distintos planes, pruebas, promociones o beneficios comerciales, sujetos a cambios, vigencia limitada o condiciones específicas.',
       'Los pagos, renovaciones, suspensiones por mora o cambios de plan se regiran por la configuracion comercial vigente al momento de la contratacion o renovacion.',
     ],
   },
@@ -128,27 +128,27 @@ const termsSections: LegalSection[] = [
     title: '7. Disponibilidad del servicio',
     body: [
       'Se busca mantener la plataforma disponible y estable, pero pueden existir interrupciones, tareas de mantenimiento, errores, demoras o dependencias de infraestructura y terceros fuera del control razonable del servicio.',
-      'BarberOS / Barberos.Fashion puede introducir mejoras, cambios tecnicos o ajustes operativos cuando sea necesario para evolucionar el producto o proteger su funcionamiento.',
+      'TurnoGestor puede introducir mejoras, cambios técnicos o ajustes operativos cuando sea necesario para evolucionar el producto o proteger su funcionamiento.',
     ],
   },
   {
     title: '8. Propiedad intelectual',
     body: [
-      'El software, diseno, marca, contenidos propios, codigo, interfaces y documentacion de BarberOS / Barberos.Fashion pertenecen a sus titulares o licenciantes y se encuentran protegidos por la normativa aplicable.',
+      'El software, diseño, marca, contenidos propios, código, interfaces y documentación de TurnoGestor pertenecen a sus titulares o licenciantes y se encuentran protegidos por la normativa aplicable.',
       'La contratacion del servicio no implica cesion de propiedad intelectual sobre la plataforma.',
     ],
   },
   {
     title: '9. Limitacion de responsabilidad',
     body: [
-      'En la medida permitida por la ley, BarberOS / Barberos.Fashion no sera responsable por danos indirectos, lucro cesante, perdida de oportunidad, caidas de terceros, errores de carga de usuarios o decisiones comerciales tomadas por la cuenta usuaria.',
+      'En la medida permitida por la ley, TurnoGestor no será responsable por daños indirectos, lucro cesante, pérdida de oportunidad, caídas de terceros, errores de carga de usuarios o decisiones tomadas por la cuenta usuaria.',
       'La responsabilidad del servicio, si correspondiera, se limitara razonablemente al marco de la relacion comercial aplicable y a la naturaleza del servicio contratado.',
     ],
   },
   {
     title: '10. Suspension o baja',
     body: [
-      'BarberOS / Barberos.Fashion puede suspender o dar de baja cuentas en caso de incumplimientos graves, uso abusivo, riesgos de seguridad, fraudes, mora prolongada o requerimientos tecnicos u operativos razonables.',
+      'TurnoGestor puede suspender o dar de baja cuentas en caso de incumplimientos graves, uso abusivo, riesgos de seguridad, fraudes, mora prolongada o requerimientos técnicos u operativos razonables.',
       'La cuenta usuaria tambien puede solicitar la baja del servicio conforme al esquema comercial vigente y a los procesos disponibles en cada etapa del producto.',
     ],
   },
@@ -170,7 +170,7 @@ function LegalHeader({ title, eyebrow, description }: { title: string; eyebrow: 
           </span>
           <span>
             <span className="block font-display text-2xl text-ivory">{productName}</span>
-            <span className="block text-xs uppercase tracking-[0.32em] text-mist">Barberos.Fashion</span>
+            <span className="block text-xs uppercase tracking-[0.32em] text-mist">Plataforma de gestión por especialidades</span>
           </span>
         </a>
 
@@ -211,8 +211,8 @@ export function PrivacyPage() {
     <div className="min-h-screen bg-obsidian text-ivory">
       <LegalHeader
         eyebrow="Politica de privacidad"
-        title="Como tratamos la informacion en BarberOS / Barberos.Fashion"
-        description="Esta politica resume de forma simple como BarberOS / Barberos.Fashion trata datos vinculados al uso de la plataforma por parte de salones, profesionales y clientes finales cargados por las cuentas usuarias."
+        title={`Cómo tratamos la información en ${productName}`}
+        description={`Esta política resume cómo ${productName} trata datos vinculados al uso de la plataforma por parte de organizaciones, profesionales y clientes o pacientes cargados por las cuentas usuarias.`}
       />
 
       <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-16">
@@ -236,8 +236,8 @@ export function TermsPage() {
     <div className="min-h-screen bg-obsidian text-ivory">
       <LegalHeader
         eyebrow="Terminos y condiciones"
-        title="Condiciones generales de uso de BarberOS / Barberos.Fashion"
-        description="Estos terminos explican de manera simple las condiciones basicas de uso del servicio SaaS de BarberOS / Barberos.Fashion para salones, barberias, peluquerias y centros de estetica."
+        title={`Condiciones generales de uso de ${productName}`}
+        description={`Estos términos explican las condiciones básicas de uso del servicio SaaS de ${productName} para profesionales y organizaciones.`}
       />
 
       <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-16">

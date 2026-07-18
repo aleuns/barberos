@@ -4,20 +4,21 @@ type LandingSeoOptions = {
   title: string;
   description: string;
   canonical?: string | null;
+  siteName?: string | null;
 };
 
-function getOrCreateMetaDescription() {
-  let meta = document.head.querySelector('meta[name="description"]');
+function getOrCreateMeta(selector: string, attribute: 'name' | 'property', value: string) {
+  let meta = document.head.querySelector<HTMLMetaElement>(selector);
   if (!meta) {
     meta = document.createElement('meta');
-    meta.setAttribute('name', 'description');
+    meta.setAttribute(attribute, value);
     document.head.appendChild(meta);
   }
   return meta;
 }
 
 function getOrCreateCanonicalLink() {
-  let link = document.head.querySelector('link[rel="canonical"]');
+  let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (!link) {
     link = document.createElement('link');
     link.setAttribute('rel', 'canonical');
@@ -28,10 +29,19 @@ function getOrCreateCanonicalLink() {
 
 export function setLandingSeoMetadata(options: LandingSeoOptions) {
   document.title = options.title;
-  getOrCreateMetaDescription().setAttribute('content', options.description);
+  getOrCreateMeta('meta[name="description"]', 'name', 'description').content = options.description;
+  getOrCreateMeta('meta[property="og:title"]', 'property', 'og:title').content = options.title;
+  getOrCreateMeta('meta[property="og:description"]', 'property', 'og:description').content = options.description;
+  getOrCreateMeta('meta[name="twitter:title"]', 'name', 'twitter:title').content = options.title;
+  getOrCreateMeta('meta[name="twitter:description"]', 'name', 'twitter:description').content = options.description;
+
+  if (options.siteName) {
+    getOrCreateMeta('meta[property="og:site_name"]', 'property', 'og:site_name').content = options.siteName;
+  }
 
   if (options.canonical) {
-    getOrCreateCanonicalLink().setAttribute('href', options.canonical);
+    getOrCreateCanonicalLink().href = options.canonical;
+    getOrCreateMeta('meta[property="og:url"]', 'property', 'og:url').content = options.canonical;
   }
 }
 

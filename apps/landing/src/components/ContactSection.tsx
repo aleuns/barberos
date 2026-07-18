@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { MessageCircle, Send } from 'lucide-react';
-import { contactEmail, contactWhatsapp, landingApiUrl } from '../data/config';
+import { contactEmail, contactWhatsapp, landingApiUrl, productName } from '../data/config';
 import { SectionHeading } from './SectionHeading';
 
 type LeadForm = {
@@ -36,21 +36,21 @@ export function ContactSection() {
   const [error, setError] = useState<string | null>(null);
 
   const whatsappHref = useMemo(
-    () => `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent('Hola, quiero informacion sobre Barberos para mi barberia.')}`,
+    () => `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent(`Hola, quiero información sobre ${productName} para mi actividad.`)}`,
     [],
   );
 
   const whatsappLeadHref = useMemo(() => {
     const text = [
-      'Hola, quiero informacion sobre Barberos para mi barberia.',
+      `Hola, quiero información sobre ${productName} para mi actividad.`,
       '',
       `Nombre: ${form.fullName || '-'}`,
-      `Barberia: ${form.barbershopName || '-'}`,
+      `Negocio o consultorio: ${form.barbershopName || '-'}`,
       `Ciudad: ${form.city || '-'}`,
       `WhatsApp: ${form.whatsapp || '-'}`,
       `Email: ${form.email || '-'}`,
-      `Cantidad de barberos: ${form.barbersCount || '-'}`,
-      `Cantidad de sucursales/barberias: ${form.locationsCount || '-'}`,
+      `Cantidad de profesionales: ${form.barbersCount || '-'}`,
+      `Cantidad de sucursales o consultorios: ${form.locationsCount || '-'}`,
       `Mensaje: ${form.message || '-'}`,
     ].join('\n');
 
@@ -120,8 +120,8 @@ export function ContactSection() {
             <Field label="Nombre y apellido">
               <input value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} required placeholder="Tu nombre" />
             </Field>
-            <Field label="Nombre de barberia">
-              <input value={form.barbershopName} onChange={(event) => setForm((current) => ({ ...current, barbershopName: event.target.value }))} required placeholder="Ej. Barberia Central" />
+            <Field label="Nombre del negocio o consultorio">
+              <input value={form.barbershopName} onChange={(event) => setForm((current) => ({ ...current, barbershopName: event.target.value }))} required placeholder="Ej. Consultorio Central" />
             </Field>
             <Field label="Ciudad">
               <input value={form.city} onChange={(event) => setForm((current) => ({ ...current, city: event.target.value }))} required placeholder="Tu ciudad" />
@@ -132,15 +132,15 @@ export function ContactSection() {
             <Field label="Email">
               <input type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required placeholder="tu@email.com" />
             </Field>
-            <Field label="Cantidad de barberos">
+            <Field label="Cantidad de profesionales">
               <input value={form.barbersCount} onChange={(event) => setForm((current) => ({ ...current, barbersCount: event.target.value }))} required placeholder="Ej. 4" />
             </Field>
-            <Field label="Cantidad de barberias">
+            <Field label="Cantidad de sucursales o consultorios">
               <input value={form.locationsCount} onChange={(event) => setForm((current) => ({ ...current, locationsCount: event.target.value }))} required placeholder="Ej. 1" />
             </Field>
             <div className="md:col-span-2">
               <Field label="Mensaje">
-                <textarea value={form.message} onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))} rows={5} placeholder="Contanos que necesitas ordenar hoy en tu barberia" />
+                <textarea value={form.message} onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))} rows={5} placeholder="Contanos qué necesitás ordenar hoy en tu actividad" />
               </Field>
             </div>
           </div>

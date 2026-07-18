@@ -1,5 +1,6 @@
 import type { PublicSpecialtyDetail } from '../../data/specialties';
 import { buildSpecialtyRegisterHref } from '../../data/specialties';
+import { productName } from '../../data/config';
 
 type SpecialtyHeroProps = {
   specialty: PublicSpecialtyDetail;
@@ -15,7 +16,7 @@ export function SpecialtyHero({ specialty }: SpecialtyHeroProps) {
         <div className="max-w-4xl">
           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-gold/80">Solución por especialidad</p>
           <h1 className="mt-5 font-display text-5xl leading-[0.95] text-ivory sm:text-7xl">{specialty.heroTitle || specialty.name}</h1>
-          <p className="mt-5 max-w-3xl text-lg leading-8 text-mist sm:text-xl">{specialty.heroSubtitle || specialty.positioning || specialty.seoDescription || `Barberos.Fashion adapta su operación a ${specialty.pluralName || specialty.name}.`}</p>
+          <p className="mt-5 max-w-3xl text-lg leading-8 text-mist sm:text-xl">{specialty.heroSubtitle || specialty.positioning || specialty.seoDescription || `${productName} adapta su operación a ${specialty.pluralName || specialty.name}.`}</p>
           <div className="mt-8 flex flex-col gap-4 sm:flex-row">
             <a href={registerHref} className="inline-flex items-center justify-center rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand">
               {specialty.primaryCtaLabel || 'Empezar gratis'}

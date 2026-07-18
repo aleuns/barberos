@@ -1,6 +1,6 @@
 # Evolución hacia TurnoGestor
 
-Este directorio es la fuente de verdad para la evolución de BarberOS/Barberos.Fashion hacia una plataforma configurable por áreas y especialidades.
+Este directorio es la fuente de verdad para la evolución hacia TurnoGestor: una plataforma configurable por áreas y especialidades, comercializada mediante verticales.
 
 ## Propósito
 
@@ -19,7 +19,7 @@ La documentación debe permitir que Alejandro y cualquier agente puedan responde
 - **TurnoGestor**: plataforma, cuenta, suscripción y núcleo tecnológico compartido.
 - **TurnoSalón**: vertical comercial inicial para peluquerías, barberías, estética y bienestar.
 - **TurnoConsulta**: vertical posterior para profesionales y centros de consulta.
-- **Barberos.Fashion / BarberOS**: producto y marca de origen. Debe conservar compatibilidad mientras se define su migración comercial hacia TurnoSalón.
+- **Barberos.Fashion / BarberOS**: marca y dominio de origen. El dominio público se migra mediante redirección a TurnoSalón; los identificadores técnicos internos se conservan en esta fase.
 
 La estrategia objetivo es un solo núcleo, no aplicaciones y backends independientes por vertical.
 
@@ -46,8 +46,8 @@ Antes de modificar código relacionado con esta evolución:
 | 05-roadmap-de-migracion.md | Secuencia de fases | Al cerrar o reordenar fases |
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
-| decisiones/ | Decisiones arquitectónicas duraderas | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas | Durante cada iniciativa |
+| decisiones/ | Decisiones arquitectónicas duraderas; incluye ADR-002 de dominios y verticales | Una entrada por decisión relevante |
+| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas; la línea 02 cubre dominios y verticales | Durante cada iniciativa |
 
 ## Estados admitidos
 

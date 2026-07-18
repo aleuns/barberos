@@ -8,7 +8,6 @@ import { BenefitsSection } from './components/BenefitsSection';
 import { ReportsSection } from './components/ReportsSection';
 import { HowItWorksSection } from './components/HowItWorksSection';
 import { PlansSection } from './components/PlansSection';
-import { TestimonialsSection } from './components/TestimonialsSection';
 import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
@@ -16,7 +15,15 @@ import { PrivacyPage, TermsPage } from './components/LegalPage';
 import { SpecialtiesHomeSection } from './components/specialties/SpecialtiesHomeSection';
 import { SpecialtiesIndexPage } from './components/specialties/SpecialtiesIndexPage';
 import { SpecialtyLandingPage } from './components/specialties/SpecialtyLandingPage';
-import { appLoginUrl, appPublicUrl, appRegisterUrl, landingApiUrl } from './data/config';
+import {
+  appLoginUrl,
+  appPublicUrl,
+  appRegisterUrl,
+  buildCanonicalUrl,
+  currentMarketingSite,
+  landingApiUrl,
+} from './data/config';
+import { setLandingSeoMetadata } from './lib/landingSeo';
 import { buildCommercialRegisterHref } from './data/register';
 
 type ReferralPublicPayload = {
@@ -392,6 +399,20 @@ export default function App() {
   const metaPixelId = (import.meta.env.VITE_META_PIXEL_ID as string | undefined)?.trim() ?? '';
 
   useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+
+    document.documentElement.dataset.marketingSite = currentMarketingSite.id;
+    setLandingSeoMetadata({
+      title: currentMarketingSite.title,
+      description: currentMarketingSite.description,
+      canonical: buildCanonicalUrl(window.location.pathname),
+      siteName: currentMarketingSite.productName,
+    });
+  }, [route.mode]);
+
+  useEffect(() => {
     if (!metaPixelId) {
       return;
     }
@@ -582,7 +603,6 @@ export default function App() {
         <ReportsSection />
         <HowItWorksSection />
         <PlansSection referralCode={referralCode} benefitCode={benefitCode} />
-        <TestimonialsSection />
         <RoadmapSection />
         <ContactSection />
         <ShareSection />

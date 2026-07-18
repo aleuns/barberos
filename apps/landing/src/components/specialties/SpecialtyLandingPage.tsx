@@ -1,4 +1,6 @@
+import { resolvePublicMarketingSiteForArea } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
+import { buildCanonicalUrl, currentMarketingSite } from '../../data/config';
 import { fetchPublicSpecialtyBySlug, type PublicSpecialtyDetail } from '../../data/specialties';
 import { clearSpecialtyJsonLd, setLandingSeoMetadata, setSpecialtyFaqJsonLd } from '../../lib/landingSeo';
 import { SpecialtyAdaptedFeatures } from './SpecialtyAdaptedFeatures';
@@ -73,18 +75,29 @@ export function SpecialtyLandingPage({ slug }: SpecialtyLandingPageProps) {
 
     if (!specialty) {
       setLandingSeoMetadata({
-        title: 'Especialidad no encontrada | Barberos.Fashion',
+        title: `Especialidad no encontrada | ${currentMarketingSite.productName}`,
         description: 'La especialidad pública solicitada no está disponible.',
-        canonical: `https://barberos.fashion/especialidades/${slug}`,
+        canonical: buildCanonicalUrl(`/especialidades/${slug}`),
+        siteName: currentMarketingSite.productName,
       });
       clearSpecialtyJsonLd();
       return;
     }
 
+    const canonicalSite = resolvePublicMarketingSiteForArea(specialty.area.slug);
+    const defaultTitle = `${specialty.name} | ${canonicalSite.productName}`;
+    const title = specialty.seoTitle
+      ? specialty.seoTitle.replace(/Barberos(?:\.Fashion)?/gi, canonicalSite.productName)
+      : defaultTitle;
+    const description = specialty.seoDescription
+      ? specialty.seoDescription.replace(/Barberos(?:\.Fashion)?/gi, canonicalSite.productName)
+      : specialty.positioning || `Conocé cómo ${canonicalSite.productName} se adapta a ${specialty.pluralName || specialty.name}.`;
+
     setLandingSeoMetadata({
-      title: specialty.seoTitle || `${specialty.name} | Barberos.Fashion`,
-      description: specialty.seoDescription || specialty.positioning || `Conocé cómo Barberos.Fashion se adapta a ${specialty.pluralName || specialty.name}.`,
-      canonical: `https://barberos.fashion${specialty.canonicalPath || `/especialidades/${specialty.slug}`}`,
+      title,
+      description,
+      canonical: buildCanonicalUrl(specialty.canonicalPath || `/especialidades/${specialty.slug}`, canonicalSite),
+      siteName: canonicalSite.productName,
     });
     setSpecialtyFaqJsonLd(specialty);
   }, [slug, specialty]);

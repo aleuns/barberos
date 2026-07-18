@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { buildCanonicalUrl, currentMarketingSite } from '../../data/config';
 import { fetchPublicSpecialtyAreas, type PublicSpecialtyArea } from '../../data/specialties';
 import { clearSpecialtyJsonLd, setLandingSeoMetadata } from '../../lib/landingSeo';
 import { SectionHeading } from '../SectionHeading';
@@ -13,9 +14,10 @@ export function SpecialtiesIndexPage() {
 
   useEffect(() => {
     setLandingSeoMetadata({
-      title: 'Especialidades | Barberos.Fashion',
-      description: 'Soluciones para peluquerías, barberías, uñas, estética, depilación, masajes, spa y otros negocios de atención por turno.',
-      canonical: 'https://barberos.fashion/especialidades',
+      title: `Especialidades | ${currentMarketingSite.productName}`,
+      description: currentMarketingSite.description,
+      canonical: buildCanonicalUrl('/especialidades'),
+      siteName: currentMarketingSite.productName,
     });
     clearSpecialtyJsonLd();
   }, []);
@@ -61,7 +63,7 @@ export function SpecialtiesIndexPage() {
           <SectionHeading
             eyebrow="Especialidades"
             title="Encontrá tu especialidad"
-            description="Barberos.Fashion se adapta a peluquerías, barberías, estudios de uñas, estética, depilación, masajes, spa y otros negocios de atención por turno."
+            description={currentMarketingSite.description}
           />
         </div>
       </section>

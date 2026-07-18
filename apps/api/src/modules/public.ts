@@ -1,7 +1,9 @@
-import { FastifyInstance, FastifyReply } from 'fastify';
+import { FastifyInstance, FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   landingSlugSchema,
+  resolvePublicMarketingSite,
+  resolvePublicMarketingSiteById,
   publicBookingAvailabilityQuerySchema,
   publicBookingConfirmationSchema,
   publicBookingHoldCreateSchema,
@@ -105,10 +107,29 @@ function isPublicPhoneValidationMessage(error: unknown): error is Error {
   return error instanceof Error && error.message.startsWith('No pude reconocer ese teléfono.');
 }
 
+function resolveRequestMarketingSite(request: FastifyRequest) {
+  const rawSiteId = (request.query as { site?: unknown } | undefined)?.site;
+  const requestedSite = typeof rawSiteId === 'string'
+    ? resolvePublicMarketingSiteById(rawSiteId)
+    : null;
+
+  return requestedSite ?? resolvePublicMarketingSite(request.hostname);
+}
+
+function getPublicSpecialtyScope(request: FastifyRequest, options?: { sitemap?: boolean }) {
+  const site = resolveRequestMarketingSite(request);
+  const areaSlugs = options?.sitemap && site.id === 'main'
+    ? []
+    : site.specialtyAreaSlugs ?? undefined;
+
+  return { site, scope: { areaSlugs } };
+}
+
 export async function registerPublicRoutes(app: FastifyInstance) {
-  app.get('/public/specialty-areas', async () => {
+  app.get('/public/specialty-areas', async (request) => {
+    const { scope } = getPublicSpecialtyScope(request);
     return {
-      items: await listPublicSpecialtyAreas(),
+      items: await listPublicSpecialtyAreas(scope),
     };
   });
 
@@ -120,7 +141,8 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       return reply.notFound('Especialidad no encontrada');
     }
 
-    const specialty = await getPublicSpecialtyBySlug(slug);
+    const { scope } = getPublicSpecialtyScope(request);
+    const specialty = await getPublicSpecialtyBySlug(slug, scope);
     if (!specialty) {
       return reply.notFound('Especialidad no encontrada');
     }
@@ -128,8 +150,10 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     return { specialty };
   });
 
-  app.get('/public/sitemap.xml', async (_request, reply) => {
-    const sitemap = buildPublicSitemapXml(await listPublicSpecialtySitemapItems(), getSitemapBaseUrl());
+  app.get('/public/sitemap.xml', async (request, reply) => {
+    const { site, scope } = getPublicSpecialtyScope(request, { sitemap: true });
+    const items = await listPublicSpecialtySitemapItems(scope);
+    const sitemap = buildPublicSitemapXml(items, getSitemapBaseUrl(request.hostname, site.id));
     reply.header('content-type', 'application/xml; charset=utf-8');
     return reply.send(sitemap);
   });
@@ -163,15 +187,15 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     const input = contactLeadSchema.parse(request.body ?? {});
 
     const text = [
-      'Nuevo contacto desde la landing de Barber Manager',
+      'Nuevo contacto desde la landing de TurnoGestor',
       '',
       `Nombre: ${input.fullName}`,
-      `Barberia: ${input.barbershopName}`,
+      `Negocio o consultorio: ${input.barbershopName}`,
       `Ciudad: ${input.city}`,
       `WhatsApp: ${input.whatsapp}`,
       `Email: ${input.email}`,
-      `Cantidad de barberos: ${input.barbersCount}`,
-      `Cantidad de sucursales/barberias: ${input.locationsCount}`,
+      `Cantidad de profesionales: ${input.barbersCount}`,
+      `Cantidad de sucursales o consultorios: ${input.locationsCount}`,
       '',
       'Mensaje:',
       input.message || 'Sin mensaje adicional.',
@@ -182,14 +206,14 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       subject: `Nuevo lead landing: ${input.barbershopName}`,
       text,
       html: `
-        <h2>Nuevo contacto desde la landing de Barber Manager</h2>
+        <h2>Nuevo contacto desde la landing de TurnoGestor</h2>
         <p><strong>Nombre:</strong> ${input.fullName}</p>
-        <p><strong>Barberia:</strong> ${input.barbershopName}</p>
+        <p><strong>Negocio o consultorio:</strong> ${input.barbershopName}</p>
         <p><strong>Ciudad:</strong> ${input.city}</p>
         <p><strong>WhatsApp:</strong> ${input.whatsapp}</p>
         <p><strong>Email:</strong> ${input.email}</p>
-        <p><strong>Cantidad de barberos:</strong> ${input.barbersCount}</p>
-        <p><strong>Cantidad de sucursales/barberias:</strong> ${input.locationsCount}</p>
+        <p><strong>Cantidad de profesionales:</strong> ${input.barbersCount}</p>
+        <p><strong>Cantidad de sucursales o consultorios:</strong> ${input.locationsCount}</p>
         <p><strong>Mensaje:</strong></p>
         <p>${input.message || 'Sin mensaje adicional.'}</p>
       `,
