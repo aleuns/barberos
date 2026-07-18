@@ -486,7 +486,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   const benefitCode = normalizeBenefitCode(params.get('code') ?? params.get('promo') ?? '');
   const campaignCode = normalizeMarketingCampaignCode(params.get('campaign') ?? params.get('utm_campaign') ?? '');
   const specialtySlug = normalizeSpecialtySlug(params.get('specialty'));
-  const acquisitionSiteId = resolvePublicMarketingSiteById(params.get('site'))?.id ?? '';
+  const acquisitionSiteId = resolvePublicMarketingSiteById(params.get('site'))?.id ?? null;
   const prospectId = params.get('prospect')?.trim() ?? '';
   const plan = resolveRegisterPlanParam(params.get('plan'));
   const utmSource = params.get('utm_source')?.trim() ?? '';

@@ -72,7 +72,7 @@ test('resolveRegisterEntry devuelve specialtySlug normalizada y descarta URLs co
 
 test('resolveRegisterEntry acepta sólo sitios públicos conocidos', () => {
   assert.equal(resolveRegisterEntry('?site=salon').acquisitionSiteId, 'salon');
-  assert.equal(resolveRegisterEntry('?site=desconocido').acquisitionSiteId, '');
+  assert.equal(resolveRegisterEntry('?site=desconocido').acquisitionSiteId, null);
 });
 
 test('registerSchema acepta sitios conocidos y rechaza valores fuera del registro público', () => {
