@@ -187,15 +187,15 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     const input = contactLeadSchema.parse(request.body ?? {});
 
     const text = [
-      'Nuevo contacto desde la landing de Barber Manager',
+      'Nuevo contacto desde la landing de TurnoGestor',
       '',
       `Nombre: ${input.fullName}`,
-      `Barberia: ${input.barbershopName}`,
+      `Negocio o consultorio: ${input.barbershopName}`,
       `Ciudad: ${input.city}`,
       `WhatsApp: ${input.whatsapp}`,
       `Email: ${input.email}`,
-      `Cantidad de barberos: ${input.barbersCount}`,
-      `Cantidad de sucursales/barberias: ${input.locationsCount}`,
+      `Cantidad de profesionales: ${input.barbersCount}`,
+      `Cantidad de sucursales o consultorios: ${input.locationsCount}`,
       '',
       'Mensaje:',
       input.message || 'Sin mensaje adicional.',
@@ -206,14 +206,14 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       subject: `Nuevo lead landing: ${input.barbershopName}`,
       text,
       html: `
-        <h2>Nuevo contacto desde la landing de Barber Manager</h2>
+        <h2>Nuevo contacto desde la landing de TurnoGestor</h2>
         <p><strong>Nombre:</strong> ${input.fullName}</p>
-        <p><strong>Barberia:</strong> ${input.barbershopName}</p>
+        <p><strong>Negocio o consultorio:</strong> ${input.barbershopName}</p>
         <p><strong>Ciudad:</strong> ${input.city}</p>
         <p><strong>WhatsApp:</strong> ${input.whatsapp}</p>
         <p><strong>Email:</strong> ${input.email}</p>
-        <p><strong>Cantidad de barberos:</strong> ${input.barbersCount}</p>
-        <p><strong>Cantidad de sucursales/barberias:</strong> ${input.locationsCount}</p>
+        <p><strong>Cantidad de profesionales:</strong> ${input.barbersCount}</p>
+        <p><strong>Cantidad de sucursales o consultorios:</strong> ${input.locationsCount}</p>
         <p><strong>Mensaje:</strong></p>
         <p>${input.message || 'Sin mensaje adicional.'}</p>
       `,
