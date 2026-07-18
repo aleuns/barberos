@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchPublicSpecialtyAreas, pickFeaturedSpecialties, type PublicSpecialtyArea, type PublicSpecialtyCard } from '../../data/specialties';
 import { SectionHeading } from '../SectionHeading';
 import { SpecialtyCard } from './SpecialtyCard';
+import { productName } from '../../data/config';
 
 export function SpecialtiesHomeSection() {
   const [items, setItems] = useState<PublicSpecialtyCard[]>([]);
@@ -36,7 +37,7 @@ export function SpecialtiesHomeSection() {
         <SectionHeading
           eyebrow="Especialidades"
           title="Soluciones por especialidad"
-          description="Elegí el tipo de negocio y mirá cómo Barberos.Fashion adapta agenda, profesionales, clientes, ventas, caja, stock y reservas online a tu forma de trabajar."
+          description={`Elegí tu actividad y mirá cómo ${productName} adapta agenda, profesionales, clientes, operaciones y reservas online a tu forma de trabajar.`}
           align="center"
         />
         <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
