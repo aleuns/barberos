@@ -8,11 +8,16 @@ type BFIconProps = {
   color?: string;
 };
 
+function assertNeverIcon(name: never): never {
+  throw new Error(`Icono BF sin implementación: ${String(name)}`);
+}
+
 export function BFIcon({ name, size = 24, color = colors.ink }: BFIconProps) {
   const strokeWidth = Math.max(1.5, size / 12);
 
-  if (name === 'receipt') {
-    return (
+  switch (name) {
+    case 'receipt':
+      return (
       <View
         accessible={false}
         importantForAccessibility="no-hide-descendants"
@@ -48,10 +53,9 @@ export function BFIcon({ name, size = 24, color = colors.ink }: BFIconProps) {
           />
         ))}
       </View>
-    );
-  }
-
-  return (
+      );
+    case 'calendar':
+      return (
     <View
       accessible={false}
       importantForAccessibility="no-hide-descendants"
@@ -75,7 +79,10 @@ export function BFIcon({ name, size = 24, color = colors.ink }: BFIconProps) {
       <View style={[styles.calendarPin, { backgroundColor: color, borderRadius: strokeWidth, height: size * 0.22, left: size * 0.27, top: size * 0.04, width: strokeWidth }]} />
       <View style={[styles.calendarPin, { backgroundColor: color, borderRadius: strokeWidth, height: size * 0.22, right: size * 0.27, top: size * 0.04, width: strokeWidth }]} />
     </View>
-  );
+      );
+    default:
+      return assertNeverIcon(name);
+  }
 }
 
 const styles = StyleSheet.create({
