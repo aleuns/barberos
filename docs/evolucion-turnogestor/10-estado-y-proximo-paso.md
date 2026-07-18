@@ -2,57 +2,59 @@
 
 Última actualización: 2026-07-18
 
-Estado general: **DOMINIOS INTEGRADOS; VALIDACIÓN DE DESPLIEGUE PENDIENTE**
+Estado general: **DOMINIOS DESPLEGADOS Y VERIFICADOS**
 
-Rama: `main`
+Rama desplegada: `main`
 
-Integración: PR #3, commit `d046784d4f05bcc1abc805b47da5f3b4401d8d6b`
+Commit desplegado: `00bfa10`
+
+Integración funcional: PR #3, commit `d046784d4f05bcc1abc805b47da5f3b4401d8d6b`
 
 ## Objetivo alcanzado
 
-TurnoGestor, TurnoSalón y TurnoConsulta ya están implementados como tres entradas comerciales sobre una sola landing y una sola API.
+TurnoGestor, TurnoSalón y TurnoConsulta funcionan en producción como tres entradas comerciales sobre una sola landing y una sola API.
 
-## Integrado en main
+## Verificación de producción
 
-- registro central y tipado de sitios públicos;
-- marca, propuesta y SEO dinámicos por hostname;
-- filtrado público de áreas y especialidades;
-- canonical y sitemap por vertical;
-- textos comerciales y contactos neutralizados;
-- testimonios y cifras sin evidencia removidos;
-- política y términos reidentificados como TurnoGestor;
-- ADR-002, arquitectura y roadmap actualizados;
-- configuración Nginx de producción versionada.
+- `https://turnogestor.com/`: 200, marca TurnoGestor, canonical propio.
+- `https://turnosalon.com/`: 200, marca TurnoSalón, canonical propio.
+- `https://turnoconsulta.com/`: 200, marca TurnoConsulta, canonical propio.
+- los tres `robots.txt`: 200 y referencia al sitemap correcto.
+- sitemap TurnoGestor: 2 URLs de hub, sin especialidades verticales.
+- sitemap TurnoSalón: 14 URLs, sólo especialidades de salón.
+- sitemap TurnoConsulta: 49 URLs, sólo especialidades de consulta.
+- ningún sitemap contiene URLs de Barberos.Fashion.
+- Barberos.Fashion y www redirigen a TurnoSalón.
+- app.barberos.fashion redirige a app.turnogestor.com.
+- api.barberos.fashion redirige a api.turnogestor.com.
+- `https://api.turnogestor.com/health`: 200 con `{"ok":true}`.
 
-## Verificación ejecutada
+## Validación técnica
 
-- registro de sitios: 5/5 pruebas;
-- landing y especialidades: 7/7 pruebas;
 - build shared: correcto;
 - build landing: correcto;
-- revisión focalizada de API: correcta;
-- PR fusionado sin divergencia ni conflictos.
+- build web: correcto;
+- build API: correcto;
+- contenedores API, web, landing y gateway recreados;
+- PostgreSQL permaneció saludable y no se ejecutaron migraciones ni operaciones de datos.
 
-## Falta para completar la línea
+## Deuda posterior no bloqueante
 
-1. En el checkout completo, ejecutar build y pruebas focalizadas de API.
-2. Desplegar `main`.
-3. Verificar en vivo marca, catálogo y navegación de los tres dominios.
-4. Verificar `/sitemap.xml` y `/robots.txt` por dominio.
-5. Confirmar la redirección de Barberos.Fashion a TurnoSalón.
-6. Crear activos sociales propios por dominio.
-7. Obtener revisión jurídica antes de captar cuentas reales.
+1. Crear activos sociales estáticos propios para cada dominio.
+2. Revisar jurídicamente política y términos antes de captar cuentas reales.
+3. Revisar y limpiar backups sueltos del checkout productivo.
+4. Resolver fuera de producción el stash y la rama backup creados para preservar cambios locales anteriores.
 
 ## Próximo paso de producto
 
-Después de la validación del despliegue, retomar la Fase 1: inventario de componentes, iconos, tokens, pantallas y deuda responsive para definir la primera biblioteca compartida y migrar el Home móvil.
+Retomar la Fase 1: inventario de componentes, iconos, tokens, pantallas y deuda responsive para definir la primera biblioteca compartida y migrar el Home móvil.
 
 ## Decisiones vigentes
 
 - TurnoGestor es el núcleo y catálogo general.
 - TurnoSalón y TurnoConsulta son verticales comerciales, no forks.
 - No se renombran identificadores técnicos legacy en esta fase.
-- No hay cuentas activas; se prioriza una migración rápida del modelo comercial.
+- No hay cuentas activas; se priorizó una migración rápida del modelo comercial.
 - Toda nueva vertical debe agregarse al registro compartido y cubrirse con pruebas.
 
 ## Regla de actualización
