@@ -18,6 +18,7 @@ elif [[ -f "$REPO_ROOT/.env" ]]; then
 fi
 
 BACKUP_DIR="${BACKUP_DIR:-/home/ubuntu/backups/barber-manager}"
+BACKUP_ALLOWED_ROOT="${BACKUP_ALLOWED_ROOT:-/home/ubuntu/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_MIN_KEEP="${BACKUP_MIN_KEEP:-3}"
 BACKUP_DATABASE_NAME="${BACKUP_DATABASE_NAME:-barberia_manager}"
@@ -81,14 +82,38 @@ record_backup_run() {
   fi
 }
 
+validate_backup_dir() {
+  local allowed_root_real
+  local backup_dir_real
+
+  if [[ -z "$BACKUP_ALLOWED_ROOT" || "$BACKUP_ALLOWED_ROOT" != /* || "$BACKUP_ALLOWED_ROOT" == "/" ]]; then
+    fail "BACKUP_ALLOWED_ROOT invalido. Debe ser una carpeta absoluta distinta de /."
+  fi
+
+  if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" != /* || "$BACKUP_DIR" == "/" ]]; then
+    fail "BACKUP_DIR invalido. Debe ser una carpeta absoluta y segura."
+  fi
+
+  allowed_root_real="$(realpath -m -- "$BACKUP_ALLOWED_ROOT")" ||
+    fail "No se pudo resolver BACKUP_ALLOWED_ROOT"
+  backup_dir_real="$(realpath -m -- "$BACKUP_DIR")" ||
+    fail "No se pudo resolver BACKUP_DIR"
+
+  case "$backup_dir_real" in
+    "$allowed_root_real"/*) ;;
+    *) fail "BACKUP_DIR debe estar contenido en BACKUP_ALLOWED_ROOT" ;;
+  esac
+
+  BACKUP_ALLOWED_ROOT="$allowed_root_real"
+  BACKUP_DIR="$backup_dir_real"
+}
+
 apply_retention() {
   local deleted=0
   local cutoff_epoch
   cutoff_epoch="$(date -d "-${BACKUP_RETENTION_DAYS} days" +%s)"
 
-  if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" == "/" ]]; then
-    fail "BACKUP_DIR invalido para aplicar retencion"
-  fi
+  validate_backup_dir
 
   mapfile -t backup_files < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'backup-*.sql.gz' -printf '%f\n' | sort -r)
 
@@ -113,7 +138,7 @@ apply_retention() {
 
     rm -- "$full_path"
     deleted=$((deleted + 1))
-    log "Retencion aplicada: eliminado $full_path"
+    log "Retencion aplicada: eliminado $full_path" >&2
   done
 
   printf '%s' "$deleted"
@@ -128,11 +153,13 @@ if [[ "$RUN_MODE" == "cron" && "$BACKUP_CRON_ENABLED" != "true" ]]; then
   exit 0
 fi
 
-if [[ -z "$BACKUP_DIR" || "$BACKUP_DIR" == "/" ]]; then
-  fail "BACKUP_DIR invalido. Debe ser una carpeta absoluta y segura."
-fi
+validate_backup_dir
 
 mkdir -p "$BACKUP_DIR"
+
+if [[ -L "$BACKUP_DIR" ]]; then
+  fail "BACKUP_DIR no puede ser un enlace simbolico"
+fi
 
 if [[ ! -d "$BACKUP_DIR" ]]; then
   fail "No se pudo crear BACKUP_DIR=$BACKUP_DIR"
@@ -172,6 +199,13 @@ if [[ "$file_size" -le 0 ]]; then
   finished_at="$(date --iso-8601=seconds)"
   record_backup_run "FAILED" "$started_at" "$finished_at" "$backup_path" "0" "" "El backup generado tiene tamano cero" "0"
   fail "El backup generado tiene tamano cero"
+fi
+
+if ! gzip -t "$temp_path"; then
+  rm -f -- "$temp_path"
+  finished_at="$(date --iso-8601=seconds)"
+  record_backup_run "FAILED" "$started_at" "$finished_at" "$backup_path" "0" "" "El backup generado no es un gzip valido" "0"
+  fail "El backup generado no es un gzip valido"
 fi
 
 mv -- "$temp_path" "$backup_path"

@@ -7,6 +7,8 @@ Guia rapida de comandos alineada con los scripts actuales del monorepo.
 - Node.js 20+
 - Docker y Docker Compose
 
+> Los comandos generales de este archivo son para desarrollo local. Para producción, la única fuente operativa vigente es [docs/runbooks/deploy-produccion.md](./runbooks/deploy-produccion.md).
+
 ## Preparacion inicial
 
 Desde la raiz del repo:
@@ -119,65 +121,9 @@ El comando:
 - promociona solo usuarios existentes y activos
 - registra la accion en `TechnicalAuditLog`
 
-### Baja manual de usuario en produccion por `docker compose` + `psql`
+### Operaciones de usuarios en producción
 
-Usar solo para casos puntuales y sabiendo que borrar un `Usuario` owner puede arrastrar su `Cuenta` por cascada.
-
-Antes de borrar, conviene verificar si el usuario es owner de alguna cuenta:
-
-```bash
-docker compose -f docker-compose.prod.yml \
-  --env-file .env.production \
-  exec -T postgres \
-  psql -U barberia -d barberia_manager \
-  -c "
-SELECT
-  u.id,
-  u.email,
-  u.activo,
-  u.\"platformRole\",
-  c.id AS cuenta_id,
-  c.\"businessName\",
-  c.\"isActive\" AS cuenta_activa
-FROM \"Usuario\" u
-LEFT JOIN \"Cuenta\" c ON c.\"ownerId\" = u.id
-WHERE u.email = 'loreleybolo@gmail.com';
-"
-```
-
-Si el usuario no es owner y la baja fisica es intencional, el comando usado fue:
-
-```bash
-docker compose -f docker-compose.prod.yml \
-  --env-file .env.production \
-  exec -T postgres \
-  psql -U barberia -d barberia_manager \
-  -c "
-BEGIN;
-DELETE FROM \"TrustedDevice\"
-WHERE \"userId\" = (SELECT id FROM \"Usuario\" WHERE email = 'loreleybolo@gmail.com');
-DELETE FROM \"AuthChallenge\"
-WHERE \"userId\" = (SELECT id FROM \"Usuario\" WHERE email = 'loreleybolo@gmail.com');
-DELETE FROM \"UsuarioBarberia\"
-WHERE \"usuarioId\" = (SELECT id FROM \"Usuario\" WHERE email = 'loreleybolo@gmail.com');
-DELETE FROM \"Usuario\"
-WHERE email = 'loreleybolo@gmail.com';
-COMMIT;
-"
-```
-
-Resultado observado en ese caso:
-
-```text
-BEGIN
-DELETE 0
-DELETE 0
-DELETE 0
-DELETE 1
-COMMIT
-```
-
-Si la intencion es solo bloquear acceso y no eliminar historial, preferir desactivar el usuario y sus memberships en lugar de `DELETE`.
+No ejecutar `DELETE` manuales ni comandos SQL tomados de esta guía. Preferir desactivar usuarios y memberships desde flujos auditados. Una baja física requiere un runbook específico, backup confirmado, revisión de relaciones y aprobación explícita.
 
 ## Base de datos
 
@@ -193,7 +139,7 @@ Bajar contenedores sin borrar volumenes:
 docker compose down
 ```
 
-Bajar contenedores y borrar volumenes:
+Eliminar contenedores y volúmenes — **sólo desarrollo local; prohibido en producción**:
 
 ```bash
 docker compose down -v
@@ -225,42 +171,8 @@ Este repo no usa Python para arrancar servicios. No hace falta crear `.venv` ni 
 
 - `docs/chrome-devtools-mcp-wsl-windows.md`: uso de Chrome DevTools MCP con repo en WSL y Chrome en Windows
 
-----------------------------------------------------------------------------
-PRODUCCION
-----------------------------------------------------------------------------
+## Producción
 
-Flujo normal cuando tengas muchas cuentas activas - El proceso sano sería:
+La fuente operativa única es [docs/runbooks/deploy-produccion.md](./runbooks/deploy-produccion.md).
 
-
-cd ~/apps/barber-manager
-
-# 1. Backup
-docker compose -f docker-compose.prod.yml --env-file .env.production exec -T postgres \
-  pg_dump -U barberia barberia_manager \
-  > ~/backups/barber-manager/backup-predeploy-$(date +%Y%m%d-%H%M).sql
-
-# 2. Pull
-git pull origin main
-
-# 3. Build
-docker compose -f docker-compose.prod.yml --env-file .env.production build
-
-# 4. Migraciones
-docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api \
-  npx prisma migrate deploy
-
-# 5. Levantar
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d
-
-# 6. Verificar
-docker compose -f docker-compose.prod.yml --env-file .env.production ps
-
-curl -i https://app.barberos.fashion/health
-curl -I https://barberos.fashion
-curl -I https://app.barberos.fashion
-curl -I https://barberos.fashion/landing/barberiademo
-curl -I https://barberiademo.barberos.fashion/
-
-Para el detalle de DNS wildcard, TLS y Nginx de la landing pública por cuenta, ver:
-
-- `docs/landing-publica-dominios.md`
+No ejecutar en producción secuencias copiadas de versiones anteriores de este archivo. En particular, no usar `git pull` sin `--ff-only`, dumps directos sin validación, `docker compose down -v`, seeds, `prisma db push` ni SQL destructivo.

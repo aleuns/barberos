@@ -24,6 +24,8 @@ coverage/
 .env
 .env.local
 .env.*.local
+.env.production
+.env.production*
 !.env.example
 apps/api/.env
 apps/api/.env.local
@@ -64,6 +66,11 @@ pids/
 tmp/
 temp/
 backups/
+
+# Local backup and save artifacts
+*.bak
+*.bak.*
+*.save
 
 # Local scratch artifacts
 image.png

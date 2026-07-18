@@ -15,12 +15,13 @@ Esta fase usa `pg_dump` completo porque la base todavía es chica o mediana y el
 
 ## Variables de entorno
 
-Ver [.env.example](/home/alejandro/dev/barberos/.env.example).
+Ver [.env.example](../.env.example).
 
 Variables principales:
 
 ```env
 BACKUP_DIR=/home/ubuntu/backups/barber-manager
+BACKUP_ALLOWED_ROOT=/home/ubuntu/backups
 BACKUP_SCHEDULE_ENABLED=true
 BACKUP_SCHEDULE_CRON=0 3 * * *
 BACKUP_SCHEDULE_TIME=03:00
@@ -36,8 +37,8 @@ BACKUP_DATABASE_USER=barberia
 BACKUP_MANUAL_RUN_ENABLED=false
 BACKUP_CRON_ENABLED=true
 BACKUP_CRON_INSTALLED=true
-BACKUP_DOCKER_COMPOSE_FILE=/home/ubuntu/barber-manager/docker-compose.prod.yml
-BACKUP_ENV_FILE=/home/ubuntu/barber-manager/.env.production
+BACKUP_DOCKER_COMPOSE_FILE=/home/ubuntu/apps/barber-manager/docker-compose.prod.yml
+BACKUP_ENV_FILE=/home/ubuntu/apps/barber-manager/.env.production
 BACKUP_POSTGRES_SERVICE=postgres
 ```
 
@@ -65,6 +66,7 @@ Ejemplo de producción:
 
 ```env
 BACKUP_DIR=/home/ubuntu/backups/barber-manager
+BACKUP_ALLOWED_ROOT=/home/ubuntu/backups
 BACKUP_SCHEDULE_ENABLED=true
 BACKUP_SCHEDULE_CRON=0 3 * * *
 BACKUP_SCHEDULE_TIME=03:00
@@ -81,15 +83,16 @@ BACKUP_CRON_INSTALLED=true
 
 Script principal:
 
-- [scripts/backup-postgres.sh](/home/alejandro/dev/barberos/scripts/backup-postgres.sh)
+- [scripts/backup-postgres.sh](../scripts/backup-postgres.sh)
 
 Responsabilidades:
 
+- exige que `BACKUP_DIR` sea descendiente canónico de `BACKUP_ALLOWED_ROOT`;
 - crea `BACKUP_DIR` si no existe;
 - genera archivos `backup-YYYYMMDD-HHMMSS.sql.gz`;
 - ejecuta `pg_dump` vía `docker compose exec -T`;
 - comprime con `gzip`;
-- valida existencia y tamaño mayor a cero;
+- valida existencia, tamaño mayor a cero e integridad gzip;
 - calcula `sha256`;
 - aplica retención segura;
 - registra `BackupRun` cuando el entorno lo permite.
@@ -114,17 +117,32 @@ crontab -e
 Agregar:
 
 ```cron
-0 3 * * * /home/ubuntu/barber-manager/scripts/backup-postgres.sh >> /home/ubuntu/backups/barber-manager/backup-cron.log 2>&1
+0 3 * * * /home/ubuntu/apps/barber-manager/scripts/backup-postgres.sh >> /home/ubuntu/backups/barber-manager/backup-cron.log 2>&1
 ```
 
 ## Probar manualmente
 
-La ejecución manual está deshabilitada por defecto. Para probarla:
+La ejecución manual está deshabilitada por defecto. El script carga `.env.production`, por lo que un `export BACKUP_MANUAL_RUN_ENABLED=true` puede ser reemplazado por el valor del archivo.
+
+Para una ejecución aprobada, habilitar temporalmente `BACKUP_MANUAL_RUN_ENABLED=true` en `.env.production`, verificarlo sin imprimir el entorno y ejecutar:
 
 ```bash
-export BACKUP_MANUAL_RUN_ENABLED=true
-/home/ubuntu/barber-manager/scripts/backup-postgres.sh --manual
+cd /home/ubuntu/apps/barber-manager
+
+(
+  set -a
+  source .env.production
+  set +a
+  test "${BACKUP_MANUAL_RUN_ENABLED:-false}" = "true"
+) || {
+  echo "STOP: BACKUP_MANUAL_RUN_ENABLED no está habilitado" >&2
+  exit 1
+}
+
+bash scripts/backup-postgres.sh --manual
 ```
+
+Confirmar el archivo generado, su tamaño, integridad gzip y checksum. Al terminar la ventana aprobada, volver a establecer `BACKUP_MANUAL_RUN_ENABLED=false`. Para backups previos a un despliegue, seguir [el runbook de producción](./runbooks/deploy-produccion.md).
 
 ## Listar backups
 
@@ -140,16 +158,17 @@ ls -1t /home/ubuntu/backups/barber-manager/backup-*.sql.gz
 
 ## Restore manual en ambiente de prueba
 
-Elegir un backup y restaurarlo en un ambiente de prueba o staging, no sobre producción directamente:
+Elegir un backup y restaurarlo en un ambiente de prueba o staging, no sobre producción directamente. Si se usa el mismo host, apuntar a una base temporal distinta de `barberia_manager` o a un contenedor aislado antes de validar el restore.
 
 ```bash
-gunzip -c /home/ubuntu/backups/barber-manager/backup-YYYYMMDD-HHMMSS.sql.gz | docker compose -f /home/ubuntu/barber-manager/docker-compose.prod.yml --env-file /home/ubuntu/barber-manager/.env.production exec -T postgres psql -U barberia barberia_manager
+createdb -h localhost -p 5433 -U barberia barberia_manager_restore_test
+gunzip -c /home/ubuntu/backups/barber-manager/backup-YYYYMMDD-HHMMSS.sql.gz | docker compose -f /home/ubuntu/apps/barber-manager/docker-compose.prod.yml --env-file /home/ubuntu/apps/barber-manager/.env.production exec -T postgres psql -U barberia barberia_manager_restore_test
 ```
 
 Procedimiento recomendado:
 
 1. Generar un backup previo adicional antes de cualquier restore.
-2. Restaurar en una base temporal o staging.
+2. Restaurar en una base temporal o staging, nunca sobre la base viva `barberia_manager`.
 3. Verificar login, carga del tenant, ventas y turnos.
 4. Marcar `restore probado` desde `Superadmin > Sistema > Backups` cuando corresponda.
 
