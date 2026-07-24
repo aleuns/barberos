@@ -1232,6 +1232,30 @@ export const registerSchema = z.object({
   utmTerm: z.string().trim().max(120).optional(),
 });
 
+export const productProfileQuickActionIdSchema = z.enum(['agenda', 'quick-sale']);
+
+const productProfileTermSchema = z.object({
+  singular: z.string().min(1),
+  plural: z.string().min(1),
+});
+
+export const productProfileTerminologySchema = z.object({
+  customer: productProfileTermSchema,
+  professional: productProfileTermSchema,
+  appointment: productProfileTermSchema,
+  service: productProfileTermSchema,
+});
+
+export const productProfileNavigationSchema = z.object({
+  primaryModules: z.array(appPermissionSchema),
+  quickActions: z.array(productProfileQuickActionIdSchema),
+});
+
+export const productProfileConfigurationSchema = z.object({
+  terminology: productProfileTerminologySchema,
+  navigation: productProfileNavigationSchema,
+});
+
 export const resolvedProductProfileSchema = z.object({
   specialty: z.object({
     id: z.string().min(1),
@@ -1243,7 +1267,100 @@ export const resolvedProductProfileSchema = z.object({
       name: z.string().min(1),
     }),
   }).nullable(),
+  ...productProfileConfigurationSchema.shape,
 });
+
+const generalTerminology = {
+  customer: { singular: 'Cliente', plural: 'Clientes' },
+  professional: { singular: 'Profesional', plural: 'Profesionales' },
+  appointment: { singular: 'Turno', plural: 'Turnos' },
+  service: { singular: 'Servicio', plural: 'Servicios' },
+} as const;
+
+const consultationTerminology = {
+  customer: { singular: 'Paciente', plural: 'Pacientes' },
+  professional: { singular: 'Profesional', plural: 'Profesionales' },
+  appointment: { singular: 'Consulta', plural: 'Consultas' },
+  service: { singular: 'Prestación', plural: 'Prestaciones' },
+} as const;
+
+const legalTerminology = {
+  customer: { singular: 'Cliente', plural: 'Clientes' },
+  professional: { singular: 'Profesional', plural: 'Profesionales' },
+  appointment: { singular: 'Consulta', plural: 'Consultas' },
+  service: { singular: 'Servicio', plural: 'Servicios' },
+} as const;
+
+const generalPrimaryModules = [
+  'dashboard',
+  'appointments',
+  'customers',
+  'barbers',
+  'services',
+  'sales',
+  'cash',
+  'inventory',
+  'reports',
+] as const;
+
+const consultationPrimaryModules = [
+  'dashboard',
+  'appointments',
+  'customers',
+  'barbers',
+  'services',
+  'sales',
+  'reports',
+] as const;
+
+type ProductProfileConfigurationInput = {
+  specialty?: {
+    slug: string;
+    area: {
+      slug: string;
+    };
+  } | null;
+};
+
+export function resolveProductProfileConfiguration(
+  input: ProductProfileConfigurationInput,
+): ProductProfileConfiguration {
+  const specialtySlug = input.specialty?.slug ?? null;
+  const areaSlug = input.specialty?.area.slug ?? null;
+  const isConsultationArea = areaSlug === 'salud'
+    || areaSlug === 'salud-mental'
+    || areaSlug === 'rehabilitacion';
+
+  let terminology: ProductProfileTerminology = isConsultationArea
+    ? consultationTerminology
+    : areaSlug === 'legal'
+      ? legalTerminology
+      : generalTerminology;
+
+  if (specialtySlug === 'barberia') {
+    terminology = {
+      ...generalTerminology,
+      professional: { singular: 'Barbero', plural: 'Barberos' },
+    };
+  } else if (specialtySlug === 'veterinaria') {
+    terminology = {
+      ...consultationTerminology,
+      customer: { singular: 'Mascota', plural: 'Mascotas' },
+    };
+  }
+
+  return productProfileConfigurationSchema.parse({
+    terminology,
+    navigation: {
+      primaryModules: isConsultationArea || areaSlug === 'legal'
+        ? consultationPrimaryModules
+        : generalPrimaryModules,
+      quickActions: isConsultationArea || areaSlug === 'legal'
+        ? ['agenda']
+        : ['agenda', 'quick-sale'],
+    },
+  });
+}
 
 export const createMercadoPagoSubscriptionSchema = z.object({
   accountId: z.string().min(1),
@@ -2216,6 +2333,10 @@ export type AccountAddonCode = z.infer<typeof accountAddonCodeSchema>;
 export type AccountAddonStatus = z.infer<typeof accountAddonStatusSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
+export type ProductProfileQuickActionId = z.infer<typeof productProfileQuickActionIdSchema>;
+export type ProductProfileTerminology = z.infer<typeof productProfileTerminologySchema>;
+export type ProductProfileNavigation = z.infer<typeof productProfileNavigationSchema>;
+export type ProductProfileConfiguration = z.infer<typeof productProfileConfigurationSchema>;
 export type ResolvedProductProfile = z.infer<typeof resolvedProductProfileSchema>;
 export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPagoSubscriptionSchema>;
 export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
@@ -2277,6 +2398,13 @@ export function canAccessPermission(role: UserRole | null | undefined, permissio
   }
 
   return rolePermissions[role].includes(permission);
+}
+
+export function resolveProfilePrimaryModules(
+  profile: Pick<ResolvedProductProfile, 'navigation'>,
+  role: UserRole | null | undefined,
+) {
+  return profile.navigation.primaryModules.filter((permission) => canAccessPermission(role, permission));
 }
 
 export const appModules = [

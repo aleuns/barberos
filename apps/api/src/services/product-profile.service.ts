@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import {
+  resolveProductProfileConfiguration,
   resolvedProductProfileSchema,
   type ResolvedProductProfile,
 } from '@barberos/shared';
@@ -37,5 +38,8 @@ export function resolveProductProfile(source: ProductProfileSource): ResolvedPro
       }
     : null;
 
-  return resolvedProductProfileSchema.parse({ specialty });
+  return resolvedProductProfileSchema.parse({
+    specialty,
+    ...resolveProductProfileConfiguration({ specialty }),
+  });
 }

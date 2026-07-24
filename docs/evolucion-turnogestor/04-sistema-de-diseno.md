@@ -73,9 +73,12 @@ Reglas:
 - sin autoplay;
 - sin acciones placeholder;
 - permisos resueltos con la política compartida antes de renderizar;
+- acciones recomendadas por `productProfile.navigation.quickActions` antes de aplicar permisos;
 - handlers exhaustivos por identificador de acción.
 
 `HomeTodayScreen` es el primer consumidor. Muestra Agenda y, cuando `canAccessPermission(role, 'sales')` lo permite, Nueva venta.
+
+El perfil no autoriza acciones. Un consumidor futuro debe intersectar recomendación de perfil y permiso de rol; mientras Home no adopte el nuevo contrato, conserva su comportamiento vigente.
 
 ### Principios obligatorios
 

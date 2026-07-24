@@ -1,4 +1,11 @@
-import type { AccountPlan, ClienteInput, TwoFactorMethod, UserRole, VentaManualInput } from '@barberos/shared';
+import type {
+  AccountPlan,
+  ClienteInput,
+  ResolvedProductProfile,
+  TwoFactorMethod,
+  UserRole,
+  VentaManualInput,
+} from '@barberos/shared';
 
 export type SessionMode = 'OPERATIONAL' | 'PLATFORM_SUPERADMIN' | 'SUPERADMIN_IMPERSONATION';
 
@@ -38,6 +45,7 @@ export type AccountSummary = {
   phone: string | null;
   countryCode: string;
   slug: string;
+  productProfile?: ResolvedProductProfile;
   accessReason?: string | null;
 };
 
