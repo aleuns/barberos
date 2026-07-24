@@ -1,6 +1,6 @@
 # Línea 05 — Infraestructura de producción reproducible
 
-Estado: **HOTFIX EN VALIDACIÓN**
+Estado: **TLS EN VALIDACIÓN**
 
 Rama: `agent/infra-production-files`
 
@@ -66,16 +66,27 @@ El hotfix:
 
 Los contenedores anteriores continuaron activos; `migrate deploy` y el reinicio no se ejecutaron.
 
+El hotfix fue fusionado mediante PR #10 como `main@b29504c`. La imagen productiva confirmó 57/57 migraciones, se aplicó `20260718180000_link_account_primary_specialty`, API quedó healthy y el smoke público pasó 14/14. El smoke autenticado validó registro, login y `/auth/me` con `productProfile.specialty.slug=psicologia`; el tenant temporal fue eliminado.
+
+## Hallazgo TLS
+
+`certbot renew --dry-run` confirmó que la renovación automática no era operativa:
+
+- Barberos.Fashion usaba `manual` sin hook;
+- TurnoGestor usaba `standalone`, incompatible con el puerto 80 ocupado por Nginx.
+
+La corrección adopta ACME HTTP-01 por `webroot`, elimina la necesidad del wildcard legacy, monta el challenge en el gateway y agrega un deploy hook versionado que valida y recarga Nginx.
+
 ## Deuda detectada
 
 `npm ci` informa vulnerabilidades en el lockfile existente. No se ejecuta `npm audit fix --force` dentro de esta línea porque alteraría dependencias y alcance sin revisión.
 
 ## Pendiente antes de completar
 
-1. Validar y fusionar el hotfix de migraciones en imagen.
-2. Reconstruir la imagen API y comprobar los 57 SQL.
-3. Ejecutar `prisma migrate deploy`, levantar servicios y completar el smoke.
-4. Registrar commit desplegado, migraciones y evidencia final.
+1. Fusionar y desplegar la corrección webroot.
+2. Reemitir ambos certificados con SAN exactos y deploy hook.
+3. Completar `certbot renew --dry-run --no-random-sleep-on-renew`.
+4. Registrar certificados, smoke final y cerrar la Línea 05.
 
 ## Fuera de alcance
 

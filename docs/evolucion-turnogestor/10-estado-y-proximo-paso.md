@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **HOTFIX DE MIGRACIONES DOCKER EN VALIDACIÓN**
+Estado general: **RENOVACIÓN TLS EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -66,6 +66,10 @@ PR #8 fue fusionado como `main@d39c5f6`; la infraestructura quedó versionada y 
 
 Durante el despliegue, `prisma migrate status` devolvió `P3015` porque `.dockerignore` excluía también los `migration.sql`. La base no fue modificada, no se ejecutó `migrate deploy` y los contenedores previos continuaron activos. El hotfix agrega la excepción específica y una aserción dentro del build API.
 
+PR #10 fue fusionado como `main@b29504c`. La imagen productiva confirmó 57/57 migraciones, se aplicó la única migración pendiente, API quedó healthy, el smoke público pasó 14/14 y el smoke autenticado pasó con limpieza del tenant temporal.
+
+El dry-run TLS posterior detectó dos configuraciones no renovables automáticamente: `manual` sin hook para Barberos.Fashion y `standalone` con el puerto 80 ocupado para TurnoGestor. Los certificados actuales siguen válidos; la línea activa migra ambos a `webroot` sin detener Nginx.
+
 ## Validación ejecutada
 
 - `prisma validate`: correcto;
@@ -85,13 +89,13 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Fusionar el hotfix y reconstruir la imagen API.
-2. Confirmar que la imagen contiene los 57 `migration.sql`.
-3. Ejecutar `prisma migrate deploy`, levantar servicios y validar Nginx.
-4. Ejecutar smoke público y de registro, login y `/auth/me`.
+1. Fusionar y desplegar el challenge ACME por `webroot`.
+2. Reemitir Barberos.Fashion sin wildcard y TurnoGestor con sus ocho SAN.
+3. Verificar deploy hook y `certbot renew --dry-run`.
+4. Registrar evidencia y cerrar la Línea 05.
 
 ## Próximo paso verificable
-Fusionar el hotfix de contexto Docker y repetir desde el paso de build. El backup ya fue completado y verificado; no avanzar a migraciones hasta comprobar los SQL dentro de la imagen.
+Completar la migración TLS a `webroot` y demostrar renovación automática sin interrumpir el gateway.
 
 Infraestructura ya fusionada en `main`:
 
