@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-24
 
-Base confirmada: `main@fe2c6ff`
+Base confirmada: `main@4e0d8aa`
 
-Línea activa: rama `agent/product-profile-resolver`
+Línea activa: rama `agent/infra-production-files`
 
 ## Objetivo
 
@@ -21,6 +21,7 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #4 — reproducibilidad y runbooks | Fusionado en `main` como `b25722c` | Mantener la recuperación completa de infraestructura como carril separado |
 | PR #5 — UI foundation y Home | Fusionado en `main` como `e4df4c3` | Conservar QA Android como riesgo residual; no reabrir el PR |
 | PR #6 — especialidad principal de cuenta | Fusionado en `main` como `fe2c6ff` | Aplicar migración y smoke en el entorno de destino |
+| PR #7 — resolver de perfil | Fusionado en `main` como `4e0d8aa` | Continuar terminología y módulos en una línea posterior |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -69,7 +70,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
-| B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | VALIDACION | Pruebas focales y suite de registro correctas |
+| B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | COMPLETADA | Squash merge `4e0d8aa` |
 | B2 | Definir terminología visible por perfil, con fallback general | PROPUESTA | B1 |
 | B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | PROPUESTA | B1 |
 | B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | PROPUESTA | B1 |
@@ -90,8 +91,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
-| D1 | Recuperar y versionar Compose, Dockerfiles, `.dockerignore` y configuración permitida | EN_CURSO | Runbook de PR #4 |
-| D2 | Validar Nginx, cache y variables requeridas sin incorporar secretos | PROPUESTA | D1 |
+| D1 | Recuperar y versionar Compose, Dockerfiles, `.dockerignore` y configuración permitida | VALIDACION | Siete archivos recuperados y builds correctos |
+| D2 | Validar Nginx, cache y variables requeridas sin incorporar secretos | VALIDACION | Compose, `nginx -t` y headers correctos |
 | D3 | Reconstruir y ejecutar smoke desde un clon limpio | PROPUESTA | D2 |
 
 ### E — Condiciones previas de TurnoConsulta
@@ -116,6 +117,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Completar y publicar la Línea 04 del resolver central.
-2. Aplicar la migración de PR #6 y ejecutar smoke de sesión en el entorno de destino.
-3. En paralelo, ejecutar QA Android de PR #5 o continuar la recuperación reproducible de producción, sin mezclar esos cambios con configuración de especialidad.
+1. Publicar y fusionar la Línea 05 de infraestructura.
+2. Reconstruir desde clon limpio y, si valida, desplegar con backup, migraciones y smoke.
+3. Después retomar terminología/módulos y QA Android en líneas separadas.

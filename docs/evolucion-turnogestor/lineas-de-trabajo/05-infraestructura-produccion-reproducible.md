@@ -1,0 +1,70 @@
+# Línea 05 — Infraestructura de producción reproducible
+
+Estado: **VALIDACION**
+
+Rama: `agent/infra-production-files`
+
+Base: `main@4e0d8aa`
+
+Última actualización: 2026-07-24
+
+## Objetivo
+
+Recuperar del servidor únicamente la infraestructura productiva permitida, eliminar comportamientos inseguros heredados y demostrar que API, web y landing pueden construirse desde archivos versionados.
+
+## Archivos recuperados
+
+- `.dockerignore`;
+- `docker-compose.prod.yml`;
+- `apps/api/Dockerfile`;
+- `apps/web/Dockerfile`;
+- `apps/landing/Dockerfile`;
+- `apps/web/nginx.conf`;
+- `apps/landing/nginx.conf`.
+
+`nginx.prod.conf` productivo coincidió byte a byte con el archivo ya versionado y no fue sobrescrito.
+
+## Hallazgos corregidos
+
+1. El `CMD` heredado de API ejecutaba `prisma db push` y seed. La imagen ahora inicia únicamente `node dist/server.js`.
+2. Compose también fija el arranque seguro y conserva `prisma migrate deploy` como operación explícita.
+3. Los Dockerfiles ahora declaran todos los workspaces actuales requeridos por `npm ci`.
+4. Web y landing envían HTML con `no-cache, no-store, must-revalidate`.
+5. Los assets versionados se sirven con cache inmutable por un año.
+6. `.dockerignore` excluye entornos, backups, dumps, uploads, artefactos y logs.
+
+## Validación ejecutada
+
+- recuperación restringida a siete archivos;
+- ningún symlink;
+- escaneo de secretos: correcto;
+- `nginx.prod.conf`: coincidencia exacta;
+- `docker compose config --quiet`: correcto con entorno sintético;
+- servicios `postgres`, `api`, `web`, `landing` y `gateway`: presentes;
+- `nginx -t` web y landing: correcto;
+- sintaxis de backup y smoke scripts: correcta;
+- builds Docker desde cero de API, web y landing: correctos;
+- CMD final de API: `node dist/server.js`;
+- Prisma CLI disponible para `migrate deploy`;
+- headers reales de HTML y assets comprobados en contenedores web y landing;
+- `git diff --check`: correcto.
+
+## Deuda detectada
+
+`npm ci` informa vulnerabilidades en el lockfile existente. No se ejecuta `npm audit fix --force` dentro de esta línea porque alteraría dependencias y alcance sin revisión.
+
+## Pendiente antes de completar
+
+1. Publicar y revisar el PR de infraestructura.
+2. Fusionarlo sin incorporar secretos ni archivos adicionales.
+3. Repetir Compose, builds, Nginx y headers desde un clon limpio.
+4. Recién entonces ejecutar el runbook de despliegue, backup, `prisma migrate deploy` y smoke.
+
+## Fuera de alcance
+
+- copiar `.env.production`;
+- copiar certificados;
+- modificar volúmenes o datos;
+- desplegar antes de fusionar;
+- ejecutar `db push`, seeds o restores;
+- actualizar dependencias por los hallazgos de auditoría.

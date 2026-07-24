@@ -37,6 +37,8 @@ Estado: **EN_CURSO**
 
 Bloqueo para completarla: el servidor utiliza `docker-compose.prod.yml`, Dockerfiles, `.dockerignore` y Nginx internos que todavía no están versionados. Hasta recuperarlos y validarlos, producción no puede reconstruirse de forma confirmada desde un clon limpio.
 
+Estado de recuperación: los siete archivos permitidos fueron recuperados en `agent/infra-production-files`, corregidos y validados mediante Compose, builds Docker y Nginx. La fase sigue EN_CURSO hasta fusionar el PR y repetir desde un clon limpio.
+
 - endurecer ignores de secretos y backups;
 - documentar recuperación segura desde el servidor;
 - documentar el flujo de deploy y sus bloqueos;

@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **RESOLVER DE PERFIL EN VALIDACIÓN**
+Estado general: **INFRAESTRUCTURA PRODUCTIVA EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,25 +38,29 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: `agent/product-profile-resolver`
+Rama: `agent/infra-production-files`
 
-Objetivo: extraer desde `auth.ts` un único resolver API que produzca el contrato compartido `ResolvedProductProfile`, sin ampliar todavía el perfil con terminología, módulos, acciones o presets.
+Objetivo: recuperar y versionar la infraestructura productiva necesaria para habilitar un despliegue reproducible y aplicar de forma segura la migración de PR #6.
 
 Implementado en la rama:
 
-- `productProfileAccountInclude` centraliza la relación Prisma necesaria;
-- `resolveProductProfile()` proyecta y valida la salida con `resolvedProductProfileSchema`;
-- `auth.ts` dejó de construir manualmente el perfil;
-- cuenta general y cuenta con especialidad están cubiertas por pruebas puras.
+- siete archivos permitidos recuperados sin copiar entornos, certificados o backups;
+- arranque API sin `db push` ni seeds;
+- Dockerfiles actualizados para los workspaces actuales;
+- HTML sin cache y assets con cache inmutable;
+- Compose con cinco servicios y arranque explícito de API.
 
 Validación de la línea activa:
 
-- build de shared: correcto;
-- generación de Prisma Client: correcta;
-- build de API: correcto;
-- pruebas del resolver: 2/2;
-- suite focal de registro, login y `/auth/me`: 25/25;
+- escaneo de secretos: correcto;
+- `nginx.prod.conf` productivo coincide con `main`;
+- `docker compose config --quiet`: correcto;
+- builds Docker de API, web y landing: correctos;
+- `nginx -t` y headers de cache: correctos;
+- Prisma CLI disponible para migraciones explícitas;
 - `git diff --check`: correcto.
+
+PR #7 fue fusionado como `main@4e0d8aa`; la Línea 04 del resolver quedó completada.
 
 ## Validación ejecutada
 
@@ -77,13 +81,13 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Revisar y publicar el resolver central como un PR separado.
-2. Aplicar la migración de PR #6 en el entorno de destino.
-3. Ejecutar smoke de registro, login y `/auth/me` después del despliegue.
-4. Relevar terminología y módulos sólo después de estabilizar el resolver.
+1. Publicar y revisar el PR de infraestructura.
+2. Fusionarlo y repetir la reconstrucción desde un clon limpio.
+3. Ejecutar backup, `prisma migrate deploy` y despliegue sólo si el clon limpio valida.
+4. Ejecutar smoke público y de registro, login y `/auth/me`.
 
 ## Próximo paso verificable
-Publicar la Línea 04 sin ampliar su alcance. La aplicación de la migración y el smoke del entorno de destino avanzan como validación operativa separada.
+Publicar la Línea 05, fusionarla y repetir la validación desde un clon limpio. El despliegue continúa bloqueado hasta completar esos pasos.
 
 Infraestructura ya fusionada en `main`:
 
@@ -92,11 +96,11 @@ Infraestructura ya fusionada en `main`:
 - hay documentación para proteger backups y secretos;
 - el smoke público de dominios quedó incorporado a la línea principal.
 
-La línea activa es el resolver del perfil de producto. No incorporar terminología, presets, UI, infraestructura ni cambios de datos.
+La línea activa es infraestructura reproducible. No incorporar terminología, presets, UI, secretos ni cambios de datos.
 
 ## Próximo paso de producto
 
-1. Centralizar el perfil resuelto y sus fallbacks.
+1. Habilitar el despliegue reproducible y aplicar la migración pendiente.
 2. Definir terminología y módulos como contratos separados.
 3. Diseñar presets versionados antes de construir el onboarding.
 

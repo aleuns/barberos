@@ -1,6 +1,6 @@
 # Recuperar infraestructura de producción sin exponer secretos
 
-Estado: **BLOQUEADA HASTA FUSIONAR ESTE PR**
+Estado: **VALIDACION**
 
 Este procedimiento recupera desde el servidor los archivos productivos que hoy no están en Git. No copia `.env.production`, certificados ni volúmenes; tampoco inicia o modifica contenedores, ejecuta migraciones ni realiza despliegues. Sólo usa `docker compose config` para validar la definición.
 
@@ -194,6 +194,17 @@ git diff --cached --stat
 ```
 
 Abrir un PR draft. No fusionar ni desplegar hasta revisar variables, volúmenes, `COPY`, healthchecks, cache y el montaje `/etc/letsencrypt:/etc/letsencrypt:ro`.
+
+## Evidencia de recuperación 2026-07-24
+
+- servidor confirmado mediante acceso SSH batch;
+- siete archivos recuperados, sin symlinks;
+- no se copiaron `.env.production`, certificados, volúmenes ni backups;
+- escaneo de secretos correcto;
+- `nginx.prod.conf` coincide byte a byte con `main`;
+- se eliminó del Dockerfile API el arranque con `db push` y seed;
+- Compose, Nginx, builds Docker y headers de cache correctos;
+- pendiente fusionar y repetir desde clon limpio antes de desplegar.
 
 ## Acciones prohibidas durante la recuperación
 
