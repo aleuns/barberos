@@ -19,6 +19,7 @@ import { applyDueSubscriptionTransition } from '../services/account-subscription
 import { applyBenefitCodeToAccount, BenefitCodeValidationError } from '../services/benefit-codes.service';
 import { resolveCommunicationProvider } from '../services/communication-providers.service';
 import { resolvePlanCommercialSnapshot } from '../services/plan-catalog.service';
+import { productProfileAccountInclude, resolveProductProfile } from '../services/product-profile.service';
 import { acceptBarberInvitation, previewBarberInvitation } from '../services/barber-invitations';
 import { awardReferralRewardForEvent, createReferralForNewAccount, ensureReferralCodeForAccount, INVALID_REFERRAL_CODE_MESSAGE, isReferralStorageUnavailable, resolveReferralTrialDays, validateReferralCode } from '../services/referral.service';
 import { getSmtpOperationalStatus } from '../services/smtp-config.service';
@@ -86,9 +87,7 @@ const authAccountInclude: Prisma.CuentaInclude = {
   branding: true,
   subscription: true,
   accessOverlays: activeAccessOverlaysInclude,
-  primarySpecialty: {
-    include: { area: true },
-  },
+  ...productProfileAccountInclude,
 };
 
 const authAccountIncludeFallback: Prisma.CuentaInclude = {
@@ -366,20 +365,7 @@ async function serializeAccount(account: any) {
     accessReason: entitlements?.accessReason ?? null,
     accessSource: entitlements?.accessReason ?? null,
     activeOverlay,
-    productProfile: {
-      specialty: account.primarySpecialty
-        ? {
-            id: account.primarySpecialty.id,
-            slug: account.primarySpecialty.slug,
-            name: account.primarySpecialty.name,
-            area: {
-              id: account.primarySpecialty.area.id,
-              slug: account.primarySpecialty.area.slug,
-              name: account.primarySpecialty.area.name,
-            },
-          }
-        : null,
-    },
+    productProfile: resolveProductProfile(account),
     canConfigureLanding: effectiveFeatures.includes('ACCOUNT_LANDING'),
     canConfigurePublicBooking: effectiveFeatures.includes('PUBLIC_BOOKING'),
     businessName: account.businessName,

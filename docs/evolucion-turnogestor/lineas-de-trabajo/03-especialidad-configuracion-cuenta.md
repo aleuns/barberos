@@ -1,10 +1,12 @@
 # Línea 03 — Especialidad como configuración de cuenta
 
-Estado: **EN VALIDACIÓN**
+Estado: **COMPLETADA**
 
 Rama: `agent/account-specialty-profile`
 
 PR: #6
+
+Integración: `main@fe2c6ff`
 
 Última actualización: 2026-07-24
 
@@ -50,7 +52,7 @@ Conectar la adquisición por especialidad con una configuración real, explícit
 
 ## Pruebas de aceptación
 
-- especialidad activa: se vincula a la cuenta y aparece en registro, refresh y `/auth/me`;
+- especialidad activa: se vincula a la cuenta y aparece en registro, login y `/auth/me`;
 - slug desconocido: `422` y rollback de usuario y cuenta;
 - especialidad o área inactiva: `422` y rollback de usuario y cuenta;
 - registro sin slug: cuenta general sin elección automática;
@@ -73,16 +75,18 @@ Conectar la adquisición por especialidad con una configuración real, explícit
 
 Una primera repetición de la suite API falló en una aserción temporal preexistente de beneficios. La prueba aislada pasó 1/1 y una segunda ejecución completa pasó 25/25. Si reaparece fuera de este entorno, debe tratarse como deuda de estabilidad de la prueba.
 
-## Pendiente antes de integrar
+## Cierre
 
-1. Revisión funcional y de migración de PR #6.
-2. Decidir si el PR sale de borrador.
-3. Integrar sin ampliar el alcance a presets, terminología o UI.
-4. Aplicar la migración y ejecutar smoke de registro, login y `/auth/me` en el entorno de destino.
+PR #6 fue fusionado por squash como `fe2c6ff`. La línea cumplió sus criterios de código y validación sin ampliar el alcance a presets, terminología o UI.
+
+Pendiente operativo no bloqueante para el cierre de código:
+
+1. Aplicar la migración en el entorno de destino.
+2. Ejecutar smoke de registro, login y `/auth/me`.
 
 ## Siguiente slice, después de integrar
 
-Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver. Terminología, módulos, acciones rápidas y presets deben llegar en slices posteriores y separados.
+Completar la [Línea 04 — Resolver central del perfil de producto](./04-resolver-perfil-producto.md). Terminología, módulos, acciones rápidas y presets deben llegar en slices posteriores y separados.
 
 Ver el orden completo en [Plan de ejecución pendiente](../06-plan-de-ejecucion-pendiente.md).
 
