@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **DESPLIEGUE PRODUCTIVO HABILITADO**
+Estado general: **HOTFIX DE MIGRACIONES DOCKER EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -64,6 +64,8 @@ Validación de la línea activa:
 PR #7 fue fusionado como `main@4e0d8aa`; la Línea 04 del resolver quedó completada.
 PR #8 fue fusionado como `main@d39c5f6`; la infraestructura quedó versionada y el gate de clon limpio fue superado.
 
+Durante el despliegue, `prisma migrate status` devolvió `P3015` porque `.dockerignore` excluía también los `migration.sql`. La base no fue modificada, no se ejecutó `migrate deploy` y los contenedores previos continuaron activos. El hotfix agrega la excepción específica y una aserción dentro del build API.
+
 ## Validación ejecutada
 
 - `prisma validate`: correcto;
@@ -83,13 +85,13 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Ejecutar backup productivo y verificar tamaño, gzip y checksum.
-2. Alinear el servidor con `main@d39c5f6`.
+1. Fusionar el hotfix y reconstruir la imagen API.
+2. Confirmar que la imagen contiene los 57 `migration.sql`.
 3. Ejecutar `prisma migrate deploy`, levantar servicios y validar Nginx.
 4. Ejecutar smoke público y de registro, login y `/auth/me`.
 
 ## Próximo paso verificable
-Ejecutar el runbook productivo. El despliegue está habilitado porque la infraestructura fue integrada y validada desde un clon limpio.
+Fusionar el hotfix de contexto Docker y repetir desde el paso de build. El backup ya fue completado y verificado; no avanzar a migraciones hasta comprobar los SQL dentro de la imagen.
 
 Infraestructura ya fusionada en `main`:
 

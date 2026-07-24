@@ -43,6 +43,12 @@ COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/api/prisma apps/api/prisma
 
+# El build debe fallar si `.dockerignore` u otro cambio deja directorios de
+# migración sin su SQL versionado.
+RUN for migration_dir in apps/api/prisma/migrations/*/; do \
+      test -f "${migration_dir}migration.sql"; \
+    done
+
 WORKDIR /app/apps/api
 
 EXPOSE 4000

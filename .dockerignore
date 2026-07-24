@@ -20,6 +20,7 @@ backups
 **/*.backup
 **/*.sql
 **/*.sql.gz
+!apps/api/prisma/migrations/**/migration.sql
 
 apps/api/uploads
 apps/mobile/android/.gradle
