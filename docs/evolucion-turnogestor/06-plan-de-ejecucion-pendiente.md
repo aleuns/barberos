@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-24
 
-Base confirmada: `main@d39c5f6`
+Base confirmada: `main@39010a2`
 
-Línea activa: despliegue productivo de la Línea 05
+Línea activa: B2 y B3 — terminología, módulos y acciones por perfil
 
 ## Objetivo
 
@@ -22,7 +22,9 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #5 — UI foundation y Home | Fusionado en `main` como `e4df4c3` | Conservar QA Android como riesgo residual; no reabrir el PR |
 | PR #6 — especialidad principal de cuenta | Fusionado en `main` como `fe2c6ff` | Aplicar migración y smoke en el entorno de destino |
 | PR #7 — resolver de perfil | Fusionado en `main` como `4e0d8aa` | Continuar terminología y módulos en una línea posterior |
-| PR #8 — infraestructura productiva reproducible | Fusionado en `main` como `d39c5f6` | Ejecutar backup, migraciones, despliegue y smoke |
+| PR #8 — infraestructura productiva reproducible | Fusionado en `main` como `d39c5f6` | Línea completada en producción |
+| PR #10 — migraciones dentro de la imagen API | Fusionado en `main` como `b29504c` | Gate permanente de 57/57 migraciones |
+| PR #11 y #12 — renovación TLS webroot | Fusionados en `main` hasta `39010a2` | Renovación automática validada |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -30,17 +32,17 @@ La rama histórica de PR #5 contiene commits posteriores al squash merge. No deb
 
 ```mermaid
 flowchart TD
-    A["A1. Revisar e integrar PR #6"]
-    B["A2. Aplicar migración y smoke de sesión"]
-    C["B1. Centralizar resolución de ProductProfile"]
+    A["A. Fundación de cuenta ✅"]
+    B["Producción y smoke ✅"]
+    C["B1. Resolver ProductProfile ✅"]
     D["B2. Resolver terminología y módulos"]
     E["B3. Diseñar presets versionados e idempotentes"]
     F["B4. Construir onboarding y cambio controlado de especialidad"]
     G["B5. Consumir el perfil en Home y Agenda"]
     H["C1. Slice mobile de Agenda y Detalle"]
     I["C2. QA Android de Home y flujos nuevos"]
-    J["D1. Recuperar Compose y Dockerfiles productivos"]
-    K["D2. Probar reconstrucción desde clon limpio"]
+    J["D. Infraestructura reproducible ✅"]
+    K["Deploy, migración y TLS ✅"]
     L["E1. Definir permisos, privacidad y auditoría"]
     M["E2. Registro de atención y formularios"]
 
@@ -64,8 +66,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | ID | Tarea | Estado | Evidencia de salida |
 |---|---|---|---|
 | A1 | Revisión final e integración de PR #6 | COMPLETADA | Squash merge `fe2c6ff` |
-| A2 | Aplicar la migración aditiva en el entorno de destino | LISTA | Migración aplicada sin pérdida; cuenta general y cuenta con especialidad operativas |
-| A3 | Smoke de registro, login y `/auth/me` | LISTA | `productProfile` estable en los tres recorridos |
+| A2 | Aplicar la migración aditiva en el entorno de destino | COMPLETADA | `20260718180000_link_account_primary_specialty` aplicada |
+| A3 | Smoke de registro, login y `/auth/me` | COMPLETADA | Perfil `psicologia` estable y tenant temporal eliminado |
 
 ### B — Convertir la especialidad en configuración útil
 
@@ -95,6 +97,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | D1 | Recuperar y versionar Compose, Dockerfiles, `.dockerignore` y configuración permitida | COMPLETADA | PR #8, `d39c5f6` |
 | D2 | Validar Nginx, cache y variables requeridas sin incorporar secretos | COMPLETADA | Compose, `nginx -t` y headers correctos |
 | D3 | Reconstruir desde un clon limpio | COMPLETADA | Clon limpio de `d39c5f6`; builds y runtime correctos |
+| D4 | Desplegar migración y ejecutar smoke | COMPLETADA | Producción `39010a2`; 14/14 y auth smoke correctos |
+| D5 | Automatizar renovación TLS | COMPLETADA | Dos certificados webroot; dry-run correcto |
 
 ### E — Condiciones previas de TurnoConsulta
 
@@ -118,6 +122,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Desplegar `main` con backup, `prisma migrate deploy` y smoke.
-2. Registrar la evidencia productiva y cerrar la Línea 05.
-3. Después retomar terminología/módulos y QA Android en líneas separadas.
+1. Implementar B2 y B3 como contratos compartidos con fallback general.
+2. Ejecutar QA Android de Home como línea separada.
+3. Diseñar B4 — presets versionados e idempotentes— antes del onboarding.

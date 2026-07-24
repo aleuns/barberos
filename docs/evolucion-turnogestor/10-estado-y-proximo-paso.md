@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **RENOVACIÓN TLS EN VALIDACIÓN**
+Estado general: **INFRAESTRUCTURA COMPLETADA; TERMINOLOGÍA Y MÓDULOS SIGUIENTES**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,7 +38,7 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: Línea 05 integrada en `main@d39c5f6`
+Rama: Línea 05 completada en producción con `main@39010a2`
 
 Objetivo: recuperar y versionar la infraestructura productiva necesaria para habilitar un despliegue reproducible y aplicar de forma segura la migración de PR #6.
 
@@ -72,6 +72,8 @@ El dry-run TLS posterior detectó dos configuraciones no renovables automáticam
 
 La primera solicitud webroot no emitió certificados porque el redirect HTTP a nivel `server` tenía precedencia sobre el challenge. El hotfix mueve el redirect a `location /` y exige un preflight HTTP 200 sin seguir redirecciones.
 
+PR #11 y PR #12 quedaron integrados hasta `main@39010a2`. Los 12 hostnames respondieron el challenge con HTTP 200 sin redirects. Barberos.Fashion fue reemitido con cuatro SAN exactos y TurnoGestor con ocho; ambos vencen el 2026-10-22, usan `webroot`, conservan deploy hook y superaron el dry-run. El smoke final volvió a pasar 14/14.
+
 ## Validación ejecutada
 
 - `prisma validate`: correcto;
@@ -91,13 +93,12 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Fusionar y desplegar el challenge ACME por `webroot`.
-2. Reemitir Barberos.Fashion sin wildcard y TurnoGestor con sus ocho SAN.
-3. Verificar deploy hook y `certbot renew --dry-run`.
-4. Registrar evidencia y cerrar la Línea 05.
+1. Definir terminología visible con fallback general.
+2. Definir módulos y acciones rápidas por perfil sin reemplazar permisos.
+3. Mantener QA Android y presets en líneas separadas.
 
 ## Próximo paso verificable
-Completar la migración TLS a `webroot` y demostrar renovación automática sin interrumpir el gateway.
+Crear la siguiente línea para B2/B3 y adoptar sus contratos en un consumidor acotado, sin adelantar presets ni onboarding.
 
 Infraestructura ya fusionada en `main`:
 
@@ -106,13 +107,13 @@ Infraestructura ya fusionada en `main`:
 - hay documentación para proteger backups y secretos;
 - el smoke público de dominios quedó incorporado a la línea principal.
 
-La línea activa es infraestructura reproducible. No incorporar terminología, presets, UI, secretos ni cambios de datos.
+La infraestructura reproducible quedó completada. La siguiente línea puede incorporar terminología y módulos, pero no presets, onboarding ni cambios destructivos de datos.
 
 ## Próximo paso de producto
 
-1. Habilitar el despliegue reproducible y aplicar la migración pendiente.
-2. Definir terminología y módulos como contratos separados.
-3. Diseñar presets versionados antes de construir el onboarding.
+1. Definir terminología y módulos como contratos separados.
+2. Diseñar presets versionados antes de construir el onboarding.
+3. Ejecutar QA Android real como carril independiente.
 
 El backlog, el diagrama de dependencias y los carriles paralelos están en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).
 
