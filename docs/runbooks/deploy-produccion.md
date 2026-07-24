@@ -1,8 +1,8 @@
 # Despliegue de producción
 
-Estado: **BLOQUEADA**
+Estado: **BLOQUEADA HASTA FUSIÓN Y CLON LIMPIO**
 
-Este runbook describe el flujo objetivo. **No debe ejecutarse todavía desde un clon limpio**: `docker-compose.prod.yml`, los Dockerfiles, `.dockerignore` y los Nginx internos usados por producción aún no están versionados.
+Este runbook describe el flujo objetivo. Los archivos productivos permitidos fueron recuperados y validados en `agent/infra-production-files`, pero **no debe ejecutarse todavía** hasta fusionar esa rama y repetir Compose, builds y Nginx desde un clon limpio.
 
 El bloqueo se levanta únicamente cuando esos archivos sean recuperados mediante [recuperar-infra-produccion.md](./recuperar-infra-produccion.md), revisados sin secretos, fusionados y validados desde un clon nuevo.
 

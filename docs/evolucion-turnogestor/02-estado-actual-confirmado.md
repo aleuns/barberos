@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-24
 
 Rama base relevada: main
 
-Commit base de corte: fe2c6fffb42c099dc3e8a0055f7ab28c4f860132
+Commit base de corte: 4e0d8aab7a21ac8d7fbaa894fbdfc8e766c2589d
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -119,6 +119,8 @@ Integrado en `main` mediante PR #6 y `fe2c6ff`:
 - compatibilidad con cuentas generales sin especialidad.
 
 La migración completa fue validada desde cero sobre PostgreSQL temporal. Su aplicación y el smoke de sesión en el entorno de destino continúan pendientes y no se presentan como despliegue confirmado.
+
+Integrado mediante PR #7 y `4e0d8aa`, la API usa un único resolver para producir `ResolvedProductProfile` y valida la salida contra el contrato compartido.
 
 ## Deuda documental
 

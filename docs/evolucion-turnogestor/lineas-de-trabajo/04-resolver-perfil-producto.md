@@ -1,10 +1,14 @@
 # Línea 04 — Resolver central del perfil de producto
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Rama: `agent/product-profile-resolver`
 
 Base: `main@fe2c6ff`
+
+PR: #7
+
+Integración: `main@4e0d8aa`
 
 Última actualización: 2026-07-24
 
@@ -55,4 +59,4 @@ Hacer que la API produzca `ResolvedProductProfile` desde un único resolver, val
 
 ## Próximo paso verificable
 
-Revisar que el diff no incluya terminología, presets, UI ni cambios de datos. Después publicar la rama como un PR separado.
+Continuar con terminología y módulos en una línea separada después de resolver el bloqueo operativo de infraestructura.
