@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-24
 
-Base confirmada: `main@e4df4c3`
+Base confirmada: `main@fe2c6ff`
 
-Línea activa: PR #6, rama `agent/account-specialty-profile`
+Línea activa: rama `agent/product-profile-resolver`
 
 ## Objetivo
 
@@ -20,7 +20,7 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 |---|---|---|
 | PR #4 — reproducibilidad y runbooks | Fusionado en `main` como `b25722c` | Mantener la recuperación completa de infraestructura como carril separado |
 | PR #5 — UI foundation y Home | Fusionado en `main` como `e4df4c3` | Conservar QA Android como riesgo residual; no reabrir el PR |
-| PR #6 — especialidad principal de cuenta | Abierto, borrador, mergeable | Revisar, sacar de borrador e integrar después de confirmar el contrato y la migración |
+| PR #6 — especialidad principal de cuenta | Fusionado en `main` como `fe2c6ff` | Aplicar migración y smoke en el entorno de destino |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -42,7 +42,8 @@ flowchart TD
     L["E1. Definir permisos, privacidad y auditoría"]
     M["E2. Registro de atención y formularios"]
 
-    A --> B --> C
+    A --> B
+    A --> C
     C --> D
     C --> E
     D --> F
@@ -60,7 +61,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 | ID | Tarea | Estado | Evidencia de salida |
 |---|---|---|---|
-| A1 | Revisión final de PR #6 y cambio de borrador a listo para revisión | VALIDACION | Diff temático, checks registrados y decisión de merge |
+| A1 | Revisión final e integración de PR #6 | COMPLETADA | Squash merge `fe2c6ff` |
 | A2 | Aplicar la migración aditiva en el entorno de destino | LISTA | Migración aplicada sin pérdida; cuenta general y cuenta con especialidad operativas |
 | A3 | Smoke de registro, login y `/auth/me` | LISTA | `productProfile` estable en los tres recorridos |
 
@@ -68,7 +69,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
-| B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | PROPUESTA | A2 |
+| B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | VALIDACION | Pruebas focales y suite de registro correctas |
 | B2 | Definir terminología visible por perfil, con fallback general | PROPUESTA | B1 |
 | B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | PROPUESTA | B1 |
 | B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | PROPUESTA | B1 |
@@ -115,6 +116,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Completar revisión y merge de PR #6 sin agregar presets ni UI.
-2. Abrir una línea separada para centralizar la resolución del contrato compartido `ResolvedProductProfile`.
+1. Completar y publicar la Línea 04 del resolver central.
+2. Aplicar la migración de PR #6 y ejecutar smoke de sesión en el entorno de destino.
 3. En paralelo, ejecutar QA Android de PR #5 o continuar la recuperación reproducible de producción, sin mezclar esos cambios con configuración de especialidad.

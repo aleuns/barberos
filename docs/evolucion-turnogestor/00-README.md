@@ -48,7 +48,7 @@ Antes de modificar código relacionado con esta evolución:
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
 | decisiones/ | Decisiones arquitectónicas duraderas; incluye ADR-002 de dominios y verticales | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas; la línea 03 cubre especialidad y configuración de cuenta | Durante cada iniciativa |
+| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas; la línea 04 cubre el resolver central del perfil de producto | Durante cada iniciativa |
 
 ## Estados admitidos
 

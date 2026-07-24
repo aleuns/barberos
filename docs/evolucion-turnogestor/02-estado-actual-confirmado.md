@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-24
 
 Rama base relevada: main
 
-Commit base de corte: e4df4c3779b27fcb17bcfe8a2c20871dca77a71d
+Commit base de corte: fe2c6fffb42c099dc3e8a0055f7ab28c4f860132
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -108,11 +108,9 @@ Pendiente de relevar:
 - PR #4, fusionado como `b25722c`, agregó protecciones, runbooks y smoke tests públicos.
 - La reconstrucción completa desde un clon limpio sigue pendiente hasta versionar los archivos productivos permitidos que aún viven fuera del repositorio.
 
-## Configuración de cuenta en rama
+## Configuración de cuenta
 
-PR #6 permanece abierto y en borrador sobre `agent/account-specialty-profile`. No forma parte todavía del estado confirmado de `main`.
-
-La rama implementa como candidato:
+Integrado en `main` mediante PR #6 y `fe2c6ff`:
 
 - `Cuenta.primarySpecialtyId`;
 - origen comercial mediante `MarketingAttribution.acquisitionSiteId`;
@@ -120,7 +118,7 @@ La rama implementa como candidato:
 - `productProfile` en registro, login y `/auth/me`;
 - compatibilidad con cuentas generales sin especialidad.
 
-La evidencia y el alcance están registrados en la Línea 03. Hasta su merge, estas capacidades deben describirse como implementación en rama, no como estado productivo.
+La migración completa fue validada desde cero sobre PostgreSQL temporal. Su aplicación y el smoke de sesión en el entorno de destino continúan pendientes y no se presentan como despliegue confirmado.
 
 ## Deuda documental
 
@@ -142,4 +140,4 @@ La evidencia y el alcance están registrados en la Línea 03. Hasta su merge, es
 
 ## Próximo relevamiento
 
-Después de integrar PR #6, comprobar la migración y el contrato de sesión en el entorno de destino. Luego centralizar la resolución del `ResolvedProductProfile` compartido y relevar definiciones duplicadas de terminología, módulos y acciones antes de implementar presets u onboarding.
+Comprobar la migración y el contrato de sesión en el entorno de destino. En paralelo, completar la Línea 04 para centralizar la resolución del `ResolvedProductProfile` compartido antes de implementar terminología, módulos, acciones, presets u onboarding.

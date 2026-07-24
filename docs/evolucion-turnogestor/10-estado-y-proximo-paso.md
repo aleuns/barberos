@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **ESPECIALIDAD POR CUENTA EN VALIDACIÓN**
+Estado general: **RESOLVER DE PERFIL EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -24,19 +24,39 @@ Estado general: **ESPECIALIDAD POR CUENTA EN VALIDACIÓN**
 - Nueva venta se habilita con la política compartida `sales`, sin duplicar roles;
 - los handlers de acciones de Home son exhaustivos por identificador.
 
-## Hechos implementados en la línea activa
+## Especialidad por cuenta confirmada en `main`
 
-Rama de producto en validación: `agent/account-specialty-profile`
+PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
-Alcance candidato: convertir la especialidad de adquisición en configuración real y opcional de la cuenta, sin presets, formularios adaptativos ni cambios visuales todavía.
-
-- `Cuenta.primarySpecialtyId` pasa a ser un dato opcional de configuración.
+- `Cuenta.primarySpecialtyId` es un dato opcional de configuración.
 - el registro público puede persistir `specialtySlug` válida y asociarla a la cuenta creada.
 - `MarketingAttribution.acquisitionSiteId` conserva el sitio comercial de origen.
 - el perfil de producto de la sesión devuelve especialidad y área cuando existen.
 - las altas generales siguen funcionando sin especialidad.
 - una especialidad inválida, inactiva o perteneciente a un área inactiva devuelve `422 INVALID_SPECIALTY`.
 - el alta inválida no debe dejar usuario, cuenta ni atribución parcialmente creados.
+
+## Línea activa
+
+Rama: `agent/product-profile-resolver`
+
+Objetivo: extraer desde `auth.ts` un único resolver API que produzca el contrato compartido `ResolvedProductProfile`, sin ampliar todavía el perfil con terminología, módulos, acciones o presets.
+
+Implementado en la rama:
+
+- `productProfileAccountInclude` centraliza la relación Prisma necesaria;
+- `resolveProductProfile()` proyecta y valida la salida con `resolvedProductProfileSchema`;
+- `auth.ts` dejó de construir manualmente el perfil;
+- cuenta general y cuenta con especialidad están cubiertas por pruebas puras.
+
+Validación de la línea activa:
+
+- build de shared: correcto;
+- generación de Prisma Client: correcta;
+- build de API: correcto;
+- pruebas del resolver: 2/2;
+- suite focal de registro, login y `/auth/me`: 25/25;
+- `git diff --check`: correcto.
 
 ## Validación ejecutada
 
@@ -57,13 +77,13 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Revisar PR #6 y decidir si sale de borrador.
-2. Integrarlo sin agregar presets, terminología o UI al mismo PR.
-3. Aplicar la migración y ejecutar un smoke de registro, login y `/auth/me` en el entorno de destino.
-4. Abrir una línea separada para centralizar la resolución de `ResolvedProductProfile`.
+1. Revisar y publicar el resolver central como un PR separado.
+2. Aplicar la migración de PR #6 en el entorno de destino.
+3. Ejecutar smoke de registro, login y `/auth/me` después del despliegue.
+4. Relevar terminología y módulos sólo después de estabilizar el resolver.
 
 ## Próximo paso verificable
-Completar la revisión de PR #6 y su integración. Después, aplicar la migración y verificar el contrato de sesión antes de iniciar presets u onboarding.
+Publicar la Línea 04 sin ampliar su alcance. La aplicación de la migración y el smoke del entorno de destino avanzan como validación operativa separada.
 
 Infraestructura ya fusionada en `main`:
 
@@ -72,13 +92,13 @@ Infraestructura ya fusionada en `main`:
 - hay documentación para proteger backups y secretos;
 - el smoke público de dominios quedó incorporado a la línea principal.
 
-La línea activa de esta rama es perfil de especialidad por cuenta. No reabrir aquí la discusión de infraestructura o fundación UI salvo para reflejar su estado ya confirmado en `main`.
+La línea activa es el resolver del perfil de producto. No incorporar terminología, presets, UI, infraestructura ni cambios de datos.
 
 ## Próximo paso de producto
 
-1. Integrar el primer slice de especialidad como configuración opcional de cuenta.
-2. Centralizar el perfil resuelto y sus fallbacks.
-3. Definir terminología, módulos y presets antes de construir el onboarding.
+1. Centralizar el perfil resuelto y sus fallbacks.
+2. Definir terminología y módulos como contratos separados.
+3. Diseñar presets versionados antes de construir el onboarding.
 
 El backlog, el diagrama de dependencias y los carriles paralelos están en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).
 
