@@ -1,6 +1,6 @@
 # Línea 05 — Infraestructura de producción reproducible
 
-Estado: **VALIDACION OPERATIVA**
+Estado: **HOTFIX EN VALIDACIÓN**
 
 Rama: `agent/infra-production-files`
 
@@ -54,14 +54,26 @@ Recuperar del servidor únicamente la infraestructura productiva permitida, elim
 - repetición completa desde un clon limpio de `main@d39c5f6`: correcta;
 - `git diff --check`: correcto.
 
+## Hallazgo durante el despliegue
+
+El 2026-07-24, `prisma migrate status` detuvo el despliegue con `P3015` antes de modificar la base. La regla `**/*.sql` de `.dockerignore` también excluía los 57 `migration.sql` versionados.
+
+El hotfix:
+
+- conserva la exclusión general de dumps SQL;
+- incorpora únicamente `apps/api/prisma/migrations/**/migration.sql`;
+- hace fallar el build API si cualquier directorio de migración queda sin su archivo.
+
+Los contenedores anteriores continuaron activos; `migrate deploy` y el reinicio no se ejecutaron.
+
 ## Deuda detectada
 
 `npm ci` informa vulnerabilidades en el lockfile existente. No se ejecuta `npm audit fix --force` dentro de esta línea porque alteraría dependencias y alcance sin revisión.
 
 ## Pendiente antes de completar
 
-1. Ejecutar backup productivo y comprobar integridad.
-2. Alinear el servidor con `main`.
+1. Validar y fusionar el hotfix de migraciones en imagen.
+2. Reconstruir la imagen API y comprobar los 57 SQL.
 3. Ejecutar `prisma migrate deploy`, levantar servicios y completar el smoke.
 4. Registrar commit desplegado, migraciones y evidencia final.
 

@@ -119,6 +119,27 @@ docker compose \
 Ejecutar únicamente migraciones versionadas:
 
 ```bash
+expected_migrations="$(
+  find "$repo/apps/api/prisma/migrations" \
+    -mindepth 2 -maxdepth 2 -type f -name migration.sql |
+    wc -l
+)"
+
+image_migrations="$(
+  docker compose \
+    --project-directory "$repo" \
+    -f "$compose" \
+    --env-file "$env_file" \
+    run --rm api \
+    sh -c 'find prisma/migrations -mindepth 2 -maxdepth 2 -type f -name migration.sql | wc -l'
+)"
+
+test "$expected_migrations" -gt 0
+test "$image_migrations" -eq "$expected_migrations" || {
+  echo "STOP: la imagen contiene $image_migrations migraciones y Git contiene $expected_migrations" >&2
+  exit 1
+}
+
 docker compose \
   --project-directory "$repo" \
   -f "$compose" \
