@@ -1,10 +1,14 @@
 # Línea 07 — Presets de servicios versionados
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Rama: `agent/versioned-service-presets`
 
 Base: `main@fc57e3d`
+
+PR: #15
+
+Integración: `main@2793d39`
 
 ## Alcance
 

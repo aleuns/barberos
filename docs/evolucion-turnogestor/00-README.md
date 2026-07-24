@@ -48,7 +48,7 @@ Antes de modificar código relacionado con esta evolución:
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
 | decisiones/ | Decisiones arquitectónicas duraderas; ADR-004 define presets aditivos e idempotentes | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas; la línea 07 cubre presets de servicios versionados | Durante cada iniciativa |
+| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas; la línea 07 registra presets versionados completados | Durante cada iniciativa |
 
 ## Estados admitidos
 

@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-24
 
-Base confirmada: `main@39010a2`
+Base confirmada: `main@2793d39`
 
-Línea activa: Línea 07 en `agent/versioned-service-presets`
+Línea activa: persistencia y aplicación idempotente de presets
 
 ## Objetivo
 
@@ -76,8 +76,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | COMPLETADA | Squash merge `4e0d8aa` |
 | B2 | Definir terminología visible por perfil, con fallback general | COMPLETADA | PR #14, `fc57e3d` |
 | B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | COMPLETADA | PR #14 y ADR-003 |
-| B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | VALIDACION | Catálogo compartido y ADR-004 |
-| B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | VALIDACION | ADR-004 conserva datos y aplica presets de forma opt-in |
+| B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | COMPLETADA | PR #15, `2793d39` |
+| B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | COMPLETADA | ADR-004 conserva datos y aplica presets de forma opt-in |
 | B6 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B5 |
 | B7 | Adaptar Home y Agenda como primeros consumidores reales | PROPUESTA | B2, B3, B6 |
 
@@ -122,6 +122,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Publicar la Línea 07 sin agregar persistencia ni onboarding.
-2. Diseñar el slice de persistencia/aplicación idempotente.
+1. Diseñar el slice de persistencia/aplicación idempotente.
+2. Construir onboarding sólo después de integrar esa procedencia.
 3. Retomar QA Android cuando exista un dispositivo conectado.

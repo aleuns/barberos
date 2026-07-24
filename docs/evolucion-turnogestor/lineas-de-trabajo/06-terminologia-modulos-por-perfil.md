@@ -1,10 +1,14 @@
 # Línea 06 — Terminología, módulos y acciones por perfil
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Rama: `agent/product-profile-terminology-modules`
 
 Base: `main@14e14f5`
+
+PR: #14
+
+Integración: `main@fc57e3d`
 
 Última actualización: 2026-07-24
 
