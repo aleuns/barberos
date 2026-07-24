@@ -47,8 +47,8 @@ Antes de modificar código relacionado con esta evolución:
 | 06-plan-de-ejecucion-pendiente.md | Backlog secuenciado y dependencias entre líneas | Al integrar una línea o cambiar las próximas tres acciones |
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
-| decisiones/ | Decisiones arquitectónicas duraderas; ADR-003 separa perfil de producto y permisos | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas; la línea 06 cubre terminología y navegación por perfil | Durante cada iniciativa |
+| decisiones/ | Decisiones arquitectónicas duraderas; ADR-004 define presets aditivos e idempotentes | Una entrada por decisión relevante |
+| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas; la línea 07 cubre presets de servicios versionados | Durante cada iniciativa |
 
 ## Estados admitidos
 

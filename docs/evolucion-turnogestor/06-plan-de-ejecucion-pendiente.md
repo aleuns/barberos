@@ -6,7 +6,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Base confirmada: `main@39010a2`
 
-Línea activa: Línea 06 en `agent/product-profile-terminology-modules`
+Línea activa: Línea 07 en `agent/versioned-service-presets`
 
 ## Objetivo
 
@@ -74,10 +74,10 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
 | B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | COMPLETADA | Squash merge `4e0d8aa` |
-| B2 | Definir terminología visible por perfil, con fallback general | VALIDACION | Contrato y resolver central implementados |
-| B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | VALIDACION | Prioridad separada de autorización mediante ADR-003 |
-| B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | PROPUESTA | B1 |
-| B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | PROPUESTA | B2, B3, B4 |
+| B2 | Definir terminología visible por perfil, con fallback general | COMPLETADA | PR #14, `fc57e3d` |
+| B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | COMPLETADA | PR #14 y ADR-003 |
+| B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | VALIDACION | Catálogo compartido y ADR-004 |
+| B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | VALIDACION | ADR-004 conserva datos y aplica presets de forma opt-in |
 | B6 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B5 |
 | B7 | Adaptar Home y Agenda como primeros consumidores reales | PROPUESTA | B2, B3, B6 |
 
@@ -85,7 +85,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
-| C1 | QA de Home en Android real | LISTA | Ninguna; deuda residual de PR #5 |
+| C1 | QA de Home en Android real | BLOQUEADA | `adb devices -l` sin dispositivo conectado el 2026-07-24 |
 | C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | PROPUESTA | Fundamentos ya fusionados |
 | C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | PROPUESTA | C2 |
 | C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | PROPUESTA | C2 |
@@ -122,6 +122,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Completar validación y publicar la Línea 06 sin sumar consumidores UI.
-2. Ejecutar QA Android de Home como línea separada.
-3. Diseñar B4 — presets versionados e idempotentes— antes del onboarding.
+1. Publicar la Línea 07 sin agregar persistencia ni onboarding.
+2. Diseñar el slice de persistencia/aplicación idempotente.
+3. Retomar QA Android cuando exista un dispositivo conectado.
