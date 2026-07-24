@@ -5,6 +5,7 @@ import {
   buildReferralInvitationPath,
   buildReferralPlanSelectionPath,
   buildRegisterPath,
+  registerSchema,
   resolveRegisterEntry,
   resolveRegisterPlanParam,
 } from './index';
@@ -49,6 +50,17 @@ test('buildRegisterPath agrega specialty normalizada sin romper campaign ni bene
   );
 });
 
+test('buildRegisterPath preserva el sitio de adquisición validado', () => {
+  assert.equal(
+    buildRegisterPath({
+      plan: 'PROFESSIONAL',
+      specialtySlug: 'Psicología',
+      acquisitionSiteId: 'consulta',
+    }),
+    '/register?plan=pro&specialty=psicologia&site=consulta',
+  );
+});
+
 test('resolveRegisterEntry devuelve specialtySlug normalizada y descarta URLs completas', () => {
   const validEntry = resolveRegisterEntry('?plan=pro&specialty=Manicur%C3%ADa%20y%20u%C3%B1as&campaign=SEO_MANICURIA');
   assert.equal(validEntry.specialtySlug, 'manicuria-y-unas');
@@ -56,6 +68,27 @@ test('resolveRegisterEntry devuelve specialtySlug normalizada y descarta URLs co
 
   const invalidEntry = resolveRegisterEntry('?specialty=https://example.com/depilacion');
   assert.equal(invalidEntry.specialtySlug, '');
+});
+
+test('resolveRegisterEntry acepta sólo sitios públicos conocidos', () => {
+  assert.equal(resolveRegisterEntry('?site=salon').acquisitionSiteId, 'salon');
+  assert.equal(resolveRegisterEntry('?site=desconocido').acquisitionSiteId, null);
+});
+
+test('registerSchema acepta sitios conocidos y rechaza valores fuera del registro público', () => {
+  const basePayload = {
+    nombre: 'Alejandro',
+    apellido: 'Moreno',
+    email: 'alejandro@example.com',
+    telefono: '29044843',
+    businessName: 'Cuenta Demo',
+    countryCode: 'AR',
+    plan: 'INITIAL' as const,
+    password: 'secret123',
+  };
+
+  assert.equal(registerSchema.safeParse({ ...basePayload, acquisitionSiteId: 'consulta' }).success, true);
+  assert.equal(registerSchema.safeParse({ ...basePayload, acquisitionSiteId: 'desconocido' }).success, false);
 });
 
 test('buildReferralInvitationPath apunta a la landing y no directo al registro', () => {

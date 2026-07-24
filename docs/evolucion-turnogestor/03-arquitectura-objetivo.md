@@ -37,6 +37,20 @@ La identidad pública se resuelve desde un registro compartido. Landing y API so
 
 ## Configuración de cuenta
 
+### Primer contrato persistente
+
+La primera porción de este contrato se implementa sin duplicar el catálogo SEO ni convertir los parámetros comerciales en configuración implícita:
+
+- `Cuenta.primarySpecialtyId` referencia opcionalmente una `Specialty` activa;
+- el registro sólo vincula la especialidad cuando el `specialtySlug` recibido identifica una especialidad activa dentro de un área activa;
+- `MarketingAttribution.specialtySlug` conserva el valor comercial original de las altas válidas;
+- `MarketingAttribution.acquisitionSiteId` registra si la adquisición llegó desde TurnoGestor, TurnoSalón o TurnoConsulta;
+- la sesión expone un `productProfile` resuelto con especialidad y área, o `null` para una cuenta general;
+- un registro sin especialidad no adivina una configuración ni toma la primera opción del catálogo;
+- un slug desconocido, una especialidad inactiva o un área inactiva rechazan el alta con `422` y rollback completo.
+
+La atribución responde **de dónde vino la cuenta**. `primarySpecialtyId` responde **cómo se configura el producto**. Son datos relacionados, pero no intercambiables.
+
 La elección de especialidad debería poder determinar progresivamente:
 
 - terminología visible;
@@ -51,6 +65,8 @@ La elección de especialidad debería poder determinar progresivamente:
 - contenido público.
 
 La especialidad no debe crear bifurcaciones distribuidas por el código. Debe resolverse desde un contrato central.
+
+El contrato inicial y sus límites están detallados en [Línea 03 — Especialidad como configuración de cuenta](lineas-de-trabajo/03-especialidad-configuracion-cuenta.md).
 
 ## Evolución de dominio
 

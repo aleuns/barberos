@@ -128,6 +128,35 @@ async function cleanupRegisterResult(ids: { userId?: string; accountId?: string 
   }
 }
 
+async function createSpecialtyFixture(input?: {
+  specialtyStatus?: 'ACTIVE' | 'INACTIVE';
+  areaStatus?: 'ACTIVE' | 'INACTIVE';
+}) {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const area = await prisma.specialtyArea.create({
+    data: {
+      slug: `area-register-${suffix}`,
+      name: `Área registro ${suffix}`,
+      status: input?.areaStatus ?? 'ACTIVE',
+    },
+  });
+  const specialty = await prisma.specialty.create({
+    data: {
+      areaId: area.id,
+      slug: `specialty-register-${suffix}`,
+      name: `Especialidad registro ${suffix}`,
+      status: input?.specialtyStatus ?? 'ACTIVE',
+    },
+  });
+
+  return { area, specialty };
+}
+
+async function cleanupSpecialtyFixture(fixture: Awaited<ReturnType<typeof createSpecialtyFixture>>) {
+  await prisma.specialty.deleteMany({ where: { id: fixture.specialty.id } });
+  await prisma.specialtyArea.deleteMany({ where: { id: fixture.area.id } });
+}
+
 async function createMarketingCampaignFixture(input: {
   code?: string;
   name?: string;
@@ -695,7 +724,7 @@ test('register links prospect to created account and persists attribution with n
         plan: 'PROFESSIONAL',
         password: 'secret123',
         campaignCode: 'BAHIA2026',
-        specialtySlug: 'depilacion-cera',
+        specialtySlug: 'depilacion-con-cera',
         prospectId: prospect.id,
         benefitCode: 'LANDING30',
         utmSource: 'instagram',
@@ -733,7 +762,7 @@ test('register links prospect to created account and persists attribution with n
     assert.equal(attribution.benefitCodeId, benefitFixture.codeId);
     assert.equal(attribution.rawCampaignCode, 'BAHIA2026');
     assert.equal(attribution.rawBenefitCode, 'LANDING30');
-    assert.equal(attribution.specialtySlug, 'depilacion-cera');
+    assert.equal(attribution.specialtySlug, 'depilacion-con-cera');
     assert.equal(attribution.utmSource, 'instagram');
     assert.equal(attribution.utmMedium, 'dm');
     assert.equal(attribution.utmCampaign, 'BAHIA2026');
@@ -884,6 +913,209 @@ test('register descarta specialty inválida sin romper el alta', async () => {
   } finally {
     await cleanupRegisterResult(createdIds);
     await cleanupBenefitCodeFixture(benefitFixture);
+    await app.close();
+  }
+});
+
+test('register vincula una specialty activa y la devuelve en registro, login y /auth/me', async () => {
+  const app = await buildServer();
+  const fixture = await createSpecialtyFixture();
+  const email = `register-active-specialty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Specialty Activa',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        specialtySlug: fixture.specialty.slug,
+        acquisitionSiteId: 'consulta',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json();
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+    assert.equal(body.account.productProfile.specialty.id, fixture.specialty.id);
+    assert.equal(body.account.productProfile.specialty.slug, fixture.specialty.slug);
+    assert.equal(body.account.productProfile.specialty.area.id, fixture.area.id);
+
+    const account = await prisma.cuenta.findUniqueOrThrow({
+      where: { id: body.account.id },
+      select: { primarySpecialtyId: true },
+    });
+    assert.equal(account.primarySpecialtyId, fixture.specialty.id);
+
+    const attribution = await prisma.marketingAttribution.findUniqueOrThrow({
+      where: { accountId: body.account.id },
+      select: { specialtySlug: true, acquisitionSiteId: true },
+    });
+    assert.equal(attribution.specialtySlug, fixture.specialty.slug);
+    assert.equal(attribution.acquisitionSiteId, 'consulta');
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email,
+        password: 'secret123',
+      },
+    });
+    assert.equal(login.statusCode, 200);
+    const loginBody = login.json();
+    assert.equal(loginBody.account.productProfile.specialty.id, fixture.specialty.id);
+
+    const currentSession = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${loginBody.token}` },
+    });
+    assert.equal(currentSession.statusCode, 200);
+    assert.equal(currentSession.json().account.productProfile.specialty.id, fixture.specialty.id);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupSpecialtyFixture(fixture);
+    await app.close();
+  }
+});
+
+test('register rechaza specialty desconocida y revierte usuario y cuenta', async () => {
+  const app = await buildServer();
+  const unknownSlug = `specialty-unknown-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const email = `register-unknown-specialty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Specialty Desconocida',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        specialtySlug: unknownSlug,
+      },
+    });
+
+    assert.equal(response.statusCode, 422);
+    const body = response.json();
+    assert.equal(body.code, 'INVALID_SPECIALTY');
+    assert.equal(await prisma.usuario.count({ where: { email } }), 0);
+    assert.equal(await prisma.cuenta.count({ where: { owner: { email } } }), 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('register rechaza specialty inactiva y revierte usuario y cuenta', async () => {
+  const app = await buildServer();
+  const fixture = await createSpecialtyFixture({ specialtyStatus: 'INACTIVE' });
+  const email = `register-inactive-specialty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Specialty Inactiva',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        specialtySlug: fixture.specialty.slug,
+      },
+    });
+
+    assert.equal(response.statusCode, 422);
+    const body = response.json();
+    assert.equal(body.code, 'INVALID_SPECIALTY');
+    assert.equal(await prisma.usuario.count({ where: { email } }), 0);
+    assert.equal(await prisma.cuenta.count({ where: { owner: { email } } }), 0);
+  } finally {
+    await cleanupSpecialtyFixture(fixture);
+    await app.close();
+  }
+});
+
+test('register rechaza specialty de un área inactiva y revierte usuario y cuenta', async () => {
+  const app = await buildServer();
+  const fixture = await createSpecialtyFixture({ areaStatus: 'INACTIVE' });
+  const email = `register-inactive-area-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta Area Inactiva',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+        specialtySlug: fixture.specialty.slug,
+      },
+    });
+
+    assert.equal(response.statusCode, 422);
+    assert.equal(response.json().code, 'INVALID_SPECIALTY');
+    assert.equal(await prisma.usuario.count({ where: { email } }), 0);
+    assert.equal(await prisma.cuenta.count({ where: { owner: { email } } }), 0);
+  } finally {
+    await cleanupSpecialtyFixture(fixture);
+    await app.close();
+  }
+});
+
+test('register general no adivina ni hereda specialty aunque exista catálogo activo', async () => {
+  const app = await buildServer();
+  const fixture = await createSpecialtyFixture();
+  const email = `register-no-specialty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  let createdIds: { userId?: string; accountId?: string } | null = null;
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        nombre: 'Alejandro',
+        apellido: 'Moreno',
+        email,
+        telefono: '29044843',
+        businessName: 'Cuenta General',
+        countryCode: 'AR',
+        plan: 'INITIAL',
+        password: 'secret123',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json();
+    createdIds = { userId: body.user?.id, accountId: body.account?.id };
+    assert.equal(body.account.productProfile.specialty, null);
+    assert.equal(
+      (await prisma.cuenta.findUniqueOrThrow({ where: { id: body.account.id }, select: { primarySpecialtyId: true } })).primarySpecialtyId,
+      null,
+    );
+    assert.equal(await prisma.marketingAttribution.count({ where: { accountId: body.account.id } }), 0);
+  } finally {
+    await cleanupRegisterResult(createdIds);
+    await cleanupSpecialtyFixture(fixture);
     await app.close();
   }
 });

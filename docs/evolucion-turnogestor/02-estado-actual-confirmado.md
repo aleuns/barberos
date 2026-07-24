@@ -2,11 +2,11 @@
 
 Estado: **RELEVAMIENTO ACTUALIZADO**
 
-Fecha de corte: 2026-07-18
+Fecha de corte: 2026-07-24
 
 Rama base relevada: main
 
-Commit base de corte: 9f9b10c86726bd249d584dbd5643d6764123258f
+Commit base de corte: e4df4c3779b27fcb17bcfe8a2c20871dca77a71d
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -77,7 +77,15 @@ Pendiente de comprobar:
 
 El repositorio contiene apps/mobile y componentes BF como BFHeader, BFCard, BFEmptyState, BFInlineNotice, BFTextInput y BFStatusBadge. También se confirmaron selección de contexto, inicio del día y venta rápida.
 
-Esto no equivale todavía a un sistema de diseño compartido entre web, landing y móvil.
+Integrado en `main` mediante PR #5 y `e4df4c3`:
+
+- `packages/ui-foundation` con tokens, temas, iconos y contratos de acciones rápidas;
+- adaptador de tema TurnoSalón para los componentes BF;
+- `BFIcon` y `BFQuickActionRail`;
+- Home como primer consumidor real;
+- typecheck mobile, arranque de Expo/Metro y QA responsive web en 360, 390 y 430 px.
+
+Esto no equivale todavía a un sistema de diseño completo compartido entre web, landing y móvil. La pasada en Android real quedó como riesgo residual aceptado al fusionar PR #5.
 
 Pendiente de relevar:
 
@@ -94,9 +102,25 @@ Pendiente de relevar:
 
 - `nginx.prod.conf` está versionado y contiene los dominios nuevos y certificados de producción.
 - Los tres dominios ya resuelven hacia la landing desplegada.
-- La separación comercial por host todavía requiere desplegar y validar la rama de fundación.
+- La separación comercial por host está desplegada y validada.
 - Barberos.Fashion debe redirigir a TurnoSalón según ADR-002.
 - No existen cuentas activas que requieran migración de datos o compatibilidad progresiva.
+- PR #4, fusionado como `b25722c`, agregó protecciones, runbooks y smoke tests públicos.
+- La reconstrucción completa desde un clon limpio sigue pendiente hasta versionar los archivos productivos permitidos que aún viven fuera del repositorio.
+
+## Configuración de cuenta en rama
+
+PR #6 permanece abierto y en borrador sobre `agent/account-specialty-profile`. No forma parte todavía del estado confirmado de `main`.
+
+La rama implementa como candidato:
+
+- `Cuenta.primarySpecialtyId`;
+- origen comercial mediante `MarketingAttribution.acquisitionSiteId`;
+- resolución de especialidad activa durante el registro;
+- `productProfile` en registro, login y `/auth/me`;
+- compatibilidad con cuentas generales sin especialidad.
+
+La evidencia y el alcance están registrados en la Línea 03. Hasta su merge, estas capacidades deben describirse como implementación en rama, no como estado productivo.
 
 ## Deuda documental
 
@@ -118,4 +142,4 @@ Pendiente de relevar:
 
 ## Próximo relevamiento
 
-Después de cerrar la fundación de dominios, la siguiente línea prioritaria inventaría componentes de web y mobile, tokens, iconos, pantallas frecuentes, patrones duplicados y deuda responsive.
+Después de integrar PR #6, comprobar la migración y el contrato de sesión en el entorno de destino. Luego centralizar la resolución del `ResolvedProductProfile` compartido y relevar definiciones duplicadas de terminología, módulos y acciones antes de implementar presets u onboarding.

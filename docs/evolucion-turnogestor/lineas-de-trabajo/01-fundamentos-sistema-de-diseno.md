@@ -4,7 +4,9 @@ Estado: **VALIDACION**
 
 Prioridad: P0
 
-Última actualización: 2026-07-18
+Última actualización: 2026-07-24
+
+Integración: `main@e4df4c3` mediante PR #5
 
 ## Problema confirmado
 
@@ -83,8 +85,13 @@ El tema TurnoSalón usa `#994a1e` como primario. Los tests cubren una relación 
 - typecheck estricto focal de `tokens.ts`, `BFIcon.tsx` y `BFQuickActionRail.tsx`: correcto;
 - transpilación TSX focal de `HomeTodayScreen.tsx`: correcta;
 - estructura del workspace y dependencia mobile: comprobada.
+- `npm run typecheck:mobile`: correcto antes de integrar;
+- Expo/Metro: iniciado correctamente;
+- flujo `Login → ContextSelection → HomeToday`: comprobado;
+- navegación de Agenda y Nueva venta: comprobada;
+- Home sin overflow horizontal en 360, 390 y 430 px.
 
-El comando completo `npm run typecheck:mobile`, el arranque real de Metro y el QA visual siguen pendientes. No se presentan como ejecutados.
+La validación en navegador responsive no sustituye una pasada en Android real, que permanece pendiente como riesgo residual aceptado al fusionar.
 
 ## Fuera de alcance
 
@@ -98,8 +105,6 @@ El comando completo `npm run typecheck:mobile`, el arranque real de Metro y el Q
 
 ## Próximo paso verificable
 
-1. Ejecutar `npm install` y `npm run typecheck:mobile` en un checkout integral.
-2. Iniciar Metro desde un clon limpio sin `packages/ui-foundation/dist`.
-3. Hacer QA visual de Home a 360, 390 y 430 px.
-4. Corregir hallazgos y, sólo con esas evidencias, cambiar el estado a COMPLETADA.
-5. Continuar con Agenda y Detalle como un slice pequeño, agregando patrones sólo cuando tengan un consumidor real.
+1. Hacer QA de Home en Android real.
+2. Corregir hallazgos si aparecen y registrar la evidencia.
+3. Continuar con Agenda y Detalle como un slice pequeño, agregando patrones sólo cuando tengan un consumidor real.

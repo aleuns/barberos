@@ -1,4 +1,5 @@
 export * from './public-sites';
+import { PUBLIC_MARKETING_SITE_IDS, resolvePublicMarketingSiteById, type PublicMarketingSiteId } from './public-sites';
 import { z } from 'zod';
 
 export * from './notifications';
@@ -294,6 +295,7 @@ export function buildRegisterPath(options: {
   benefitCode?: string | null;
   campaignCode?: string | null;
   specialtySlug?: string | null;
+  acquisitionSiteId?: PublicMarketingSiteId | null;
   prospectId?: string | null;
   utmSource?: string | null;
   utmMedium?: string | null;
@@ -323,6 +325,11 @@ export function buildRegisterPath(options: {
   const specialtySlug = normalizeSpecialtySlug(options.specialtySlug);
   if (specialtySlug) {
     params.set('specialty', specialtySlug);
+  }
+
+  const acquisitionSiteId = resolvePublicMarketingSiteById(options.acquisitionSiteId)?.id;
+  if (acquisitionSiteId) {
+    params.set('site', acquisitionSiteId);
   }
 
   const prospectId = options.prospectId?.trim();
@@ -479,6 +486,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   const benefitCode = normalizeBenefitCode(params.get('code') ?? params.get('promo') ?? '');
   const campaignCode = normalizeMarketingCampaignCode(params.get('campaign') ?? params.get('utm_campaign') ?? '');
   const specialtySlug = normalizeSpecialtySlug(params.get('specialty'));
+  const acquisitionSiteId = resolvePublicMarketingSiteById(params.get('site'))?.id ?? null;
   const prospectId = params.get('prospect')?.trim() ?? '';
   const plan = resolveRegisterPlanParam(params.get('plan'));
   const utmSource = params.get('utm_source')?.trim() ?? '';
@@ -494,6 +502,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
     benefitCode,
     campaignCode,
     specialtySlug,
+    acquisitionSiteId,
     prospectId,
     utmSource,
     utmMedium,
@@ -1214,12 +1223,26 @@ export const registerSchema = z.object({
     const normalized = normalizeSpecialtySlug(value);
     return normalized.length > 0 ? normalized : undefined;
   }).optional(),
+  acquisitionSiteId: z.enum(PUBLIC_MARKETING_SITE_IDS).optional(),
   prospectId: z.string().trim().min(1).optional(),
   utmSource: z.string().trim().max(120).optional(),
   utmMedium: z.string().trim().max(120).optional(),
   utmCampaign: z.string().trim().max(120).optional(),
   utmContent: z.string().trim().max(120).optional(),
   utmTerm: z.string().trim().max(120).optional(),
+});
+
+export const resolvedProductProfileSchema = z.object({
+  specialty: z.object({
+    id: z.string().min(1),
+    slug: z.string().min(1),
+    name: z.string().min(1),
+    area: z.object({
+      id: z.string().min(1),
+      slug: z.string().min(1),
+      name: z.string().min(1),
+    }),
+  }).nullable(),
 });
 
 export const createMercadoPagoSubscriptionSchema = z.object({
@@ -2193,6 +2216,7 @@ export type AccountAddonCode = z.infer<typeof accountAddonCodeSchema>;
 export type AccountAddonStatus = z.infer<typeof accountAddonStatusSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
+export type ResolvedProductProfile = z.infer<typeof resolvedProductProfileSchema>;
 export type CreateMercadoPagoSubscriptionInput = z.infer<typeof createMercadoPagoSubscriptionSchema>;
 export type CreateMercadoPagoPreferenceInput = z.infer<typeof createMercadoPagoPreferenceSchema>;
 export type ChangeAccountPlanInput = z.infer<typeof changeAccountPlanSchema>;

@@ -1,5 +1,11 @@
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
-import type { AccountPlan, TwoFactorMethod, UserRole } from '@barberos/shared';
+import type {
+  AccountPlan,
+  PublicMarketingSiteId,
+  ResolvedProductProfile,
+  TwoFactorMethod,
+  UserRole,
+} from '@barberos/shared';
 import { api, setApiToken, setTrustedDeviceToken } from './api';
 import { getActiveBarberiaRole } from './permissions';
 
@@ -28,6 +34,7 @@ type AccountState = {
     endsAt: string | null;
     permanent: boolean;
   } | null;
+  productProfile?: ResolvedProductProfile;
   businessName: string;
   phone: string | null;
   countryCode: string;
@@ -213,6 +220,7 @@ type AuthContextValue = AuthState & {
     benefitCode?: string;
     campaignCode?: string;
     specialtySlug?: string;
+    acquisitionSiteId?: PublicMarketingSiteId;
     prospectId?: string;
     utmSource?: string;
     utmMedium?: string;
@@ -339,6 +347,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     benefitCode?: string;
     campaignCode?: string;
     specialtySlug?: string;
+    acquisitionSiteId?: PublicMarketingSiteId;
     prospectId?: string;
     utmSource?: string;
     utmMedium?: string;

@@ -78,13 +78,14 @@ describe('resolvePostRegisterDestination', () => {
 
 describe('buildRegisterAttribution', () => {
   it('preserva specialty, campaign, code, ref, utm y fbclid desde la URL de registro', () => {
-    const entry = resolveRegisterEntry('?plan=pro&ref=ACTIVO60&code=LANDING30&campaign=SEO_DEPILACION_CERA&specialty=depilacion-cera&utm_source=meta&utm_medium=paid_social&utm_campaign=winter&utm_content=hero-video&utm_term=barber-software&fbclid=fbclid-123');
+    const entry = resolveRegisterEntry('?plan=pro&ref=ACTIVO60&code=LANDING30&campaign=SEO_DEPILACION_CERA&specialty=depilacion-cera&site=salon&utm_source=meta&utm_medium=paid_social&utm_campaign=winter&utm_content=hero-video&utm_term=barber-software&fbclid=fbclid-123');
 
     expect(buildRegisterAttribution(entry)).toEqual({
       referralCode: 'ACTIVO60',
       benefitCode: 'LANDING30',
       campaignCode: 'SEO_DEPILACION_CERA',
       specialtySlug: 'depilacion-cera',
+      acquisitionSiteId: 'salon',
       prospectId: undefined,
       utmSource: 'meta',
       utmMedium: 'paid_social',
