@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-24
 
 Rama base relevada: main
 
-Commit base de corte: 4e0d8aab7a21ac8d7fbaa894fbdfc8e766c2589d
+Commit base de corte: d39c5f627129336027db830fc55f79129c75ce9e
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -121,6 +121,8 @@ Integrado en `main` mediante PR #6 y `fe2c6ff`:
 La migración completa fue validada desde cero sobre PostgreSQL temporal. Su aplicación y el smoke de sesión en el entorno de destino continúan pendientes y no se presentan como despliegue confirmado.
 
 Integrado mediante PR #7 y `4e0d8aa`, la API usa un único resolver para producir `ResolvedProductProfile` y valida la salida contra el contrato compartido.
+
+Integrado mediante PR #8 y `d39c5f6`, Compose, Dockerfiles, `.dockerignore` y Nginx internos quedaron versionados. Un clon limpio del commit construyó API, web y landing y validó Compose, Nginx, Prisma CLI y políticas de cache.
 
 ## Deuda documental
 

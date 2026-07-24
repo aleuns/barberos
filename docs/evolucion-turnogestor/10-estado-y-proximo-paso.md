@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **INFRAESTRUCTURA PRODUCTIVA EN VALIDACIÓN**
+Estado general: **DESPLIEGUE PRODUCTIVO HABILITADO**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,11 +38,11 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: `agent/infra-production-files`
+Rama: Línea 05 integrada en `main@d39c5f6`
 
 Objetivo: recuperar y versionar la infraestructura productiva necesaria para habilitar un despliegue reproducible y aplicar de forma segura la migración de PR #6.
 
-Implementado en la rama:
+Implementado e integrado:
 
 - siete archivos permitidos recuperados sin copiar entornos, certificados o backups;
 - arranque API sin `db push` ni seeds;
@@ -58,9 +58,11 @@ Validación de la línea activa:
 - builds Docker de API, web y landing: correctos;
 - `nginx -t` y headers de cache: correctos;
 - Prisma CLI disponible para migraciones explícitas;
+- reconstrucción completa desde un clon limpio de `d39c5f6`: correcta;
 - `git diff --check`: correcto.
 
 PR #7 fue fusionado como `main@4e0d8aa`; la Línea 04 del resolver quedó completada.
+PR #8 fue fusionado como `main@d39c5f6`; la infraestructura quedó versionada y el gate de clon limpio fue superado.
 
 ## Validación ejecutada
 
@@ -81,13 +83,13 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Publicar y revisar el PR de infraestructura.
-2. Fusionarlo y repetir la reconstrucción desde un clon limpio.
-3. Ejecutar backup, `prisma migrate deploy` y despliegue sólo si el clon limpio valida.
+1. Ejecutar backup productivo y verificar tamaño, gzip y checksum.
+2. Alinear el servidor con `main@d39c5f6`.
+3. Ejecutar `prisma migrate deploy`, levantar servicios y validar Nginx.
 4. Ejecutar smoke público y de registro, login y `/auth/me`.
 
 ## Próximo paso verificable
-Publicar la Línea 05, fusionarla y repetir la validación desde un clon limpio. El despliegue continúa bloqueado hasta completar esos pasos.
+Ejecutar el runbook productivo. El despliegue está habilitado porque la infraestructura fue integrada y validada desde un clon limpio.
 
 Infraestructura ya fusionada en `main`:
 

@@ -1,10 +1,10 @@
 # Despliegue de producción
 
-Estado: **BLOQUEADA HASTA FUSIÓN Y CLON LIMPIO**
+Estado: **HABILITADA**
 
-Este runbook describe el flujo objetivo. Los archivos productivos permitidos fueron recuperados y validados en `agent/infra-production-files`, pero **no debe ejecutarse todavía** hasta fusionar esa rama y repetir Compose, builds y Nginx desde un clon limpio.
+La infraestructura fue fusionada mediante PR #8 como `main@d39c5f6` y validada desde un clon limpio de ese commit el 2026-07-24. El despliegue queda habilitado sujeto a completar todos los preflights, backup y validaciones de este procedimiento.
 
-El bloqueo se levanta únicamente cuando esos archivos sean recuperados mediante [recuperar-infra-produccion.md](./recuperar-infra-produccion.md), revisados sin secretos, fusionados y validados desde un clon nuevo.
+La recuperación original y su evidencia se registran en [recuperar-infra-produccion.md](./recuperar-infra-produccion.md).
 
 ## Reglas
 

@@ -1,10 +1,14 @@
 # Línea 05 — Infraestructura de producción reproducible
 
-Estado: **VALIDACION**
+Estado: **VALIDACION OPERATIVA**
 
 Rama: `agent/infra-production-files`
 
 Base: `main@4e0d8aa`
+
+PR: #8
+
+Integración: `main@d39c5f6`
 
 Última actualización: 2026-07-24
 
@@ -47,6 +51,7 @@ Recuperar del servidor únicamente la infraestructura productiva permitida, elim
 - CMD final de API: `node dist/server.js`;
 - Prisma CLI disponible para `migrate deploy`;
 - headers reales de HTML y assets comprobados en contenedores web y landing;
+- repetición completa desde un clon limpio de `main@d39c5f6`: correcta;
 - `git diff --check`: correcto.
 
 ## Deuda detectada
@@ -55,10 +60,10 @@ Recuperar del servidor únicamente la infraestructura productiva permitida, elim
 
 ## Pendiente antes de completar
 
-1. Publicar y revisar el PR de infraestructura.
-2. Fusionarlo sin incorporar secretos ni archivos adicionales.
-3. Repetir Compose, builds, Nginx y headers desde un clon limpio.
-4. Recién entonces ejecutar el runbook de despliegue, backup, `prisma migrate deploy` y smoke.
+1. Ejecutar backup productivo y comprobar integridad.
+2. Alinear el servidor con `main`.
+3. Ejecutar `prisma migrate deploy`, levantar servicios y completar el smoke.
+4. Registrar commit desplegado, migraciones y evidencia final.
 
 ## Fuera de alcance
 

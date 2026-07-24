@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-24
 
-Base confirmada: `main@4e0d8aa`
+Base confirmada: `main@d39c5f6`
 
-Línea activa: rama `agent/infra-production-files`
+Línea activa: despliegue productivo de la Línea 05
 
 ## Objetivo
 
@@ -22,6 +22,7 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #5 — UI foundation y Home | Fusionado en `main` como `e4df4c3` | Conservar QA Android como riesgo residual; no reabrir el PR |
 | PR #6 — especialidad principal de cuenta | Fusionado en `main` como `fe2c6ff` | Aplicar migración y smoke en el entorno de destino |
 | PR #7 — resolver de perfil | Fusionado en `main` como `4e0d8aa` | Continuar terminología y módulos en una línea posterior |
+| PR #8 — infraestructura productiva reproducible | Fusionado en `main` como `d39c5f6` | Ejecutar backup, migraciones, despliegue y smoke |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -91,9 +92,9 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
-| D1 | Recuperar y versionar Compose, Dockerfiles, `.dockerignore` y configuración permitida | VALIDACION | Siete archivos recuperados y builds correctos |
-| D2 | Validar Nginx, cache y variables requeridas sin incorporar secretos | VALIDACION | Compose, `nginx -t` y headers correctos |
-| D3 | Reconstruir y ejecutar smoke desde un clon limpio | PROPUESTA | D2 |
+| D1 | Recuperar y versionar Compose, Dockerfiles, `.dockerignore` y configuración permitida | COMPLETADA | PR #8, `d39c5f6` |
+| D2 | Validar Nginx, cache y variables requeridas sin incorporar secretos | COMPLETADA | Compose, `nginx -t` y headers correctos |
+| D3 | Reconstruir desde un clon limpio | COMPLETADA | Clon limpio de `d39c5f6`; builds y runtime correctos |
 
 ### E — Condiciones previas de TurnoConsulta
 
@@ -117,6 +118,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Publicar y fusionar la Línea 05 de infraestructura.
-2. Reconstruir desde clon limpio y, si valida, desplegar con backup, migraciones y smoke.
+1. Desplegar `main` con backup, `prisma migrate deploy` y smoke.
+2. Registrar la evidencia productiva y cerrar la Línea 05.
 3. Después retomar terminología/módulos y QA Android en líneas separadas.

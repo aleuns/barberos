@@ -35,9 +35,9 @@ Resultado: tres entradas comerciales sobre un solo producto, desplegadas y verif
 
 Estado: **EN_CURSO**
 
-Bloqueo para completarla: el servidor utiliza `docker-compose.prod.yml`, Dockerfiles, `.dockerignore` y Nginx internos que todavía no están versionados. Hasta recuperarlos y validarlos, producción no puede reconstruirse de forma confirmada desde un clon limpio.
+La infraestructura necesaria quedó versionada mediante PR #8. Un clon limpio de `main@d39c5f6` validó Compose, builds, Nginx, Prisma CLI y cache.
 
-Estado de recuperación: los siete archivos permitidos fueron recuperados en `agent/infra-production-files`, corregidos y validados mediante Compose, builds Docker y Nginx. La fase sigue EN_CURSO hasta fusionar el PR y repetir desde un clon limpio.
+La fase sigue EN_CURSO hasta ejecutar backup, migraciones, despliegue y smoke en producción.
 
 - endurecer ignores de secretos y backups;
 - documentar recuperación segura desde el servidor;
