@@ -68,6 +68,19 @@ La especialidad no debe crear bifurcaciones distribuidas por el código. Debe re
 
 El contrato inicial y sus límites están detallados en [Línea 03 — Especialidad como configuración de cuenta](lineas-de-trabajo/03-especialidad-configuracion-cuenta.md).
 
+### Terminología y navegación resueltas
+
+`ResolvedProductProfile` agrega terminología y preferencias de navegación sobre la identidad de especialidad:
+
+- persona atendida;
+- profesional;
+- reserva;
+- prestación;
+- módulos primarios;
+- acciones rápidas.
+
+La prioridad de módulos se expresa con `AppPermission`, pero no reemplaza `rolePermissions`. El perfil adapta la experiencia y el rol autoriza la operación, según [ADR-003](decisiones/ADR-003-perfil-no-reemplaza-permisos.md).
+
 ## Evolución de dominio
 
 Conceptos objetivo:

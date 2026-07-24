@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **INFRAESTRUCTURA COMPLETADA; TERMINOLOGÍA Y MÓDULOS SIGUIENTES**
+Estado general: **TERMINOLOGÍA Y NAVEGACIÓN POR PERFIL EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,28 +38,31 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: Línea 05 completada en producción con `main@39010a2`
+Rama: `agent/product-profile-terminology-modules`
 
-Objetivo: recuperar y versionar la infraestructura productiva necesaria para habilitar un despliegue reproducible y aplicar de forma segura la migración de PR #6.
+Objetivo: extender el perfil resuelto con terminología, módulos primarios y acciones rápidas sin reemplazar permisos.
 
-Implementado e integrado:
+Implementado en la línea activa:
 
-- siete archivos permitidos recuperados sin copiar entornos, certificados o backups;
-- arranque API sin `db push` ni seeds;
-- Dockerfiles actualizados para los workspaces actuales;
-- HTML sin cache y assets con cache inmutable;
-- Compose con cinco servicios y arranque explícito de API.
+- fallback general con Cliente, Profesional, Turno y Servicio;
+- terminología de consulta para salud, salud mental y rehabilitación;
+- terminología legal;
+- overrides acotados para Barbería y Veterinaria;
+- módulos primarios expresados como `AppPermission`;
+- acciones rápidas recomendadas por perfil;
+- intersección segura con permisos mediante `resolveProfilePrimaryModules()`;
+- `productProfile` tipado también en `packages/api-client`.
 
 Validación de la línea activa:
 
-- escaneo de secretos: correcto;
-- `nginx.prod.conf` productivo coincide con `main`;
-- `docker compose config --quiet`: correcto;
-- builds Docker de API, web y landing: correctos;
-- `nginx -t` y headers de cache: correctos;
-- Prisma CLI disponible para migraciones explícitas;
-- reconstrucción completa desde un clon limpio de `d39c5f6`: correcta;
-- `git diff --check`: correcto.
+- build shared: correcto;
+- build api-client: correcto;
+- generación Prisma: correcta;
+- build API: correcto;
+- pruebas focales de contrato y resolver: 7/7;
+- suite de registro, login y `/auth/me`: 25/25;
+- build web: correcto;
+- typecheck mobile: correcto.
 
 PR #7 fue fusionado como `main@4e0d8aa`; la Línea 04 del resolver quedó completada.
 PR #8 fue fusionado como `main@d39c5f6`; la infraestructura quedó versionada y el gate de clon limpio fue superado.
@@ -93,12 +96,12 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Definir terminología visible con fallback general.
-2. Definir módulos y acciones rápidas por perfil sin reemplazar permisos.
-3. Mantener QA Android y presets en líneas separadas.
+1. Publicar la Línea 06 sin sumar presets ni onboarding.
+2. Mantener QA Android como línea separada.
+3. Diseñar presets versionados e idempotentes después de integrar este contrato.
 
 ## Próximo paso verificable
-Crear la siguiente línea para B2/B3 y adoptar sus contratos en un consumidor acotado, sin adelantar presets ni onboarding.
+Publicar el contrato central de la Línea 06. La adopción UI pertenece a B7 y no entra en este PR.
 
 Infraestructura ya fusionada en `main`:
 

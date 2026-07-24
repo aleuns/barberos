@@ -947,6 +947,8 @@ test('register vincula una specialty activa y la devuelve en registro, login y /
     assert.equal(body.account.productProfile.specialty.id, fixture.specialty.id);
     assert.equal(body.account.productProfile.specialty.slug, fixture.specialty.slug);
     assert.equal(body.account.productProfile.specialty.area.id, fixture.area.id);
+    assert.equal(body.account.productProfile.terminology.customer.plural, 'Clientes');
+    assert.deepEqual(body.account.productProfile.navigation.quickActions, ['agenda', 'quick-sale']);
 
     const account = await prisma.cuenta.findUniqueOrThrow({
       where: { id: body.account.id },
@@ -972,6 +974,7 @@ test('register vincula una specialty activa y la devuelve en registro, login y /
     assert.equal(login.statusCode, 200);
     const loginBody = login.json();
     assert.equal(loginBody.account.productProfile.specialty.id, fixture.specialty.id);
+    assert.equal(loginBody.account.productProfile.terminology.appointment.plural, 'Turnos');
 
     const currentSession = await app.inject({
       method: 'GET',
@@ -980,6 +983,7 @@ test('register vincula una specialty activa y la devuelve en registro, login y /
     });
     assert.equal(currentSession.statusCode, 200);
     assert.equal(currentSession.json().account.productProfile.specialty.id, fixture.specialty.id);
+    assert.deepEqual(currentSession.json().account.productProfile.navigation.quickActions, ['agenda', 'quick-sale']);
   } finally {
     await cleanupRegisterResult(createdIds);
     await cleanupSpecialtyFixture(fixture);

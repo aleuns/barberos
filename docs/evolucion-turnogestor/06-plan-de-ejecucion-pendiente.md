@@ -6,7 +6,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Base confirmada: `main@39010a2`
 
-Línea activa: B2 y B3 — terminología, módulos y acciones por perfil
+Línea activa: Línea 06 en `agent/product-profile-terminology-modules`
 
 ## Objetivo
 
@@ -74,8 +74,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
 | B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | COMPLETADA | Squash merge `4e0d8aa` |
-| B2 | Definir terminología visible por perfil, con fallback general | PROPUESTA | B1 |
-| B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | PROPUESTA | B1 |
+| B2 | Definir terminología visible por perfil, con fallback general | VALIDACION | Contrato y resolver central implementados |
+| B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | VALIDACION | Prioridad separada de autorización mediante ADR-003 |
 | B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | PROPUESTA | B1 |
 | B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | PROPUESTA | B2, B3, B4 |
 | B6 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B5 |
@@ -122,6 +122,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Implementar B2 y B3 como contratos compartidos con fallback general.
+1. Completar validación y publicar la Línea 06 sin sumar consumidores UI.
 2. Ejecutar QA Android de Home como línea separada.
 3. Diseñar B4 — presets versionados e idempotentes— antes del onboarding.
