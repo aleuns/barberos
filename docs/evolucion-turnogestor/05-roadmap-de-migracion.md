@@ -33,11 +33,11 @@ Resultado: tres entradas comerciales sobre un solo producto, desplegadas y verif
 
 ## Fase 0.6 — Reproducibilidad de producción
 
-Estado: **EN_CURSO**
+Estado: **COMPLETADA**
 
 La infraestructura necesaria quedó versionada mediante PR #8. Un clon limpio de `main@d39c5f6` validó Compose, builds, Nginx, Prisma CLI y cache.
 
-La fase sigue EN_CURSO hasta ejecutar backup, migraciones, despliegue y smoke en producción.
+Producción quedó alineada con `main@39010a2`: backup verificado, migración aplicada, API healthy, smoke público 14/14 y smoke autenticado correcto. La renovación TLS fue migrada a `webroot` y validada para ambos certificados.
 
 - endurecer ignores de secretos y backups;
 - documentar recuperación segura desde el servidor;

@@ -1,6 +1,6 @@
 # Línea 05 — Infraestructura de producción reproducible
 
-Estado: **TLS EN VALIDACIÓN**
+Estado: **COMPLETADA**
 
 Rama: `agent/infra-production-files`
 
@@ -79,16 +79,30 @@ La corrección adopta ACME HTTP-01 por `webroot`, elimina la necesidad del wildc
 
 La primera emisión webroot fue rechazada antes de cambiar certificados: un `return 301` a nivel `server` tenía precedencia sobre el `location` ACME. El hotfix mueve la redirección a `location /` y endurece el preflight para exigir status `200` y cuerpo exacto sin seguir redirects.
 
+## Cierre productivo
+
+- backup PostgreSQL: 569474 bytes, gzip válido y checksum SHA-256 registrado;
+- producción alineada con `main@39010a2`;
+- migraciones Git/imagen: 57/57;
+- `20260718180000_link_account_primary_specialty`: aplicada;
+- API: healthy;
+- Nginx gateway, web y landing: correcto;
+- smoke público final: 14/14;
+- smoke autenticado: registro 201, login 200 y `/auth/me` 200 con especialidad `psicologia`;
+- tenant temporal: eliminado, 0 usuarios residuales;
+- ACME preflight: 12/12 con HTTP 200 y 0 redirects;
+- Barberos.Fashion: cuatro SAN exactos, vencimiento 2026-10-22;
+- TurnoGestor y verticales: ocho SAN, vencimiento 2026-10-22;
+- ambos certificados: `webroot`, deploy hook y dry-run correctos;
+- checkout productivo: limpio y alineado.
+
 ## Deuda detectada
 
 `npm ci` informa vulnerabilidades en el lockfile existente. No se ejecuta `npm audit fix --force` dentro de esta línea porque alteraría dependencias y alcance sin revisión.
 
-## Pendiente antes de completar
+## Próximo paso
 
-1. Fusionar y desplegar la corrección webroot.
-2. Reemitir ambos certificados con SAN exactos y deploy hook.
-3. Completar `certbot renew --dry-run --no-random-sleep-on-renew`.
-4. Registrar certificados, smoke final y cerrar la Línea 05.
+Continuar B2/B3 —terminología, módulos y acciones por perfil— en una línea separada.
 
 ## Fuera de alcance
 
