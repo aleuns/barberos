@@ -83,6 +83,20 @@ function getSuccessCustomerLabel(input: { sale: SaleRecord; selectedCustomer: Cu
   return 'Cliente asociado';
 }
 
+function resolveSuccessCopy(medioPago: string) {
+  if (medioPago === 'CUENTA_CORRIENTE') {
+    return {
+      subtitle: 'La venta quedó registrada con el circuito oficial y el saldo se imputó a cuenta corriente sin movimiento inmediato de caja.',
+      description: 'La venta simple sin turno ya quedó registrada y asociada a la cuenta corriente del cliente con el flujo oficial.',
+    };
+  }
+
+  return {
+    subtitle: 'La caja y el documento comercial ya quedaron actualizados por el backend actual.',
+    description: 'La venta simple sin turno ya quedó cobrada con el circuito oficial de ventas y caja.',
+  };
+}
+
 export function QuickSaleScreen({ navigation }: Props) {
   const queryClient = useQueryClient();
   const { session } = useAuth();
@@ -112,9 +126,14 @@ export function QuickSaleScreen({ navigation }: Props) {
   });
 
   const selectedPayment = manualPaymentOptions.find((option) => option.id === selectedPaymentId) ?? manualPaymentOptions[0];
+  const successPaymentMethod = successSale?.cobros[successSale.cobros.length - 1]?.medioPago ?? selectedPayment.medioPago;
+  const successCopy = resolveSuccessCopy(successPaymentMethod);
   const previewTotal = selectedService?.precio ?? 0;
   const effectiveSaleId = successSale?.id ?? pendingSaleId;
   const canCreateCustomer = activeRole === 'OWNER' || activeRole === 'ADMIN';
+  const normalizedCustomerSearch = customerSearch.trim().toLocaleLowerCase();
+  const normalizedSelectedCustomerLabel = selectedCustomer ? resolveCustomerDisplayName(selectedCustomer).trim().toLocaleLowerCase() : '';
+  const shouldShowCustomerLookupFeedback = !(selectedCustomer && (normalizedCustomerSearch.length === 0 || normalizedCustomerSearch === normalizedSelectedCustomerLabel));
 
   const customerQuery = useQuery({
     queryKey: ['customers.search', deferredCustomerSearch],
@@ -342,13 +361,13 @@ export function QuickSaleScreen({ navigation }: Props) {
         <BFHeader
           eyebrow="Venta rápida"
           title="Venta cobrada"
-          subtitle="La caja y el documento comercial ya quedaron actualizados por el backend actual."
+          subtitle={successCopy.subtitle}
         />
 
         <BFSuccessState
           eyebrow="Operación lista"
           title="Mostrador resuelto"
-          description="La venta simple sin turno ya quedó cobrada con el circuito oficial de ventas y caja."
+          description={successCopy.description}
         >
           <Text style={styles.successName}>{getSuccessCustomerLabel({ sale: successSale, selectedCustomer })}</Text>
           <Text style={styles.successMeta}>{selectedService?.nombre ?? 'Servicio'} · {formatCurrency(successSale.total)}</Text>
@@ -465,7 +484,7 @@ export function QuickSaleScreen({ navigation }: Props) {
               placeholder="Buscá por nombre, teléfono o email"
             />
 
-            {deferredCustomerSearch.length === 0 ? (
+            {!shouldShowCustomerLookupFeedback ? null : deferredCustomerSearch.length === 0 ? (
               <BFInlineNotice tone="warning" description="Escribí al menos 2 caracteres para buscar clientes existentes." />
             ) : deferredCustomerSearch.length < 2 ? (
               <BFInlineNotice tone="warning" description="Escribí al menos 2 caracteres para activar la búsqueda." />
