@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-24
 
 Rama base relevada: main
 
-Commit base de corte: 39010a26efb25fc958dab04f77a87ac6046ef496
+Commit base de corte: 2793d39e9884b3c2e09f9c0f8f9b3bedd8f882fe
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -125,6 +125,8 @@ Integrado mediante PR #7 y `4e0d8aa`, la API usa un único resolver para produci
 Integrado mediante PR #8 y `d39c5f6`, Compose, Dockerfiles, `.dockerignore` y Nginx internos quedaron versionados. Un clon limpio del commit construyó API, web y landing y validó Compose, Nginx, Prisma CLI y políticas de cache.
 
 Producción quedó alineada con `main@39010a2`. La migración de especialidad fue aplicada, API quedó healthy, el smoke público pasó 14/14 y el smoke autenticado validó registro, login y `/auth/me` con limpieza del tenant temporal. Ambos certificados TLS usan `webroot`, vencen el 2026-10-22 y superaron `certbot renew --dry-run`.
+
+PR #14 agregó terminología y navegación al perfil resuelto sin reemplazar permisos. PR #15 agregó el catálogo compartido de presets versionados y la política aditiva e idempotente de ADR-004.
 
 ## Deuda documental
 

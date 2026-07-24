@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **PRESETS VERSIONADOS EN VALIDACIÓN**
+Estado general: **CONTRATOS DE PERFIL Y PRESETS COMPLETADOS**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,7 +38,7 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: `agent/versioned-service-presets`
+Rama: `main@2793d39`
 
 Objetivo: diseñar un catálogo compartido de presets con identidad estable antes de persistirlos o exponer onboarding.
 
@@ -89,12 +89,12 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Publicar la Línea 07 sin sumar persistencia ni onboarding.
-2. Diseñar persistencia de procedencia y comando idempotente.
+1. Diseñar persistencia de procedencia y comando idempotente.
+2. Construir onboarding sólo después de integrar esa procedencia.
 3. Retomar QA Android cuando exista un dispositivo conectado.
 
 ## Próximo paso verificable
-Publicar el catálogo de presets. La aplicación a datos y el onboarding pertenecen a slices posteriores.
+Diseñar la persistencia de procedencia de presets sin aplicar todavía el catálogo automáticamente.
 
 Infraestructura ya fusionada en `main`:
 
