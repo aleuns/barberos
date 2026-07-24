@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-24
 
-Estado general: **TERMINOLOGÍA Y NAVEGACIÓN POR PERFIL EN VALIDACIÓN**
+Estado general: **PRESETS VERSIONADOS EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,31 +38,24 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: `agent/product-profile-terminology-modules`
+Rama: `agent/versioned-service-presets`
 
-Objetivo: extender el perfil resuelto con terminología, módulos primarios y acciones rápidas sin reemplazar permisos.
+Objetivo: diseñar un catálogo compartido de presets con identidad estable antes de persistirlos o exponer onboarding.
 
 Implementado en la línea activa:
 
-- fallback general con Cliente, Profesional, Turno y Servicio;
-- terminología de consulta para salud, salud mental y rehabilitación;
-- terminología legal;
-- overrides acotados para Barbería y Veterinaria;
-- módulos primarios expresados como `AppPermission`;
-- acciones rápidas recomendadas por perfil;
-- intersección segura con permisos mediante `resolveProfilePrimaryModules()`;
-- `productProfile` tipado también en `packages/api-client`.
+- contrato Zod de preset y servicio;
+- resolución por especialidad, luego área y fallback general;
+- catálogo inicial para estética, Barbería, salud, salud mental, rehabilitación y legal;
+- keys deterministas de aplicación;
+- ADR-004: aplicación futura opt-in, aditiva e idempotente;
+- política de cambio de especialidad que conserva servicios.
 
 Validación de la línea activa:
 
 - build shared: correcto;
-- build api-client: correcto;
-- generación Prisma: correcta;
-- build API: correcto;
-- pruebas focales de contrato y resolver: 7/7;
-- suite de registro, login y `/auth/me`: 25/25;
-- build web: correcto;
-- typecheck mobile: correcto.
+- pruebas de perfil y presets: 7/7;
+- sin migraciones ni mutaciones de datos.
 
 PR #7 fue fusionado como `main@4e0d8aa`; la Línea 04 del resolver quedó completada.
 PR #8 fue fusionado como `main@d39c5f6`; la infraestructura quedó versionada y el gate de clon limpio fue superado.
@@ -96,12 +89,12 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Publicar la Línea 06 sin sumar presets ni onboarding.
-2. Mantener QA Android como línea separada.
-3. Diseñar presets versionados e idempotentes después de integrar este contrato.
+1. Publicar la Línea 07 sin sumar persistencia ni onboarding.
+2. Diseñar persistencia de procedencia y comando idempotente.
+3. Retomar QA Android cuando exista un dispositivo conectado.
 
 ## Próximo paso verificable
-Publicar el contrato central de la Línea 06. La adopción UI pertenece a B7 y no entra en este PR.
+Publicar el catálogo de presets. La aplicación a datos y el onboarding pertenecen a slices posteriores.
 
 Infraestructura ya fusionada en `main`:
 
