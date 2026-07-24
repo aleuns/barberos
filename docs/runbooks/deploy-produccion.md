@@ -209,6 +209,64 @@ sudo systemctl is-active certbot.timer
 
 Ejecutar `sudo certbot renew --dry-run` sólo como operación de mantenimiento aprobada.
 
+### Renovación webroot sin detener Nginx
+
+El gateway publica `/.well-known/acme-challenge/` desde `/var/www/certbot`, montado en modo de sólo lectura. Los certificados productivos deben usar `webroot`; no usar `standalone` porque el gateway ocupa el puerto 80, ni `manual` sin hooks porque no es renovable por el timer.
+
+Preparación única del host:
+
+```bash
+sudo install -d -m 755 /var/www/certbot/.well-known/acme-challenge
+
+docker compose \
+  --project-directory "$repo" \
+  -f "$compose" \
+  --env-file "$env_file" \
+  up -d gateway
+```
+
+Barberos.Fashion no necesita wildcard: Nginx sólo atiende apex, `www`, `app` y `api`. Reemitir con esos SAN exactos:
+
+```bash
+sudo certbot certonly \
+  --webroot \
+  --webroot-path /var/www/certbot \
+  --cert-name barberos.fashion \
+  --force-renewal \
+  --non-interactive \
+  --deploy-hook "$repo/scripts/reload-production-gateway.sh" \
+  -d barberos.fashion \
+  -d www.barberos.fashion \
+  -d app.barberos.fashion \
+  -d api.barberos.fashion
+```
+
+Reconfigurar TurnoGestor y sus verticales con el mismo método:
+
+```bash
+sudo certbot certonly \
+  --webroot \
+  --webroot-path /var/www/certbot \
+  --cert-name turnogestor.com \
+  --force-renewal \
+  --non-interactive \
+  --deploy-hook "$repo/scripts/reload-production-gateway.sh" \
+  -d turnogestor.com \
+  -d www.turnogestor.com \
+  -d app.turnogestor.com \
+  -d api.turnogestor.com \
+  -d turnosalon.com \
+  -d www.turnosalon.com \
+  -d turnoconsulta.com \
+  -d www.turnoconsulta.com
+```
+
+Después, comprobar que ambas renovaciones guardaron `authenticator = webroot`, que el deploy hook está presente y repetir:
+
+```bash
+sudo certbot renew --dry-run --no-random-sleep-on-renew
+```
+
 ## Criterios para levantar el bloqueo
 
 - todos los archivos de infraestructura necesarios existen en Git;
