@@ -70,6 +70,8 @@ PR #10 fue fusionado como `main@b29504c`. La imagen productiva confirmó 57/57 m
 
 El dry-run TLS posterior detectó dos configuraciones no renovables automáticamente: `manual` sin hook para Barberos.Fashion y `standalone` con el puerto 80 ocupado para TurnoGestor. Los certificados actuales siguen válidos; la línea activa migra ambos a `webroot` sin detener Nginx.
 
+La primera solicitud webroot no emitió certificados porque el redirect HTTP a nivel `server` tenía precedencia sobre el challenge. El hotfix mueve el redirect a `location /` y exige un preflight HTTP 200 sin seguir redirecciones.
+
 ## Validación ejecutada
 
 - `prisma validate`: correcto;

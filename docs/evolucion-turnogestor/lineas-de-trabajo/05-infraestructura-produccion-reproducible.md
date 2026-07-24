@@ -77,6 +77,8 @@ El hotfix fue fusionado mediante PR #10 como `main@b29504c`. La imagen productiv
 
 La corrección adopta ACME HTTP-01 por `webroot`, elimina la necesidad del wildcard legacy, monta el challenge en el gateway y agrega un deploy hook versionado que valida y recarga Nginx.
 
+La primera emisión webroot fue rechazada antes de cambiar certificados: un `return 301` a nivel `server` tenía precedencia sobre el `location` ACME. El hotfix mueve la redirección a `location /` y endurece el preflight para exigir status `200` y cuerpo exacto sin seguir redirects.
+
 ## Deuda detectada
 
 `npm ci` informa vulnerabilidades en el lockfile existente. No se ejecuta `npm audit fix --force` dentro de esta línea porque alteraría dependencias y alcance sin revisión.

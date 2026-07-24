@@ -225,6 +225,34 @@ docker compose \
   up -d gateway
 ```
 
+Antes de solicitar certificados, crear un challenge temporal y exigir `200` sin seguir redirecciones en todos los SAN. Un `301` es un fallo aunque el destino final responda:
+
+```bash
+challenge_name="turnogestor-acme-preflight"
+challenge_path="/var/www/certbot/.well-known/acme-challenge/$challenge_name"
+trap 'sudo rm -f -- "$challenge_path"' EXIT
+printf '%s' 'turnogestor-acme-ok' | sudo tee "$challenge_path" >/dev/null
+
+for domain in \
+  turnogestor.com www.turnogestor.com app.turnogestor.com api.turnogestor.com \
+  turnosalon.com www.turnosalon.com \
+  turnoconsulta.com www.turnoconsulta.com \
+  barberos.fashion www.barberos.fashion app.barberos.fashion api.barberos.fashion
+do
+  response="$(curl --silent --show-error \
+    --output - \
+    --write-out $'\n%{http_code}' \
+    "http://$domain/.well-known/acme-challenge/$challenge_name")"
+  status="${response##*$'\n'}"
+  body="${response%$'\n'*}"
+  test "$status" = "200"
+  test "$body" = "turnogestor-acme-ok"
+done
+
+sudo rm -f -- "$challenge_path"
+trap - EXIT
+```
+
 Barberos.Fashion no necesita wildcard: Nginx sólo atiende apex, `www`, `app` y `api`. Reemitir con esos SAN exactos:
 
 ```bash
