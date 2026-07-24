@@ -44,10 +44,11 @@ Antes de modificar código relacionado con esta evolución:
 | 03-arquitectura-objetivo.md | Arquitectura funcional objetivo | Cuando cambia una decisión estructural |
 | 04-sistema-de-diseno.md | Principios y contrato de interfaz | Durante la construcción del sistema de diseño |
 | 05-roadmap-de-migracion.md | Secuencia de fases | Al cerrar o reordenar fases |
+| 06-plan-de-ejecucion-pendiente.md | Backlog secuenciado y dependencias entre líneas | Al integrar una línea o cambiar las próximas tres acciones |
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
 | decisiones/ | Decisiones arquitectónicas duraderas; incluye ADR-002 de dominios y verticales | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas; la línea 02 cubre dominios y verticales | Durante cada iniciativa |
+| lineas-de-trabajo/ | Alcance y seguimiento de iniciativas activas; la línea 03 cubre especialidad y configuración de cuenta | Durante cada iniciativa |
 
 ## Estados admitidos
 

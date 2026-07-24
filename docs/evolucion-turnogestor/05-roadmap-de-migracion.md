@@ -2,7 +2,7 @@
 
 Estado: **PROPUESTA VIGENTE**
 
-El roadmap es progresivo. Sólo la fase activa se descompone en tareas técnicas detalladas.
+El roadmap es progresivo. El detalle operativo y las dependencias actuales viven en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).
 
 ## Fase 0 — Fundación documental
 
@@ -49,7 +49,7 @@ Resultado esperado: infraestructura reproducible sin secretos ni dependencia de 
 
 ## Fase 1 — Relevamiento de interfaz
 
-Estado: **PRÓXIMA**
+Estado: **EN_CURSO**
 
 - inventario de web y móvil;
 - tokens y estilos;
@@ -64,6 +64,8 @@ Resultado: diagnóstico verificable y alcance de la biblioteca inicial.
 
 ## Fase 2 — Fundamentos de diseño
 
+Estado: **VALIDACION**
+
 - tokens semánticos;
 - iconografía funcional;
 - primitivas críticas;
@@ -74,7 +76,11 @@ Resultado: diagnóstico verificable y alcance de la biblioteca inicial.
 
 Resultado: base suficiente para construir un nuevo flujo sin componentes locales.
 
+El primer paquete de fundamentos y su consumidor Home fueron fusionados mediante PR #5. Quedan normalización progresiva, adopción web y QA Android real; no se requiere terminar toda la biblioteca antes de crear el siguiente consumidor.
+
 ## Fase 3 — Shell e Inicio
+
+Estado: **EN_CURSO**
 
 - cabecera;
 - contexto de cuenta y sucursal;
@@ -88,7 +94,11 @@ Resultado: base suficiente para construir un nuevo flujo sin componentes locales
 
 Resultado: primera pantalla patrón de la nueva experiencia.
 
+Home ya consume acciones rápidas y permisos compartidos. Cabecera, navegación, métricas y personalización completa por rol continúan pendientes.
+
 ## Fase 4 — Agenda y turno
+
+Estado: **PRÓXIMA**
 
 - agenda móvil;
 - filtros;
@@ -112,7 +122,7 @@ Resultado: flujo operativo principal consistente.
 
 ## Fase 6 — Áreas, especialidades y onboarding
 
-Estado: **INICIADA EN PARALELO POR DEPENDENCIA ESTRUCTURAL**
+Estado: **EN_CURSO**
 
 Primer slice:
 
@@ -133,6 +143,8 @@ Primer slice:
 La implementación SEO ya existente debe preservarse y conectarse con la configuración real.
 
 Este primer slice no habilita todavía terminología adaptativa, presets, formularios, módulos ni cambios de onboarding.
+
+La secuencia acordada es: especialidad de cuenta, contrato compartido de perfil, terminología/módulos/presets, política de cambio y onboarding. Cada slice debe conservar una línea de PR revisable.
 
 ## Fase 7 — Registro de atención
 

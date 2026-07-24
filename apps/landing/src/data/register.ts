@@ -1,4 +1,4 @@
-import { buildRegisterPath, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, resolveRegisterEntry, type AccountPlan, type PublicMarketingSiteId } from '@barberos/shared';
 import { appRegisterUrl, marketingSiteId } from './config';
 
 export const landingCommercialBenefitCode = 'LANDING30';
@@ -47,7 +47,7 @@ export function buildCommercialRegisterHref(
     baseUrl?: string;
     campaignCode?: string | null;
     specialtySlug?: string | null;
-    acquisitionSiteId?: 'main' | 'salon' | 'consulta' | null;
+    acquisitionSiteId?: PublicMarketingSiteId | null;
     prospectId?: string | null;
     utmSource?: string | null;
     utmMedium?: string | null;

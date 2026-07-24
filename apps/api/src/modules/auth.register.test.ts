@@ -917,7 +917,7 @@ test('register descarta specialty inválida sin romper el alta', async () => {
   }
 });
 
-test('register vincula una specialty activa y la devuelve en sesión y refresh', async () => {
+test('register vincula una specialty activa y la devuelve en registro, login y /auth/me', async () => {
   const app = await buildServer();
   const fixture = await createSpecialtyFixture();
   const email = `register-active-specialty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -961,13 +961,25 @@ test('register vincula una specialty activa y la devuelve en sesión y refresh',
     assert.equal(attribution.specialtySlug, fixture.specialty.slug);
     assert.equal(attribution.acquisitionSiteId, 'consulta');
 
-    const refresh = await app.inject({
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email,
+        password: 'secret123',
+      },
+    });
+    assert.equal(login.statusCode, 200);
+    const loginBody = login.json();
+    assert.equal(loginBody.account.productProfile.specialty.id, fixture.specialty.id);
+
+    const currentSession = await app.inject({
       method: 'GET',
       url: '/api/auth/me',
-      headers: { authorization: `Bearer ${body.token}` },
+      headers: { authorization: `Bearer ${loginBody.token}` },
     });
-    assert.equal(refresh.statusCode, 200);
-    assert.equal(refresh.json().account.productProfile.specialty.id, fixture.specialty.id);
+    assert.equal(currentSession.statusCode, 200);
+    assert.equal(currentSession.json().account.productProfile.specialty.id, fixture.specialty.id);
   } finally {
     await cleanupRegisterResult(createdIds);
     await cleanupSpecialtyFixture(fixture);

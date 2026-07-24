@@ -4,6 +4,10 @@ Estado: **EN VALIDACIÓN**
 
 Rama: `agent/account-specialty-profile`
 
+PR: #6
+
+Última actualización: 2026-07-24
+
 ## Objetivo
 
 Conectar la adquisición por especialidad con una configuración real, explícita y consultable de la cuenta, sin introducir forks por vertical ni adelantar presets, formularios o terminología adaptativa.
@@ -25,7 +29,7 @@ Conectar la adquisición por especialidad con una configuración real, explícit
 3. La API registra siempre la atribución válida recibida.
 4. La API busca una especialidad activa dentro de un área activa.
 5. Si existe, asigna su id a la cuenta; si el slug fue enviado y no puede resolverse, responde `422` y revierte la transacción.
-6. Login, refresh y `/auth/me` serializan el perfil resuelto.
+6. Registro, login y `/auth/me` serializan el perfil resuelto.
 
 ## Compatibilidad
 
@@ -53,20 +57,34 @@ Conectar la adquisición por especialidad con una configuración real, explícit
 - aislamiento: una cuenta no hereda la especialidad de otra;
 - compatibilidad: las URLs sin el nuevo parámetro y los consumidores anteriores siguen funcionando.
 
-## Validación técnica requerida antes de integrar
+## Validación técnica ejecutada
 
-1. `prisma format` y `prisma generate`.
-2. Build de `@barberos/shared`.
-3. Build de API.
-4. Pruebas enfocadas de registro y atribución.
-5. Pruebas compartidas de construcción y lectura de URLs.
-6. Build web y landing si cambió la propagación de parámetros.
+- `prisma validate`: correcto;
+- `prisma generate`: correcto;
+- builds de `@barberos/shared`, `@barberos/api-client`, API, web y landing: correctos;
+- pruebas de registro API: 25/25;
+- pruebas compartidas de construcción y lectura de URLs: 11/11;
+- pruebas web de registro: 6/6;
+- `git diff --check`: correcto;
+- cadena completa de 57 migraciones aplicada sobre PostgreSQL temporal;
+- columnas, índices y foreign key `ON DELETE SET NULL`: comprobados.
 
-Si el entorno de un agente no permite instalar o reutilizar dependencias, debe publicar la rama como borrador, registrar exactamente qué comandos faltaron y no declarar el slice listo para merge.
+`prisma format --check` detecta alineación pendiente en bloques que ya existen en `main`. El diff de esta rama contra `main` conserva únicamente los campos, relaciones e índices nuevos; no se incorpora un reformateo global al PR.
+
+Una primera repetición de la suite API falló en una aserción temporal preexistente de beneficios. La prueba aislada pasó 1/1 y una segunda ejecución completa pasó 25/25. Si reaparece fuera de este entorno, debe tratarse como deuda de estabilidad de la prueba.
+
+## Pendiente antes de integrar
+
+1. Revisión funcional y de migración de PR #6.
+2. Decidir si el PR sale de borrador.
+3. Integrar sin ampliar el alcance a presets, terminología o UI.
+4. Aplicar la migración y ejecutar smoke de registro, login y `/auth/me` en el entorno de destino.
 
 ## Siguiente slice, después de integrar
 
-Definir un `ResolvedProductProfile` más rico y centralizado que pueda resolver terminología, módulos, acciones rápidas y presets sin distribuir condicionales por hostname o especialidad en las pantallas.
+Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver. Terminología, módulos, acciones rápidas y presets deben llegar en slices posteriores y separados.
+
+Ver el orden completo en [Plan de ejecución pendiente](../06-plan-de-ejecucion-pendiente.md).
 
 ## Regla de mantenimiento para agentes
 

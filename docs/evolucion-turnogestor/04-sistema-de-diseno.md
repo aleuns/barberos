@@ -109,10 +109,14 @@ Reglas:
 - resolución de consumidor con condición `react-native`: correcta en smoke test;
 - typecheck focal estricto de tokens, icono y rail mobile: correcto;
 - transpilación TSX focal de Home: correcta.
+- `npm run typecheck:mobile`: correcto antes de integrar PR #5;
+- Expo/Metro y recorrido hasta `HomeToday`: correctos;
+- acciones Agenda y Nueva venta: navegación comprobada;
+- Home: sin overflow horizontal en 360, 390 y 430 px en navegador responsive.
 
 ## Pendiente para completar
 
-- ejecutar `npm run typecheck:mobile` en un checkout integral con dependencias nativas;
-- iniciar Metro desde un clon limpio como prueba integral;
-- realizar QA visual de Home en 360, 390 y 430 px;
-- registrar evidencia visual antes de marcar esta línea como COMPLETADA.
+- realizar QA de Home en Android real;
+- corregir y registrar cualquier hallazgo específico de plataforma;
+- continuar la adopción mediante Agenda y Detalle, sin crear patrones que no exija ese consumidor;
+- extender el contrato a web sólo cuando exista un slice real que lo necesite.

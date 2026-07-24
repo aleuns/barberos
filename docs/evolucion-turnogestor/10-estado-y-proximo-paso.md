@@ -1,6 +1,6 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-18
+Última actualización: 2026-07-24
 
 Estado general: **ESPECIALIDAD POR CUENTA EN VALIDACIÓN**
 
@@ -40,19 +40,30 @@ Alcance candidato: convertir la especialidad de adquisición en configuración r
 
 ## Validación ejecutada
 
-- pruebas focales de registro y especialidad en API: agregadas en rama;
-- contrato compartido para `specialtySlug` y `acquisitionSiteId`: agregado en rama;
-- la validación integral de Prisma, builds y tests sigue siendo bloqueante hasta ejecutarse sobre un entorno sano.
+- `prisma validate`: correcto;
+- `prisma generate`: correcto;
+- builds de shared, api-client, API, web y landing: correctos;
+- pruebas focales de registro: 25/25;
+- pruebas del contrato compartido de URLs y atribución: 11/11;
+- pruebas de registro web: 6/6;
+- `git diff --check`: correcto;
+- el diff de `schema.prisma` contra `main` conserva sólo campos, relaciones e índices de este slice;
+- las 57 migraciones se aplicaron desde cero sobre PostgreSQL temporal;
+- se comprobaron las dos columnas, los dos índices y la foreign key `ON DELETE SET NULL`.
+
+`prisma format --check` continúa fallando por bloques de alineación ya presentes en `main`. No se aplicó un reformateo global porque mezclaría deuda previa con PR #6.
+
+La primera repetición de la suite API tuvo una falla temporal en una aserción preexistente de beneficios. La prueba aislada pasó 1/1 y la segunda suite completa pasó 25/25. Queda registrada como posible inestabilidad de reloj del entorno, no como evidencia omitida.
 
 ## Pendiente real
 
-1. Validar migración, schema Prisma y generación de cliente sin introducir ruido de formato ajeno.
-2. Ejecutar builds de shared, api-client, api, web y landing sobre la rama rebasada.
-3. Ejecutar las pruebas focales de registro, especialidad y contrato compartido.
-4. Confirmar que el diff final no arrastre cambios de infraestructura ni de UI foundation ya absorbidos en `main`.
+1. Revisar PR #6 y decidir si sale de borrador.
+2. Integrarlo sin agregar presets, terminología o UI al mismo PR.
+3. Aplicar la migración y ejecutar un smoke de registro, login y `/auth/me` en el entorno de destino.
+4. Abrir una línea separada para centralizar la resolución de `ResolvedProductProfile`.
 
 ## Próximo paso verificable
-Completar las validaciones integrales anteriores. Después, si la rama queda estable, continuar con slices posteriores sin presentar presets, formularios adaptativos o comportamiento visual específico por especialidad como implementados.
+Completar la revisión de PR #6 y su integración. Después, aplicar la migración y verificar el contrato de sesión antes de iniciar presets u onboarding.
 
 Infraestructura ya fusionada en `main`:
 
@@ -65,10 +76,11 @@ La línea activa de esta rama es perfil de especialidad por cuenta. No reabrir a
 
 ## Próximo paso de producto
 
-1. Validar e integrar el primer slice de especialidad como configuración opcional de cuenta.
-2. Recién después retomar slices posteriores de experiencia sobre la base visual ya fusionada en `main`.
+1. Integrar el primer slice de especialidad como configuración opcional de cuenta.
+2. Centralizar el perfil resuelto y sus fallbacks.
+3. Definir terminología, módulos y presets antes de construir el onboarding.
 
-La implementación en rama debe considerarse incompleta hasta ejecutar migración, generación Prisma, builds y pruebas enfocadas en un entorno con dependencias sanas.
+El backlog, el diagrama de dependencias y los carriles paralelos están en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).
 
 ## Decisiones vigentes
 
