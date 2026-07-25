@@ -1,35 +1,105 @@
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { canAccessPermission, userRoleSchema } from '@barberos/shared';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { BootScreen } from '../screens/BootScreen';
-import { ContextSelectionScreen } from '../screens/ContextSelectionScreen';
+import { useMemo } from 'react';
+import { useAuth } from '../auth/AuthProvider';
 import { AgendaScreen } from '../screens/AgendaScreen';
 import { AppointmentChargeScreen } from '../screens/AppointmentChargeScreen';
 import { AppointmentDetailScreen } from '../screens/AppointmentDetailScreen';
+import { BootScreen } from '../screens/BootScreen';
 import { HomeTodayScreen } from '../screens/HomeTodayScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { QuickSaleScreen } from '../screens/QuickSaleScreen';
-import { useAuth } from '../auth/AuthProvider';
-import { colors } from '../theme/tokens';
-import type { RootStackParamList } from './types';
+import { useBFTheme } from '../theme/BFThemeProvider';
+import { BFIcon } from '../ui/BFIcon';
+import type { AgendaStackParamList, MainTabParamList, RootStackParamList } from './types';
 
-const Stack = createNativeStackNavigator<RootStackParamList>();
+const RootStack = createNativeStackNavigator<RootStackParamList>();
+const AgendaStack = createNativeStackNavigator<AgendaStackParamList>();
+const Tabs = createBottomTabNavigator<MainTabParamList>();
 
-const navigationTheme = {
-  ...DefaultTheme,
-  dark: false,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.background,
-    card: colors.background,
-    text: colors.ink,
-    border: colors.border,
-    primary: colors.accent,
-    notification: colors.accent,
-  },
-};
+function AgendaNavigator() {
+  const { theme } = useBFTheme();
+
+  return (
+    <AgendaStack.Navigator
+      screenOptions={{
+        contentStyle: { backgroundColor: theme.colors.background },
+        headerShown: false,
+      }}
+    >
+      <AgendaStack.Screen component={AgendaScreen} name="Agenda" />
+      <AgendaStack.Screen component={AppointmentDetailScreen} name="AppointmentDetail" />
+    </AgendaStack.Navigator>
+  );
+}
+
+function MainTabs() {
+  const { session } = useAuth();
+  const { theme } = useBFTheme();
+  const activeMembership = session?.barberias.find((item) => item.id === session.activeBarberiaId);
+  const parsedRole = userRoleSchema.safeParse(activeMembership?.rol);
+  const canOpenAgenda = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'appointments');
+
+  return (
+    <Tabs.Navigator
+      initialRouteName="HomeToday"
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: theme.colors.primary,
+        tabBarInactiveTintColor: theme.colors.textMuted,
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontWeight: '700',
+          paddingBottom: 3,
+        },
+        tabBarStyle: {
+          backgroundColor: theme.colors.surfaceStrong,
+          borderTopColor: theme.colors.border,
+          height: 68,
+          paddingTop: 7,
+        },
+      }}
+    >
+      <Tabs.Screen
+        component={HomeTodayScreen}
+        name="HomeToday"
+        options={{
+          tabBarLabel: 'Inicio',
+          tabBarIcon: ({ color, size }) => <BFIcon color={color} name="home" size={size} />,
+        }}
+      />
+      {canOpenAgenda ? (
+        <Tabs.Screen
+          component={AgendaNavigator}
+          name="AgendaFlow"
+          options={{
+            tabBarLabel: 'Agenda',
+            tabBarIcon: ({ color, size }) => <BFIcon color={color} name="calendar" size={size} />,
+          }}
+        />
+      ) : null}
+    </Tabs.Navigator>
+  );
+}
 
 export function RootNavigator() {
-  const { contextSelectionRequired, session, status } = useAuth();
+  const { session, status } = useAuth();
+  const { theme } = useBFTheme();
+  const navigationTheme = useMemo(() => ({
+    ...DefaultTheme,
+    dark: false,
+    colors: {
+      ...DefaultTheme.colors,
+      background: theme.colors.background,
+      card: theme.colors.surfaceStrong,
+      text: theme.colors.text,
+      border: theme.colors.border,
+      primary: theme.colors.primary,
+      notification: theme.colors.danger,
+    },
+  }), [theme]);
 
   if (status === 'booting') {
     return <BootScreen />;
@@ -37,21 +107,22 @@ export function RootNavigator() {
 
   return (
     <NavigationContainer theme={navigationTheme}>
-      <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+      <RootStack.Navigator
+        screenOptions={{
+          contentStyle: { backgroundColor: theme.colors.background },
+          headerShown: false,
+        }}
+      >
         {!session ? (
-          <Stack.Screen component={LoginScreen} name="Login" />
-        ) : contextSelectionRequired ? (
-          <Stack.Screen component={ContextSelectionScreen} name="ContextSelection" />
+          <RootStack.Screen component={LoginScreen} name="Login" />
         ) : (
           <>
-            <Stack.Screen component={HomeTodayScreen} name="HomeToday" />
-            <Stack.Screen component={AgendaScreen} name="Agenda" />
-            <Stack.Screen component={AppointmentDetailScreen} name="AppointmentDetail" />
-            <Stack.Screen component={AppointmentChargeScreen} name="AppointmentCharge" />
-            <Stack.Screen component={QuickSaleScreen} name="QuickSale" />
+            <RootStack.Screen component={MainTabs} name="MainTabs" />
+            <RootStack.Screen component={AppointmentChargeScreen} name="AppointmentCharge" />
+            <RootStack.Screen component={QuickSaleScreen} name="QuickSale" />
           </>
         )}
-      </Stack.Navigator>
+      </RootStack.Navigator>
     </NavigationContainer>
   );
 }

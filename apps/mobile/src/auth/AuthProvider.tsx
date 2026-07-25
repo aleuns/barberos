@@ -28,12 +28,11 @@ function createSessionFromCurrentUser(payload: CurrentUserPayload, token: string
   };
 }
 
-function hasMultipleOperationalContexts(session: AuthSession | null) {
-  if (!session) {
-    return false;
-  }
-
-  return session.barberias.length > 1 || session.sucursales.length > 1;
+function canDefaultToAllBranches(session: AuthSession) {
+  const activeMembership = session.barberias.find((item) => item.id === session.activeBarberiaId);
+  return session.sucursales.length > 1
+    && activeMembership?.rol === 'OWNER'
+    && session.activeSucursalId !== null;
 }
 
 export function AuthProvider({ children }: PropsWithChildren) {
@@ -54,7 +53,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const currentUser = await mobileApi.authClient.me();
     const nextSession = createSessionFromCurrentUser(currentUser, token);
     setSession(nextSession);
-    setContextSelectionCompleted(!hasMultipleOperationalContexts(nextSession));
+    setContextSelectionCompleted(true);
     setStatus('signed-in');
   }
 
@@ -81,7 +80,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
         const nextSession = createSessionFromCurrentUser(currentUser, token);
         setSession(nextSession);
-        setContextSelectionCompleted(!hasMultipleOperationalContexts(nextSession));
+        setContextSelectionCompleted(true);
         setStatus('signed-in');
       } catch {
         await clearSessionToken();
@@ -102,11 +101,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   async function login(input: { email: string; password: string }) {
-    const nextSession = await mobileApi.authClient.login(input);
-    await saveSessionToken(nextSession.token);
+    let nextSession = await mobileApi.authClient.login(input);
     mobileApi.httpClient.setAuthToken(nextSession.token);
+
+    if (canDefaultToAllBranches(nextSession)) {
+      const selected = await mobileApi.contextClient.selectSucursal({ sucursalId: null });
+      mobileApi.httpClient.setAuthToken(selected.token);
+      nextSession = createSessionFromCurrentUser(await mobileApi.authClient.me(), selected.token);
+    }
+
+    await saveSessionToken(nextSession.token);
     setSession(nextSession);
-    setContextSelectionCompleted(!hasMultipleOperationalContexts(nextSession));
+    setContextSelectionCompleted(true);
     setStatus('signed-in');
   }
 
@@ -114,7 +120,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await clearSessionToken();
     mobileApi.httpClient.setAuthToken(null);
     setSession(null);
-    setContextSelectionCompleted(false);
+    setContextSelectionCompleted(true);
     setStatus('signed-out');
   }
 
@@ -125,7 +131,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const currentUser = await mobileApi.authClient.me();
     const nextSession = createSessionFromCurrentUser(currentUser, result.token);
     setSession(nextSession);
-    setContextSelectionCompleted(false);
+    setContextSelectionCompleted(true);
     setStatus('signed-in');
   }
 
@@ -136,13 +142,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const currentUser = await mobileApi.authClient.me();
     const nextSession = createSessionFromCurrentUser(currentUser, result.token);
     setSession(nextSession);
-    setContextSelectionCompleted(false);
+    setContextSelectionCompleted(true);
     setStatus('signed-in');
   }
 
-  const contextSelectionRequired = status === 'signed-in'
-    && hasMultipleOperationalContexts(session)
-    && !contextSelectionCompleted;
+  const contextSelectionRequired = false;
 
   const value = useMemo<AuthContextValue>(() => ({
     status,

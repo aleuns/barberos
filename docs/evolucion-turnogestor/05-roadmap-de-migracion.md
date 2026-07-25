@@ -66,7 +66,7 @@ Resultado: diagnóstico verificable y alcance de la biblioteca inicial.
 
 ## Fase 2 — Fundamentos de diseño
 
-Estado: **VALIDACION**
+Estado: **EN_CURSO**
 
 - tokens semánticos;
 - iconografía funcional;
@@ -96,11 +96,11 @@ Estado: **EN_CURSO**
 
 Resultado: primera pantalla patrón de la nueva experiencia.
 
-Home ya consume acciones rápidas y permisos compartidos. Cabecera, navegación, métricas y personalización completa por rol continúan pendientes.
+Home ya consume acciones rápidas y permisos compartidos. La Línea 09 incorpora cabecera de contexto, campanita, navegación inferior y personalización de Agenda por permiso. Métricas y personalización completa por rol continúan pendientes.
 
 ## Fase 4 — Agenda y turno
 
-Estado: **PRÓXIMA**
+Estado: **EN_CURSO**
 
 - agenda móvil;
 - filtros;
@@ -112,6 +112,8 @@ Estado: **PRÓXIMA**
 - solicitudes públicas.
 
 Resultado: flujo operativo principal consistente.
+
+La Línea 09 implementa Agenda del día, tarjeta compacta, Detalle, acciones operativas, BottomSheet, confirmación y estados de vista. Alta guiada, reprogramación, filtros y solicitudes públicas quedan para slices posteriores.
 
 ## Fase 5 — Clientes y profesionales
 
@@ -144,7 +146,7 @@ Primer slice:
 
 La implementación SEO ya existente debe preservarse y conectarse con la configuración real.
 
-Este primer slice no habilita todavía terminología adaptativa, presets, formularios, módulos ni cambios de onboarding.
+Los slices posteriores ya habilitaron terminología, módulos recomendados, catálogo de presets y aplicación idempotente. Formularios y cambios de onboarding continúan pendientes.
 
 La secuencia acordada es: especialidad de cuenta, contrato compartido de perfil, terminología/módulos/presets, política de cambio y onboarding. Cada slice debe conservar una línea de PR revisable.
 

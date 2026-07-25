@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-25
 
 Rama base relevada: main
 
-Commit base de corte: 946b6a498c34ea378bdd46fc2faa79af60c78f35
+Commit base de corte: 33238cd
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -63,15 +63,14 @@ Integrado en `main` mediante el PR #3 y el commit `d046784`:
 - canonical y sitemap por dominio;
 - una misma landing y API para las tres entradas comerciales.
 
-Pendiente de comprobar:
+Confirmado además en `main`:
 
-- configuración efectiva de la cuenta después del registro;
-- presets de servicios;
-- terminología dinámica;
-- módulos visibles;
-- formularios o registros;
-- recursos reservables;
-- relación con la vertical comercial.
+- configuración efectiva de especialidad por cuenta;
+- terminología y módulos recomendados en el perfil resuelto;
+- catálogo compartido de presets versionados;
+- persistencia de procedencia y aplicación aditiva e idempotente mediante PR #17.
+
+Continúan pendientes el onboarding visual, formularios o registros, recursos reservables y capacidades específicas de TurnoConsulta.
 
 ## Aplicación móvil
 
@@ -85,18 +84,11 @@ Integrado en `main` mediante PR #5 y `e4df4c3`:
 - Home como primer consumidor real;
 - typecheck mobile, arranque de Expo/Metro y QA responsive web en 360, 390 y 430 px.
 
-Esto no equivale todavía a un sistema de diseño completo compartido entre web, landing y móvil. La pasada en Android real quedó como riesgo residual aceptado al fusionar PR #5.
+Esto no equivale todavía a un sistema de diseño completo compartido entre web, landing y móvil. La pasada en Android real quedó como riesgo residual aceptado al fusionar PR #5. La Línea 09 ya recorrió Home, Agenda y Detalle en Android emulado desde un APK debug construido sin Android Studio; un teléfono físico continúa pendiente.
 
-Pendiente de relevar:
+PR #18 integra la Línea 09: encabezado y selector de contexto, notificaciones, navegación inferior persistente, Agenda compacta, Detalle progresivo, estados de vista, BottomSheet y barra de acciones. Fue validada en 360, 390 y 430 dp, tres temas, roles restringidos y cuentas con una o varias sucursales.
 
-- inventario completo;
-- tokens;
-- duplicaciones;
-- navegación y cobertura por rol;
-- accesibilidad;
-- comportamiento en 360, 390 y 430 px;
-- distancia entre móvil nativo y web responsive;
-- límites para compartir implementación entre React DOM y React Native.
+Siguen pendientes el inventario completo, equivalentes web con consumidores reales, accesibilidad asistida adicional y el smoke en teléfono físico.
 
 ## Infraestructura y dominios
 
@@ -128,7 +120,19 @@ Producción quedó alineada con `main@39010a2`. La migración de especialidad fu
 
 PR #14 agregó terminología y navegación al perfil resuelto sin reemplazar permisos. PR #15 agregó el catálogo compartido de presets versionados y la política aditiva e idempotente de ADR-004.
 
-PR #16 cerró y alineó la documentación de esas dos líneas. En este corte de `main` todavía no existen migraciones, procedencia ni endpoint para aplicar presets; ese trabajo vive en la Línea 08 en validación y no se presenta aquí como integrado.
+PR #16 cerró y alineó la documentación de esas dos líneas.
+
+PR #17 fue fusionado en `main@33238cd`:
+
+- procedencia estable por servicio;
+- registro auditable de aplicación e ítems;
+- endpoint `POST /api/servicios/presets/aplicar`;
+- confirmación explícita;
+- resultado `CREATED`, `EXISTING` y `SKIPPED`;
+- transacción serializable y reintento;
+- pruebas de primer intento, reintento, aplicación parcial y cambio de especialidad.
+
+El relevamiento QA posterior detectó deuda histórica en el baseline: `migrate deploy` puede dejar las 58 migraciones marcadas como aplicadas sobre una base vacía y aun así faltar columnas anteriores como `Cuenta.canBeRestored`. La migración nueva de presets sí se aplicó; no debe interpretarse el conteo 58/58 como prueba suficiente de reconstrucción completa del esquema. La base QA aislada se alineó con `prisma db push` únicamente para continuar el smoke.
 
 ## Deuda documental
 
@@ -150,4 +154,4 @@ PR #16 cerró y alineó la documentación de esas dos líneas. En este corte de 
 
 ## Próximo relevamiento
 
-Comprobar la migración y el contrato de sesión en el entorno de destino. En paralelo, completar la Línea 04 para centralizar la resolución del `ResolvedProductProfile` compartido antes de implementar terminología, módulos, acciones, presets u onboarding.
+Sincronizar `main` después del squash de PR #18, corregir el baseline histórico de migraciones en una línea separada y luego abordar alta/reprogramación guiada. El onboarding de presets permanece fuera del slice visual hasta planificar su consumidor.

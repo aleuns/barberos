@@ -1,8 +1,9 @@
 import type { QuickAction } from '@barberos/ui-foundation';
 import { touchTargets } from '@barberos/ui-foundation';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors, radii, spacing } from '../theme/tokens';
+import { radii, spacing } from '../theme/tokens';
 import { BFIcon } from './BFIcon';
+import { useBFTheme } from '../theme/BFThemeProvider';
 
 export type BFQuickActionItem = QuickAction & {
   onPress: () => void;
@@ -13,6 +14,9 @@ type BFQuickActionRailProps = {
 };
 
 export function BFQuickActionRail({ actions }: BFQuickActionRailProps) {
+  const { theme } = useBFTheme();
+  const themeColors = theme.colors;
+
   if (actions.length === 0) {
     return null;
   }
@@ -31,15 +35,21 @@ export function BFQuickActionRail({ actions }: BFQuickActionRailProps) {
           onPress={action.onPress}
           style={({ pressed }) => [
             styles.action,
-            action.tone === 'primary' ? styles.actionPrimary : styles.actionNeutral,
+            {
+              backgroundColor: action.tone === 'primary' ? themeColors.primarySoft : themeColors.surface,
+              borderColor: action.tone === 'primary' ? themeColors.primary : themeColors.border,
+            },
             pressed ? styles.actionPressed : null,
           ]}
         >
-          <View style={[styles.iconFrame, action.tone === 'primary' ? styles.iconFramePrimary : styles.iconFrameNeutral]}>
-            <BFIcon name={action.icon} color={action.tone === 'primary' ? colors.accent : colors.ink} />
+          <View style={[
+            styles.iconFrame,
+            { backgroundColor: action.tone === 'primary' ? themeColors.surfaceStrong : themeColors.background },
+          ]}>
+            <BFIcon name={action.icon} color={action.tone === 'primary' ? themeColors.primary : themeColors.text} />
           </View>
-          <Text style={styles.label}>{action.label}</Text>
-          {action.description ? <Text style={styles.description}>{action.description}</Text> : null}
+          <Text style={[styles.label, { color: themeColors.text }]}>{action.label}</Text>
+          {action.description ? <Text style={[styles.description, { color: themeColors.textMuted }]}>{action.description}</Text> : null}
         </Pressable>
       ))}
     </ScrollView>
@@ -59,14 +69,6 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.xs,
   },
-  actionPrimary: {
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accent,
-  },
-  actionNeutral: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-  },
   actionPressed: {
     transform: [{ scale: 0.98 }],
   },
@@ -78,19 +80,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: spacing.xs,
   },
-  iconFramePrimary: {
-    backgroundColor: colors.surfaceStrong,
-  },
-  iconFrameNeutral: {
-    backgroundColor: colors.background,
-  },
   label: {
-    color: colors.ink,
     fontSize: 16,
     fontWeight: '800',
   },
   description: {
-    color: colors.muted,
     fontSize: 13,
     lineHeight: 18,
   },

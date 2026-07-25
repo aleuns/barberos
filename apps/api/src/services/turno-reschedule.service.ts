@@ -30,6 +30,12 @@ export const turnoWithRelationsInclude = {
   cliente: true,
   barbero: true,
   servicio: true,
+  sucursal: {
+    select: {
+      id: true,
+      nombre: true,
+    },
+  },
   movimientoCaja: true,
   approvedPublicBookingRequest: {
     select: {

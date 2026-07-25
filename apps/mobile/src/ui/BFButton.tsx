@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
-import { colors, radii, spacing } from '../theme/tokens';
+import { radii, spacing } from '../theme/tokens';
+import { useBFTheme } from '../theme/BFThemeProvider';
 
 type BFButtonProps = {
   label: string;
@@ -10,6 +11,10 @@ type BFButtonProps = {
 };
 
 export function BFButton({ label, onPress, variant = 'primary', disabled = false, loading = false }: BFButtonProps) {
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
+  const primary = variant === 'primary';
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -17,36 +22,33 @@ export function BFButton({ label, onPress, variant = 'primary', disabled = false
       onPress={onPress}
       style={({ pressed }) => [
         styles.base,
-        variant === 'primary' && styles.primary,
-        variant === 'secondary' && styles.secondary,
-        variant === 'ghost' && styles.ghost,
+        {
+          backgroundColor: primary
+            ? colors.primary
+            : variant === 'secondary'
+              ? colors.primarySoft
+              : 'transparent',
+          borderColor: primary ? colors.primary : colors.border,
+          borderWidth: variant === 'ghost' ? 1 : 0,
+        },
         pressed && !disabled && !loading ? styles.pressed : null,
         (disabled || loading) ? styles.disabled : null,
       ]}
     >
-      {loading ? <ActivityIndicator color={variant === 'primary' ? '#fff' : colors.ink} /> : <Text style={[styles.label, variant === 'primary' ? styles.labelPrimary : styles.labelSecondary]}>{label}</Text>}
+      {loading
+        ? <ActivityIndicator color={primary ? colors.onPrimary : colors.text} />
+        : <Text style={[styles.label, { color: primary ? colors.onPrimary : colors.text }]}>{label}</Text>}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 52,
-    borderRadius: radii.md,
     alignItems: 'center',
+    borderRadius: radii.md,
     justifyContent: 'center',
+    minHeight: 52,
     paddingHorizontal: spacing.lg,
-  },
-  primary: {
-    backgroundColor: colors.ink,
-  },
-  secondary: {
-    backgroundColor: colors.accentSoft,
-  },
-  ghost: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   disabled: {
     opacity: 0.55,
@@ -57,11 +59,5 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 16,
     fontWeight: '700',
-  },
-  labelPrimary: {
-    color: '#fff',
-  },
-  labelSecondary: {
-    color: colors.ink,
   },
 });

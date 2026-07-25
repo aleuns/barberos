@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../auth/AuthProvider';
 import { RootNavigator } from '../navigation/RootNavigator';
 import { colors } from '../theme/tokens';
+import { BFThemeProvider } from '../theme/BFThemeProvider';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,8 +22,10 @@ export function AppRoot() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <StatusBar style="dark" />
-            <RootNavigator />
+            <BFThemeProvider>
+              <StatusBar style="dark" />
+              <RootNavigator />
+            </BFThemeProvider>
           </AuthProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

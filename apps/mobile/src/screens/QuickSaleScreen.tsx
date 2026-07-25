@@ -357,7 +357,7 @@ export function QuickSaleScreen({ navigation }: Props) {
             <BFChip label={getMedioPagoLabel(successSale.cobros[successSale.cobros.length - 1]?.medioPago ?? selectedPayment.medioPago)} tone="accent" />
           </View>
           <View style={styles.actionsColumn}>
-            <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('HomeToday')} />
+            <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('MainTabs')} />
             <BFButton label="Nueva venta" onPress={resetFlow} variant="secondary" />
           </View>
         </BFSuccessState>
@@ -690,7 +690,7 @@ export function QuickSaleScreen({ navigation }: Props) {
             onPress={() => void submitQuickSale()}
             loading={createSaleMutation.isPending || collectSaleMutation.isPending}
           />
-          <BFButton label="Volver a Home Hoy" onPress={() => navigation.navigate('HomeToday')} variant="ghost" />
+          <BFButton label="Volver a Home Hoy" onPress={() => navigation.navigate('MainTabs')} variant="ghost" />
         </View>
       </BFCard>
     </BFScreen>

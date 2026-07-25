@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-25
 
-Base confirmada: `main@946b6a4`
+Base confirmada: `main@33238cd`
 
-Línea activa: Línea 08, persistencia y aplicación idempotente de presets en validación
+Última línea completada: Línea 09, Agenda y Detalle mobile mediante PR #18
 
 ## Objetivo
 
@@ -25,6 +25,9 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #8 — infraestructura productiva reproducible | Fusionado en `main` como `d39c5f6` | Línea completada en producción |
 | PR #10 — migraciones dentro de la imagen API | Fusionado en `main` como `b29504c` | Gate permanente de 57/57 migraciones |
 | PR #11 y #12 — renovación TLS webroot | Fusionados en `main` hasta `39010a2` | Renovación automática validada |
+| PR #14 — terminología y módulos | Fusionado como `fc57e3d` | Mantener permisos como autorización final |
+| PR #15 — catálogo versionado de presets | Fusionado como `2793d39` | Catálogo compartido completado |
+| PR #17 — procedencia y aplicación de presets | Fusionado en `main@33238cd` | Aplicar migración en destino; onboarding separado |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -35,12 +38,12 @@ flowchart TD
     A["A. Fundación de cuenta ✅"]
     B["Producción y smoke ✅"]
     C["B1. Resolver ProductProfile ✅"]
-    D["B2. Resolver terminología y módulos"]
-    E["B3. Diseñar presets versionados e idempotentes"]
+    D["B2. Resolver terminología y módulos ✅"]
+    E["B3. Diseñar y aplicar presets idempotentes ✅"]
     F["B4. Construir onboarding y cambio controlado de especialidad"]
     G["B5. Consumir el perfil en Home y Agenda"]
-    H["C1. Slice mobile de Agenda y Detalle"]
-    I["C2. QA Android de Home y flujos nuevos"]
+    H["C1. Slice mobile de Agenda y Detalle 🔎"]
+    I["C2. QA Android emulado ✅ / físico bloqueado"]
     J["D. Infraestructura reproducible ✅"]
     K["Deploy, migración y TLS ✅"]
     L["E1. Definir permisos, privacidad y auditoría"]
@@ -52,7 +55,9 @@ flowchart TD
     C --> E
     D --> F
     E --> F
-    F --> G --> H --> I
+    D --> G
+    E --> G
+    G --> H --> I
     J --> K
     C --> L --> M
 ```
@@ -78,18 +83,18 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | COMPLETADA | PR #14 y ADR-003 |
 | B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | COMPLETADA | PR #15, `2793d39` |
 | B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | COMPLETADA | ADR-004 conserva datos y aplica presets de forma opt-in |
-| B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | VALIDACION | Línea 08; pruebas focales y migración desde cero correctas |
+| B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | COMPLETADA | PR #17, `main@33238cd` |
 | B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B6 integrado |
-| B8 | Adaptar Home y Agenda como primeros consumidores reales | PROPUESTA | B2, B3 y contratos UI |
+| B8 | Adaptar Home y Agenda como primeros consumidores reales | VALIDACION | Línea 09 sobre `main@33238cd` |
 
 ### C — Continuidad de experiencia
 
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
-| C1 | QA de Home en Android real | BLOQUEADA | `adb devices -l` sin dispositivo conectado el 2026-07-24 |
-| C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | PROPUESTA | Fundamentos ya fusionados |
-| C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | PROPUESTA | C2 |
-| C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | PROPUESTA | C2 |
+| C1 | QA Android físico de Home, Agenda y Detalle | BLOQUEADA | Sólo `emulator-5554`; falta serial de teléfono real |
+| C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | COMPLETADA | PR #18; Agenda, tarjeta y Detalle implementados |
+| C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | COMPLETADA | BottomSheet y barra fija consumidos por Detalle |
+| C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | COMPLETADA | Android emulado, pocos/muchos, vacío, error, tres temas y roles |
 
 ### D — Reproducibilidad de producción
 
@@ -100,6 +105,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | D3 | Reconstruir desde un clon limpio | COMPLETADA | Clon limpio de `d39c5f6`; builds y runtime correctos |
 | D4 | Desplegar migración y ejecutar smoke | COMPLETADA | Producción `39010a2`; 14/14 y auth smoke correctos |
 | D5 | Automatizar renovación TLS | COMPLETADA | Dos certificados webroot; dry-run correcto |
+| D6 | Corregir el baseline histórico de migraciones | PROPUESTA | QA vacío detectó drift aunque `migrate status` indicó 58/58 |
 
 ### E — Condiciones previas de TurnoConsulta
 
@@ -110,19 +116,16 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | E3 | Diseñar formularios configurables sobre el sistema de diseño | PROPUESTA | E2 y C2 |
 | E4 | Elegir una especialidad piloto con usuarios reales | PROPUESTA | E1 |
 
-## Decisiones necesarias antes de B5
+## Decisiones resueltas y pendientes
 
-1. Si `primarySpecialtyId` podrá cambiarse después del onboarding y quién tendrá permiso.
-2. Si cambiar la especialidad conserva, agrega o reemplaza presets existentes.
-3. Cómo se versionan los presets para no duplicar servicios al reintentarlos.
-4. Qué configuración se deriva del área y cuál de la especialidad.
-5. Qué fallback ve una cuenta general sin especialidad.
-6. Qué capacidades de TurnoConsulta quedan bloqueadas hasta contar con permisos y auditoría.
+ADR-004 resolvió que los presets son opt-in, aditivos, versionados e idempotentes y que un cambio de especialidad conserva servicios existentes. ADR-005 resuelve entrada directa, contexto en encabezado y navegación inferior mobile.
+
+Continúa pendiente definir quién puede cambiar `primarySpecialtyId`, el onboarding que presenta la configuración y las capacidades de TurnoConsulta bloqueadas hasta contar con permisos y auditoría.
 
 Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquitectura o datos. La implementación no debe adelantarse mediante condicionales dispersos.
 
 ## Próximas tres acciones
 
-1. Integrar la Línea 08 sin agregar onboarding.
-2. Construir Agenda y Detalle en un PR visual separado.
-3. Ejecutar QA Android sobre el emulador conectado y mantener el teléfono físico como único bloqueo de QA físico.
+1. Corregir el baseline histórico de migraciones en una línea técnica separada.
+2. Construir alta y reprogramación guiada.
+3. Repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.

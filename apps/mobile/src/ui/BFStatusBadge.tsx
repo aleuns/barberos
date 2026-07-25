@@ -1,37 +1,44 @@
+import type { BadgeTone } from '@barberos/ui-foundation';
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, radii, spacing } from '../theme/tokens';
+import { radii, spacing } from '../theme/tokens';
+import { useBFTheme } from '../theme/BFThemeProvider';
 
 type BFStatusBadgeProps = {
   status: string;
   label?: string;
 };
 
-const statusToneMap: Record<string, { backgroundColor: string; color: string; label: string }> = {
-  PENDIENTE: { backgroundColor: colors.warningSoft, color: colors.warning, label: 'Pendiente' },
-  CONFIRMADO: { backgroundColor: colors.infoSoft, color: colors.info, label: 'Confirmado' },
-  EN_ATENCION: { backgroundColor: colors.infoSoft, color: colors.info, label: 'En atención' },
-  ATENDIDO: { backgroundColor: colors.successSoft, color: colors.success, label: 'Atendido' },
-  COBRADO: { backgroundColor: colors.successSoft, color: colors.success, label: 'Cobrado' },
-  NO_APLICA: { backgroundColor: colors.surface, color: colors.muted, label: 'No aplica' },
-  COBRADA: { backgroundColor: colors.successSoft, color: colors.success, label: 'Cobrada' },
-  COBRADA_PARCIAL: { backgroundColor: colors.warningSoft, color: colors.warning, label: 'Cobro parcial' },
-  CANCELADO: { backgroundColor: colors.dangerSoft, color: colors.danger, label: 'Cancelado' },
-  NO_ASISTIO: { backgroundColor: colors.dangerSoft, color: colors.danger, label: 'No asistió' },
-  BLOQUEADO: { backgroundColor: colors.surface, color: colors.ink, label: 'Bloqueado' },
-  REJECTED: { backgroundColor: colors.dangerSoft, color: colors.danger, label: 'Rechazada' },
-  APPROVED: { backgroundColor: colors.successSoft, color: colors.success, label: 'Aprobada' },
+const statusMap: Record<string, { tone: BadgeTone; label: string }> = {
+  PENDIENTE: { tone: 'warning', label: 'Pendiente' },
+  CONFIRMADO: { tone: 'info', label: 'Confirmado' },
+  EN_ATENCION: { tone: 'info', label: 'En atención' },
+  ATENDIDO: { tone: 'success', label: 'Atendido' },
+  COBRADO: { tone: 'success', label: 'Cobrado' },
+  NO_APLICA: { tone: 'neutral', label: 'No aplica' },
+  COBRADA: { tone: 'success', label: 'Cobrada' },
+  COBRADA_PARCIAL: { tone: 'warning', label: 'Cobro parcial' },
+  CANCELADO: { tone: 'danger', label: 'Cancelado' },
+  NO_ASISTIO: { tone: 'danger', label: 'No asistió' },
+  BLOQUEADO: { tone: 'neutral', label: 'Bloqueado' },
+  REJECTED: { tone: 'danger', label: 'Rechazada' },
+  APPROVED: { tone: 'success', label: 'Aprobada' },
 };
 
 export function BFStatusBadge({ status, label }: BFStatusBadgeProps) {
-  const tone = statusToneMap[status] ?? {
-    backgroundColor: colors.surface,
-    color: colors.ink,
-    label: status,
-  };
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
+  const definition = statusMap[status] ?? { tone: 'neutral' as const, label: status };
+  const tone = {
+    neutral: { background: colors.background, text: colors.textMuted },
+    info: { background: colors.infoSoft, text: colors.info },
+    success: { background: colors.successSoft, text: colors.success },
+    warning: { background: colors.warningSoft, text: colors.warning },
+    danger: { background: colors.dangerSoft, text: colors.danger },
+  }[definition.tone];
 
   return (
-    <View style={[styles.base, { backgroundColor: tone.backgroundColor }]}>
-      <Text style={[styles.label, { color: tone.color }]}>{label ?? tone.label}</Text>
+    <View style={[styles.base, { backgroundColor: tone.background }]}>
+      <Text numberOfLines={1} style={[styles.label, { color: tone.text }]}>{label ?? definition.label}</Text>
     </View>
   );
 }
@@ -40,11 +47,12 @@ const styles = StyleSheet.create({
   base: {
     alignSelf: 'flex-start',
     borderRadius: radii.pill,
-    paddingHorizontal: spacing.md,
+    maxWidth: 124,
+    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
   label: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
 });
