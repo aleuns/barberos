@@ -28,6 +28,18 @@ export type ContextSelectorOption = Readonly<{
 
 export type AppointmentCardVariant = 'compact' | 'comfortable';
 
+export const guidedFlowStepStatuses = ['upcoming', 'current', 'completed'] as const;
+export type GuidedFlowStepStatus = (typeof guidedFlowStepStatuses)[number];
+
+export type GuidedFlowStep<Id extends string = string> = Readonly<{
+  id: Id;
+  label: string;
+  status: GuidedFlowStepStatus;
+}>;
+
+export const selectionOptionStates = ['idle', 'selected', 'disabled'] as const;
+export type SelectionOptionState = (typeof selectionOptionStates)[number];
+
 export type BottomNavigationDestination<Id extends string = string> = Readonly<{
   id: Id;
   label: string;
@@ -65,4 +77,25 @@ export function defineOperationalActions<const Actions extends readonly Operatio
   }
 
   return actions;
+}
+
+export function defineGuidedFlowSteps<const Steps extends readonly GuidedFlowStep[]>(steps: Steps): Steps {
+  const ids = new Set<string>();
+  let currentCount = 0;
+
+  for (const step of steps) {
+    if (ids.has(step.id)) {
+      throw new Error(`GuidedFlowStep id duplicado: ${step.id}`);
+    }
+    ids.add(step.id);
+    if (step.status === 'current') {
+      currentCount += 1;
+    }
+  }
+
+  if (steps.length > 0 && currentCount !== 1) {
+    throw new Error('Un flujo guiado debe tener exactamente un paso actual.');
+  }
+
+  return steps;
 }

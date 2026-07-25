@@ -91,6 +91,12 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
     ? null
     : statusActions.find((status) => !['CANCELADO', 'NO_ASISTIO'].includes(status)) ?? null;
   const secondaryStatuses = statusActions.filter((status) => status !== primaryStatus);
+  const canReschedule = Boolean(
+    appointment
+      && canOperate
+      && !['CANCELADO', 'NO_ASISTIO'].includes(appointment.estado)
+      && appointment.estadoAtencion !== 'ATENDIDO',
+  );
 
   async function invalidateAppointmentQueries() {
     await Promise.all([
@@ -136,7 +142,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
             hierarchy: 'primary',
           }] as const
         : []),
-    ...(secondaryStatuses.length > 0
+    ...(secondaryStatuses.length > 0 || canReschedule
       ? [{
           id: 'more',
           label: 'Más acciones',
@@ -288,6 +294,19 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
         title="Acciones del turno"
         visible={moreOpen}
       >
+        {canReschedule ? (
+          <BFButton
+            label="Reprogramar turno"
+            onPress={() => {
+              setMoreOpen(false);
+              navigation.navigate('AppointmentFlow', {
+                mode: 'reschedule',
+                appointmentId,
+              });
+            }}
+            variant="secondary"
+          />
+        ) : null}
         {secondaryStatuses.map((status) => (
           <BFButton
             key={status}

@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **BASELINE Y PRESETS DESPLEGADOS**
+Estado general: **ALTA Y REPROGRAMACIÓN MOBILE EN VALIDACIÓN**
 
 ## Base confirmada
 
@@ -94,9 +94,24 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Implementar el próximo slice de alta y reprogramación guiada de turnos.
+1. Publicar e integrar el slice de alta y reprogramación guiada de turnos.
 2. Repetir el smoke en un teléfono Android físico.
 3. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
+
+## Línea 11 en validación
+
+La rama `agent/mobile-appointment-guided-flow`, basada en `main@bdb87b2`, incorpora:
+
+- alta en cinco pasos desde Agenda;
+- reprogramación en dos pasos desde Detalle;
+- cliente existente, servicio compatible y profesional compatible;
+- disponibilidad de los próximos siete días descontando ocupaciones reales;
+- contratos compartidos de pasos y opciones, con JSX específico de React Native;
+- confirmación y éxito sin pagos, caja, permisos nuevos ni onboarding.
+
+El QA Android emulado creó un turno y lo reprogramó contra API y PostgreSQL temporales. Detectó que una duración nominal de 40 minutos producía un fin fuera de la grilla; el cálculo ahora reserva 45 minutos, lo informa y queda cubierto por prueba.
+
+Validación: UI foundation 7/7, slots 4/4, solapamientos API 9/9, typecheck mobile, build API, APK debug, 360/390/430 dp, tres temas, una/múltiples sucursales y rol restringido. Sólo falta teléfono físico y publicación del PR.
 
 ## Línea 10 completada
 
@@ -130,13 +145,15 @@ El único diff remanente es la tabla histórica `_backup_WhatsAppChannel_2026070
 
 ## Próximo slice
 
-Alta y reprogramación guiada de turnos:
+Clientes mobile:
 
-- reutilizar encabezado, contexto, estados y barra fija;
-- evitar formularios móviles largos;
-- pedir detalles por etapas;
-- mantener acciones frecuentes a un toque;
-- no introducir permisos, pagos ni registros clínicos.
+- búsqueda y lista compacta;
+- detalle primero en lectura;
+- edición por secciones bajo demanda;
+- acciones frecuentes sin formularios largos;
+- reutilizar selección, estados, encabezado y progressive disclosure.
+
+Línea activa: Línea 11 sobre `agent/mobile-appointment-guided-flow`, base `main@bdb87b2`.
 
 ## Decisiones vigentes
 

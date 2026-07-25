@@ -2,6 +2,8 @@ import type {
   AccountPlan,
   ClienteInput,
   ResolvedProductProfile,
+  TurnoInput,
+  TurnoPatchInput,
   TwoFactorMethod,
   UserRole,
   VentaManualInput,
@@ -160,6 +162,10 @@ export type AppointmentStateUpdateInput = {
   estadoCobro?: AppointmentPaymentStatus;
 };
 
+export type AppointmentCreateInput = TurnoInput;
+
+export type AppointmentUpdateInput = TurnoPatchInput;
+
 export type SaleStatus = 'BORRADOR' | 'CONFIRMADA' | 'COBRADA' | 'COBRADA_PARCIAL' | 'ANULADA';
 
 export type PaymentMethod =
@@ -271,6 +277,11 @@ export type BarberSummary = {
   publicRole?: string | null;
   observaciones?: string | null;
   serviceIds?: string[];
+  availability?: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+  }>;
 };
 
 export type ServiceSummary = {

@@ -2356,6 +2356,7 @@ export type ProveedorInput = z.infer<typeof proveedorSchema>;
 export type ProductoInput = z.infer<typeof productoSchema>;
 export type ProductoPatchInput = z.infer<typeof productoPatchSchema>;
 export type TurnoInput = z.infer<typeof turnoSchema>;
+export type TurnoPatchInput = z.infer<typeof turnoPatchSchema>;
 export type MovimientoCajaInput = z.infer<typeof movimientoCajaSchema>;
 export type AjusteInventarioInput = z.infer<typeof ajusteInventarioSchema>;
 export type VentaInput = z.infer<typeof ventaSchema>;

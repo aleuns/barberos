@@ -3,6 +3,10 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 export type AgendaStackParamList = {
   Agenda: undefined;
   AppointmentDetail: { appointmentId: string };
+  AppointmentFlow: {
+    mode: 'create' | 'reschedule';
+    appointmentId?: string;
+  };
 };
 
 export type MainTabParamList = {

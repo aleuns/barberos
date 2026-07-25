@@ -48,7 +48,7 @@ Antes de modificar código relacionado con esta evolución:
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
 | decisiones/ | Decisiones duraderas; ADR-004 define presets y ADR-005 navegación/contexto mobile | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento; Línea 10 integró la reconciliación del baseline de migraciones | Durante cada iniciativa |
+| lineas-de-trabajo/ | Alcance y seguimiento; Línea 11 implementa alta y reprogramación guiada mobile | Durante cada iniciativa |
 
 ## Estados admitidos
 
