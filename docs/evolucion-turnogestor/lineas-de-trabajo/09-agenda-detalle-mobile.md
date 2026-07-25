@@ -6,7 +6,7 @@ Rama: `agent/mobile-agenda-appointment-patterns`
 
 Base: `main@33238cd`
 
-PR: pendiente de publicación
+PR: #18
 
 Última actualización: 2026-07-25
 
