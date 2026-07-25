@@ -67,16 +67,21 @@ El soporte compartido de seeds llama `ensurePlanCatalogSeeded()` antes de crear 
 
 ## Despliegue seguro
 
-En producción:
+Ejecutado en producción el 2026-07-25:
 
-1. fusionar esta línea;
-2. ejecutar el preflight y backup del runbook;
-3. construir la imagen y comprobar 59 migraciones en Git y en la imagen;
-4. ejecutar únicamente `prisma migrate deploy`;
-5. comprobar `migrate status`, health y smoke público;
-6. no ejecutar `db push`, seed ni reset.
+1. preflight correcto sobre `main@486fe14`, sin cambios tracked;
+2. backup manual validado: 569587 bytes, gzip y SHA-256 correctos;
+3. 59 migraciones comprobadas tanto en Git como en la imagen API;
+4. presets y reconciliación aplicados únicamente con `prisma migrate deploy`;
+5. `migrate status`: 59/59, sin migraciones fallidas;
+6. conteos preservados: 6 cuentas, 9 usuarios y 5 turnos;
+7. tablas de aplicación e ítems de presets presentes;
+8. API healthy, tres `nginx -t` correctos y smoke público 14/14;
+9. certificados válidos hasta 2026-10-22 y timer de Certbot activo.
 
-La migración de presets `20260725120000_add_service_preset_provenance` y esta reconciliación viajarán juntas si producción todavía está en 57 migraciones.
+No se ejecutaron `db push`, seed ni reset.
+
+El diff productivo sólo informa la tabla histórica `_backup_WhatsAppChannel_20260702`, ajena al modelo Prisma. Se preservó porque eliminarla sería destructivo y no forma parte de esta línea. No aparecen diferencias funcionales de tablas, columnas, índices o constraints.
 
 ## Fuera de alcance
 
@@ -89,8 +94,8 @@ La migración de presets `20260725120000_add_service_preset_provenance` y esta r
 
 ## Pendiente
 
-- despliegue productivo con backup y smoke;
-- actualizar el checkpoint con la evidencia real del despliegue.
+- decidir en una operación separada y explícita la retención o eliminación de la tabla histórica de backup;
+- mantener la deuda de dependencias y deprecaciones de Nginx fuera de esta línea.
 
 ## Validación de código
 

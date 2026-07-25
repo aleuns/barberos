@@ -136,6 +136,8 @@ El relevamiento QA posterior detectó deuda histórica en el baseline: `migrate 
 
 PR #20 fue fusionado en `main@70b7f5b`. La Línea 10 reconcilia el drift completo mediante una migración aditiva e idempotente. En bases temporales demostró 59/59, diff cero, seeds dev y demo 9/9 y preservación de conteos al ejecutarse sobre un esquema previamente alineado.
 
+El 2026-07-25 producción se alineó con `main@486fe14`. Las migraciones de presets y reconciliación se aplicaron con backup previo y `prisma migrate deploy`: 59/59, cero fallidas, conteos 6 cuentas/9 usuarios/5 turnos preservados, API healthy y smoke público 14/14. El diff remanente se limita a `_backup_WhatsAppChannel_20260702`, una tabla histórica ajena al modelo que no se eliminó.
+
 ## Deuda documental
 
 - README.md todavía presenta “Barbería Manager SaaS”.
