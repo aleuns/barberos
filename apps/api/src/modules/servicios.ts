@@ -1,9 +1,13 @@
 import { FastifyInstance } from 'fastify';
-import { servicioSchema } from '@barberos/shared';
+import { applyServicePresetInputSchema, servicioSchema } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requireAnyPermission, requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
+import {
+  applyServicePreset,
+  ServicePresetApplicationError,
+} from '../services/service-preset-application.service';
 
 export async function registerServicioRoutes(app: FastifyInstance) {
   const serviceAccess = [requireAuth, requireTenant, requirePermission('services')];
@@ -29,6 +33,28 @@ export async function registerServicioRoutes(app: FastifyInstance) {
       },
     });
     return reply.code(201).send(servicio);
+  });
+
+  app.post('/servicios/presets/aplicar', { preHandler: serviceAccess }, async (request, reply) => {
+    const input = applyServicePresetInputSchema.parse(request.body);
+
+    try {
+      const result = await applyServicePreset({
+        barberiaId: request.tenant!.barberiaId,
+        accountId: request.tenant!.accountId,
+        confirmedByUserId: request.tenant!.userId,
+        request: input,
+      });
+      return reply.code(201).send(result);
+    } catch (error) {
+      if (error instanceof ServicePresetApplicationError) {
+        return reply.code(409).send({
+          code: error.code,
+          message: error.message,
+        });
+      }
+      throw error;
+    }
   });
 
   app.get('/servicios/:id', { preHandler: serviceLookupAccess }, async (request, reply) => {

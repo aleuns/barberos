@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  applyServicePresetInputSchema,
   getServicePresetApplicationKey,
   resolveServicePreset,
   servicePresetSchema,
@@ -24,4 +25,17 @@ test('contrato rechaza duraciones fuera de bloques operativos', () => {
     specialtySlug: null,
     services: [{ key: 'bad', name: 'Inválido', durationMinutes: 5 }],
   }).success, false);
+});
+
+test('aplicación exige una confirmación explícita', () => {
+  assert.equal(applyServicePresetInputSchema.safeParse({
+    presetId: 'barberia-v1',
+    presetVersion: 1,
+    confirmed: false,
+  }).success, false);
+  assert.equal(applyServicePresetInputSchema.safeParse({
+    presetId: 'barberia-v1',
+    presetVersion: 1,
+    confirmed: true,
+  }).success, true);
 });

@@ -2,11 +2,11 @@
 
 Estado: **PROPUESTA VIGENTE**
 
-Última actualización: 2026-07-24
+Última actualización: 2026-07-25
 
-Base confirmada: `main@2793d39`
+Base confirmada: `main@946b6a4`
 
-Línea activa: persistencia y aplicación idempotente de presets
+Línea activa: Línea 08, persistencia y aplicación idempotente de presets en validación
 
 ## Objetivo
 
@@ -78,8 +78,9 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | COMPLETADA | PR #14 y ADR-003 |
 | B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | COMPLETADA | PR #15, `2793d39` |
 | B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | COMPLETADA | ADR-004 conserva datos y aplica presets de forma opt-in |
-| B6 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B5 |
-| B7 | Adaptar Home y Agenda como primeros consumidores reales | PROPUESTA | B2, B3, B6 |
+| B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | VALIDACION | Línea 08; pruebas focales y migración desde cero correctas |
+| B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B6 integrado |
+| B8 | Adaptar Home y Agenda como primeros consumidores reales | PROPUESTA | B2, B3 y contratos UI |
 
 ### C — Continuidad de experiencia
 
@@ -122,6 +123,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Diseñar el slice de persistencia/aplicación idempotente.
-2. Construir onboarding sólo después de integrar esa procedencia.
-3. Retomar QA Android cuando exista un dispositivo conectado.
+1. Integrar la Línea 08 sin agregar onboarding.
+2. Construir Agenda y Detalle en un PR visual separado.
+3. Ejecutar QA Android sobre el emulador conectado y mantener el teléfono físico como único bloqueo de QA físico.
