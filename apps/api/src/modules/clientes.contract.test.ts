@@ -91,12 +91,18 @@ async function cleanupFixture(fixture: Fixture) {
   await prisma.usuario.deleteMany({ where: { id: fixture.ownerId } });
 }
 
-function authHeader(app: Awaited<ReturnType<typeof buildServer>>, fixture: Fixture) {
+function authHeader(
+  app: Awaited<ReturnType<typeof buildServer>>,
+  fixture: Fixture,
+  sucursalId: string | null = fixture.sucursalId,
+  allSucursales = false,
+) {
   const token = app.jwt.sign({
     sub: fixture.ownerId,
     email: fixture.ownerEmail,
     barberiaId: fixture.barberiaId,
-    sucursalId: fixture.sucursalId,
+    sucursalId,
+    allSucursales,
   });
 
   return {
@@ -172,6 +178,75 @@ test('POST /api/clientes rejects missing or invalid email', async () => {
     });
 
     assert.equal(invalidEmailResponse.statusCode, 422);
+  } finally {
+    await app.close();
+    await cleanupFixture(fixture);
+  }
+});
+
+test('PUT /api/clientes/:id persists contact, preferences and notes for progressive editing', async () => {
+  const fixture = await createFixture();
+  const app = await buildServer();
+
+  try {
+    const customer = await prisma.cliente.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        cuentaId: fixture.accountId,
+        nombre: 'Marta',
+        apellido: 'Inicial',
+        telefono: '1111111111',
+        email: 'marta.inicial@example.com',
+      },
+    });
+    const updateResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/clientes/${customer.id}`,
+      headers: authHeader(app, fixture),
+      payload: {
+        nombre: 'Marta',
+        apellido: 'Actualizada',
+        telefono: '1122222222',
+        email: 'marta.actualizada@example.com',
+        fechaNacimiento: '1990-04-12',
+        observaciones: 'Prefiere horarios de mañana.',
+        preferredChannel: 'WHATSAPP',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: true,
+      },
+    });
+
+    assert.equal(updateResponse.statusCode, 200);
+    const detailResponse = await app.inject({
+      method: 'GET',
+      url: `/api/clientes/${customer.id}`,
+      headers: authHeader(app, fixture),
+    });
+    assert.equal(detailResponse.statusCode, 200);
+    const updated = detailResponse.json() as {
+      apellido: string;
+      preferredChannel: string | null;
+      acceptsMarketingNotifications: boolean;
+      observaciones: string | null;
+    };
+    assert.equal(updated.apellido, 'Actualizada');
+    assert.equal(updated.preferredChannel, 'WHATSAPP');
+    assert.equal(updated.acceptsMarketingNotifications, true);
+    assert.equal(updated.observaciones, 'Prefiere horarios de mañana.');
+
+    const consolidatedUpdate = await app.inject({
+      method: 'PUT',
+      url: `/api/clientes/${customer.id}`,
+      headers: authHeader(app, fixture, null, true),
+      payload: {
+        nombre: 'Marta',
+        apellido: 'No debe cambiar',
+        telefono: '1122222222',
+        email: 'marta.actualizada@example.com',
+      },
+    });
+    assert.equal(consolidatedUpdate.statusCode, 400);
   } finally {
     await app.close();
     await cleanupFixture(fixture);

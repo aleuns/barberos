@@ -40,6 +40,9 @@ export type GuidedFlowStep<Id extends string = string> = Readonly<{
 export const selectionOptionStates = ['idle', 'selected', 'disabled'] as const;
 export type SelectionOptionState = (typeof selectionOptionStates)[number];
 
+export const disclosureSectionStates = ['collapsed', 'expanded', 'editing'] as const;
+export type DisclosureSectionState = (typeof disclosureSectionStates)[number];
+
 export type BottomNavigationDestination<Id extends string = string> = Readonly<{
   id: Id;
   label: string;

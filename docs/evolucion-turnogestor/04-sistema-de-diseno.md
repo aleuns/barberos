@@ -104,6 +104,8 @@ La Línea 11 agrega patrones con consumidor real:
 
 El patrón divide decisiones en pasos, conserva un resumen final y exige una Sucursal concreta sólo al mutar. Las duraciones se presentan como dato del servicio, pero la reserva se redondea al bloque operativo de 15 minutos que acepta Agenda.
 
+La Línea 12 incorpora `DisclosureSectionState` (`collapsed`, `expanded`, `editing`) como contrato compartido. React Native lo consume mediante `BFDisclosureSection` en el detalle de Cliente; la lista reutiliza `BFSelectionCard`, y cada edición breve vive en `BFBottomSheet`. Contacto, preferencias y observaciones se editan por separado. Web conserva su propio JSX para cuando exista un consumidor real.
+
 ### Principios obligatorios
 
 1. Una intención principal por pantalla.
@@ -125,9 +127,9 @@ El patrón divide decisiones en pasos, conserva un resumen final y exige una Suc
 
 - Fundamentos: tokens, temas, iconos, QuickAction y contratos operativos implementados.
 - Primitivos: componentes BF conservados mediante adaptadores; normalización completa pendiente.
-- Patrones mobile con consumidor: QuickActionRail, encabezado de contexto, bottom navigation, tarjeta de turno, estados, BottomSheet y barra de acciones.
+- Patrones mobile con consumidor: QuickActionRail, encabezado de contexto, bottom navigation, tarjeta de turno, estados, BottomSheet, barra de acciones y disclosure por secciones.
 - Patrones pendientes: MetricCardRail, EntityListItem y equivalentes web cuando exista un consumidor real.
-- Composiciones de dominio: Home, Agenda, Detalle y flujo guiado de turnos validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
+- Composiciones de dominio: Home, Agenda, Detalle, flujo guiado de turnos y Clientes validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
 
 ## Validación registrada
 
@@ -151,6 +153,10 @@ El patrón divide decisiones en pasos, conserva un resumen final y exige una Suc
 - duración nominal de 40 minutos reservada como bloque operativo de 45 minutos;
 - estados de confirmación, éxito y error de backend;
 - contratos UI foundation 7/7 y slots mobile 4/4.
+- Clientes: lista, vacío por búsqueda, detalle y edición real en Android emulado;
+- Clientes: 360, 390 y 430 dp, texto largo, tres temas y terminología Clientes/Pacientes;
+- rol `STOCK` sin destino Clientes/Pacientes;
+- contratos UI foundation 8/8 y Clientes API 3/3.
 
 ## Pendiente para completar
 

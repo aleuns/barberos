@@ -250,6 +250,7 @@ export type CustomerSearchParams = {
 };
 
 export type CustomerCreateInput = ClienteInput;
+export type CustomerUpdateInput = ClienteInput;
 
 export type CustomerSummary = {
   id: string;
@@ -261,6 +262,16 @@ export type CustomerSummary = {
   sucursal?: {
     nombre: string;
   } | null;
+};
+
+export type CustomerRecord = CustomerSummary & {
+  fechaNacimiento?: string | null;
+  observaciones?: string | null;
+  source?: 'ADMIN' | 'PUBLIC_LANDING' | 'WHATSAPP' | 'IMPORT';
+  acceptsTransactionalNotifications?: boolean;
+  acceptsMarketingNotifications?: boolean;
+  preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
+  activo?: boolean;
 };
 
 export type BarberListParams = {

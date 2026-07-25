@@ -119,12 +119,16 @@ La Línea 09 implementa Agenda del día, tarjeta compacta, Detalle, acciones ope
 
 ## Fase 5 — Clientes y profesionales
 
+Estado: **EN_CURSO**
+
 - listas;
 - búsqueda;
 - detalle en lectura;
 - edición por secciones;
 - historial;
 - acciones contextuales.
+
+La Línea 12 implementa el primer slice de Clientes: lista/búsqueda, detalle en lectura y edición progresiva de contacto, preferencias y observaciones. Historial y acciones contextuales quedan para una línea posterior.
 
 ## Fase 6 — Áreas, especialidades y onboarding
 

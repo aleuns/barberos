@@ -1,5 +1,11 @@
 import type { BarberosHttpClient } from './httpClient';
-import type { CustomerCreateInput, CustomerSearchParams, CustomerSummary } from './types';
+import type {
+  CustomerCreateInput,
+  CustomerRecord,
+  CustomerSearchParams,
+  CustomerSummary,
+  CustomerUpdateInput,
+} from './types';
 
 export function createCustomersClient(httpClient: BarberosHttpClient) {
   return {
@@ -8,6 +14,13 @@ export function createCustomersClient(httpClient: BarberosHttpClient) {
     },
     create(input: CustomerCreateInput) {
       return httpClient.post<CustomerSummary, CustomerCreateInput>('/clientes', input);
+    },
+    getById(id: string) {
+      return httpClient.get<CustomerRecord>(`/clientes/${id}`);
+    },
+    async update(id: string, input: CustomerUpdateInput) {
+      await httpClient.put<{ ok: true }, CustomerUpdateInput>(`/clientes/${id}`, input);
+      return httpClient.get<CustomerRecord>(`/clientes/${id}`);
     },
   };
 }

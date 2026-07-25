@@ -4,6 +4,7 @@ export type BarberosHttpClient = {
   axios: AxiosInstance;
   get: <T>(url: string, config?: AxiosRequestConfig) => Promise<T>;
   post: <T, TBody = unknown>(url: string, body?: TBody, config?: AxiosRequestConfig<TBody>) => Promise<T>;
+  put: <T, TBody = unknown>(url: string, body?: TBody, config?: AxiosRequestConfig<TBody>) => Promise<T>;
   patch: <T, TBody = unknown>(url: string, body?: TBody, config?: AxiosRequestConfig<TBody>) => Promise<T>;
   setAuthToken: (token: string | null) => void;
 };
@@ -22,6 +23,10 @@ export function createHttpClient(input: { baseURL: string }) : BarberosHttpClien
     },
     async post<T, TBody = unknown>(url: string, body?: TBody, config?: AxiosRequestConfig<TBody>) {
       const response = await axiosInstance.post<T>(url, body, config);
+      return response.data;
+    },
+    async put<T, TBody = unknown>(url: string, body?: TBody, config?: AxiosRequestConfig<TBody>) {
+      const response = await axiosInstance.put<T>(url, body, config);
       return response.data;
     },
     async patch<T, TBody = unknown>(url: string, body?: TBody, config?: AxiosRequestConfig<TBody>) {
