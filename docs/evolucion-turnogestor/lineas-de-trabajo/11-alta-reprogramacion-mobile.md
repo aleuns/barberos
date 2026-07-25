@@ -6,7 +6,7 @@ Rama: `agent/mobile-appointment-guided-flow`
 
 Base: `main@bdb87b2`
 
-PR: pendiente de publicación
+PR: [#23](https://github.com/aleuns/barberos/pull/23)
 
 Última actualización: 2026-07-25
 
@@ -101,7 +101,7 @@ No existían en mobile un alta guiada, una reprogramación guiada ni un cálculo
 
 ## Pendiente real
 
-- publicar e integrar esta rama mediante su PR;
+- integrar PR #23 en `main`;
 - repetir el recorrido en teléfono Android físico cuando `adb devices -l` muestre un serial no emulado;
 - mantener creación de cliente y edición de servicio/profesional para slices posteriores.
 
