@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-25
 
-Base confirmada: `main@bdb87b2`
+Base confirmada: `main@3200ff7`
 
-Última línea completada: Línea 10, reconciliación del baseline de migraciones mediante PR #20
+Última línea completada: Línea 11, alta y reprogramación guiada mediante PR #23
 
 ## Objetivo
 
@@ -30,6 +30,7 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #17 — procedencia y aplicación de presets | Fusionado en `main@33238cd` | Migración aplicada en producción; onboarding separado |
 | PR #18 — Agenda y Detalle mobile | Fusionado como `cb48755` | Mantener QA Android físico como bloqueo residual |
 | PR #20 — reconciliación del baseline | Fusionado como `70b7f5b` | Desplegado en producción como parte de `main@486fe14` |
+| PR #23 — alta y reprogramación mobile | Fusionado como `3200ff7` | Continuar Clientes en una línea separada; mantener QA físico como bloqueo residual |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -46,6 +47,8 @@ flowchart TD
     G["B5. Consumir el perfil en Home y Agenda"]
     H["C1. Slice mobile de Agenda y Detalle ✅"]
     I["C2. QA Android emulado ✅ / físico bloqueado"]
+    N["C3. Alta y reprogramación guiada ✅"]
+    O["C4. Clientes mobile"]
     J["D. Infraestructura reproducible ✅"]
     K["Deploy, migraciones 59/59 y TLS ✅"]
     L["E1. Definir permisos, privacidad y auditoría"]
@@ -59,7 +62,8 @@ flowchart TD
     E --> F
     D --> G
     E --> G
-    G --> H --> I
+    G --> H --> N --> O
+    H --> I
     J --> K
     C --> L --> M
 ```
@@ -97,7 +101,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | COMPLETADA | PR #18; Agenda, tarjeta y Detalle implementados |
 | C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | COMPLETADA | BottomSheet y barra fija consumidos por Detalle |
 | C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | COMPLETADA | Android emulado, pocos/muchos, vacío, error, tres temas y roles |
-| C5 | Alta y reprogramación guiada con disponibilidad real | VALIDACION | Línea 11; alta y reprogramación completas en `emulator-5554`, PR pendiente |
+| C5 | Alta y reprogramación guiada con disponibilidad real | COMPLETADA | PR #23; squash merge `3200ff7`, QA Android emulado completo |
+| C6 | Clientes mobile: lista, búsqueda, detalle y edición progresiva | PROPUESTA | C5 integrado |
 
 ### D — Reproducibilidad de producción
 
@@ -129,6 +134,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Publicar e integrar la Línea 11 de alta y reprogramación guiada.
-2. Construir el primer slice mobile de Clientes: lista, búsqueda y detalle.
-3. Repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.
+1. Construir el primer slice mobile de Clientes: lista, búsqueda, detalle y edición por secciones.
+2. Repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.
+3. Diseñar el consumidor visual del onboarding de presets en una línea independiente.

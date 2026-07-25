@@ -1,12 +1,14 @@
 # Línea 11 — Alta y reprogramación guiada mobile
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Rama: `agent/mobile-appointment-guided-flow`
 
 Base: `main@bdb87b2`
 
 PR: [#23](https://github.com/aleuns/barberos/pull/23)
+
+Integración: squash merge `3200ff7`
 
 Última actualización: 2026-07-25
 
@@ -101,7 +103,6 @@ No existían en mobile un alta guiada, una reprogramación guiada ni un cálculo
 
 ## Pendiente real
 
-- integrar PR #23 en `main`;
 - repetir el recorrido en teléfono Android físico cuando `adb devices -l` muestre un serial no emulado;
 - mantener creación de cliente y edición de servicio/profesional para slices posteriores.
 

@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-25
 
 Rama base relevada: main
 
-Commit base de corte: cb4875517b8fd20b22eb905b4e980be07dc8d047
+Commit base de corte: 3200ff7b5c9f6344d421da1dd3bda5fc212f08c1
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -88,7 +88,17 @@ Esto no equivale todavía a un sistema de diseño completo compartido entre web,
 
 PR #18 integra la Línea 09: encabezado y selector de contexto, notificaciones, navegación inferior persistente, Agenda compacta, Detalle progresivo, estados de vista, BottomSheet y barra de acciones. Fue validada en 360, 390 y 430 dp, tres temas, roles restringidos y cuentas con una o varias sucursales.
 
-Siguen pendientes el inventario completo, equivalentes web con consumidores reales, accesibilidad asistida adicional y el smoke en teléfono físico.
+PR #23 integra la Línea 11 en `main@3200ff7`:
+
+- alta guiada de turnos en cinco pasos desde Agenda;
+- reprogramación guiada en dos pasos desde Detalle;
+- selección de cliente existente, servicio y profesional compatibles;
+- horarios derivados de disponibilidad y ocupaciones reales;
+- reserva redondeada a la grilla operativa de 15 minutos;
+- contratos compartidos de pasos y estados de selección, con JSX específico de React Native;
+- confirmación y éxito sin pagos ni movimientos de caja.
+
+El recorrido creó y reprogramó turnos reales sobre Android emulado y una base PostgreSQL temporal. Siguen pendientes el inventario completo, equivalentes web con consumidores reales, accesibilidad asistida adicional y el smoke en teléfono físico.
 
 ## Infraestructura y dominios
 
@@ -158,4 +168,4 @@ El 2026-07-25 producción se alineó con `main@486fe14`. Las migraciones de pres
 
 ## Próximo relevamiento
 
-Sincronizar `main` después del squash de PR #18, corregir el baseline histórico de migraciones en una línea separada y luego abordar alta/reprogramación guiada. El onboarding de presets permanece fuera del slice visual hasta planificar su consumidor.
+Relevar el primer slice mobile de Clientes sobre `main@3200ff7`: búsqueda/lista, detalle en lectura y edición progresiva por secciones. El onboarding de presets permanece en una línea separada hasta planificar su consumidor, y el QA en teléfono físico continúa bloqueado hasta que `adb` exponga un serial real.
