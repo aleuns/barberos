@@ -4,9 +4,9 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-25
 
-Base confirmada: `main@cb48755`
+Base confirmada: `main@70b7f5b`
 
-Línea activa: Línea 10, reconciliación del baseline de migraciones
+Última línea completada: Línea 10, reconciliación del baseline de migraciones mediante PR #20
 
 ## Objetivo
 
@@ -28,6 +28,8 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #14 — terminología y módulos | Fusionado como `fc57e3d` | Mantener permisos como autorización final |
 | PR #15 — catálogo versionado de presets | Fusionado como `2793d39` | Catálogo compartido completado |
 | PR #17 — procedencia y aplicación de presets | Fusionado en `main@33238cd` | Aplicar migración en destino; onboarding separado |
+| PR #18 — Agenda y Detalle mobile | Fusionado como `cb48755` | Mantener QA Android físico como bloqueo residual |
+| PR #20 — reconciliación del baseline | Fusionado como `70b7f5b` | Aplicar migraciones 58 y 59 en destino con backup y smoke |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -42,10 +44,10 @@ flowchart TD
     E["B3. Diseñar y aplicar presets idempotentes ✅"]
     F["B4. Construir onboarding y cambio controlado de especialidad"]
     G["B5. Consumir el perfil en Home y Agenda"]
-    H["C1. Slice mobile de Agenda y Detalle 🔎"]
+    H["C1. Slice mobile de Agenda y Detalle ✅"]
     I["C2. QA Android emulado ✅ / físico bloqueado"]
     J["D. Infraestructura reproducible ✅"]
-    K["Deploy, migración y TLS ✅"]
+    K["Deploy previo y TLS ✅ / migraciones 58-59 pendientes"]
     L["E1. Definir permisos, privacidad y auditoría"]
     M["E2. Registro de atención y formularios"]
 
@@ -85,7 +87,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | COMPLETADA | ADR-004 conserva datos y aplica presets de forma opt-in |
 | B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | COMPLETADA | PR #17, `main@33238cd` |
 | B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B6 integrado |
-| B8 | Adaptar Home y Agenda como primeros consumidores reales | VALIDACION | Línea 09 sobre `main@33238cd` |
+| B8 | Adaptar Home y Agenda como primeros consumidores reales | COMPLETADA | PR #18; `main@cb48755` |
 
 ### C — Continuidad de experiencia
 
@@ -105,7 +107,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | D3 | Reconstruir desde un clon limpio | COMPLETADA | Clon limpio de `d39c5f6`; builds y runtime correctos |
 | D4 | Desplegar migración y ejecutar smoke | COMPLETADA | Producción `39010a2`; 14/14 y auth smoke correctos |
 | D5 | Automatizar renovación TLS | COMPLETADA | Dos certificados webroot; dry-run correcto |
-| D6 | Corregir el baseline histórico de migraciones | VALIDACION | Línea 10: 59/59, diff cero, seed 9/9 y replay sobre esquema alineado |
+| D6 | Corregir el baseline histórico de migraciones | COMPLETADA | PR #20; `main@70b7f5b`; 59/59, diff cero y replay validado |
 
 ### E — Condiciones previas de TurnoConsulta
 

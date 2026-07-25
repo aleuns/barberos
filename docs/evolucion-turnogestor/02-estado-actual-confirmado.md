@@ -134,7 +134,7 @@ PR #17 fue fusionado en `main@33238cd`:
 
 El relevamiento QA posterior detectó deuda histórica en el baseline: `migrate deploy` puede dejar las 58 migraciones marcadas como aplicadas sobre una base vacía y aun así faltar columnas anteriores como `Cuenta.canBeRestored`. La migración nueva de presets sí se aplicó; no debe interpretarse el conteo 58/58 como prueba suficiente de reconstrucción completa del esquema. La base QA aislada se alineó con `prisma db push` únicamente para continuar el smoke.
 
-La Línea 10, todavía no integrada en este corte de `main`, reconcilia el drift completo mediante una migración aditiva e idempotente. En bases temporales ya demostró 59/59, diff cero, seed 9/9 y preservación de conteos al ejecutarse sobre un esquema previamente alineado.
+PR #20 fue fusionado en `main@70b7f5b`. La Línea 10 reconcilia el drift completo mediante una migración aditiva e idempotente. En bases temporales demostró 59/59, diff cero, seeds dev y demo 9/9 y preservación de conteos al ejecutarse sobre un esquema previamente alineado.
 
 ## Deuda documental
 

@@ -2,13 +2,14 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **BASELINE DE MIGRACIONES EN VALIDACIÓN**
+Estado general: **BASELINE DE MIGRACIONES INTEGRADO**
 
 ## Base confirmada
 
-- `main@cb48755`, limpio y alineado con `origin/main` después de integrar la Línea 09.
+- `main@70b7f5b`, limpio y alineado con `origin/main` después de integrar la Línea 10.
 - PR #17 de presets fusionado por squash.
 - Línea visual publicada e integrada mediante PR #18.
+- Reconciliación del baseline publicada e integrada mediante PR #20.
 - No se usaron ramas históricas como evidencia del estado de `main`.
 
 ## Producto e infraestructura absorbidos por `main`
@@ -91,14 +92,13 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Revisar e integrar la Línea 10 de reconciliación.
-2. Aplicar presets y reconciliación en el entorno de destino.
-3. Repetir el smoke en un teléfono Android físico.
-4. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
+1. Aplicar presets y reconciliación en el entorno de destino.
+2. Repetir el smoke en un teléfono Android físico.
+3. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
 
-## Línea 10 activa
+## Línea 10 completada
 
-Rama: `agent/reconcile-migration-baseline`.
+Integración: PR #20 mediante squash merge `70b7f5b`.
 
 La auditoría comprobó que 58/58 migraciones no equivalían al schema actual. La migración de reconciliación agrega los objetos históricos faltantes de forma tolerante a instalaciones ya alineadas y normaliza constraints, defaults e índices.
 
@@ -112,7 +112,7 @@ Validación actual:
 
 Prisma, shared, API, UI foundation, web y landing compilan correctamente; la prueba focal del catálogo de planes pasa 2/2.
 
-La línea también corrige el orden de seed para poblar `PlanCatalog` antes de crear cuentas sujetas a su foreign key.
+La línea también corrige el orden de seed para poblar `PlanCatalog` antes de crear cuentas sujetas a su foreign key. Su despliegue continúa pendiente y se ejecutará únicamente con backup, `prisma migrate deploy`, status, health y smoke.
 
 ## Próximo slice
 
