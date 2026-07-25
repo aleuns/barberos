@@ -1,4 +1,18 @@
-export const iconNames = ['calendar', 'receipt'] as const;
+export const iconNames = [
+  'home',
+  'calendar',
+  'receipt',
+  'bell',
+  'chevron-down',
+  'chevron-right',
+  'clock',
+  'location',
+  'user',
+  'more',
+  'refresh',
+  'check',
+  'close',
+] as const;
 
 export type IconName = (typeof iconNames)[number];
 

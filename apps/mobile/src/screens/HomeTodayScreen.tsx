@@ -1,5 +1,6 @@
 import { defineQuickActions } from '@barberos/ui-foundation';
 import { canAccessPermission, userRoleSchema } from '@barberos/shared';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { useMemo } from 'react';
@@ -9,18 +10,18 @@ import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
 import { BFChip } from '../ui/BFChip';
 import { BFEmptyState } from '../ui/BFEmptyState';
-import { BFHeader } from '../ui/BFHeader';
 import { BFMetricCard } from '../ui/BFMetricCard';
+import { BFOperationalHeader } from '../ui/BFOperationalHeader';
 import { BFQuickActionRail } from '../ui/BFQuickActionRail';
 import { BFScreen } from '../ui/BFScreen';
 import { BFTurnCard } from '../ui/BFTurnCard';
 import { useAuth } from '../auth/AuthProvider';
 import { useHomeToday } from '../hooks/useHomeToday';
-import type { RootStackParamList } from '../navigation/types';
+import type { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, spacing } from '../theme/tokens';
 
 type HomeQuickActionId = 'agenda' | 'quick-sale';
-type HomeNavigation = NativeStackNavigationProp<RootStackParamList>;
+type HomeNavigation = BottomTabNavigationProp<MainTabParamList, 'HomeToday'>;
 
 function assertNeverAction(actionId: never): never {
   throw new Error(`Acción rápida de Home sin destino: ${String(actionId)}`);
@@ -29,10 +30,10 @@ function assertNeverAction(actionId: never): never {
 function openQuickAction(actionId: HomeQuickActionId, navigation: HomeNavigation) {
   switch (actionId) {
     case 'agenda':
-      navigation.navigate('Agenda');
+      navigation.navigate('AgendaFlow', { screen: 'Agenda' });
       return;
     case 'quick-sale':
-      navigation.navigate('QuickSale');
+      navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('QuickSale');
       return;
     default:
       return assertNeverAction(actionId);
@@ -48,17 +49,12 @@ function formatCurrency(value: number) {
 }
 
 export function HomeTodayScreen() {
-  const { logout, session } = useAuth();
+  const { session } = useAuth();
   const homeQuery = useHomeToday();
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const navigation = useNavigation<HomeNavigation>();
 
   const activeBarberia = useMemo(
     () => session?.barberias.find((item) => item.id === session.activeBarberiaId) ?? null,
-    [session],
-  );
-
-  const activeSucursal = useMemo(
-    () => session?.sucursales.find((item) => item.id === session.activeSucursalId) ?? null,
     [session],
   );
 
@@ -66,18 +62,21 @@ export function HomeTodayScreen() {
   const unreadTotal = homeQuery.data?.notifications?.total ?? 0;
   const activeRoleResult = userRoleSchema.safeParse(activeBarberia?.rol);
   const activeRole = activeRoleResult.success ? activeRoleResult.data : null;
+  const canOpenAgenda = canAccessPermission(activeRole, 'appointments');
   const canOpenQuickSale = canAccessPermission(activeRole, 'sales');
 
   const quickActions = useMemo(() => {
     const definitions = defineQuickActions([
-      {
-        id: 'agenda',
-        label: 'Agenda',
-        description: 'Abrir turnos del día',
-        icon: 'calendar',
-        tone: 'primary',
-        accessibilityLabel: 'Abrir agenda de turnos del día',
-      },
+      ...(canOpenAgenda
+        ? [{
+            id: 'agenda',
+            label: 'Agenda',
+            description: 'Abrir turnos del día',
+            icon: 'calendar',
+            tone: 'primary',
+            accessibilityLabel: 'Abrir agenda de turnos del día',
+          }] as const
+        : []),
       ...(canOpenQuickSale
         ? [{
             id: 'quick-sale',
@@ -94,15 +93,14 @@ export function HomeTodayScreen() {
       ...action,
       onPress: () => openQuickAction(action.id, navigation),
     }));
-  }, [canOpenQuickSale, navigation]);
+  }, [canOpenAgenda, canOpenQuickSale, navigation]);
 
   return (
     <BFScreen>
-      <BFHeader
-        eyebrow="Home Hoy"
+      <BFOperationalHeader
+        eyebrow="Inicio"
+        notifications={homeQuery.data?.notifications}
         title={`Hola, ${session?.user.nombre ?? 'equipo'}`}
-        subtitle={activeSucursal ? `${activeBarberia?.nombre ?? 'Barbería'} · ${activeSucursal.nombre}` : activeBarberia?.nombre ?? 'Barbería activa'}
-        action={<BFButton label="Salir" onPress={() => void logout()} variant="ghost" />}
       />
 
       <View style={styles.chipsRow}>
@@ -158,7 +156,10 @@ export function HomeTodayScreen() {
             <BFTurnCard
               key={turno.id}
               appointment={turno}
-              onPress={() => navigation.navigate('AppointmentDetail', { appointmentId: turno.id })}
+              onPress={() => navigation.navigate('AgendaFlow', {
+                screen: 'AppointmentDetail',
+                params: { appointmentId: turno.id },
+              })}
             />
           ))}
         </View>

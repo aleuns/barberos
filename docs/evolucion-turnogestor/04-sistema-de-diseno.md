@@ -1,6 +1,6 @@
 # Sistema de diseño
 
-Estado: **VALIDACION**
+Estado: **ADOPCION PROGRESIVA**
 
 ## Objetivo
 
@@ -19,7 +19,7 @@ La referencia es el principio de interacción, no una copia visual de otra marca
 
 ## Hechos implementados
 
-`packages/ui-foundation` es la fuente compartida para contratos sin renderizado.
+`packages/ui-foundation` es la fuente compartida para contratos sin renderizado. PR #5 aportó la fundación y Home como primer consumidor; no completó la biblioteca visual.
 
 Contiene:
 
@@ -27,6 +27,7 @@ Contiene:
 - `themes.ts`: colores semánticos y temas comerciales;
 - `icons.ts`: nombres semánticos de icono;
 - `quick-actions.ts`: contrato de acciones rápidas;
+- `operational-patterns.ts`: badges, estados de vista, jerarquía de acciones, selector de contexto, tarjeta de turno y destinos inferiores;
 - tests de contrato y contraste.
 
 El target táctil mínimo compartido es 48 px.
@@ -45,7 +46,7 @@ Todos exponen las mismas claves semánticas: fondo, superficies, texto, borde, p
 
 Los tests exigen una relación de contraste mínima 4.5:1 para `primary/onPrimary`, `primary/primarySoft` y `text/background` en los tres temas. El primario de TurnoSalón usa un cobre oscuro para cumplir ese contrato.
 
-Mobile consume estos valores mediante el adaptador BF de `apps/mobile/src/theme/tokens.ts`. Esto preserva compatibilidad y no equivale a una migración completa de identidad visual. Web todavía no consume el paquete.
+Mobile consume los temas mediante `BFThemeProvider`, resuelto desde el área de la especialidad activa, y mantiene adaptadores BF por plataforma. Esto preserva compatibilidad y no equivale a una migración completa de identidad visual. Web todavía no consume el paquete porque aún no existe un consumidor real de estos nuevos patrones.
 
 ## Normas vigentes
 
@@ -57,7 +58,7 @@ Mobile consume estos valores mediante el adaptador BF de `apps/mobile/src/theme/
 4. No se agregan SVG, emoji o glifos ad hoc dentro de pantallas.
 5. Agregar un `IconName` obliga a implementar todos los adaptadores; el chequeo `never` evita fallbacks silenciosos.
 
-El primer adaptador mobile es `apps/mobile/src/ui/BFIcon.tsx` y el catálogo inicial contiene `calendar` y `receipt`.
+El adaptador mobile es `apps/mobile/src/ui/BFIcon.tsx`. El catálogo cubre navegación, Agenda, contexto, notificaciones, estados y acciones mediante nombres semánticos implementados de forma exhaustiva sobre Ionicons.
 
 ### QuickActionRail
 
@@ -76,9 +77,22 @@ Reglas:
 - acciones recomendadas por `productProfile.navigation.quickActions` antes de aplicar permisos;
 - handlers exhaustivos por identificador de acción.
 
-`HomeTodayScreen` es el primer consumidor. Muestra Agenda y, cuando `canAccessPermission(role, 'sales')` lo permite, Nueva venta.
+`HomeTodayScreen` es el primer consumidor. Muestra Agenda y, cuando `canAccessPermission(role, 'sales')` lo permite, Nueva venta. Agenda reutiliza el rail para actualizar y abrir el próximo turno.
 
-El perfil no autoriza acciones. Un consumidor futuro debe intersectar recomendación de perfil y permiso de rol; mientras Home no adopte el nuevo contrato, conserva su comportamiento vigente.
+El perfil no autoriza acciones. Cada consumidor intersecta recomendación y permiso de rol; un rol restringido no recibe Agenda ni su acción rápida.
+
+### Patrones operativos
+
+Los patrones incorporados por la Línea 09 tienen consumidores reales:
+
+- `BFContextHeader` y `BFOperationalHeader`: Home y Agenda;
+- `BFAppointmentCard`: Agenda;
+- `BFActionBar`: Detalle del turno;
+- `BFBottomSheet`: contexto, notificaciones, acciones secundarias y confirmación;
+- `BFViewState`: carga, vacío, error y éxito;
+- bottom tabs: Inicio, Agenda y el stack de Detalle.
+
+Los contratos compartidos definen propiedades, estados, variantes y jerarquía. React Native implementa su propio JSX. Web debe crear implementaciones adaptadas al mismo contrato cuando exista un slice que las consuma.
 
 ### Principios obligatorios
 
@@ -99,27 +113,33 @@ El perfil no autoriza acciones. Un consumidor futuro debe intersectar recomendac
 
 ## Capas y estado
 
-- Fundamentos: tokens, temas, iconos y QuickAction implementados.
+- Fundamentos: tokens, temas, iconos, QuickAction y contratos operativos implementados.
 - Primitivos: componentes BF conservados mediante adaptadores; normalización completa pendiente.
-- Patrones: QuickActionRail mobile implementado.
-- Patrones pendientes: AppHeader normalizado, BottomNavigation, MetricCardRail, EntityListItem, ActionSheet, StickyActionBar y equivalentes web.
-- Composiciones de dominio: deben surgir de slices reales; no forman aún una biblioteca.
+- Patrones mobile con consumidor: QuickActionRail, encabezado de contexto, bottom navigation, tarjeta de turno, estados, BottomSheet y barra de acciones.
+- Patrones pendientes: MetricCardRail, EntityListItem, equivalentes web y cualquier patrón exigido por altas o reprogramación.
+- Composiciones de dominio: Home, Agenda y Detalle validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
 
 ## Validación registrada
 
 - build TypeScript de `packages/ui-foundation`: correcto;
-- 4 tests del paquete: correctos;
+- 6 tests del paquete: correctos;
 - resolución de consumidor con condición `react-native`: correcta en smoke test;
 - typecheck focal estricto de tokens, icono y rail mobile: correcto;
 - transpilación TSX focal de Home: correcta.
 - `npm run typecheck:mobile`: correcto antes de integrar PR #5;
 - Expo/Metro y recorrido hasta `HomeToday`: correctos;
 - acciones Agenda y Nueva venta: navegación comprobada;
-- Home: sin overflow horizontal en 360, 390 y 430 px en navegador responsive.
+- Home: sin overflow horizontal en 360, 390 y 430 px en navegador responsive;
+- Agenda y Detalle: APK debug instalado y recorrido en Android emulado;
+- Agenda: 360, 390 y 430 dp, vacío, pocos y muchos turnos, error y reintento;
+- Detalle: texto largo, progressive disclosure, ActionSheet/BottomSheet, confirmación y éxito;
+- temas TurnoGestor, TurnoSalón y TurnoConsulta;
+- Owner con una y múltiples sucursales;
+- rol `STOCK` sin Agenda.
 
 ## Pendiente para completar
 
-- realizar QA de Home en Android real;
-- corregir y registrar cualquier hallazgo específico de plataforma;
-- continuar la adopción mediante Agenda y Detalle, sin crear patrones que no exija ese consumidor;
-- extender el contrato a web sólo cuando exista un slice real que lo necesite.
+- repetir el smoke en un teléfono físico; hoy `adb` sólo muestra el emulador;
+- construir alta y reprogramación guiada como próximo consumidor;
+- extender el contrato a web sólo cuando exista un slice real que lo necesite;
+- continuar normalizando BF sin presentar la biblioteca como terminada.

@@ -1,26 +1,32 @@
 import type { AppointmentStatus } from '@barberos/api-client';
+import { canAccessPermission, userRoleSchema } from '@barberos/shared';
+import { defineOperationalActions } from '@barberos/ui-foundation';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { humanizeApiError } from '../api/humanizeApiError';
-import { markAppointmentAsAttended, resolveAppointmentCustomerName, resolveAppointmentPrice, updateAppointmentStatus } from '../api/appointmentsApi';
+import {
+  markAppointmentAsAttended,
+  resolveAppointmentCustomerName,
+  resolveAppointmentPrice,
+  updateAppointmentStatus,
+} from '../api/appointmentsApi';
 import { useAuth } from '../auth/AuthProvider';
 import { useAppointmentDetail } from '../hooks/useAppointmentDetail';
-import type { RootStackParamList } from '../navigation/types';
-import { colors, spacing } from '../theme/tokens';
-import { BFActionRow } from '../ui/BFActionRow';
+import type { AgendaStackParamList } from '../navigation/types';
+import { radii, spacing } from '../theme/tokens';
+import { useBFTheme } from '../theme/BFThemeProvider';
+import { BFActionBar } from '../ui/BFActionBar';
+import { BFBottomSheet } from '../ui/BFBottomSheet';
 import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
-import { BFChip } from '../ui/BFChip';
-import { BFErrorState } from '../ui/BFErrorState';
-import { BFHeader } from '../ui/BFHeader';
-import { BFLoadingState } from '../ui/BFLoadingState';
-import { BFSectionTitle } from '../ui/BFSectionTitle';
+import { BFIcon } from '../ui/BFIcon';
 import { BFStatusBadge } from '../ui/BFStatusBadge';
+import { BFViewState } from '../ui/BFViewState';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'AppointmentDetail'>;
+type Props = NativeStackScreenProps<AgendaStackParamList, 'AppointmentDetail'>;
 
 function formatAppointmentDate(value: string) {
   return new Intl.DateTimeFormat('es-AR', {
@@ -39,257 +45,394 @@ function formatCurrency(value: number) {
 }
 
 function resolveStatusActions(status: AppointmentStatus) {
-  if (status === 'PENDIENTE') {
-    return ['CONFIRMADO', 'CANCELADO'] as AppointmentStatus[];
-  }
-
-  if (status === 'CONFIRMADO') {
-    return ['EN_ATENCION', 'NO_ASISTIO', 'CANCELADO'] as AppointmentStatus[];
-  }
-
-  if (status === 'EN_ATENCION') {
-    return ['CANCELADO'] as AppointmentStatus[];
-  }
-
-  return [];
+  if (status === 'PENDIENTE') return ['CONFIRMADO', 'CANCELADO'] as const;
+  if (status === 'CONFIRMADO') return ['EN_ATENCION', 'NO_ASISTIO', 'CANCELADO'] as const;
+  if (status === 'EN_ATENCION') return ['CANCELADO'] as const;
+  return [] as const;
 }
 
 function statusActionLabel(status: AppointmentStatus) {
-  if (status === 'CONFIRMADO') {
-    return 'Confirmar';
-  }
-
-  if (status === 'EN_ATENCION') {
-    return 'Pasar a atención';
-  }
-
-  if (status === 'NO_ASISTIO') {
-    return 'Marcar no asistió';
-  }
-
-  if (status === 'CANCELADO') {
-    return 'Cancelar';
-  }
-
-  return status;
+  const labels: Partial<Record<AppointmentStatus, string>> = {
+    CONFIRMADO: 'Confirmar turno',
+    EN_ATENCION: 'Iniciar atención',
+    NO_ASISTIO: 'Marcar inasistencia',
+    CANCELADO: 'Cancelar turno',
+  };
+  return labels[status] ?? status;
 }
 
 export function AppointmentDetailScreen({ navigation, route }: Props) {
   const { appointmentId } = route.params;
   const { session } = useAuth();
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
   const queryClient = useQueryClient();
   const appointmentQuery = useAppointmentDetail(appointmentId);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [confirmationAction, setConfirmationAction] = useState<AppointmentStatus | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const activeRole = useMemo(
-    () => session?.barberias.find((item) => item.id === session.activeBarberiaId)?.rol ?? null,
+  const activeMembership = useMemo(
+    () => session?.barberias.find((item) => item.id === session.activeBarberiaId) ?? null,
     [session],
   );
-
-  const statusMutation = useMutation({
-    mutationFn: (nextStatus: AppointmentStatus) => updateAppointmentStatus(appointmentId, { estado: nextStatus }),
-    onSuccess: async () => {
-      setActionError(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['appointments.today'] }),
-        queryClient.invalidateQueries({ queryKey: ['appointments.detail', appointmentId] }),
-        queryClient.invalidateQueries({ queryKey: ['home-today'] }),
-      ]);
-    },
-    onError: (error) => {
-      setActionError(humanizeApiError(error, { fallback: 'No pudimos actualizar el estado del turno.' }));
-    },
-  });
-
-  const attendedMutation = useMutation({
-    mutationFn: () => markAppointmentAsAttended(appointmentId),
-    onSuccess: async () => {
-      setActionError(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['appointments.today'] }),
-        queryClient.invalidateQueries({ queryKey: ['appointments.detail', appointmentId] }),
-        queryClient.invalidateQueries({ queryKey: ['home-today'] }),
-      ]);
-    },
-    onError: (error) => {
-      setActionError(humanizeApiError(error, { fallback: 'No pudimos marcar el turno como atendido.' }));
-    },
-  });
-
+  const parsedRole = userRoleSchema.safeParse(activeMembership?.rol);
+  const canOperate = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'appointments');
   const appointment = appointmentQuery.data;
-  const statusActions = appointment ? resolveStatusActions(appointment.estado) : [];
-  const canOperate = ['OWNER', 'ADMIN', 'CAJERO', 'BARBERO'].includes(String(activeRole));
-  const canChargeAppointment = appointment
-    ? canOperate
-      && appointment.estado !== 'CANCELADO'
-      && appointment.estado !== 'NO_ASISTIO'
-      && appointment.estado !== 'BLOQUEADO'
-      && appointment.estadoCobro !== 'COBRADO'
-    : false;
-  const canMarkAsAttended = appointment
-    ? canOperate
-      && appointment.estado !== 'ATENDIDO'
-      && appointment.estado !== 'CANCELADO'
-      && appointment.estado !== 'NO_ASISTIO'
-      && appointment.estado !== 'BLOQUEADO'
-    : false;
+  const statusActions = appointment ? [...resolveStatusActions(appointment.estado)] : [];
+  const canMarkAsAttended = Boolean(
+    appointment
+      && canOperate
+      && !['ATENDIDO', 'CANCELADO', 'NO_ASISTIO', 'BLOQUEADO'].includes(appointment.estado),
+  );
+  const primaryStatus = canMarkAsAttended
+    ? null
+    : statusActions.find((status) => !['CANCELADO', 'NO_ASISTIO'].includes(status)) ?? null;
+  const secondaryStatuses = statusActions.filter((status) => status !== primaryStatus);
+
+  async function invalidateAppointmentQueries() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['appointments.today'] }),
+      queryClient.invalidateQueries({ queryKey: ['appointments.detail', appointmentId] }),
+      queryClient.invalidateQueries({ queryKey: ['home-today'] }),
+    ]);
+  }
+
+  const actionMutation = useMutation({
+    mutationFn: async (action: AppointmentStatus | 'ATENDIDO') => {
+      if (action === 'ATENDIDO') {
+        return markAppointmentAsAttended(appointmentId);
+      }
+      return updateAppointmentStatus(appointmentId, { estado: action });
+    },
+    onSuccess: async (_data, action) => {
+      setActionError(null);
+      setConfirmationAction(null);
+      setMoreOpen(false);
+      setActionSuccess(action === 'ATENDIDO' ? 'El turno quedó marcado como atendido.' : `${statusActionLabel(action)}: cambio guardado.`);
+      await invalidateAppointmentQueries();
+    },
+    onError: (error) => {
+      setActionSuccess(null);
+      setActionError(humanizeApiError(error, { fallback: 'No pudimos actualizar el turno.' }));
+    },
+  });
+
+  const barActions = defineOperationalActions([
+    ...(canMarkAsAttended
+      ? [{
+          id: 'attend',
+          label: 'Marcar atendido',
+          icon: 'check',
+          hierarchy: 'primary',
+        }] as const
+      : primaryStatus
+        ? [{
+            id: 'primary-status',
+            label: statusActionLabel(primaryStatus),
+            icon: 'check',
+            hierarchy: 'primary',
+          }] as const
+        : []),
+    ...(secondaryStatuses.length > 0
+      ? [{
+          id: 'more',
+          label: 'Más acciones',
+          icon: 'more',
+          hierarchy: 'secondary',
+        }] as const
+      : []),
+  ] as const);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityLabel="Volver a Agenda"
+          accessibilityRole="button"
+          onPress={() => navigation.goBack()}
+          style={[styles.backButton, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}
+        >
+          <BFIcon color={colors.text} name="chevron-right" size={22} />
+        </Pressable>
+        <View style={styles.topCopy}>
+          <Text style={[styles.eyebrow, { color: colors.primary }]}>Detalle del turno</Text>
+          <Text numberOfLines={1} style={[styles.topTitle, { color: colors.text }]}>Resumen operativo</Text>
+        </View>
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={appointmentQuery.isRefetching} onRefresh={() => void appointmentQuery.refetch()} />}
+        refreshControl={(
+          <RefreshControl
+            refreshing={appointmentQuery.isRefetching}
+            tintColor={colors.primary}
+            onRefresh={() => void appointmentQuery.refetch()}
+          />
+        )}
         showsVerticalScrollIndicator={false}
+        style={styles.scroll}
       >
-        <BFHeader
-          eyebrow="Detalle de turno"
-          title="Operación del turno"
-          subtitle="Consultá datos principales y ejecutá acciones simples sin salir del flujo actual del backend."
-          action={<BFButton label="Agenda" onPress={() => navigation.navigate('Agenda')} variant="ghost" />}
-        />
-
         {appointmentQuery.isLoading ? (
-          <BFLoadingState
+          <BFViewState
+            description="Estamos trayendo la información principal."
+            kind="loading"
             title="Cargando turno"
-            description="Estamos trayendo el detalle completo del turno seleccionado."
           />
         ) : appointmentQuery.isError ? (
-          <BFErrorState
+          <BFViewState
+            actionLabel="Volver a Agenda"
+            description={humanizeApiError(appointmentQuery.error, { fallback: 'Revisá conexión o permisos.' })}
+            kind="error"
+            onAction={() => navigation.goBack()}
             title="No pudimos cargar el turno"
-            description={humanizeApiError(appointmentQuery.error, { fallback: 'Revisá conectividad o permisos e intentá nuevamente.' })}
-            actionLabel="Volver a agenda"
-            onAction={() => navigation.navigate('Agenda')}
           />
         ) : appointment ? (
           <>
-            <View style={styles.badges}>
-              <BFStatusBadge status={appointment.estado} />
-              <BFStatusBadge status={appointment.estadoAtencion} label={`Atención ${appointment.estadoAtencion.toLowerCase().replace('_', ' ')}`} />
-              <BFStatusBadge status={appointment.estadoCobro} label={`Cobro ${appointment.estadoCobro.toLowerCase().replace('_', ' ')}`} />
-            </View>
-
-            <BFCard>
-              <Text style={styles.customer}>{resolveAppointmentCustomerName(appointment)}</Text>
-              <Text style={styles.primaryMeta}>{formatAppointmentDate(appointment.fecha)} · {appointment.horaInicio} - {appointment.horaFin}</Text>
-              <Text style={styles.secondaryMeta}>{appointment.servicio.nombre} · {appointment.barbero.nombre} {appointment.barbero.apellido}</Text>
-              <View style={styles.infoGrid}>
-                <View style={styles.infoItem}>
-                  <Text style={styles.infoLabel}>Sucursal</Text>
-                  <Text style={styles.infoValue}>{appointment.sucursal?.nombre ?? 'Sucursal activa'}</Text>
-                </View>
-                <View style={styles.infoItem}>
-                  <Text style={styles.infoLabel}>Precio</Text>
-                  <Text style={styles.infoValue}>{resolveAppointmentPrice(appointment) !== null ? formatCurrency(resolveAppointmentPrice(appointment) as number) : 'A confirmar'}</Text>
-                </View>
-                <View style={styles.infoItem}>
-                  <Text style={styles.infoLabel}>Cliente vinculado</Text>
-                  <Text style={styles.infoValue}>{appointment.linkedCustomerName ?? resolveAppointmentCustomerName(appointment)}</Text>
-                </View>
-                <View style={styles.infoItem}>
-                  <Text style={styles.infoLabel}>Observaciones</Text>
-                  <Text style={styles.infoValue}>{appointment.observaciones?.trim() || 'Sin observaciones'}</Text>
-                </View>
-              </View>
-            </BFCard>
-
-            <BFSectionTitle
-              title="Acciones operativas"
-              subtitle="El backend sigue siendo la fuente de verdad; mobile sólo dispara acciones ya existentes."
-              aside={<BFChip label={`Rol ${String(activeRole ?? 'operativo')}`} tone="muted" />}
-            />
-
+            {actionSuccess ? (
+              <BFViewState
+                description={actionSuccess}
+                kind="confirmation"
+                title="Acción confirmada"
+              />
+            ) : null}
             {actionError ? (
-              <BFErrorState title="Acción no completada" description={actionError} />
+              <BFViewState
+                description={actionError}
+                kind="error"
+                title="Acción no completada"
+              />
             ) : null}
 
-            {canOperate ? (
+            <BFCard>
+              <View style={styles.badges}>
+                <BFStatusBadge status={appointment.estado} />
+                <BFStatusBadge status={appointment.estadoAtencion} label={`Atención ${appointment.estadoAtencion.toLowerCase().replace('_', ' ')}`} />
+              </View>
+              <Text style={[styles.customer, { color: colors.text }]}>
+                {resolveAppointmentCustomerName(appointment)}
+              </Text>
+              <View style={styles.primaryRow}>
+                <BFIcon color={colors.primary} name="clock" size={20} />
+                <Text style={[styles.primaryMeta, { color: colors.primary }]}>
+                  {formatAppointmentDate(appointment.fecha)} · {appointment.horaInicio}–{appointment.horaFin}
+                </Text>
+              </View>
+              <Text style={[styles.service, { color: colors.textMuted }]}>
+                {appointment.servicio.nombre} con {appointment.barbero.nombre} {appointment.barbero.apellido}
+              </Text>
+            </BFCard>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDetailsOpen((current) => !current)}
+              style={[styles.disclosure, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}
+            >
+              <Text style={[styles.disclosureLabel, { color: colors.text }]}>
+                {detailsOpen ? 'Ocultar detalles' : 'Ver más detalles'}
+              </Text>
+              <BFIcon color={colors.textMuted} name={detailsOpen ? 'chevron-down' : 'chevron-right'} size={20} />
+            </Pressable>
+
+            {detailsOpen ? (
               <BFCard>
-                <BFActionRow>
-                  {statusActions.map((status) => (
-                    <BFButton
-                      key={status}
-                      label={statusActionLabel(status)}
-                      onPress={() => statusMutation.mutate(status)}
-                      variant={status === 'CANCELADO' ? 'ghost' : 'secondary'}
-                      loading={statusMutation.isPending && statusMutation.variables === status}
-                    />
-                  ))}
-                  {canMarkAsAttended ? (
-                    <BFButton
-                      label="Marcar atendido"
-                      onPress={() => attendedMutation.mutate()}
-                      loading={attendedMutation.isPending}
-                    />
-                  ) : null}
-                  {canChargeAppointment ? (
-                    <BFButton
-                      label="Cobrar turno"
-                      onPress={() => navigation.navigate('AppointmentCharge', { appointmentId })}
-                    />
-                  ) : null}
-                  <BFButton label="Refrescar detalle" onPress={() => void appointmentQuery.refetch()} variant="ghost" loading={appointmentQuery.isRefetching} />
-                </BFActionRow>
+                <DetailRow label="Sucursal" value={appointment.sucursal?.nombre ?? 'Sucursal activa'} />
+                <DetailRow
+                  label="Precio"
+                  value={resolveAppointmentPrice(appointment) !== null
+                    ? formatCurrency(resolveAppointmentPrice(appointment) as number)
+                    : 'A confirmar'}
+                />
+                <DetailRow label="Cobro" value={appointment.estadoCobro.toLowerCase().replace('_', ' ')} />
+                <DetailRow label="Observaciones" value={appointment.observaciones?.trim() || 'Sin observaciones'} />
               </BFCard>
-            ) : (
-              <BFErrorState
-                title="Sin acciones disponibles"
-                description="Tu rol actual no tiene una acción operativa simple habilitada para este turno en el slice mobile actual."
+            ) : null}
+
+            {!canOperate ? (
+              <BFViewState
+                description="Tu rol puede consultar este turno, pero no tiene acciones operativas disponibles."
+                kind="empty"
+                title="Vista de solo lectura"
               />
-            )}
+            ) : null}
           </>
         ) : null}
       </ScrollView>
+
+      {appointment && canOperate && barActions.length > 0 ? (
+        <View style={[styles.fixedBar, { backgroundColor: colors.background }]}>
+          <BFActionBar
+            actions={barActions.map((action) => ({
+              ...action,
+              disabled: actionMutation.isPending,
+              loading: actionMutation.isPending && action.id !== 'more',
+              onPress: () => {
+                if (action.id === 'attend') {
+                  actionMutation.mutate('ATENDIDO');
+                } else if (action.id === 'primary-status' && primaryStatus) {
+                  actionMutation.mutate(primaryStatus);
+                } else {
+                  setMoreOpen(true);
+                }
+              },
+            }))}
+          />
+        </View>
+      ) : null}
+
+      <BFBottomSheet
+        description="Las acciones sensibles piden confirmación antes de guardar."
+        onClose={() => setMoreOpen(false)}
+        title="Acciones del turno"
+        visible={moreOpen}
+      >
+        {secondaryStatuses.map((status) => (
+          <BFButton
+            key={status}
+            label={statusActionLabel(status)}
+            onPress={() => {
+              if (status === 'CANCELADO' || status === 'NO_ASISTIO') {
+                setMoreOpen(false);
+                setConfirmationAction(status);
+              } else {
+                actionMutation.mutate(status);
+              }
+            }}
+            variant={status === 'CANCELADO' ? 'ghost' : 'secondary'}
+          />
+        ))}
+      </BFBottomSheet>
+
+      <BFBottomSheet
+        description={confirmationAction ? `Vas a ejecutar: ${statusActionLabel(confirmationAction).toLowerCase()}.` : undefined}
+        onClose={() => setConfirmationAction(null)}
+        title="Confirmar acción"
+        visible={confirmationAction !== null}
+      >
+        <BFButton
+          label="Sí, confirmar"
+          loading={actionMutation.isPending}
+          onPress={() => {
+            if (confirmationAction) actionMutation.mutate(confirmationAction);
+          }}
+        />
+        <BFButton label="Volver" onPress={() => setConfirmationAction(null)} variant="ghost" />
+      </BFBottomSheet>
     </SafeAreaView>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  const { theme } = useBFTheme();
+
+  return (
+    <View style={styles.detailRow}>
+      <Text style={[styles.detailLabel, { color: theme.colors.textMuted }]}>{label}</Text>
+      <Text selectable style={[styles.detailValue, { color: theme.colors.text }]}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+  },
+  topBar: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  backButton: {
+    alignItems: 'center',
+    borderRadius: radii.md,
+    borderWidth: 1,
+    height: 48,
+    justifyContent: 'center',
+    transform: [{ rotate: '180deg' }],
+    width: 48,
+  },
+  topCopy: {
+    flex: 1,
+  },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  topTitle: {
+    fontSize: 21,
+    fontWeight: '900',
   },
   content: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    gap: spacing.md,
     paddingBottom: spacing.xxl,
-    gap: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.lg,
+  },
+  scroll: {
+    flex: 1,
   },
   badges: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   customer: {
-    color: colors.ink,
-    fontSize: 28,
-    fontWeight: '800',
+    flexShrink: 1,
+    fontSize: 26,
+    fontWeight: '900',
+    lineHeight: 32,
+    width: '100%',
+  },
+  primaryRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.xs,
   },
   primaryMeta: {
-    color: colors.accent,
+    flex: 1,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
+    lineHeight: 20,
   },
-  secondaryMeta: {
-    color: colors.muted,
+  service: {
     fontSize: 15,
     lineHeight: 22,
   },
-  infoGrid: {
-    gap: spacing.md,
+  disclosure: {
+    alignItems: 'center',
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    minHeight: 52,
+    paddingHorizontal: spacing.md,
   },
-  infoItem: {
+  disclosureLabel: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  detailRow: {
     gap: spacing.xs,
   },
-  infoLabel: {
-    color: colors.muted,
+  detailLabel: {
     fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontWeight: '800',
+    letterSpacing: 0.7,
     textTransform: 'uppercase',
   },
-  infoValue: {
-    color: colors.ink,
+  detailValue: {
     fontSize: 16,
-    lineHeight: 22,
+    lineHeight: 23,
+  },
+  fixedBar: {
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
   },
 });

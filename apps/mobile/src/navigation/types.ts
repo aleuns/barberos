@@ -1,9 +1,18 @@
-export type RootStackParamList = {
-  Login: undefined;
-  ContextSelection: undefined;
-  HomeToday: undefined;
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
+export type AgendaStackParamList = {
   Agenda: undefined;
   AppointmentDetail: { appointmentId: string };
+};
+
+export type MainTabParamList = {
+  HomeToday: undefined;
+  AgendaFlow: NavigatorScreenParams<AgendaStackParamList> | undefined;
+};
+
+export type RootStackParamList = {
+  Login: undefined;
+  MainTabs: undefined;
   AppointmentCharge: { appointmentId: string };
   QuickSale: undefined;
 };

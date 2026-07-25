@@ -1,6 +1,14 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { defineQuickActions, getTheme, iconNames, themes, touchTargets } = require('../dist');
+const {
+  defineOperationalActions,
+  defineQuickActions,
+  getTheme,
+  iconNames,
+  resolveThemeNameForArea,
+  themes,
+  touchTargets,
+} = require('../dist');
 
 function relativeLuminance(hexColor) {
   const channels = hexColor
@@ -60,4 +68,21 @@ test('el contrato de acciones conserva iconos validos y rechaza ids duplicados',
     { id: 'same', label: 'Uno', icon: 'calendar' },
     { id: 'same', label: 'Dos', icon: 'receipt' },
   ]), /duplicado/);
+});
+
+test('resuelve los tres temas desde el área sin acoplar renderizado', () => {
+  assert.equal(resolveThemeNameForArea(null), 'turnogestor');
+  assert.equal(resolveThemeNameForArea('estetica-y-bienestar'), 'turnosalon');
+  assert.equal(resolveThemeNameForArea('salud-mental'), 'turnoconsulta');
+});
+
+test('la jerarquía operativa admite una sola acción primaria', () => {
+  assert.equal(defineOperationalActions([
+    { id: 'attend', label: 'Marcar atendido', icon: 'check', hierarchy: 'primary' },
+    { id: 'more', label: 'Más acciones', icon: 'more', hierarchy: 'secondary' },
+  ]).length, 2);
+  assert.throws(() => defineOperationalActions([
+    { id: 'one', label: 'Uno', icon: 'check', hierarchy: 'primary' },
+    { id: 'two', label: 'Dos', icon: 'check', hierarchy: 'primary' },
+  ]), /más de una acción primaria/);
 });

@@ -140,7 +140,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
             </View>
             <View style={styles.actionsColumn}>
               <BFButton label="Volver al turno" onPress={() => navigation.pop()} />
-              <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('HomeToday')} variant="ghost" />
+              <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('MainTabs')} variant="ghost" />
             </View>
           </BFSuccessState>
         </ScrollView>
