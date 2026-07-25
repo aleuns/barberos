@@ -8,7 +8,7 @@ Base: `main@33238cd`
 
 PR: #18
 
-Integración: PR #18 mediante squash
+Integración: PR #18 mediante squash en `main@cb48755`
 
 Última actualización: 2026-07-25
 
