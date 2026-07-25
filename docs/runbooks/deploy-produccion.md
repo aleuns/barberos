@@ -4,6 +4,8 @@ Estado: **HABILITADA**
 
 La infraestructura fue fusionada mediante PR #8 como `main@d39c5f6` y validada desde un clon limpio de ese commit el 2026-07-24. El despliegue queda habilitado sujeto a completar todos los preflights, backup y validaciones de este procedimiento.
 
+Última ejecución confirmada: 2026-07-25 sobre `main@486fe14`; backup válido, 59/59 migraciones, API healthy, tres `nginx -t` correctos y smoke público 14/14. El diff Prisma productivo conserva deliberadamente la tabla histórica `_backup_WhatsAppChannel_20260702`, fuera del modelo.
+
 La recuperación original y su evidencia se registran en [recuperar-infra-produccion.md](./recuperar-infra-produccion.md).
 
 ## Reglas

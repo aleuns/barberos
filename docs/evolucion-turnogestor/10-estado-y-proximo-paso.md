@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **BASELINE DE MIGRACIONES INTEGRADO**
+Estado general: **BASELINE Y PRESETS DESPLEGADOS**
 
 ## Base confirmada
 
@@ -10,6 +10,7 @@ Estado general: **BASELINE DE MIGRACIONES INTEGRADO**
 - PR #17 de presets fusionado por squash.
 - Línea visual publicada e integrada mediante PR #18.
 - Reconciliación del baseline publicada e integrada mediante PR #20.
+- Producción alineada con `main@486fe14` y 59/59 migraciones.
 - No se usaron ramas históricas como evidencia del estado de `main`.
 
 ## Producto e infraestructura absorbidos por `main`
@@ -22,6 +23,7 @@ Estado general: **BASELINE DE MIGRACIONES INTEGRADO**
 - el catálogo de presets es versionado.
 - PR #17 persiste procedencia y aplica presets de forma explícita, aditiva, transaccional e idempotente.
 - infraestructura, migración en imagen, smoke público y TLS webroot continúan documentados como completados.
+- procedencia de presets y reconciliación histórica ya están aplicadas en producción.
 
 ## Línea 08 completada
 
@@ -92,7 +94,7 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Aplicar presets y reconciliación en el entorno de destino.
+1. Implementar el próximo slice de alta y reprogramación guiada de turnos.
 2. Repetir el smoke en un teléfono Android físico.
 3. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
 
@@ -112,7 +114,19 @@ Validación actual:
 
 Prisma, shared, API, UI foundation, web y landing compilan correctamente; la prueba focal del catálogo de planes pasa 2/2.
 
-La línea también corrige el orden de seed para poblar `PlanCatalog` antes de crear cuentas sujetas a su foreign key. Su despliegue continúa pendiente y se ejecutará únicamente con backup, `prisma migrate deploy`, status, health y smoke.
+La línea también corrige el orden de seed para poblar `PlanCatalog` antes de crear cuentas sujetas a su foreign key.
+
+Producción quedó en `main@486fe14` con:
+
+- backup previo válido;
+- 59/59 migraciones y cero fallidas;
+- 6 cuentas, 9 usuarios y 5 turnos preservados;
+- API healthy;
+- `nginx -t` correcto en gateway, web y landing;
+- smoke público 14/14;
+- TLS válido y renovación automática activa.
+
+El único diff remanente es la tabla histórica `_backup_WhatsAppChannel_20260702`; se preservó deliberadamente y no afecta el schema funcional.
 
 ## Próximo slice
 

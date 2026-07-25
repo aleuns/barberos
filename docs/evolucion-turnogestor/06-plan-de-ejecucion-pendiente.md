@@ -27,9 +27,9 @@ Este documento define secuencia y dependencias. No afirma como implementadas las
 | PR #11 y #12 — renovación TLS webroot | Fusionados en `main` hasta `39010a2` | Renovación automática validada |
 | PR #14 — terminología y módulos | Fusionado como `fc57e3d` | Mantener permisos como autorización final |
 | PR #15 — catálogo versionado de presets | Fusionado como `2793d39` | Catálogo compartido completado |
-| PR #17 — procedencia y aplicación de presets | Fusionado en `main@33238cd` | Aplicar migración en destino; onboarding separado |
+| PR #17 — procedencia y aplicación de presets | Fusionado en `main@33238cd` | Migración aplicada en producción; onboarding separado |
 | PR #18 — Agenda y Detalle mobile | Fusionado como `cb48755` | Mantener QA Android físico como bloqueo residual |
-| PR #20 — reconciliación del baseline | Fusionado como `70b7f5b` | Aplicar migraciones 58 y 59 en destino con backup y smoke |
+| PR #20 — reconciliación del baseline | Fusionado como `70b7f5b` | Desplegado en producción como parte de `main@486fe14` |
 
 La rama histórica de PR #5 contiene commits posteriores al squash merge. No debe usarse como indicador del contenido actual de `main`.
 
@@ -47,7 +47,7 @@ flowchart TD
     H["C1. Slice mobile de Agenda y Detalle ✅"]
     I["C2. QA Android emulado ✅ / físico bloqueado"]
     J["D. Infraestructura reproducible ✅"]
-    K["Deploy previo y TLS ✅ / migraciones 58-59 pendientes"]
+    K["Deploy, migraciones 59/59 y TLS ✅"]
     L["E1. Definir permisos, privacidad y auditoría"]
     M["E2. Registro de atención y formularios"]
 
@@ -105,9 +105,9 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | D1 | Recuperar y versionar Compose, Dockerfiles, `.dockerignore` y configuración permitida | COMPLETADA | PR #8, `d39c5f6` |
 | D2 | Validar Nginx, cache y variables requeridas sin incorporar secretos | COMPLETADA | Compose, `nginx -t` y headers correctos |
 | D3 | Reconstruir desde un clon limpio | COMPLETADA | Clon limpio de `d39c5f6`; builds y runtime correctos |
-| D4 | Desplegar migración y ejecutar smoke | COMPLETADA | Producción `39010a2`; 14/14 y auth smoke correctos |
+| D4 | Desplegar migraciones y ejecutar smoke | COMPLETADA | Producción `486fe14`; 59/59, API healthy y smoke 14/14 |
 | D5 | Automatizar renovación TLS | COMPLETADA | Dos certificados webroot; dry-run correcto |
-| D6 | Corregir el baseline histórico de migraciones | COMPLETADA | PR #20; `main@70b7f5b`; 59/59, diff cero y replay validado |
+| D6 | Corregir el baseline histórico de migraciones | COMPLETADA | PR #20; desplegado en `486fe14`; sólo persiste una tabla histórica de backup fuera del modelo |
 
 ### E — Condiciones previas de TurnoConsulta
 
