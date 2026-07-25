@@ -42,6 +42,8 @@ Rama: `agent/preset-provenance-idempotent-apply`
 
 Base comprobada: `main@946b6a4`, limpio y alineado con `origin/main` al iniciar.
 
+Publicación: PR #17 en draft; commit inicial `b7022a3`.
+
 Objetivo: persistir la procedencia y aplicar el catálogo mediante una operación explícita, aditiva, idempotente y transaccional.
 
 Disponible antes de esta línea:

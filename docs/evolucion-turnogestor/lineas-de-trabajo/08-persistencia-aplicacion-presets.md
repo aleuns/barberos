@@ -6,6 +6,10 @@ Rama: `agent/preset-provenance-idempotent-apply`
 
 Base: `main@946b6a4`
 
+PR: #17
+
+Commit publicado: `b7022a3`
+
 Última actualización: 2026-07-25
 
 ## Objetivo
