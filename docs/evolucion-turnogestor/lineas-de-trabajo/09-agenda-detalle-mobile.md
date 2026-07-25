@@ -1,12 +1,14 @@
 # Línea 09 — Agenda y Detalle mobile
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Rama: `agent/mobile-agenda-appointment-patterns`
 
 Base: `main@33238cd`
 
 PR: #18
+
+Integración: PR #18 mediante squash
 
 Última actualización: 2026-07-25
 
@@ -121,6 +123,5 @@ La validación utilizó una base PostgreSQL temporal y datos sintéticos. El emu
 
 ## Pendiente y próximo slice
 
-1. Publicar, revisar e integrar esta línea como PR separado de presets.
-2. Repetir el smoke en un teléfono físico cuando esté conectado.
-3. Construir como próximo slice la alta y reprogramación guiada de turnos, reutilizando encabezado, estados, BottomSheet y barra fija sin introducir formularios móviles largos.
+1. Repetir el smoke en un teléfono físico cuando esté conectado.
+2. Construir como próximo slice la alta y reprogramación guiada de turnos, reutilizando encabezado, estados, BottomSheet y barra fija sin introducir formularios móviles largos.

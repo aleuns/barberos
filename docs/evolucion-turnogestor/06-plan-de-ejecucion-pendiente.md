@@ -6,7 +6,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Base confirmada: `main@33238cd`
 
-Línea activa: Línea 09, Agenda y Detalle mobile en validación
+Última línea completada: Línea 09, Agenda y Detalle mobile mediante PR #18
 
 ## Objetivo
 
@@ -92,8 +92,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | ID | Tarea | Estado | Dependencia |
 |---|---|---|---|
 | C1 | QA Android físico de Home, Agenda y Detalle | BLOQUEADA | Sólo `emulator-5554`; falta serial de teléfono real |
-| C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | VALIDACION | Línea 09; Agenda, tarjeta y Detalle implementados |
-| C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | VALIDACION | BottomSheet y barra fija consumidos por Detalle |
+| C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | COMPLETADA | PR #18; Agenda, tarjeta y Detalle implementados |
+| C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | COMPLETADA | BottomSheet y barra fija consumidos por Detalle |
 | C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | COMPLETADA | Android emulado, pocos/muchos, vacío, error, tres temas y roles |
 
 ### D — Reproducibilidad de producción
@@ -126,6 +126,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Publicar e integrar la Línea 09 como PR visual separado de presets.
-2. Corregir el baseline histórico de migraciones en una línea técnica separada.
-3. Construir alta y reprogramación guiada y repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.
+1. Corregir el baseline histórico de migraciones en una línea técnica separada.
+2. Construir alta y reprogramación guiada.
+3. Repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.

@@ -86,7 +86,7 @@ Integrado en `main` mediante PR #5 y `e4df4c3`:
 
 Esto no equivale todavía a un sistema de diseño completo compartido entre web, landing y móvil. La pasada en Android real quedó como riesgo residual aceptado al fusionar PR #5. La Línea 09 ya recorrió Home, Agenda y Detalle en Android emulado desde un APK debug construido sin Android Studio; un teléfono físico continúa pendiente.
 
-La Línea 09, todavía no integrada en este corte de `main`, incorpora encabezado y selector de contexto, notificaciones, navegación inferior persistente, Agenda compacta, Detalle progresivo, estados de vista, BottomSheet y barra de acciones. Fue validada en 360, 390 y 430 dp, tres temas, roles restringidos y cuentas con una o varias sucursales.
+PR #18 integra la Línea 09: encabezado y selector de contexto, notificaciones, navegación inferior persistente, Agenda compacta, Detalle progresivo, estados de vista, BottomSheet y barra de acciones. Fue validada en 360, 390 y 430 dp, tres temas, roles restringidos y cuentas con una o varias sucursales.
 
 Siguen pendientes el inventario completo, equivalentes web con consumidores reales, accesibilidad asistida adicional y el smoke en teléfono físico.
 
@@ -154,4 +154,4 @@ El relevamiento QA posterior detectó deuda histórica en el baseline: `migrate 
 
 ## Próximo relevamiento
 
-Revisar e integrar la Línea 09 desde `main@33238cd`, corregir el baseline histórico de migraciones en una línea separada y luego abordar alta/reprogramación guiada. El onboarding de presets permanece fuera del slice visual hasta planificar su consumidor.
+Sincronizar `main` después del squash de PR #18, corregir el baseline histórico de migraciones en una línea separada y luego abordar alta/reprogramación guiada. El onboarding de presets permanece fuera del slice visual hasta planificar su consumidor.

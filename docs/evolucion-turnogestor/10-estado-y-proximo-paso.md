@@ -2,13 +2,13 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **AGENDA Y DETALLE MOBILE EN VALIDACIÓN**
+Estado general: **AGENDA Y DETALLE MOBILE COMPLETADOS**
 
 ## Base confirmada
 
 - `main@33238cd`, limpio y alineado con `origin/main` al iniciar la Línea 09.
 - PR #17 de presets fusionado por squash.
-- Rama visual activa: `agent/mobile-agenda-appointment-patterns`.
+- Línea visual publicada e integrada mediante PR #18.
 - No se usaron ramas históricas como evidencia del estado de `main`.
 
 ## Producto e infraestructura absorbidos por `main`
@@ -45,7 +45,7 @@ Validación focal:
 
 El smoke posterior encontró drift histórico en el baseline de migraciones: una base vacía puede quedar 58/58 en `migrate status` y aun no contener columnas anteriores como `Cuenta.canBeRestored`. La migración nueva de presets sí se aplicó. La base QA temporal se alineó con `prisma db push` para continuar; corregir el baseline queda como línea técnica separada.
 
-## Línea 09 activa
+## Línea 09 completada
 
 Objetivo: continuar la biblioteca visual mediante Agenda del día y Detalle del turno, sin mezclar onboarding, pagos, permisos nuevos ni capacidades clínicas.
 
@@ -91,11 +91,10 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Publicar e integrar la Línea 09 como PR separado.
-2. Aplicar la migración de presets en el entorno de destino.
-3. Corregir el baseline histórico de migraciones en un PR técnico.
-4. Repetir el smoke en un teléfono Android físico.
-5. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
+1. Aplicar la migración de presets en el entorno de destino.
+2. Corregir el baseline histórico de migraciones en un PR técnico.
+3. Repetir el smoke en un teléfono Android físico.
+4. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
 
 ## Próximo slice
 

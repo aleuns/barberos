@@ -66,7 +66,7 @@ Resultado: diagnóstico verificable y alcance de la biblioteca inicial.
 
 ## Fase 2 — Fundamentos de diseño
 
-Estado: **VALIDACION**
+Estado: **EN_CURSO**
 
 - tokens semánticos;
 - iconografía funcional;
@@ -100,7 +100,7 @@ Home ya consume acciones rápidas y permisos compartidos. La Línea 09 incorpora
 
 ## Fase 4 — Agenda y turno
 
-Estado: **VALIDACION**
+Estado: **EN_CURSO**
 
 - agenda móvil;
 - filtros;
