@@ -2,14 +2,15 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **ALTA Y REPROGRAMACIÓN MOBILE EN VALIDACIÓN**
+Estado general: **ALTA Y REPROGRAMACIÓN MOBILE INTEGRADAS**
 
 ## Base confirmada
 
-- `main@70b7f5b`, limpio y alineado con `origin/main` después de integrar la Línea 10.
+- `main@3200ff7`, confirmado en `origin/main` después de integrar la Línea 11.
 - PR #17 de presets fusionado por squash.
 - Línea visual publicada e integrada mediante PR #18.
 - Reconciliación del baseline publicada e integrada mediante PR #20.
+- Alta y reprogramación guiada mobile publicadas e integradas mediante PR #23.
 - Producción alineada con `main@486fe14` y 59/59 migraciones.
 - No se usaron ramas históricas como evidencia del estado de `main`.
 
@@ -94,13 +95,15 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Publicar e integrar el slice de alta y reprogramación guiada de turnos.
-2. Repetir el smoke en un teléfono Android físico.
-3. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
+1. Repetir el smoke en un teléfono Android físico.
+2. Construir el primer slice mobile de Clientes en una línea independiente.
+3. Mantener el onboarding de presets separado hasta diseñar su consumidor.
 
-## Línea 11 en validación
+## Línea 11 completada
 
-La rama `agent/mobile-appointment-guided-flow`, basada en `main@bdb87b2`, incorpora:
+Integración: PR #23 mediante squash merge `3200ff7`.
+
+La línea incorpora:
 
 - alta en cinco pasos desde Agenda;
 - reprogramación en dos pasos desde Detalle;
@@ -111,7 +114,7 @@ La rama `agent/mobile-appointment-guided-flow`, basada en `main@bdb87b2`, incorp
 
 El QA Android emulado creó un turno y lo reprogramó contra API y PostgreSQL temporales. Detectó que una duración nominal de 40 minutos producía un fin fuera de la grilla; el cálculo ahora reserva 45 minutos, lo informa y queda cubierto por prueba.
 
-Validación: UI foundation 7/7, slots 4/4, solapamientos API 9/9, typecheck mobile, build API, APK debug, 360/390/430 dp, tres temas, una/múltiples sucursales y rol restringido. Sólo falta teléfono físico y publicación del PR.
+Validación: UI foundation 7/7, slots 4/4, solapamientos API 9/9, typecheck mobile, build completo, APK debug, 360/390/430 dp, tres temas, una/múltiples sucursales y rol restringido. El QA en teléfono físico continúa como único bloqueo del recorrido físico, no de la integración.
 
 ## Línea 10 completada
 
@@ -153,7 +156,7 @@ Clientes mobile:
 - acciones frecuentes sin formularios largos;
 - reutilizar selección, estados, encabezado y progressive disclosure.
 
-Línea activa: Línea 11 sobre `agent/mobile-appointment-guided-flow`, base `main@bdb87b2`.
+Próxima línea propuesta: Clientes mobile sobre una rama nueva basada en `main@3200ff7`.
 
 ## Decisiones vigentes
 
