@@ -6,7 +6,7 @@ Rama: `agent/reconcile-migration-baseline`
 
 Base: `main@bb73e00`
 
-PR: pendiente de publicación
+PR: #20
 
 Última actualización: 2026-07-25
 
@@ -87,7 +87,7 @@ La migración de presets `20260725120000_add_service_preset_provenance` y esta r
 
 ## Pendiente
 
-- revisión e integración del PR;
+- revisión e integración de PR #20;
 - despliegue productivo con backup y smoke;
 - actualizar el checkpoint con el SHA real de integración y despliegue.
 
