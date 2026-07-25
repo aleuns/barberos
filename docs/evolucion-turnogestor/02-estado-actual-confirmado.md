@@ -6,7 +6,7 @@ Fecha de corte: 2026-07-25
 
 Rama base relevada: main
 
-Commit base de corte: 33238cd
+Commit base de corte: cb4875517b8fd20b22eb905b4e980be07dc8d047
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 

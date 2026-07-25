@@ -6,7 +6,7 @@ Estado general: **AGENDA Y DETALLE MOBILE COMPLETADOS**
 
 ## Base confirmada
 
-- `main@33238cd`, limpio y alineado con `origin/main` al iniciar la Línea 09.
+- `main@cb48755`, limpio y alineado con `origin/main` después de integrar la Línea 09.
 - PR #17 de presets fusionado por squash.
 - Línea visual publicada e integrada mediante PR #18.
 - No se usaron ramas históricas como evidencia del estado de `main`.

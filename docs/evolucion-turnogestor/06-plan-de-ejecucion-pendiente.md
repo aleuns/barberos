@@ -4,7 +4,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-25
 
-Base confirmada: `main@33238cd`
+Base confirmada: `main@cb48755`
 
 Última línea completada: Línea 09, Agenda y Detalle mobile mediante PR #18
 
