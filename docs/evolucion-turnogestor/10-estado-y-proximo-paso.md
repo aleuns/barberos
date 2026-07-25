@@ -2,7 +2,7 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **AGENDA Y DETALLE MOBILE COMPLETADOS**
+Estado general: **BASELINE DE MIGRACIONES EN VALIDACIÓN**
 
 ## Base confirmada
 
@@ -91,10 +91,28 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Aplicar la migración de presets en el entorno de destino.
-2. Corregir el baseline histórico de migraciones en un PR técnico.
+1. Revisar e integrar la Línea 10 de reconciliación.
+2. Aplicar presets y reconciliación en el entorno de destino.
 3. Repetir el smoke en un teléfono Android físico.
 4. Mantener el onboarding de presets fuera de estas líneas hasta diseñar su consumidor.
+
+## Línea 10 activa
+
+Rama: `agent/reconcile-migration-baseline`.
+
+La auditoría comprobó que 58/58 migraciones no equivalían al schema actual. La migración de reconciliación agrega los objetos históricos faltantes de forma tolerante a instalaciones ya alineadas y normaliza constraints, defaults e índices.
+
+Validación actual:
+
+- base vacía: 59/59;
+- diff Prisma: cero;
+- seed dev y demo: 9/9 escenarios cada uno;
+- esquema previamente alineado y con datos: migración correcta;
+- conteos preservados: 9 cuentas, 27 usuarios y 37 turnos.
+
+Prisma, shared, API, UI foundation, web y landing compilan correctamente; la prueba focal del catálogo de planes pasa 2/2.
+
+La línea también corrige el orden de seed para poblar `PlanCatalog` antes de crear cuentas sujetas a su foreign key.
 
 ## Próximo slice
 

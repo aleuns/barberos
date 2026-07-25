@@ -11,6 +11,7 @@ import {
   type UserRole,
 } from '@prisma/client';
 import { buildBillingWindow } from '../src/lib/payments';
+import { ensurePlanCatalogSeeded } from '../src/services/plan-catalog.service';
 
 export type SeedOrigin = 'SUPERADMIN' | 'DEMO' | 'DEV';
 
@@ -2082,6 +2083,7 @@ export async function createScenarioBatchFixtures(
   prisma: PrismaClient,
   input: { batchId: string; password: string },
 ) {
+  await ensurePlanCatalogSeeded(prisma);
   const passwordHash = await bcrypt.hash(input.password, 10);
   const created: Array<Awaited<ReturnType<typeof createScenarioFixtures>>> = [];
 

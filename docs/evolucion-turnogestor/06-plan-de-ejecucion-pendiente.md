@@ -6,7 +6,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Base confirmada: `main@cb48755`
 
-Última línea completada: Línea 09, Agenda y Detalle mobile mediante PR #18
+Línea activa: Línea 10, reconciliación del baseline de migraciones
 
 ## Objetivo
 
@@ -105,7 +105,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | D3 | Reconstruir desde un clon limpio | COMPLETADA | Clon limpio de `d39c5f6`; builds y runtime correctos |
 | D4 | Desplegar migración y ejecutar smoke | COMPLETADA | Producción `39010a2`; 14/14 y auth smoke correctos |
 | D5 | Automatizar renovación TLS | COMPLETADA | Dos certificados webroot; dry-run correcto |
-| D6 | Corregir el baseline histórico de migraciones | PROPUESTA | QA vacío detectó drift aunque `migrate status` indicó 58/58 |
+| D6 | Corregir el baseline histórico de migraciones | VALIDACION | Línea 10: 59/59, diff cero, seed 9/9 y replay sobre esquema alineado |
 
 ### E — Condiciones previas de TurnoConsulta
 
