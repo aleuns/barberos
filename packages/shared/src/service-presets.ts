@@ -16,6 +16,44 @@ export const servicePresetSchema = z.object({
 
 export type ServicePreset = z.infer<typeof servicePresetSchema>;
 
+export const applyServicePresetInputSchema = z.object({
+  presetId: z.string().regex(/^[a-z0-9-]+$/),
+  presetVersion: z.number().int().positive(),
+  confirmed: z.literal(true),
+});
+
+export type ApplyServicePresetInput = z.infer<typeof applyServicePresetInputSchema>;
+
+export const servicePresetApplicationItemResultSchema = z.object({
+  presetServiceKey: z.string(),
+  sourceKey: z.string(),
+  serviceName: z.string(),
+  serviceId: z.string().nullable(),
+});
+
+export const applyServicePresetResultSchema = z.object({
+  application: z.object({
+    id: z.string(),
+    presetId: z.string(),
+    presetVersion: z.number().int().positive(),
+    accountId: z.string(),
+    confirmedByUserId: z.string(),
+    confirmedAt: z.string().datetime(),
+  }),
+  created: z.array(servicePresetApplicationItemResultSchema),
+  existing: z.array(servicePresetApplicationItemResultSchema),
+  skipped: z.array(servicePresetApplicationItemResultSchema.extend({
+    reason: z.literal('NAME_CONFLICT'),
+  })),
+  counts: z.object({
+    created: z.number().int().nonnegative(),
+    existing: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+  }),
+});
+
+export type ApplyServicePresetResult = z.infer<typeof applyServicePresetResultSchema>;
+
 function defineServicePreset(input: ServicePreset): ServicePreset {
   const preset = servicePresetSchema.parse(input);
   const keys = new Set(preset.services.map((service) => service.key));
@@ -104,6 +142,10 @@ export function resolveServicePreset(input: {
     : undefined)
     ?? servicePresets.find((preset) => preset.specialtySlug === null && preset.areaSlug === input.areaSlug)
     ?? servicePresets[0];
+}
+
+export function findServicePreset(presetId: string, presetVersion: number): ServicePreset | null {
+  return servicePresets.find((preset) => preset.id === presetId && preset.version === presetVersion) ?? null;
 }
 
 export function getServicePresetApplicationKey(presetId: string, serviceKey: string) {

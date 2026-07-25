@@ -1,8 +1,8 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-24
+Última actualización: 2026-07-25
 
-Estado general: **CONTRATOS DE PERFIL Y PRESETS COMPLETADOS**
+Estado general: **APLICACIÓN DE PRESETS EN VALIDACIÓN**
 
 ## Hechos confirmados de producto e infraestructura
 
@@ -38,24 +38,39 @@ PR #6 fue fusionado por squash como `main@fe2c6ff`.
 
 ## Línea activa
 
-Rama: `main@2793d39`
+Rama: `agent/preset-provenance-idempotent-apply`
 
-Objetivo: diseñar un catálogo compartido de presets con identidad estable antes de persistirlos o exponer onboarding.
+Base comprobada: `main@946b6a4`, limpio y alineado con `origin/main` al iniciar.
 
-Implementado en la línea activa:
+Publicación: PR #17 en draft; commit inicial `b7022a3`.
 
-- contrato Zod de preset y servicio;
-- resolución por especialidad, luego área y fallback general;
-- catálogo inicial para estética, Barbería, salud, salud mental, rehabilitación y legal;
-- keys deterministas de aplicación;
-- ADR-004: aplicación futura opt-in, aditiva e idempotente;
-- política de cambio de especialidad que conserva servicios.
+Objetivo: persistir la procedencia y aplicar el catálogo mediante una operación explícita, aditiva, idempotente y transaccional.
 
-Validación de la línea activa:
+Disponible antes de esta línea:
 
-- build shared: correcto;
-- pruebas de perfil y presets: 7/7;
-- sin migraciones ni mutaciones de datos.
+- catálogo versionado y resolución por especialidad, área y fallback general;
+- claves deterministas `presetId:serviceKey`;
+- ADR-004 aceptada;
+- ninguna migración, procedencia, operación de aplicación u onboarding.
+
+Incorporado en la Línea 08, todavía pendiente de integración:
+
+- registro auditable por confirmación con preset, versión, fecha, cuenta, Sucursal operativa y usuario;
+- procedencia opcional en servicios creados por preset;
+- ítems de resultado `CREATED`, `EXISTING` y `SKIPPED`;
+- operación `POST /api/servicios/presets/aplicar`;
+- confirmación literal `true`;
+- transacción serializable con reintento ante conflictos;
+- preservación de servicios manuales y de servicios creados bajo una especialidad anterior.
+
+Validación:
+
+- contratos shared: 4/4;
+- escenarios API de primer intento, reintento, aplicación parcial y cambio de especialidad: 4/4;
+- confirmación falsa rechazada sin persistencia;
+- `prisma generate`, build shared y build API correctos;
+- 58/58 migraciones aplicadas desde cero en PostgreSQL temporal;
+- `git diff --check` correcto.
 
 PR #7 fue fusionado como `main@4e0d8aa`; la Línea 04 del resolver quedó completada.
 PR #8 fue fusionado como `main@d39c5f6`; la infraestructura quedó versionada y el gate de clon limpio fue superado.
@@ -89,12 +104,13 @@ La primera repetición de la suite API tuvo una falla temporal en una aserción 
 
 ## Pendiente real
 
-1. Diseñar persistencia de procedencia y comando idempotente.
-2. Construir onboarding sólo después de integrar esa procedencia.
-3. Retomar QA Android cuando exista un dispositivo conectado.
+1. Revisar e integrar la Línea 08.
+2. Crear un PR separado para Agenda y Detalle mobile.
+3. Mantener onboarding fuera de ambos PR hasta integrar el contrato de procedencia.
 
 ## Próximo paso verificable
-Diseñar la persistencia de procedencia de presets sin aplicar todavía el catálogo automáticamente.
+
+Publicar e integrar la Línea 08; después sincronizar `main` y comenzar Agenda/Detalle desde esa base.
 
 Infraestructura ya fusionada en `main`:
 
@@ -107,9 +123,7 @@ La infraestructura reproducible quedó completada. La siguiente línea puede inc
 
 ## Próximo paso de producto
 
-1. Definir terminología y módulos como contratos separados.
-2. Diseñar presets versionados antes de construir el onboarding.
-3. Ejecutar QA Android real como carril independiente.
+Continuar la biblioteca visual con un consumidor real en Agenda y Detalle. El emulador Android `emulator-5554` está conectado; un teléfono físico todavía no está conectado.
 
 El backlog, el diagrama de dependencias y los carriles paralelos están en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).
 

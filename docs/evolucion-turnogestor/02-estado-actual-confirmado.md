@@ -2,11 +2,11 @@
 
 Estado: **RELEVAMIENTO ACTUALIZADO**
 
-Fecha de corte: 2026-07-24
+Fecha de corte: 2026-07-25
 
 Rama base relevada: main
 
-Commit base de corte: 2793d39e9884b3c2e09f9c0f8f9b3bedd8f882fe
+Commit base de corte: 946b6a498c34ea378bdd46fc2faa79af60c78f35
 
 Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
@@ -127,6 +127,8 @@ Integrado mediante PR #8 y `d39c5f6`, Compose, Dockerfiles, `.dockerignore` y Ng
 Producción quedó alineada con `main@39010a2`. La migración de especialidad fue aplicada, API quedó healthy, el smoke público pasó 14/14 y el smoke autenticado validó registro, login y `/auth/me` con limpieza del tenant temporal. Ambos certificados TLS usan `webroot`, vencen el 2026-10-22 y superaron `certbot renew --dry-run`.
 
 PR #14 agregó terminología y navegación al perfil resuelto sin reemplazar permisos. PR #15 agregó el catálogo compartido de presets versionados y la política aditiva e idempotente de ADR-004.
+
+PR #16 cerró y alineó la documentación de esas dos líneas. En este corte de `main` todavía no existen migraciones, procedencia ni endpoint para aplicar presets; ese trabajo vive en la Línea 08 en validación y no se presenta aquí como integrado.
 
 ## Deuda documental
 

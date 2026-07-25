@@ -15,6 +15,12 @@ enum UserRole {
   STOCK
 }
 
+enum ServicePresetApplicationOutcome {
+  CREATED
+  EXISTING
+  SKIPPED
+}
+
 enum PlatformRole {
   USER
   SUPERADMIN
@@ -797,6 +803,7 @@ model Usuario {
   appNotifications      AppNotification[]
   authChallenges        AuthChallenge[]
   trustedDevices        TrustedDevice[]
+  confirmedServicePresetApplications ServicePresetApplication[] @relation("ServicePresetConfirmedBy")
 }
 
 model Cuenta {
@@ -843,6 +850,7 @@ model Cuenta {
   barberAccesses     BarberAccess[]
   barberInvitations  BarberInvitation[]
   whatsappChannels   WhatsAppChannel[]
+  servicePresetApplications ServicePresetApplication[]
 
   @@index([isActive, deletedAt])
   @@index([primarySpecialtyId])
@@ -1633,6 +1641,7 @@ model Barberia {
   barberAccesses             BarberAccess[]
   barberInvitations          BarberInvitation[]
   whatsappChannels           WhatsAppChannel[]
+  servicePresetApplications  ServicePresetApplication[]
 
   @@index([cuentaId])
 }
@@ -1861,6 +1870,7 @@ model Servicio {
   requiresApproval Boolean       @default(false)
   showPricePublicly Boolean      @default(true)
   descripcion     String?
+  presetSourceKey String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   barberia        Barberia       @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
@@ -1872,8 +1882,49 @@ model Servicio {
   publicBookingRequests PublicBookingRequest[]
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
+  presetApplicationItems ServicePresetApplicationItem[]
 
+  @@unique([barberiaId, presetSourceKey])
   @@index([barberiaId, activo])
+}
+
+model ServicePresetApplication {
+  id                String   @id @default(cuid())
+  barberiaId        String
+  accountId         String
+  presetId          String
+  presetVersion     Int
+  areaSlug          String?
+  specialtySlug     String?
+  confirmedByUserId String
+  confirmedAt       DateTime @default(now())
+  createdAt         DateTime @default(now())
+  barberia          Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  account           Cuenta   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  confirmedBy       Usuario  @relation("ServicePresetConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  items             ServicePresetApplicationItem[]
+
+  @@index([barberiaId, presetId, presetVersion, confirmedAt])
+  @@index([accountId, confirmedAt])
+  @@index([confirmedByUserId, confirmedAt])
+}
+
+model ServicePresetApplicationItem {
+  id               String                          @id @default(cuid())
+  applicationId    String
+  presetServiceKey String
+  sourceKey        String
+  serviceName      String
+  outcome          ServicePresetApplicationOutcome
+  serviceId        String?
+  reason           String?
+  createdAt        DateTime                        @default(now())
+  application      ServicePresetApplication        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  service          Servicio?                       @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@unique([applicationId, presetServiceKey])
+  @@index([serviceId])
+  @@index([sourceKey])
 }
 
 model Proveedor {
