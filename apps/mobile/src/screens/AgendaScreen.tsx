@@ -41,6 +41,14 @@ export function AgendaScreen({ navigation }: Props) {
   const nextAppointment = appointmentsQuery.data?.[0] ?? null;
   const actions = defineQuickActions([
     {
+      id: 'new',
+      label: 'Nuevo turno',
+      description: 'Alta guiada y compacta',
+      icon: 'calendar',
+      tone: 'primary',
+      accessibilityLabel: 'Crear un nuevo turno',
+    },
+    {
       id: 'refresh',
       label: 'Actualizar',
       description: 'Traer cambios del día',
@@ -87,7 +95,9 @@ export function AgendaScreen({ navigation }: Props) {
           actions={actions.map((action) => ({
             ...action,
             onPress: () => {
-              if (action.id === 'refresh') {
+              if (action.id === 'new') {
+                navigation.navigate('AppointmentFlow', { mode: 'create' });
+              } else if (action.id === 'refresh') {
                 void appointmentsQuery.refetch();
               } else if (nextAppointment) {
                 navigation.navigate('AppointmentDetail', { appointmentId: nextAppointment.id });

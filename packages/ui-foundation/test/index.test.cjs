@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
+  defineGuidedFlowSteps,
   defineOperationalActions,
   defineQuickActions,
   getTheme,
@@ -85,4 +86,20 @@ test('la jerarquía operativa admite una sola acción primaria', () => {
     { id: 'one', label: 'Uno', icon: 'check', hierarchy: 'primary' },
     { id: 'two', label: 'Dos', icon: 'check', hierarchy: 'primary' },
   ]), /más de una acción primaria/);
+});
+
+test('el flujo guiado exige ids únicos y un único paso actual', () => {
+  assert.equal(defineGuidedFlowSteps([
+    { id: 'customer', label: 'Cliente', status: 'completed' },
+    { id: 'schedule', label: 'Horario', status: 'current' },
+    { id: 'confirm', label: 'Confirmar', status: 'upcoming' },
+  ]).length, 3);
+  assert.throws(() => defineGuidedFlowSteps([
+    { id: 'same', label: 'Uno', status: 'current' },
+    { id: 'same', label: 'Dos', status: 'upcoming' },
+  ]), /duplicado/);
+  assert.throws(() => defineGuidedFlowSteps([
+    { id: 'one', label: 'Uno', status: 'current' },
+    { id: 'two', label: 'Dos', status: 'current' },
+  ]), /exactamente un paso actual/);
 });

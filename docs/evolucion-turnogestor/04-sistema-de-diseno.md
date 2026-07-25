@@ -94,6 +94,16 @@ Los patrones incorporados por la Línea 09 tienen consumidores reales:
 
 Los contratos compartidos definen propiedades, estados, variantes y jerarquía. React Native implementa su propio JSX. Web debe crear implementaciones adaptadas al mismo contrato cuando exista un slice que las consuma.
 
+La Línea 11 agrega patrones con consumidor real:
+
+- `GuidedFlowStep`, `GuidedFlowStepStatus` y `defineGuidedFlowSteps()` en UI foundation;
+- `SelectionOptionState` para opciones elegibles;
+- `BFStepProgress` y `BFSelectionCard` como renderizado React Native;
+- `AppointmentFlowScreen` como composición de alta y reprogramación;
+- barra fija reutilizada para avanzar, retroceder y confirmar.
+
+El patrón divide decisiones en pasos, conserva un resumen final y exige una Sucursal concreta sólo al mutar. Las duraciones se presentan como dato del servicio, pero la reserva se redondea al bloque operativo de 15 minutos que acepta Agenda.
+
 ### Principios obligatorios
 
 1. Una intención principal por pantalla.
@@ -116,8 +126,8 @@ Los contratos compartidos definen propiedades, estados, variantes y jerarquía. 
 - Fundamentos: tokens, temas, iconos, QuickAction y contratos operativos implementados.
 - Primitivos: componentes BF conservados mediante adaptadores; normalización completa pendiente.
 - Patrones mobile con consumidor: QuickActionRail, encabezado de contexto, bottom navigation, tarjeta de turno, estados, BottomSheet y barra de acciones.
-- Patrones pendientes: MetricCardRail, EntityListItem, equivalentes web y cualquier patrón exigido por altas o reprogramación.
-- Composiciones de dominio: Home, Agenda y Detalle validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
+- Patrones pendientes: MetricCardRail, EntityListItem y equivalentes web cuando exista un consumidor real.
+- Composiciones de dominio: Home, Agenda, Detalle y flujo guiado de turnos validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
 
 ## Validación registrada
 
@@ -136,10 +146,15 @@ Los contratos compartidos definen propiedades, estados, variantes y jerarquía. 
 - temas TurnoGestor, TurnoSalón y TurnoConsulta;
 - Owner con una y múltiples sucursales;
 - rol `STOCK` sin Agenda.
+- alta y reprogramación contra API real en Android emulado;
+- pasos y opciones en 360, 390 y 430 dp;
+- duración nominal de 40 minutos reservada como bloque operativo de 45 minutos;
+- estados de confirmación, éxito y error de backend;
+- contratos UI foundation 7/7 y slots mobile 4/4.
 
 ## Pendiente para completar
 
 - repetir el smoke en un teléfono físico; hoy `adb` sólo muestra el emulador;
-- construir alta y reprogramación guiada como próximo consumidor;
+- repetir alta y reprogramación en teléfono Android físico;
 - extender el contrato a web sólo cuando exista un slice real que lo necesite;
 - continuar normalizando BF sin presentar la biblioteca como terminada.

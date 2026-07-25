@@ -113,7 +113,7 @@ Estado: **EN_CURSO**
 
 Resultado: flujo operativo principal consistente.
 
-La Línea 09 implementa Agenda del día, tarjeta compacta, Detalle, acciones operativas, BottomSheet, confirmación y estados de vista. Alta guiada, reprogramación, filtros y solicitudes públicas quedan para slices posteriores.
+La Línea 09 implementa Agenda del día, tarjeta compacta, Detalle, acciones operativas, BottomSheet, confirmación y estados de vista. La Línea 11 agrega alta y reprogramación guiada con horarios derivados de disponibilidad y ocupaciones reales. Filtros y solicitudes públicas quedan para slices posteriores.
 
 ## Fase 5 — Clientes y profesionales
 

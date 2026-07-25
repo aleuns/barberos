@@ -4,7 +4,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-25
 
-Base confirmada: `main@70b7f5b`
+Base confirmada: `main@bdb87b2`
 
 Última línea completada: Línea 10, reconciliación del baseline de migraciones mediante PR #20
 
@@ -97,6 +97,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | C2 | Slice pequeño de Agenda y Detalle con patrones compartidos | COMPLETADA | PR #18; Agenda, tarjeta y Detalle implementados |
 | C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | COMPLETADA | BottomSheet y barra fija consumidos por Detalle |
 | C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | COMPLETADA | Android emulado, pocos/muchos, vacío, error, tres temas y roles |
+| C5 | Alta y reprogramación guiada con disponibilidad real | VALIDACION | Línea 11; alta y reprogramación completas en `emulator-5554`, PR pendiente |
 
 ### D — Reproducibilidad de producción
 
@@ -128,6 +129,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Corregir el baseline histórico de migraciones en una línea técnica separada.
-2. Construir alta y reprogramación guiada.
+1. Publicar e integrar la Línea 11 de alta y reprogramación guiada.
+2. Construir el primer slice mobile de Clientes: lista, búsqueda y detalle.
 3. Repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.

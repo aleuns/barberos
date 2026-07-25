@@ -1,4 +1,9 @@
-import type { AppointmentRecord, AppointmentStateUpdateInput } from '@barberos/api-client';
+import type {
+  AppointmentCreateInput,
+  AppointmentRecord,
+  AppointmentStateUpdateInput,
+  AppointmentUpdateInput,
+} from '@barberos/api-client';
 import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString } from '@barberos/shared';
 import { mobileApi } from './mobileApi';
 
@@ -12,6 +17,18 @@ export async function fetchAppointmentsToday(date = getTodayAppointmentsDate()) 
 
 export async function fetchAppointmentDetail(appointmentId: string) {
   return mobileApi.appointmentsClient.getById(appointmentId);
+}
+
+export async function fetchAppointmentsForDate(date: string, barberId?: string) {
+  return mobileApi.appointmentsClient.list({ fecha: date, barberoId: barberId });
+}
+
+export async function createAppointment(input: AppointmentCreateInput) {
+  return mobileApi.appointmentsClient.create(input);
+}
+
+export async function updateAppointment(appointmentId: string, input: AppointmentUpdateInput) {
+  return mobileApi.appointmentsClient.update(appointmentId, input);
 }
 
 export async function updateAppointmentStatus(appointmentId: string, input: AppointmentStateUpdateInput) {

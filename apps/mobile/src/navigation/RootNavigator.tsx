@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { AgendaScreen } from '../screens/AgendaScreen';
 import { AppointmentChargeScreen } from '../screens/AppointmentChargeScreen';
 import { AppointmentDetailScreen } from '../screens/AppointmentDetailScreen';
+import { AppointmentFlowScreen } from '../screens/AppointmentFlowScreen';
 import { BootScreen } from '../screens/BootScreen';
 import { HomeTodayScreen } from '../screens/HomeTodayScreen';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -31,6 +32,7 @@ function AgendaNavigator() {
     >
       <AgendaStack.Screen component={AgendaScreen} name="Agenda" />
       <AgendaStack.Screen component={AppointmentDetailScreen} name="AppointmentDetail" />
+      <AgendaStack.Screen component={AppointmentFlowScreen} name="AppointmentFlow" />
     </AgendaStack.Navigator>
   );
 }

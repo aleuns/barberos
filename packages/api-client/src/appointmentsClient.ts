@@ -1,4 +1,10 @@
-import type { AppointmentListParams, AppointmentRecord, AppointmentStateUpdateInput } from './types';
+import type {
+  AppointmentCreateInput,
+  AppointmentListParams,
+  AppointmentRecord,
+  AppointmentStateUpdateInput,
+  AppointmentUpdateInput,
+} from './types';
 import type { BarberosHttpClient } from './httpClient';
 
 export function createAppointmentsClient(httpClient: BarberosHttpClient) {
@@ -8,6 +14,12 @@ export function createAppointmentsClient(httpClient: BarberosHttpClient) {
     },
     getById(id: string) {
       return httpClient.get<AppointmentRecord>(`/turnos/${id}`);
+    },
+    create(input: AppointmentCreateInput) {
+      return httpClient.post<AppointmentRecord, AppointmentCreateInput>('/turnos', input);
+    },
+    update(id: string, input: AppointmentUpdateInput) {
+      return httpClient.patch<AppointmentRecord, AppointmentUpdateInput>(`/turnos/${id}`, input);
     },
     updateStatus(id: string, input: AppointmentStateUpdateInput) {
       return httpClient.patch<AppointmentRecord, AppointmentStateUpdateInput>(`/turnos/${id}/estado`, input);
