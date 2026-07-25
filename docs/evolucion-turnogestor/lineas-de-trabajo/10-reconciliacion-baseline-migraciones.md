@@ -1,12 +1,14 @@
 # Línea 10 — Reconciliación del baseline de migraciones
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
 Rama: `agent/reconcile-migration-baseline`
 
 Base: `main@bb73e00`
 
 PR: #20
+
+Integración: squash merge `70b7f5b`
 
 Última actualización: 2026-07-25
 
@@ -87,9 +89,8 @@ La migración de presets `20260725120000_add_service_preset_provenance` y esta r
 
 ## Pendiente
 
-- revisión e integración de PR #20;
 - despliegue productivo con backup y smoke;
-- actualizar el checkpoint con el SHA real de integración y despliegue.
+- actualizar el checkpoint con la evidencia real del despliegue.
 
 ## Validación de código
 
