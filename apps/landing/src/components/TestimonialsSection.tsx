@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { currentMarketingSite } from '../data/config';
 import { testimonials } from '../data/testimonials';
+import { sanitizeVisibleBrandCopy } from '../lib/brandingCopy';
 
 function getVisibleCards(width: number) {
   if (width < 768) return 1;
@@ -59,7 +61,7 @@ export function TestimonialsSection() {
               <p className="text-xs uppercase tracking-[0.28em] text-gold/80">{testimonial.city}</p>
               <h3 className="mt-4 font-display text-3xl text-ivory">{testimonial.barbershop}</h3>
               <p className="mt-2 text-sm font-semibold text-sand">{testimonial.owner}</p>
-              <p className="mt-5 text-base leading-8 text-mist">“{testimonial.text}”</p>
+              <p className="mt-5 text-base leading-8 text-mist">“{sanitizeVisibleBrandCopy(testimonial.text, currentMarketingSite)}”</p>
               <div className="mt-6 inline-flex rounded-full border border-gold/25 bg-gold/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-gold">
                 {testimonial.metric}
               </div>

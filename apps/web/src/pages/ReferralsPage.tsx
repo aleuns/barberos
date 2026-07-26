@@ -148,7 +148,7 @@ export function ReferralsPage() {
       return '#';
     }
 
-    const accountName = account?.businessName ?? 'BarberOS.fashion';
+    const accountName = account?.businessName ?? 'TurnoGestor';
     const message = `Te comparto mi código de referido de ${accountName}: ${summary.code}. Registrate desde ${invitationLink} y obtené hasta ${summary.freeDays} días gratis si supera el trial base de 60 días.`;
     return `https://wa.me/?text=${encodeURIComponent(message)}`;
   }, [account?.businessName, invitationLink, summary]);

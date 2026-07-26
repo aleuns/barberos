@@ -15,6 +15,7 @@ import {
 } from '../data/plans';
 import { landingApiUrl } from '../data/config';
 import { buildCommercialRegisterHref } from '../data/register';
+import { currentMarketingSite } from '../data/config';
 
 const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
   initial: 'INITIAL',
@@ -109,6 +110,23 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
     };
   }, []);
 
+  const headingCopy = {
+    main: {
+      mobile: 'Elegí el plan para tu actividad',
+      desktop: 'Elegí el plan comercial que acompaña la etapa de tu actividad',
+    },
+    salon: {
+      mobile: 'Elegí el plan para tu salón',
+      desktop: 'Elegí el plan comercial que acompaña la etapa de tu salón',
+    },
+    consulta: {
+      mobile: 'Elegí el plan para tu consulta',
+      desktop: 'Elegí el plan comercial que acompaña tu práctica profesional',
+    },
+  } as const;
+
+  const planHeading = headingCopy[currentMarketingSite.id];
+
   return (
     <section id="planes" className="py-7 sm:py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -118,8 +136,8 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
           <div className="relative">
             <div className="mx-auto max-w-3xl text-center">
               <h2 className="mt-1 text-[1.78rem] font-semibold leading-[1.02] text-ivory sm:mt-4 sm:text-5xl">
-                <span className="sm:hidden">Elegí el plan para tu Salón</span>
-                <span className="hidden sm:inline">Elegí el plan comercial que acompaña la etapa de tu Salón</span>
+                <span className="sm:hidden">{planHeading.mobile}</span>
+                <span className="hidden sm:inline">{planHeading.desktop}</span>
               </h2>
               <p className="mx-auto mt-2 max-w-2xl text-[13px] leading-5 text-mist sm:mt-4 sm:text-base sm:leading-7">
                 <span>Compará precio, alcance y beneficios clave de cada plan.</span>

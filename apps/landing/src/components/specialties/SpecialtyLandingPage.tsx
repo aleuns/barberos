@@ -2,6 +2,7 @@ import { resolvePublicMarketingSiteForArea } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { buildCanonicalUrl, currentMarketingSite } from '../../data/config';
 import { fetchPublicSpecialtyBySlug, type PublicSpecialtyDetail } from '../../data/specialties';
+import { sanitizeVisibleBrandCopy } from '../../lib/brandingCopy';
 import { clearSpecialtyJsonLd, setLandingSeoMetadata, setSpecialtyFaqJsonLd } from '../../lib/landingSeo';
 import { SpecialtyAdaptedFeatures } from './SpecialtyAdaptedFeatures';
 import { SpecialtyCtaBand } from './SpecialtyCtaBand';
@@ -87,11 +88,11 @@ export function SpecialtyLandingPage({ slug }: SpecialtyLandingPageProps) {
     const canonicalSite = resolvePublicMarketingSiteForArea(specialty.area.slug);
     const defaultTitle = `${specialty.name} | ${canonicalSite.productName}`;
     const title = specialty.seoTitle
-      ? specialty.seoTitle.replace(/Barberos(?:\.Fashion)?/gi, canonicalSite.productName)
+      ? sanitizeVisibleBrandCopy(specialty.seoTitle, canonicalSite) || defaultTitle
       : defaultTitle;
     const description = specialty.seoDescription
-      ? specialty.seoDescription.replace(/Barberos(?:\.Fashion)?/gi, canonicalSite.productName)
-      : specialty.positioning || `Conocé cómo ${canonicalSite.productName} se adapta a ${specialty.pluralName || specialty.name}.`;
+      ? sanitizeVisibleBrandCopy(specialty.seoDescription, canonicalSite) || `Conocé cómo ${canonicalSite.productName} se adapta a ${specialty.pluralName || specialty.name}.`
+      : sanitizeVisibleBrandCopy(specialty.positioning, canonicalSite) || `Conocé cómo ${canonicalSite.productName} se adapta a ${specialty.pluralName || specialty.name}.`;
 
     setLandingSeoMetadata({
       title,

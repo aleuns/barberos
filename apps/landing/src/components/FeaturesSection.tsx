@@ -1,14 +1,32 @@
+import { currentMarketingSite } from '../data/config';
 import { featureGroups } from '../data/features';
 import { SectionHeading } from './SectionHeading';
 
 export function FeaturesSection() {
+  const headingBySite = {
+    main: {
+      title: 'Gestión simple para negocios con turnos',
+      description: 'TurnoGestor organiza agenda, clientes o pacientes, servicios, cobros y operación diaria desde un solo sistema.',
+    },
+    salon: {
+      title: 'Gestión para salones, peluquerías, barberías y estética',
+      description: 'TurnoSalón organiza reservas, agenda, clientes, servicios, caja e inventario para el día a día de tu salón.',
+    },
+    consulta: {
+      title: 'Agenda y gestión para profesionales',
+      description: 'TurnoConsulta organiza turnos, pacientes o clientes, servicios, recordatorios y seguimiento en una sola plataforma.',
+    },
+  } as const;
+
+  const copy = headingBySite[currentMarketingSite.id];
+
   return (
     <section id="funciones" className="border-t border-white/5 bg-charcoal py-20 sm:py-24">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Funciones actuales"
-          title="Gestion simple para barberias modernas"
-          description="Barberos ya resuelve turnos, cobros, caja, inventario y seguimiento comercial con una experiencia pensada para el dia a dia del salon."
+          title={copy.title}
+          description={copy.description}
         />
         <p className="mt-4 max-w-3xl text-sm leading-7 text-mist/80 sm:text-base">
           No todos los planes incluyen todas las funciones. Consulta la comparativa mas abajo para ver que incluye cada opcion.
