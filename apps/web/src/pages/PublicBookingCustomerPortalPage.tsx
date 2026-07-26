@@ -587,7 +587,7 @@ export function PublicBookingCustomerPortalPage() {
 
             <footer className="px-1 py-2 text-center text-sm text-stone-500">
               <p className="font-medium text-ink">{portal.brand.businessName}</p>
-              <p className="mt-1">Gestión online facilitada por Barberos.Fashion</p>
+              <p className="mt-1">Gestión online facilitada por TurnoGestor</p>
             </footer>
           </>
         ) : null}

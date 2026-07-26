@@ -1,6 +1,6 @@
 {
   "app": {
-    "brand": "BarberOS.fashion",
+    "brand": "TurnoGestor",
     "subtitle": "Online Management",
     "internalPanel": "Internal panel"
   },
@@ -88,7 +88,7 @@
   },
   "auth": {
     "login": {
-      "eyebrow": "Barber Manager",
+      "eyebrow": "TurnoGestor",
       "title": "Sign in",
       "emailPlaceholder": "Email",
       "passwordPlaceholder": "Password",
@@ -308,7 +308,7 @@
     "title": "Set up your initial barbershop",
     "planBadge": "Plan {plan}",
     "step": "Step {current} of {total}",
-    "welcomeTitle": "Welcome to Barber Manager",
+    "welcomeTitle": "Welcome to TurnoGestor",
     "welcomeDescription": "Let's leave your initial barbershop ready so the dashboard and operational modules are configured from the first sign in.",
     "skipTour": "Skip tour and configure manually",
     "createBranchTitle": "Create barbershop",

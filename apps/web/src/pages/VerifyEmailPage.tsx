@@ -278,7 +278,7 @@ export function VerifyEmailPage() {
   return (
     <div className="grid min-h-screen place-items-center bg-stone-100 p-6">
       <div className="w-full max-w-xl rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
-        <p className="text-sm uppercase tracking-[0.2em] text-copper">Barber Manager</p>
+        <p className="text-sm uppercase tracking-[0.2em] text-copper">TurnoGestor</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{isSetupFlow ? 'Activación de acceso' : isProfessionalInvitationFlow ? professionalHeading : 'Validación de correo'}</h1>
         <p className={`mt-4 text-sm leading-7 ${state === 'error' ? 'text-rose-700' : 'text-stone-700'}`}>{message}</p>
         {isProfessionalInvitationFlow && preview ? (

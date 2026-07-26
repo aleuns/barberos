@@ -541,7 +541,7 @@ export function RegisterPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-stone-900">Invitación aplicada: {activeInvitationCode}</p>
-                    <p className="mt-1 text-xs leading-5 text-stone-500">Código de invitación. Sólo si alguien te invitó a Barberos.fashion.</p>
+                    <p className="mt-1 text-xs leading-5 text-stone-500">Código de invitación. Sólo si alguien te invitó a TurnoGestor.</p>
                   </div>
                   <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={openInvitationEditor}>
                     Cambiar código
@@ -556,7 +556,7 @@ export function RegisterPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-stone-900">Código de invitación</p>
-                    <p className="mt-1 text-xs leading-5 text-stone-500">Sólo si alguien te invitó a Barberos.fashion.</p>
+                    <p className="mt-1 text-xs leading-5 text-stone-500">Sólo si alguien te invitó a TurnoGestor.</p>
                   </div>
                   <button type="button" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50" onClick={closeInvitationEditor}>
                     Cancelar
