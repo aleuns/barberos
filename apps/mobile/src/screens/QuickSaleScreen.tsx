@@ -239,6 +239,11 @@ export function QuickSaleScreen({ navigation }: Props) {
       return;
     }
 
+    if (!activeSucursal?.id) {
+      setCustomerError('Elegí una sucursal concreta desde el encabezado antes de crear un cliente.');
+      return;
+    }
+
     if (!quickCustomerForm.nombre.trim() || !quickCustomerForm.apellido.trim() || !quickCustomerForm.telefono.trim() || !quickCustomerForm.email.trim()) {
       setCustomerError('Completá nombre, apellido, teléfono y email para crear el cliente.');
       return;
@@ -508,6 +513,13 @@ export function QuickSaleScreen({ navigation }: Props) {
               <BFInlineNotice tone="warning" description="Tu rol actual no puede crear clientes. Buscá un cliente existente para continuar." />
             ) : (
               <>
+                {!activeSucursal ? (
+                  <BFInlineNotice
+                    tone="warning"
+                    title="Falta una sucursal concreta"
+                    description="Cambiá el contexto desde el encabezado antes de crear un cliente nuevo en esta venta rápida."
+                  />
+                ) : null}
                 <BFInlineNotice
                   tone="warning"
                   title="Datos mínimos obligatorios"
@@ -565,7 +577,7 @@ export function QuickSaleScreen({ navigation }: Props) {
                   placeholder="Observación opcional"
                   multiline
                 />
-                <BFButton label="Guardar cliente rápido" onPress={() => void submitQuickCustomer()} variant="secondary" loading={createCustomerMutation.isPending} />
+                <BFButton label="Guardar cliente rápido" onPress={() => void submitQuickCustomer()} variant="secondary" loading={createCustomerMutation.isPending} disabled={!activeSucursal} />
               </>
             )}
           </>

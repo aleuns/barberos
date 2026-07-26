@@ -1514,10 +1514,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     return serializeSession(app, user, undefined, undefined, visibleBarberias);
   });
 
-  app.get('/auth/me', { preHandler: [requireAuth] }, async (request) => {
+  app.get('/auth/me', { preHandler: [requireAuth] }, async (request, reply) => {
     const user = await findUserForAuth({ id: request.authUser!.id });
     if (!user) {
-      throw new Error('No encontramos el usuario autenticado.');
+      return reply.unauthorized('Sesión inválida');
     }
 
     const visibleBarberias = await loadVisibleBarberiasForUser(user);

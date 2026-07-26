@@ -74,4 +74,7 @@ backups/
 
 # Local scratch artifacts
 image.png
+.tmp-*
 .tmp-landing-images/
+.tmp-barberos-s24-*
+apps/api/hell input tap 240 2895

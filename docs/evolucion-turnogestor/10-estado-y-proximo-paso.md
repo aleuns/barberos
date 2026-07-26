@@ -172,6 +172,21 @@ Clientes mobile:
 
 Próxima línea propuesta después de integrar Línea 12: historial operativo y acciones contextuales de Cliente.
 
+## Línea 13 propuesta
+
+Se documentó el rediseño conceptual de Venta rápida mobile como ticket de mostrador en `lineas-de-trabajo/13-venta-rapida-mobile-ticket.md`.
+
+La propuesta reemplaza el formulario largo por:
+
+- total y estado del ticket primero;
+- checklist editable de cliente, servicio, profesional, pago, monto y referencia condicional;
+- selectores bajo demanda mediante BottomSheet;
+- alta rápida de cliente fuera del scroll principal;
+- footer fijo con próxima acción o `Cobrar`;
+- estado concentrado en un futuro `useQuickSaleDraft` sin duplicar reglas del backend.
+
+Estado: **PROPUESTA**. No está implementada y se relevó sobre `main@34d9c60` con cambios locales no subidos. Debe avanzar, si se acepta, mediante un PR mobile independiente y sin modificar API, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta o infraestructura.
+
 ## Decisiones vigentes
 
 - una base funcional y una API para todas las verticales;
