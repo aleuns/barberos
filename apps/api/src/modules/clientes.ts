@@ -200,6 +200,9 @@ export async function registerClienteRoutes(app: FastifyInstance) {
         email: input.email,
         fechaNacimiento: input.fechaNacimiento || null,
         observaciones: input.observaciones || null,
+        acceptsTransactionalNotifications: input.acceptsTransactionalNotifications,
+        acceptsMarketingNotifications: input.acceptsMarketingNotifications,
+        preferredChannel: input.preferredChannel,
       },
     });
     return reply.code(201).send(cliente);
@@ -346,6 +349,10 @@ export async function registerClienteRoutes(app: FastifyInstance) {
   app.put('/clientes/:id', { preHandler: customerManagementAccess }, async (request, reply) => {
     const params = request.params as { id: string };
     const input = clienteSchema.parse(request.body);
+    const activeSucursalId = requireConcreteSucursal(reply, request.tenant!.sucursalId);
+    if (!activeSucursalId) {
+      return;
+    }
     const cliente = await prisma.cliente.updateMany({
       where: { id: params.id, barberiaId: request.tenant!.barberiaId },
       data: {
@@ -355,6 +362,9 @@ export async function registerClienteRoutes(app: FastifyInstance) {
         email: input.email,
         fechaNacimiento: input.fechaNacimiento || null,
         observaciones: input.observaciones || null,
+        acceptsTransactionalNotifications: input.acceptsTransactionalNotifications,
+        acceptsMarketingNotifications: input.acceptsMarketingNotifications,
+        preferredChannel: input.preferredChannel,
       },
     });
     if (!cliente.count) return reply.notFound('Cliente no encontrado');

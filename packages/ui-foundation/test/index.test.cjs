@@ -4,6 +4,7 @@ const {
   defineGuidedFlowSteps,
   defineOperationalActions,
   defineQuickActions,
+  disclosureSectionStates,
   getTheme,
   iconNames,
   resolveThemeNameForArea,
@@ -102,4 +103,8 @@ test('el flujo guiado exige ids únicos y un único paso actual', () => {
     { id: 'one', label: 'Uno', status: 'current' },
     { id: 'two', label: 'Dos', status: 'current' },
   ]), /exactamente un paso actual/);
+});
+
+test('expone estados compartidos para disclosure progresivo', () => {
+  assert.deepEqual(disclosureSectionStates, ['collapsed', 'expanded', 'editing']);
 });

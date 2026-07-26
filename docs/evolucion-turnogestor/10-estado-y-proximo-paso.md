@@ -2,11 +2,11 @@
 
 Última actualización: 2026-07-25
 
-Estado general: **ALTA Y REPROGRAMACIÓN MOBILE INTEGRADAS**
+Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
 ## Base confirmada
 
-- `main@3200ff7`, confirmado en `origin/main` después de integrar la Línea 11.
+- `main@c455722`, confirmado en `origin/main` después del cierre documental de la Línea 11.
 - PR #17 de presets fusionado por squash.
 - Línea visual publicada e integrada mediante PR #18.
 - Reconciliación del baseline publicada e integrada mediante PR #20.
@@ -95,8 +95,8 @@ El dispositivo listado por `adb` es un emulador. El único bloqueo de QA físico
 
 ## Pendiente real
 
-1. Repetir el smoke en un teléfono Android físico.
-2. Construir el primer slice mobile de Clientes en una línea independiente.
+1. Completar QA y publicar Clientes mobile en una línea independiente.
+2. Repetir el smoke en un teléfono Android físico.
 3. Mantener el onboarding de presets separado hasta diseñar su consumidor.
 
 ## Línea 11 completada
@@ -146,6 +146,20 @@ Producción quedó en `main@486fe14` con:
 
 El único diff remanente es la tabla histórica `_backup_WhatsAppChannel_20260702`; se preservó deliberadamente y no afecta el schema funcional.
 
+## Línea 12 en validación
+
+La rama `agent/mobile-clients-slice`, basada en `main@c455722`, incorpora:
+
+- navegación inferior Clientes/Pacientes según terminología y permiso;
+- lista y búsqueda compacta;
+- detalle primero en lectura;
+- edición separada de contacto, preferencias y observaciones;
+- mutaciones sólo con Sucursal concreta;
+- contrato compartido de disclosure y renderizado React Native específico;
+- persistencia de canal y consentimientos en el PUT existente.
+
+Validación actual: UI foundation 8/8, Clientes API 3/3 sobre base temporal con 59 migraciones, typecheck mobile y build completo. Android emulado cubrió lista, búsqueda vacía, detalle, guardado, contexto consolidado/concreto, 360/390/430 dp, tres temas y rol `STOCK`. Sólo falta teléfono físico y publicación.
+
 ## Próximo slice
 
 Clientes mobile:
@@ -156,7 +170,7 @@ Clientes mobile:
 - acciones frecuentes sin formularios largos;
 - reutilizar selección, estados, encabezado y progressive disclosure.
 
-Próxima línea propuesta: Clientes mobile sobre una rama nueva basada en `main@3200ff7`.
+Próxima línea propuesta después de integrar Línea 12: historial operativo y acciones contextuales de Cliente.
 
 ## Decisiones vigentes
 

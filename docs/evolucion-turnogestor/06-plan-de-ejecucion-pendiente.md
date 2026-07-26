@@ -4,7 +4,7 @@ Estado: **PROPUESTA VIGENTE**
 
 Última actualización: 2026-07-25
 
-Base confirmada: `main@3200ff7`
+Base confirmada: `main@c455722`
 
 Última línea completada: Línea 11, alta y reprogramación guiada mediante PR #23
 
@@ -102,7 +102,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | COMPLETADA | BottomSheet y barra fija consumidos por Detalle |
 | C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | COMPLETADA | Android emulado, pocos/muchos, vacío, error, tres temas y roles |
 | C5 | Alta y reprogramación guiada con disponibilidad real | COMPLETADA | PR #23; squash merge `3200ff7`, QA Android emulado completo |
-| C6 | Clientes mobile: lista, búsqueda, detalle y edición progresiva | PROPUESTA | C5 integrado |
+| C6 | Clientes mobile: lista, búsqueda, detalle y edición progresiva | VALIDACION | Línea 12 sobre `agent/mobile-clients-slice`; QA Android emulado completo, falta publicación |
+| C7 | Historial operativo y acciones contextuales de Cliente | PROPUESTA | C6 integrado |
 
 ### D — Reproducibilidad de producción
 
@@ -134,6 +135,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Construir el primer slice mobile de Clientes: lista, búsqueda, detalle y edición por secciones.
+1. Completar QA y publicar la Línea 12 de Clientes mobile.
 2. Repetir el smoke en teléfono físico cuando aparezca su serial en `adb`.
-3. Diseñar el consumidor visual del onboarding de presets en una línea independiente.
+3. Diseñar el historial operativo de Cliente sin mezclar pagos ni capacidades clínicas.

@@ -9,15 +9,18 @@ import { AppointmentChargeScreen } from '../screens/AppointmentChargeScreen';
 import { AppointmentDetailScreen } from '../screens/AppointmentDetailScreen';
 import { AppointmentFlowScreen } from '../screens/AppointmentFlowScreen';
 import { BootScreen } from '../screens/BootScreen';
+import { ClientsScreen } from '../screens/ClientsScreen';
+import { CustomerDetailScreen } from '../screens/CustomerDetailScreen';
 import { HomeTodayScreen } from '../screens/HomeTodayScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { QuickSaleScreen } from '../screens/QuickSaleScreen';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFIcon } from '../ui/BFIcon';
-import type { AgendaStackParamList, MainTabParamList, RootStackParamList } from './types';
+import type { AgendaStackParamList, ClientsStackParamList, MainTabParamList, RootStackParamList } from './types';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 const AgendaStack = createNativeStackNavigator<AgendaStackParamList>();
+const ClientsStack = createNativeStackNavigator<ClientsStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
 
 function AgendaNavigator() {
@@ -37,12 +40,30 @@ function AgendaNavigator() {
   );
 }
 
+function ClientsNavigator() {
+  const { theme } = useBFTheme();
+
+  return (
+    <ClientsStack.Navigator
+      screenOptions={{
+        contentStyle: { backgroundColor: theme.colors.background },
+        headerShown: false,
+      }}
+    >
+      <ClientsStack.Screen component={ClientsScreen} name="Clients" />
+      <ClientsStack.Screen component={CustomerDetailScreen} name="CustomerDetail" />
+    </ClientsStack.Navigator>
+  );
+}
+
 function MainTabs() {
   const { session } = useAuth();
   const { theme } = useBFTheme();
   const activeMembership = session?.barberias.find((item) => item.id === session.activeBarberiaId);
   const parsedRole = userRoleSchema.safeParse(activeMembership?.rol);
   const canOpenAgenda = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'appointments');
+  const canOpenCustomers = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'customers');
+  const customerLabel = session?.account?.productProfile?.terminology.customer.plural ?? 'Clientes';
 
   return (
     <Tabs.Navigator
@@ -79,6 +100,16 @@ function MainTabs() {
           options={{
             tabBarLabel: 'Agenda',
             tabBarIcon: ({ color, size }) => <BFIcon color={color} name="calendar" size={size} />,
+          }}
+        />
+      ) : null}
+      {canOpenCustomers ? (
+        <Tabs.Screen
+          component={ClientsNavigator}
+          name="ClientsFlow"
+          options={{
+            tabBarLabel: customerLabel,
+            tabBarIcon: ({ color, size }) => <BFIcon color={color} name="user" size={size} />,
           }}
         />
       ) : null}
