@@ -31,6 +31,8 @@ Estado: **COMPLETADA**
 
 Resultado: tres entradas comerciales sobre un solo producto, desplegadas y verificadas en vivo.
 
+Dominios confirmados de esa fundación: `turnogestor.com` como dominio madre, `turnosalon.com` y `turnoconsulta.com` como verticales, y `barberos.fashion` como legado.
+
 ## Fase 0.6 — Reproducibilidad de producción
 
 Estado: **COMPLETADA**
@@ -180,7 +182,7 @@ El drag and drop visual no es requisito de la primera versión.
 - fotos;
 - señas;
 - vertical comercial;
-- migración progresiva de Barberos.Fashion.
+- consolidación del ingreso legado de Barberos.Fashion dentro de TurnoSalón.
 
 ## Fase 10 — Piloto TurnoConsulta
 

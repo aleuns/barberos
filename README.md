@@ -2,6 +2,15 @@
 
 Aplicación SaaS multi barbería en monorepo con frontend React y backend Fastify, usando PostgreSQL como única base persistente.
 
+La identidad comercial vigente ya está confirmada:
+
+- `TurnoGestor.com` es el dominio madre y la base de la app SaaS.
+- `TurnoSalon.com` es la vertical comercial para salón, peluquería, barbería, estética y belleza.
+- `TurnoConsulta.com` es la vertical comercial para consultas profesionales, salud, rehabilitación y servicios con agenda consultiva.
+- `Barberos.Fashion` queda como dominio legado, entrada histórica y redirect o vertical secundaria.
+
+La evolución estratégica y documental de estas marcas se mantiene en `docs/evolucion-turnogestor/`.
+
 ## Terminología
 
 - `Owner`: titular de la cuenta o suscripción.

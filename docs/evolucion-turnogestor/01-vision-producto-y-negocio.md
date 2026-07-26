@@ -24,18 +24,18 @@ Debe aprovechar agenda, profesionales, clientes, reservas, ventas, caja, stock y
 
 ### TurnoConsulta
 
-Segunda vertical, a validar progresivamente: psicología, nutrición, kinesiología, medicina, odontología y otras prácticas profesionales.
+Vertical comercial confirmada para psicología, nutrición, kinesiología, medicina, odontología y otras prácticas profesionales. Su expansión funcional debe validarse progresivamente.
 
 Requiere registros de atención, formularios configurables y mayores garantías de privacidad, permisos y auditoría. No se deben realizar promesas clínicas o regulatorias que la implementación no pueda demostrar.
 
 ### Barberos.Fashion / BarberOS
 
-Se conserva durante la transición:
+Queda como marca y dominio legado:
 
 - no se realizan migraciones destructivas de identificadores internos sólo por cambio de marca;
 - se preservan cuentas, rutas y contratos;
-- puede continuar como canal específico para barberías;
-- su migración comercial hacia TurnoSalón se decidirá por separado.
+- funciona como entrada histórica, redirect o vertical secundaria para barbería;
+- la referencia comercial principal para salón y barbería ya es TurnoSalón.
 
 ## Principios estratégicos
 

@@ -25,6 +25,15 @@ compose="$repo/docker-compose.prod.yml"
 env_file="$repo/.env.production"
 ```
 
+## Dominios confirmados
+
+La operación y la documentación deben asumir estos dominios reales ya vigentes:
+
+- `turnogestor.com`: dominio madre y base del SaaS.
+- `turnosalon.com`: vertical comercial de salón, peluquería, barbería, estética y belleza.
+- `turnoconsulta.com`: vertical comercial de consultas profesionales, salud, rehabilitación y servicios con agenda consultiva.
+- `barberos.fashion`: dominio legado, entrada histórica y redirect o vertical secundaria.
+
 ## 1. Preflight
 
 ```bash
@@ -198,6 +207,8 @@ Limitación deliberada: el shell smoke sólo recibe el `index.html` estático co
 - `turnoconsulta.com`: `data-marketing-site="consulta"` y canonical `https://turnoconsulta.com/`.
 
 No agregar aserciones de marca/canonical al curl contra el HTML base: producirían falsos positivos para TurnoGestor o falsos negativos para las verticales.
+
+Si el cambio toca dominios, SEO o infraestructura pública, complementar esta validación con el checklist documental de `docs/landing-publica-dominios.md`: DNS, TLS, Nginx, variables, Mercado Pago, Meta, WhatsApp, emails, Search Console y Pixel deben referenciar únicamente estos dominios confirmados o dejar explícito cuando un caso pertenece al legado `barberos.fashion`.
 
 ## 8. TLS
 

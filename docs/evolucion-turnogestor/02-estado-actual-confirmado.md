@@ -102,10 +102,10 @@ El recorrido creó y reprogramó turnos reales sobre Android emulado y una base 
 
 ## Infraestructura y dominios
 
-- `nginx.prod.conf` está versionado y contiene los dominios nuevos y certificados de producción.
-- Los tres dominios ya resuelven hacia la landing desplegada.
+- `nginx.prod.conf` está versionado y contiene los dominios confirmados y certificados de producción.
+- `turnogestor.com`, `turnosalon.com` y `turnoconsulta.com` ya resuelven hacia la landing desplegada.
 - La separación comercial por host está desplegada y validada.
-- Barberos.Fashion debe redirigir a TurnoSalón según ADR-002.
+- `barberos.fashion` queda como dominio legado y debe redirigir a TurnoSalón según ADR-002.
 - No existen cuentas activas que requieran migración de datos o compatibilidad progresiva.
 - PR #4, fusionado como `b25722c`, agregó protecciones, runbooks y smoke tests públicos.
 - La reconstrucción completa desde un clon limpio sigue pendiente hasta versionar los archivos productivos permitidos que aún viven fuera del repositorio.
