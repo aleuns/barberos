@@ -34,7 +34,9 @@
   "scripts": {
     "start": "expo start --dev-client --host localhost --port 8081 --clear",
     "start:prod": "NODE_ENV=production expo start --host lan --port 8081 --clear",
+    "start:prod-api": "EXPO_PUBLIC_API_URL=https://api.turnogestor.com/api expo start --dev-client --host localhost --port 8081 --clear",
     "android": "adb reverse tcp:8081 tcp:8081 && adb reverse tcp:4000 tcp:4000 && expo start --dev-client --host localhost --port 8081 --android --clear",
+    "android:prod-api": "adb reverse tcp:8081 tcp:8081 && EXPO_PUBLIC_API_URL=https://api.turnogestor.com/api expo start --dev-client --host localhost --port 8081 --android --clear",
     "android:build": "expo run:android",
     "android:prod:install": "NODE_ENV=production expo run:android --variant release",
     "android:prod:apk": "cd android && NODE_ENV=production ./gradlew assembleRelease",
