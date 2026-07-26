@@ -542,7 +542,7 @@ export function SystemMercadoPagoPage() {
   const [mercadoPagoStatusMessage, setMercadoPagoStatusMessage] = useState<string | null>(null);
   const [rebillStatusMessage, setRebillStatusMessage] = useState<string | null>(null);
   const [whatsAppTestTarget, setWhatsAppTestTarget] = useState('');
-  const [whatsAppTestMessage, setWhatsAppTestMessage] = useState('Mensaje de prueba desde Superadmin de Barberos.Fashion.');
+  const [whatsAppTestMessage, setWhatsAppTestMessage] = useState('Mensaje de prueba desde TurnoGestor.');
   const [whatsAppTestResult, setWhatsAppTestResult] = useState<WhatsAppTestResponse | null>(null);
   const [whatsAppEvents, setWhatsAppEvents] = useState<WhatsAppEventsResponse | null>(null);
   const [whatsAppEventFilters, setWhatsAppEventFilters] = useState<WhatsAppEventFilters>(initialWhatsAppEventFilters);
@@ -554,7 +554,7 @@ export function SystemMercadoPagoPage() {
   const [connectionResult, setConnectionResult] = useState<ConnectionTestResponse | null>(null);
   const [rebillConnectionResult, setRebillConnectionResult] = useState<RebillConnectionTestResponse | null>(null);
   const [testPayerEmail, setTestPayerEmail] = useState('');
-  const [testBusinessName, setTestBusinessName] = useState('BarberOS Test');
+  const [testBusinessName, setTestBusinessName] = useState('TurnoGestor Test');
   const [testPlan, setTestPlan] = useState<'PROFESSIONAL' | 'MULTI_BRANCH'>('PROFESSIONAL');
   const [testSubscriptionResult, setTestSubscriptionResult] = useState<TestSubscriptionResponse | null>(null);
   const [revealedRows, setRevealedRows] = useState<Record<string, boolean>>({});

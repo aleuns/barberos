@@ -392,14 +392,14 @@ export function PublicLandingSettings({
                         />
                         <span>
                           <span className="block font-medium text-ink">Asistente de landing</span>
-                          <span className="mt-1 block text-sm text-stone-500">Usa el asistente automático configurado por BarberOS para guiar reservas y consultas desde la landing.</span>
+                          <span className="mt-1 block text-sm text-stone-500">Usa el asistente automático configurado para tu cuenta para guiar reservas y consultas desde la landing.</span>
                           <span className="mt-1 block text-sm text-stone-500">No usa WhatsApp API. Sin costo Meta por mensaje. Puede derivar a humano en Conversaciones si el cliente lo pide.</span>
                           <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${landingForm.landingAssistantEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-stone-200 bg-white text-stone-700'}`}>
                                 {landingForm.landingAssistantEnabled ? 'Activado' : 'Desactivado'}
                               </span>
-                              <span className="text-sm text-stone-600">Configurado por BarberOS.</span>
+                              <span className="text-sm text-stone-600">Configurado en tu cuenta.</span>
                             </div>
                             <p className="mt-2 text-sm text-stone-600">{formatAssistantLastActivity(landingAssistantMetrics?.lastActivityAt ?? null)}</p>
                             <Link to="/app/reportes?module=assistant" className="mt-3 inline-flex text-sm font-semibold text-copper underline underline-offset-4">Ver reportes del asistente</Link>
@@ -407,7 +407,7 @@ export function PublicLandingSettings({
                         </span>
                       </span>
                     </label>
-                    <p className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">BarberOS no usa su WhatsApp institucional para hablar con los clientes finales del salón.</p>
+                    <p className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-600">La plataforma no usa tu WhatsApp institucional para hablar con los clientes finales del salón.</p>
                   </div>
                 </div>
               ) : null}

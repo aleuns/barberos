@@ -242,7 +242,7 @@ export function OwnerWhatsAppSettings({
             <p className="text-sm uppercase tracking-[0.18em] text-copper">WhatsApp del salón</p>
             <h2 className="font-display text-3xl text-ink">WhatsApp del salón</h2>
             <p className="mt-2 max-w-3xl text-sm text-stone-600">Conectá el WhatsApp Business de tu salón para enviar confirmaciones, recordatorios, cancelaciones y avisos de turnos a tus clientes.</p>
-            <p className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">Los mensajes a clientes finales salen desde el número del salón. BarberOS no usa su número institucional como reemplazo.</p>
+            <p className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">Los mensajes a clientes finales salen desde el número del salón. La plataforma no usa tu número institucional como reemplazo.</p>
             <p className="mt-3 text-sm text-stone-500">{accessSummary}</p>
           </div>
           <div className="flex flex-wrap gap-3">

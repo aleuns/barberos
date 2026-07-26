@@ -261,7 +261,7 @@ export function PaymentPendingPage() {
   const paymentButtonLabel = loadingCheckout ? 'Redirigiendo a la pasarela...' : 'Pagar';
   const preferenceWarnings = [
     preferenceDiagnostic && Object.values(preferenceDiagnostic.back_urls ?? {}).every((value) => !value)
-      ? 'Mercado Pago guardó la preferencia sin back_urls efectivos. Si el checkout falla o queda pendiente, no podrá redirigir de vuelta a Barber Manager.'
+      ? 'Mercado Pago guardó la preferencia sin back_urls efectivos. Si el checkout falla o queda pendiente, no podrá redirigir de vuelta a tu cuenta.'
       : null,
     isLoopbackUrl(preferenceDiagnostic?.notification_url)
       ? 'El webhook apunta a localhost. Mercado Pago no puede llamar esa URL desde internet, así que no confirmará pagos por webhook en este entorno.'
