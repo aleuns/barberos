@@ -1,17 +1,19 @@
 import type { AppointmentRecord } from '@barberos/api-client';
 import { defineQuickActions } from '@barberos/ui-foundation';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getTodayAppointmentsDate } from '../api/appointmentsApi';
 import { humanizeApiError } from '../api/humanizeApiError';
 import { useAuth } from '../auth/AuthProvider';
-import { useAppointmentsToday } from '../hooks/useAppointmentsToday';
+import { formatAgendaDate, useAgendaDateRange } from '../hooks/useAgendaDateRange';
 import { useNotificationSummary } from '../hooks/useNotificationSummary';
 import type { AgendaStackParamList } from '../navigation/types';
 import { spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFAppointmentCard } from '../ui/BFAppointmentCard';
+import { BFDateRail } from '../ui/BFDateRail';
 import { BFOperationalHeader } from '../ui/BFOperationalHeader';
 import { BFQuickActionRail } from '../ui/BFQuickActionRail';
 import { BFViewState } from '../ui/BFViewState';
@@ -32,7 +34,10 @@ function groupAppointmentsByHour(appointments: AppointmentRecord[]) {
 export function AgendaScreen({ navigation }: Props) {
   const { session } = useAuth();
   const { theme } = useBFTheme();
-  const appointmentsQuery = useAppointmentsToday();
+  const today = getTodayAppointmentsDate();
+  const [selectedDate, setSelectedDate] = useState(today);
+  const dateRange = useAgendaDateRange(selectedDate);
+  const appointmentsQuery = dateRange.selectedQuery;
   const notificationsQuery = useNotificationSummary();
   const groupedAppointments = useMemo(
     () => groupAppointmentsByHour(appointmentsQuery.data ?? []),
@@ -82,7 +87,7 @@ export function AgendaScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <BFOperationalHeader
-          eyebrow="Agenda de hoy"
+          eyebrow={selectedDate === today ? 'Agenda de hoy' : `Agenda · ${formatAgendaDate(selectedDate)}`}
           notifications={notificationsQuery.data}
           title={appointmentsQuery.isError
             ? 'Agenda no disponible'
@@ -90,6 +95,8 @@ export function AgendaScreen({ navigation }: Props) {
             ? `${appointmentsQuery.data.length} ${appointmentsQuery.data.length === 1 ? 'turno' : 'turnos'}`
             : 'Tu día, de un vistazo'}
         />
+
+        <BFDateRail items={dateRange.items} onSelect={setSelectedDate} selectedId={selectedDate} />
 
         <BFQuickActionRail
           actions={actions.map((action) => ({
@@ -144,7 +151,7 @@ export function AgendaScreen({ navigation }: Props) {
             description="Cuando entren turnos, aparecerán aquí agrupados por horario."
             kind="empty"
             onAction={() => void appointmentsQuery.refetch()}
-            title="No hay turnos para hoy"
+            title={selectedDate === today ? 'No hay turnos para hoy' : `No hay turnos el ${formatAgendaDate(selectedDate)}`}
           />
         )}
       </ScrollView>

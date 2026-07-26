@@ -185,7 +185,11 @@ La propuesta reemplaza el formulario largo por:
 - footer fijo con próxima acción o `Cobrar`;
 - estado concentrado en un futuro `useQuickSaleDraft` sin duplicar reglas del backend.
 
-Estado: **PROPUESTA**. No está implementada y se relevó sobre `main@34d9c60` con cambios locales no subidos. Debe avanzar, si se acepta, mediante un PR mobile independiente y sin modificar API, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta o infraestructura.
+Estado: **VALIDACION LOCAL**. El ticket, los slots, los BottomSheets y `useQuickSaleDraft` están implementados como cambios no commiteados sobre `main@6e27ff1`. `npm run typecheck:mobile` terminó correctamente. Después de reiniciar `emulator-5554` con cold boot, el APK debug construyó, se instaló y cargó correctamente hasta Login; falta el recorrido autenticado de Venta rápida. El S24 continúa `unauthorized`. No se modificaron API, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta o infraestructura.
+
+## Línea 14 en curso
+
+Se implementó localmente el rail de fechas de Agenda mobile: siete días, dos renglones por opción y cantidad real de turnos. Android validó `0 t` para el día actual y `2 t` para el siguiente; al seleccionarlo actualizó encabezado y mostró los dos turnos reales. El componente es genérico para que un futuro consumidor de cliente muestre disponibilidad (`disp.`) en vez de ocupación interna. La línea no agrega API, Prisma, permisos ni calendario mensual y permanece sin commit, push o deploy.
 
 ## Decisiones vigentes
 

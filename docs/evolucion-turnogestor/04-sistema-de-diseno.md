@@ -106,6 +106,8 @@ El patrón divide decisiones en pasos, conserva un resumen final y exige una Suc
 
 La Línea 12 incorpora `DisclosureSectionState` (`collapsed`, `expanded`, `editing`) como contrato compartido. React Native lo consume mediante `BFDisclosureSection` en el detalle de Cliente; la lista reutiliza `BFSelectionCard`, y cada edición breve vive en `BFBottomSheet`. Contacto, preferencias y observaciones se editan por separado. Web conserva su propio JSX para cuando exista un consumidor real.
 
+La Línea 14 incorpora localmente `BFDateRail` como patrón React Native con consumidor real en Agenda. Cada opción mantiene dos renglones: fecha abreviada y métrica breve. El componente no conoce turnos ni roles; Agenda usa cantidad de turnos y un futuro consumidor de cliente deberá usar disponibilidad (`disp.`), sin exponer ocupación interna. El contrato permanece en mobile hasta que exista un segundo consumidor o una implementación web real.
+
 ### Principios obligatorios
 
 1. Una intención principal por pantalla.
@@ -157,6 +159,7 @@ La Línea 12 incorpora `DisclosureSectionState` (`collapsed`, `expanded`, `editi
 - Clientes: 360, 390 y 430 dp, texto largo, tres temas y terminología Clientes/Pacientes;
 - rol `STOCK` sin destino Clientes/Pacientes;
 - contratos UI foundation 8/8 y Clientes API 3/3.
+- Agenda: rail de siete fechas con conteos reales, selección de un día con dos turnos y actualización de encabezado/lista en Android emulado; 360, 390 y 430 dp sin superposición.
 
 ## Pendiente para completar
 

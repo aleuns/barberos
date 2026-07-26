@@ -1,14 +1,14 @@
 # Línea 13 — Venta rápida mobile como ticket
 
-Estado: **PROPUESTA**
+Estado: **VALIDACION**
 
-Base relevada: `main@34d9c60`
+Base de implementación local: `main@6e27ff1`
 
 Última actualización: 2026-07-26
 
 ## Condición del relevamiento
 
-El diagnóstico se realizó sobre `apps/mobile/src/screens/QuickSaleScreen.tsx` en un workspace con cambios locales no subidos. Esta línea describe diseño propuesto; no afirma que el patrón ticket, los componentes o el hook estén implementados.
+La implementación está presente únicamente como cambios locales no commiteados sobre `main`. No debe considerarse integrada ni confirmada en `origin/main` hasta su revisión y publicación explícita.
 
 La implementación debe vivir en un PR independiente. No corresponde reabrir ni modificar el PR #25, ni mezclar esta iniciativa con cambios de backend, pagos o infraestructura.
 
@@ -271,6 +271,32 @@ Preparar no significa implementar. V1 no agrega estructuras paralelas, endpoints
 - contraste con ADR-005 de navegación y contexto mobile;
 - sin cambios funcionales, API, Prisma, pagos o infraestructura.
 
+## Implementación local en validación
+
+Archivos del slice:
+
+- `apps/mobile/src/screens/QuickSaleScreen.tsx`: shell compacto, estado de éxito y barra de acción fija;
+- `apps/mobile/src/screens/QuickSaleTicket.tsx`: ticket, slots editables y selectores mediante BottomSheet;
+- `apps/mobile/src/screens/useQuickSaleDraft.ts`: estado derivado, consultas, validaciones y orquestación de las mutations existentes.
+
+La pantalla principal ya no renderiza listas ni formularios completos. Cliente, alta rápida, servicio, profesional y pago se abren bajo demanda; monto y referencia viven en el selector de pago y la referencia sólo aparece para medios que exponen `referencePlaceholder`.
+
+Validación ejecutada:
+
+- `npm run typecheck:mobile`: correcto;
+- diagnóstico del editor en los tres archivos: sin errores;
+- `git diff --check`: correcto antes de la actualización documental;
+- API local healthy y Metro iniciado;
+- smoke Android reanudado en un cold boot: APK debug construido e instalado, Metro completó 1392 módulos y la app cargó correctamente hasta Login;
+- selector de contexto validado en Venta rápida: `Todas las sucursales` cambió a `Casa Matriz Recoleta`, eliminó el bloqueo de mutación y actualizó los slots pendientes;
+- S24 `RFCX40AR84V`: visible como `unauthorized`, por lo que no se utilizó.
+
+Pendiente real:
+
+- revisar el diff completo;
+- completar el recorrido autenticado de Venta rápida en el emulador abierto o autorizar nuevamente el S24;
+- no hacer commit, push ni deploy sin autorización explícita.
+
 ## Próximo paso
 
-Revisar y aceptar esta propuesta de producto. Si se acepta, abrir un PR independiente `Mobile Venta rápida como ticket/carrito`, empezar por extraer `useQuickSaleDraft` y reemplazar el scroll principal por ticket, slots y footer fijo sin alterar contratos de backend.
+Revisar el diff local y repetir el smoke en Android estable. Si el comportamiento visual y operativo es correcto, autorizar un commit posterior; este trabajo permanece sin commit, push ni deploy.

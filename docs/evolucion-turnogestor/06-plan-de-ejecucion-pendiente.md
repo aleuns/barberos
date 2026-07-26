@@ -104,7 +104,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | C5 | Alta y reprogramación guiada con disponibilidad real | COMPLETADA | PR #23; squash merge `3200ff7`, QA Android emulado completo |
 | C6 | Clientes mobile: lista, búsqueda, detalle y edición progresiva | VALIDACION | Línea 12 sobre `agent/mobile-clients-slice`; QA Android emulado completo, falta publicación |
 | C7 | Historial operativo y acciones contextuales de Cliente | PROPUESTA | C6 integrado |
-| C8 | Rediseñar Venta rápida como ticket mobile con selectores bajo demanda | PROPUESTA | Línea 13 documentada; requiere PR independiente sin cambios de backend |
+| C8 | Rediseñar Venta rápida como ticket mobile con selectores bajo demanda | VALIDACION | Implementación local no commiteada sobre `main@6e27ff1`; typecheck correcto, APK abre hasta Login y falta recorrido autenticado |
+| C9 | Agregar rail reutilizable de fechas y conteos a Agenda mobile | VALIDACION | Línea 14 local sobre `main@6e27ff1`; typecheck y selección con conteos reales correctos |
 
 ### D — Reproducibilidad de producción
 
@@ -137,5 +138,5 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 ## Próximas tres acciones
 
 1. Completar QA y publicar la Línea 12 de Clientes mobile.
-2. Revisar y aceptar la propuesta de Línea 13 para Venta rápida como ticket mobile.
-3. Implementar la Línea 13 en un PR independiente o mantener como siguiente candidato el historial operativo de Cliente.
+2. Revisar el diff local de Línea 13 y repetir su smoke en Android estable.
+3. Autorizar o descartar el commit de Línea 13; mantener separado el historial operativo de Cliente.
