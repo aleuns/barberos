@@ -75,6 +75,7 @@ Una tarea no está COMPLETADA cuando:
 - falta validar;
 - el código no fue subido;
 - la documentación afirma algo distinto;
+- una guía de dominios sigue usando placeholders o trata la decisión de dominios vigentes como si todavía estuviera abierta;
 - no se conoce el siguiente paso;
 - se introdujo una decisión estructural sin ADR;
 - el cambio visual no fue revisado en tamaños objetivo.
@@ -86,6 +87,7 @@ Puede quedar en VALIDACION, BLOQUEADA o PAUSADA.
 - Párrafos cortos.
 - Distinguir hecho, decisión, propuesta y pendiente.
 - Usar rutas reales y nombres exactos.
+- Cuando el tema sea dominios o SEO, nombrar los dominios confirmados: `turnogestor.com`, `turnosalon.com`, `turnoconsulta.com` y `barberos.fashion` como legado.
 - No copiar prompts completos.
 - No duplicar grandes descripciones existentes; enlazarlas.
 - Evitar fechas relativas como “hoy” sin fecha absoluta.

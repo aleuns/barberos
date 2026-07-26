@@ -1,8 +1,19 @@
 # Landing pública: dominios, fallback y despliegue
 
+## Estado de vigencia
+
+Los dominios comerciales reales ya están confirmados y existen:
+
+- `TurnoGestor.com` es el dominio madre.
+- `TurnoSalon.com` es la vertical comercial de salón, peluquería, barbería, estética y belleza.
+- `TurnoConsulta.com` es la vertical comercial de consultas profesionales, salud, rehabilitación y servicios con agenda consultiva.
+- `Barberos.Fashion` queda como dominio legado, entrada histórica y redirect o vertical secundaria.
+
+Este documento no redefine esa decisión. Su alcance es la compatibilidad de landings públicas por cuenta sobre `barberos.fashion` mientras el dominio legado siga activo.
+
 ## Objetivo
 
-Documentar cómo debe funcionar la landing pública por cuenta, qué se relevó en producción el 2026-05-20 y qué configuración de infraestructura hace falta para que convivan:
+Documentar cómo debe funcionar la landing pública por cuenta, qué se relevó en producción el 2026-05-20 y qué configuración de infraestructura hace falta para que convivan, dentro del carril legado de `barberos.fashion`:
 
 - la URL pública principal por subdominio;
 - el fallback histórico por ruta;
@@ -62,7 +73,9 @@ Hallazgo confirmado:
 
 Conclusión: el problema actual del subdominio no está en React ni en la generación de la URL. El bloqueo está en DNS y/o en el frente reverse proxy/TLS asociado a subdominios wildcard.
 
-## Diagnóstico operativo
+## Diagnóstico operativo histórico
+
+El relevamiento que sigue describe el estado observado el 2026-05-20 sobre el dominio legado. Debe leerse como diagnóstico histórico de compatibilidad, no como definición actual de los dominios comerciales madre o verticales.
 
 Si `https://barberos.fashion/landing/{slug}` funciona pero `https://{slug}.barberos.fashion/` no funciona, el problema más probable es uno de estos:
 
@@ -309,7 +322,7 @@ Ahora la decisión usa el hostname real del navegador:
 - `localhost` y `127.0.0.1`: fallback por ruta
 - cualquier host no local: subdominio
 
-Eso evita que un bundle desplegado en un dominio real siga sugiriendo `https://barberos.fashion/landing/{slug}` como URL principal de previsualización.
+Eso evita que un bundle desplegado en un dominio público vigente siga sugiriendo `https://barberos.fashion/landing/{slug}` como URL principal de previsualización.
 
 ## Checklist de validación
 
@@ -365,3 +378,18 @@ Resultado esperado:
 - La URL pública preferida de una cuenta debe ser el subdominio.
 - El fallback `/landing/{slug}` debe seguir funcionando por compatibilidad.
 - Si el fallback funciona pero el subdominio no, revisar primero DNS y TLS antes de tocar frontend o backend.
+
+## Checklist documental de dominios confirmados
+
+Usar este checklist cuando una guía, runbook, smoke o configuración externa hable de migración de dominio. No reemplazar estos nombres por placeholders.
+
+- DNS: `turnogestor.com` es el dominio madre; `turnosalon.com` y `turnoconsulta.com` son verticales activas; `barberos.fashion` queda como legado con redirects y compatibilidad histórica que corresponda.
+- SSL o TLS: los certificados y SAN deben cubrir exactamente los dominios activos documentados; `barberos.fashion` se trata como legado y no redefine la topología principal.
+- Nginx o reverse proxy: los hosts documentados deben separar dominio madre, verticales y legado; no describir `barberos.fashion` como dominio principal del producto.
+- Variables: cualquier ejemplo de `WEB_ORIGIN`, `WEB_ORIGINS`, `VITE_API_URL`, `EMAIL_VERIFICATION_URL` o similares debe apuntar a dominios reales ya confirmados o a nombres de variables, nunca a placeholders de dominio.
+- Mercado Pago: los ejemplos de `back_url`, retorno web y callbacks públicos deben referenciar el dominio vigente de app o web, sin placeholders.
+- Meta y WhatsApp: la documentación de dominios verificados, webhook público y redirects debe usar hosts reales confirmados; si se menciona `barberos.fashion`, dejar explícito que es legado.
+- Emails: la documentación de remitentes, links y verificación de dominio debe apuntar a dominios reales confirmados y distinguir si el enlace pertenece al dominio madre, a una vertical o al legado.
+- Search Console: las propiedades, canonicals y sitemaps documentados deben existir para `turnogestor.com`, `turnosalon.com` y `turnoconsulta.com`; `barberos.fashion` se documenta como legado o redirect.
+- Pixel: Meta Pixel y medición web deben documentarse sobre `turnogestor.com`, `turnosalon.com` y `turnoconsulta.com`, dejando `barberos.fashion` sólo para compatibilidad o campañas históricas si sigue vigente.
+- Curl y ejemplos operativos: usar dominios reales confirmados y reservar los ejemplos con `barberos.fashion` para compatibilidad legacy explícitamente indicada.
