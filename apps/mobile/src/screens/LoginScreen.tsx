@@ -37,7 +37,7 @@ export function LoginScreen() {
   }
 
   return (
-    <BFScreen scrollable={false}>
+    <BFScreen>
       <View style={styles.hero}>
         <Text style={styles.title}>Ingresar a TurnoGestor</Text>
         <Text style={styles.subtitle}>Gestioná turnos, clientes y operación de tu negocio.</Text>

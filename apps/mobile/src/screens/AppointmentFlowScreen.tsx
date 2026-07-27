@@ -1,3 +1,4 @@
+import { BFKeyboardAwareScrollView } from '../ui/BFKeyboardAwareScrollView';
 import type {
   AppointmentRecord,
   BarberSummary,
@@ -310,8 +311,8 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
   const lookupError = servicesQuery.error ?? barbersQuery.error ?? appointmentQuery.error;
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <BFKeyboardAwareScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.topBar}>
           <Pressable
             accessibilityLabel="Cerrar flujo"
@@ -580,7 +581,7 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
             ) : null}
           </>
         )}
-      </ScrollView>
+      </BFKeyboardAwareScrollView>
 
       {contextReady && !lookupLoading && !lookupError ? (
         <View style={[styles.fixedBar, { backgroundColor: colors.background }]}>
@@ -627,7 +628,7 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: spacing.lg,
-    paddingBottom: 116,
+    paddingBottom: spacing.lg,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
   },
@@ -701,13 +702,9 @@ const styles = StyleSheet.create({
     lineHeight: 23,
   },
   fixedBar: {
-    bottom: 0,
-    left: 0,
     paddingBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.xs,
-    position: 'absolute',
-    right: 0,
   },
   link: {
     fontSize: 15,

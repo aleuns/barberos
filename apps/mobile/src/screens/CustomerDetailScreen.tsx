@@ -3,7 +3,8 @@ import type { DisclosureSectionState } from '@barberos/ui-foundation';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BFKeyboardAwareScrollView } from '../ui/BFKeyboardAwareScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchCustomerDetail, updateCustomer } from '../api/customersApi';
 import { humanizeApiError } from '../api/humanizeApiError';
@@ -143,7 +144,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <BFKeyboardAwareScrollView contentContainerStyle={styles.content}>
         <Pressable accessibilityLabel="Volver" accessibilityRole="button" onPress={() => navigation.goBack()} style={[styles.back, { borderColor: colors.border }]}>
           <View style={{ transform: [{ rotate: '180deg' }] }}>
             <BFIcon color={colors.text} name="chevron-right" size={20} />
@@ -213,7 +214,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
             </View>
           </>
         )}
-      </ScrollView>
+      </BFKeyboardAwareScrollView>
 
       <BFBottomSheet
         description="Guardamos sólo al confirmar. Los demás datos permanecen sin cambios."
@@ -221,7 +222,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
         title={editing === 'contact' ? 'Editar contacto' : editing === 'preferences' ? 'Editar preferencias' : 'Editar observaciones'}
         visible={editing !== null}
       >
-        <ScrollView contentContainerStyle={styles.editor} keyboardShouldPersistTaps="handled">
+        <BFKeyboardAwareScrollView contentContainerStyle={styles.editor}>
           {editing === 'contact' ? (
             <>
               <BFTextInput label="Nombre" value={form.nombre} onChangeText={(value) => setForm((current) => ({ ...current, nombre: value }))} />
@@ -245,7 +246,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
           {formError ? <Text style={[styles.error, { color: colors.danger }]}>{formError}</Text> : null}
           {saveMutation.isError ? <Text style={[styles.error, { color: colors.danger }]}>{humanizeApiError(saveMutation.error, { fallback: 'No pudimos guardar los cambios.' })}</Text> : null}
           <BFButton label="Guardar cambios" loading={saveMutation.isPending} onPress={submit} />
-        </ScrollView>
+        </BFKeyboardAwareScrollView>
       </BFBottomSheet>
     </SafeAreaView>
   );

@@ -108,6 +108,8 @@ La Línea 12 incorpora `DisclosureSectionState` (`collapsed`, `expanded`, `editi
 
 La Línea 14 incorpora localmente `BFDateRail` como patrón React Native con consumidor real en Agenda. Cada opción mantiene dos renglones: fecha abreviada y métrica breve. El componente no conoce turnos ni roles; Agenda usa cantidad de turnos y un futuro consumidor de cliente deberá usar disponibilidad (`disp.`), sin exponer ocupación interna. El contrato permanece en mobile hasta que exista un segundo consumidor o una implementación web real.
 
+La corrección mobile de teclado incorpora `BFKeyboardAwareScrollView` como contenedor React Native para pantallas con inputs. Android usa `adjustResize`; iOS aplica `KeyboardAvoidingView`; el scroll conserva taps y permite cerrar el teclado al arrastrar. `BFScreen` lo adopta por defecto y `BFBottomSheet` reduce explícitamente su altura dentro del `Modal`, conserva scroll interno y respeta el inset inferior. Las acciones de formularios permanecen dentro del flujo desplazable o del viewport redimensionado, sin posiciones absolutas.
+
 ### Principios obligatorios
 
 1. Una intención principal por pantalla.
@@ -167,10 +169,11 @@ El contrato completo de composición, declaración previa y criterio de cierre v
 - rol `STOCK` sin destino Clientes/Pacientes;
 - contratos UI foundation 8/8 y Clientes API 3/3.
 - Agenda: rail de siete fechas con conteos reales, selección de un día con dos turnos y actualización de encabezado/lista en Android emulado; 360, 390 y 430 dp sin superposición.
+- teclado Samsung en S24 físico: búsqueda y alta rápida de cliente, monto y referencia de Venta rápida con input enfocado visible, acciones accesibles por scroll y restauración del layout al cerrar;
+- Venta rápida en 390 y 430 dp: bounds dentro del viewport, sin overflow horizontal; APK release y proceso Android sin crash fatal.
 
 ## Pendiente para completar
 
-- repetir el smoke en un teléfono físico; hoy `adb` sólo muestra el emulador;
 - repetir alta y reprogramación en teléfono Android físico;
 - extender el contrato a web sólo cuando exista un slice real que lo necesite;
 - continuar normalizando BF sin presentar la biblioteca como terminada.

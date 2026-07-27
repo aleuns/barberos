@@ -1,7 +1,7 @@
 import { useDeferredValue, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchCustomers } from '../api/customersApi';
 import { humanizeApiError } from '../api/humanizeApiError';
@@ -14,6 +14,7 @@ import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFOperationalHeader } from '../ui/BFOperationalHeader';
 import { BFSelectionCard } from '../ui/BFSelectionCard';
 import { BFTextInput } from '../ui/BFTextInput';
+import { BFKeyboardAwareScrollView } from '../ui/BFKeyboardAwareScrollView';
 import { BFViewState } from '../ui/BFViewState';
 
 type Props = NativeStackScreenProps<ClientsStackParamList, 'Clients'>;
@@ -33,7 +34,7 @@ export function ClientsScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: theme.colors.background }]}>
-      <ScrollView
+      <BFKeyboardAwareScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={customersQuery.isRefetching} onRefresh={() => void customersQuery.refetch()} tintColor={theme.colors.primary} />}
         keyboardShouldPersistTaps="handled"
@@ -78,7 +79,7 @@ export function ClientsScreen({ navigation }: Props) {
             title="Sin resultados"
           />
         )}
-      </ScrollView>
+      </BFKeyboardAwareScrollView>
     </SafeAreaView>
   );
 }

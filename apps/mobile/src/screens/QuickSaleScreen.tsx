@@ -1,6 +1,6 @@
 import { getMedioPagoLabel } from '@barberos/shared';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { RootStackParamList } from '../navigation/types';
 import { spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
@@ -10,6 +10,7 @@ import { BFChip } from '../ui/BFChip';
 import { BFErrorState } from '../ui/BFErrorState';
 import { BFHeader } from '../ui/BFHeader';
 import { BFInlineNotice } from '../ui/BFInlineNotice';
+import { BFKeyboardAwareScrollView } from '../ui/BFKeyboardAwareScrollView';
 import { BFLoadingState } from '../ui/BFLoadingState';
 import { BFOperationalHeader } from '../ui/BFOperationalHeader';
 import { BFScreen } from '../ui/BFScreen';
@@ -123,7 +124,7 @@ export function QuickSaleScreen({ navigation }: Props) {
     <BFScreen scrollable={false}>
       <BFOperationalHeader eyebrow="Nueva venta" title="Venta rápida" />
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <BFKeyboardAwareScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {!draft.activeSucursal ? (
           <BFInlineNotice tone="warning" title="Falta una Sucursal concreta" description="Cambiá el contexto desde el encabezado antes de crear o cobrar." />
         ) : null}
@@ -132,7 +133,7 @@ export function QuickSaleScreen({ navigation }: Props) {
         ) : null}
         {draft.actionError ? <BFErrorState title="Venta no registrada" description={draft.actionError} /> : null}
         <QuickSaleTicketCard draft={draft} />
-      </ScrollView>
+      </BFKeyboardAwareScrollView>
 
       <BFActionBar
         actions={[

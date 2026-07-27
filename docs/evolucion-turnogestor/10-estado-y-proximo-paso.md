@@ -4,6 +4,14 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Corrección local de teclado mobile
+
+Sobre `main`, sin rama ni commit, se incorporó un patrón reusable para formularios con teclado. Expo declara `softwareKeyboardLayoutMode: "resize"`; `BFScreen` usa `BFKeyboardAwareScrollView`; `BFBottomSheet` reduce su altura dentro del modal y mantiene scroll interno. Se aplicó a Venta rápida, Login, Clientes, alta/reprogramación y cobro de turnos sin cambiar lógica de negocio ni contratos.
+
+Validación: `npm run typecheck:mobile` correcto, APK release construido e instalado en Samsung S24, inputs de búsqueda/cliente/monto/referencia visibles sobre el teclado, botones accesibles por scroll, layout restaurado al cerrar, 390/430 dp sin bounds horizontales fuera del viewport y sin crash fatal. No se creó cliente, venta o cobro. No se modificaron backend, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta, Docker/Nginx o landing.
+
+Estado: **VALIDACIÓN LOCAL**, pendiente de revisión del diff. No hacer commit, push ni deploy sin autorización explícita.
+
 ## Presets TurnoSalón y simplificación correctiva
 
 `main@a82cbbd`, confirmado en `origin/main`, integra el catálogo TurnoSalón y su onboarding. Agrega categorías al contrato de servicios sugeridos y presets para barbería, peluquería, manicuría y uñas, pedicuría, pestañas y cejas, depilación con cera, estética y cosmetología.

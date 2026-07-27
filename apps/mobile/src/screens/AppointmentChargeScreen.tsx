@@ -3,7 +3,7 @@ import { getMedioPagoLabel } from '@barberos/shared';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { buildSaleObservation, collectSale, createOrGetSaleFromAppointment, fetchSaleDetail, getTodaySalesDate, manualPaymentOptions, resolveSaleDisplayCustomer, resolveSaleDisplayProfessional, resolveSaleDisplayService, type ManualPaymentOption } from '../api/salesApi';
 import { humanizeApiError } from '../api/humanizeApiError';
@@ -15,6 +15,7 @@ import { BFChip } from '../ui/BFChip';
 import { BFErrorState } from '../ui/BFErrorState';
 import { BFHeader } from '../ui/BFHeader';
 import { BFInlineNotice } from '../ui/BFInlineNotice';
+import { BFKeyboardAwareScrollView } from '../ui/BFKeyboardAwareScrollView';
 import { BFLoadingState } from '../ui/BFLoadingState';
 import { BFMoneyInput } from '../ui/BFMoneyInput';
 import { BFPaymentMethodCard } from '../ui/BFPaymentMethodCard';
@@ -120,7 +121,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
   if (successSale) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <BFKeyboardAwareScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <BFHeader
             eyebrow="Cobro confirmado"
             title="Turno cobrado"
@@ -143,14 +144,14 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
               <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('MainTabs')} variant="ghost" />
             </View>
           </BFSuccessState>
-        </ScrollView>
+        </BFKeyboardAwareScrollView>
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView
+      <BFKeyboardAwareScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={saleDraftQuery.isRefetching || saleDetailQuery.isRefetching} onRefresh={() => void refresh()} />}
         showsVerticalScrollIndicator={false}
@@ -270,7 +271,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
             )}
           </>
         ) : null}
-      </ScrollView>
+      </BFKeyboardAwareScrollView>
     </SafeAreaView>
   );
 }

@@ -289,14 +289,31 @@ Validación ejecutada:
 - API local healthy y Metro iniciado;
 - smoke Android reanudado en un cold boot: APK debug construido e instalado, Metro completó 1392 módulos y la app cargó correctamente hasta Login;
 - selector de contexto validado en Venta rápida: `Todas las sucursales` cambió a `Casa Matriz Recoleta`, eliminó el bloqueo de mutación y actualizó los slots pendientes;
-- S24 `RFCX40AR84V`: visible como `unauthorized`, por lo que no se utilizó.
+- S24 `RFCX40AR84V`: autorizado; APK release con API de producción construido, instalado y abierto sin crash fatal.
+
+### Corrección local de teclado Android
+
+Se agregó `softwareKeyboardLayoutMode: "resize"` y el patrón reusable `BFKeyboardAwareScrollView`. `BFScreen` lo adopta para login y pantallas scrollables; Venta rápida lo usa en su shell; `BFBottomSheet` reduce su altura con el teclado y conserva el scroll interno. El mismo patrón se extendió a búsqueda y detalle de Clientes, alta/reprogramación y cobro de turno, sin modificar lógica de negocio.
+
+Smoke físico en Samsung S24:
+
+- teclado Samsung visible desde `y=1625`;
+- búsqueda de cliente enfocada en `y=783–991`;
+- nombre en `y=783–991`, teléfono en `y=735–943`, email en `y=1072–1280` y observación en `y=719–1103`;
+- `Guardar cliente` accesible por scroll en `y=1143–1351`;
+- monto en `y=894–1102`, referencia en `y=829–1037` y `Aplicar pago` en `y=1077–1285`;
+- cierre de teclado y sheet restauró Venta rápida;
+- 390 y 430 dp sin bounds fuera del viewport;
+- `npm run typecheck:mobile`, build APK release y `git diff --check`: correctos.
+
+No se pulsaron Guardar cliente, Aplicar pago ni Cobrar. No se creó cliente, venta o cobro y no hubo cambios en API, Prisma, pagos o infraestructura.
 
 Pendiente real:
 
 - revisar el diff completo;
-- completar el recorrido autenticado de Venta rápida en el emulador abierto o autorizar nuevamente el S24;
+- completar sólo con autorización explícita el recorrido que crea cliente, venta y cobro;
 - no hacer commit, push ni deploy sin autorización explícita.
 
 ## Próximo paso
 
-Revisar el diff local y repetir el smoke en Android estable. Si el comportamiento visual y operativo es correcto, autorizar un commit posterior; este trabajo permanece sin commit, push ni deploy.
+Revisar el diff local. El criterio de teclado y safe area ya está validado en S24; cualquier smoke transaccional posterior requiere autorización explícita. Este trabajo permanece sin commit, push ni deploy.

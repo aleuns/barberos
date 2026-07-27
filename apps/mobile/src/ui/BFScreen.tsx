@@ -1,7 +1,8 @@
 import type { PropsWithChildren } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { colors, spacing } from '../theme/tokens';
+import { BFKeyboardAwareScrollView } from './BFKeyboardAwareScrollView';
 
 type BFScreenProps = PropsWithChildren<{
   scrollable?: boolean;
@@ -10,9 +11,9 @@ type BFScreenProps = PropsWithChildren<{
 export function BFScreen({ children, scrollable = true }: BFScreenProps) {
   const content = scrollable
     ? (
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <BFKeyboardAwareScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {children}
-        </ScrollView>
+        </BFKeyboardAwareScrollView>
       )
     : <View style={styles.content}>{children}</View>;
 
@@ -25,6 +26,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
