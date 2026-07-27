@@ -3,6 +3,7 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useMemo } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthProvider';
 import { AgendaScreen } from '../screens/AgendaScreen';
 import { AppointmentChargeScreen } from '../screens/AppointmentChargeScreen';
@@ -59,6 +60,7 @@ function ClientsNavigator() {
 function MainTabs() {
   const { session } = useAuth();
   const { theme } = useBFTheme();
+  const insets = useSafeAreaInsets();
   const activeMembership = session?.barberias.find((item) => item.id === session.activeBarberiaId);
   const parsedRole = userRoleSchema.safeParse(activeMembership?.rol);
   const canOpenAgenda = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'appointments');
@@ -80,7 +82,8 @@ function MainTabs() {
         tabBarStyle: {
           backgroundColor: theme.colors.surfaceStrong,
           borderTopColor: theme.colors.border,
-          height: 68,
+          height: 68 + insets.bottom,
+          paddingBottom: insets.bottom,
           paddingTop: 7,
         },
       }}

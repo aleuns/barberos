@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radii, spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFIcon } from './BFIcon';
@@ -19,6 +20,7 @@ export function BFBottomSheet({
   visible,
 }: BFBottomSheetProps) {
   const { theme } = useBFTheme();
+  const insets = useSafeAreaInsets();
   const colors = theme.colors;
 
   return (
@@ -36,7 +38,14 @@ export function BFBottomSheet({
           onPress={onClose}
           style={styles.backdrop}
         />
-        <View style={[styles.sheet, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
+        <View style={[
+          styles.sheet,
+          {
+            backgroundColor: colors.surfaceStrong,
+            borderColor: colors.border,
+            paddingBottom: Math.max(spacing.xxl, insets.bottom + spacing.md),
+          },
+        ]}>
           <View style={styles.handleRow}>
             <View style={[styles.handle, { backgroundColor: colors.border }]} />
           </View>
@@ -80,6 +89,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radii.lg,
     borderWidth: 1,
     maxHeight: '82%',
+    overflow: 'hidden',
     paddingBottom: spacing.xxl,
     paddingHorizontal: spacing.lg,
   },
@@ -118,7 +128,9 @@ const styles = StyleSheet.create({
     width: 44,
   },
   content: {
+    flexShrink: 1,
     gap: spacing.sm,
+    minHeight: 0,
     paddingTop: spacing.lg,
   },
 });
