@@ -60,3 +60,43 @@ Una validación posterior del seed sobre esa base temporal detectó drift histó
 - aplicar la migración en el entorno de destino;
 - corregir el baseline histórico de migraciones en una línea separada;
 - construir el onboarding visual en una línea posterior, sin mezclarlo con la persistencia ya integrada.
+
+## Ampliación local Tanda 3A — 2026-07-27
+
+Estado: **IMPLEMENTADA LOCALMENTE, SIN COMMIT NI INTEGRACIÓN CONFIRMADA**
+
+La aplicación conserva la identidad `presetId:serviceKey`, la transacción serializable y las ramas `CREATED`, `EXISTING` y `SKIPPED`. Para servicios nuevos persiste `presetService.category` en `Servicio.categoria`; únicamente los presets legacy sin categoría usan `Servicios sugeridos` como fallback seguro. El precio inicial continúa siendo `0`.
+
+No cambia la semántica pública de `POST /api/servicios/presets/aplicar`: sigue requiriendo confirmación literal, no sobrescribe servicios existentes o manuales y no elimina datos. Las aplicaciones de `barberia-v1` y `barberia-v2` permanecen diferenciadas por preset y versión en la auditoría.
+
+Validación local:
+
+- integración focal API: 6/6 para confirmación, categorías, precio cero, reintento, trazabilidad, fallback legacy, conflicto manual y cambio de especialidad;
+- build de `apps/api` y `prisma generate`: correctos;
+- base utilizada por los tests: PostgreSQL local descartable `barberia_manager_test`;
+- sin migración, seed ni contacto con datos productivos.
+
+## Onboarding local Tanda 3B — 2026-07-27
+
+Estado: **IMPLEMENTADO LOCALMENTE, SIN COMMIT NI INTEGRACIÓN CONFIRMADA**
+
+El onboarding web existente incorpora un quinto paso entre la configuración operativa mínima y el resumen final. Cuando `account.productProfile.specialty` resuelve un preset con servicios:
+
+- muestra la especialidad detectada;
+- agrupa servicios por `category`;
+- informa duración y precio todavía sin configurar;
+- permite aplicar mediante confirmación explícita contra el endpoint existente;
+- informa creados, ya existentes y omitidos por coincidencia;
+- permite omitir el preset sin marcar todo el onboarding como omitido ni bloquear el uso.
+
+No se agregó un endpoint GET: el preview usa el catálogo determinista de `@barberos/shared` y el POST permanece como autoridad al confirmar. Si la especialidad cambió, la validación `PRESET_NOT_CURRENT` impide aplicar una propuesta obsoleta y la interfaz muestra error.
+
+Las cuentas sin especialidad o sin servicios sugeridos avanzan al resumen sin aplicar datos. La aplicación no es automática y no se modificaron registro, pagos, gates de acceso ni landing.
+
+Validación local:
+
+- tests focales de `OnboardingPage` y `OnboardingProvider`: 6/6;
+- build web: correcto;
+- smoke local aislado con API interceptada: desktop y 390 x 844, aplicación y feedback correctos, sin overflow horizontal;
+- recarga en el paso 4 validada; el provider espera la hidratación del scope actual antes de persistir o normalizar el estado;
+- sin cuentas, servicios ni aplicaciones reales creadas durante el smoke.

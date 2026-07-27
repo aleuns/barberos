@@ -1,3 +1,4 @@
+import { applyServicePresetResultSchema, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -6,7 +7,7 @@ import { humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { useI18n } from '../shared/i18n/i18n';
 
-const totalSteps = 4;
+const totalSteps = 5;
 
 type OnboardingAccountPlan = 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
 
@@ -53,7 +54,23 @@ export function OnboardingPage() {
   const [servicioForm, setServicioForm] = useState({ nombre: '', categoria: '', duracionMinutos: '30', precio: '0' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [presetResult, setPresetResult] = useState<ApplyServicePresetResult | null>(null);
   const planBadge = resolveOnboardingPlanBadge(account, t);
+  const specialty = account?.productProfile?.specialty ?? null;
+  const preset = useMemo(() => resolveServicePreset({
+    areaSlug: specialty?.area.slug,
+    specialtySlug: specialty?.slug,
+  }), [specialty?.area.slug, specialty?.slug]);
+  const presetCategories = useMemo(() => {
+    const categories = new Map<string, typeof preset.services[number][] >();
+    for (const service of preset.services) {
+      const category = service.category ?? 'Servicios sugeridos';
+      categories.set(category, [...(categories.get(category) ?? []), service]);
+    }
+    return [...categories.entries()];
+  }, [preset]);
+  const hasPresetProposal = Boolean(specialty && preset.services.length > 0);
+  const nextStepAfterBasics = hasPresetProposal ? 4 : 5;
 
   useEffect(() => {
     if (completed && activeBarberiaId) {
@@ -131,9 +148,26 @@ export function OnboardingPage() {
         updateDraft({ createdServicioName: servicioForm.nombre });
       }
 
-      setCurrentStep(4);
+      setCurrentStep(nextStepAfterBasics);
     } catch (saveError) {
       setError(humanizeApiError(saveError, { fallback: t('onboarding.basicDataFallback') }));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleApplyPreset() {
+    setSubmitting(true);
+    setError('');
+    try {
+      const response = await api.post('/servicios/presets/aplicar', {
+        presetId: preset.id,
+        presetVersion: preset.version,
+        confirmed: true,
+      });
+      setPresetResult(applyServicePresetResultSchema.parse(response.data));
+    } catch (applyError) {
+      setError(humanizeApiError(applyError, { fallback: 'No pudimos agregar los servicios sugeridos.' }));
     } finally {
       setSubmitting(false);
     }
@@ -237,7 +271,7 @@ export function OnboardingPage() {
               <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
                 Guardar y seguir
               </button>
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(4)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(nextStepAfterBasics)}>
                 {t('common.actions.skipForNow')}
               </button>
             </div>
@@ -245,6 +279,61 @@ export function OnboardingPage() {
         ) : null}
 
         {currentStep === 4 ? (
+          <div className="space-y-6">
+            <div>
+              <p className="text-sm font-semibold text-copper">{specialty?.name ?? 'Tu especialidad'}</p>
+              <h2 className="mt-1 font-display text-3xl text-ink">Servicios sugeridos para tu negocio</h2>
+              <p className="mt-2 max-w-3xl text-stone-600">Podés agregarlos ahora o seguir sin hacerlo. Son sugerencias editables y se crean sin precio configurado.</p>
+            </div>
+
+            {hasPresetProposal ? (
+              <div className="divide-y divide-stone-200 border-y border-stone-200">
+                {presetCategories.map(([category, services]) => (
+                  <section key={category} className="py-5">
+                    <h3 className="font-display text-2xl text-ink">{category}</h3>
+                    <ul className="mt-3 grid gap-x-8 gap-y-3 md:grid-cols-2">
+                      {services.map((service) => (
+                        <li key={service.key} className="flex items-baseline justify-between gap-4 text-sm">
+                          <span className="font-medium text-stone-800">{service.name}</span>
+                          <span className="shrink-0 text-stone-500">{service.durationMinutes} min · Sin precio</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-600">Todavía no hay servicios sugeridos para esta especialidad. Podés cargarlos desde Servicios cuando quieras.</p>
+            )}
+
+            {presetResult ? (
+              <div className="border-l-4 border-emerald-600 bg-emerald-50 px-5 py-4" role="status">
+                <p className="font-semibold text-emerald-900">Servicios procesados correctamente</p>
+                <p className="mt-1 text-sm text-emerald-800">
+                  {presetResult.counts.created} creados · {presetResult.counts.existing} ya existentes · {presetResult.counts.skipped} omitidos por coincidencia
+                </p>
+                <p className="mt-2 text-sm text-emerald-800">Revisá precios, duraciones y visibilidad antes de publicarlos.</p>
+              </div>
+            ) : null}
+
+            {error ? <p className="text-sm text-red-600">{error}</p> : null}
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(3)}>
+                {t('common.actions.back')}
+              </button>
+              {!presetResult && hasPresetProposal ? (
+                <button type="button" className="rounded-2xl bg-copper px-5 py-3 font-semibold text-white disabled:opacity-60" disabled={submitting} onClick={() => void handleApplyPreset()}>
+                  {submitting ? 'Agregando servicios...' : 'Agregar servicios sugeridos'}
+                </button>
+              ) : null}
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(5)}>
+                {presetResult ? 'Continuar' : 'Omitir por ahora'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {currentStep === 5 ? (
           <div className="space-y-6">
             <div>
               <h2 className="font-display text-3xl text-ink">Ya podés empezar a operar</h2>
@@ -272,7 +361,7 @@ export function OnboardingPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(3)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(hasPresetProposal ? 4 : 3)}>
                 {t('common.actions.back')}
               </button>
               <button className="rounded-2xl bg-copper px-5 py-3 font-semibold text-white" onClick={() => finish('/app/turnos')}>

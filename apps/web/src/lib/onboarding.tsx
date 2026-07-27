@@ -70,6 +70,7 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
   const { user, barberias, activeBarberiaId, account, impersonation, sessionMode } = useAuth();
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<OnboardingState>(defaultState);
+  const [hydratedScope, setHydratedScope] = useState<string | null>(null);
   const scope = resolveOnboardingScope({
     sessionMode,
     accountId: account?.id ?? null,
@@ -80,24 +81,27 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!user?.id || !scope) {
       setState(defaultState);
+      setHydratedScope(null);
       setLoading(false);
       return;
     }
 
+    setLoading(true);
     const raw = localStorage.getItem(`${storageKey(user.id)}:${scope}`);
     setState(raw ? { ...defaultState, ...JSON.parse(raw) } : defaultState);
+    setHydratedScope(scope);
     setLoading(false);
   }, [scope, user?.id]);
 
   useEffect(() => {
-    if (!user?.id || !scope) {
+    if (!user?.id || !scope || loading || hydratedScope !== scope) {
       return;
     }
     localStorage.setItem(`${storageKey(user.id)}:${scope}`, JSON.stringify(state));
-  }, [scope, state, user?.id]);
+  }, [hydratedScope, loading, scope, state, user?.id]);
 
   useEffect(() => {
-    if (state.completed || state.skipped) {
+    if (loading || hydratedScope !== scope || state.completed || state.skipped) {
       return;
     }
     if (activeBarberiaId && state.currentStep < 3) {
@@ -106,7 +110,7 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
     if (!barberias.length && state.currentStep > 2 && !activeBarberiaId) {
       setState((current) => ({ ...current, currentStep: 2 }));
     }
-  }, [activeBarberiaId, barberias.length, state.completed, state.currentStep, state.skipped]);
+  }, [activeBarberiaId, barberias.length, hydratedScope, loading, scope, state.completed, state.currentStep, state.skipped]);
 
   const value = useMemo<OnboardingContextValue>(
     () => ({
@@ -116,7 +120,7 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
       activeBarberiaId,
       setCurrentStep: (step) => setState((current) => ({ ...current, currentStep: step })),
       updateDraft: (patch) => setState((current) => ({ ...current, ...patch })),
-      markCompleted: () => setState((current) => ({ ...current, completed: true, skipped: false, currentStep: 4 })),
+      markCompleted: () => setState((current) => ({ ...current, completed: true, skipped: false, currentStep: 5 })),
       markSkipped: () => setState((current) => ({ ...current, skipped: true })),
       setChecklistHidden: (hidden) => setState((current) => ({ ...current, checklistHidden: hidden })),
       toggleChecklistItemCompleted: (itemId) => setState((current) => ({

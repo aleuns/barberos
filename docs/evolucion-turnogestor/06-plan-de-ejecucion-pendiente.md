@@ -90,7 +90,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | COMPLETADA | PR #15, `2793d39` |
 | B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | COMPLETADA | ADR-004 conserva datos y aplica presets de forma opt-in |
 | B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | COMPLETADA | PR #17, `main@33238cd` |
-| B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | PROPUESTA | B6 integrado |
+| B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | IMPLEMENTADA LOCALMENTE | Tanda 3B sin commit ni integración confirmada |
 | B8 | Adaptar Home y Agenda como primeros consumidores reales | COMPLETADA | PR #18; `main@cb48755` |
 
 ### C — Continuidad de experiencia
@@ -131,7 +131,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 ADR-004 resolvió que los presets son opt-in, aditivos, versionados e idempotentes y que un cambio de especialidad conserva servicios existentes. ADR-005 resuelve entrada directa, contexto en encabezado y navegación inferior mobile.
 
-Continúa pendiente definir quién puede cambiar `primarySpecialtyId`, el onboarding que presenta la configuración y las capacidades de TurnoConsulta bloqueadas hasta contar con permisos y auditoría.
+Continúa pendiente definir quién puede cambiar `primarySpecialtyId` y las capacidades de TurnoConsulta bloqueadas hasta contar con permisos y auditoría. El onboarding de presets existe como implementación local de Tanda 3B, todavía sin commit ni integración confirmada.
 
 Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquitectura o datos. La implementación no debe adelantarse mediante condicionales dispersos.
 

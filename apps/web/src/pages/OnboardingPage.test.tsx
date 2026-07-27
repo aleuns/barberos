@@ -1,19 +1,34 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OnboardingPage } from './OnboardingPage';
 
+const { apiPostMock } = vi.hoisted(() => ({
+  apiPostMock: vi.fn(),
+}));
+
 const authState = {
-  account: { plan: 'INITIAL', effectivePlan: 'MULTI_BRANCH' },
+  account: {
+    plan: 'INITIAL',
+    effectivePlan: 'MULTI_BRANCH',
+    productProfile: {
+      specialty: {
+        id: 'specialty_1',
+        slug: 'barberia',
+        name: 'Barbería',
+        area: { id: 'area_1', slug: 'estetica-y-bienestar', name: 'Estética y bienestar' },
+      },
+    },
+  },
   activeBarberiaId: 'barberia_1',
   barberias: [{ id: 'barberia_1', nombre: 'Moreno\'s' }],
   createBarberia: vi.fn(),
 };
 
 const onboardingState = {
-  currentStep: 4,
+  currentStep: 5,
   skipped: false,
   completed: false,
   createdBarberiaName: 'Moreno\'s',
@@ -33,7 +48,7 @@ vi.mock('../lib/auth', () => ({
 
 vi.mock('../lib/api', () => ({
   api: {
-    post: vi.fn(),
+    post: apiPostMock,
   },
 }));
 
@@ -72,7 +87,20 @@ vi.mock('../shared/i18n/i18n', () => ({
 describe('OnboardingPage', () => {
   afterEach(() => {
     cleanup();
-    authState.account = { plan: 'INITIAL', effectivePlan: 'MULTI_BRANCH' };
+    authState.account = {
+      plan: 'INITIAL',
+      effectivePlan: 'MULTI_BRANCH',
+      productProfile: {
+        specialty: {
+          id: 'specialty_1',
+          slug: 'barberia',
+          name: 'Barbería',
+          area: { id: 'area_1', slug: 'estetica-y-bienestar', name: 'Estética y bienestar' },
+        },
+      },
+    };
+    onboardingState.currentStep = 5;
+    apiPostMock.mockReset();
     onboardingState.setCurrentStep.mockReset();
     onboardingState.markCompleted.mockReset();
     onboardingState.markSkipped.mockReset();
@@ -91,5 +119,63 @@ describe('OnboardingPage', () => {
     expect(screen.getByRole('button', { name: 'Ir al facturador' })).toBeTruthy();
     expect(screen.getByText('Plan contratado: Inicial · Acceso actual: Multi Sucursal')).toBeTruthy();
     expect(screen.queryByText('Saldo inicial de caja')).toBeNull();
+  });
+
+  it('muestra el preset por categorías y lo aplica sólo con confirmación explícita', async () => {
+    onboardingState.currentStep = 4;
+    apiPostMock.mockResolvedValue({
+      data: {
+        application: {
+          id: 'application_1',
+          presetId: 'barberia-v2',
+          presetVersion: 2,
+          accountId: 'account_1',
+          confirmedByUserId: 'owner_1',
+          confirmedAt: '2026-07-27T12:00:00.000Z',
+        },
+        created: [],
+        existing: [],
+        skipped: [],
+        counts: { created: 6, existing: 0, skipped: 0 },
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Servicios sugeridos para tu negocio')).toBeTruthy();
+    expect(screen.getByText('Cortes')).toBeTruthy();
+    expect(screen.getByText('Corte clásico')).toBeTruthy();
+    expect(screen.getAllByText('30 min · Sin precio').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar servicios sugeridos' }));
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/servicios/presets/aplicar', {
+      presetId: 'barberia-v2',
+      presetVersion: 2,
+      confirmed: true,
+    }));
+    expect(await screen.findByText('Servicios procesados correctamente')).toBeTruthy();
+    expect(screen.getByText('6 creados · 0 ya existentes · 0 omitidos por coincidencia')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeTruthy();
+  });
+
+  it('permite omitir el preset sin llamar a la API ni omitir todo el onboarding', () => {
+    onboardingState.currentStep = 4;
+
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Omitir por ahora' }));
+
+    expect(onboardingState.setCurrentStep).toHaveBeenCalledWith(5);
+    expect(onboardingState.markSkipped).not.toHaveBeenCalled();
+    expect(apiPostMock).not.toHaveBeenCalled();
   });
 });

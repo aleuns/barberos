@@ -90,8 +90,34 @@ async function applyBarberPreset(
     url: '/api/servicios/presets/aplicar',
     headers: authHeader(app, fixture),
     payload: {
-      presetId: 'barberia-v1',
-      presetVersion: 1,
+      presetId: 'barberia-v2',
+      presetVersion: 2,
+      confirmed: true,
+    },
+  });
+}
+
+async function applyCurrentPreset(
+  app: Awaited<ReturnType<typeof buildServer>>,
+  fixture: Fixture,
+  specialtySlug: string,
+) {
+  const specialty = await prisma.specialty.findUniqueOrThrow({
+    where: { slug: specialtySlug },
+    include: { area: true },
+  });
+  const preset = resolveServicePreset({
+    areaSlug: specialty.area.slug,
+    specialtySlug: specialty.slug,
+  });
+
+  return app.inject({
+    method: 'POST',
+    url: '/api/servicios/presets/aplicar',
+    headers: authHeader(app, fixture),
+    payload: {
+      presetId: preset.id,
+      presetVersion: preset.version,
       confirmed: true,
     },
   });
@@ -107,8 +133,8 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
       url: '/api/servicios/presets/aplicar',
       headers: authHeader(app, fixture),
       payload: {
-        presetId: 'barberia-v1',
-        presetVersion: 1,
+        presetId: 'barberia-v2',
+        presetVersion: 2,
         confirmed: false,
       },
     });
@@ -120,7 +146,7 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
     const response = await applyBarberPreset(app, fixture);
     assert.equal(response.statusCode, 201);
     const result = applyServicePresetResultSchema.parse(response.json());
-    assert.deepEqual(result.counts, { created: 3, existing: 0, skipped: 0 });
+    assert.deepEqual(result.counts, { created: 6, existing: 0, skipped: 0 });
     assert.equal(result.application.accountId, fixture.accountId);
     assert.equal(result.application.confirmedByUserId, fixture.ownerId);
 
@@ -128,8 +154,8 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
       where: { id: result.application.id },
       include: { items: true },
     });
-    assert.equal(application.presetId, 'barberia-v1');
-    assert.equal(application.presetVersion, 1);
+    assert.equal(application.presetId, 'barberia-v2');
+    assert.equal(application.presetVersion, 2);
     assert.equal(application.items.every((item) => item.outcome === 'CREATED' && item.serviceId), true);
 
     const services = await prisma.servicio.findMany({
@@ -138,8 +164,17 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
     });
     assert.deepEqual(
       services.map((service) => service.presetSourceKey),
-      ['barberia-v1:barba', 'barberia-v1:corte', 'barberia-v1:corte-y-barba'],
+      [
+        'barberia-v2:arreglo-de-barba',
+        'barberia-v2:corte-clasico',
+        'barberia-v2:corte-fade',
+        'barberia-v2:corte-y-barba',
+        'barberia-v2:lavado-y-peinado',
+        'barberia-v2:perfilado-de-barba',
+      ],
     );
+    assert.equal(services.every((service) => service.precio === 0), true);
+    assert.deepEqual(new Set(services.map((service) => service.categoria)), new Set(['Cortes', 'Barba', 'Combos', 'Tratamientos']));
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -155,9 +190,62 @@ test('reintento no duplica y registra los servicios como existentes', async () =
     const retry = await applyBarberPreset(app, fixture);
     assert.equal(retry.statusCode, 201);
     const result = applyServicePresetResultSchema.parse(retry.json());
-    assert.deepEqual(result.counts, { created: 0, existing: 3, skipped: 0 });
-    assert.equal(await prisma.servicio.count({ where: { barberiaId: fixture.barberiaId } }), 3);
+    assert.deepEqual(result.counts, { created: 0, existing: 6, skipped: 0 });
+    assert.equal(await prisma.servicio.count({ where: { barberiaId: fixture.barberiaId } }), 6);
     assert.equal(await prisma.servicePresetApplication.count({ where: { barberiaId: fixture.barberiaId } }), 2);
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('aplicación conserva trazabilidad entre barberia-v1 y barberia-v2', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await prisma.servicePresetApplication.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        accountId: fixture.accountId,
+        presetId: 'barberia-v1',
+        presetVersion: 1,
+        areaSlug: 'estetica-y-bienestar',
+        specialtySlug: 'barberia',
+        confirmedByUserId: fixture.ownerId,
+      },
+    });
+
+    const response = await applyBarberPreset(app, fixture);
+    assert.equal(response.statusCode, 201);
+    const applications = await prisma.servicePresetApplication.findMany({
+      where: { barberiaId: fixture.barberiaId },
+      select: { presetId: true, presetVersion: true },
+    });
+    assert.deepEqual(
+      applications
+        .map((application) => `${application.presetId}:${application.presetVersion}`)
+        .sort(),
+      ['barberia-v1:1', 'barberia-v2:2'],
+    );
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('preset legacy sin categoría usa fallback seguro y precio cero', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture('spa');
+
+  try {
+    const response = await applyCurrentPreset(app, fixture, 'spa');
+    assert.equal(response.statusCode, 201);
+    const service = await prisma.servicio.findFirstOrThrow({
+      where: { barberiaId: fixture.barberiaId },
+    });
+    assert.equal(service.categoria, 'Servicios sugeridos');
+    assert.equal(service.precio, 0);
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -172,7 +260,7 @@ test('aplicación parcial conserva el servicio manual y crea sólo lo faltante',
     const manualService = await prisma.servicio.create({
       data: {
         barberiaId: fixture.barberiaId,
-        nombre: '  Córte  ',
+        nombre: '  Córte clásico  ',
         categoria: 'Manual',
         duracionMinutos: 45,
         precio: 12345,
@@ -180,7 +268,7 @@ test('aplicación parcial conserva el servicio manual y crea sólo lo faltante',
     });
     const response = await applyBarberPreset(app, fixture);
     const result = applyServicePresetResultSchema.parse(response.json());
-    assert.deepEqual(result.counts, { created: 2, existing: 0, skipped: 1 });
+    assert.deepEqual(result.counts, { created: 5, existing: 0, skipped: 1 });
     assert.equal(result.skipped[0]?.serviceId, manualService.id);
 
     const preserved = await prisma.servicio.findUniqueOrThrow({ where: { id: manualService.id } });
@@ -199,7 +287,7 @@ test('cambio de especialidad conserva servicios previos y agrega el nuevo preset
 
   try {
     const first = applyServicePresetResultSchema.parse((await applyBarberPreset(app, fixture)).json());
-    assert.equal(first.counts.created, 3);
+    assert.equal(first.counts.created, 6);
 
     const psychology = await prisma.specialty.findUniqueOrThrow({ where: { slug: 'psicologia' } });
     await prisma.cuenta.update({
@@ -227,13 +315,13 @@ test('cambio de especialidad conserva servicios previos y agrega el nuevo preset
     assert.equal(response.statusCode, 201);
     const second = applyServicePresetResultSchema.parse(response.json());
     assert.equal(second.counts.created, 2);
-    assert.equal(await prisma.servicio.count({ where: { barberiaId: fixture.barberiaId } }), 5);
+    assert.equal(await prisma.servicio.count({ where: { barberiaId: fixture.barberiaId } }), 8);
     assert.deepEqual(
       (await prisma.servicePresetApplication.findMany({
         where: { barberiaId: fixture.barberiaId },
         orderBy: { confirmedAt: 'asc' },
       })).map((application) => application.presetId),
-      ['barberia-v1', nextPreset.id],
+      ['barberia-v2', nextPreset.id],
     );
   } finally {
     await cleanupFixture(fixture);

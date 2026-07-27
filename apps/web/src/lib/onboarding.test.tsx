@@ -95,4 +95,22 @@ describe('OnboardingProvider scope', () => {
     expect(persisted).toContain('"checklistHidden":true');
     expect(persisted).toContain('"manualCompletedChecklistIds":["users"]');
   });
+
+  it('reanuda el paso de presets después de hidratar una cuenta con Sucursal activa', async () => {
+    localStorage.setItem('barberia-manager-onboarding:owner-1:account-1', JSON.stringify({ currentStep: 4, completed: false, skipped: false }));
+    authState.user = { id: 'owner-1' };
+    authState.sessionMode = 'OPERATIONAL';
+    authState.account = { id: 'account-1' };
+    authState.barberias = [{ id: 'barberia-1', nombre: 'Principal', rol: 'OWNER', activa: true }];
+    authState.activeBarberiaId = 'barberia-1';
+
+    render(
+      <OnboardingProvider>
+        <OnboardingProbe />
+      </OnboardingProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('step').textContent).toBe('4'));
+    expect(localStorage.getItem('barberia-manager-onboarding:owner-1:account-1')).toContain('"currentStep":4');
+  });
 });

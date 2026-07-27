@@ -1,8 +1,20 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-25
+Última actualización: 2026-07-27
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
+
+## Trabajo local no confirmado — Tandas 3A y 3B
+
+Sobre `main` existe una ampliación local, sin commit ni push, del catálogo TurnoSalón. Agrega categorías al contrato de servicios sugeridos y presets específicos para barbería, peluquería, manicuría y uñas, pedicuría, pestañas y cejas, depilación con cera, estética y cosmetología.
+
+La ampliación no modifica Prisma, especialidades, landing ni onboarding. `Specialty` continúa representando la especialidad o subespecialidad comercial y `Servicio.categoria` el agrupador operativo del preset. Los servicios se crean con precio `0`; la cuenta debe configurarlo.
+
+Validación local ejecutada: shared 7/7, API 6/6 y builds focales shared/API correctos. No se ejecutaron seeds ni operaciones contra producción.
+
+Tanda 3B agrega localmente el quinto paso del onboarding web. Presenta la especialidad detectada y los servicios agrupados por categoría, aclara que no tienen precio configurado y permite aplicarlos o continuar sin hacerlo. La aplicación usa confirmación literal contra el endpoint existente y muestra creados, existentes y omitidos; no se agregó un GET ni una aplicación automática.
+
+Validación local de 3B: tests focales web 6/6, build web correcto y smoke aislado con API interceptada en desktop y 390 x 844. La aplicación y el feedback funcionan sin overflow horizontal y una recarga conserva el paso 4. No se crearon cuentas ni datos operativos durante el smoke.
 
 ## Base confirmada
 

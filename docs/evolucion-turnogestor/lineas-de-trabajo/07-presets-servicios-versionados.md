@@ -29,3 +29,30 @@ ADR-004 establece que la aplicación futura será opt-in, aditiva e idempotente 
 ## Próximo paso
 
 Validar el catálogo y publicar. Después diseñar persistencia de procedencia y onboarding en una línea separada.
+
+## Ampliación local Tanda 3A — 2026-07-27
+
+Estado: **IMPLEMENTADA LOCALMENTE, SIN COMMIT NI INTEGRACIÓN CONFIRMADA**
+
+La primera ampliación real de TurnoSalón mantiene el modelo de dos niveles: `SpecialtyArea` representa la vertical y `Specialty` representa la especialidad o subespecialidad comercial elegida por la cuenta. Las categorías Cortes, Barba, Facial, Tratamientos y equivalentes son agrupadores operativos de `Servicio.categoria`; no se introduce una entidad `Subspecialty` ni una tabla de categorías.
+
+El contrato compartido admite `category` en cada servicio sugerido. Los presets legacy pueden omitirla por compatibilidad, pero los nuevos presets TurnoSalón la incluyen obligatoriamente en el catálogo y quedan cubiertos por pruebas. No se incorporan precios sugeridos: todo servicio nuevo conserva precio inicial `0` para que la cuenta defina su valor.
+
+Catálogo específico agregado:
+
+- `barberia-v2`, versión 2; `barberia-v1` permanece disponible como referencia histórica;
+- `peluqueria-v1`, versión 1;
+- `manicuria-y-unas-v1`, versión 1;
+- `pedicuria-v1`, versión 1;
+- `pestanas-y-cejas-v1`, versión 1;
+- `depilacion-con-cera-v1`, versión 1;
+- `estetica-v1`, versión 1;
+- `cosmetologia-v1`, versión 1.
+
+Validación local:
+
+- contrato, resolución y catálogo shared: 7/7;
+- build de `packages/shared`: correcto;
+- sin migración Prisma, nuevas especialidades ni cambios de landing.
+
+El onboarding visual y la confirmación desde web se implementaron localmente en Tanda 3B, todavía sin commit ni integración confirmada.

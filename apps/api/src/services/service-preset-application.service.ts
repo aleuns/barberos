@@ -164,7 +164,7 @@ async function applyInTransaction(input: {
         data: {
           barberiaId: input.barberiaId,
           nombre: presetService.name,
-          categoria: DEFAULT_PRESET_CATEGORY,
+          categoria: presetService.category ?? DEFAULT_PRESET_CATEGORY,
           duracionMinutos: presetService.durationMinutes,
           precio: 0,
           presetSourceKey: sourceKey,
