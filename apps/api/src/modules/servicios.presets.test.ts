@@ -90,8 +90,8 @@ async function applyBarberPreset(
     url: '/api/servicios/presets/aplicar',
     headers: authHeader(app, fixture),
     payload: {
-      presetId: 'barberia-v2',
-      presetVersion: 2,
+      presetId: 'barberia-v1',
+      presetVersion: 1,
       confirmed: true,
     },
   });
@@ -133,8 +133,8 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
       url: '/api/servicios/presets/aplicar',
       headers: authHeader(app, fixture),
       payload: {
-        presetId: 'barberia-v2',
-        presetVersion: 2,
+        presetId: 'barberia-v1',
+        presetVersion: 1,
         confirmed: false,
       },
     });
@@ -154,8 +154,8 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
       where: { id: result.application.id },
       include: { items: true },
     });
-    assert.equal(application.presetId, 'barberia-v2');
-    assert.equal(application.presetVersion, 2);
+    assert.equal(application.presetId, 'barberia-v1');
+    assert.equal(application.presetVersion, 1);
     assert.equal(application.items.every((item) => item.outcome === 'CREATED' && item.serviceId), true);
 
     const services = await prisma.servicio.findMany({
@@ -165,12 +165,12 @@ test('primer intento crea servicios y registra procedencia, cuenta y usuario', a
     assert.deepEqual(
       services.map((service) => service.presetSourceKey),
       [
-        'barberia-v2:arreglo-de-barba',
-        'barberia-v2:corte-clasico',
-        'barberia-v2:corte-fade',
-        'barberia-v2:corte-y-barba',
-        'barberia-v2:lavado-y-peinado',
-        'barberia-v2:perfilado-de-barba',
+        'barberia-v1:arreglo-de-barba',
+        'barberia-v1:corte-clasico',
+        'barberia-v1:corte-fade',
+        'barberia-v1:corte-y-barba',
+        'barberia-v1:lavado-y-peinado',
+        'barberia-v1:perfilado-de-barba',
       ],
     );
     assert.equal(services.every((service) => service.precio === 0), true);
@@ -193,41 +193,6 @@ test('reintento no duplica y registra los servicios como existentes', async () =
     assert.deepEqual(result.counts, { created: 0, existing: 6, skipped: 0 });
     assert.equal(await prisma.servicio.count({ where: { barberiaId: fixture.barberiaId } }), 6);
     assert.equal(await prisma.servicePresetApplication.count({ where: { barberiaId: fixture.barberiaId } }), 2);
-  } finally {
-    await cleanupFixture(fixture);
-    await app.close();
-  }
-});
-
-test('aplicación conserva trazabilidad entre barberia-v1 y barberia-v2', async () => {
-  const app = await buildServer();
-  const fixture = await createFixture();
-
-  try {
-    await prisma.servicePresetApplication.create({
-      data: {
-        barberiaId: fixture.barberiaId,
-        accountId: fixture.accountId,
-        presetId: 'barberia-v1',
-        presetVersion: 1,
-        areaSlug: 'estetica-y-bienestar',
-        specialtySlug: 'barberia',
-        confirmedByUserId: fixture.ownerId,
-      },
-    });
-
-    const response = await applyBarberPreset(app, fixture);
-    assert.equal(response.statusCode, 201);
-    const applications = await prisma.servicePresetApplication.findMany({
-      where: { barberiaId: fixture.barberiaId },
-      select: { presetId: true, presetVersion: true },
-    });
-    assert.deepEqual(
-      applications
-        .map((application) => `${application.presetId}:${application.presetVersion}`)
-        .sort(),
-      ['barberia-v1:1', 'barberia-v2:2'],
-    );
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -321,7 +286,7 @@ test('cambio de especialidad conserva servicios previos y agrega el nuevo preset
         where: { barberiaId: fixture.barberiaId },
         orderBy: { confirmedAt: 'asc' },
       })).map((application) => application.presetId),
-      ['barberia-v2', nextPreset.id],
+      ['barberia-v1', nextPreset.id],
     );
   } finally {
     await cleanupFixture(fixture);

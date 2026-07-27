@@ -127,8 +127,8 @@ describe('OnboardingPage', () => {
       data: {
         application: {
           id: 'application_1',
-          presetId: 'barberia-v2',
-          presetVersion: 2,
+          presetId: 'barberia-v1',
+          presetVersion: 1,
           accountId: 'account_1',
           confirmedByUserId: 'owner_1',
           confirmedAt: '2026-07-27T12:00:00.000Z',
@@ -154,8 +154,8 @@ describe('OnboardingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agregar servicios sugeridos' }));
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/servicios/presets/aplicar', {
-      presetId: 'barberia-v2',
-      presetVersion: 2,
+      presetId: 'barberia-v1',
+      presetVersion: 1,
       confirmed: true,
     }));
     expect(await screen.findByText('Servicios procesados correctamente')).toBeTruthy();

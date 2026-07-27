@@ -87,17 +87,6 @@ export const servicePresets = [
     areaSlug: 'estetica-y-bienestar',
     specialtySlug: 'barberia',
     services: [
-      { key: 'corte', name: 'Corte', durationMinutes: 30 },
-      { key: 'barba', name: 'Barba', durationMinutes: 30 },
-      { key: 'corte-y-barba', name: 'Corte y barba', durationMinutes: 60 },
-    ],
-  }),
-  defineServicePreset({
-    id: 'barberia-v2',
-    version: 2,
-    areaSlug: 'estetica-y-bienestar',
-    specialtySlug: 'barberia',
-    services: [
       { key: 'corte-clasico', name: 'Corte clásico', durationMinutes: 30, category: 'Cortes' },
       { key: 'corte-fade', name: 'Corte fade', durationMinutes: 45, category: 'Cortes' },
       { key: 'arreglo-de-barba', name: 'Arreglo de barba', durationMinutes: 30, category: 'Barba' },
@@ -251,18 +240,11 @@ export function resolveServicePreset(input: {
   areaSlug?: string | null;
   specialtySlug?: string | null;
 }): ServicePreset {
-  const selectLatest = (presets: readonly ServicePreset[]) => presets.reduce<ServicePreset | undefined>(
-    (latest, preset) => (!latest || preset.version > latest.version ? preset : latest),
-    undefined,
-  );
-  const specialtyPreset = input.specialtySlug
-    ? selectLatest(servicePresets.filter((preset) => preset.specialtySlug === input.specialtySlug))
-    : undefined;
-  const areaPreset = selectLatest(servicePresets.filter(
-    (preset) => preset.specialtySlug === null && preset.areaSlug === input.areaSlug,
-  ));
-
-  return specialtyPreset ?? areaPreset ?? servicePresets[0];
+  return (input.specialtySlug
+    ? servicePresets.find((preset) => preset.specialtySlug === input.specialtySlug)
+    : undefined)
+    ?? servicePresets.find((preset) => preset.specialtySlug === null && preset.areaSlug === input.areaSlug)
+    ?? servicePresets[0];
 }
 
 export function findServicePreset(presetId: string, presetVersion: number): ServicePreset | null {

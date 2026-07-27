@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyServicePresetInputSchema,
-  findServicePreset,
   getServicePresetApplicationKey,
   resolveServicePreset,
   servicePresets,
@@ -10,39 +9,42 @@ import {
 } from './service-presets';
 
 test('resolver prioriza especialidad sobre área y conserva fallback general', () => {
-  assert.equal(resolveServicePreset({ areaSlug: 'estetica-y-bienestar', specialtySlug: 'barberia' }).id, 'barberia-v2');
+  assert.equal(resolveServicePreset({ areaSlug: 'estetica-y-bienestar', specialtySlug: 'barberia' }).id, 'barberia-v1');
   assert.equal(resolveServicePreset({ areaSlug: 'salud', specialtySlug: 'cardiologia' }).id, 'consulta-v1');
   assert.equal(resolveServicePreset({ areaSlug: 'desconocida', specialtySlug: 'otra' }).id, 'general-v1');
 });
 
 test('resolver selecciona presets específicos para las especialidades prioritarias de TurnoSalón', () => {
   const expectedPresets = {
-    barberia: ['barberia-v2', 2],
-    peluqueria: ['peluqueria-v1', 1],
-    'manicuria-y-unas': ['manicuria-y-unas-v1', 1],
-    pedicuria: ['pedicuria-v1', 1],
-    'pestanas-y-cejas': ['pestanas-y-cejas-v1', 1],
-    'depilacion-con-cera': ['depilacion-con-cera-v1', 1],
-    estetica: ['estetica-v1', 1],
-    cosmetologia: ['cosmetologia-v1', 1],
+    barberia: 'barberia-v1',
+    peluqueria: 'peluqueria-v1',
+    'manicuria-y-unas': 'manicuria-y-unas-v1',
+    pedicuria: 'pedicuria-v1',
+    'pestanas-y-cejas': 'pestanas-y-cejas-v1',
+    'depilacion-con-cera': 'depilacion-con-cera-v1',
+    estetica: 'estetica-v1',
+    cosmetologia: 'cosmetologia-v1',
   } as const;
 
-  for (const [specialtySlug, [presetId, version]] of Object.entries(expectedPresets)) {
+  for (const [specialtySlug, presetId] of Object.entries(expectedPresets)) {
     const preset = resolveServicePreset({ areaSlug: 'estetica-y-bienestar', specialtySlug });
     assert.equal(preset.id, presetId);
-    assert.equal(preset.version, version);
+    assert.equal(preset.version, 1);
     assert.equal(preset.services.every((service) => Boolean(service.category)), true);
   }
 });
 
-test('conserva barberia-v1 como versión histórica mientras resuelve barberia-v2', () => {
-  assert.equal(findServicePreset('barberia-v1', 1)?.services.length, 3);
-  assert.equal(resolveServicePreset({ specialtySlug: 'barberia' }).id, 'barberia-v2');
+test('mantiene un único preset vigente por especialidad', () => {
+  const specialtySlugs = servicePresets
+    .map((preset) => preset.specialtySlug)
+    .filter((specialtySlug): specialtySlug is string => Boolean(specialtySlug));
+
+  assert.equal(new Set(specialtySlugs).size, specialtySlugs.length);
 });
 
 test('sólo los presets legacy pueden omitir categoría', () => {
   const turnoSalonPresetIds = new Set([
-    'barberia-v2',
+    'barberia-v1',
     'peluqueria-v1',
     'manicuria-y-unas-v1',
     'pedicuria-v1',
@@ -65,7 +67,7 @@ test('sólo los presets legacy pueden omitir categoría', () => {
 });
 
 test('keys de aplicación son deterministas e independientes del nombre visible', () => {
-  assert.equal(getServicePresetApplicationKey('barberia-v1', 'corte'), 'barberia-v1:corte');
+  assert.equal(getServicePresetApplicationKey('barberia-v1', 'corte-clasico'), 'barberia-v1:corte-clasico');
 });
 
 test('contrato rechaza duraciones fuera de bloques operativos', () => {

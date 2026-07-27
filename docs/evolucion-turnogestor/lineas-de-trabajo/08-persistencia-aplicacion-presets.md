@@ -61,24 +61,26 @@ Una validación posterior del seed sobre esa base temporal detectó drift histó
 - corregir el baseline histórico de migraciones en una línea separada;
 - construir el onboarding visual en una línea posterior, sin mezclarlo con la persistencia ya integrada.
 
-## Ampliación local Tanda 3A — 2026-07-27
+## Ampliación Tanda 3A — 2026-07-27
 
-Estado: **IMPLEMENTADA LOCALMENTE, SIN COMMIT NI INTEGRACIÓN CONFIRMADA**
+Estado: **INTEGRADA EN `main@a82cbbd`**
+
+Simplificación posterior: **COMMIT LOCAL PENDIENTE DE PUSH**
 
 La aplicación conserva la identidad `presetId:serviceKey`, la transacción serializable y las ramas `CREATED`, `EXISTING` y `SKIPPED`. Para servicios nuevos persiste `presetService.category` en `Servicio.categoria`; únicamente los presets legacy sin categoría usan `Servicios sugeridos` como fallback seguro. El precio inicial continúa siendo `0`.
 
-No cambia la semántica pública de `POST /api/servicios/presets/aplicar`: sigue requiriendo confirmación literal, no sobrescribe servicios existentes o manuales y no elimina datos. Las aplicaciones de `barberia-v1` y `barberia-v2` permanecen diferenciadas por preset y versión en la auditoría.
+No cambia la semántica pública de `POST /api/servicios/presets/aplicar`: sigue requiriendo confirmación literal, no sobrescribe servicios existentes o manuales y no elimina datos. Cada especialidad resuelve un único preset vigente. El campo `presetVersion` permanece estable en `1` por compatibilidad técnica y auditoría, sin resolución por versión ni comportamiento de upgrade.
 
 Validación local:
 
-- integración focal API: 6/6 para confirmación, categorías, precio cero, reintento, trazabilidad, fallback legacy, conflicto manual y cambio de especialidad;
+- integración focal API: 5/5 para confirmación, categorías, precio cero, reintento, fallback legacy, conflicto manual y cambio de especialidad;
 - build de `apps/api` y `prisma generate`: correctos;
 - base utilizada por los tests: PostgreSQL local descartable `barberia_manager_test`;
 - sin migración, seed ni contacto con datos productivos.
 
-## Onboarding local Tanda 3B — 2026-07-27
+## Onboarding Tanda 3B — 2026-07-27
 
-Estado: **IMPLEMENTADO LOCALMENTE, SIN COMMIT NI INTEGRACIÓN CONFIRMADA**
+Estado: **INTEGRADO EN `main@a82cbbd`**
 
 El onboarding web existente incorpora un quinto paso entre la configuración operativa mínima y el resumen final. Cuando `account.productProfile.specialty` resuelve un preset con servicios:
 

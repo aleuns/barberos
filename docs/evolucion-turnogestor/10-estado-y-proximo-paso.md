@@ -4,15 +4,19 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
-## Trabajo local no confirmado — Tandas 3A y 3B
+## Presets TurnoSalón y simplificación correctiva
 
-Sobre `main` existe una ampliación local, sin commit ni push, del catálogo TurnoSalón. Agrega categorías al contrato de servicios sugeridos y presets específicos para barbería, peluquería, manicuría y uñas, pedicuría, pestañas y cejas, depilación con cera, estética y cosmetología.
+`main@a82cbbd`, confirmado en `origin/main`, integra el catálogo TurnoSalón y su onboarding. Agrega categorías al contrato de servicios sugeridos y presets para barbería, peluquería, manicuría y uñas, pedicuría, pestañas y cejas, depilación con cera, estética y cosmetología.
+
+La simplificación a un único preset vigente por especialidad está commiteada localmente y pendiente de push; todavía no forma parte de `origin/main`.
 
 La ampliación no modifica Prisma, especialidades, landing ni onboarding. `Specialty` continúa representando la especialidad o subespecialidad comercial y `Servicio.categoria` el agrupador operativo del preset. Los servicios se crean con precio `0`; la cuenta debe configurarlo.
 
-Validación local ejecutada: shared 7/7, API 6/6 y builds focales shared/API correctos. No se ejecutaron seeds ni operaciones contra producción.
+Los presets son ayudas iniciales de onboarding, no un sistema de catálogo versionado, publicable o retroactivo. `version: 1` continúa como metadato técnico estable por compatibilidad; no hay selección por versión más alta ni actualización automática de cuentas existentes.
 
-Tanda 3B agrega localmente el quinto paso del onboarding web. Presenta la especialidad detectada y los servicios agrupados por categoría, aclara que no tienen precio configurado y permite aplicarlos o continuar sin hacerlo. La aplicación usa confirmación literal contra el endpoint existente y muestra creados, existentes y omitidos; no se agregó un GET ni una aplicación automática.
+Validación local ejecutada: shared 7/7, API 5/5 y builds focales shared/API correctos. No se ejecutaron seeds ni operaciones contra producción.
+
+Tanda 3B agrega el quinto paso del onboarding web. Presenta la especialidad detectada y los servicios agrupados por categoría, aclara que no tienen precio configurado y permite aplicarlos o continuar sin hacerlo. La aplicación usa confirmación literal contra el endpoint existente y muestra creados, existentes y omitidos; no se agregó un GET ni una aplicación automática.
 
 Validación local de 3B: tests focales web 6/6, build web correcto y smoke aislado con API interceptada en desktop y 390 x 844. La aplicación y el feedback funcionan sin overflow horizontal y una recarga conserva el paso 4. No se crearon cuentas ni datos operativos durante el smoke.
 
@@ -33,7 +37,7 @@ Validación local de 3B: tests focales web 6/6, build web correcto y smoke aisla
 - `Cuenta.primarySpecialtyId`, atribución comercial y `ResolvedProductProfile` están integrados.
 - terminología y módulos recomendados viven en el perfil, sin reemplazar permisos.
 - `packages/ui-foundation` comparte tokens, temas, nombres semánticos de iconos y contratos sin JSX.
-- el catálogo de presets es versionado.
+- el catálogo de presets es aditivo e idempotente; la simplificación local usa un único preset vigente por especialidad.
 - PR #17 persiste procedencia y aplica presets de forma explícita, aditiva, transaccional e idempotente.
 - infraestructura, migración en imagen, smoke público y TLS webroot continúan documentados como completados.
 - procedencia de presets y reconciliación histórica ya están aplicadas en producción.

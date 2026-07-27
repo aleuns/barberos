@@ -87,10 +87,10 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B1 | Adoptar el contrato compartido `ResolvedProductProfile` como fuente única y extraer un único resolver | COMPLETADA | Squash merge `4e0d8aa` |
 | B2 | Definir terminología visible por perfil, con fallback general | COMPLETADA | PR #14, `fc57e3d` |
 | B3 | Definir módulos y acciones rápidas habilitadas por perfil sin reemplazar permisos | COMPLETADA | PR #14 y ADR-003 |
-| B4 | Diseñar presets de servicios y duraciones versionados e idempotentes | COMPLETADA | PR #15, `2793d39` |
+| B4 | Diseñar presets de servicios y duraciones aditivos e idempotentes | COMPLETADA | PR #15, `2793d39`; catálogo TurnoSalón en `a82cbbd` |
 | B5 | Definir política de cambio de especialidad y efecto sobre datos ya creados | COMPLETADA | ADR-004 conserva datos y aplica presets de forma opt-in |
 | B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | COMPLETADA | PR #17, `main@33238cd` |
-| B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | IMPLEMENTADA LOCALMENTE | Tanda 3B sin commit ni integración confirmada |
+| B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | COMPLETADA | Tanda 3B integrada en `a82cbbd` |
 | B8 | Adaptar Home y Agenda como primeros consumidores reales | COMPLETADA | PR #18; `main@cb48755` |
 
 ### C — Continuidad de experiencia
@@ -129,9 +129,9 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 
 ## Decisiones resueltas y pendientes
 
-ADR-004 resolvió que los presets son opt-in, aditivos, versionados e idempotentes y que un cambio de especialidad conserva servicios existentes. ADR-005 resuelve entrada directa, contexto en encabezado y navegación inferior mobile.
+ADR-004 resuelve que los presets son ayudas iniciales opt-in, aditivas e idempotentes, con un único preset vigente por especialidad. El campo técnico `version` se conserva estable por compatibilidad, sin upgrades ni actualización automática de cuentas existentes. ADR-005 resuelve entrada directa, contexto en encabezado y navegación inferior mobile.
 
-Continúa pendiente definir quién puede cambiar `primarySpecialtyId` y las capacidades de TurnoConsulta bloqueadas hasta contar con permisos y auditoría. El onboarding de presets existe como implementación local de Tanda 3B, todavía sin commit ni integración confirmada.
+Continúa pendiente definir quién puede cambiar `primarySpecialtyId` y las capacidades de TurnoConsulta bloqueadas hasta contar con permisos y auditoría. El onboarding de presets está integrado en `main@a82cbbd`.
 
 Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquitectura o datos. La implementación no debe adelantarse mediante condicionales dispersos.
 
