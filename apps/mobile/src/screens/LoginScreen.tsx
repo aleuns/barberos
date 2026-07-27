@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
 import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
-import { BFChip } from '../ui/BFChip';
 import { BFScreen } from '../ui/BFScreen';
 import { colors, radii, spacing } from '../theme/tokens';
 
@@ -40,9 +39,8 @@ export function LoginScreen() {
   return (
     <BFScreen scrollable={false}>
       <View style={styles.hero}>
-        <BFChip label="Android foundation" tone="accent" />
-        <Text style={styles.title}>BarberOS mobile</Text>
-        <Text style={styles.subtitle}>Login real, sesión segura y base operativa para Home Hoy.</Text>
+        <Text style={styles.title}>Ingresar a TurnoGestor</Text>
+        <Text style={styles.subtitle}>Gestioná turnos, clientes y operación de tu negocio.</Text>
       </View>
 
       <BFCard>

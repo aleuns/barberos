@@ -4,7 +4,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../auth/AuthProvider';
 import { RootNavigator } from '../navigation/RootNavigator';
-import { colors } from '../theme/tokens';
 import { BFThemeProvider } from '../theme/BFThemeProvider';
 
 const queryClient = new QueryClient({
@@ -18,7 +17,7 @@ const queryClient = new QueryClient({
 
 export function AppRoot() {
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#062A35' }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>

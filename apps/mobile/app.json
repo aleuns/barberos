@@ -1,15 +1,24 @@
 {
   "expo": {
-    "name": "BarberOS Mobile",
+    "name": "TurnoGestor",
     "slug": "barberos-mobile",
     "version": "0.7.0",
     "orientation": "portrait",
+    "backgroundColor": "#062A35",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "scheme": "barberos-mobile",
     "plugins": [
       "expo-secure-store",
-      "expo-splash-screen"
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#062A35",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,
