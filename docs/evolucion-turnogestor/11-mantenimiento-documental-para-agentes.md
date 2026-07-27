@@ -13,6 +13,7 @@ Este procedimiento aplica a cualquier agente que modifique código relacionado c
 5. Confirmar alcance y fuera de alcance.
 6. Marcar la línea como EN_CURSO si corresponde.
 7. No crear una segunda iniciativa para el mismo objetivo sin reconciliar la existente.
+8. Antes de modificar UI web o mobile, leer la política [12-politica-ui-no-paginas-chorizo.md](./12-politica-ui-no-paginas-chorizo.md) y declarar patrón, contenido visible, contenido bajo demanda, comportamiento responsive y visibilidad de acciones.
 
 ## Durante el trabajo
 

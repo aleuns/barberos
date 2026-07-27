@@ -63,46 +63,27 @@ export function SpecialtiesTable({ items, areas, filters, onFiltersChange, onCre
         INACTIVE no se publicará ni se indexará cuando la landing de especialidades se habilite en la fase siguiente.
       </div>
 
-      <div className="mt-4 overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
-          <thead className="text-xs uppercase tracking-[0.16em] text-stone-500">
-            <tr>
-              <th className="px-3 py-2">Orden</th>
-              <th className="px-3 py-2">Especialidad</th>
-              <th className="px-3 py-2">Área</th>
-              <th className="px-3 py-2">Slug</th>
-              <th className="px-3 py-2">Estado</th>
-              <th className="px-3 py-2">Campaign</th>
-              <th className="px-3 py-2">Canonical</th>
-              <th className="px-3 py-2">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id} className="border-t border-stone-200 align-top text-stone-700">
-                <td className="px-3 py-3">{item.displayOrder}</td>
-                <td className="px-3 py-3">
-                  <div className="font-semibold text-ink">{item.name}</div>
-                  {!item.contentComplete ? <div className="mt-1 text-xs text-amber-700">Incompleto: {item.incompleteFields.join(', ')}</div> : null}
-                </td>
-                <td className="px-3 py-3">{item.area.name}</td>
-                <td className="px-3 py-3">{item.slug}</td>
-                <td className="px-3 py-3"><span className={statusBadge(item.status)}>{item.status}</span></td>
-                <td className="px-3 py-3">{item.campaignCode ?? 'Sin code'}</td>
-                <td className="px-3 py-3">{item.canonicalPath ?? 'Sin canonical'}</td>
-                <td className="px-3 py-3">
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => onEdit(item)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700">Editar</button>
-                    <button type="button" onClick={() => onDuplicate(item)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700">Duplicar</button>
-                    <button type="button" onClick={() => onToggleStatus(item)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700">{item.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}</button>
-                    <button type="button" onClick={() => onPreview(item)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700">Vista previa</button>
-                    <button type="button" onClick={() => onCopyFutureUrl(item)} className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700">Copiar URL de especialidad</button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="mt-4 grid gap-3">
+        {items.map((item) => (
+          <article key={item.id} className="min-w-0 rounded-2xl border border-stone-200 p-4">
+            <div className="flex min-w-0 items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="truncate font-semibold text-ink">{item.name}</h3>
+                <p className="truncate text-xs text-stone-500">{item.area.name} · {item.slug}</p>
+                {!item.contentComplete ? <p className="mt-1 text-xs text-amber-700">Contenido incompleto</p> : null}
+              </div>
+              <span className={statusBadge(item.status)}>{item.status}</span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <button type="button" onClick={() => onPreview(item)} className="col-span-2 min-w-0 rounded-xl bg-stone-950 px-2 py-2 text-xs font-semibold text-white sm:col-span-1">Ver detalle</button>
+              <button type="button" onClick={() => onEdit(item)} className="min-w-0 rounded-xl border border-stone-300 px-2 py-2 text-xs font-semibold text-stone-700">Editar</button>
+              <button type="button" onClick={() => onDuplicate(item)} className="min-w-0 rounded-xl border border-stone-300 px-2 py-2 text-xs font-semibold text-stone-700">Duplicar</button>
+              <button type="button" onClick={() => onToggleStatus(item)} className="min-w-0 rounded-xl border border-stone-300 px-2 py-2 text-xs font-semibold text-stone-700">{item.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}</button>
+              <button type="button" onClick={() => onCopyFutureUrl(item)} className="min-w-0 rounded-xl border border-stone-300 px-2 py-2 text-xs font-semibold text-stone-700">Copiar URL</button>
+            </div>
+          </article>
+        ))}
       </div>
     </section>
   );

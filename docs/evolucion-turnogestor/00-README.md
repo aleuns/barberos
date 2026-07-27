@@ -34,6 +34,7 @@ Antes de modificar código relacionado con esta evolución:
 5. Leer el documento de arquitectura, diseño o línea de trabajo que corresponda.
 6. Verificar el código antes de asumir que la documentación continúa vigente.
 7. Aplicar las reglas de [11-mantenimiento-documental-para-agentes.md](./11-mantenimiento-documental-para-agentes.md).
+8. Para cualquier pantalla web o mobile, aplicar [12-politica-ui-no-paginas-chorizo.md](./12-politica-ui-no-paginas-chorizo.md).
 
 ## Documentos
 
@@ -47,6 +48,7 @@ Antes de modificar código relacionado con esta evolución:
 | 06-plan-de-ejecucion-pendiente.md | Backlog secuenciado y dependencias entre líneas | Al integrar una línea o cambiar las próximas tres acciones |
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
+| 12-politica-ui-no-paginas-chorizo.md | Contrato obligatorio de composición responsive y progressive disclosure | Antes de crear o modificar pantallas web/mobile |
 | decisiones/ | Decisiones duraderas; ADR-004 define presets y ADR-005 navegación/contexto mobile | Una entrada por decisión relevante |
 | lineas-de-trabajo/ | Alcance y seguimiento; Líneas 12 a 14 continúan Clientes, Venta rápida y navegación diaria de Agenda mobile | Durante cada iniciativa |
 

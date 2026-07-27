@@ -124,6 +124,13 @@ La Línea 14 incorpora localmente `BFDateRail` como patrón React Native con con
 12. Los colores de marca no quedan codificados dentro de componentes reutilizables.
 13. No compartir JSX entre web y React Native; compartir semántica y contratos.
 14. No crear componentes sin un consumidor real.
+15. No construir páginas chorizo: lista, detalle y edición deben separarse mediante progressive disclosure.
+16. El `body` o layout principal no puede tener overflow horizontal.
+17. En desktop, las entidades administrativas deben preferir master-detail; en mobile, cards o listas compactas.
+18. SEO, FAQ, JSON-LD, metadata y configuración avanzada no pertenecen a la lista principal y deben permanecer bajo demanda.
+19. Toda pantalla web responsive debe validarse como mínimo en desktop, 430 px y 390 px.
+
+El contrato completo de composición, declaración previa y criterio de cierre vive en [12-politica-ui-no-paginas-chorizo.md](./12-politica-ui-no-paginas-chorizo.md) y es obligatorio para web y mobile.
 
 ## Capas y estado
 

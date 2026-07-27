@@ -256,3 +256,28 @@ Non-negotiable documentation rules:
 - Do not create a fork per vertical or specialty without an explicit accepted ADR.
 - Preserve compatibility with `barberiaId` and legacy contracts until a planned migration is accepted.
 - When UI work introduces a reusable pattern, update the design-system contract and reuse the shared implementation or explain the platform-specific exception.
+
+## UI Policy — No Long, Wide Pages
+
+For every TurnoGestor web or mobile screen, read and apply `docs/evolucion-turnogestor/12-politica-ui-no-paginas-chorizo.md`.
+
+Before implementation, declare:
+
+- the composition pattern: master-detail, cards, drawer, wizard, tabs or dedicated route;
+- what remains visible initially;
+- what stays behind progressive disclosure;
+- how the screen behaves on mobile;
+- how primary actions remain visible.
+
+Non-negotiable UI rules:
+
+- Do not stack list, detail, editing, SEO, FAQ, JSON-LD and long forms into one endless page.
+- Do not allow horizontal overflow on `body` or the main layout.
+- Keep Edit, Save, Cancel, Create and primary actions inside the viewport.
+- Separate list, detail and editing.
+- Keep SEO and advanced configuration out of primary lists and collapsed by default.
+- Prefer compact master-detail on desktop and cards or compact lists on mobile.
+- Split long forms into controlled sections; never open every advanced section by default.
+- Validate desktop, 430 px and 390 px before closing responsive UI work.
+- If a table does not fit, reduce columns or replace it on narrow screens; do not force it with a large fixed width.
+- A successful build does not replace visual validation. Any body overflow or clipped action must be fixed before completion.

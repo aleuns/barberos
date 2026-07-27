@@ -51,7 +51,7 @@ export function SpecialtyAreaForm({ mode, values, errors, saving, onChange, onCa
         </label>
       </div>
 
-      <div className="mt-5 flex justify-end">
+      <div className="sticky bottom-0 -mx-5 mt-5 flex justify-end border-t border-stone-200 bg-white px-5 py-4">
         <button type="button" onClick={onSubmit} disabled={saving} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
           {saving ? 'Guardando...' : mode === 'create' ? 'Crear área' : 'Guardar área'}
         </button>

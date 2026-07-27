@@ -185,14 +185,16 @@ describe('SystemSpecialtiesPage', () => {
     cleanup();
   });
 
-  it('renderiza la sección Especialidades, lista áreas y badges ACTIVE/INACTIVE', async () => {
+  it('renderiza áreas en master-detail sin mostrar especialidades ni SEO por defecto', async () => {
     setupGetMocks();
 
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Especialidades' })).not.toBeNull());
     expect(screen.getAllByText('Estética y bienestar').length).toBeGreaterThan(0);
-    expect(screen.getByText('Barbería')).not.toBeNull();
+    expect(screen.queryByText('Barbería')).toBeNull();
+    expect(screen.queryByText('Barbería profesional')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true'));
     expect(screen.getAllByText('ACTIVE').length).toBeGreaterThan(0);
     expect(screen.getAllByText('INACTIVE').length).toBeGreaterThan(0);
   });
@@ -202,6 +204,8 @@ describe('SystemSpecialtiesPage', () => {
 
     renderPage();
 
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ver especialidades' }).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver especialidades' })[0]);
     await waitFor(() => expect(screen.getByText('Barbería')).not.toBeNull());
 
     fireEvent.change(screen.getByLabelText('Área'), { target: { value: 'area-2' } });
@@ -218,10 +222,14 @@ describe('SystemSpecialtiesPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Nueva especialidad' })).not.toBeNull());
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ver especialidades' }).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver especialidades' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Nueva especialidad' }));
 
+    expect(screen.getByRole('dialog', { name: 'Nueva especialidad' })).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Nueva especialidad' })).not.toBeNull();
+    const editorSeoDisclosure = screen.getAllByText('SEO avanzado').find((element) => element.closest('[role="dialog"]'));
+    expect(editorSeoDisclosure?.closest('details')?.open).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Crear especialidad' }));
 
     expect(screen.getByText('El área es obligatoria.')).not.toBeNull();
@@ -235,9 +243,17 @@ describe('SystemSpecialtiesPage', () => {
 
     renderPage();
 
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Ver especialidades' }).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver especialidades' })[0]);
     await waitFor(() => expect(screen.getByText('Barbería')).not.toBeNull());
-    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' }).find((button) => button.closest('tr')?.textContent?.includes('Barbería')) ?? screen.getAllByRole('button', { name: 'Editar' })[0]);
+    const specialtyCard = screen.getByText('Barbería').closest('article');
+    const editButton = specialtyCard?.querySelector<HTMLButtonElement>('button:nth-of-type(2)');
+    expect(editButton).not.toBeNull();
+    fireEvent.click(editButton!);
 
+    const editorSeoDisclosure = screen.getAllByText('SEO avanzado').find((element) => element.closest('[role="dialog"]'));
+    expect(editorSeoDisclosure).not.toBeUndefined();
+    fireEvent.click(editorSeoDisclosure!);
     fireEvent.change(screen.getByLabelText('SEO title'), { target: { value: 'Barbería SEO editada' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 

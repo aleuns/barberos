@@ -72,8 +72,8 @@ export function SpecialtyForm({ mode, values, errors, areas, saving, onChange, o
           </div>
         </section>
 
-        <section className="grid gap-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
-          <h3 className="text-lg font-semibold text-ink">2. SEO</h3>
+        <details className="group rounded-3xl border border-stone-200 bg-stone-50 p-4">
+          <summary className="cursor-pointer text-lg font-semibold text-ink">SEO avanzado</summary>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-1 text-sm text-stone-700 md:col-span-2">
               <span>SEO title</span>
@@ -96,10 +96,10 @@ export function SpecialtyForm({ mode, values, errors, areas, saving, onChange, o
               <input value={values.sitemapChangefreq} onChange={(event) => onChange({ sitemapChangefreq: event.target.value })} className="rounded-2xl border border-stone-300 bg-white px-3 py-2" />
             </label>
           </div>
-        </section>
+        </details>
 
-        <section className="grid gap-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
-          <h3 className="text-lg font-semibold text-ink">3. Hero</h3>
+        <details className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+          <summary className="cursor-pointer text-lg font-semibold text-ink">Contenido comercial y hero</summary>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-1 text-sm text-stone-700">
               <span>Hero title</span>
@@ -114,10 +114,11 @@ export function SpecialtyForm({ mode, values, errors, areas, saving, onChange, o
               <textarea value={values.positioning} onChange={(event) => onChange({ positioning: event.target.value })} rows={3} className="rounded-2xl border border-stone-300 bg-white px-3 py-2" />
             </label>
           </div>
-        </section>
+        </details>
 
-        <section className="grid gap-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
-          <h3 className="text-lg font-semibold text-ink">4. Personalización</h3>
+        <details className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+          <summary className="cursor-pointer text-lg font-semibold text-ink">Personalización avanzada</summary>
+          <div className="mt-4">
           <SpecialtyContentEditor
             painPoints={values.painPoints}
             adaptedFeatures={values.adaptedFeatures}
@@ -125,15 +126,18 @@ export function SpecialtyForm({ mode, values, errors, areas, saving, onChange, o
             serviceCategories={values.serviceCategories}
             onChange={onChange}
           />
-        </section>
+          </div>
+        </details>
 
-        <section className="grid gap-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
-          <h3 className="text-lg font-semibold text-ink">5. FAQ</h3>
+        <details className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+          <summary className="cursor-pointer text-lg font-semibold text-ink">FAQ</summary>
+          <div className="mt-4">
           <SpecialtyFaqEditor items={values.faqItems} onChange={(faqItems) => onChange({ faqItems })} />
-        </section>
+          </div>
+        </details>
 
-        <section className="grid gap-4 rounded-3xl border border-stone-200 bg-stone-50 p-4">
-          <h3 className="text-lg font-semibold text-ink">6. CTA / adquisición</h3>
+        <details className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+          <summary className="cursor-pointer text-lg font-semibold text-ink">CTA y adquisición</summary>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-1 text-sm text-stone-700">
               <span>Recommended plan</span>
@@ -160,10 +164,10 @@ export function SpecialtyForm({ mode, values, errors, areas, saving, onChange, o
               <input value={values.secondaryCtaLabel} onChange={(event) => onChange({ secondaryCtaLabel: event.target.value })} className="rounded-2xl border border-stone-300 bg-white px-3 py-2" />
             </label>
           </div>
-        </section>
+        </details>
       </div>
 
-      <div className="mt-5 flex justify-end">
+      <div className="sticky bottom-0 -mx-5 mt-5 flex justify-end border-t border-stone-200 bg-white px-5 py-4">
         <button type="button" onClick={onSubmit} disabled={saving} className="rounded-2xl bg-stone-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60">
           {saving ? 'Guardando...' : mode === 'create' ? 'Crear especialidad' : mode === 'duplicate' ? 'Guardar duplicado' : 'Guardar cambios'}
         </button>

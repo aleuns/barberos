@@ -17,6 +17,18 @@ type SpecialtyEditorState =
   | { mode: 'edit'; item: SpecialtyItem }
   | { mode: 'duplicate'; item: SpecialtyItem };
 
+type DetailTab = 'general' | 'specialties' | 'seo';
+
+function EditorDialog({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 grid items-end bg-stone-950/40 p-2 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={label}>
+      <div className="max-h-[94vh] min-w-0 overflow-y-auto overflow-x-hidden sm:mx-auto sm:w-full sm:max-w-4xl">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function createAreaFormValues(item?: SpecialtyAreaItem | null): SpecialtyAreaFormValues {
   return {
     name: item?.name ?? '',
@@ -160,8 +172,11 @@ export function SystemSpecialtiesPage() {
   const [specialtyErrors, setSpecialtyErrors] = useState<Partial<Record<keyof SpecialtyFormValues, string>>>({});
   const [savingSpecialty, setSavingSpecialty] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<DetailTab>('general');
 
   const previewItem = useMemo(() => specialties.find((item) => item.id === previewId) ?? null, [previewId, specialties]);
+  const selectedArea = useMemo(() => areas.find((item) => item.id === selectedAreaId) ?? null, [areas, selectedAreaId]);
 
   async function loadAreas() {
     setLoadingAreas(true);
@@ -201,6 +216,20 @@ export function SystemSpecialtiesPage() {
   useEffect(() => {
     void loadSpecialties(filters);
   }, [filters]);
+
+  useEffect(() => {
+    if (!selectedAreaId && areas.length > 0) {
+      setSelectedAreaId(areas[0].id);
+    }
+  }, [areas, selectedAreaId]);
+
+  function selectArea(item: SpecialtyAreaItem, tab: DetailTab = 'general') {
+    setSelectedAreaId(item.id);
+    setDetailTab(tab);
+    if (tab === 'specialties') {
+      setFilters((current) => ({ ...current, areaId: item.id }));
+    }
+  }
 
   function validateArea(values: SpecialtyAreaFormValues) {
     const nextErrors: Partial<Record<keyof SpecialtyAreaFormValues, string>> = {};
@@ -355,94 +384,136 @@ export function SystemSpecialtiesPage() {
   }
 
   return (
-    <div className="grid gap-6">
-      <SystemPageHeader title="Especialidades" description="ABM Superadmin de áreas y especialidades para preparar landings SEO/comerciales personalizadas, sin tocar todavía la landing pública." />
+    <div className="grid min-w-0 gap-5 overflow-x-hidden">
+      <SystemPageHeader title="Especialidades" description="Configuración de áreas y especialidades." />
       <SystemSectionNav section="configuration" />
-
-      <section className="rounded-[2rem] border border-stone-200 bg-white p-5 shadow-sm">
-        <div className="grid gap-2">
-          <p className="text-sm font-semibold text-ink">Modelo de dos niveles</p>
-          <p className="text-sm text-stone-600">Área = agrupador comercial y filtro. Especialidad = futura landing SEO personalizada. Las áreas no tienen landing propia en esta fase.</p>
-        </div>
-      </section>
 
       {statusMessage ? <div className="rounded-2xl border border-stone-300 bg-stone-50 px-4 py-3 text-sm text-stone-700">{statusMessage}</div> : null}
       {loadError ? <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">{loadError}</div> : null}
 
       {areaEditor ? (
-        <SpecialtyAreaForm
-          mode={areaEditor.mode}
-          values={areaForm}
-          errors={areaErrors}
-          saving={savingArea}
-          onChange={(patch) => setAreaForm((current) => ({ ...current, ...patch }))}
-          onCancel={() => setAreaEditor(null)}
-          onSubmit={() => void saveArea()}
-        />
+        <EditorDialog label={areaEditor.mode === 'create' ? 'Nueva área' : 'Editar área'}>
+          <SpecialtyAreaForm
+            mode={areaEditor.mode}
+            values={areaForm}
+            errors={areaErrors}
+            saving={savingArea}
+            onChange={(patch) => setAreaForm((current) => ({ ...current, ...patch }))}
+            onCancel={() => setAreaEditor(null)}
+            onSubmit={() => void saveArea()}
+          />
+        </EditorDialog>
       ) : null}
 
-      <SpecialtyAreasTable
-        items={areas}
-        onCreate={openAreaCreate}
-        onEdit={openAreaEdit}
-        onToggleStatus={(item) => void toggleAreaStatus(item)}
-        onViewSpecialties={(item) => setFilters((current) => ({ ...current, areaId: item.id }))}
-      />
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(17rem,0.8fr)_minmax(0,1.35fr)]">
+        <SpecialtyAreasTable
+          items={areas}
+          selectedId={selectedAreaId}
+          onCreate={openAreaCreate}
+          onSelect={(item) => selectArea(item)}
+          onEdit={openAreaEdit}
+          onToggleStatus={(item) => void toggleAreaStatus(item)}
+          onViewSpecialties={(item) => selectArea(item, 'specialties')}
+        />
+
+        <section className="min-w-0 rounded-[2rem] border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+          {selectedArea ? (
+            <>
+              <div className="flex min-w-0 items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-copper">Detalle del área</p>
+                  <h2 className="break-words text-2xl font-semibold leading-tight text-ink">{selectedArea.name}</h2>
+                  <p className="break-words text-sm text-stone-500">{selectedArea.slug}</p>
+                </div>
+                <span className={selectedArea.status === 'ACTIVE' ? 'rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900' : 'rounded-full border border-stone-300 bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-700'}>{selectedArea.status}</span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-stone-100 p-1" role="tablist" aria-label="Detalle del área">
+                {([
+                  ['general', 'General'],
+                  ['specialties', 'Especialidades'],
+                  ['seo', 'SEO avanzado'],
+                ] as const).map(([tab, label]) => (
+                  <button key={tab} type="button" role="tab" aria-selected={detailTab === tab} onClick={() => setDetailTab(tab)} className={`min-w-0 rounded-lg px-1 py-2 text-[11px] font-semibold sm:px-2 sm:text-sm ${detailTab === tab ? 'bg-white text-stone-950 shadow-sm' : 'text-stone-600'}`}>
+                    <span className="block whitespace-normal leading-tight">{label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {detailTab === 'general' ? (
+                <div className="mt-5 grid gap-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Descripción</p>
+                    <p className="mt-2 text-sm leading-6 text-stone-700">{selectedArea.description || 'Sin descripción.'}</p>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-3 rounded-2xl bg-stone-50 p-4 text-sm">
+                    <div><dt className="text-stone-500">Orden</dt><dd className="font-semibold text-ink">{selectedArea.displayOrder}</dd></div>
+                    <div><dt className="text-stone-500">Especialidades</dt><dd className="font-semibold text-ink">{selectedArea.specialtiesCount}</dd></div>
+                  </dl>
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                    <button type="button" onClick={() => selectArea(selectedArea, 'specialties')} className="col-span-2 rounded-xl bg-stone-950 px-4 py-2.5 text-sm font-semibold text-white sm:col-span-1">Ver especialidades</button>
+                    <button type="button" onClick={() => openAreaEdit(selectedArea)} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700">Editar área</button>
+                    <button type="button" onClick={() => void toggleAreaStatus(selectedArea)} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700">{selectedArea.status === 'ACTIVE' ? 'Desactivar' : 'Activar'}</button>
+                  </div>
+                </div>
+              ) : null}
+
+              {detailTab === 'specialties' ? (
+                <div className="mt-5 min-w-0">
+                  <SpecialtiesTable
+                    items={specialties}
+                    areas={areas}
+                    filters={filters}
+                    onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
+                    onCreate={openSpecialtyCreate}
+                    onEdit={openSpecialtyEdit}
+                    onDuplicate={openSpecialtyDuplicate}
+                    onToggleStatus={(item) => void toggleSpecialtyStatus(item)}
+                    onPreview={(item) => { setPreviewId(item.id); setDetailTab('seo'); }}
+                    onCopyFutureUrl={(item) => void copyFutureUrl(item)}
+                  />
+                </div>
+              ) : null}
+
+              {detailTab === 'seo' ? (
+                <div className="mt-5 grid gap-4">
+                  {previewItem ? (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <div><p className="text-xs text-stone-500">Especialidad seleccionada</p><h3 className="text-lg font-semibold text-ink">{previewItem.name}</h3></div>
+                        <button type="button" onClick={() => openSpecialtyEdit(previewItem)} className="rounded-xl border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700">Editar</button>
+                      </div>
+                      <details className="rounded-2xl border border-stone-200 p-4">
+                        <summary className="cursor-pointer font-semibold text-ink">Metadata SEO y canonical</summary>
+                        <div className="mt-3 grid gap-2 text-sm text-stone-600"><p>{previewItem.seoTitle ?? 'Sin SEO title'}</p><p>{previewItem.seoDescription ?? 'Sin SEO description'}</p><p className="break-words">Canonical: {previewItem.canonicalPath ?? `/especialidades/${previewItem.slug}`}</p></div>
+                      </details>
+                      <details className="rounded-2xl border border-stone-200 p-4">
+                        <summary className="cursor-pointer font-semibold text-ink">FAQ y contenido comercial</summary>
+                        <p className="mt-3 text-sm text-stone-600">{parseFaq(previewItem.faqJson).filter((item) => item.question && item.answer).length} preguntas configuradas. Hero y textos comerciales disponibles en edición avanzada.</p>
+                      </details>
+                    </>
+                  ) : <p className="text-sm text-stone-600">Seleccioná “Ver detalle” en una especialidad. El contenido SEO avanzado permanece cerrado por defecto.</p>}
+                </div>
+              ) : null}
+            </>
+          ) : <p className="text-sm text-stone-600">Seleccioná un área para ver su detalle.</p>}
+        </section>
+      </div>
 
       {specialtyEditor ? (
-        <SpecialtyForm
-          mode={specialtyEditor.mode}
-          values={specialtyForm}
-          errors={specialtyErrors}
-          areas={areas}
-          saving={savingSpecialty}
-          onChange={(patch) => setSpecialtyForm((current) => ({ ...current, ...patch }))}
-          onCancel={() => setSpecialtyEditor(null)}
-          onSubmit={() => void saveSpecialty()}
-        />
+        <EditorDialog label={specialtyEditor.mode === 'create' ? 'Nueva especialidad' : 'Editar especialidad'}>
+          <SpecialtyForm
+            mode={specialtyEditor.mode}
+            values={specialtyForm}
+            errors={specialtyErrors}
+            areas={areas}
+            saving={savingSpecialty}
+            onChange={(patch) => setSpecialtyForm((current) => ({ ...current, ...patch }))}
+            onCancel={() => setSpecialtyEditor(null)}
+            onSubmit={() => void saveSpecialty()}
+          />
+        </EditorDialog>
       ) : null}
-
-      <SpecialtiesTable
-        items={specialties}
-        areas={areas}
-        filters={filters}
-        onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
-        onCreate={openSpecialtyCreate}
-        onEdit={openSpecialtyEdit}
-        onDuplicate={openSpecialtyDuplicate}
-        onToggleStatus={(item) => void toggleSpecialtyStatus(item)}
-        onPreview={(item) => setPreviewId(item.id)}
-        onCopyFutureUrl={(item) => void copyFutureUrl(item)}
-      />
-
-      <section className="rounded-[2rem] border border-stone-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-copper">Vista previa interna</p>
-            <h2 className="text-2xl font-semibold text-ink">{previewItem?.name ?? 'Seleccioná una especialidad'}</h2>
-          </div>
-          {previewItem ? <span className="rounded-full border border-stone-300 bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">{previewItem.status}</span> : null}
-        </div>
-
-        {previewItem ? (
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">SEO</p>
-              <p className="mt-2 font-semibold text-ink">{previewItem.seoTitle ?? 'Sin SEO title'}</p>
-              <p className="mt-2 text-sm text-stone-600">{previewItem.seoDescription ?? 'Sin SEO description'}</p>
-              <p className="mt-3 text-xs text-stone-500">Canonical: {previewItem.canonicalPath ?? `/especialidades/${previewItem.slug}`}</p>
-            </div>
-            <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Hero</p>
-              <p className="mt-2 font-semibold text-ink">{previewItem.heroTitle ?? 'Sin hero title'}</p>
-              <p className="mt-2 text-sm text-stone-600">{previewItem.heroSubtitle ?? 'Sin hero subtitle'}</p>
-              <p className="mt-3 text-sm text-stone-600">{previewItem.positioning ?? 'Sin posicionamiento definido.'}</p>
-            </div>
-          </div>
-        ) : (
-          <p className="mt-4 text-sm text-stone-600">Usá “Vista previa” en cualquier fila para revisar rápido el contenido comercial sin publicar nada todavía.</p>
-        )}
-      </section>
 
       {(loadingAreas || loadingSpecialties) ? <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-500">Cargando especialidades...</div> : null}
     </div>
