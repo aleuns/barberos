@@ -92,6 +92,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | COMPLETADA | PR #17, `main@33238cd` |
 | B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | COMPLETADA | Tanda 3B integrada en `a82cbbd` |
 | B8 | Adaptar Home y Agenda como primeros consumidores reales | COMPLETADA | PR #18; `main@cb48755` |
+| B9 | Observar presets vigentes desde Superadmin | IMPLEMENTADA LOCALMENTE | Tanda 3C sólo lectura, sin migración ni commit |
+| B10 | Editar presets desde Superadmin con persistencia global | BLOQUEADA | Requiere modelo y migración explícitamente autorizados |
 
 ### C — Continuidad de experiencia
 
@@ -132,6 +134,8 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 ADR-004 resuelve que los presets son ayudas iniciales opt-in, aditivas e idempotentes, con un único preset vigente por especialidad. El campo técnico `version` se conserva estable por compatibilidad, sin upgrades ni actualización automática de cuentas existentes. ADR-005 resuelve entrada directa, contexto en encabezado y navegación inferior mobile.
 
 Continúa pendiente definir quién puede cambiar `primarySpecialtyId` y las capacidades de TurnoConsulta bloqueadas hasta contar con permisos y auditoría. El onboarding de presets está integrado en `main@a82cbbd`.
+
+Tanda 3C confirma que las definiciones de presets continúan en código y que las tablas `ServicePresetApplication*` sólo auditan aplicaciones. La vista Superadmin puede ser sólo lectura sin migración; agregar, editar o eliminar definiciones desde UI requiere persistencia global nueva y queda separado para una eventual Tanda 3D.
 
 Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquitectura o datos. La implementación no debe adelantarse mediante condicionales dispersos.
 

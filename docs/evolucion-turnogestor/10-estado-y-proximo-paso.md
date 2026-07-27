@@ -20,6 +20,14 @@ Tanda 3B agrega el quinto paso del onboarding web. Presenta la especialidad dete
 
 Validación local de 3B: tests focales web 6/6, build web correcto y smoke aislado con API interceptada en desktop y 390 x 844. La aplicación y el feedback funcionan sin overflow horizontal y una recarga conserva el paso 4. No se crearon cuentas ni datos operativos durante el smoke.
 
+### Tanda 3C local — Superadmin de presets
+
+Se agregó una vista Superadmin sólo lectura en `/app/sistema/configuraciones/presets-servicios` y `GET /api/system/service-presets`. Permite observar el preset efectivo por especialidad, categorías, servicios, duración y precio inicial, sin aplicar ni modificar datos.
+
+La edición no se implementó: el catálogo vive en código y no existe persistencia adecuada para sus definiciones. Habilitar agregar, editar, eliminar y guardar requiere una migración autorizada en una Tanda 3D. No se reutilizan campos de landing, `Specialty` ni settings tenant para evitar mezclar responsabilidades.
+
+Validación local: API 2/2, web 1/1, builds API/web correctos y smoke aislado desktop/390 x 844 sin overflow horizontal de página. Trabajo sin commit ni push.
+
 ## Base confirmada
 
 - `main@c455722`, confirmado en `origin/main` después del cierre documental de la Línea 11.

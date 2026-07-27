@@ -102,3 +102,27 @@ Validación local:
 - smoke local aislado con API interceptada: desktop y 390 x 844, aplicación y feedback correctos, sin overflow horizontal;
 - recarga en el paso 4 validada; el provider espera la hidratación del scope actual antes de persistir o normalizar el estado;
 - sin cuentas, servicios ni aplicaciones reales creadas durante el smoke.
+
+## Superadmin Tanda 3C — 2026-07-27
+
+Estado: **IMPLEMENTADA LOCALMENTE, SIN COMMIT NI PUSH**
+
+El diagnóstico confirmó que el catálogo vigente vive en `packages/shared/src/service-presets.ts`. Prisma persiste aplicaciones e ítems auditables, pero no definiciones editables del catálogo. No existe un endpoint administrativo de escritura ni un modelo global apropiado para guardar esas definiciones.
+
+Para evitar una persistencia falsa o el abuso de campos SEO/settings tenant, Tanda 3C incorpora sólo lectura:
+
+- ruta web `/app/sistema/configuraciones/presets-servicios`;
+- endpoint `GET /api/system/service-presets` protegido por `requireAuth` y `requireSuperadmin`;
+- listado de especialidades activas, origen del preset efectivo, categorías, servicios, duración y precio inicial sin configurar;
+- aviso explícito de que los cambios futuros no serán retroactivos;
+- sin endpoints PUT/PATCH/DELETE y sin controles engañosos de edición.
+
+El GET consulta especialidades y resuelve el catálogo estático. No crea ni modifica `Servicio`, no registra aplicaciones y no toca cuentas. La edición real queda reservada para una Tanda 3D que deberá proponer un modelo global mínimo y solicitar autorización de migración antes de implementarse.
+
+Validación local:
+
+- API Superadmin/no Superadmin y ausencia de mutaciones: 2/2;
+- pantalla web de lectura y selección: 1/1;
+- builds API/web: correctos;
+- smoke local con sesión y API interceptadas: desktop y 390 x 844, selección de especialidad y fallback correctos, sin overflow horizontal de página;
+- sin migración, seed ni contacto con producción.

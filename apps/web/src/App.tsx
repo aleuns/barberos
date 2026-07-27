@@ -63,6 +63,7 @@ import { SystemAuditPage } from './pages/SystemAuditPage';
 import { SystemReferralsPage } from './pages/SystemReferralsPage';
 import { SystemMarketingPage } from './pages/SystemMarketingPage';
 import { SystemSpecialtiesPage } from './pages/SystemSpecialtiesPage';
+import { SystemServicePresetsPage } from './pages/SystemServicePresetsPage';
 import { SystemPlaceholderPage } from './pages/SystemPlaceholderPage';
 import { AccountUsersPage } from './pages/AccountUsersPage';
 import { resolveHostLandingSlug } from './lib/publicLandingRouting';
@@ -331,6 +332,7 @@ export default function App() {
           <Route path="sistema/marketing/importador-geografico" element={<SuperadminGate><SystemMarketingPage /></SuperadminGate>} />
           <Route path="sistema/planes" element={<Navigate to="/app/sistema/configuraciones/planes" replace />} />
           <Route path="sistema/especialidades" element={<Navigate to="/app/sistema/configuraciones/especialidades" replace />} />
+          <Route path="sistema/presets-servicios" element={<Navigate to="/app/sistema/configuraciones/presets-servicios" replace />} />
           <Route path="sistema/providers-saas" element={<Navigate to="/app/sistema/configuraciones/providers-saas" replace />} />
           <Route path="sistema/mensajeria" element={<Navigate to="/app/sistema/configuraciones/mensajeria" replace />} />
           <Route path="sistema/asistente-landing" element={<Navigate to="/app/sistema/configuraciones/asistente-landing" replace />} />
@@ -351,6 +353,7 @@ export default function App() {
           <Route path="sistema/notificaciones" element={<SuperadminGate><SystemPlaceholderPage title="Notificaciones" description="Centro de notificaciones globales de Superadmin para eventos relevantes del negocio y de la operación." ctaLabel="Ver alertas técnicas" ctaTo="/app/sistema/configuraciones/alertas-tecnicas" /></SuperadminGate>} />
           <Route path="sistema/configuraciones/planes" element={<SuperadminGate><SystemPlansPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/especialidades" element={<SuperadminGate><SystemSpecialtiesPage /></SuperadminGate>} />
+          <Route path="sistema/configuraciones/presets-servicios" element={<SuperadminGate><SystemServicePresetsPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/providers-saas" element={<SuperadminGate><SystemProviderSelectionPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/mensajeria" element={<SuperadminGate><SystemMessageEnginePage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/asistente-landing" element={<SuperadminGate><SystemLandingAssistantPage /></SuperadminGate>} />

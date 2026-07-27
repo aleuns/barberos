@@ -2,7 +2,7 @@ import { statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { FastifyInstance } from 'fastify';
-import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, landingAssistantVisualStateSchema, normalizeMarketingCampaignCode, paymentProviderSchema, systemAccountRealPlanChangeSchema } from '@barberos/shared';
+import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, landingAssistantVisualStateSchema, normalizeMarketingCampaignCode, paymentProviderSchema, resolveServicePreset, systemAccountRealPlanChangeSchema } from '@barberos/shared';
 import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SpecialtyStatus, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
@@ -5804,6 +5804,48 @@ export async function registerSystemRoutes(app: FastifyInstance) {
 
   app.get('/system/specialty-areas', systemAccess, async () => {
     return { items: await listSpecialtyAreas(prisma) };
+  });
+
+  app.get('/system/service-presets', systemAccess, async () => {
+    const specialties = await prisma.specialty.findMany({
+      where: { status: SpecialtyStatus.ACTIVE },
+      include: { area: true },
+      orderBy: [{ area: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
+    });
+
+    return {
+      items: specialties.map((specialty) => {
+        const preset = resolveServicePreset({
+          areaSlug: specialty.area.slug,
+          specialtySlug: specialty.slug,
+        });
+        const source = preset.specialtySlug === specialty.slug
+          ? 'SPECIALTY'
+          : preset.areaSlug === specialty.area.slug
+            ? 'AREA_FALLBACK'
+            : 'GENERAL_FALLBACK';
+
+        return {
+          specialty: {
+            slug: specialty.slug,
+            name: specialty.name,
+            areaSlug: specialty.area.slug,
+            areaName: specialty.area.name,
+          },
+          preset: {
+            id: preset.id,
+            source,
+            services: preset.services.map((service) => ({
+              key: service.key,
+              name: service.name,
+              category: service.category ?? 'Servicios sugeridos',
+              durationMinutes: service.durationMinutes,
+              price: 0,
+            })),
+          },
+        };
+      }),
+    };
   });
 
   app.post('/system/specialty-areas', systemAccess, async (request, reply) => {
