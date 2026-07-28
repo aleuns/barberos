@@ -83,6 +83,8 @@ El perfil no autoriza acciones. Cada consumidor intersecta recomendación y perm
 
 La ampliación local de ProductProfile mantiene los identificadores de `quickActions` y agrega `quickActionLabels` como copy resuelto por perfil. `apps/mobile/src/lib/mobileTerminology.ts` entrega label y subtitle al rail e intersecta recomendación, permiso y ruta implementada. `BFQuickActionRail` y el contrato de UI foundation no requieren conocer verticales ni cambiar su API genérica.
 
+La Tanda Mobile Home A separa operación e indicadores. Inicio conserva contexto, síntesis del día, acciones rápidas, hasta tres próximas atenciones y alertas condicionales; el tab estable `Resumen` concentra actividad, ventas o cobros, caja y stock en filas compactas de dos columnas. El tab requiere `dashboard` y cada sección vuelve a filtrar por su permiso de dominio. Esta composición reutiliza cards y consultas mobile existentes; no introduce un componente compartido sin segundo consumidor.
+
 ### Patrones operativos
 
 Los patrones incorporados por la Línea 09 tienen consumidores reales:
@@ -92,7 +94,7 @@ Los patrones incorporados por la Línea 09 tienen consumidores reales:
 - `BFActionBar`: Detalle del turno;
 - `BFBottomSheet`: contexto, notificaciones, acciones secundarias y confirmación;
 - `BFViewState`: carga, vacío, error y éxito;
-- bottom tabs: Inicio, Agenda y el stack de Detalle.
+- bottom tabs: Inicio, Agenda, Clientes o Pacientes y Resumen, además de sus stacks de detalle.
 
 Los contratos compartidos definen propiedades, estados, variantes y jerarquía. React Native implementa su propio JSX. Web debe crear implementaciones adaptadas al mismo contrato cuando exista un slice que las consuma.
 
@@ -142,7 +144,7 @@ El contrato completo de composición, declaración previa y criterio de cierre v
 - Primitivos: componentes BF conservados mediante adaptadores; normalización completa pendiente.
 - Patrones mobile con consumidor: QuickActionRail, encabezado de contexto, bottom navigation, tarjeta de turno, estados, BottomSheet, barra de acciones y disclosure por secciones.
 - Patrones pendientes: MetricCardRail, EntityListItem y equivalentes web cuando exista un consumidor real.
-- Composiciones de dominio: Home, Agenda, Detalle, flujo guiado de turnos y Clientes validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
+- Composiciones de dominio: Home, Resumen, Agenda, Detalle, flujo guiado de turnos y Clientes validan la biblioteca inicial; no constituyen una biblioteca terminada para todo el producto.
 
 ## Validación registrada
 

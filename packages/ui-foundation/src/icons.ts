@@ -1,5 +1,6 @@
 export const iconNames = [
   'home',
+  'chart',
   'calendar',
   'receipt',
   'bell',

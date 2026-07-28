@@ -50,7 +50,7 @@ Antes de modificar código relacionado con esta evolución:
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
 | 12-politica-ui-no-paginas-chorizo.md | Contrato obligatorio de composición responsive y progressive disclosure | Antes de crear o modificar pantallas web/mobile |
 | decisiones/ | Decisiones duraderas; ADR-004 define presets y ADR-005 navegación/contexto mobile | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento; Líneas 12 a 14 continúan Clientes, Venta rápida y navegación diaria de Agenda mobile | Durante cada iniciativa |
+| lineas-de-trabajo/ | Alcance y seguimiento; Líneas 12 a 15 continúan Clientes, Venta rápida, navegación diaria de Agenda y Home/Resumen mobile | Durante cada iniciativa |
 
 ## Estados admitidos
 

@@ -10,7 +10,7 @@ import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
 import { BFChip } from '../ui/BFChip';
 import { BFEmptyState } from '../ui/BFEmptyState';
-import { BFMetricCard } from '../ui/BFMetricCard';
+import { BFInlineNotice } from '../ui/BFInlineNotice';
 import { BFOperationalHeader } from '../ui/BFOperationalHeader';
 import { BFQuickActionRail } from '../ui/BFQuickActionRail';
 import { BFScreen } from '../ui/BFScreen';
@@ -41,12 +41,12 @@ function openQuickAction(actionId: HomeQuickActionId, navigation: HomeNavigation
   }
 }
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat('es-AR', {
-    style: 'currency',
-    currency: 'ARS',
-    maximumFractionDigits: 0,
-  }).format(value);
+function formatDateLabel(value: string | undefined) {
+  if (!value) return 'Hoy';
+  return new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: 'short',
+  }).format(new Date(`${value}T12:00:00`));
 }
 
 export function HomeTodayScreen() {
@@ -60,13 +60,20 @@ export function HomeTodayScreen() {
   );
 
   const appointmentRequestCount = homeQuery.data?.notifications?.byArea.appointmentRequests ?? 0;
-  const unreadTotal = homeQuery.data?.notifications?.total ?? 0;
   const activeRoleResult = userRoleSchema.safeParse(activeBarberia?.rol);
   const activeRole = activeRoleResult.success ? activeRoleResult.data : null;
   const canOpenAgenda = canAccessPermission(activeRole, 'appointments');
   const canOpenQuickSale = canAccessPermission(activeRole, 'sales');
   const productProfile = session?.account?.productProfile;
   const terminology = getMobileTerminology(productProfile);
+  const appointments = homeQuery.data?.turnos ?? [];
+  const nextAppointment = appointments[0] ?? null;
+  const appointmentCountLabel = appointments.length === 1
+    ? terminology.appointmentSingular.toLowerCase()
+    : terminology.appointmentPlural.toLowerCase();
+  const todaySummary = appointments.length > 0
+    ? `Hoy · ${appointments.length} ${appointmentCountLabel}${nextAppointment ? ` · Siguiente ${nextAppointment.horaInicio}` : ''}`
+    : `Hoy · Sin ${terminology.appointmentPlural.toLowerCase()}`;
 
   const quickActions = useMemo(() => {
     const definitions = defineQuickActions(resolveMobileQuickActions(productProfile, {
@@ -97,29 +104,10 @@ export function HomeTodayScreen() {
 
       <View style={styles.chipsRow}>
         <BFChip label={activeBarberia?.rol ? `Rol ${String(activeBarberia.rol)}` : 'Operativo'} tone="accent" />
-        <BFChip label={homeQuery.data?.requestedDate ?? 'Hoy'} tone="muted" />
+        <BFChip label={formatDateLabel(homeQuery.data?.requestedDate)} tone="muted" />
       </View>
 
-      <View style={styles.metricsGrid}>
-        <BFMetricCard label={`${terminology.appointmentPlural} de hoy`} value={String(homeQuery.data?.turnos.length ?? 0)} helper={`${terminology.agendaLabel} actual`} />
-        <BFMetricCard label="Pendientes" value={String(appointmentRequestCount)} helper={terminology.bookingRequestPlural} />
-      </View>
-
-      {homeQuery.data?.cashSummary ? (
-        <View style={styles.metricsGrid}>
-          <BFMetricCard label="Ingresos" value={formatCurrency(homeQuery.data.cashSummary.totalIngresos)} />
-          <BFMetricCard label="Saldo" value={formatCurrency(homeQuery.data.cashSummary.saldo)} helper={`${terminology.cashSingular} diaria`} />
-        </View>
-      ) : (
-        <BFCard>
-          <Text style={styles.sectionTitle}>{terminology.cashSingular} del día</Text>
-          <Text style={styles.sectionDescription}>
-            {homeQuery.data?.cashErrorCode === 403
-              ? `Tu rol actual no expone el resumen de ${terminology.cashSingular.toLowerCase()}.`
-              : `Todavía no cargamos ${terminology.cashSingular.toLowerCase()} en tiempo real para este contexto o la respuesta vino sin datos.`}
-          </Text>
-        </BFCard>
-      )}
+      <BFChip label={todaySummary} />
 
       <BFCard>
         <Text style={styles.sectionTitle}>Accesos rápidos</Text>
@@ -127,9 +115,16 @@ export function HomeTodayScreen() {
         <BFQuickActionRail actions={quickActions} />
       </BFCard>
 
+      {appointmentRequestCount > 0 ? (
+        <BFInlineNotice
+          tone="warning"
+          title={terminology.bookingRequestPlural}
+          description={`${appointmentRequestCount} ${appointmentRequestCount === 1 ? 'requiere' : 'requieren'} revisión.`}
+        />
+      ) : null}
+
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionTitle}>{terminology.appointmentPlural} de hoy</Text>
-        <BFChip label={`${unreadTotal} notificaciones`} tone="muted" />
+        <Text style={styles.sectionTitle}>Agenda de {terminology.appointmentPlural.toLowerCase()}</Text>
       </View>
 
       {homeQuery.isLoading ? (
@@ -144,7 +139,7 @@ export function HomeTodayScreen() {
         />
       ) : homeQuery.data && homeQuery.data.turnos.length > 0 ? (
         <View style={styles.appointmentList}>
-          {homeQuery.data.turnos.slice(0, 6).map((turno) => (
+          {homeQuery.data.turnos.slice(0, 3).map((turno) => (
             <BFTurnCard
               key={turno.id}
               appointment={turno}
@@ -158,7 +153,7 @@ export function HomeTodayScreen() {
       ) : (
         <BFEmptyState
           title={`No hay ${terminology.appointmentPlural.toLowerCase()} para hoy`}
-          description={`La base de Home Hoy ya está lista para conectarse a ${terminology.agendaLabel.toLowerCase()} completa.`}
+          description="La próxima actividad aparecerá aquí."
         />
       )}
 
@@ -174,9 +169,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-  },
-  metricsGrid: {
-    gap: spacing.md,
   },
   sectionTitle: {
     color: colors.ink,

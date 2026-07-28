@@ -13,6 +13,7 @@ type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 const iconMap: Record<IconName, IoniconName> = {
   home: 'home-outline',
+  chart: 'bar-chart-outline',
   calendar: 'calendar-outline',
   receipt: 'receipt-outline',
   bell: 'notifications-outline',

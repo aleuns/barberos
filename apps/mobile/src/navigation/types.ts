@@ -13,6 +13,7 @@ export type MainTabParamList = {
   HomeToday: undefined;
   AgendaFlow: NavigatorScreenParams<AgendaStackParamList> | undefined;
   ClientsFlow: NavigatorScreenParams<ClientsStackParamList> | undefined;
+  Summary: undefined;
 };
 
 export type ClientsStackParamList = {

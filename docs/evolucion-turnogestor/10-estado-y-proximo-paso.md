@@ -4,6 +4,16 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Tanda Mobile Home A — Resumen
+
+Sobre `main`, con cambios locales previos y sin rama, commit, push, PR ni deploy, Inicio queda enfocado en la operación diaria y `Resumen` pasa a ser un cuarto tab estable. Home conserva contexto, síntesis compacta del día, acciones rápidas, hasta tres próximas atenciones y alertas sólo cuando existen; las métricas de actividad, ventas o cobros, caja y stock se muestran en una pantalla compacta y se filtran por permisos de dominio.
+
+Mobile reutiliza `GET /api/dashboard` mediante un adaptador tipado. La actividad del día usa los turnos Argentina-locales de Home para evitar el desfase de fecha del servidor; no se modificaron backend, Prisma ni migraciones.
+
+Validación local: typecheck mobile correcto, pruebas focales 8/8, Samsung S24 con perfil salón Owner y smoke Kinesiología Owner local en 390/430 px. Inicio y Resumen no presentan overflow horizontal; el perfil consulta usa `Consultas`, `Solicitudes de consulta` y `Cobros`, y no ofrece `Nueva venta`. La fixture fue eliminada con cuenta, usuario y Barberías en cero. No se crearon datos operativos ni se mutó producción.
+
+Estado: **VALIDACIÓN LOCAL**. Tanda B no comenzó y queda detenida hasta revisar y cerrar esta tanda. Detalle en [Línea 15](./lineas-de-trabajo/15-home-resumen-mobile.md).
+
 ## ProductProfile vertical completo en mobile
 
 Sobre `main@5e29141`, sin rama, commit ni push, `ResolvedProductProfile` agrega venta/cobro, caja, solicitudes de reserva, etiqueta de agenda y labels/subtitles de acciones rápidas. Se preservan los IDs de `navigation.quickActions`; las pantallas mobile consumen copy resuelto y no infieren reglas desde área o especialidad.

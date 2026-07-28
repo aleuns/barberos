@@ -15,6 +15,7 @@ import { CustomerDetailScreen } from '../screens/CustomerDetailScreen';
 import { HomeTodayScreen } from '../screens/HomeTodayScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { QuickSaleScreen } from '../screens/QuickSaleScreen';
+import { SummaryScreen } from '../screens/SummaryScreen';
 import { getMobileTerminology } from '../lib/mobileTerminology';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFIcon } from '../ui/BFIcon';
@@ -66,6 +67,7 @@ function MainTabs() {
   const parsedRole = userRoleSchema.safeParse(activeMembership?.rol);
   const canOpenAgenda = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'appointments');
   const canOpenCustomers = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'customers');
+  const canOpenSummary = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'dashboard');
   const terminology = getMobileTerminology(session?.account?.productProfile);
 
   return (
@@ -114,6 +116,16 @@ function MainTabs() {
           options={{
             tabBarLabel: terminology.customerPlural,
             tabBarIcon: ({ color, size }) => <BFIcon color={color} name="user" size={size} />,
+          }}
+        />
+      ) : null}
+      {canOpenSummary ? (
+        <Tabs.Screen
+          component={SummaryScreen}
+          name="Summary"
+          options={{
+            tabBarLabel: 'Resumen',
+            tabBarIcon: ({ color, size }) => <BFIcon color={color} name="chart" size={size} />,
           }}
         />
       ) : null}
