@@ -57,6 +57,7 @@ export function buildCommercialRegisterHref(
     plan?: AccountPlan;
     baseUrl?: string;
     campaignCode?: string | null;
+    areaSlug?: string | null;
     specialtySlug?: string | null;
     acquisitionSiteId?: PublicMarketingSiteId | null;
     prospectId?: string | null;
@@ -71,9 +72,11 @@ export function buildCommercialRegisterHref(
   const currentAttribution = resolveCurrentAttribution();
   const registerUrl = new URL(buildRegisterPath({
     plan: options?.plan ?? 'PROFESSIONAL',
+    step: 'specialty',
     referralCode: options?.referralCode ?? currentAttribution.referralCode,
     benefitCode: options?.benefitCode ?? currentAttribution.benefitCode ?? landingCommercialBenefitCode,
     campaignCode: options?.campaignCode ?? currentAttribution.campaignCode,
+    areaSlug: options?.areaSlug,
     specialtySlug: options?.specialtySlug ?? currentAttribution.specialtySlug,
     acquisitionSiteId: options?.acquisitionSiteId ?? currentAttribution.acquisitionSiteId ?? marketingSiteId,
     prospectId: options?.prospectId ?? currentAttribution.prospectId,

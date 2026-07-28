@@ -14,17 +14,15 @@ const authState = {
     plan: 'INITIAL',
     effectivePlan: 'MULTI_BRANCH',
     productProfile: {
-      configuration: {
-        terminology: {
-          customer: { singular: 'Cliente', plural: 'Clientes' },
-          professional: { singular: 'Barbero', plural: 'Barberos' },
-          appointment: { singular: 'Turno', plural: 'Turnos' },
-          service: { singular: 'Servicio', plural: 'Servicios' },
-          sale: { singular: 'Venta', plural: 'Ventas' },
-          cash: { singular: 'Caja', plural: 'Caja' },
-          bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
-          agenda: { label: 'Agenda' },
-        },
+      terminology: {
+        customer: { singular: 'Cliente', plural: 'Clientes' },
+        professional: { singular: 'Barbero', plural: 'Barberos' },
+        appointment: { singular: 'Turno', plural: 'Turnos' },
+        service: { singular: 'Servicio', plural: 'Servicios' },
+        sale: { singular: 'Venta', plural: 'Ventas' },
+        cash: { singular: 'Caja', plural: 'Caja' },
+        bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+        agenda: { label: 'Agenda' },
       },
       specialty: {
         id: 'specialty_1',
@@ -103,17 +101,15 @@ describe('OnboardingPage', () => {
       plan: 'INITIAL',
       effectivePlan: 'MULTI_BRANCH',
       productProfile: {
-        configuration: {
-          terminology: {
-            customer: { singular: 'Cliente', plural: 'Clientes' },
-            professional: { singular: 'Barbero', plural: 'Barberos' },
-            appointment: { singular: 'Turno', plural: 'Turnos' },
-            service: { singular: 'Servicio', plural: 'Servicios' },
-            sale: { singular: 'Venta', plural: 'Ventas' },
-            cash: { singular: 'Caja', plural: 'Caja' },
-            bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
-            agenda: { label: 'Agenda' },
-          },
+        terminology: {
+          customer: { singular: 'Cliente', plural: 'Clientes' },
+          professional: { singular: 'Barbero', plural: 'Barberos' },
+          appointment: { singular: 'Turno', plural: 'Turnos' },
+          service: { singular: 'Servicio', plural: 'Servicios' },
+          sale: { singular: 'Venta', plural: 'Ventas' },
+          cash: { singular: 'Caja', plural: 'Caja' },
+          bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+          agenda: { label: 'Agenda' },
         },
         specialty: {
           id: 'specialty_1',
@@ -209,17 +205,15 @@ describe('OnboardingPage', () => {
       plan: 'INITIAL',
       effectivePlan: 'PROFESSIONAL',
       productProfile: {
-        configuration: {
-          terminology: {
-            customer: { singular: 'Paciente', plural: 'Pacientes' },
-            professional: { singular: 'Profesional', plural: 'Profesionales' },
-            appointment: { singular: 'Consulta', plural: 'Consultas' },
-            service: { singular: 'Prestación', plural: 'Prestaciones' },
-            sale: { singular: 'Cobro', plural: 'Cobros' },
-            cash: { singular: 'Caja', plural: 'Caja' },
-            bookingRequest: { singular: 'Solicitud de consulta', plural: 'Solicitudes de consulta' },
-            agenda: { label: 'Agenda' },
-          },
+        terminology: {
+          customer: { singular: 'Paciente', plural: 'Pacientes' },
+          professional: { singular: 'Profesional', plural: 'Profesionales' },
+          appointment: { singular: 'Consulta', plural: 'Consultas' },
+          service: { singular: 'Prestación', plural: 'Prestaciones' },
+          sale: { singular: 'Cobro', plural: 'Cobros' },
+          cash: { singular: 'Caja', plural: 'Caja' },
+          bookingRequest: { singular: 'Solicitud de consulta', plural: 'Solicitudes de consulta' },
+          agenda: { label: 'Agenda' },
         },
         specialty: {
           id: 'specialty_2',

@@ -1,5 +1,6 @@
 import { Scissors } from 'lucide-react';
-import { appLoginUrl, appRegisterUrl, productName } from '../data/config';
+import { appLoginUrl, productName } from '../data/config';
+import { buildCommercialRegisterHref } from '../data/register';
 
 type LegalSection = {
   title: string;
@@ -175,7 +176,7 @@ function LegalHeader({ title, eyebrow, description }: { title: string; eyebrow: 
         </a>
 
         <div className="hidden items-center gap-3 sm:flex">
-          <a href={appRegisterUrl} className="rounded-full border border-gold/40 px-5 py-2.5 text-sm font-semibold text-ivory transition hover:border-gold hover:bg-gold/10">
+          <a href={buildCommercialRegisterHref()} className="rounded-full border border-gold/40 px-5 py-2.5 text-sm font-semibold text-ivory transition hover:border-gold hover:bg-gold/10">
             Probar gratis
           </a>
           <a href={appLoginUrl} className="rounded-full bg-gold px-5 py-2.5 text-sm font-semibold text-obsidian transition hover:bg-sand">

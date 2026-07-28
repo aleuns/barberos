@@ -293,9 +293,11 @@ export function buildRegisterPlanParam(plan: z.infer<typeof accountPlanSchema>) 
 
 export function buildRegisterPath(options: {
   plan: z.infer<typeof accountPlanSchema>;
+  step?: 'specialty' | 'account';
   referralCode?: string | null;
   benefitCode?: string | null;
   campaignCode?: string | null;
+  areaSlug?: string | null;
   specialtySlug?: string | null;
   acquisitionSiteId?: PublicMarketingSiteId | null;
   prospectId?: string | null;
@@ -322,6 +324,11 @@ export function buildRegisterPath(options: {
   const campaignCode = normalizeMarketingCampaignCode(options.campaignCode ?? '');
   if (campaignCode) {
     params.set('campaign', campaignCode);
+  }
+
+  const areaSlug = normalizeSpecialtySlug(options.areaSlug);
+  if (areaSlug) {
+    params.set('area', areaSlug);
   }
 
   const specialtySlug = normalizeSpecialtySlug(options.specialtySlug);
@@ -369,7 +376,7 @@ export function buildRegisterPath(options: {
     params.set('fbclid', fbclid);
   }
 
-  return `/register?${params.toString()}`;
+  return `/register${options.step === 'specialty' ? '/specialty' : ''}?${params.toString()}`;
 }
 
 function normalizeMarketingLandingPath(value?: string | null) {
@@ -487,6 +494,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
   const referralCode = normalizeReferralCode(params.get('ref') ?? '');
   const benefitCode = normalizeBenefitCode(params.get('code') ?? params.get('promo') ?? '');
   const campaignCode = normalizeMarketingCampaignCode(params.get('campaign') ?? params.get('utm_campaign') ?? '');
+  const areaSlug = normalizeSpecialtySlug(params.get('area'));
   const specialtySlug = normalizeSpecialtySlug(params.get('specialty'));
   const acquisitionSiteId = resolvePublicMarketingSiteById(params.get('site'))?.id ?? null;
   const prospectId = params.get('prospect')?.trim() ?? '';
@@ -503,6 +511,7 @@ export function resolveRegisterEntry(search: string | URLSearchParams) {
     referralCode,
     benefitCode,
     campaignCode,
+    areaSlug,
     specialtySlug,
     acquisitionSiteId,
     prospectId,

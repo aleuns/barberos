@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { resolveRegisterEntry } from '@barberos/shared';
 import type { PublicSpecialtyArea } from '@barberos/api-client';
-import { buildRegisterAttribution, resolvePostRegisterDestination, resolveRegisterSpecialtySelection } from './RegisterPage';
+import { buildRegisterAttribution, resolvePostRegisterDestination } from './RegisterPage';
+import { resolveRegisterSpecialtySelection, scopeRegisterSpecialtyAreas } from '../lib/registerSpecialties';
 
 describe('resolvePostRegisterDestination', () => {
   it('usa accessDecision para enviar al onboarding cuando puede acceder aunque la suscripcion legacy diga lo contrario', () => {
@@ -85,6 +86,7 @@ describe('buildRegisterAttribution', () => {
       referralCode: 'ACTIVO60',
       benefitCode: 'LANDING30',
       campaignCode: 'SEO_DEPILACION_CERA',
+      areaSlug: undefined,
       specialtySlug: 'depilacion-cera',
       acquisitionSiteId: 'salon',
       prospectId: undefined,
@@ -108,7 +110,7 @@ describe('resolveRegisterSpecialtySelection', () => {
       displayOrder: 10,
       specialties: [
         { id: 'spec-barberia', areaId: 'area-salon', slug: 'barberia', name: 'Barbería', pluralName: null, summary: null, displayOrder: 10 },
-        { id: 'spec-cera', areaId: 'area-salon', slug: 'depilacion-cera', name: 'Depilación con cera', pluralName: null, summary: null, displayOrder: 20 },
+        { id: 'spec-cera', areaId: 'area-salon', slug: 'depilacion-con-cera', name: 'Depilación con cera', pluralName: null, summary: null, displayOrder: 20 },
       ],
     },
     {
@@ -126,20 +128,24 @@ describe('resolveRegisterSpecialtySelection', () => {
   it('prioriza la especialidad pedida cuando llega desde una landing específica', () => {
     expect(resolveRegisterSpecialtySelection({
       areas,
-      specialtySlug: 'depilacion-cera',
+      specialtySlug: 'depilacion-con-cera',
     })).toEqual({
       areaSlug: 'estetica-y-bienestar',
-      specialtySlug: 'depilacion-cera',
+      specialtySlug: 'depilacion-con-cera',
     });
   });
 
-  it('usa la primera opción disponible cuando no llega especialidad en la URL', () => {
+  it('no autoselecciona una especialidad cuando la URL no trae intención previa', () => {
     expect(resolveRegisterSpecialtySelection({
       areas,
       specialtySlug: null,
     })).toEqual({
-      areaSlug: 'estetica-y-bienestar',
-      specialtySlug: 'barberia',
+      areaSlug: null,
+      specialtySlug: null,
     });
+  });
+
+  it('limita el catálogo de site=salon a sus áreas compatibles', () => {
+    expect(scopeRegisterSpecialtyAreas(areas, 'salon').map((area) => area.slug)).toEqual(['estetica-y-bienestar']);
   });
 });

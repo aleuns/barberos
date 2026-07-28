@@ -92,7 +92,7 @@ describe('Landing referral CTA', () => {
     const url = new URL(href);
 
     expect(url.origin).toBe('https://app.turnogestor.com');
-    expect(url.pathname).toBe('/register');
+    expect(url.pathname).toBe('/register/specialty');
     expect(url.searchParams.get('plan')).toBe('pro');
     expect(url.searchParams.get('code')).toBe('LANDING30');
     expect(resolveRegisterEntry(url.searchParams).plan).toBe('PROFESSIONAL');
@@ -133,7 +133,7 @@ describe('Landing referral CTA', () => {
   });
 
   it('preserva specialty hacia registro desde la landing comercial', async () => {
-    window.history.replaceState({}, '', '/especialidades/depilacion-cera?specialty=depilacion-cera&campaign=SEO_DEPILACION_CERA&code=LANDING30');
+    window.history.replaceState({}, '', '/especialidades/depilacion-con-cera?specialty=depilacion-con-cera&campaign=SEO_DEPILACION_CERA&code=LANDING30');
 
     render(<App />);
 
@@ -143,13 +143,13 @@ describe('Landing referral CTA', () => {
     expect(href).not.toBeNull();
 
     const url = new URL(href!);
-    expect(url.searchParams.get('specialty')).toBe('depilacion-cera');
+    expect(url.searchParams.get('specialty')).toBe('depilacion-con-cera');
     expect(url.searchParams.get('campaign')).toBe('SEO_DEPILACION_CERA');
     expect(url.searchParams.get('code')).toBe('LANDING30');
   });
 
   it('infiera specialty desde el pathname cuando la landing de especialidad no trae query specialty', async () => {
-    window.history.replaceState({}, '', '/especialidades/depilacion-cera?campaign=SEO_DEPILACION_CERA&code=LANDING30');
+    window.history.replaceState({}, '', '/especialidades/depilacion-con-cera?campaign=SEO_DEPILACION_CERA&code=LANDING30');
 
     render(<App />);
 
@@ -159,7 +159,7 @@ describe('Landing referral CTA', () => {
     expect(href).not.toBeNull();
 
     const url = new URL(href!);
-    expect(url.searchParams.get('specialty')).toBe('depilacion-cera');
+    expect(url.searchParams.get('specialty')).toBe('depilacion-con-cera');
     expect(url.searchParams.get('campaign')).toBe('SEO_DEPILACION_CERA');
     expect(url.searchParams.get('code')).toBe('LANDING30');
   });

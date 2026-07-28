@@ -16,6 +16,7 @@ import { PaymentPendingPage } from './pages/PaymentPendingPage';
 import { PaymentSuspendedPage } from './pages/PaymentSuspendedPage';
 import { PaymentSuccessPage } from './pages/PaymentSuccessPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { SpecialtyStartPage } from './pages/SpecialtyStartPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ClientesPage } from './pages/ClientesPage';
 import { BarberosPage } from './pages/BarberosPage';
@@ -247,8 +248,8 @@ function shouldTrackMetaPath(pathname: string, hostLandingSlug: string | null) {
   }
 
   return pathname === '/login'
-    || pathname === '/register'
-    || pathname === '/registro'
+    || pathname.startsWith('/register')
+    || pathname.startsWith('/registro')
     || pathname.startsWith('/payment/')
     || pathname.startsWith('/landing/')
     || pathname.startsWith('/turnos/')
@@ -293,6 +294,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/smoke-login" element={smokeLoginEnabled && SmokeLoginPage ? <Suspense fallback={<div className="grid min-h-screen place-items-center text-stone-500">Cargando...</div>}><SmokeLoginPage /></Suspense> : <Navigate to="/login" replace />} />
+        <Route path="/register/specialty" element={<SpecialtyStartPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/registro" element={<RegisterPage />} />
         <Route path="/payment/success" element={<PaymentSuccessPage />} />

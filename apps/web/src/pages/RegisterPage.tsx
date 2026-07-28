@@ -1,50 +1,13 @@
-import type { PublicSpecialty, PublicSpecialtyArea } from '@barberos/api-client';
-import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, publicMarketingSiteSupportsArea, resolvePublicMarketingSiteById, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { minimumRegisterSpecialtyFallback } from '../lib/registerSpecialties';
 import { useAuth } from '../lib/auth';
 import { describeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
 
 const publicProfessionalTrialBenefitCode = 'LANDING30';
-
-const specialtyPrioritySlugs = [
-  'barberia',
-  'peluqueria',
-  'manicuria-y-unas',
-  'pedicuria',
-  'pestanas-y-cejas',
-  'depilacion-con-cera',
-  'estetica',
-  'cosmetologia',
-  'kinesiologia',
-  'psicologia',
-  'nutricion',
-  'fonoaudiologia',
-  'terapia-ocupacional',
-] as const;
-
-const specialtyPriority = new Map<string, number>(specialtyPrioritySlugs.map((slug, index) => [slug, index]));
-
-const minimumSpecialtyFallback: PublicSpecialtyArea[] = [
-  {
-    id: 'fallback-salon',
-    slug: 'estetica-y-bienestar',
-    name: 'Salón',
-    description: 'Belleza y cuidado personal',
-    displayOrder: 10,
-    specialties: [{ id: 'fallback-barberia', areaId: 'fallback-salon', slug: 'barberia', name: 'Barbería', pluralName: null, summary: null, displayOrder: 10 }],
-  },
-  {
-    id: 'fallback-consulta',
-    slug: 'salud',
-    name: 'Consulta',
-    description: 'Profesionales de salud',
-    displayOrder: 20,
-    specialties: [{ id: 'fallback-kinesiologia', areaId: 'fallback-consulta', slug: 'kinesiologia', name: 'Kinesiología', pluralName: null, summary: null, displayOrder: 10 }],
-  },
-];
 
 type RegisterAccessDecision = {
   canAccessDashboard: boolean;
@@ -122,6 +85,7 @@ export function buildRegisterAttribution(entry: ReturnType<typeof resolveRegiste
     referralCode: entry.referralCode || undefined,
     benefitCode: entry.benefitCode || undefined,
     campaignCode: entry.campaignCode || undefined,
+    areaSlug: entry.areaSlug || undefined,
     specialtySlug: entry.specialtySlug || undefined,
     acquisitionSiteId: entry.acquisitionSiteId || undefined,
     prospectId: entry.prospectId || undefined,
@@ -134,43 +98,36 @@ export function buildRegisterAttribution(entry: ReturnType<typeof resolveRegiste
   };
 }
 
-function prioritizeSpecialtyAreas(areas: readonly PublicSpecialtyArea[]) {
-  return areas
-    .map((area) => ({
-      ...area,
-      specialties: [...area.specialties].sort((left, right) => {
-        const leftPriority = specialtyPriority.get(left.slug) ?? Number.MAX_SAFE_INTEGER;
-        const rightPriority = specialtyPriority.get(right.slug) ?? Number.MAX_SAFE_INTEGER;
-        return leftPriority - rightPriority || left.displayOrder - right.displayOrder || left.name.localeCompare(right.name, 'es');
-      }),
-    }))
-    .sort((left, right) => left.displayOrder - right.displayOrder || left.name.localeCompare(right.name, 'es'));
-}
+type RegisterDraft = {
+  nombre: string;
+  apellido: string;
+  email: string;
+  telefono: string;
+  businessName: string;
+  countryCode: string;
+  plan: AccountPlan;
+  password: string;
+  referralCode: string;
+  benefitCode: string;
+};
 
-function resolveSpecialtyAreasFallback(acquisitionSiteId?: string) {
-  const site = resolvePublicMarketingSiteById(acquisitionSiteId);
-  if (!site) {
-    return minimumSpecialtyFallback;
+type RegisterLocationState = {
+  registerDraft?: RegisterDraft;
+  initialConfiguration?: {
+    areaName: string;
+    specialtyName: string;
+  };
+};
+
+function resolveConfigurationLabel(areaSlug?: string, specialtySlug?: string, initialConfiguration?: RegisterLocationState['initialConfiguration']) {
+  if (initialConfiguration) {
+    return `${initialConfiguration.areaName} · ${initialConfiguration.specialtyName}`;
   }
 
-  return minimumSpecialtyFallback.filter((area) => publicMarketingSiteSupportsArea(site, area.slug));
-}
-
-export function resolveRegisterSpecialtySelection(params: {
-  areas: readonly PublicSpecialtyArea[];
-  specialtySlug?: string | null;
-}) {
-  const selectedArea = params.areas.find((area) => area.specialties.some((specialty) => specialty.slug === params.specialtySlug))
-    ?? params.areas[0]
-    ?? null;
-  const selectedSpecialty = selectedArea?.specialties.find((specialty) => specialty.slug === params.specialtySlug)
-    ?? selectedArea?.specialties[0]
-    ?? null;
-
-  return {
-    areaSlug: selectedArea?.slug ?? null,
-    specialtySlug: selectedSpecialty?.slug ?? null,
-  };
+  const area = minimumRegisterSpecialtyFallback.find((candidate) => candidate.slug === areaSlug
+    || candidate.specialties.some((specialty) => specialty.slug === specialtySlug));
+  const specialty = area?.specialties.find((candidate) => candidate.slug === specialtySlug);
+  return specialty ? `${area?.name} · ${specialty.name}` : specialtySlug?.replace(/-/g, ' ') ?? '';
 }
 
 export function RegisterPage() {
@@ -186,29 +143,24 @@ export function RegisterPage() {
   const initialReferralCode = registerEntry.referralCode;
   const initialBenefitCode = registerEntry.benefitCode;
   const isPublicProfessionalTrial = selectedPlan === 'PROFESSIONAL' && initialBenefitCode === publicProfessionalTrialBenefitCode;
-  const [form, setForm] = useState<{
-    nombre: string;
-    apellido: string;
-    email: string;
-    telefono: string;
-    businessName: string;
-    countryCode: string;
-    plan: AccountPlan;
-    password: string;
-    referralCode: string;
-    benefitCode: string;
-  }>({
-    nombre: '',
-    apellido: '',
-    email: '',
-    telefono: '',
-    businessName: '',
-    countryCode: DEFAULT_BILLING_COUNTRY,
-    plan: (selectedPlan ?? 'INITIAL') as AccountPlan,
-    password: '',
-    referralCode: initialReferralCode,
-    benefitCode: initialBenefitCode,
-  });
+  const locationState = location.state as RegisterLocationState | null;
+  const configurationLabel = resolveConfigurationLabel(
+    registerAttribution.areaSlug,
+    registerAttribution.specialtySlug,
+    locationState?.initialConfiguration,
+  );
+  const [form, setForm] = useState<RegisterDraft>(() => ({
+    nombre: locationState?.registerDraft?.nombre ?? '',
+    apellido: locationState?.registerDraft?.apellido ?? '',
+    email: locationState?.registerDraft?.email ?? '',
+    telefono: locationState?.registerDraft?.telefono ?? '',
+    businessName: locationState?.registerDraft?.businessName ?? '',
+    countryCode: locationState?.registerDraft?.countryCode ?? DEFAULT_BILLING_COUNTRY,
+    plan: locationState?.registerDraft?.plan ?? selectedPlan ?? 'PROFESSIONAL',
+    password: locationState?.registerDraft?.password ?? '',
+    referralCode: locationState?.registerDraft?.referralCode ?? initialReferralCode,
+    benefitCode: locationState?.registerDraft?.benefitCode ?? initialBenefitCode,
+  }));
   const [error, setError] = useState('');
   const [errorAction, setErrorAction] = useState<{ to: string; label: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -220,51 +172,9 @@ export function RegisterPage() {
   }>({ status: initialBenefitCode ? 'checking' : 'idle', message: '' });
   const [registerNotice, setRegisterNotice] = useState<{ tone: 'success' | 'warning'; message: string } | null>(null);
   const [invitationEditorOpen, setInvitationEditorOpen] = useState(false);
-  const [specialtyAreas, setSpecialtyAreas] = useState<PublicSpecialtyArea[]>(() => prioritizeSpecialtyAreas(resolveSpecialtyAreasFallback(registerAttribution.acquisitionSiteId)));
-  const [specialtyCatalogError, setSpecialtyCatalogError] = useState('');
-  const [selectedAreaSlug, setSelectedAreaSlug] = useState<string | null>(null);
-  const [selectedSpecialtySlug, setSelectedSpecialtySlug] = useState<string | null>(null);
   const metaDebug = import.meta.env.DEV;
 
   const activeInvitationCode = normalizeReferralCode(form.referralCode);
-  const selectedArea = specialtyAreas.find((area) => area.slug === selectedAreaSlug) ?? specialtyAreas[0] ?? null;
-  const selectedSpecialty = selectedArea?.specialties.find((specialty) => specialty.slug === selectedSpecialtySlug) ?? null;
-
-  function choosePlan(plan: AccountPlan) {
-    navigate(buildRegisterPath({
-      plan,
-      referralCode: initialReferralCode || undefined,
-      benefitCode: initialBenefitCode || undefined,
-      campaignCode: registerAttribution.campaignCode,
-      specialtySlug: registerAttribution.specialtySlug,
-      acquisitionSiteId: registerAttribution.acquisitionSiteId,
-      prospectId: registerAttribution.prospectId,
-      utmSource: registerAttribution.utmSource,
-      utmMedium: registerAttribution.utmMedium,
-      utmCampaign: registerAttribution.utmCampaign,
-      utmContent: registerAttribution.utmContent,
-      utmTerm: registerAttribution.utmTerm,
-      fbclid: registerAttribution.fbclid,
-    }));
-  }
-
-  function choosePublicProfessionalTrial() {
-    navigate(buildRegisterPath({
-      plan: 'PROFESSIONAL',
-      referralCode: initialReferralCode || undefined,
-      benefitCode: initialBenefitCode || publicProfessionalTrialBenefitCode,
-      campaignCode: registerAttribution.campaignCode,
-      specialtySlug: registerAttribution.specialtySlug,
-      acquisitionSiteId: registerAttribution.acquisitionSiteId,
-      prospectId: registerAttribution.prospectId,
-      utmSource: registerAttribution.utmSource,
-      utmMedium: registerAttribution.utmMedium,
-      utmCampaign: registerAttribution.utmCampaign,
-      utmContent: registerAttribution.utmContent,
-      utmTerm: registerAttribution.utmTerm,
-      fbclid: registerAttribution.fbclid,
-    }));
-  }
 
   function openInvitationEditor() {
     setInvitationEditorOpen(true);
@@ -301,107 +211,6 @@ export function RegisterPage() {
 
     setForm((current) => (current.benefitCode ? current : { ...current, benefitCode: initialBenefitCode }));
   }, [initialBenefitCode]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void api.get<{ items: PublicSpecialtyArea[] }>('/public/specialty-areas', {
-      params: registerAttribution.acquisitionSiteId
-        ? { site: registerAttribution.acquisitionSiteId }
-        : undefined,
-    })
-      .then((response) => {
-        if (cancelled) {
-          return;
-        }
-
-        const nextAreas = response.data.items?.length
-          ? prioritizeSpecialtyAreas(response.data.items)
-          : prioritizeSpecialtyAreas(resolveSpecialtyAreasFallback(registerAttribution.acquisitionSiteId));
-        setSpecialtyAreas(nextAreas);
-        setSpecialtyCatalogError('');
-      })
-      .catch(() => {
-        if (cancelled) {
-          return;
-        }
-
-        setSpecialtyAreas(prioritizeSpecialtyAreas(resolveSpecialtyAreasFallback(registerAttribution.acquisitionSiteId)));
-        setSpecialtyCatalogError('No pudimos cargar todas las especialidades. Podés continuar con un catálogo reducido.');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [registerAttribution.acquisitionSiteId]);
-
-  useEffect(() => {
-    const initialSelection = resolveRegisterSpecialtySelection({
-      areas: specialtyAreas,
-      specialtySlug: registerAttribution.specialtySlug,
-    });
-
-    setSelectedAreaSlug((current) => (
-      current && specialtyAreas.some((area) => area.slug === current)
-        ? current
-        : initialSelection.areaSlug
-    ));
-    setSelectedSpecialtySlug((current) => {
-      const area = specialtyAreas.find((item) => item.slug === (selectedAreaSlug ?? initialSelection.areaSlug)) ?? specialtyAreas[0] ?? null;
-      if (current && area?.specialties.some((specialty) => specialty.slug === current)) {
-        return current;
-      }
-
-      if (registerAttribution.specialtySlug && area?.specialties.some((specialty) => specialty.slug === registerAttribution.specialtySlug)) {
-        return registerAttribution.specialtySlug;
-      }
-
-      return area?.specialties[0]?.slug ?? null;
-    });
-  }, [registerAttribution.specialtySlug, selectedAreaSlug, specialtyAreas]);
-
-  useEffect(() => {
-    if (!hasExplicitPlanParam || !selectedPlan || !selectedSpecialtySlug) {
-      return;
-    }
-
-    const nextPath = buildRegisterPath({
-      plan: form.plan,
-      referralCode: initialReferralCode || undefined,
-      benefitCode: initialBenefitCode || undefined,
-      campaignCode: registerAttribution.campaignCode,
-      specialtySlug: selectedSpecialtySlug,
-      acquisitionSiteId: registerAttribution.acquisitionSiteId,
-      prospectId: registerAttribution.prospectId,
-      utmSource: registerAttribution.utmSource,
-      utmMedium: registerAttribution.utmMedium,
-      utmCampaign: registerAttribution.utmCampaign,
-      utmContent: registerAttribution.utmContent,
-      utmTerm: registerAttribution.utmTerm,
-      fbclid: registerAttribution.fbclid,
-    });
-
-    if (`${location.pathname}${location.search}` !== nextPath) {
-      navigate(nextPath, { replace: true });
-    }
-  }, [
-    form.plan,
-    initialBenefitCode,
-    initialReferralCode,
-    location.pathname,
-    location.search,
-    navigate,
-    registerAttribution.acquisitionSiteId,
-    registerAttribution.campaignCode,
-    registerAttribution.fbclid,
-    registerAttribution.prospectId,
-    registerAttribution.utmCampaign,
-    registerAttribution.utmContent,
-    registerAttribution.utmMedium,
-    registerAttribution.utmSource,
-    registerAttribution.utmTerm,
-    selectedSpecialtySlug,
-  ]);
 
   useEffect(() => {
     const normalizedCode = normalizeReferralCode(form.referralCode);
@@ -526,11 +335,6 @@ export function RegisterPage() {
     event.preventDefault();
     const trimmedEmail = form.email.trim();
 
-    if (!selectedSpecialty?.slug) {
-      setError('Elegí el área y la especialidad principal de tu cuenta.');
-      return;
-    }
-
     if (!isValidEmail(trimmedEmail)) {
       setError('Ingresá un email válido.');
       return;
@@ -556,7 +360,7 @@ export function RegisterPage() {
         referralCode: normalizeReferralCode(form.referralCode) || undefined,
         benefitCode: normalizeBenefitCode(form.benefitCode) || undefined,
         campaignCode: registerAttribution.campaignCode,
-        specialtySlug: selectedSpecialty.slug,
+        specialtySlug: registerAttribution.specialtySlug,
         acquisitionSiteId: registerAttribution.acquisitionSiteId,
         prospectId: registerAttribution.prospectId,
         utmSource: registerAttribution.utmSource,
@@ -622,51 +426,46 @@ export function RegisterPage() {
     navigate(`${location.pathname}${location.search}`, { replace: true });
   }
 
-  if (!hasExplicitPlanParam) {
-    return (
-      <div className="grid min-h-screen place-items-center bg-sand px-6">
-        <div className="w-full max-w-5xl rounded-[2rem] bg-white p-8 shadow-xl">
-          <p className="text-sm uppercase tracking-[0.3em] text-copper">Alta inicial</p>
-          <h1 className="mt-3 font-display text-4xl text-ink">Elegí tu plan para continuar</h1>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
-            Primero definí el plan comercial y después completás el alta. Si llegaste con un referido, lo conservamos automáticamente durante todo el proceso.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-3">
-            <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-              {initialReferralCode ? `Invitación ${initialReferralCode}` : 'Alta sin invitación'}
-            </div>
-            {initialBenefitCode ? (
-              <div className="inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
-                Promo {initialBenefitCode}
-              </div>
-            ) : null}
-          </div>
-          <div className="mt-8 grid gap-4 lg:grid-cols-3">
-            <button type="button" onClick={choosePublicProfessionalTrial} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
-              <p className="text-xs uppercase tracking-[0.18em] text-copper">Prueba gratis</p>
-              <h2 className="mt-3 font-display text-3xl text-ink">Professional</h2>
-              <p className="mt-3 text-sm leading-6 text-stone-600">Probá Professional por 30 días con acceso comercial completo y sin tarjeta para empezar.</p>
-              <p className="mt-5 text-sm font-semibold text-ink">Probar Professional gratis</p>
-            </button>
-            <button type="button" onClick={() => choosePlan('PROFESSIONAL')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
-              <p className="text-xs uppercase tracking-[0.18em] text-copper">Plan pago</p>
-              <h2 className="mt-3 font-display text-3xl text-ink">Profesional</h2>
-              <p className="mt-3 text-sm leading-6 text-stone-600">Para una barbería operativa con agenda, ventas, caja e inventario desde el primer día.</p>
-              <p className="mt-5 text-sm font-semibold text-ink">Continuar con Profesional</p>
-            </button>
-            <button type="button" onClick={() => choosePlan('MULTI_BRANCH')} className="rounded-[1.75rem] border border-stone-200 bg-stone-50 p-6 text-left transition hover:border-copper/40 hover:bg-white hover:shadow-lg">
-              <p className="text-xs uppercase tracking-[0.18em] text-copper">Escala</p>
-              <h2 className="mt-3 font-display text-3xl text-ink">Multi sucursal</h2>
-              <p className="mt-3 text-sm leading-6 text-stone-600">Pensado para operación con más de una sucursal y seguimiento centralizado.</p>
-              <p className="mt-5 text-sm font-semibold text-ink">Continuar con Multi sucursal</p>
-            </button>
-          </div>
-          <p className="mt-6 text-sm text-stone-600">
-            ¿Ya tienes cuenta? <Link className="text-copper" to="/login">Ingresar</Link>
-          </p>
-        </div>
-      </div>
-    );
+  function changeSpecialty() {
+    navigate(buildRegisterPath({
+      plan: form.plan,
+      step: 'specialty',
+      referralCode: normalizeReferralCode(form.referralCode) || undefined,
+      benefitCode: normalizeBenefitCode(form.benefitCode) || undefined,
+      campaignCode: registerAttribution.campaignCode,
+      areaSlug: registerAttribution.areaSlug,
+      specialtySlug: registerAttribution.specialtySlug,
+      acquisitionSiteId: registerAttribution.acquisitionSiteId,
+      prospectId: registerAttribution.prospectId,
+      utmSource: registerAttribution.utmSource,
+      utmMedium: registerAttribution.utmMedium,
+      utmCampaign: registerAttribution.utmCampaign,
+      utmContent: registerAttribution.utmContent,
+      utmTerm: registerAttribution.utmTerm,
+      fbclid: registerAttribution.fbclid,
+    }), {
+      state: { registerDraft: form },
+    });
+  }
+
+  if (!hasExplicitPlanParam || !registerAttribution.specialtySlug) {
+    return <Navigate to={buildRegisterPath({
+      plan: selectedPlan ?? 'PROFESSIONAL',
+      step: 'specialty',
+      referralCode: initialReferralCode || undefined,
+      benefitCode: initialBenefitCode || undefined,
+      campaignCode: registerAttribution.campaignCode,
+      areaSlug: registerAttribution.areaSlug,
+      specialtySlug: registerAttribution.specialtySlug,
+      acquisitionSiteId: registerAttribution.acquisitionSiteId,
+      prospectId: registerAttribution.prospectId,
+      utmSource: registerAttribution.utmSource,
+      utmMedium: registerAttribution.utmMedium,
+      utmCampaign: registerAttribution.utmCampaign,
+      utmContent: registerAttribution.utmContent,
+      utmTerm: registerAttribution.utmTerm,
+      fbclid: registerAttribution.fbclid,
+    })} replace />;
   }
 
   if (token) {
@@ -699,68 +498,20 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center bg-sand px-6">
+    <div className="min-h-screen bg-sand px-4 py-6 sm:px-6 sm:py-10">
       <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-[2rem] bg-white p-8 shadow-xl">
-        <p className="text-sm uppercase tracking-[0.3em] text-copper">{t('auth.register.eyebrow')}</p>
+        <p className="text-sm uppercase tracking-[0.3em] text-copper">Paso 2 de 2</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.register.title')}</h1>
-        <p className="mt-3 text-sm leading-6 text-stone-600">{isPublicProfessionalTrial ? 'Probás Professional gratis por 30 días.' : t('auth.register.subtitle')}</p>
+        <p className="mt-3 text-sm leading-6 text-stone-600">{isPublicProfessionalTrial ? 'Probás Professional gratis por 30 días.' : 'Completá tus datos para crear la cuenta.'}</p>
         <div className="mt-5 inline-flex rounded-full bg-stone-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-copper">
           {isPublicProfessionalTrial ? 'Acceso inicial: Professional' : `${t('auth.register.selectedPlan')}: ${t(`auth.register.plans.${form.plan}`)}`}
         </div>
-        {(initialReferralCode || initialBenefitCode) ? (
-          <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-copper">
-            {initialReferralCode ? <span className="rounded-full bg-stone-100 px-3 py-2">Invitación {initialReferralCode}</span> : null}
-            {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">{isPublicProfessionalTrial ? 'Promoción de 30 días gratis' : `Promo ${initialBenefitCode}`}</span> : null}
+        <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Configuración inicial</p>
+            <p className="mt-1 font-semibold text-ink">{configurationLabel}</p>
           </div>
-        ) : null}
-        <div className="mt-6 rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-stone-900">Actividad principal</p>
-              <p className="mt-1 text-xs leading-5 text-stone-500">La usamos para personalizar el onboarding, la terminología inicial y las sugerencias de servicios. Podés ajustarla ahora antes de crear la cuenta.</p>
-            </div>
-            {registerAttribution.acquisitionSiteId ? (
-              <span className="rounded-full bg-white px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">
-                Origen {registerAttribution.acquisitionSiteId}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {specialtyAreas.map((area) => (
-              <button
-                key={area.id}
-                type="button"
-                className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${selectedArea?.slug === area.slug ? 'border-copper bg-white text-copper shadow-sm' : 'border-stone-300 bg-transparent text-stone-600 hover:bg-white'}`}
-                onClick={() => {
-                  setSelectedAreaSlug(area.slug);
-                  setSelectedSpecialtySlug(area.specialties[0]?.slug ?? null);
-                }}
-              >
-                {area.name}
-              </button>
-            ))}
-          </div>
-          {selectedArea ? (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {selectedArea.specialties.map((specialty) => {
-                const isSelected = selectedSpecialtySlug === specialty.slug;
-
-                return (
-                  <button
-                    key={specialty.id}
-                    type="button"
-                    className={`rounded-[1.25rem] border p-4 text-left transition ${isSelected ? 'border-copper bg-white shadow-sm' : 'border-stone-200 bg-white/70 hover:border-copper/40 hover:bg-white'}`}
-                    onClick={() => setSelectedSpecialtySlug(specialty.slug)}
-                  >
-                    <p className="text-sm font-semibold text-stone-900">{specialty.name}</p>
-                    {specialty.summary ? <p className="mt-1 text-xs leading-5 text-stone-500">{specialty.summary}</p> : null}
-                    {isSelected ? <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">Especialidad seleccionada</p> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          {specialtyCatalogError ? <p className="mt-3 text-sm text-amber-700">{specialtyCatalogError}</p> : null}
+          <button type="button" className="shrink-0 text-sm font-semibold text-copper underline decoration-copper/40 underline-offset-4" onClick={changeSpecialty}>Cambiar</button>
         </div>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.firstNamePlaceholder')} value={form.nombre} onChange={(e) => setForm((c) => ({ ...c, nombre: e.target.value }))} />
@@ -774,7 +525,12 @@ export function RegisterPage() {
             ))}
           </select>
           <p className="-mt-1 text-xs leading-5 text-stone-500 md:col-span-2">Operación comercial actual: Argentina / {DEFAULT_BILLING_CURRENCY} / pesos argentinos. Superadmin puede seguir configurando otros países, pero en la web quedan inactivos por ahora.</p>
-          <div className="md:col-span-2">
+          <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="password" placeholder={t('auth.register.passwordPlaceholder')} value={form.password} onChange={(e) => setForm((c) => ({ ...c, password: e.target.value }))} />
+          <details className="md:col-span-2 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
+            <summary className="cursor-pointer text-sm font-semibold text-stone-900">Código de invitación o promocional</summary>
+            <p className="mt-1 text-xs leading-5 text-stone-500">Usalo sólo si recibiste una invitación, promoción o cortesía.</p>
+            <div className="mt-4 grid gap-4">
+          <div>
             {activeInvitationCode && !invitationEditorOpen ? (
               <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -827,7 +583,7 @@ export function RegisterPage() {
               </div>
             )}
           </div>
-          <div className="md:col-span-2">
+          <div>
             <p className="text-sm font-semibold text-stone-900">Código promocional o cortesía</p>
             <p className="mt-1 text-xs leading-5 text-stone-500">Usalo si recibiste días gratis, una campaña o una cortesía.</p>
             <input
@@ -844,7 +600,8 @@ export function RegisterPage() {
               </p>
             ) : null}
           </div>
-          <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="password" placeholder={t('auth.register.passwordPlaceholder')} value={form.password} onChange={(e) => setForm((c) => ({ ...c, password: e.target.value }))} />
+            </div>
+          </details>
         </div>
         {registerNotice ? (
           <p className={`mt-4 text-sm ${registerNotice.tone === 'success' ? 'text-emerald-700' : 'text-amber-700'}`}>

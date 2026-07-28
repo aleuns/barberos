@@ -61,7 +61,7 @@ export function OnboardingPage() {
   const [presetResult, setPresetResult] = useState<ApplyServicePresetResult | null>(null);
   const planBadge = resolveOnboardingPlanBadge(account, t);
   const specialty = account?.productProfile?.specialty ?? null;
-  const terminology = account?.productProfile?.configuration?.terminology;
+  const terminology = account?.productProfile?.terminology;
   const professionalSingular = terminology?.professional.singular ?? 'Profesional';
   const professionalPlural = terminology?.professional.plural ?? 'Profesionales';
   const serviceSingular = terminology?.service.singular ?? 'Servicio';

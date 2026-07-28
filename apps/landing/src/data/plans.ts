@@ -9,7 +9,6 @@ import {
   type PlanPriceCatalog,
   type PlanPriceBillingCycle,
 } from '@barberos/shared';
-import { appRegisterUrl } from './config';
 import { buildCommercialRegisterHref } from './register';
 
 export type LandingBillingCycle = PlanPriceBillingCycle;
@@ -180,10 +179,10 @@ function buildPlanHref(planId: LandingPlanId) {
   }
 
   if (planId === 'professional') {
-    return `${appRegisterUrl}?plan=professional`;
+    return buildCommercialRegisterHref({ plan: 'PROFESSIONAL' });
   }
 
-  return `${appRegisterUrl}?plan=multi`;
+  return buildCommercialRegisterHref({ plan: 'MULTI_BRANCH' });
 }
 
 export function buildLandingPlans(items?: LandingApiPlanItem[] | null) {
