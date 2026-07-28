@@ -17,6 +17,7 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { IncompleteSetupScreen } from '../screens/IncompleteSetupScreen';
 import { AccessBlockedScreen } from '../screens/AccessBlockedScreen';
+import { SuggestedServicesScreen } from '../screens/SuggestedServicesScreen';
 import { QuickSaleScreen } from '../screens/QuickSaleScreen';
 import { SummaryScreen } from '../screens/SummaryScreen';
 import { getMobileTerminology } from '../lib/mobileTerminology';
@@ -138,7 +139,7 @@ function MainTabs() {
 }
 
 export function RootNavigator() {
-  const { initialSetupInProgress, session, status } = useAuth();
+  const { initialSetupInProgress, session, status, suggestedServicesPreset } = useAuth();
   const { theme } = useBFTheme();
   const navigationTheme = useMemo(() => ({
     ...DefaultTheme,
@@ -181,6 +182,8 @@ export function RootNavigator() {
           <RootStack.Screen component={AccessBlockedScreen} name="AccessBlocked" />
         ) : sessionGate === 'incomplete-setup' ? (
           <RootStack.Screen component={IncompleteSetupScreen} name="IncompleteSetup" />
+        ) : suggestedServicesPreset ? (
+          <RootStack.Screen component={SuggestedServicesScreen} name="SuggestedServices" />
         ) : (
           <>
             <RootStack.Screen component={MainTabs} name="MainTabs" />

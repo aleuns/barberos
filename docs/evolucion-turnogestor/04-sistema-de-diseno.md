@@ -120,6 +120,8 @@ La corrección mobile de teclado incorpora `BFKeyboardAwareScrollView` como cont
 
 Mobile Onboarding A incorpora una composición wizard con consumidor real en `RegisterScreen`. Divide especialidad, identidad y negocio en tres decisiones; muestra un resumen antes de crear la cuenta y reutiliza `BFScreen` para el teclado. La recuperación de cuenta incompleta y el acceso bloqueado viven en rutas dedicadas, no debajo del formulario ni dentro de un modal. Crear cuenta, Continuar configuración y Cerrar sesión permanecen dentro del flujo desplazable.
 
+Mobile Onboarding B agrega `SuggestedServicesScreen` como ruta completa antes de Home, sin bottom navigation. La propuesta agrupa filas compactas por categoría, muestra duración y estado de precio, y mantiene Aplicar/Omitir al final del flujo seguro. Error conserva la misma pantalla con reintento y omisión; no abre formulario, modal ni edición inline.
+
 ### Principios obligatorios
 
 1. Una intención principal por pantalla.
@@ -179,6 +181,7 @@ El contrato completo de composición, declaración previa y criterio de cierre v
 - rol `STOCK` sin destino Clientes/Pacientes;
 - contratos UI foundation 8/8 y Clientes API 3/3.
 - onboarding mobile: wizard y rutas de recuperación en 390/430 px sin overflow horizontal; Barbería y Kinesiología contra API local; session gate y contratos de endpoints 10/10.
+- onboarding mobile B: sugerencias por categoría en 390/430 px, verticalización Servicios/Prestaciones, aplicar/omitir/error-reintento y suite focal combinada 18/18.
 - Agenda: rail de siete fechas con conteos reales, selección de un día con dos turnos y actualización de encabezado/lista en Android emulado; 360, 390 y 430 dp sin superposición.
 - teclado Samsung en S24 físico: búsqueda y alta rápida de cliente, monto y referencia de Venta rápida con input enfocado visible, acciones accesibles por scroll y restauración del layout al cerrar;
 - Venta rápida en 390 y 430 dp: bounds dentro del viewport, sin overflow horizontal; APK release y proceso Android sin crash fatal.

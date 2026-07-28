@@ -4,7 +4,7 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
-## Mobile Onboarding A
+## Mobile Onboarding A y B
 
 Mobile Onboarding A está implementado localmente sobre `main@da587e8`, sin rama, commit, push, PR ni deploy. Login incorpora Crear cuenta y un wizard de tres pasos para especialidad, datos personales y negocio. Reutiliza `GET /public/specialty-areas`, `POST /auth/register` y `POST /barberias`; no modifica backend, Prisma ni migraciones.
 
@@ -12,7 +12,11 @@ El bootstrap persiste una sesión recuperable, respeta `accessDecision`, crea Ba
 
 Validación local: typecheck mobile correcto; pruebas focales 10/10; Barbería completa en 390 px; Kinesiología en 430 px con interrupción controlada, recuperación y terminología Pacientes/consultas sin Nueva venta; sin overflow horizontal. Las dos fixtures se eliminaron y la verificación final dio cuenta 0, usuario 0 y Barberías 0. API y PostgreSQL fueron locales; producción no fue mutada.
 
-Estado: **VALIDACIÓN LOCAL**. Revisar el diff antes de autorizar commit o publicación. La aplicación de presets queda fuera de esta tanda y requiere una fase posterior al bootstrap. Detalle en [Línea 16](./lineas-de-trabajo/16-onboarding-mobile-minimo.md).
+Mobile Onboarding B agrega una ruta post-bootstrap de servicios o prestaciones sugeridas. Reutiliza el catálogo compartido como preview y `POST /servicios/presets/aplicar` con confirmación explícita. Se muestra sólo para la cuenta creada por el registro mobile actual mediante un marcador local por `accountId`; aplicar, omitir o login normal lo eliminan. El endpoint conserva comportamiento aditivo e idempotente y la pantalla mantiene reintento u omisión ante error.
+
+Validación B: typecheck mobile correcto; suite focal 18/18; Barbería en 390 px con seis servicios y segundo intento `existing: 6`; Kinesiología en 430 px con Consulta inicial y Control, sin copy de Barbería; omisión con cero servicios; falla controlada con sesión preservada y reintento exitoso. Cleanup final: cuentas, usuarios, Barberías, servicios y aplicaciones en cero. Producción no fue mutada.
+
+Estado: **VALIDACIÓN LOCAL**. Revisar el diff antes de autorizar commit o publicación. El siguiente paso es Mobile V1 QA final. Detalle en [Línea 16](./lineas-de-trabajo/16-onboarding-mobile-minimo.md).
 
 ## Tandas Mobile Home A y B
 

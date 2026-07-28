@@ -26,6 +26,7 @@ export type RootStackParamList = {
   Register: undefined;
   IncompleteSetup: undefined;
   AccessBlocked: undefined;
+  SuggestedServices: undefined;
   MainTabs: undefined;
   AppointmentCharge: { appointmentId: string };
   QuickSale: undefined;

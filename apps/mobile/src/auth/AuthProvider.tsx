@@ -1,7 +1,18 @@
 import type { CreateInitialBarberiaPayload, CurrentUserPayload, RegisterPayload, SessionPayload } from '@barberos/api-client';
+import type { ApplyServicePresetResult, ServicePreset } from '@barberos/shared';
 import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import { mobileApi } from '../api/mobileApi';
-import { clearSessionToken, loadSessionToken, saveSessionToken } from './sessionStorage';
+import {
+  clearSessionToken,
+  loadSessionToken,
+  saveSessionToken,
+} from './sessionStorage';
+import {
+  clearSuggestedServicesAccountId,
+  loadSuggestedServicesAccountId,
+  saveSuggestedServicesAccountId,
+} from './suggestedServicesStorage';
+import { resolvePendingServicePreset } from './suggestedServices';
 
 type AuthSession = SessionPayload;
 type AuthStatus = 'booting' | 'signed-out' | 'signed-in';
@@ -12,9 +23,12 @@ type AuthContextValue = {
   contextSelectionRequired: boolean;
   contextSelectionCompleted: boolean;
   initialSetupInProgress: boolean;
+  suggestedServicesPreset: ServicePreset | null;
   login: (input: { email: string; password: string }) => Promise<void>;
   registerAndBootstrap: (input: RegisterPayload, barberia: CreateInitialBarberiaPayload) => Promise<void>;
   completeInitialSetup: (barberia: CreateInitialBarberiaPayload) => Promise<void>;
+  applySuggestedServices: () => Promise<ApplyServicePresetResult>;
+  skipSuggestedServices: () => Promise<void>;
   logout: () => Promise<void>;
   selectBarberia: (barberiaId: string) => Promise<void>;
   selectSucursal: (sucursalId: string | null) => Promise<void>;
@@ -43,6 +57,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [contextSelectionCompleted, setContextSelectionCompleted] = useState(false);
   const [initialSetupInProgress, setInitialSetupInProgress] = useState(false);
+  const [suggestedServicesPreset, setSuggestedServicesPreset] = useState<ServicePreset | null>(null);
+
+  async function syncSuggestedServices(nextSession: AuthSession) {
+    try {
+      const pendingAccountId = await loadSuggestedServicesAccountId();
+      const preset = resolvePendingServicePreset(nextSession, pendingAccountId);
+      setSuggestedServicesPreset(preset);
+      if (pendingAccountId && !preset) {
+        await clearSuggestedServicesAccountId();
+      }
+    } catch {
+      setSuggestedServicesPreset(null);
+    }
+  }
 
   async function persistSession(nextSession: AuthSession) {
     mobileApi.httpClient.setAuthToken(nextSession.token);
@@ -52,11 +80,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setStatus('signed-in');
   }
 
-  async function bootstrapInitialBarberia(barberia: CreateInitialBarberiaPayload) {
+  async function bootstrapInitialBarberia(barberia: CreateInitialBarberiaPayload, markSuggestedServices = false) {
     const created = await mobileApi.onboardingClient.createInitialBarberia(barberia);
     mobileApi.httpClient.setAuthToken(created.token);
     const currentUser = await mobileApi.authClient.me();
-    await persistSession(createSessionFromCurrentUser(currentUser, created.token));
+    const nextSession = createSessionFromCurrentUser(currentUser, created.token);
+    await persistSession(nextSession);
+    if (markSuggestedServices && nextSession.account) {
+      const preset = resolvePendingServicePreset(nextSession, nextSession.account.id);
+      try {
+        if (preset) {
+          await saveSuggestedServicesAccountId(nextSession.account.id);
+        } else {
+          await clearSuggestedServicesAccountId();
+        }
+        setSuggestedServicesPreset(preset);
+      } catch {
+        setSuggestedServicesPreset(null);
+      }
+      return;
+    }
+    await syncSuggestedServices(nextSession);
   }
 
   async function completeInitialSetup(barberia: CreateInitialBarberiaPayload) {
@@ -78,7 +122,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      await bootstrapInitialBarberia(barberia);
+      await bootstrapInitialBarberia(barberia, true);
     } finally {
       setInitialSetupInProgress(false);
     }
@@ -99,6 +143,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setSession(nextSession);
     setContextSelectionCompleted(true);
     setStatus('signed-in');
+    await syncSuggestedServices(nextSession);
   }
 
   useEffect(() => {
@@ -126,6 +171,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         setSession(nextSession);
         setContextSelectionCompleted(true);
         setStatus('signed-in');
+        await syncSuggestedServices(nextSession);
       } catch {
         await clearSessionToken();
         mobileApi.httpClient.setAuthToken(null);
@@ -145,6 +191,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   async function login(input: { email: string; password: string }) {
+    await clearSuggestedServicesAccountId();
+    setSuggestedServicesPreset(null);
     let nextSession = await mobileApi.authClient.login(input);
     mobileApi.httpClient.setAuthToken(nextSession.token);
 
@@ -162,10 +210,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   async function logout() {
     await clearSessionToken();
+    await clearSuggestedServicesAccountId();
     mobileApi.httpClient.setAuthToken(null);
     setSession(null);
     setContextSelectionCompleted(true);
     setInitialSetupInProgress(false);
+    setSuggestedServicesPreset(null);
     setStatus('signed-out');
   }
 
@@ -191,6 +241,25 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setStatus('signed-in');
   }
 
+  async function applySuggestedServices() {
+    if (!suggestedServicesPreset) {
+      throw new Error('No hay sugerencias pendientes.');
+    }
+    const result = await mobileApi.servicesClient.applyPreset({
+      presetId: suggestedServicesPreset.id,
+      presetVersion: suggestedServicesPreset.version,
+      confirmed: true,
+    });
+    await clearSuggestedServicesAccountId();
+    setSuggestedServicesPreset(null);
+    return result;
+  }
+
+  async function skipSuggestedServices() {
+    await clearSuggestedServicesAccountId();
+    setSuggestedServicesPreset(null);
+  }
+
   const contextSelectionRequired = false;
 
   const value = useMemo<AuthContextValue>(() => ({
@@ -199,15 +268,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     contextSelectionRequired,
     contextSelectionCompleted,
     initialSetupInProgress,
+    suggestedServicesPreset,
     login,
     registerAndBootstrap,
     completeInitialSetup,
+    applySuggestedServices,
+    skipSuggestedServices,
     logout,
     selectBarberia,
     selectSucursal,
     confirmContextSelection: () => setContextSelectionCompleted(true),
     refreshSession,
-  }), [contextSelectionCompleted, contextSelectionRequired, initialSetupInProgress, session, status]);
+  }), [contextSelectionCompleted, contextSelectionRequired, initialSetupInProgress, session, status, suggestedServicesPreset]);
 
   return (
     <AuthContext.Provider value={value}>
