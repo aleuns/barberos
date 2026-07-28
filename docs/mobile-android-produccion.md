@@ -93,3 +93,46 @@ APK esperado:
 - Eso sirve para instalar y probar en un teléfono físico fuera de Play Store.
 - No es una configuración final para publicación en tienda.
 - El flujo local de emulador sigue usando `adb reverse` y `http://127.0.0.1:4000/api` como fallback de desarrollo.
+
+## Canal de distribución definido
+
+### Canal actual: QA interno por APK
+
+Mientras la variante release continúe firmada con `debug.keystore`, el APK se distribuye sólo por instalación directa a dispositivos autorizados del equipo. No debe publicarse, compartirse como descarga pública ni presentarse como build de tienda.
+
+Cada entrega interna debe registrar:
+
+- commit de origen;
+- `versionName` y `versionCode`;
+- SHA-256 del APK;
+- URL de API embebida;
+- dispositivo y resultado del smoke;
+- certificado firmante.
+
+### Canal oficial: Google Play Internal Testing
+
+El primer canal oficial será Google Play Internal Testing. Después de validarlo allí, se podrá promover el mismo artefacto a Closed Testing y posteriormente a producción.
+
+Antes de subir a Play Console se requiere:
+
+1. configurar Play App Signing y una upload key release fuera del repositorio;
+2. retirar `debug.keystore` de la variante release;
+3. incrementar `versionCode` en cada entrega;
+4. generar un Android App Bundle (`.aab`) firmado;
+5. completar ficha, política de privacidad, Data safety y acceso para revisión;
+6. validar actualización sobre una instalación anterior y smoke contra producción.
+
+No se usará el APK firmado con debug como canal para clientes. Tampoco se adopta distribución por mensajería o enlaces públicos como mecanismo oficial de actualización.
+
+## Último release QA
+
+Validación local del 2026-07-28 sobre `main@65fc855`:
+
+- APK: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`;
+- package: `fashion.barberos.mobile`;
+- versión: `0.7.0` (`versionCode 1`);
+- API: `https://api.turnogestor.com/api`;
+- SHA-256: `7ab2fc1b3b9d3099cc110cd7162857a5c791d1470fb9c49f39c0484db46c6fb7`;
+- firma: Android Debug, APK Signature Scheme v2;
+- instalación: Samsung S24 `SM-S928B`, correcta;
+- smoke sólo lectura: Home, Agenda, Clientes y Resumen, sin crash ni mutaciones.

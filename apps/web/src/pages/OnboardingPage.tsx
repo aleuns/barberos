@@ -11,6 +11,10 @@ const totalSteps = 5;
 
 type OnboardingAccountPlan = 'INITIAL' | 'PROFESSIONAL' | 'MULTI_BRANCH';
 
+function toLowerLabel(value: string) {
+  return value.charAt(0).toLocaleLowerCase('es-AR') + value.slice(1);
+}
+
 export function resolveOnboardingPlanBadge(
   account: { plan: OnboardingAccountPlan; realPlan?: OnboardingAccountPlan | null; effectivePlan?: OnboardingAccountPlan | null } | null,
   t: (key: string, params?: Record<string, string | number>) => string,
@@ -57,6 +61,13 @@ export function OnboardingPage() {
   const [presetResult, setPresetResult] = useState<ApplyServicePresetResult | null>(null);
   const planBadge = resolveOnboardingPlanBadge(account, t);
   const specialty = account?.productProfile?.specialty ?? null;
+  const terminology = account?.productProfile?.configuration?.terminology;
+  const professionalSingular = terminology?.professional.singular ?? 'Profesional';
+  const professionalPlural = terminology?.professional.plural ?? 'Profesionales';
+  const serviceSingular = terminology?.service.singular ?? 'Servicio';
+  const servicePlural = terminology?.service.plural ?? 'Servicios';
+  const appointmentPlural = terminology?.appointment.plural ?? 'Turnos';
+  const appointmentLabel = terminology?.agenda.label ?? 'Agenda';
   const preset = useMemo(() => resolveServicePreset({
     areaSlug: specialty?.area.slug,
     specialtySlug: specialty?.slug,
@@ -64,13 +75,12 @@ export function OnboardingPage() {
   const presetCategories = useMemo(() => {
     const categories = new Map<string, typeof preset.services[number][] >();
     for (const service of preset.services) {
-      const category = service.category ?? 'Servicios sugeridos';
+      const category = service.category ?? `${servicePlural} sugeridos`;
       categories.set(category, [...(categories.get(category) ?? []), service]);
     }
     return [...categories.entries()];
-  }, [preset]);
+  }, [preset, servicePlural]);
   const hasPresetProposal = Boolean(specialty && preset.services.length > 0);
-  const nextStepAfterBasics = hasPresetProposal ? 4 : 5;
 
   useEffect(() => {
     if (completed && activeBarberiaId) {
@@ -92,12 +102,12 @@ export function OnboardingPage() {
 
   const summary = useMemo(
     () => [
-      { label: t('onboarding.summary.branchCreated'), value: createdBarberiaName || barberias.find((item) => item.id === activeBarberiaId)?.nombre || t('common.pending') },
-      { label: t('onboarding.summary.firstBarber'), value: createdBarberoName || t('common.notLoaded') },
-      { label: t('onboarding.summary.firstService'), value: createdServicioName || t('common.notLoaded') },
-      { label: 'Primer destino recomendado', value: 'Agenda diaria / Turnos' },
+      { label: 'Negocio y sucursal principal', value: createdBarberiaName || barberias.find((item) => item.id === activeBarberiaId)?.nombre || t('common.pending') },
+      { label: `Primer ${toLowerLabel(professionalSingular)}`, value: createdBarberoName || t('common.notLoaded') },
+      { label: `Primer ${toLowerLabel(serviceSingular)}`, value: createdServicioName || (presetResult ? `${presetResult.counts.created} ${toLowerLabel(servicePlural)} sugeridos` : t('common.notLoaded')) },
+      { label: 'Primer destino recomendado', value: `${appointmentLabel} / ${appointmentPlural}` },
     ],
-    [activeBarberiaId, barberias, createdBarberiaName, createdBarberoName, createdServicioName, t],
+    [activeBarberiaId, appointmentLabel, appointmentPlural, barberias, createdBarberiaName, createdBarberoName, createdServicioName, presetResult, professionalSingular, servicePlural, serviceSingular, t],
   );
 
   async function handleSkip() {
@@ -148,7 +158,7 @@ export function OnboardingPage() {
         updateDraft({ createdServicioName: servicioForm.nombre });
       }
 
-      setCurrentStep(nextStepAfterBasics);
+      setCurrentStep(5);
     } catch (saveError) {
       setError(humanizeApiError(saveError, { fallback: t('onboarding.basicDataFallback') }));
     } finally {
@@ -196,7 +206,7 @@ export function OnboardingPage() {
           <div className="space-y-6">
             <div>
               <h2 className="font-display text-3xl text-ink">{t('onboarding.welcomeTitle')}</h2>
-              <p className="mt-3 max-w-2xl text-stone-600">Dejá lista la estructura mínima para empezar a operar sin configurar todo ahora. En pocos pasos vas a poder usar la agenda y pasar al facturador cuando lo necesites.</p>
+              <p className="mt-3 max-w-2xl text-stone-600">Dejá lista la configuración mínima para empezar a operar sin cargar todo ahora. En pocos pasos vas a poder usar {appointmentLabel.toLocaleLowerCase('es-AR')}, sumar tu primer {toLowerLabel(professionalSingular)} y revisar los {toLowerLabel(servicePlural)} sugeridos para {specialty?.name ?? 'tu actividad'}.</p>
             </div>
             <label className="flex items-center gap-3 rounded-2xl bg-sand px-4 py-4 text-sm text-stone-700">
               <input type="checkbox" checked={skipTour} onChange={(event) => setSkipTour(event.target.checked)} />
@@ -220,8 +230,8 @@ export function OnboardingPage() {
         {currentStep === 2 ? (
           <form className="space-y-5" onSubmit={handleCreateBarberia}>
             <div>
-              <h2 className="font-display text-3xl text-ink">Creá tu espacio de trabajo</h2>
-              <p className="mt-2 text-stone-600">Primero dejá lista la barbería para que el sistema pueda abrir el contexto operativo correcto.</p>
+              <h2 className="font-display text-3xl text-ink">Completá los datos del negocio y tu sucursal principal</h2>
+              <p className="mt-2 text-stone-600">Primero dejamos listo el contexto operativo para abrir la cuenta con un negocio y una Sucursal inicial.</p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" placeholder={t('onboarding.branchNamePlaceholder')} value={barberiaForm.nombre} onChange={(e) => setBarberiaForm((c) => ({ ...c, nombre: e.target.value }))} required />
@@ -242,50 +252,12 @@ export function OnboardingPage() {
         ) : null}
 
         {currentStep === 3 ? (
-          <form className="space-y-5" onSubmit={handleCreateBasics}>
-            <div>
-              <h2 className="font-display text-3xl text-ink">Cargá lo mínimo para atender</h2>
-              <p className="mt-2 text-stone-600">Para usar la agenda necesitás al menos un barbero y un servicio. El resto lo podés completar más adelante.</p>
-            </div>
-            <div className="grid gap-6 xl:grid-cols-2">
-              <div className="space-y-3 rounded-3xl bg-sand p-5">
-                <h3 className="font-display text-2xl">{t('onboarding.firstBarberTitle')}</h3>
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.firstName')} value={barberoForm.nombre} onChange={(e) => setBarberoForm((c) => ({ ...c, nombre: e.target.value }))} />
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.lastName')} value={barberoForm.apellido} onChange={(e) => setBarberoForm((c) => ({ ...c, apellido: e.target.value }))} />
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.phone')} value={barberoForm.telefono} onChange={(e) => setBarberoForm((c) => ({ ...c, telefono: e.target.value }))} />
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.email')} value={barberoForm.email} onChange={(e) => setBarberoForm((c) => ({ ...c, email: e.target.value }))} />
-              </div>
-              <div className="space-y-3 rounded-3xl bg-sand p-5">
-                <h3 className="font-display text-2xl">{t('onboarding.firstServiceTitle')}</h3>
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('settingsPage.fields.name')} value={servicioForm.nombre} onChange={(e) => setServicioForm((c) => ({ ...c, nombre: e.target.value }))} />
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.category')} value={servicioForm.categoria} onChange={(e) => setServicioForm((c) => ({ ...c, categoria: e.target.value }))} />
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.durationMinutes')} type="number" value={servicioForm.duracionMinutos} onChange={(e) => setServicioForm((c) => ({ ...c, duracionMinutos: e.target.value }))} />
-                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.price')} type="number" value={servicioForm.precio} onChange={(e) => setServicioForm((c) => ({ ...c, precio: e.target.value }))} />
-              </div>
-            </div>
-            {error ? <p className="text-sm text-red-600">{error}</p> : null}
-            <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(2)}>
-                {t('common.actions.back')}
-              </button>
-              <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
-                Guardar y seguir
-              </button>
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(nextStepAfterBasics)}>
-                {t('common.actions.skipForNow')}
-              </button>
-            </div>
-          </form>
-        ) : null}
-
-        {currentStep === 4 ? (
           <div className="space-y-6">
             <div>
               <p className="text-sm font-semibold text-copper">{specialty?.name ?? 'Tu especialidad'}</p>
-              <h2 className="mt-1 font-display text-3xl text-ink">Servicios sugeridos para tu negocio</h2>
-              <p className="mt-2 max-w-3xl text-stone-600">Podés agregarlos ahora o seguir sin hacerlo. Son sugerencias editables y se crean sin precio configurado.</p>
+              <h2 className="mt-1 font-display text-3xl text-ink">Prepará tu configuración inicial</h2>
+              <p className="mt-2 max-w-3xl text-stone-600">Antes de cargar personas y precios, revisá el preset inicial para {toLowerLabel(specialty?.name ?? servicePlural)}. Podés aplicarlo ahora o seguir sin hacerlo.</p>
             </div>
-
             {hasPresetProposal ? (
               <div className="divide-y divide-stone-200 border-y border-stone-200">
                 {presetCategories.map(([category, services]) => (
@@ -303,12 +275,12 @@ export function OnboardingPage() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-600">Todavía no hay servicios sugeridos para esta especialidad. Podés cargarlos desde Servicios cuando quieras.</p>
+              <p className="rounded-2xl bg-stone-50 p-4 text-sm text-stone-600">Todavía no hay {toLowerLabel(servicePlural)} sugeridos para esta especialidad. Podés seguir y cargar la configuración inicial manualmente.</p>
             )}
 
             {presetResult ? (
               <div className="border-l-4 border-emerald-600 bg-emerald-50 px-5 py-4" role="status">
-                <p className="font-semibold text-emerald-900">Servicios procesados correctamente</p>
+                <p className="font-semibold text-emerald-900">{servicePlural} procesados correctamente</p>
                 <p className="mt-1 text-sm text-emerald-800">
                   {presetResult.counts.created} creados · {presetResult.counts.existing} ya existentes · {presetResult.counts.skipped} omitidos por coincidencia
                 </p>
@@ -318,26 +290,63 @@ export function OnboardingPage() {
 
             {error ? <p className="text-sm text-red-600">{error}</p> : null}
             <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(3)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(2)}>
                 {t('common.actions.back')}
               </button>
               {!presetResult && hasPresetProposal ? (
                 <button type="button" className="rounded-2xl bg-copper px-5 py-3 font-semibold text-white disabled:opacity-60" disabled={submitting} onClick={() => void handleApplyPreset()}>
-                  {submitting ? 'Agregando servicios...' : 'Agregar servicios sugeridos'}
+                  {submitting ? `Agregando ${toLowerLabel(servicePlural)}...` : `Agregar ${toLowerLabel(servicePlural)} sugeridos`}
                 </button>
               ) : null}
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(5)}>
-                {presetResult ? 'Continuar' : 'Omitir por ahora'}
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(4)}>
+                {presetResult || !hasPresetProposal ? 'Continuar' : 'Omitir por ahora'}
               </button>
             </div>
           </div>
+        ) : null}
+
+        {currentStep === 4 ? (
+          <form className="space-y-5" onSubmit={handleCreateBasics}>
+            <div>
+              <h2 className="font-display text-3xl text-ink">Sumá tu primer {toLowerLabel(professionalSingular)} y revisá tus {toLowerLabel(servicePlural)}</h2>
+              <p className="mt-2 text-stone-600">Cargá el primer perfil operativo y, si todavía lo necesitás, dejá creado un {toLowerLabel(serviceSingular)} base con duración y precio inicial. Después vas a poder editar todo desde el sistema.</p>
+            </div>
+            <div className="grid gap-6 xl:grid-cols-2">
+              <div className="space-y-3 rounded-3xl bg-sand p-5">
+                <h3 className="font-display text-2xl">Primer {professionalSingular}</h3>
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.firstName')} value={barberoForm.nombre} onChange={(e) => setBarberoForm((c) => ({ ...c, nombre: e.target.value }))} />
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.lastName')} value={barberoForm.apellido} onChange={(e) => setBarberoForm((c) => ({ ...c, apellido: e.target.value }))} />
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.phone')} value={barberoForm.telefono} onChange={(e) => setBarberoForm((c) => ({ ...c, telefono: e.target.value }))} />
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.email')} value={barberoForm.email} onChange={(e) => setBarberoForm((c) => ({ ...c, email: e.target.value }))} />
+              </div>
+              <div className="space-y-3 rounded-3xl bg-sand p-5">
+                <h3 className="font-display text-2xl">{hasPresetProposal ? `Agregar un ${toLowerLabel(serviceSingular)} extra` : `Primer ${serviceSingular}`}</h3>
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('settingsPage.fields.name')} value={servicioForm.nombre} onChange={(e) => setServicioForm((c) => ({ ...c, nombre: e.target.value }))} />
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.category')} value={servicioForm.categoria} onChange={(e) => setServicioForm((c) => ({ ...c, categoria: e.target.value }))} />
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.durationMinutes')} type="number" value={servicioForm.duracionMinutos} onChange={(e) => setServicioForm((c) => ({ ...c, duracionMinutos: e.target.value }))} />
+                <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('onboarding.fields.price')} type="number" value={servicioForm.precio} onChange={(e) => setServicioForm((c) => ({ ...c, precio: e.target.value }))} />
+              </div>
+            </div>
+            {error ? <p className="text-sm text-red-600">{error}</p> : null}
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(3)}>
+                {t('common.actions.back')}
+              </button>
+              <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
+                Guardar y seguir
+              </button>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(5)}>
+                {t('common.actions.skipForNow')}
+              </button>
+            </div>
+          </form>
         ) : null}
 
         {currentStep === 5 ? (
           <div className="space-y-6">
             <div>
               <h2 className="font-display text-3xl text-ink">Ya podés empezar a operar</h2>
-              <p className="mt-2 text-stone-600">La estructura mínima ya quedó lista. Lo mejor ahora es hacer una primera acción real dentro del sistema y dejar el resto para más tarde.</p>
+              <p className="mt-2 text-stone-600">La configuración mínima ya quedó lista. El siguiente paso recomendado es hacer una primera acción real dentro de {appointmentLabel} y terminar los ajustes finos más adelante.</p>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               {summary.map((item) => (
@@ -352,7 +361,7 @@ export function OnboardingPage() {
               <div className="mt-4 grid gap-3 md:grid-cols-2">
                 <div className="rounded-2xl border border-stone-200 bg-white p-4">
                   <p className="font-semibold text-ink">Primera acción recomendada</p>
-                  <p className="mt-2 text-sm text-stone-600">Abrí Turnos para crear tu primer turno y empezar a usar la agenda real.</p>
+                  <p className="mt-2 text-sm text-stone-600">Abrí {appointmentLabel} para crear tu primera gestión y empezar a usar la operación real.</p>
                 </div>
                 <div className="rounded-2xl border border-stone-200 bg-white p-4">
                   <p className="font-semibold text-ink">Más tarde podés completar</p>
@@ -361,14 +370,14 @@ export function OnboardingPage() {
               </div>
             </div>
             <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(hasPresetProposal ? 4 : 3)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(4)}>
                 {t('common.actions.back')}
               </button>
               <button className="rounded-2xl bg-copper px-5 py-3 font-semibold text-white" onClick={() => finish('/app/turnos')}>
-                Ir a Turnos
+                Ir a {appointmentPlural}
               </button>
               <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => finish('/app/ventas')}>
-                Ir al facturador
+                Ir a {serviceSingular === 'Prestación' ? 'Cobros' : 'Facturación'}
               </button>
               <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => finish('/app/dashboard')}>
                 Ir al dashboard

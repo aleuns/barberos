@@ -3,6 +3,16 @@ import { appRegisterUrl, marketingSiteId } from './config';
 
 export const landingCommercialBenefitCode = 'LANDING30';
 
+function inferSpecialtySlugFromPathname(pathname?: string | null) {
+  const normalizedPath = pathname?.trim().replace(/\/+$/, '') || '/';
+  if (!normalizedPath.startsWith('/especialidades/')) {
+    return undefined;
+  }
+
+  const specialtySlug = decodeURIComponent(normalizedPath.slice('/especialidades/'.length)).replace(/^\/+|\/+$/g, '');
+  return specialtySlug || undefined;
+}
+
 function resolveCurrentAttribution() {
   if (typeof window === 'undefined') {
     return {
@@ -22,12 +32,13 @@ function resolveCurrentAttribution() {
   }
 
   const entry = resolveRegisterEntry(window.location.search);
+  const pathnameSpecialtySlug = inferSpecialtySlugFromPathname(window.location.pathname);
 
   return {
     referralCode: entry.referralCode || undefined,
     benefitCode: entry.benefitCode || undefined,
     campaignCode: entry.campaignCode || undefined,
-    specialtySlug: entry.specialtySlug || undefined,
+    specialtySlug: entry.specialtySlug || pathnameSpecialtySlug,
     acquisitionSiteId: entry.acquisitionSiteId || undefined,
     prospectId: entry.prospectId || undefined,
     utmSource: entry.utmSource || undefined,

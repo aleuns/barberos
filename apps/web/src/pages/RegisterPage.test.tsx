@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveRegisterEntry } from '@barberos/shared';
-import { buildRegisterAttribution, resolvePostRegisterDestination } from './RegisterPage';
+import type { PublicSpecialtyArea } from '@barberos/api-client';
+import { buildRegisterAttribution, resolvePostRegisterDestination, resolveRegisterSpecialtySelection } from './RegisterPage';
 
 describe('resolvePostRegisterDestination', () => {
   it('usa accessDecision para enviar al onboarding cuando puede acceder aunque la suscripcion legacy diga lo contrario', () => {
@@ -93,6 +94,52 @@ describe('buildRegisterAttribution', () => {
       utmContent: 'hero-video',
       utmTerm: 'barber-software',
       fbclid: 'fbclid-123',
+    });
+  });
+});
+
+describe('resolveRegisterSpecialtySelection', () => {
+  const areas: PublicSpecialtyArea[] = [
+    {
+      id: 'area-salon',
+      slug: 'estetica-y-bienestar',
+      name: 'Salón',
+      description: 'Belleza y cuidado personal',
+      displayOrder: 10,
+      specialties: [
+        { id: 'spec-barberia', areaId: 'area-salon', slug: 'barberia', name: 'Barbería', pluralName: null, summary: null, displayOrder: 10 },
+        { id: 'spec-cera', areaId: 'area-salon', slug: 'depilacion-cera', name: 'Depilación con cera', pluralName: null, summary: null, displayOrder: 20 },
+      ],
+    },
+    {
+      id: 'area-salud',
+      slug: 'salud',
+      name: 'Consulta',
+      description: 'Profesionales de salud',
+      displayOrder: 20,
+      specialties: [
+        { id: 'spec-kine', areaId: 'area-salud', slug: 'kinesiologia', name: 'Kinesiología', pluralName: null, summary: null, displayOrder: 10 },
+      ],
+    },
+  ];
+
+  it('prioriza la especialidad pedida cuando llega desde una landing específica', () => {
+    expect(resolveRegisterSpecialtySelection({
+      areas,
+      specialtySlug: 'depilacion-cera',
+    })).toEqual({
+      areaSlug: 'estetica-y-bienestar',
+      specialtySlug: 'depilacion-cera',
+    });
+  });
+
+  it('usa la primera opción disponible cuando no llega especialidad en la URL', () => {
+    expect(resolveRegisterSpecialtySelection({
+      areas,
+      specialtySlug: null,
+    })).toEqual({
+      areaSlug: 'estetica-y-bienestar',
+      specialtySlug: 'barberia',
     });
   });
 });

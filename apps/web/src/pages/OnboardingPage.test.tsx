@@ -14,6 +14,18 @@ const authState = {
     plan: 'INITIAL',
     effectivePlan: 'MULTI_BRANCH',
     productProfile: {
+      configuration: {
+        terminology: {
+          customer: { singular: 'Cliente', plural: 'Clientes' },
+          professional: { singular: 'Barbero', plural: 'Barberos' },
+          appointment: { singular: 'Turno', plural: 'Turnos' },
+          service: { singular: 'Servicio', plural: 'Servicios' },
+          sale: { singular: 'Venta', plural: 'Ventas' },
+          cash: { singular: 'Caja', plural: 'Caja' },
+          bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+          agenda: { label: 'Agenda' },
+        },
+      },
       specialty: {
         id: 'specialty_1',
         slug: 'barberia',
@@ -91,6 +103,18 @@ describe('OnboardingPage', () => {
       plan: 'INITIAL',
       effectivePlan: 'MULTI_BRANCH',
       productProfile: {
+        configuration: {
+          terminology: {
+            customer: { singular: 'Cliente', plural: 'Clientes' },
+            professional: { singular: 'Barbero', plural: 'Barberos' },
+            appointment: { singular: 'Turno', plural: 'Turnos' },
+            service: { singular: 'Servicio', plural: 'Servicios' },
+            sale: { singular: 'Venta', plural: 'Ventas' },
+            cash: { singular: 'Caja', plural: 'Caja' },
+            bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+            agenda: { label: 'Agenda' },
+          },
+        },
         specialty: {
           id: 'specialty_1',
           slug: 'barberia',
@@ -116,13 +140,13 @@ describe('OnboardingPage', () => {
 
     expect(screen.getByText('Ya podés empezar a operar')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ir a Turnos' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Ir al facturador' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ir a Facturación' })).toBeTruthy();
     expect(screen.getByText('Plan contratado: Inicial · Acceso actual: Multi Sucursal')).toBeTruthy();
     expect(screen.queryByText('Saldo inicial de caja')).toBeNull();
   });
 
   it('muestra el preset por categorías y lo aplica sólo con confirmación explícita', async () => {
-    onboardingState.currentStep = 4;
+    onboardingState.currentStep = 3;
     apiPostMock.mockResolvedValue({
       data: {
         application: {
@@ -146,7 +170,7 @@ describe('OnboardingPage', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Servicios sugeridos para tu negocio')).toBeTruthy();
+    expect(screen.getByText('Prepará tu configuración inicial')).toBeTruthy();
     expect(screen.getByText('Cortes')).toBeTruthy();
     expect(screen.getByText('Corte clásico')).toBeTruthy();
     expect(screen.getAllByText('30 min · Sin precio').length).toBeGreaterThan(0);
@@ -164,7 +188,7 @@ describe('OnboardingPage', () => {
   });
 
   it('permite omitir el preset sin llamar a la API ni omitir todo el onboarding', () => {
-    onboardingState.currentStep = 4;
+    onboardingState.currentStep = 3;
 
     render(
       <MemoryRouter>
@@ -174,8 +198,46 @@ describe('OnboardingPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Omitir por ahora' }));
 
-    expect(onboardingState.setCurrentStep).toHaveBeenCalledWith(5);
+    expect(onboardingState.setCurrentStep).toHaveBeenCalledWith(4);
     expect(onboardingState.markSkipped).not.toHaveBeenCalled();
     expect(apiPostMock).not.toHaveBeenCalled();
+  });
+
+  it('usa terminología genérica para consulta y evita copy barber-céntrica', () => {
+    onboardingState.currentStep = 4;
+    authState.account = {
+      plan: 'INITIAL',
+      effectivePlan: 'PROFESSIONAL',
+      productProfile: {
+        configuration: {
+          terminology: {
+            customer: { singular: 'Paciente', plural: 'Pacientes' },
+            professional: { singular: 'Profesional', plural: 'Profesionales' },
+            appointment: { singular: 'Consulta', plural: 'Consultas' },
+            service: { singular: 'Prestación', plural: 'Prestaciones' },
+            sale: { singular: 'Cobro', plural: 'Cobros' },
+            cash: { singular: 'Caja', plural: 'Caja' },
+            bookingRequest: { singular: 'Solicitud de consulta', plural: 'Solicitudes de consulta' },
+            agenda: { label: 'Agenda' },
+          },
+        },
+        specialty: {
+          id: 'specialty_2',
+          slug: 'kinesiologia',
+          name: 'Kinesiología',
+          area: { id: 'area_2', slug: 'salud', name: 'Salud' },
+        },
+      },
+    } as any;
+
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Sumá tu primer profesional y revisá tus prestaciones')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'common.actions.skipForNow' })).toBeTruthy();
+    expect(screen.queryByText('Barbero')).toBeNull();
   });
 });

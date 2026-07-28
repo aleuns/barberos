@@ -4,6 +4,16 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Continuidad web de especialidad entre landing, registro y onboarding
+
+Sobre `main`, sin rama, commit, push ni deploy, se corrigió localmente la continuidad web entre la landing comercial, el registro público y el onboarding. La landing comercial ahora preserva `specialty` también cuando la intención viene sólo desde `/especialidades/:slug`; el registro web deja de tratar la especialidad como un dato implícito de SEO y la expone como una decisión visible y editable antes de crear la cuenta; el submit persiste el `specialtySlug` realmente seleccionado junto con el `site` comercial de origen.
+
+El onboarding web se reordenó para seguir la secuencia negocio y Sucursal, preset inicial por especialidad, primer profesional más revisión de servicios o prestaciones y cierre operativo. La página reutiliza `account.productProfile.configuration.terminology` para evitar copy barber-céntrica en perfiles de consulta, salud o legales, y mantiene navegación hacia atrás desde cada paso posterior al inicial.
+
+Validación local ejecutada: pruebas focales de landing 2/2 para propagación de especialidad hacia registro; pruebas focales web de registro 8/8; pruebas focales de onboarding web 4/4. Un recorte dirigido sobre `apps/web/src/App.test.tsx` no entregó cierre confiable por un problema previo del suite al terminar `afterEach`, por lo que la señal válida para este slice quedó en las pruebas focales de landing, registro y onboarding directamente afectadas.
+
+Estado: **VALIDACIÓN LOCAL**. El siguiente paso es revisar el diff completo, hacer smoke visual desktop y 390/430 px del flujo web completo y recién después decidir commit o PR. Detalle en [Línea 03](./lineas-de-trabajo/03-especialidad-configuracion-cuenta.md).
+
 ## Mobile Onboarding A y B
 
 Mobile Onboarding A está implementado localmente sobre `main@da587e8`, sin rama, commit, push, PR ni deploy. Login incorpora Crear cuenta y un wizard de tres pasos para especialidad, datos personales y negocio. Reutiliza `GET /public/specialty-areas`, `POST /auth/register` y `POST /barberias`; no modifica backend, Prisma ni migraciones.

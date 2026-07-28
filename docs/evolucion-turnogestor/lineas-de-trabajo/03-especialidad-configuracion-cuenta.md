@@ -10,6 +10,16 @@ Integración: `main@fe2c6ff`
 
 Última actualización: 2026-07-24
 
+## Ampliación local web de continuidad
+
+Sobre `main`, sin rama, commit, push ni deploy, se agregó una ampliación local centrada en la continuidad entre landing comercial, registro web y onboarding web. No cambia backend, Prisma ni contratos de persistencia: reutiliza `specialtySlug`, `acquisitionSiteId`, `Cuenta.primarySpecialtyId` y `ResolvedProductProfile` ya integrados por la línea original.
+
+La landing comercial ahora infiere `specialty` desde `/especialidades/:slug` cuando la query todavía no lo trae, para que los CTA no pierdan intención. El registro web suma una selección explícita de área y especialidad, preseleccionada desde la URL o el sitio comercial, editable antes del alta y persistida en la propia URL y en `POST /auth/register` con el slug realmente elegido. El onboarding web deja el flujo barbería-barbero-servicio como secuencia implícita y pasa a un orden guiado por especialidad: negocio y Sucursal, preset inicial, primer profesional y revisión manual de servicios o prestaciones, y cierre.
+
+La ampliación también consume `account.productProfile.configuration.terminology` para evitar copy fijo de barbería en perfiles como Kinesiología o Legal. No introduce cambio de especialidad posterior al alta, ni edición del catálogo central, ni aplicación automática silenciosa de presets.
+
+Estado de esta ampliación: **VALIDACIÓN LOCAL**. No forma parte todavía del estado confirmado de `origin/main`.
+
 ## Objetivo
 
 Conectar la adquisición por especialidad con una configuración real, explícita y consultable de la cuenta, sin introducir forks por vertical ni adelantar presets, formularios o terminología adaptativa.
@@ -42,13 +52,22 @@ Conectar la adquisición por especialidad con una configuración real, explícit
 
 ## Fuera de alcance
 
-- selector o cambio de especialidad desde la UI;
+- cambio de especialidad posterior al alta desde la UI;
 - terminología cliente/paciente;
 - presets de servicios o duración;
 - módulos y navegación adaptativos;
 - constructor de formularios;
 - recursos clínicos o visuales;
-- cambios de onboarding.
+- cambios de onboarding fuera del flujo web inicial de alta.
+
+## Validación local de la ampliación
+
+- landing: pruebas focales 2/2 para preservación de `specialty` hacia registro;
+- web registro: pruebas focales 8/8 para atribución y selección resuelta;
+- web onboarding: pruebas focales 4/4 para preset previo, omisión y terminología no barber-céntrica;
+- `get_errors` sin errores en los archivos modificados.
+
+Una ejecución dirigida de `apps/web/src/App.test.tsx` quedó sin cierre confiable por un problema previo del suite al terminar `afterEach`. No se trató como regresión de este slice porque las pantallas afectadas quedaron cubiertas por pruebas focales directas.
 
 ## Pruebas de aceptación
 

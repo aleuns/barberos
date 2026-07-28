@@ -1,4 +1,5 @@
-import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
+import type { PublicSpecialty, PublicSpecialtyArea } from '@barberos/api-client';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, publicMarketingSiteSupportsArea, resolvePublicMarketingSiteById, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -7,6 +8,43 @@ import { describeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
 
 const publicProfessionalTrialBenefitCode = 'LANDING30';
+
+const specialtyPrioritySlugs = [
+  'barberia',
+  'peluqueria',
+  'manicuria-y-unas',
+  'pedicuria',
+  'pestanas-y-cejas',
+  'depilacion-con-cera',
+  'estetica',
+  'cosmetologia',
+  'kinesiologia',
+  'psicologia',
+  'nutricion',
+  'fonoaudiologia',
+  'terapia-ocupacional',
+] as const;
+
+const specialtyPriority = new Map<string, number>(specialtyPrioritySlugs.map((slug, index) => [slug, index]));
+
+const minimumSpecialtyFallback: PublicSpecialtyArea[] = [
+  {
+    id: 'fallback-salon',
+    slug: 'estetica-y-bienestar',
+    name: 'Salón',
+    description: 'Belleza y cuidado personal',
+    displayOrder: 10,
+    specialties: [{ id: 'fallback-barberia', areaId: 'fallback-salon', slug: 'barberia', name: 'Barbería', pluralName: null, summary: null, displayOrder: 10 }],
+  },
+  {
+    id: 'fallback-consulta',
+    slug: 'salud',
+    name: 'Consulta',
+    description: 'Profesionales de salud',
+    displayOrder: 20,
+    specialties: [{ id: 'fallback-kinesiologia', areaId: 'fallback-consulta', slug: 'kinesiologia', name: 'Kinesiología', pluralName: null, summary: null, displayOrder: 10 }],
+  },
+];
 
 type RegisterAccessDecision = {
   canAccessDashboard: boolean;
@@ -96,6 +134,45 @@ export function buildRegisterAttribution(entry: ReturnType<typeof resolveRegiste
   };
 }
 
+function prioritizeSpecialtyAreas(areas: readonly PublicSpecialtyArea[]) {
+  return areas
+    .map((area) => ({
+      ...area,
+      specialties: [...area.specialties].sort((left, right) => {
+        const leftPriority = specialtyPriority.get(left.slug) ?? Number.MAX_SAFE_INTEGER;
+        const rightPriority = specialtyPriority.get(right.slug) ?? Number.MAX_SAFE_INTEGER;
+        return leftPriority - rightPriority || left.displayOrder - right.displayOrder || left.name.localeCompare(right.name, 'es');
+      }),
+    }))
+    .sort((left, right) => left.displayOrder - right.displayOrder || left.name.localeCompare(right.name, 'es'));
+}
+
+function resolveSpecialtyAreasFallback(acquisitionSiteId?: string) {
+  const site = resolvePublicMarketingSiteById(acquisitionSiteId);
+  if (!site) {
+    return minimumSpecialtyFallback;
+  }
+
+  return minimumSpecialtyFallback.filter((area) => publicMarketingSiteSupportsArea(site, area.slug));
+}
+
+export function resolveRegisterSpecialtySelection(params: {
+  areas: readonly PublicSpecialtyArea[];
+  specialtySlug?: string | null;
+}) {
+  const selectedArea = params.areas.find((area) => area.specialties.some((specialty) => specialty.slug === params.specialtySlug))
+    ?? params.areas[0]
+    ?? null;
+  const selectedSpecialty = selectedArea?.specialties.find((specialty) => specialty.slug === params.specialtySlug)
+    ?? selectedArea?.specialties[0]
+    ?? null;
+
+  return {
+    areaSlug: selectedArea?.slug ?? null,
+    specialtySlug: selectedSpecialty?.slug ?? null,
+  };
+}
+
 export function RegisterPage() {
   const { register, logout, token } = useAuth();
   const navigate = useNavigate();
@@ -104,6 +181,7 @@ export function RegisterPage() {
   const { t } = useI18n();
   const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
   const registerAttribution = useMemo(() => buildRegisterAttribution(registerEntry), [registerEntry]);
+  const hasExplicitPlanParam = searchParams.has('plan');
   const selectedPlan = registerEntry.plan;
   const initialReferralCode = registerEntry.referralCode;
   const initialBenefitCode = registerEntry.benefitCode;
@@ -142,9 +220,15 @@ export function RegisterPage() {
   }>({ status: initialBenefitCode ? 'checking' : 'idle', message: '' });
   const [registerNotice, setRegisterNotice] = useState<{ tone: 'success' | 'warning'; message: string } | null>(null);
   const [invitationEditorOpen, setInvitationEditorOpen] = useState(false);
+  const [specialtyAreas, setSpecialtyAreas] = useState<PublicSpecialtyArea[]>(() => prioritizeSpecialtyAreas(resolveSpecialtyAreasFallback(registerAttribution.acquisitionSiteId)));
+  const [specialtyCatalogError, setSpecialtyCatalogError] = useState('');
+  const [selectedAreaSlug, setSelectedAreaSlug] = useState<string | null>(null);
+  const [selectedSpecialtySlug, setSelectedSpecialtySlug] = useState<string | null>(null);
   const metaDebug = import.meta.env.DEV;
 
   const activeInvitationCode = normalizeReferralCode(form.referralCode);
+  const selectedArea = specialtyAreas.find((area) => area.slug === selectedAreaSlug) ?? specialtyAreas[0] ?? null;
+  const selectedSpecialty = selectedArea?.specialties.find((specialty) => specialty.slug === selectedSpecialtySlug) ?? null;
 
   function choosePlan(plan: AccountPlan) {
     navigate(buildRegisterPath({
@@ -217,6 +301,107 @@ export function RegisterPage() {
 
     setForm((current) => (current.benefitCode ? current : { ...current, benefitCode: initialBenefitCode }));
   }, [initialBenefitCode]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void api.get<{ items: PublicSpecialtyArea[] }>('/public/specialty-areas', {
+      params: registerAttribution.acquisitionSiteId
+        ? { site: registerAttribution.acquisitionSiteId }
+        : undefined,
+    })
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+
+        const nextAreas = response.data.items?.length
+          ? prioritizeSpecialtyAreas(response.data.items)
+          : prioritizeSpecialtyAreas(resolveSpecialtyAreasFallback(registerAttribution.acquisitionSiteId));
+        setSpecialtyAreas(nextAreas);
+        setSpecialtyCatalogError('');
+      })
+      .catch(() => {
+        if (cancelled) {
+          return;
+        }
+
+        setSpecialtyAreas(prioritizeSpecialtyAreas(resolveSpecialtyAreasFallback(registerAttribution.acquisitionSiteId)));
+        setSpecialtyCatalogError('No pudimos cargar todas las especialidades. Podés continuar con un catálogo reducido.');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [registerAttribution.acquisitionSiteId]);
+
+  useEffect(() => {
+    const initialSelection = resolveRegisterSpecialtySelection({
+      areas: specialtyAreas,
+      specialtySlug: registerAttribution.specialtySlug,
+    });
+
+    setSelectedAreaSlug((current) => (
+      current && specialtyAreas.some((area) => area.slug === current)
+        ? current
+        : initialSelection.areaSlug
+    ));
+    setSelectedSpecialtySlug((current) => {
+      const area = specialtyAreas.find((item) => item.slug === (selectedAreaSlug ?? initialSelection.areaSlug)) ?? specialtyAreas[0] ?? null;
+      if (current && area?.specialties.some((specialty) => specialty.slug === current)) {
+        return current;
+      }
+
+      if (registerAttribution.specialtySlug && area?.specialties.some((specialty) => specialty.slug === registerAttribution.specialtySlug)) {
+        return registerAttribution.specialtySlug;
+      }
+
+      return area?.specialties[0]?.slug ?? null;
+    });
+  }, [registerAttribution.specialtySlug, selectedAreaSlug, specialtyAreas]);
+
+  useEffect(() => {
+    if (!hasExplicitPlanParam || !selectedPlan || !selectedSpecialtySlug) {
+      return;
+    }
+
+    const nextPath = buildRegisterPath({
+      plan: form.plan,
+      referralCode: initialReferralCode || undefined,
+      benefitCode: initialBenefitCode || undefined,
+      campaignCode: registerAttribution.campaignCode,
+      specialtySlug: selectedSpecialtySlug,
+      acquisitionSiteId: registerAttribution.acquisitionSiteId,
+      prospectId: registerAttribution.prospectId,
+      utmSource: registerAttribution.utmSource,
+      utmMedium: registerAttribution.utmMedium,
+      utmCampaign: registerAttribution.utmCampaign,
+      utmContent: registerAttribution.utmContent,
+      utmTerm: registerAttribution.utmTerm,
+      fbclid: registerAttribution.fbclid,
+    });
+
+    if (`${location.pathname}${location.search}` !== nextPath) {
+      navigate(nextPath, { replace: true });
+    }
+  }, [
+    form.plan,
+    initialBenefitCode,
+    initialReferralCode,
+    location.pathname,
+    location.search,
+    navigate,
+    registerAttribution.acquisitionSiteId,
+    registerAttribution.campaignCode,
+    registerAttribution.fbclid,
+    registerAttribution.prospectId,
+    registerAttribution.utmCampaign,
+    registerAttribution.utmContent,
+    registerAttribution.utmMedium,
+    registerAttribution.utmSource,
+    registerAttribution.utmTerm,
+    selectedSpecialtySlug,
+  ]);
 
   useEffect(() => {
     const normalizedCode = normalizeReferralCode(form.referralCode);
@@ -341,6 +526,11 @@ export function RegisterPage() {
     event.preventDefault();
     const trimmedEmail = form.email.trim();
 
+    if (!selectedSpecialty?.slug) {
+      setError('Elegí el área y la especialidad principal de tu cuenta.');
+      return;
+    }
+
     if (!isValidEmail(trimmedEmail)) {
       setError('Ingresá un email válido.');
       return;
@@ -366,7 +556,7 @@ export function RegisterPage() {
         referralCode: normalizeReferralCode(form.referralCode) || undefined,
         benefitCode: normalizeBenefitCode(form.benefitCode) || undefined,
         campaignCode: registerAttribution.campaignCode,
-        specialtySlug: registerAttribution.specialtySlug,
+        specialtySlug: selectedSpecialty.slug,
         acquisitionSiteId: registerAttribution.acquisitionSiteId,
         prospectId: registerAttribution.prospectId,
         utmSource: registerAttribution.utmSource,
@@ -432,7 +622,7 @@ export function RegisterPage() {
     navigate(`${location.pathname}${location.search}`, { replace: true });
   }
 
-  if (!selectedPlan) {
+  if (!hasExplicitPlanParam) {
     return (
       <div className="grid min-h-screen place-items-center bg-sand px-6">
         <div className="w-full max-w-5xl rounded-[2rem] bg-white p-8 shadow-xl">
@@ -523,6 +713,55 @@ export function RegisterPage() {
             {initialBenefitCode ? <span className="rounded-full bg-stone-100 px-3 py-2">{isPublicProfessionalTrial ? 'Promoción de 30 días gratis' : `Promo ${initialBenefitCode}`}</span> : null}
           </div>
         ) : null}
+        <div className="mt-6 rounded-[1.75rem] border border-stone-200 bg-stone-50 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-stone-900">Actividad principal</p>
+              <p className="mt-1 text-xs leading-5 text-stone-500">La usamos para personalizar el onboarding, la terminología inicial y las sugerencias de servicios. Podés ajustarla ahora antes de crear la cuenta.</p>
+            </div>
+            {registerAttribution.acquisitionSiteId ? (
+              <span className="rounded-full bg-white px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">
+                Origen {registerAttribution.acquisitionSiteId}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {specialtyAreas.map((area) => (
+              <button
+                key={area.id}
+                type="button"
+                className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${selectedArea?.slug === area.slug ? 'border-copper bg-white text-copper shadow-sm' : 'border-stone-300 bg-transparent text-stone-600 hover:bg-white'}`}
+                onClick={() => {
+                  setSelectedAreaSlug(area.slug);
+                  setSelectedSpecialtySlug(area.specialties[0]?.slug ?? null);
+                }}
+              >
+                {area.name}
+              </button>
+            ))}
+          </div>
+          {selectedArea ? (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {selectedArea.specialties.map((specialty) => {
+                const isSelected = selectedSpecialtySlug === specialty.slug;
+
+                return (
+                  <button
+                    key={specialty.id}
+                    type="button"
+                    className={`rounded-[1.25rem] border p-4 text-left transition ${isSelected ? 'border-copper bg-white shadow-sm' : 'border-stone-200 bg-white/70 hover:border-copper/40 hover:bg-white'}`}
+                    onClick={() => setSelectedSpecialtySlug(specialty.slug)}
+                  >
+                    <p className="text-sm font-semibold text-stone-900">{specialty.name}</p>
+                    {specialty.summary ? <p className="mt-1 text-xs leading-5 text-stone-500">{specialty.summary}</p> : null}
+                    {isSelected ? <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">Especialidad seleccionada</p> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {specialtyCatalogError ? <p className="mt-3 text-sm text-amber-700">{specialtyCatalogError}</p> : null}
+        </div>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.firstNamePlaceholder')} value={form.nombre} onChange={(e) => setForm((c) => ({ ...c, nombre: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.lastNamePlaceholder')} value={form.apellido} onChange={(e) => setForm((c) => ({ ...c, apellido: e.target.value }))} />
