@@ -1,6 +1,8 @@
 import type {
   AccountPlan,
   ClienteInput,
+  CreateBarberiaInput,
+  RegisterInput,
   ResolvedProductProfile,
   TurnoInput,
   TurnoPatchInput,
@@ -85,6 +87,40 @@ export type SessionPayload = {
 };
 
 export type CurrentUserPayload = Omit<SessionPayload, 'token' | 'trustedDeviceToken'>;
+
+export type RegisterPayload = RegisterInput;
+
+export type CreateInitialBarberiaPayload = Pick<CreateBarberiaInput, 'nombre' | 'telefono' | 'email' | 'pais'>;
+
+export type CreateInitialBarberiaResponse = {
+  barberia: { id: string; nombre: string };
+  token: string;
+  activeBarberiaId: string;
+  activeSucursalId: string;
+};
+
+export type PublicSpecialty = {
+  id: string;
+  areaId: string;
+  slug: string;
+  name: string;
+  pluralName: string | null;
+  summary: string | null;
+  displayOrder: number;
+};
+
+export type PublicSpecialtyArea = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  displayOrder: number;
+  specialties: PublicSpecialty[];
+};
+
+export type PublicSpecialtyAreasResponse = {
+  items: PublicSpecialtyArea[];
+};
 
 export type SelectBarberiaResponse = {
   token: string;

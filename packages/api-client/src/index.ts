@@ -4,6 +4,7 @@ export { createAuthClient } from './authClient';
 export { createContextClient } from './contextClient';
 export { createCustomersClient } from './customersClient';
 export { createHttpClient } from './httpClient';
+export { createOnboardingClient } from './onboardingClient';
 export { createSalesClient } from './salesClient';
 export { createServicesClient } from './servicesClient';
 export type { BarberosHttpClient } from './httpClient';
@@ -30,8 +31,14 @@ export type {
   CustomerSearchParams,
   CustomerSummary,
   CustomerUpdateInput,
+  CreateInitialBarberiaPayload,
+  CreateInitialBarberiaResponse,
   ImpersonationSummary,
   PaymentMethod,
+  PublicSpecialty,
+  PublicSpecialtyArea,
+  PublicSpecialtyAreasResponse,
+  RegisterPayload,
   SaleCreateInput,
   SaleItemRecord,
   SaleItemType,

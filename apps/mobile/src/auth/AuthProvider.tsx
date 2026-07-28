@@ -1,4 +1,4 @@
-import type { CurrentUserPayload, SessionPayload } from '@barberos/api-client';
+import type { CreateInitialBarberiaPayload, CurrentUserPayload, RegisterPayload, SessionPayload } from '@barberos/api-client';
 import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import { mobileApi } from '../api/mobileApi';
 import { clearSessionToken, loadSessionToken, saveSessionToken } from './sessionStorage';
@@ -11,7 +11,10 @@ type AuthContextValue = {
   session: AuthSession | null;
   contextSelectionRequired: boolean;
   contextSelectionCompleted: boolean;
+  initialSetupInProgress: boolean;
   login: (input: { email: string; password: string }) => Promise<void>;
+  registerAndBootstrap: (input: RegisterPayload, barberia: CreateInitialBarberiaPayload) => Promise<void>;
+  completeInitialSetup: (barberia: CreateInitialBarberiaPayload) => Promise<void>;
   logout: () => Promise<void>;
   selectBarberia: (barberiaId: string) => Promise<void>;
   selectSucursal: (sucursalId: string | null) => Promise<void>;
@@ -39,6 +42,47 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>('booting');
   const [session, setSession] = useState<AuthSession | null>(null);
   const [contextSelectionCompleted, setContextSelectionCompleted] = useState(false);
+  const [initialSetupInProgress, setInitialSetupInProgress] = useState(false);
+
+  async function persistSession(nextSession: AuthSession) {
+    mobileApi.httpClient.setAuthToken(nextSession.token);
+    await saveSessionToken(nextSession.token);
+    setSession(nextSession);
+    setContextSelectionCompleted(true);
+    setStatus('signed-in');
+  }
+
+  async function bootstrapInitialBarberia(barberia: CreateInitialBarberiaPayload) {
+    const created = await mobileApi.onboardingClient.createInitialBarberia(barberia);
+    mobileApi.httpClient.setAuthToken(created.token);
+    const currentUser = await mobileApi.authClient.me();
+    await persistSession(createSessionFromCurrentUser(currentUser, created.token));
+  }
+
+  async function completeInitialSetup(barberia: CreateInitialBarberiaPayload) {
+    try {
+      setInitialSetupInProgress(true);
+      await bootstrapInitialBarberia(barberia);
+    } finally {
+      setInitialSetupInProgress(false);
+    }
+  }
+
+  async function registerAndBootstrap(input: RegisterPayload, barberia: CreateInitialBarberiaPayload) {
+    try {
+      setInitialSetupInProgress(true);
+      const registered = await mobileApi.authClient.register(input);
+      await persistSession(registered);
+
+      if (registered.accessDecision && !registered.accessDecision.canAccessDashboard) {
+        return;
+      }
+
+      await bootstrapInitialBarberia(barberia);
+    } finally {
+      setInitialSetupInProgress(false);
+    }
+  }
 
   async function refreshSession() {
     const token = session?.token ?? await loadSessionToken();
@@ -121,6 +165,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     mobileApi.httpClient.setAuthToken(null);
     setSession(null);
     setContextSelectionCompleted(true);
+    setInitialSetupInProgress(false);
     setStatus('signed-out');
   }
 
@@ -153,13 +198,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
     session,
     contextSelectionRequired,
     contextSelectionCompleted,
+    initialSetupInProgress,
     login,
+    registerAndBootstrap,
+    completeInitialSetup,
     logout,
     selectBarberia,
     selectSucursal,
     confirmContextSelection: () => setContextSelectionCompleted(true),
     refreshSession,
-  }), [contextSelectionCompleted, contextSelectionRequired, session, status]);
+  }), [contextSelectionCompleted, contextSelectionRequired, initialSetupInProgress, session, status]);
 
   return (
     <AuthContext.Provider value={value}>

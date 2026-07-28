@@ -4,6 +4,16 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Mobile Onboarding A
+
+Mobile Onboarding A está implementado localmente sobre `main@da587e8`, sin rama, commit, push, PR ni deploy. Login incorpora Crear cuenta y un wizard de tres pasos para especialidad, datos personales y negocio. Reutiliza `GET /public/specialty-areas`, `POST /auth/register` y `POST /barberias`; no modifica backend, Prisma ni migraciones.
+
+El bootstrap persiste una sesión recuperable, respeta `accessDecision`, crea Barbería, Sucursal Principal y membresía OWNER, renueva el token y consulta `/auth/me`. Un session gate impide montar Home sin contexto operativo y deriva cuentas incompletas o bloqueadas a rutas dedicadas. Owner con `allSucursales=true` continúa admitido como contexto consolidado válido.
+
+Validación local: typecheck mobile correcto; pruebas focales 10/10; Barbería completa en 390 px; Kinesiología en 430 px con interrupción controlada, recuperación y terminología Pacientes/consultas sin Nueva venta; sin overflow horizontal. Las dos fixtures se eliminaron y la verificación final dio cuenta 0, usuario 0 y Barberías 0. API y PostgreSQL fueron locales; producción no fue mutada.
+
+Estado: **VALIDACIÓN LOCAL**. Revisar el diff antes de autorizar commit o publicación. La aplicación de presets queda fuera de esta tanda y requiere una fase posterior al bootstrap. Detalle en [Línea 16](./lineas-de-trabajo/16-onboarding-mobile-minimo.md).
+
 ## Tandas Mobile Home A y B
 
 Home A está confirmada en el commit local `75277d0`. Inicio queda enfocado en la operación diaria y `Resumen` pasa a ser un cuarto tab estable. Home conserva contexto, síntesis compacta del día, acciones rápidas, hasta tres próximas atenciones y alertas sólo cuando existen; las métricas de actividad, ventas o cobros, caja y stock se muestran en una pantalla compacta y se filtran por permisos de dominio.

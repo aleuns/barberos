@@ -5,6 +5,7 @@ import {
   createContextClient,
   createCustomersClient,
   createHttpClient,
+  createOnboardingClient,
   createSalesClient,
   createServicesClient,
 } from '@barberos/api-client';
@@ -16,6 +17,7 @@ const httpClient = createHttpClient({
 
 export const mobileApi = {
   httpClient,
+  onboardingClient: createOnboardingClient(httpClient),
   authClient: createAuthClient(httpClient),
   barbersClient: createBarbersClient(httpClient),
   contextClient: createContextClient(httpClient),

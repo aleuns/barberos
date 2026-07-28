@@ -118,6 +118,8 @@ La Línea 14 incorpora localmente `BFDateRail` como patrón React Native con con
 
 La corrección mobile de teclado incorpora `BFKeyboardAwareScrollView` como contenedor React Native para pantallas con inputs. Android usa `adjustResize`; iOS aplica `KeyboardAvoidingView`; el scroll conserva taps y permite cerrar el teclado al arrastrar. `BFScreen` lo adopta por defecto y `BFBottomSheet` reduce explícitamente su altura dentro del `Modal`, conserva scroll interno y respeta el inset inferior. Las acciones de formularios permanecen dentro del flujo desplazable o del viewport redimensionado, sin posiciones absolutas.
 
+Mobile Onboarding A incorpora una composición wizard con consumidor real en `RegisterScreen`. Divide especialidad, identidad y negocio en tres decisiones; muestra un resumen antes de crear la cuenta y reutiliza `BFScreen` para el teclado. La recuperación de cuenta incompleta y el acceso bloqueado viven en rutas dedicadas, no debajo del formulario ni dentro de un modal. Crear cuenta, Continuar configuración y Cerrar sesión permanecen dentro del flujo desplazable.
+
 ### Principios obligatorios
 
 1. Una intención principal por pantalla.
@@ -176,6 +178,7 @@ El contrato completo de composición, declaración previa y criterio de cierre v
 - Clientes: 360, 390 y 430 dp, texto largo, tres temas y terminología Clientes/Pacientes;
 - rol `STOCK` sin destino Clientes/Pacientes;
 - contratos UI foundation 8/8 y Clientes API 3/3.
+- onboarding mobile: wizard y rutas de recuperación en 390/430 px sin overflow horizontal; Barbería y Kinesiología contra API local; session gate y contratos de endpoints 10/10.
 - Agenda: rail de siete fechas con conteos reales, selección de un día con dos turnos y actualización de encabezado/lista en Android emulado; 360, 390 y 430 dp sin superposición.
 - teclado Samsung en S24 físico: búsqueda y alta rápida de cliente, monto y referencia de Venta rápida con input enfocado visible, acciones accesibles por scroll y restauración del layout al cerrar;
 - Venta rápida en 390 y 430 dp: bounds dentro del viewport, sin overflow horizontal; APK release y proceso Android sin crash fatal.

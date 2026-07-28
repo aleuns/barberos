@@ -23,6 +23,9 @@ export type ClientsStackParamList = {
 
 export type RootStackParamList = {
   Login: undefined;
+  Register: undefined;
+  IncompleteSetup: undefined;
+  AccessBlocked: undefined;
   MainTabs: undefined;
   AppointmentCharge: { appointmentId: string };
   QuickSale: undefined;

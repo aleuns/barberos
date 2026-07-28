@@ -14,12 +14,16 @@ import { ClientsScreen } from '../screens/ClientsScreen';
 import { CustomerDetailScreen } from '../screens/CustomerDetailScreen';
 import { HomeTodayScreen } from '../screens/HomeTodayScreen';
 import { LoginScreen } from '../screens/LoginScreen';
+import { RegisterScreen } from '../screens/RegisterScreen';
+import { IncompleteSetupScreen } from '../screens/IncompleteSetupScreen';
+import { AccessBlockedScreen } from '../screens/AccessBlockedScreen';
 import { QuickSaleScreen } from '../screens/QuickSaleScreen';
 import { SummaryScreen } from '../screens/SummaryScreen';
 import { getMobileTerminology } from '../lib/mobileTerminology';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFIcon } from '../ui/BFIcon';
 import type { AgendaStackParamList, ClientsStackParamList, MainTabParamList, RootStackParamList } from './types';
+import { resolveSessionGate } from '../auth/sessionGate';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 const AgendaStack = createNativeStackNavigator<AgendaStackParamList>();
@@ -134,7 +138,7 @@ function MainTabs() {
 }
 
 export function RootNavigator() {
-  const { session, status } = useAuth();
+  const { initialSetupInProgress, session, status } = useAuth();
   const { theme } = useBFTheme();
   const navigationTheme = useMemo(() => ({
     ...DefaultTheme,
@@ -154,6 +158,12 @@ export function RootNavigator() {
     return <BootScreen />;
   }
 
+  if (initialSetupInProgress) {
+    return <BootScreen />;
+  }
+
+  const sessionGate = session ? resolveSessionGate(session) : null;
+
   return (
     <NavigationContainer theme={navigationTheme}>
       <RootStack.Navigator
@@ -163,7 +173,14 @@ export function RootNavigator() {
         }}
       >
         {!session ? (
-          <RootStack.Screen component={LoginScreen} name="Login" />
+          <>
+            <RootStack.Screen component={LoginScreen} name="Login" />
+            <RootStack.Screen component={RegisterScreen} name="Register" />
+          </>
+        ) : sessionGate === 'access-blocked' ? (
+          <RootStack.Screen component={AccessBlockedScreen} name="AccessBlocked" />
+        ) : sessionGate === 'incomplete-setup' ? (
+          <RootStack.Screen component={IncompleteSetupScreen} name="IncompleteSetup" />
         ) : (
           <>
             <RootStack.Screen component={MainTabs} name="MainTabs" />

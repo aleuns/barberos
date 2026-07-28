@@ -1,6 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { useState } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
@@ -8,6 +10,7 @@ import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
 import { BFScreen } from '../ui/BFScreen';
 import { colors, radii, spacing } from '../theme/tokens';
+import type { RootStackParamList } from '../navigation/types';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Ingresá un email válido.'),
@@ -18,6 +21,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export function LoginScreen() {
   const { login } = useAuth();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Login'>>();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { control, handleSubmit, formState: { errors, isSubmitting } } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -95,6 +99,7 @@ export function LoginScreen() {
         {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
 
         <BFButton label="Ingresar" loading={isSubmitting} onPress={handleSubmit(onSubmit)} />
+        <BFButton disabled={isSubmitting} label="Crear cuenta" onPress={() => navigation.navigate('Register')} variant="ghost" />
       </BFCard>
     </BFScreen>
   );
