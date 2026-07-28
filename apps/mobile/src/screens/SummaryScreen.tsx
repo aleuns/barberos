@@ -26,7 +26,7 @@ function SummaryMetric({ label, value }: { label: string; value: string }) {
   const { theme } = useBFTheme();
 
   return (
-    <View style={[styles.metric, { borderColor: theme.colors.border }]}> 
+    <View style={[styles.metric, { borderColor: theme.colors.border }]}>
       <Text style={[styles.metricValue, { color: theme.colors.text }]}>{value}</Text>
       <Text style={[styles.metricLabel, { color: theme.colors.textMuted }]}>{label}</Text>
     </View>

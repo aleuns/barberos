@@ -4,15 +4,19 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
-## Tanda Mobile Home A — Resumen
+## Tandas Mobile Home A y B
 
-Sobre `main`, con cambios locales previos y sin rama, commit, push, PR ni deploy, Inicio queda enfocado en la operación diaria y `Resumen` pasa a ser un cuarto tab estable. Home conserva contexto, síntesis compacta del día, acciones rápidas, hasta tres próximas atenciones y alertas sólo cuando existen; las métricas de actividad, ventas o cobros, caja y stock se muestran en una pantalla compacta y se filtran por permisos de dominio.
+Home A está confirmada en el commit local `75277d0`. Inicio queda enfocado en la operación diaria y `Resumen` pasa a ser un cuarto tab estable. Home conserva contexto, síntesis compacta del día, acciones rápidas, hasta tres próximas atenciones y alertas sólo cuando existen; las métricas de actividad, ventas o cobros, caja y stock se muestran en una pantalla compacta y se filtran por permisos de dominio.
 
 Mobile reutiliza `GET /api/dashboard` mediante un adaptador tipado. La actividad del día usa los turnos Argentina-locales de Home para evitar el desfase de fecha del servidor; no se modificaron backend, Prisma ni migraciones.
 
 Validación local: typecheck mobile correcto, pruebas focales 8/8, Samsung S24 con perfil salón Owner y smoke Kinesiología Owner local en 390/430 px. Inicio y Resumen no presentan overflow horizontal; el perfil consulta usa `Consultas`, `Solicitudes de consulta` y `Cobros`, y no ofrece `Nueva venta`. La fixture fue eliminada con cuenta, usuario y Barberías en cero. No se crearon datos operativos ni se mutó producción.
 
-Estado: **VALIDACIÓN LOCAL**. Tanda B no comenzó y queda detenida hasta revisar y cerrar esta tanda. Detalle en [Línea 15](./lineas-de-trabajo/15-home-resumen-mobile.md).
+Home B está implementada localmente sobre `main@75277d0`, sin rama, commit, push, PR ni deploy. Rediseña las acciones en un grid de dos columnas con familias suaves, jerarquía primaria/secundaria e iconos más visibles. ProductProfile mantiene la recomendación de Agenda/Venta; Home agrega sólo destinos mobile reales y autorizados: alta, Clientes/Pacientes y Resumen. Barbero/Profesional queda limitado a agenda y próxima atención; Cajero prioriza venta/cobro y Caja; Stock accede a Resumen filtrado. No se muestra Servicios/Prestaciones porque no existe ruta mobile.
+
+Validación Home B: typecheck mobile correcto; pruebas focales combinadas 12/12; Samsung S24 Owner salón en 390/430 dp; Kinesiología Owner local en 390/430 px sin Nueva venta, Prestaciones placeholder ni overflow. Agenda, alta guiada, Pacientes y Resumen abrieron sus rutas reales. La fixture fue eliminada con cuenta, usuario y Barberías en cero y la densidad del S24 volvió a 640.
+
+Estado: **VALIDACIÓN LOCAL**. Revisar el diff de Home B antes de autorizar commit o publicación. Detalle en [Línea 15](./lineas-de-trabajo/15-home-resumen-mobile.md).
 
 ## ProductProfile vertical completo en mobile
 

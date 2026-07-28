@@ -1,5 +1,4 @@
-import { defineQuickActions } from '@barberos/ui-foundation';
-import { canAccessPermission, userRoleSchema } from '@barberos/shared';
+import { userRoleSchema } from '@barberos/shared';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
@@ -7,7 +6,6 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { resolveAppointmentCustomerName } from '../api/appointmentsApi';
 import { BFButton } from '../ui/BFButton';
-import { BFCard } from '../ui/BFCard';
 import { BFChip } from '../ui/BFChip';
 import { BFEmptyState } from '../ui/BFEmptyState';
 import { BFInlineNotice } from '../ui/BFInlineNotice';
@@ -17,24 +15,38 @@ import { BFScreen } from '../ui/BFScreen';
 import { BFTurnCard } from '../ui/BFTurnCard';
 import { useAuth } from '../auth/AuthProvider';
 import { useHomeToday } from '../hooks/useHomeToday';
-import { getMobileTerminology, resolveMobileQuickActions } from '../lib/mobileTerminology';
+import { resolveHomeQuickActions, type HomeQuickActionId } from '../lib/homeQuickActions';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import type { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, spacing } from '../theme/tokens';
 
-type HomeQuickActionId = 'agenda' | 'quick-sale';
 type HomeNavigation = BottomTabNavigationProp<MainTabParamList, 'HomeToday'>;
 
 function assertNeverAction(actionId: never): never {
   throw new Error(`Acción rápida de Home sin destino: ${String(actionId)}`);
 }
 
-function openQuickAction(actionId: HomeQuickActionId, navigation: HomeNavigation) {
+function openQuickAction(actionId: HomeQuickActionId, navigation: HomeNavigation, nextAppointmentId?: string) {
   switch (actionId) {
     case 'agenda':
       navigation.navigate('AgendaFlow', { screen: 'Agenda' });
       return;
     case 'quick-sale':
       navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('QuickSale');
+      return;
+    case 'create-appointment':
+      navigation.navigate('AgendaFlow', { screen: 'AppointmentFlow', params: { mode: 'create' } });
+      return;
+    case 'customers':
+      navigation.navigate('ClientsFlow', { screen: 'Clients' });
+      return;
+    case 'summary':
+      navigation.navigate('Summary');
+      return;
+    case 'next-appointment':
+      if (nextAppointmentId) {
+        navigation.navigate('AgendaFlow', { screen: 'AppointmentDetail', params: { appointmentId: nextAppointmentId } });
+      }
       return;
     default:
       return assertNeverAction(actionId);
@@ -62,8 +74,6 @@ export function HomeTodayScreen() {
   const appointmentRequestCount = homeQuery.data?.notifications?.byArea.appointmentRequests ?? 0;
   const activeRoleResult = userRoleSchema.safeParse(activeBarberia?.rol);
   const activeRole = activeRoleResult.success ? activeRoleResult.data : null;
-  const canOpenAgenda = canAccessPermission(activeRole, 'appointments');
-  const canOpenQuickSale = canAccessPermission(activeRole, 'sales');
   const productProfile = session?.account?.productProfile;
   const terminology = getMobileTerminology(productProfile);
   const appointments = homeQuery.data?.turnos ?? [];
@@ -76,23 +86,20 @@ export function HomeTodayScreen() {
     : `Hoy · Sin ${terminology.appointmentPlural.toLowerCase()}`;
 
   const quickActions = useMemo(() => {
-    const definitions = defineQuickActions(resolveMobileQuickActions(productProfile, {
-      agenda: canOpenAgenda,
-      quickSale: canOpenQuickSale,
-    }).map((action) => ({
-      id: action.id,
-      label: action.label,
-      description: action.subtitle,
-      icon: action.id === 'agenda' ? 'calendar' as const : 'receipt' as const,
-      tone: action.id === 'agenda' ? 'primary' as const : 'neutral' as const,
-      accessibilityLabel: `${action.label}. ${action.subtitle}`,
-    })));
+    const definitions = resolveHomeQuickActions({
+      nextAppointment: nextAppointment ? {
+        customerName: resolveAppointmentCustomerName(nextAppointment),
+        time: nextAppointment.horaInicio,
+      } : null,
+      profile: productProfile,
+      role: activeRole,
+    });
 
     return definitions.map((action) => ({
       ...action,
-      onPress: () => openQuickAction(action.id, navigation),
+      onPress: () => openQuickAction(action.id, navigation, nextAppointment?.id),
     }));
-  }, [canOpenAgenda, canOpenQuickSale, navigation, productProfile]);
+  }, [activeRole, navigation, nextAppointment, productProfile]);
 
   return (
     <BFScreen>
@@ -109,11 +116,11 @@ export function HomeTodayScreen() {
 
       <BFChip label={todaySummary} />
 
-      <BFCard>
+      <View style={styles.quickActionsSection}>
         <Text style={styles.sectionTitle}>Accesos rápidos</Text>
-        <Text style={styles.sectionDescription}>Acciones frecuentes disponibles para tu rol actual.</Text>
-        <BFQuickActionRail actions={quickActions} />
-      </BFCard>
+        <Text style={styles.sectionDescription}>Lo esencial para tu jornada.</Text>
+        <BFQuickActionRail actions={quickActions} layout="grid" />
+      </View>
 
       {appointmentRequestCount > 0 ? (
         <BFInlineNotice
@@ -172,13 +179,16 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: colors.ink,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
   },
   sectionDescription: {
     color: colors.muted,
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  quickActionsSection: {
+    gap: spacing.sm,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

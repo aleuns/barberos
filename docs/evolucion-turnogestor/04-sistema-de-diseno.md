@@ -64,7 +64,7 @@ El adaptador mobile es `apps/mobile/src/ui/BFIcon.tsx`. El catálogo cubre naveg
 
 El primer patrón implementado es `apps/mobile/src/ui/BFQuickActionRail.tsx`.
 
-Reglas:
+Reglas del rail horizontal:
 
 - scroll horizontal manual;
 - icono y verbo visibles;
@@ -78,6 +78,10 @@ Reglas:
 - handlers exhaustivos por identificador de acción.
 
 `HomeTodayScreen` es el primer consumidor. Muestra Agenda y, cuando `canAccessPermission(role, 'sales')` lo permite, Nueva venta. Agenda reutiliza el rail para actualizar y abrir el próximo turno.
+
+Home B agrega la variante `grid` sin reemplazar el rail de Agenda. El grid usa dos columnas sin scroll horizontal, jerarquía primaria/secundaria, iconos de distinto tamaño y subtítulos limitados a dos líneas. Las familias semánticas `agenda`, `commerce`, `customers`, `summary`, `services`, `team`, `alerts` y `settings` aportan fondos suaves y foreground de contraste; borde, icono, título y tamaño mantienen la diferenciación cuando el color no se percibe.
+
+Las acciones recomendadas por ProductProfile son primarias. Home puede sumar como secundarias rutas mobile ya implementadas, como alta de turno o consulta, Clientes/Pacientes y Resumen, siempre filtradas por permiso y rol. No se muestran Servicios/Prestaciones mientras no exista una ruta mobile real.
 
 El perfil no autoriza acciones. Cada consumidor intersecta recomendación y permiso de rol; un rol restringido no recibe Agenda ni su acción rápida.
 
