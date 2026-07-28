@@ -5,6 +5,7 @@ import { humanizeApiError } from '../api/humanizeApiError';
 import { createQuickCustomer, listBarbers, listServices, resolveCustomerDisplayName, searchCustomers } from '../api/lookupsApi';
 import { buildSaleObservation, collectSale, createQuickSale, getTodaySalesDate, manualPaymentOptions } from '../api/salesApi';
 import { useAuth } from '../auth/AuthProvider';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 
 export type QuickSaleSheet = 'customer' | 'quick-customer' | 'service' | 'professional' | 'payment' | null;
 
@@ -60,6 +61,7 @@ export function useQuickSaleDraft() {
   const activeSucursal = session?.sucursales.find((item) => item.id === session.activeSucursalId) ?? null;
   const activeRole = typeof activeBarberia?.rol === 'string' ? activeBarberia.rol : 'OPERATIVO';
   const canCreateCustomer = activeRole === 'OWNER' || activeRole === 'ADMIN';
+  const terminology = getMobileTerminology(session?.account?.productProfile);
 
   const [activeSheet, setActiveSheet] = useState<QuickSaleSheet>(null);
   const [customerSearch, setCustomerSearch] = useState('');
@@ -84,9 +86,9 @@ export function useQuickSaleDraft() {
     || !selectedBarber.serviceIds?.length
     || selectedBarber.serviceIds.includes(selectedService.id);
   const missingSlots = [
-    !selectedCustomer ? 'Cliente' : null,
-    !selectedService ? 'Servicio' : null,
-    !selectedBarber ? 'Profesional' : null,
+    !selectedCustomer ? terminology.customerSingular : null,
+    !selectedService ? terminology.serviceSingular : null,
+    !selectedBarber ? terminology.professionalSingular : null,
     !selectedPayment ? 'Pago' : null,
     !Number.isInteger(effectiveAmount) || effectiveAmount <= 0 ? 'Monto' : null,
   ].filter((slot): slot is string => Boolean(slot));
@@ -134,7 +136,7 @@ export function useQuickSaleDraft() {
       setActiveSheet(null);
     },
     onError: (error) => {
-      setCustomerError(humanizeApiError(error, { fallback: 'No pudimos crear el cliente rápido.' }));
+      setCustomerError(humanizeApiError(error, { fallback: `No pudimos crear ${terminology.customerSingular.toLowerCase()}.` }));
     },
   });
 
@@ -161,7 +163,7 @@ export function useQuickSaleDraft() {
       ]);
     },
     onError: (error) => {
-      setActionError(humanizeApiError(error, { fallback: 'No pudimos registrar el cobro de la venta.' }));
+      setActionError(humanizeApiError(error, { fallback: `No pudimos registrar ${terminology.saleSingular.toLowerCase()}.` }));
     },
   });
 
@@ -200,11 +202,11 @@ export function useQuickSaleDraft() {
 
   async function submitQuickCustomer() {
     if (!canCreateCustomer) {
-      setCustomerError('Tu rol actual no puede crear clientes desde esta pantalla.');
+      setCustomerError(`Tu rol actual no puede crear ${terminology.customerPlural.toLowerCase()} desde esta pantalla.`);
       return;
     }
     if (!activeSucursal) {
-      setCustomerError('Elegí una sucursal concreta antes de crear un cliente.');
+      setCustomerError(`Elegí una sucursal concreta antes de crear ${terminology.customerSingular.toLowerCase()}.`);
       return;
     }
     if (!quickCustomerForm.nombre.trim() || !quickCustomerForm.apellido.trim() || !quickCustomerForm.telefono.trim() || !quickCustomerForm.email.trim()) {
@@ -241,7 +243,7 @@ export function useQuickSaleDraft() {
       return;
     }
     if (!selectedBarberSupportsService) {
-      setActionError('El profesional seleccionado no realiza este servicio.');
+      setActionError(`La selección de ${terminology.professionalSingular.toLowerCase()} no ofrece ${terminology.serviceSingular.toLowerCase()}.`);
       return;
     }
     if (!Number.isInteger(effectiveAmount) || effectiveAmount <= 0) {
@@ -263,7 +265,7 @@ export function useQuickSaleDraft() {
       }
       await collectSaleMutation.mutateAsync({ saleId, amount: effectiveAmount, reference: referenceText });
     } catch (error) {
-      setActionError(humanizeApiError(error, { fallback: 'No pudimos completar la venta rápida.' }));
+      setActionError(humanizeApiError(error, { fallback: `No pudimos completar ${terminology.saleSingular.toLowerCase()}.` }));
     }
   }
 
@@ -325,5 +327,6 @@ export function useQuickSaleDraft() {
     submitQuickSale,
     successSale,
     ticketReady,
+    terminology,
   };
 }

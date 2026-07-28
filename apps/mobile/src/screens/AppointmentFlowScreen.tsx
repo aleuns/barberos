@@ -34,6 +34,7 @@ import {
 } from '../api/lookupsApi';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotificationSummary } from '../hooks/useNotificationSummary';
+import { getMobileTerminology, type MobileTerminology } from '../lib/mobileTerminology';
 import {
   buildAvailableAppointmentSlots,
   resolveAppointmentBlockDuration,
@@ -82,22 +83,22 @@ function formatDateLabel(value: string) {
   }).format(new Date(`${value}T12:00:00`));
 }
 
-function stepTitle(step: FlowStep) {
+function stepTitle(step: FlowStep, terminology: MobileTerminology) {
   const labels: Record<FlowStep, string> = {
-    customer: 'Elegí el cliente',
-    service: 'Elegí el servicio',
-    professional: 'Elegí el profesional',
+    customer: `Elegí ${terminology.customerSingular.toLowerCase()}`,
+    service: `Elegí ${terminology.serviceSingular.toLowerCase()}`,
+    professional: `Elegí ${terminology.professionalSingular.toLowerCase()}`,
     schedule: 'Elegí fecha y horario',
     confirm: 'Revisá antes de guardar',
   };
   return labels[step];
 }
 
-function stepLabel(step: FlowStep) {
+function stepLabel(step: FlowStep, terminology: MobileTerminology) {
   const labels: Record<FlowStep, string> = {
-    customer: 'Cliente',
-    service: 'Servicio',
-    professional: 'Profesional',
+    customer: terminology.customerSingular,
+    service: terminology.serviceSingular,
+    professional: terminology.professionalSingular,
     schedule: 'Horario',
     confirm: 'Confirmar',
   };
@@ -111,6 +112,7 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
   const colors = theme.colors;
   const queryClient = useQueryClient();
   const notificationsQuery = useNotificationSummary();
+  const terminology = getMobileTerminology(session?.account?.productProfile);
   const stepIds: readonly FlowStep[] = mode === 'create'
     ? ['customer', 'service', 'professional', 'schedule', 'confirm']
     : ['schedule', 'confirm'];
@@ -203,7 +205,7 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
   ]);
   const progressSteps = defineGuidedFlowSteps(stepIds.map((id, index) => ({
     id,
-    label: stepLabel(id),
+    label: stepLabel(id, terminology),
     status: (index < stepIndex ? 'completed' : index === stepIndex ? 'current' : 'upcoming') as 'completed' | 'current' | 'upcoming',
   })));
   const requiredSucursalId = mode === 'reschedule'
@@ -233,14 +235,14 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedService || !selectedBarber || !selectedDate || !selectedSlot) {
-        throw new Error('Faltan datos del turno para guardar.');
+        throw new Error(`Faltan datos de ${terminology.appointmentSingular.toLowerCase()} para guardar.`);
       }
       if (!contextReady) {
-        throw new Error('Elegí la Sucursal del turno antes de guardar.');
+        throw new Error(`Elegí la Sucursal de ${terminology.appointmentSingular.toLowerCase()} antes de guardar.`);
       }
 
       if (mode === 'reschedule') {
-        if (!appointmentId) throw new Error('No pudimos identificar el turno a reprogramar.');
+        if (!appointmentId) throw new Error(`No pudimos identificar ${terminology.appointmentSingular.toLowerCase()} a reprogramar.`);
         return updateAppointment(appointmentId, {
           fecha: selectedDate,
           horaInicio: selectedSlot.start,
@@ -248,7 +250,7 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
         });
       }
 
-      if (!selectedCustomer) throw new Error('Seleccioná un cliente para crear el turno.');
+      if (!selectedCustomer) throw new Error(`Seleccioná ${terminology.customerSingular.toLowerCase()} para crear ${terminology.appointmentSingular.toLowerCase()}.`);
       return createAppointment({
         clienteId: selectedCustomer.id,
         barberoId: selectedBarber.id,
@@ -281,7 +283,7 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
     {
       id: step === 'confirm' ? 'save' : 'next',
       label: step === 'confirm'
-        ? mode === 'create' ? 'Crear turno' : 'Confirmar cambio'
+        ? mode === 'create' ? `Crear ${terminology.appointmentSingular.toLowerCase()}` : 'Confirmar cambio'
         : 'Continuar',
       icon: step === 'confirm' ? 'check' : 'chevron-right',
       hierarchy: 'primary',
@@ -297,10 +299,10 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
             description={`${formatDateLabel(successAppointment.fecha.slice(0, 10))} · ${successAppointment.horaInicio}–${successAppointment.horaFin}`}
             kind="confirmation"
             onAction={() => navigation.replace('AppointmentDetail', { appointmentId: successAppointment.id })}
-            title={mode === 'create' ? 'Turno creado' : 'Turno reprogramado'}
+            title={mode === 'create' ? 'Creación confirmada' : 'Reprogramación confirmada'}
           />
           <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Agenda')}>
-            <Text style={[styles.link, { color: colors.primary }]}>Volver a Agenda</Text>
+            <Text style={[styles.link, { color: colors.primary }]}>Volver a {terminology.agendaLabel}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -323,31 +325,31 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
             <BFIcon color={colors.text} name="close" size={22} />
           </Pressable>
           <Text style={[styles.topTitle, { color: colors.text }]}>
-            {mode === 'create' ? 'Nuevo turno' : 'Reprogramar turno'}
+            {mode === 'create' ? `Crear ${terminology.appointmentSingular.toLowerCase()}` : `Reprogramar ${terminology.appointmentSingular.toLowerCase()}`}
           </Text>
         </View>
 
         <BFOperationalHeader
           eyebrow={mode === 'create' ? 'Alta guiada' : 'Cambio guiado'}
           notifications={notificationsQuery.data}
-          title={contextReady ? stepTitle(step) : 'Elegí la Sucursal correcta para continuar'}
+          title={contextReady ? stepTitle(step, terminology) : 'Elegí la Sucursal correcta para continuar'}
         />
 
         {!activeSucursalId ? (
           <BFViewState
-            description="La vista consolidada sirve para leer. Crear o mover un turno requiere una Sucursal concreta; podés cambiarla desde el encabezado."
+            description={`La vista consolidada sirve para leer. Crear o mover ${terminology.appointmentSingular.toLowerCase()} requiere una Sucursal concreta; podés cambiarla desde el encabezado.`}
             kind="empty"
             title="Falta contexto operativo"
           />
         ) : !lookupLoading && mode === 'reschedule' && !contextReady ? (
           <BFViewState
-            description={`Este turno pertenece a ${appointmentQuery.data?.sucursal?.nombre ?? 'otra Sucursal'}. Cambiá el contexto desde el encabezado antes de moverlo.`}
+            description={`${terminology.appointmentSingular} pertenece a ${appointmentQuery.data?.sucursal?.nombre ?? 'otra Sucursal'}. Cambiá el contexto desde el encabezado antes de continuar.`}
             kind="empty"
             title="La Sucursal no coincide"
           />
         ) : lookupLoading ? (
           <BFViewState
-            description="Estamos cargando servicios, profesionales y el turno actual."
+            description={`Estamos cargando ${terminology.servicePlural.toLowerCase()}, ${terminology.professionalPlural.toLowerCase()} y ${terminology.appointmentSingular.toLowerCase()} actual.`}
             kind="loading"
             title="Preparando el flujo"
           />
@@ -361,7 +363,7 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
               void barbersQuery.refetch();
               if (mode === 'reschedule') void appointmentQuery.refetch();
             }}
-            title="No pudimos preparar el turno"
+            title={`No pudimos preparar ${terminology.appointmentSingular.toLowerCase()}`}
           />
         ) : (
           <>
@@ -384,13 +386,13 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                     icon="user"
                     onPress={() => setSelectedCustomer(null)}
                     state="selected"
-                    subtitle={selectedCustomer.telefono ?? selectedCustomer.email ?? 'Cliente activo'}
+                    subtitle={selectedCustomer.telefono ?? selectedCustomer.email ?? 'Registro activo'}
                     title={resolveCustomerDisplayName(selectedCustomer)}
                   />
                 ) : null}
                 <BFTextInput
                   autoCapitalize="none"
-                  label="Buscar cliente"
+                  label={`Buscar ${terminology.customerSingular.toLowerCase()}`}
                   onChangeText={(value) => {
                     setCustomerSearch(value);
                     setSelectedCustomer(null);
@@ -400,14 +402,14 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                 />
                 {deferredCustomerSearch.length < 2 ? (
                   <Text style={[styles.helper, { color: colors.textMuted }]}>
-                    Escribí al menos dos caracteres. La creación de clientes queda fuera de este flujo corto.
+                    Escribí al menos dos caracteres. La creación de {terminology.customerPlural.toLowerCase()} queda fuera de este flujo corto.
                   </Text>
                 ) : customerQuery.isLoading ? (
-                  <BFViewState description="Buscando coincidencias reales." kind="loading" title="Buscando cliente" />
+                  <BFViewState description="Buscando coincidencias reales." kind="loading" title={`Buscando ${terminology.customerSingular.toLowerCase()}`} />
                 ) : customerQuery.isError ? (
                   <BFViewState
                     actionLabel="Reintentar"
-                    description={humanizeApiError(customerQuery.error, { fallback: 'No pudimos buscar clientes.' })}
+                    description={humanizeApiError(customerQuery.error, { fallback: `No pudimos buscar ${terminology.customerPlural.toLowerCase()}.` })}
                     kind="error"
                     onAction={() => void customerQuery.refetch()}
                     title="No pudimos buscar"
@@ -420,14 +422,14 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                         icon="user"
                         onPress={() => setSelectedCustomer(customer)}
                         state={selectedCustomer?.id === customer.id ? 'selected' : 'idle'}
-                        subtitle={customer.telefono ?? customer.email ?? 'Cliente activo'}
+                        subtitle={customer.telefono ?? customer.email ?? 'Registro activo'}
                         title={resolveCustomerDisplayName(customer)}
                       />
                     ))}
                   </View>
                 ) : (
                   <BFViewState
-                    description="Probá otra búsqueda o creá el cliente desde el módulo correspondiente."
+                    description={`Probá otra búsqueda o creá ${terminology.customerSingular.toLowerCase()} desde el módulo correspondiente.`}
                     kind="empty"
                     title="Sin coincidencias"
                   />
@@ -466,16 +468,16 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                         setSelectedSlot(null);
                       }}
                       state={selectedBarber?.id === barber.id ? 'selected' : 'idle'}
-                      subtitle={barber.publicRole ?? 'Profesional disponible'}
+                      subtitle={barber.publicRole ?? `${terminology.professionalSingular} disponible`}
                       title={resolveBarberDisplayName(barber)}
                     />
                   ))}
                 </View>
               ) : (
                 <BFViewState
-                  description="Volvé y elegí otro servicio o revisá la configuración de profesionales."
+                  description={`Volvé y elegí otro ${terminology.serviceSingular.toLowerCase()} o revisá la configuración de ${terminology.professionalPlural.toLowerCase()}.`}
                   kind="empty"
-                  title="No hay profesionales compatibles"
+                  title={`No hay ${terminology.professionalPlural.toLowerCase()} compatibles`}
                 />
               )
             ) : null}
@@ -507,11 +509,11 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                 {!selectedDate ? (
                   <BFViewState description="Primero elegí uno de los próximos siete días." kind="empty" title="Elegí una fecha" />
                 ) : dayAppointmentsQuery.isLoading ? (
-                  <BFViewState description="Descontamos ocupaciones reales del profesional." kind="loading" title="Buscando horarios" />
+                  <BFViewState description={`Descontamos ocupaciones reales de ${terminology.professionalSingular.toLowerCase()}.`} kind="loading" title="Buscando horarios" />
                 ) : dayAppointmentsQuery.isError ? (
                   <BFViewState
                     actionLabel="Reintentar"
-                    description={humanizeApiError(dayAppointmentsQuery.error, { fallback: 'No pudimos consultar la agenda del profesional.' })}
+                    description={humanizeApiError(dayAppointmentsQuery.error, { fallback: `No pudimos consultar ${terminology.agendaLabel.toLowerCase()} de ${terminology.professionalSingular.toLowerCase()}.` })}
                     kind="error"
                     onAction={() => void dayAppointmentsQuery.refetch()}
                     title="No pudimos consultar ocupaciones"
@@ -540,14 +542,14 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                   </View>
                 ) : (
                   <BFViewState
-                    description="No quedan bloques compatibles con la duración del servicio y la agenda actual."
+                    description={`No quedan bloques compatibles con la duración de ${terminology.serviceSingular.toLowerCase()} y ${terminology.agendaLabel.toLowerCase()} actual.`}
                     kind="empty"
                     title="Sin horarios libres"
                   />
                 )}
                 <Text style={[styles.helper, { color: colors.textMuted }]}>
                   {selectedService && resolveAppointmentBlockDuration(selectedService.duracionMinutos) !== selectedService.duracionMinutos
-                    ? `El servicio dura ${selectedService.duracionMinutos} min y la agenda reserva ${resolveAppointmentBlockDuration(selectedService.duracionMinutos)} min para respetar bloques de 15. `
+                    ? `${terminology.serviceSingular} dura ${selectedService.duracionMinutos} min y ${terminology.agendaLabel.toLowerCase()} reserva ${resolveAppointmentBlockDuration(selectedService.duracionMinutos)} min para respetar bloques de 15. `
                     : ''}
                   La disponibilidad se vuelve a validar al confirmar para evitar solapamientos.
                 </Text>
@@ -557,15 +559,15 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
             {step === 'confirm' ? (
               <BFCard>
                 <SummaryRow
-                  label="Cliente"
+                  label={terminology.customerSingular}
                   value={mode === 'create'
-                    ? selectedCustomer ? resolveCustomerDisplayName(selectedCustomer) : 'Sin cliente'
+                    ? selectedCustomer ? resolveCustomerDisplayName(selectedCustomer) : `Sin ${terminology.customerSingular.toLowerCase()}`
                     : appointmentQuery.data
                       ? `${appointmentQuery.data.cliente.nombre} ${appointmentQuery.data.cliente.apellido}`.trim()
-                      : 'Cliente del turno'}
+                      : `${terminology.customerSingular} de ${terminology.appointmentSingular.toLowerCase()}`}
                 />
-                <SummaryRow label="Servicio" value={selectedService?.nombre ?? 'Sin servicio'} />
-                <SummaryRow label="Profesional" value={selectedBarber ? resolveBarberDisplayName(selectedBarber) : 'Sin profesional'} />
+                <SummaryRow label={terminology.serviceSingular} value={selectedService?.nombre ?? `Sin ${terminology.serviceSingular.toLowerCase()}`} />
+                <SummaryRow label={terminology.professionalSingular} value={selectedBarber ? resolveBarberDisplayName(selectedBarber) : `Sin ${terminology.professionalSingular.toLowerCase()}`} />
                 <SummaryRow label="Fecha" value={selectedDate ? formatDateLabel(selectedDate) : 'Sin fecha'} />
                 <SummaryRow label="Horario" value={selectedSlot ? `${selectedSlot.start}–${selectedSlot.end}` : 'Sin horario'} />
                 <SummaryRow
@@ -574,8 +576,8 @@ export function AppointmentFlowScreen({ navigation, route }: Props) {
                 />
                 <Text style={[styles.helper, { color: colors.textMuted }]}>
                   {mode === 'create'
-                    ? 'Se creará pendiente, sin cobro ni movimiento de caja.'
-                    : 'El turno actual sólo cambia después de confirmar y validar el nuevo horario.'}
+                    ? `Se creará pendiente, sin cobro ni movimiento de ${terminology.cashSingular.toLowerCase()}.`
+                    : `${terminology.appointmentSingular} actual sólo cambia después de confirmar y validar el nuevo horario.`}
                 </Text>
               </BFCard>
             ) : null}

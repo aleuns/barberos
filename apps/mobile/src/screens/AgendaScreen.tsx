@@ -9,6 +9,7 @@ import { humanizeApiError } from '../api/humanizeApiError';
 import { useAuth } from '../auth/AuthProvider';
 import { formatAgendaDate, useAgendaDateRange } from '../hooks/useAgendaDateRange';
 import { useNotificationSummary } from '../hooks/useNotificationSummary';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import type { AgendaStackParamList } from '../navigation/types';
 import { spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
@@ -39,6 +40,7 @@ export function AgendaScreen({ navigation }: Props) {
   const dateRange = useAgendaDateRange(selectedDate);
   const appointmentsQuery = dateRange.selectedQuery;
   const notificationsQuery = useNotificationSummary();
+  const terminology = getMobileTerminology(session?.account?.productProfile);
   const groupedAppointments = useMemo(
     () => groupAppointmentsByHour(appointmentsQuery.data ?? []),
     [appointmentsQuery.data],
@@ -47,11 +49,11 @@ export function AgendaScreen({ navigation }: Props) {
   const actions = defineQuickActions([
     {
       id: 'new',
-      label: 'Nuevo turno',
+      label: `Crear ${terminology.appointmentSingular.toLowerCase()}`,
       description: 'Alta guiada y compacta',
       icon: 'calendar',
       tone: 'primary',
-      accessibilityLabel: 'Crear un nuevo turno',
+      accessibilityLabel: `Crear ${terminology.appointmentSingular.toLowerCase()}`,
     },
     {
       id: 'refresh',
@@ -59,16 +61,16 @@ export function AgendaScreen({ navigation }: Props) {
       description: 'Traer cambios del día',
       icon: 'refresh',
       tone: 'primary',
-      accessibilityLabel: 'Actualizar agenda del día',
+      accessibilityLabel: `Actualizar ${terminology.agendaLabel.toLowerCase()} del día`,
     },
     ...(nextAppointment
       ? [{
           id: 'next',
-          label: 'Próximo turno',
+          label: `Siguiente ${terminology.appointmentSingular.toLowerCase()}`,
           description: `${nextAppointment.horaInicio} · ${nextAppointment.servicio.nombre}`,
           icon: 'clock',
           tone: 'neutral',
-          accessibilityLabel: 'Abrir el próximo turno',
+          accessibilityLabel: `Abrir próxima ${terminology.appointmentSingular.toLowerCase()}`,
         }] as const
       : []),
   ] as const);
@@ -87,12 +89,12 @@ export function AgendaScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <BFOperationalHeader
-          eyebrow={selectedDate === today ? 'Agenda de hoy' : `Agenda · ${formatAgendaDate(selectedDate)}`}
+          eyebrow={selectedDate === today ? `${terminology.agendaLabel} de hoy` : `${terminology.agendaLabel} · ${formatAgendaDate(selectedDate)}`}
           notifications={notificationsQuery.data}
           title={appointmentsQuery.isError
-            ? 'Agenda no disponible'
+            ? `${terminology.agendaLabel} no disponible`
             : appointmentsQuery.data
-            ? `${appointmentsQuery.data.length} ${appointmentsQuery.data.length === 1 ? 'turno' : 'turnos'}`
+            ? `${appointmentsQuery.data.length} ${appointmentsQuery.data.length === 1 ? terminology.appointmentSingular.toLowerCase() : terminology.appointmentPlural.toLowerCase()}`
             : 'Tu día, de un vistazo'}
         />
 
@@ -115,9 +117,9 @@ export function AgendaScreen({ navigation }: Props) {
 
         {appointmentsQuery.isLoading ? (
           <BFViewState
-            description="Estamos ordenando los turnos del contexto activo."
+            description={`Estamos ordenando ${terminology.appointmentPlural.toLowerCase()} del contexto activo.`}
             kind="loading"
-            title="Cargando agenda"
+            title={`Cargando ${terminology.agendaLabel.toLowerCase()}`}
           />
         ) : appointmentsQuery.isError ? (
           <BFViewState
@@ -125,7 +127,7 @@ export function AgendaScreen({ navigation }: Props) {
             description={humanizeApiError(appointmentsQuery.error, { fallback: 'Revisá tu conexión o el contexto activo.' })}
             kind="error"
             onAction={() => void appointmentsQuery.refetch()}
-            title="No pudimos cargar la agenda"
+            title={`No pudimos cargar ${terminology.agendaLabel.toLowerCase()}`}
           />
         ) : groupedAppointments.length > 0 ? (
           <View style={styles.groups}>
@@ -148,10 +150,10 @@ export function AgendaScreen({ navigation }: Props) {
         ) : (
           <BFViewState
             actionLabel="Actualizar"
-            description="Cuando entren turnos, aparecerán aquí agrupados por horario."
+            description={`Cuando entren ${terminology.appointmentPlural.toLowerCase()}, se mostrarán aquí por horario.`}
             kind="empty"
             onAction={() => void appointmentsQuery.refetch()}
-            title={selectedDate === today ? 'No hay turnos para hoy' : `No hay turnos el ${formatAgendaDate(selectedDate)}`}
+            title={selectedDate === today ? `No hay ${terminology.appointmentPlural.toLowerCase()} para hoy` : `No hay ${terminology.appointmentPlural.toLowerCase()} el ${formatAgendaDate(selectedDate)}`}
           />
         )}
       </ScrollView>

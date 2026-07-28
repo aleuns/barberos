@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import { radii, spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFBottomSheet } from './BFBottomSheet';
@@ -29,6 +30,7 @@ export function BFOperationalHeader({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [pendingContextId, setPendingContextId] = useState<string | null | undefined>(undefined);
   const [contextError, setContextError] = useState<string | null>(null);
+  const terminology = getMobileTerminology(session?.account?.productProfile);
 
   const activeMembership = useMemo(
     () => session?.barberias.find((item) => item.id === session.activeBarberiaId) ?? null,
@@ -81,7 +83,7 @@ export function BFOperationalHeader({
       />
 
       <BFBottomSheet
-        description="La agenda y los resúmenes se actualizan al cambiar el contexto."
+        description={`${terminology.agendaLabel} y los resúmenes se actualizan al cambiar el contexto.`}
         onClose={() => setContextOpen(false)}
         title="Elegir Sucursal"
         visible={contextOpen}
@@ -127,7 +129,7 @@ export function BFOperationalHeader({
           </View>
           <View>
             <Text style={[styles.notificationValue, { color: colors.text }]}>{notifications?.byArea.appointmentRequests ?? 0}</Text>
-            <Text style={[styles.optionHelper, { color: colors.textMuted }]}>Solicitudes de turno</Text>
+            <Text style={[styles.optionHelper, { color: colors.textMuted }]}>{terminology.bookingRequestPlural}</Text>
           </View>
         </View>
         <BFButton label="Cerrar sesión" onPress={() => void logout()} variant="ghost" />

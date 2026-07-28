@@ -7,6 +7,8 @@ import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 're
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { buildSaleObservation, collectSale, createOrGetSaleFromAppointment, fetchSaleDetail, getTodaySalesDate, manualPaymentOptions, resolveSaleDisplayCustomer, resolveSaleDisplayProfessional, resolveSaleDisplayService, type ManualPaymentOption } from '../api/salesApi';
 import { humanizeApiError } from '../api/humanizeApiError';
+import { useAuth } from '../auth/AuthProvider';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import type { RootStackParamList } from '../navigation/types';
 import { colors, radii, spacing } from '../theme/tokens';
 import { BFButton } from '../ui/BFButton';
@@ -43,7 +45,9 @@ function formatAppointmentDate(value: string) {
 
 export function AppointmentChargeScreen({ navigation, route }: Props) {
   const { appointmentId } = route.params;
+  const { session } = useAuth();
   const queryClient = useQueryClient();
+  const terminology = getMobileTerminology(session?.account?.productProfile);
   const [selectedOptionId, setSelectedOptionId] = useState<ManualPaymentOption['id']>('cash');
   const [amountText, setAmountText] = useState('');
   const [referenceText, setReferenceText] = useState('');
@@ -78,7 +82,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
   const chargeMutation = useMutation({
     mutationFn: async () => {
       if (!sale) {
-        throw new Error('La venta todavía no está lista para cobrar.');
+        throw new Error('La operación todavía no está lista para cobrar.');
       }
 
       const amount = Number(amountText.trim() || suggestedAmount);
@@ -105,7 +109,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
       ]);
     },
     onError: (error) => {
-      setActionError(humanizeApiError(error, { fallback: 'No pudimos registrar el cobro del turno.' }));
+      setActionError(humanizeApiError(error, { fallback: `No pudimos registrar el cobro de ${terminology.appointmentSingular.toLowerCase()}.` }));
     },
   });
 
@@ -124,14 +128,14 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
         <BFKeyboardAwareScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <BFHeader
             eyebrow="Cobro confirmado"
-            title="Turno cobrado"
-            subtitle="La venta y el estado de cobro ya fueron actualizados por el backend actual."
+            title="Cobro registrado"
+            subtitle={`${terminology.saleSingular} y el estado de cobro ya fueron actualizados.`}
           />
 
           <BFSuccessState
             eyebrow="Cobro aplicado"
-            title="Turno cobrado"
-            description="La venta y el estado de cobro ya fueron actualizados por el backend actual."
+            title="Cobro registrado"
+            description={`${terminology.saleSingular} y el estado de cobro ya fueron actualizados.`}
           >
             <Text style={styles.customer}>{resolveSaleDisplayCustomer(successSale)}</Text>
             <Text style={styles.primaryMeta}>{resolveSaleDisplayService(successSale)} · {formatCurrency(successSale.total)}</Text>
@@ -140,7 +144,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
               <BFStatusBadge status={successSale.turno?.estadoCobro ?? 'COBRADO'} label="Cobro cobrado" />
             </View>
             <View style={styles.actionsColumn}>
-              <BFButton label="Volver al turno" onPress={() => navigation.pop()} />
+              <BFButton label={`Volver a ${terminology.appointmentSingular.toLowerCase()}`} onPress={() => navigation.pop()} />
               <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('MainTabs')} variant="ghost" />
             </View>
           </BFSuccessState>
@@ -157,21 +161,21 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <BFHeader
-          eyebrow="Cobrar turno"
+          eyebrow={`Cobrar ${terminology.appointmentSingular.toLowerCase()}`}
           title="Cobro manual"
-          subtitle="Este slice reutiliza el circuito actual turno -> venta -> cobro con medios reales del backend."
+          subtitle={`Se reutiliza el circuito actual de ${terminology.appointmentSingular.toLowerCase()} a ${terminology.saleSingular.toLowerCase()} y cobro.`}
           action={<BFButton label="Volver" onPress={() => navigation.goBack()} variant="ghost" />}
         />
 
         {saleDraftQuery.isLoading ? (
           <BFLoadingState
-            title="Preparando venta desde turno"
-            description="Estamos creando o recuperando el borrador de venta asociado al turno."
+            title="Preparando cobro"
+            description={`Estamos preparando el registro de ${terminology.saleSingular.toLowerCase()} para ${terminology.appointmentSingular.toLowerCase()}.`}
           />
         ) : saleDraftQuery.isError ? (
           <BFErrorState
             title="No pudimos preparar el cobro"
-            description={humanizeApiError(saleDraftQuery.error, { fallback: 'No se pudo crear o recuperar la venta del turno.' })}
+            description={humanizeApiError(saleDraftQuery.error, { fallback: `No se pudo crear o recuperar ${terminology.saleSingular.toLowerCase()} de ${terminology.appointmentSingular.toLowerCase()}.` })}
             actionLabel="Reintentar"
             onAction={() => void saleDraftQuery.refetch()}
           />
@@ -189,7 +193,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
             </BFCard>
 
             <BFCard>
-              <BFSectionTitle title="Resumen de venta" subtitle="El backend devuelve la venta completa y el cobro la confirma automáticamente si estaba en borrador." />
+              <BFSectionTitle title={`Resumen de ${terminology.saleSingular.toLowerCase()}`} subtitle="El backend devuelve la operación completa y el cobro la confirma automáticamente si estaba en borrador." />
               <View style={styles.infoGrid}>
                 <View style={styles.infoItem}>
                   <Text style={styles.infoLabel}>Estado actual</Text>
@@ -214,8 +218,8 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
 
             {isCharged ? (
               <BFCard>
-                <BFSectionTitle title="Venta ya cobrada" subtitle="Este turno ya quedó sin saldo pendiente en el backend." />
-                <BFButton label="Volver al turno" onPress={() => navigation.goBack()} />
+                <BFSectionTitle title="Cobro completado" subtitle={`${terminology.appointmentSingular} ya quedó sin saldo pendiente.`} />
+                <BFButton label={`Volver a ${terminology.appointmentSingular.toLowerCase()}`} onPress={() => navigation.goBack()} />
               </BFCard>
             ) : (
               <>
@@ -233,7 +237,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
                     ))}
                   </View>
                   {selectedOption.medioPago === 'CUENTA_CORRIENTE' ? (
-                    <BFInlineNotice tone="info" description="Cuenta corriente registra el cobro comercial, pero no genera movimiento inmediato de caja." />
+                    <BFInlineNotice tone="info" description={`Cuenta corriente registra el cobro comercial, pero no genera movimiento inmediato de ${terminology.cashSingular.toLowerCase()}.`} />
                   ) : null}
                 </BFCard>
 
@@ -264,7 +268,7 @@ export function AppointmentChargeScreen({ navigation, route }: Props) {
                 <BFCard>
                   <View style={styles.actionsColumn}>
                     <BFButton label="Confirmar cobro" onPress={() => chargeMutation.mutate()} loading={chargeMutation.isPending} />
-                    <BFButton label="Refrescar venta" onPress={() => void refresh()} variant="secondary" loading={saleDraftQuery.isRefetching || saleDetailQuery.isRefetching} />
+                    <BFButton label="Refrescar operación" onPress={() => void refresh()} variant="secondary" loading={saleDraftQuery.isRefetching || saleDetailQuery.isRefetching} />
                   </View>
                 </BFCard>
               </>

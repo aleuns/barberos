@@ -81,6 +81,8 @@ Reglas:
 
 El perfil no autoriza acciones. Cada consumidor intersecta recomendación y permiso de rol; un rol restringido no recibe Agenda ni su acción rápida.
 
+La ampliación local de ProductProfile mantiene los identificadores de `quickActions` y agrega `quickActionLabels` como copy resuelto por perfil. `apps/mobile/src/lib/mobileTerminology.ts` entrega label y subtitle al rail e intersecta recomendación, permiso y ruta implementada. `BFQuickActionRail` y el contrato de UI foundation no requieren conocer verticales ni cambiar su API genérica.
+
 ### Patrones operativos
 
 Los patrones incorporados por la Línea 09 tienen consumidores reales:
@@ -171,6 +173,8 @@ El contrato completo de composición, declaración previa y criterio de cierre v
 - Agenda: rail de siete fechas con conteos reales, selección de un día con dos turnos y actualización de encabezado/lista en Android emulado; 360, 390 y 430 dp sin superposición.
 - teclado Samsung en S24 físico: búsqueda y alta rápida de cliente, monto y referencia de Venta rápida con input enfocado visible, acciones accesibles por scroll y restauración del layout al cerrar;
 - Venta rápida en 390 y 430 dp: bounds dentro del viewport, sin overflow horizontal; APK release y proceso Android sin crash fatal.
+- ProductProfile salón en S24 físico: Home, Agenda, Clientes y rail con `Nueva venta`/`Cobrar sin turno`, sin confirmar operaciones.
+- ProductProfile Kinesiología con cuenta local temporal: Home, Agenda y Pacientes en 390/430 px; `Consultas`, `Solicitudes de consulta`, `Crear consulta` y `Ver consultas del día`; sin overflow ni controles fuera del viewport.
 
 ## Pendiente para completar
 

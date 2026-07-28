@@ -92,23 +92,23 @@ export function QuickSaleTicketCard({ draft }: { draft: Draft }) {
         <QuickSaleSlotRow
           complete={Boolean(draft.selectedCustomer)}
           icon="user"
-          label="Cliente"
+          label={draft.terminology.customerSingular}
           onPress={() => draft.setActiveSheet('customer')}
-          value={draft.selectedCustomer ? resolveCustomerDisplayName(draft.selectedCustomer) : 'Elegir cliente'}
+          value={draft.selectedCustomer ? resolveCustomerDisplayName(draft.selectedCustomer) : `Elegir ${draft.terminology.customerSingular.toLowerCase()}`}
         />
         <QuickSaleSlotRow
           complete={Boolean(draft.selectedService)}
           icon="receipt"
-          label="Servicio"
+          label={draft.terminology.serviceSingular}
           onPress={() => draft.setActiveSheet('service')}
-          value={draft.selectedService ? `${draft.selectedService.nombre} · ${resolveServicePriceLabel(draft.selectedService)}` : 'Elegir servicio'}
+          value={draft.selectedService ? `${draft.selectedService.nombre} · ${resolveServicePriceLabel(draft.selectedService)}` : `Elegir ${draft.terminology.serviceSingular.toLowerCase()}`}
         />
         <QuickSaleSlotRow
           complete={Boolean(draft.selectedBarber) && draft.selectedBarberSupportsService}
           icon="user"
-          label="Profesional"
+          label={draft.terminology.professionalSingular}
           onPress={() => draft.setActiveSheet('professional')}
-          value={draft.selectedBarber ? resolveBarberDisplayName(draft.selectedBarber) : 'Elegir profesional'}
+          value={draft.selectedBarber ? resolveBarberDisplayName(draft.selectedBarber) : `Elegir ${draft.terminology.professionalSingular.toLowerCase()}`}
         />
         <QuickSaleSlotRow
           complete={Boolean(draft.selectedPayment)}
@@ -145,13 +145,13 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
       <BFBottomSheet
         description="Buscá por nombre, teléfono o email."
         onClose={() => draft.setActiveSheet(null)}
-        title="Elegir cliente"
+        title={`Elegir ${draft.terminology.customerSingular.toLowerCase()}`}
         visible={draft.activeSheet === 'customer'}
       >
         <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
           <BFTextInput
             autoCapitalize="none"
-            label="Buscar cliente"
+            label={`Buscar ${draft.terminology.customerSingular.toLowerCase()}`}
             onChangeText={draft.setCustomerSearch}
             placeholder="Escribí al menos 2 caracteres"
             value={draft.customerSearch}
@@ -159,7 +159,7 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
           {draft.canCreateCustomer ? (
             <BFButton
               disabled={!draft.activeSucursal}
-              label="Crear cliente rápido"
+              label={`Crear ${draft.terminology.customerSingular.toLowerCase()}`}
               onPress={() => {
                 draft.setCustomerError(null);
                 draft.setActiveSheet('quick-customer');
@@ -167,13 +167,13 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
               variant="secondary"
             />
           ) : null}
-          {!draft.activeSucursal ? <BFInlineNotice tone="warning" description="Elegí una Sucursal concreta para crear clientes." /> : null}
+          {!draft.activeSucursal ? <BFInlineNotice tone="warning" description={`Elegí una Sucursal concreta para crear ${draft.terminology.customerPlural.toLowerCase()}.`} /> : null}
           {draft.deferredCustomerSearch.length < 2 ? (
             <BFInlineNotice description="La búsqueda se activa al escribir 2 caracteres." />
           ) : draft.customerQuery.isLoading ? (
-            <BFLoadingState title="Buscando clientes" description="Consultamos los clientes del contexto activo." />
+            <BFLoadingState title={`Buscando ${draft.terminology.customerPlural.toLowerCase()}`} description={`Consultamos ${draft.terminology.customerPlural.toLowerCase()} del contexto activo.`} />
           ) : draft.customerQuery.isError ? (
-            <BFErrorState title="No pudimos buscar" description="Reintentá la búsqueda de clientes." actionLabel="Reintentar" onAction={() => void draft.customerQuery.refetch()} />
+            <BFErrorState title="No pudimos buscar" description={`Reintentá la búsqueda de ${draft.terminology.customerPlural.toLowerCase()}.`} actionLabel="Reintentar" onAction={() => void draft.customerQuery.refetch()} />
           ) : draft.customerQuery.data?.length ? (
             draft.customerQuery.data.slice(0, 8).map((customer) => (
               <BFSelectionCard
@@ -181,38 +181,38 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
                 icon="user"
                 onPress={() => draft.chooseCustomer(customer)}
                 state={draft.selectedCustomer?.id === customer.id ? 'selected' : 'idle'}
-                subtitle={customer.telefono ?? customer.email ?? customer.sucursal?.nombre ?? 'Cliente activo'}
+                subtitle={customer.telefono ?? customer.email ?? customer.sucursal?.nombre ?? 'Registro activo'}
                 title={resolveCustomerDisplayName(customer)}
               />
             ))
           ) : (
-            <BFInlineNotice tone="warning" description="No encontramos clientes con esa búsqueda." />
+            <BFInlineNotice tone="warning" description={`No encontramos ${draft.terminology.customerPlural.toLowerCase()} con esa búsqueda.`} />
           )}
         </ScrollView>
       </BFBottomSheet>
 
       <BFBottomSheet
-        description="Datos mínimos para asociar la venta."
+        description={`Datos mínimos para asociar ${draft.terminology.saleSingular.toLowerCase()}.`}
         onClose={() => draft.setActiveSheet(null)}
-        title="Crear cliente"
+        title={`Crear ${draft.terminology.customerSingular.toLowerCase()}`}
         visible={draft.activeSheet === 'quick-customer'}
       >
         <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
-          {draft.customerError ? <BFErrorState title="No pudimos crear el cliente" description={draft.customerError} /> : null}
+          {draft.customerError ? <BFErrorState title="No pudimos completar el alta" description={draft.customerError} /> : null}
           <BFTextInput label="Nombre" value={draft.quickCustomerForm.nombre} onChangeText={(value) => draft.setQuickCustomerForm((current) => ({ ...current, nombre: value }))} />
           <BFTextInput label="Apellido" value={draft.quickCustomerForm.apellido} onChangeText={(value) => draft.setQuickCustomerForm((current) => ({ ...current, apellido: value }))} />
           <BFTextInput keyboardType="phone-pad" label="Teléfono" value={draft.quickCustomerForm.telefono} onChangeText={(value) => draft.setQuickCustomerForm((current) => ({ ...current, telefono: value }))} />
           <BFTextInput autoCapitalize="none" keyboardType="email-address" label="Email" value={draft.quickCustomerForm.email} onChangeText={(value) => draft.setQuickCustomerForm((current) => ({ ...current, email: value }))} />
           <BFTextInput label="Observación" multiline value={draft.quickCustomerForm.observaciones} onChangeText={(value) => draft.setQuickCustomerForm((current) => ({ ...current, observaciones: value }))} />
-          <BFButton label="Guardar cliente" loading={draft.createCustomerMutation.isPending} onPress={() => void draft.submitQuickCustomer()} />
+          <BFButton label={`Guardar ${draft.terminology.customerSingular.toLowerCase()}`} loading={draft.createCustomerMutation.isPending} onPress={() => void draft.submitQuickCustomer()} />
           <BFButton label="Volver a buscar" onPress={() => draft.setActiveSheet('customer')} variant="ghost" />
         </ScrollView>
       </BFBottomSheet>
 
       <BFBottomSheet
-        description="V1 admite un servicio por ticket."
+        description={`V1 admite un ${draft.terminology.serviceSingular.toLowerCase()} por ticket.`}
         onClose={() => draft.setActiveSheet(null)}
-        title="Elegir servicio"
+        title={`Elegir ${draft.terminology.serviceSingular.toLowerCase()}`}
         visible={draft.activeSheet === 'service'}
       >
         <ScrollView contentContainerStyle={styles.sheetContent}>
@@ -230,13 +230,13 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
       </BFBottomSheet>
 
       <BFBottomSheet
-        description={draft.selectedService ? `Compatibles con ${draft.selectedService.nombre}.` : 'Elegí quién realiza el servicio.'}
+        description={draft.selectedService ? `Compatibles con ${draft.selectedService.nombre}.` : `Elegí quién realiza ${draft.terminology.serviceSingular.toLowerCase()}.`}
         onClose={() => draft.setActiveSheet(null)}
-        title="Elegir profesional"
+        title={`Elegir ${draft.terminology.professionalSingular.toLowerCase()}`}
         visible={draft.activeSheet === 'professional'}
       >
         <ScrollView contentContainerStyle={styles.sheetContent}>
-          {!draft.selectedService ? <BFInlineNotice tone="warning" description="Podés elegir profesional ahora y confirmar compatibilidad al seleccionar el servicio." /> : null}
+          {!draft.selectedService ? <BFInlineNotice tone="warning" description={`Podés elegir ${draft.terminology.professionalSingular.toLowerCase()} ahora y confirmar compatibilidad al seleccionar ${draft.terminology.serviceSingular.toLowerCase()}.`} /> : null}
           {draft.barbersQuery.data?.map((barber) => {
             const incompatible = Boolean(draft.selectedService && barber.serviceIds?.length && !barber.serviceIds.includes(draft.selectedService.id));
             return (
@@ -245,7 +245,7 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
                 icon="user"
                 onPress={() => draft.chooseBarber(barber)}
                 state={incompatible ? 'disabled' : draft.selectedBarber?.id === barber.id ? 'selected' : 'idle'}
-                subtitle={incompatible ? 'No realiza el servicio elegido' : barber.publicRole ?? barber.email ?? 'Profesional activo'}
+                subtitle={incompatible ? 'No ofrece la opción elegida' : barber.publicRole ?? barber.email ?? 'Registro activo'}
                 title={resolveBarberDisplayName(barber)}
               />
             );
@@ -270,7 +270,7 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
             />
           ))}
           <BFMoneyInput
-            helper={draft.previewTotal ? `Total sugerido: ${formatCurrency(draft.previewTotal)}.` : 'Elegí un servicio para sugerir el total.'}
+            helper={draft.previewTotal ? `Total sugerido: ${formatCurrency(draft.previewTotal)}.` : `Elegí ${draft.terminology.serviceSingular.toLowerCase()} para sugerir el total.`}
             label="Monto"
             onChangeText={draft.setAmountText}
             placeholder={draft.previewTotal ? String(draft.previewTotal) : '0'}
@@ -286,7 +286,7 @@ export function QuickSaleSheets({ draft }: { draft: Draft }) {
             />
           ) : null}
           {draft.selectedPayment?.medioPago === 'CUENTA_CORRIENTE' ? (
-            <BFInlineNotice tone="info" description="Cuenta corriente no genera movimiento inmediato de caja." />
+            <BFInlineNotice tone="info" description={`Cuenta corriente no genera movimiento inmediato de ${draft.terminology.cashSingular.toLowerCase()}.`} />
           ) : null}
           <BFButton label="Aplicar pago" onPress={() => draft.setActiveSheet(null)} />
         </ScrollView>

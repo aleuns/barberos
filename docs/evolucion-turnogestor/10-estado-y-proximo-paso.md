@@ -1,8 +1,18 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-27
+Última actualización: 2026-07-28
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
+
+## ProductProfile vertical completo en mobile
+
+Sobre `main@5e29141`, sin rama, commit ni push, `ResolvedProductProfile` agrega venta/cobro, caja, solicitudes de reserva, etiqueta de agenda y labels/subtitles de acciones rápidas. Se preservan los IDs de `navigation.quickActions`; las pantallas mobile consumen copy resuelto y no infieren reglas desde área o especialidad.
+
+La adopción abarca navegación, Home, Agenda, alta/reprogramación, detalle, Clientes, cobro desde agenda y Venta rápida. General/salón/barbería mantienen Agenda y venta rápida; salud, legal y veterinaria mantienen sólo Agenda. Los permisos siguen siendo la autorización efectiva.
+
+Validación local: shared, API y api-client compilan; typecheck mobile correcto; pruebas focales 12/12; `git diff --check` correcto. El APK debug ARM64 se instaló y recorrió autenticado en Samsung S24 con perfil salón: Home, Agenda, Clientes y labels/subtitles de acciones rápidas correctos. Una cuenta temporal Kinesiología se validó contra API y PostgreSQL locales en 390/430 px: Home, Agenda y Pacientes sin overflow, con `Consultas`, `Solicitudes de consulta`, `Crear consulta` y `Ver consultas del día`. El cleanup dejó cuenta, usuario y Barberías temporales en cero. No se crearon turnos, ventas ni cobros y producción no fue mutada.
+
+Estado: **VALIDACIÓN LOCAL**. Pendiente revisar el diff y autorizar publicación; otros perfiles quedan cubiertos por pruebas focales y pueden sumarse a QA visual posterior sin bloquear este contrato.
 
 ## Corrección local de teclado mobile
 

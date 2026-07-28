@@ -33,21 +33,23 @@ export function QuickSaleScreen({ navigation }: Props) {
   const draft = useQuickSaleDraft();
   const { theme } = useBFTheme();
   const processing = draft.createSaleMutation.isPending || draft.collectSaleMutation.isPending;
+  const quickActionLabel = draft.terminology.quickActionLabel('quick-sale');
+  const quickActionSubtitle = draft.terminology.quickActionSubtitle('quick-sale');
 
   if (draft.successSale) {
     const customerName = draft.successSale.cliente
       ? `${draft.successSale.cliente.nombre} ${draft.successSale.cliente.apellido}`.trim()
       : draft.selectedCustomer
         ? `${draft.selectedCustomer.nombre} ${draft.selectedCustomer.apellido}`.trim()
-        : 'Cliente asociado';
+        : 'Registro asociado';
 
     return (
       <BFScreen>
-        <BFHeader eyebrow="Venta rápida" title="Venta cobrada" subtitle="El ticket y la caja quedaron actualizados." />
-        <BFSuccessState eyebrow="Operación lista" title="Cobro registrado" description="La venta de mostrador quedó completada.">
+        <BFHeader eyebrow={quickActionLabel} title="Cobro registrado" subtitle={`El ticket y ${draft.terminology.cashSingular.toLowerCase()} quedaron actualizados.`} />
+        <BFSuccessState eyebrow="Operación lista" title="Cobro registrado" description="La operación quedó completada.">
           <Text style={[styles.successName, { color: theme.colors.text }]}>{customerName}</Text>
           <Text style={[styles.successMeta, { color: theme.colors.primary }]}>
-            {draft.selectedService?.nombre ?? 'Servicio'} · {formatCurrency(draft.successSale.total)}
+            {draft.selectedService?.nombre ?? draft.terminology.serviceSingular} · {formatCurrency(draft.successSale.total)}
           </Text>
           <View style={styles.badges}>
             <BFStatusBadge status={draft.successSale.estado} />
@@ -58,7 +60,7 @@ export function QuickSaleScreen({ navigation }: Props) {
           </View>
           <View style={styles.actions}>
             <BFButton label="Ir a Home Hoy" onPress={() => navigation.navigate('MainTabs')} />
-            <BFButton label="Nueva venta" onPress={draft.resetFlow} variant="secondary" />
+            <BFButton label={quickActionLabel} onPress={draft.resetFlow} variant="secondary" />
           </View>
         </BFSuccessState>
       </BFScreen>
@@ -68,8 +70,8 @@ export function QuickSaleScreen({ navigation }: Props) {
   if (draft.barbersQuery.isLoading || draft.servicesQuery.isLoading) {
     return (
       <BFScreen>
-        <BFHeader eyebrow="Nueva venta" title="Venta rápida" subtitle="Preparando el ticket de mostrador." />
-        <BFLoadingState title="Preparando venta" description="Cargamos profesionales y servicios disponibles." />
+        <BFHeader eyebrow={quickActionLabel} title={draft.terminology.saleSingular} subtitle={quickActionSubtitle} />
+        <BFLoadingState title="Preparando operación" description={`Cargamos ${draft.terminology.professionalPlural.toLowerCase()} y ${draft.terminology.servicePlural.toLowerCase()} disponibles.`} />
       </BFScreen>
     );
   }
@@ -77,15 +79,15 @@ export function QuickSaleScreen({ navigation }: Props) {
   if (draft.barbersQuery.isError || draft.servicesQuery.isError) {
     return (
       <BFScreen>
-        <BFHeader eyebrow="Nueva venta" title="Venta rápida" subtitle="No pudimos preparar el ticket." />
+        <BFHeader eyebrow={quickActionLabel} title={draft.terminology.saleSingular} subtitle="No pudimos preparar el ticket." />
         <BFErrorState
           actionLabel="Reintentar"
-          description="No pudimos cargar profesionales o servicios."
+          description={`No pudimos cargar ${draft.terminology.professionalPlural.toLowerCase()} o ${draft.terminology.servicePlural.toLowerCase()}.`}
           onAction={() => {
             void draft.barbersQuery.refetch();
             void draft.servicesQuery.refetch();
           }}
-          title="Faltan datos para vender"
+          title="Faltan datos para continuar"
         />
       </BFScreen>
     );
@@ -105,7 +107,7 @@ export function QuickSaleScreen({ navigation }: Props) {
       ? {
           id: 'quick-sale-collect',
           label: 'Cobrar',
-          accessibilityLabel: 'Cobrar venta rápida',
+          accessibilityLabel: quickActionLabel,
           icon: 'receipt' as const,
           hierarchy: 'primary' as const,
           loading: processing,
@@ -122,16 +124,16 @@ export function QuickSaleScreen({ navigation }: Props) {
 
   return (
     <BFScreen scrollable={false}>
-      <BFOperationalHeader eyebrow="Nueva venta" title="Venta rápida" />
+      <BFOperationalHeader eyebrow={quickActionLabel} title={draft.terminology.saleSingular} />
 
       <BFKeyboardAwareScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {!draft.activeSucursal ? (
           <BFInlineNotice tone="warning" title="Falta una Sucursal concreta" description="Cambiá el contexto desde el encabezado antes de crear o cobrar." />
         ) : null}
         {draft.activeRole === 'BARBERO' ? (
-          <BFInlineNotice tone="warning" description="El backend validará el alcance operativo del profesional al cobrar." />
+          <BFInlineNotice tone="warning" description={`El backend validará el alcance operativo de ${draft.terminology.professionalSingular.toLowerCase()} al cobrar.`} />
         ) : null}
-        {draft.actionError ? <BFErrorState title="Venta no registrada" description={draft.actionError} /> : null}
+        {draft.actionError ? <BFErrorState title="Operación no registrada" description={draft.actionError} /> : null}
         <QuickSaleTicketCard draft={draft} />
       </BFKeyboardAwareScrollView>
 
@@ -140,7 +142,7 @@ export function QuickSaleScreen({ navigation }: Props) {
           {
             id: 'quick-sale-cancel',
             label: 'Cancelar',
-            accessibilityLabel: 'Cancelar venta rápida',
+            accessibilityLabel: `Cancelar ${draft.terminology.saleSingular.toLowerCase()}`,
             icon: 'close',
             hierarchy: 'secondary',
             onPress: () => navigation.goBack(),

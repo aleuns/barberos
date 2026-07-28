@@ -17,6 +17,7 @@ import { BFScreen } from '../ui/BFScreen';
 import { BFTurnCard } from '../ui/BFTurnCard';
 import { useAuth } from '../auth/AuthProvider';
 import { useHomeToday } from '../hooks/useHomeToday';
+import { getMobileTerminology, resolveMobileQuickActions } from '../lib/mobileTerminology';
 import type { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { colors, spacing } from '../theme/tokens';
 
@@ -64,36 +65,27 @@ export function HomeTodayScreen() {
   const activeRole = activeRoleResult.success ? activeRoleResult.data : null;
   const canOpenAgenda = canAccessPermission(activeRole, 'appointments');
   const canOpenQuickSale = canAccessPermission(activeRole, 'sales');
+  const productProfile = session?.account?.productProfile;
+  const terminology = getMobileTerminology(productProfile);
 
   const quickActions = useMemo(() => {
-    const definitions = defineQuickActions([
-      ...(canOpenAgenda
-        ? [{
-            id: 'agenda',
-            label: 'Agenda',
-            description: 'Abrir turnos del día',
-            icon: 'calendar',
-            tone: 'primary',
-            accessibilityLabel: 'Abrir agenda de turnos del día',
-          }] as const
-        : []),
-      ...(canOpenQuickSale
-        ? [{
-            id: 'quick-sale',
-            label: 'Nueva venta',
-            description: 'Cobrar sin turno',
-            icon: 'receipt',
-            tone: 'neutral',
-            accessibilityLabel: 'Crear una nueva venta sin turno',
-          }] as const
-        : []),
-    ] as const);
+    const definitions = defineQuickActions(resolveMobileQuickActions(productProfile, {
+      agenda: canOpenAgenda,
+      quickSale: canOpenQuickSale,
+    }).map((action) => ({
+      id: action.id,
+      label: action.label,
+      description: action.subtitle,
+      icon: action.id === 'agenda' ? 'calendar' as const : 'receipt' as const,
+      tone: action.id === 'agenda' ? 'primary' as const : 'neutral' as const,
+      accessibilityLabel: `${action.label}. ${action.subtitle}`,
+    })));
 
     return definitions.map((action) => ({
       ...action,
       onPress: () => openQuickAction(action.id, navigation),
     }));
-  }, [canOpenAgenda, canOpenQuickSale, navigation]);
+  }, [canOpenAgenda, canOpenQuickSale, navigation, productProfile]);
 
   return (
     <BFScreen>
@@ -109,22 +101,22 @@ export function HomeTodayScreen() {
       </View>
 
       <View style={styles.metricsGrid}>
-        <BFMetricCard label="Turnos de hoy" value={String(homeQuery.data?.turnos.length ?? 0)} helper="Agenda actual" />
-        <BFMetricCard label="Pendientes" value={String(appointmentRequestCount)} helper="Solicitudes / alertas" />
+        <BFMetricCard label={`${terminology.appointmentPlural} de hoy`} value={String(homeQuery.data?.turnos.length ?? 0)} helper={`${terminology.agendaLabel} actual`} />
+        <BFMetricCard label="Pendientes" value={String(appointmentRequestCount)} helper={terminology.bookingRequestPlural} />
       </View>
 
       {homeQuery.data?.cashSummary ? (
         <View style={styles.metricsGrid}>
           <BFMetricCard label="Ingresos" value={formatCurrency(homeQuery.data.cashSummary.totalIngresos)} />
-          <BFMetricCard label="Saldo" value={formatCurrency(homeQuery.data.cashSummary.saldo)} helper="Caja diaria" />
+          <BFMetricCard label="Saldo" value={formatCurrency(homeQuery.data.cashSummary.saldo)} helper={`${terminology.cashSingular} diaria`} />
         </View>
       ) : (
         <BFCard>
-          <Text style={styles.sectionTitle}>Caja del día</Text>
+          <Text style={styles.sectionTitle}>{terminology.cashSingular} del día</Text>
           <Text style={styles.sectionDescription}>
             {homeQuery.data?.cashErrorCode === 403
-              ? 'Tu rol actual no expone el resumen de caja en este slice.'
-              : 'Todavía no cargamos caja en tiempo real para este contexto o la respuesta vino sin datos.'}
+              ? `Tu rol actual no expone el resumen de ${terminology.cashSingular.toLowerCase()}.`
+              : `Todavía no cargamos ${terminology.cashSingular.toLowerCase()} en tiempo real para este contexto o la respuesta vino sin datos.`}
           </Text>
         </BFCard>
       )}
@@ -136,14 +128,14 @@ export function HomeTodayScreen() {
       </BFCard>
 
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionTitle}>Turnos de hoy</Text>
+        <Text style={styles.sectionTitle}>{terminology.appointmentPlural} de hoy</Text>
         <BFChip label={`${unreadTotal} notificaciones`} tone="muted" />
       </View>
 
       {homeQuery.isLoading ? (
         <BFEmptyState
           title="Cargando operación del día"
-          description="Estamos trayendo agenda, notificaciones y caja con los endpoints actuales."
+          description={`Estamos trayendo ${terminology.agendaLabel.toLowerCase()}, notificaciones y ${terminology.cashSingular.toLowerCase()} con los endpoints actuales.`}
         />
       ) : homeQuery.isError ? (
         <BFEmptyState
@@ -165,8 +157,8 @@ export function HomeTodayScreen() {
         </View>
       ) : (
         <BFEmptyState
-          title="No hay turnos para hoy"
-          description="La base de Home Hoy ya está lista para conectarse a agenda completa en el próximo slice."
+          title={`No hay ${terminology.appointmentPlural.toLowerCase()} para hoy`}
+          description={`La base de Home Hoy ya está lista para conectarse a ${terminology.agendaLabel.toLowerCase()} completa.`}
         />
       )}
 

@@ -15,6 +15,7 @@ import {
 } from '../api/appointmentsApi';
 import { useAuth } from '../auth/AuthProvider';
 import { useAppointmentDetail } from '../hooks/useAppointmentDetail';
+import { getMobileTerminology, type MobileTerminology } from '../lib/mobileTerminology';
 import type { AgendaStackParamList } from '../navigation/types';
 import { radii, spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
@@ -51,12 +52,12 @@ function resolveStatusActions(status: AppointmentStatus) {
   return [] as const;
 }
 
-function statusActionLabel(status: AppointmentStatus) {
+function statusActionLabel(status: AppointmentStatus, terminology: MobileTerminology) {
   const labels: Partial<Record<AppointmentStatus, string>> = {
-    CONFIRMADO: 'Confirmar turno',
+    CONFIRMADO: `Confirmar ${terminology.appointmentSingular.toLowerCase()}`,
     EN_ATENCION: 'Iniciar atención',
     NO_ASISTIO: 'Marcar inasistencia',
-    CANCELADO: 'Cancelar turno',
+    CANCELADO: `Cancelar ${terminology.appointmentSingular.toLowerCase()}`,
   };
   return labels[status] ?? status;
 }
@@ -68,6 +69,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
   const colors = theme.colors;
   const queryClient = useQueryClient();
   const appointmentQuery = useAppointmentDetail(appointmentId);
+  const terminology = getMobileTerminology(session?.account?.productProfile);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmationAction, setConfirmationAction] = useState<AppointmentStatus | null>(null);
@@ -117,12 +119,12 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
       setActionError(null);
       setConfirmationAction(null);
       setMoreOpen(false);
-      setActionSuccess(action === 'ATENDIDO' ? 'El turno quedó marcado como atendido.' : `${statusActionLabel(action)}: cambio guardado.`);
+      setActionSuccess(action === 'ATENDIDO' ? 'La atención quedó marcada como completada.' : `${statusActionLabel(action, terminology)}: cambio guardado.`);
       await invalidateAppointmentQueries();
     },
     onError: (error) => {
       setActionSuccess(null);
-      setActionError(humanizeApiError(error, { fallback: 'No pudimos actualizar el turno.' }));
+      setActionError(humanizeApiError(error, { fallback: `No pudimos actualizar ${terminology.appointmentSingular.toLowerCase()}.` }));
     },
   });
 
@@ -137,7 +139,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
       : primaryStatus
         ? [{
             id: 'primary-status',
-            label: statusActionLabel(primaryStatus),
+            label: statusActionLabel(primaryStatus, terminology),
             icon: 'check',
             hierarchy: 'primary',
           }] as const
@@ -156,7 +158,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <View style={styles.topBar}>
         <Pressable
-          accessibilityLabel="Volver a Agenda"
+          accessibilityLabel={`Volver a ${terminology.agendaLabel}`}
           accessibilityRole="button"
           onPress={() => navigation.goBack()}
           style={[styles.backButton, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}
@@ -164,7 +166,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
           <BFIcon color={colors.text} name="chevron-right" size={22} />
         </Pressable>
         <View style={styles.topCopy}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>Detalle del turno</Text>
+          <Text style={[styles.eyebrow, { color: colors.primary }]}>Detalle de {terminology.appointmentSingular.toLowerCase()}</Text>
           <Text numberOfLines={1} style={[styles.topTitle, { color: colors.text }]}>Resumen operativo</Text>
         </View>
       </View>
@@ -185,15 +187,15 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
           <BFViewState
             description="Estamos trayendo la información principal."
             kind="loading"
-            title="Cargando turno"
+            title={`Cargando ${terminology.appointmentSingular.toLowerCase()}`}
           />
         ) : appointmentQuery.isError ? (
           <BFViewState
-            actionLabel="Volver a Agenda"
+            actionLabel={`Volver a ${terminology.agendaLabel}`}
             description={humanizeApiError(appointmentQuery.error, { fallback: 'Revisá conexión o permisos.' })}
             kind="error"
             onAction={() => navigation.goBack()}
-            title="No pudimos cargar el turno"
+            title={`No pudimos cargar ${terminology.appointmentSingular.toLowerCase()}`}
           />
         ) : appointment ? (
           <>
@@ -258,7 +260,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
 
             {!canOperate ? (
               <BFViewState
-                description="Tu rol puede consultar este turno, pero no tiene acciones operativas disponibles."
+                description={`Tu rol puede consultar ${terminology.appointmentSingular.toLowerCase()}, pero no tiene acciones operativas disponibles.`}
                 kind="empty"
                 title="Vista de solo lectura"
               />
@@ -291,12 +293,12 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
       <BFBottomSheet
         description="Las acciones sensibles piden confirmación antes de guardar."
         onClose={() => setMoreOpen(false)}
-        title="Acciones del turno"
+        title={`Acciones de ${terminology.appointmentSingular.toLowerCase()}`}
         visible={moreOpen}
       >
         {canReschedule ? (
           <BFButton
-            label="Reprogramar turno"
+            label={`Reprogramar ${terminology.appointmentSingular.toLowerCase()}`}
             onPress={() => {
               setMoreOpen(false);
               navigation.navigate('AppointmentFlow', {
@@ -310,7 +312,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
         {secondaryStatuses.map((status) => (
           <BFButton
             key={status}
-            label={statusActionLabel(status)}
+            label={statusActionLabel(status, terminology)}
             onPress={() => {
               if (status === 'CANCELADO' || status === 'NO_ASISTIO') {
                 setMoreOpen(false);
@@ -325,7 +327,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
       </BFBottomSheet>
 
       <BFBottomSheet
-        description={confirmationAction ? `Vas a ejecutar: ${statusActionLabel(confirmationAction).toLowerCase()}.` : undefined}
+        description={confirmationAction ? `Vas a ejecutar: ${statusActionLabel(confirmationAction, terminology).toLowerCase()}.` : undefined}
         onClose={() => setConfirmationAction(null)}
         title="Confirmar acción"
         visible={confirmationAction !== null}

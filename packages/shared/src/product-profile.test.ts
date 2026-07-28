@@ -13,10 +13,18 @@ test('perfil general conserva terminología y navegación fallback', () => {
       professional: { singular: 'Profesional', plural: 'Profesionales' },
       appointment: { singular: 'Turno', plural: 'Turnos' },
       service: { singular: 'Servicio', plural: 'Servicios' },
+      sale: { singular: 'Venta', plural: 'Ventas' },
+      cash: { singular: 'Caja', plural: 'Caja' },
+      bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+      agenda: { label: 'Agenda' },
     },
     navigation: {
       primaryModules: ['dashboard', 'appointments', 'customers', 'barbers', 'services', 'sales', 'cash', 'inventory', 'reports'],
       quickActions: ['agenda', 'quick-sale'],
+      quickActionLabels: {
+        agenda: { label: 'Agenda', subtitle: 'Ver turnos del día' },
+        'quick-sale': { label: 'Nueva venta', subtitle: 'Cobrar sin turno' },
+      },
     },
   });
 });
@@ -31,6 +39,22 @@ test('áreas de consulta priorizan consultas y omiten venta rápida', () => {
 
   assert.equal(configuration.terminology.customer.plural, 'Pacientes');
   assert.equal(configuration.terminology.appointment.singular, 'Consulta');
+  assert.equal(configuration.terminology.sale.singular, 'Cobro');
+  assert.equal(configuration.navigation.quickActionLabels['quick-sale']?.label, 'Nuevo cobro');
+  assert.deepEqual(configuration.navigation.quickActions, ['agenda']);
+});
+
+test('legal define honorarios y copy de cobro sin recomendar venta rápida', () => {
+  const configuration = resolveProductProfileConfiguration({
+    specialty: {
+      slug: 'abogacia',
+      area: { slug: 'legal' },
+    },
+  });
+
+  assert.equal(configuration.terminology.sale.singular, 'Honorario');
+  assert.equal(configuration.terminology.cash.singular, 'Cobros');
+  assert.equal(configuration.navigation.quickActionLabels['quick-sale']?.label, 'Registrar honorario');
   assert.deepEqual(configuration.navigation.quickActions, ['agenda']);
 });
 

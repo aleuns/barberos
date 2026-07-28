@@ -1241,16 +1241,30 @@ const productProfileTermSchema = z.object({
   plural: z.string().min(1),
 });
 
+const productProfileLabelSchema = z.object({
+  label: z.string().min(1),
+});
+
+const productProfileQuickActionLabelSchema = z.object({
+  label: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
+});
+
 export const productProfileTerminologySchema = z.object({
   customer: productProfileTermSchema,
   professional: productProfileTermSchema,
   appointment: productProfileTermSchema,
   service: productProfileTermSchema,
+  sale: productProfileTermSchema,
+  cash: productProfileTermSchema,
+  bookingRequest: productProfileTermSchema,
+  agenda: productProfileLabelSchema,
 });
 
 export const productProfileNavigationSchema = z.object({
   primaryModules: z.array(appPermissionSchema),
   quickActions: z.array(productProfileQuickActionIdSchema),
+  quickActionLabels: z.record(productProfileQuickActionIdSchema, productProfileQuickActionLabelSchema),
 });
 
 export const productProfileConfigurationSchema = z.object({
@@ -1277,6 +1291,10 @@ const generalTerminology = {
   professional: { singular: 'Profesional', plural: 'Profesionales' },
   appointment: { singular: 'Turno', plural: 'Turnos' },
   service: { singular: 'Servicio', plural: 'Servicios' },
+  sale: { singular: 'Venta', plural: 'Ventas' },
+  cash: { singular: 'Caja', plural: 'Caja' },
+  bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+  agenda: { label: 'Agenda' },
 } as const;
 
 const consultationTerminology = {
@@ -1284,6 +1302,10 @@ const consultationTerminology = {
   professional: { singular: 'Profesional', plural: 'Profesionales' },
   appointment: { singular: 'Consulta', plural: 'Consultas' },
   service: { singular: 'Prestación', plural: 'Prestaciones' },
+  sale: { singular: 'Cobro', plural: 'Cobros' },
+  cash: { singular: 'Caja', plural: 'Caja' },
+  bookingRequest: { singular: 'Solicitud de consulta', plural: 'Solicitudes de consulta' },
+  agenda: { label: 'Agenda' },
 } as const;
 
 const legalTerminology = {
@@ -1291,6 +1313,25 @@ const legalTerminology = {
   professional: { singular: 'Profesional', plural: 'Profesionales' },
   appointment: { singular: 'Consulta', plural: 'Consultas' },
   service: { singular: 'Servicio', plural: 'Servicios' },
+  sale: { singular: 'Honorario', plural: 'Honorarios' },
+  cash: { singular: 'Cobros', plural: 'Cobros' },
+  bookingRequest: { singular: 'Solicitud de consulta', plural: 'Solicitudes de consulta' },
+  agenda: { label: 'Agenda' },
+} as const;
+
+const generalQuickActionLabels = {
+  agenda: { label: 'Agenda', subtitle: 'Ver turnos del día' },
+  'quick-sale': { label: 'Nueva venta', subtitle: 'Cobrar sin turno' },
+} as const;
+
+const consultationQuickActionLabels = {
+  agenda: { label: 'Agenda', subtitle: 'Ver consultas del día' },
+  'quick-sale': { label: 'Nuevo cobro', subtitle: 'Cobrar consulta' },
+} as const;
+
+const legalQuickActionLabels = {
+  agenda: { label: 'Agenda', subtitle: 'Ver consultas del día' },
+  'quick-sale': { label: 'Registrar honorario', subtitle: 'Cobrar consulta' },
 } as const;
 
 const generalPrimaryModules = [
@@ -1360,6 +1401,11 @@ export function resolveProductProfileConfiguration(
       quickActions: isConsultationArea || areaSlug === 'legal'
         ? ['agenda']
         : ['agenda', 'quick-sale'],
+      quickActionLabels: areaSlug === 'legal'
+        ? legalQuickActionLabels
+        : isConsultationArea
+          ? consultationQuickActionLabels
+          : generalQuickActionLabels,
     },
   });
 }

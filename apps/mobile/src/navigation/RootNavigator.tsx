@@ -15,6 +15,7 @@ import { CustomerDetailScreen } from '../screens/CustomerDetailScreen';
 import { HomeTodayScreen } from '../screens/HomeTodayScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { QuickSaleScreen } from '../screens/QuickSaleScreen';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFIcon } from '../ui/BFIcon';
 import type { AgendaStackParamList, ClientsStackParamList, MainTabParamList, RootStackParamList } from './types';
@@ -65,7 +66,7 @@ function MainTabs() {
   const parsedRole = userRoleSchema.safeParse(activeMembership?.rol);
   const canOpenAgenda = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'appointments');
   const canOpenCustomers = canAccessPermission(parsedRole.success ? parsedRole.data : null, 'customers');
-  const customerLabel = session?.account?.productProfile?.terminology.customer.plural ?? 'Clientes';
+  const terminology = getMobileTerminology(session?.account?.productProfile);
 
   return (
     <Tabs.Navigator
@@ -101,7 +102,7 @@ function MainTabs() {
           component={AgendaNavigator}
           name="AgendaFlow"
           options={{
-            tabBarLabel: 'Agenda',
+            tabBarLabel: terminology.agendaLabel,
             tabBarIcon: ({ color, size }) => <BFIcon color={color} name="calendar" size={size} />,
           }}
         />
@@ -111,7 +112,7 @@ function MainTabs() {
           component={ClientsNavigator}
           name="ClientsFlow"
           options={{
-            tabBarLabel: customerLabel,
+            tabBarLabel: terminology.customerPlural,
             tabBarIcon: ({ color, size }) => <BFIcon color={color} name="user" size={size} />,
           }}
         />

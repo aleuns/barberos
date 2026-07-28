@@ -8,6 +8,7 @@ import { humanizeApiError } from '../api/humanizeApiError';
 import { resolveCustomerDisplayName } from '../api/lookupsApi';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotificationSummary } from '../hooks/useNotificationSummary';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import type { ClientsStackParamList } from '../navigation/types';
 import { spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
@@ -25,7 +26,7 @@ export function ClientsScreen({ navigation }: Props) {
   const notifications = useNotificationSummary();
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
-  const customerLabel = session?.account?.productProfile?.terminology.customer ?? { singular: 'Cliente', plural: 'Clientes' };
+  const terminology = getMobileTerminology(session?.account?.productProfile);
   const customersQuery = useQuery({
     queryKey: ['customers.list', deferredSearch.trim(), session?.activeBarberiaId],
     queryFn: () => fetchCustomers(deferredSearch),
@@ -40,22 +41,22 @@ export function ClientsScreen({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
       >
         <BFOperationalHeader
-          eyebrow={customerLabel.plural}
+          eyebrow={terminology.customerPlural}
           notifications={notifications.data}
-          title={customersQuery.data ? `${customersQuery.data.length} ${customersQuery.data.length === 1 ? customerLabel.singular.toLowerCase() : customerLabel.plural.toLowerCase()}` : 'Buscar y consultar'}
+          title={customersQuery.data ? `${customersQuery.data.length} ${customersQuery.data.length === 1 ? terminology.customerSingular.toLowerCase() : terminology.customerPlural.toLowerCase()}` : 'Buscar y consultar'}
         />
         <BFTextInput
-          label={`Buscar ${customerLabel.singular.toLowerCase()}`}
+          label={`Buscar ${terminology.customerSingular.toLowerCase()}`}
           onChangeText={setSearch}
           placeholder="Nombre, teléfono o email"
           value={search}
         />
         {customersQuery.isLoading ? (
-          <BFViewState kind="loading" title={`Cargando ${customerLabel.plural.toLowerCase()}`} description="Traemos la lista del contexto activo." />
+          <BFViewState kind="loading" title={`Cargando ${terminology.customerPlural.toLowerCase()}`} description="Traemos la lista del contexto activo." />
         ) : customersQuery.isError ? (
           <BFViewState
             actionLabel="Reintentar"
-            description={humanizeApiError(customersQuery.error, { fallback: `No pudimos cargar ${customerLabel.plural.toLowerCase()}.` })}
+            description={humanizeApiError(customersQuery.error, { fallback: `No pudimos cargar ${terminology.customerPlural.toLowerCase()}.` })}
             kind="error"
             onAction={() => void customersQuery.refetch()}
             title="No pudimos cargar la lista"
@@ -74,7 +75,7 @@ export function ClientsScreen({ navigation }: Props) {
           </View>
         ) : (
           <BFViewState
-            description={search.trim() ? 'Probá con otro nombre, teléfono o email.' : `Todavía no hay ${customerLabel.plural.toLowerCase()} activos.`}
+            description={search.trim() ? 'Probá con otro nombre, teléfono o email.' : `Todavía no hay ${terminology.customerPlural.toLowerCase()} activos.`}
             kind="empty"
             title="Sin resultados"
           />

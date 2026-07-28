@@ -11,6 +11,7 @@ import { humanizeApiError } from '../api/humanizeApiError';
 import { resolveCustomerDisplayName } from '../api/lookupsApi';
 import { useAuth } from '../auth/AuthProvider';
 import { useNotificationSummary } from '../hooks/useNotificationSummary';
+import { getMobileTerminology } from '../lib/mobileTerminology';
 import type { ClientsStackParamList } from '../navigation/types';
 import { radii, spacing } from '../theme/tokens';
 import { useBFTheme } from '../theme/BFThemeProvider';
@@ -61,7 +62,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
   const [editing, setEditing] = useState<SectionId | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
-  const customerLabel = session?.account?.productProfile?.terminology.customer?.singular ?? 'Cliente';
+  const terminology = getMobileTerminology(session?.account?.productProfile);
   const detailQuery = useQuery({
     queryKey: ['customers.detail', customerId],
     queryFn: () => fetchCustomerDetail(customerId),
@@ -108,7 +109,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
 
   function openEditor(section: SectionId) {
     if (!session?.activeSucursalId) {
-      setFormError(`Elegí una Sucursal concreta desde el encabezado para editar este ${customerLabel.toLowerCase()}.`);
+      setFormError(`Elegí una Sucursal concreta desde el encabezado para editar este ${terminology.customerSingular.toLowerCase()}.`);
       return;
     }
     setFormError(null);
@@ -151,14 +152,14 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
           </View>
           <Text style={[styles.backLabel, { color: colors.text }]}>Volver</Text>
         </Pressable>
-        <BFOperationalHeader eyebrow={`Detalle de ${customerLabel.toLowerCase()}`} notifications={notifications.data} title={customer ? resolveCustomerDisplayName(customer) : `Cargando ${customerLabel.toLowerCase()}`} />
+        <BFOperationalHeader eyebrow={`Detalle de ${terminology.customerSingular.toLowerCase()}`} notifications={notifications.data} title={customer ? resolveCustomerDisplayName(customer) : `Cargando ${terminology.customerSingular.toLowerCase()}`} />
 
         {detailQuery.isLoading ? (
           <BFViewState kind="loading" title="Cargando detalle" description="Primero mostramos el resumen y después los datos editables." />
         ) : detailQuery.isError || !customer ? (
           <BFViewState
             actionLabel="Reintentar"
-            description={humanizeApiError(detailQuery.error, { fallback: `No pudimos cargar el ${customerLabel.toLowerCase()}.` })}
+            description={humanizeApiError(detailQuery.error, { fallback: `No pudimos cargar el ${terminology.customerSingular.toLowerCase()}.` })}
             kind="error"
             onAction={() => void detailQuery.refetch()}
             title="Detalle no disponible"
