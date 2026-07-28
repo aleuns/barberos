@@ -52,7 +52,7 @@ function QuickSaleSlotRow({ complete, icon, label, onPress, optional = false, va
         pressed ? styles.pressed : null,
       ]}
     >
-      <View style={[styles.slotIcon, { backgroundColor: complete ? colors.successSoft : colors.warningSoft }]}> 
+      <View style={[styles.slotIcon, { backgroundColor: complete ? colors.successSoft : colors.warningSoft }]}>
         <BFIcon color={complete ? colors.success : colors.warning} name={icon} size={20} />
       </View>
       <View style={styles.slotCopy}>
@@ -82,7 +82,7 @@ export function QuickSaleTicketCard({ draft }: { draft: Draft }) {
           <Text style={[styles.total, { color: colors.text }]}>{formatCurrency(amount)}</Text>
           <Text style={[styles.ticketMeta, { color: draft.ticketReady ? colors.success : colors.warning }]}>{status}</Text>
         </View>
-        <View style={[styles.ticketCount, { backgroundColor: colors.primarySoft }]}> 
+        <View style={[styles.ticketCount, { backgroundColor: colors.primarySoft }]}>
           <Text style={[styles.ticketCountValue, { color: colors.primary }]}>{draft.selectedService ? '1' : '0'}</Text>
           <Text style={[styles.ticketCountLabel, { color: colors.textMuted }]}>ítem</Text>
         </View>
