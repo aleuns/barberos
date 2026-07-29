@@ -32,9 +32,11 @@ COPY packages/ui-foundation/package.json packages/ui-foundation/package.json
 RUN npm ci
 
 COPY packages/shared packages/shared
+COPY packages/api-client packages/api-client
 COPY apps/web apps/web
 
 RUN npm run build -w @barberos/shared
+RUN npm run build -w @barberos/api-client
 RUN npm run build -w @barberos/web
 
 FROM nginx:1.27-alpine
