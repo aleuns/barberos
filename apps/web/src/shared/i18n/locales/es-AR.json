@@ -305,7 +305,8 @@
     }
   },
   "onboarding": {
-    "title": "Configura tu barbería inicial",
+    "title": "Prepará tu configuración inicial",
+    "specialtyTitle": "Prepará tu configuración inicial de {specialty}",
     "planBadge": "Plan {plan}",
     "step": "Paso {current} de {total}",
     "welcomeTitle": "Bienvenido a TurnoGestor",

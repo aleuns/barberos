@@ -305,7 +305,8 @@
     }
   },
   "onboarding": {
-    "title": "Set up your initial barbershop",
+    "title": "Prepare your initial setup",
+    "specialtyTitle": "Prepare your initial {specialty} setup",
     "planBadge": "Plan {plan}",
     "step": "Step {current} of {total}",
     "welcomeTitle": "Welcome to TurnoGestor",

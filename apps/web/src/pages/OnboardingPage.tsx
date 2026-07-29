@@ -61,6 +61,9 @@ export function OnboardingPage() {
   const [presetResult, setPresetResult] = useState<ApplyServicePresetResult | null>(null);
   const planBadge = resolveOnboardingPlanBadge(account, t);
   const specialty = account?.productProfile?.specialty ?? null;
+  const onboardingTitle = specialty
+    ? t('onboarding.specialtyTitle', { specialty: specialty.name })
+    : t('onboarding.title');
   const terminology = account?.productProfile?.terminology;
   const professionalSingular = terminology?.professional.singular ?? 'Profesional';
   const professionalPlural = terminology?.professional.plural ?? 'Profesionales';
@@ -194,7 +197,7 @@ export function OnboardingPage() {
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.25em] text-copper">Onboarding</p>
-            <h1 className="font-display text-4xl text-ink">{t('onboarding.title')}</h1>
+            <h1 className="font-display text-4xl text-ink">{onboardingTitle}</h1>
             {planBadge ? <p className="mt-3 text-sm font-semibold text-stone-500">{planBadge}</p> : null}
           </div>
           <span className="rounded-full bg-sand px-4 py-2 text-sm font-semibold text-copper">{t('onboarding.step', { current: currentStep, total: totalSteps })}</span>

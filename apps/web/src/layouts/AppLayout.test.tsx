@@ -9,6 +9,7 @@ import { useMobileOperationalChrome } from '../shared/mobile/MobileOperationalCh
 
 const { authState } = vi.hoisted(() => ({
   authState: {
+    account: null as any,
     user: {
       id: 'superadmin-1',
       nombre: 'Administrador',
@@ -114,6 +115,7 @@ function MobileOperationalTestPage() {
 
 describe('AppLayout Superadmin global', () => {
   afterEach(() => {
+    authState.account = null;
     authState.user = {
       id: 'superadmin-1',
       nombre: 'Administrador',
@@ -216,6 +218,35 @@ describe('AppLayout Superadmin global', () => {
     fireEvent.change(screen.getByDisplayValue('Barberia Uno'), { target: { value: 'barberia-2' } });
 
     expect(authState.selectBarberia).toHaveBeenCalledWith('barberia-2');
+  });
+
+  it('muestra la especialidad configurada antes de crear el primer negocio', () => {
+    authState.canAccessSystem = false;
+    authState.showOperationalContextSelectors = true;
+    authState.localSuperadminTwoFactorBypassEnabled = false;
+    authState.barberias = [];
+    authState.sucursales = [];
+    authState.account = {
+      productProfile: {
+        specialty: {
+          name: 'Depilación con cera',
+        },
+      },
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/app/onboarding']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/app/onboarding" element={<div>Onboarding pendiente</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Especialidad configurada')).not.toBeNull();
+    expect(screen.getByText('Depilación con cera')).not.toBeNull();
+    expect(screen.queryByText('Barbería no disponible')).toBeNull();
   });
 
   it('renderiza el header mobile operativo sticky con contexto y acciones de pantalla', async () => {

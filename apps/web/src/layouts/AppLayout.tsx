@@ -12,7 +12,7 @@ import { useI18n } from '../shared/i18n/i18n';
 import { MobileOperationalChromeProvider, useMobileOperationalChromeState } from '../shared/mobile/MobileOperationalChromeContext';
 
 function AppLayoutContent() {
-  const { user, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, canAccessSystem, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout, showOperationalContextSelectors, localSuperadminTwoFactorBypassEnabled } = useAuth();
+  const { user, account, barberias, activeBarberiaId, sucursales, activeSucursalId, allSucursales, impersonation, canAccessSystem, canUseAllSucursales, selectBarberia, selectSucursal, stopOwnerImpersonation, logout, showOperationalContextSelectors, localSuperadminTwoFactorBypassEnabled } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [mobileContextOpen, setMobileContextOpen] = useState(false);
@@ -25,6 +25,9 @@ function AppLayoutContent() {
   const showSuperadminGlobalChrome = canAccessSystem && !showOperationalContextSelectors;
   const compactOperationalChrome = isAdministrator || Boolean(impersonation?.active);
   const activeAccount = barberias.find((item) => item.id === activeBarberiaId) ?? barberias[0] ?? null;
+  const specialtyName = account?.productProfile?.specialty?.name ?? null;
+  const activeAccountLabel = activeAccount?.nombre ?? specialtyName ?? 'Negocio no disponible';
+  const activeAccountHeading = activeAccount ? 'Negocio activo' : specialtyName ? 'Especialidad configurada' : 'Negocio activo';
   const canSwitchBarberia = barberias.length > 1;
   const activeBranch = allSucursales
     ? { id: '__all__', nombre: 'Todas las sucursales', activa: true }
@@ -93,7 +96,8 @@ function AppLayoutContent() {
                         open={mobileContextOpen}
                         onOpen={() => setMobileContextOpen(true)}
                         onClose={() => setMobileContextOpen(false)}
-                        barberiaLabel={activeAccount?.nombre ?? 'Barbería no disponible'}
+                        businessLabel={activeAccountLabel}
+                        businessHeading={activeAccountHeading}
                         sucursalLabel={activeBranch?.nombre ?? 'Sucursal no disponible'}
                         barberias={barberias.map((item) => ({ id: item.id, nombre: item.nombre }))}
                         activeBarberiaId={activeBarberiaId}
@@ -130,13 +134,13 @@ function AppLayoutContent() {
                     <>
                       {canSwitchBarberia ? (
                         <label className={`rounded-2xl border border-stone-300 bg-white px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
-                          <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Barbería activa</span>
+                          <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Negocio activo</span>
                           <select
                             value={activeBarberiaId ?? ''}
                             onChange={(event) => void selectBarberia(event.target.value)}
                             className="mt-2 w-full bg-transparent text-sm font-semibold text-ink outline-none"
                           >
-                            <option value="">Seleccionar barbería</option>
+                            <option value="">Seleccionar negocio</option>
                             {barberias.map((item) => (
                               <option key={item.id} value={item.id}>
                                 {item.nombre}
@@ -146,8 +150,8 @@ function AppLayoutContent() {
                         </label>
                       ) : (
                         <div className={`rounded-2xl border border-stone-200 bg-stone-50 px-4 shadow-sm ${compactOperationalChrome ? 'min-w-[220px] py-2.5' : 'min-w-[260px] py-3'}`}>
-                          <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">Barbería activa</span>
-                          <span className="mt-2 block text-sm font-semibold text-ink">{activeAccount?.nombre ?? 'Barbería no disponible'}</span>
+                          <span className="block text-[11px] font-semibold uppercase tracking-[0.22em] text-stone-500">{activeAccountHeading}</span>
+                          <span className="mt-2 block text-sm font-semibold text-ink">{activeAccountLabel}</span>
                         </div>
                       )}
                       {sucursales.length > 1 || canUseAllSucursales ? (

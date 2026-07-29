@@ -81,6 +81,10 @@ vi.mock('../shared/i18n/i18n', () => ({
         return `Plan ${params?.plan}`;
       }
 
+      if (value === 'onboarding.specialtyTitle') {
+        return `Prepará tu configuración inicial de ${params?.specialty}`;
+      }
+
       if (value === 'auth.register.plans.INITIAL') {
         return 'Inicial';
       }
@@ -233,5 +237,40 @@ describe('OnboardingPage', () => {
     expect(screen.getByText('Sumá tu primer profesional y revisá tus prestaciones')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'common.actions.skipForNow' })).toBeTruthy();
     expect(screen.queryByText('Barbero')).toBeNull();
+  });
+
+  it('muestra en el encabezado la especialidad persistida de la cuenta', () => {
+    onboardingState.currentStep = 1;
+    authState.account = {
+      plan: 'INITIAL',
+      effectivePlan: 'PROFESSIONAL',
+      productProfile: {
+        terminology: {
+          customer: { singular: 'Cliente', plural: 'Clientes' },
+          professional: { singular: 'Profesional', plural: 'Profesionales' },
+          appointment: { singular: 'Turno', plural: 'Turnos' },
+          service: { singular: 'Servicio', plural: 'Servicios' },
+          sale: { singular: 'Venta', plural: 'Ventas' },
+          cash: { singular: 'Caja', plural: 'Caja' },
+          bookingRequest: { singular: 'Solicitud de turno', plural: 'Solicitudes de turno' },
+          agenda: { label: 'Agenda' },
+        },
+        specialty: {
+          id: 'specialty_3',
+          slug: 'depilacion-con-cera',
+          name: 'Depilación con cera',
+          area: { id: 'area_3', slug: 'estetica-y-bienestar', name: 'Estética y bienestar' },
+        },
+      },
+    } as any;
+
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Prepará tu configuración inicial de Depilación con cera' })).toBeTruthy();
+    expect(screen.queryByText('Configura tu barbería inicial')).toBeNull();
   });
 });
