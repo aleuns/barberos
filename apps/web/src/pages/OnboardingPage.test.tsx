@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OnboardingPage } from './OnboardingPage';
 
-const { apiPostMock } = vi.hoisted(() => ({
+const { apiPatchMock, apiPostMock } = vi.hoisted(() => ({
+  apiPatchMock: vi.fn(),
   apiPostMock: vi.fn(),
 }));
 
@@ -32,7 +33,8 @@ const authState = {
       },
     },
   },
-  activeBarberiaId: 'barberia_1',
+  activeBarberiaId: 'barberia_1' as string | null,
+  activeSucursalId: 'sucursal_1' as string | null,
   barberias: [{ id: 'barberia_1', nombre: 'Moreno\'s' }],
   createBarberia: vi.fn(),
 };
@@ -58,6 +60,7 @@ vi.mock('../lib/auth', () => ({
 
 vi.mock('../lib/api', () => ({
   api: {
+    patch: apiPatchMock,
     post: apiPostMock,
   },
 }));
@@ -100,6 +103,8 @@ vi.mock('../shared/i18n/i18n', () => ({
 
 describe('OnboardingPage', () => {
   afterEach(() => {
+    authState.activeBarberiaId = 'barberia_1';
+    authState.activeSucursalId = 'sucursal_1';
     cleanup();
     authState.account = {
       plan: 'INITIAL',
@@ -125,6 +130,8 @@ describe('OnboardingPage', () => {
     };
     onboardingState.currentStep = 5;
     apiPostMock.mockReset();
+    apiPatchMock.mockReset();
+    authState.createBarberia.mockReset();
     onboardingState.setCurrentStep.mockReset();
     onboardingState.markCompleted.mockReset();
     onboardingState.markSkipped.mockReset();
@@ -132,7 +139,7 @@ describe('OnboardingPage', () => {
   });
 
   it('cierra con handoff operativo y sin caja inicial obligatoria', () => {
-    render(
+    const view = render(
       <MemoryRouter>
         <OnboardingPage />
       </MemoryRouter>,
@@ -272,5 +279,57 @@ describe('OnboardingPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Prepará tu configuración inicial de Depilación con cera' })).toBeTruthy();
     expect(screen.queryByText('Configura tu barbería inicial')).toBeNull();
+  });
+
+  it('bloquea un prefijo de país incompleto antes de crear el negocio', () => {
+    onboardingState.currentStep = 2;
+    authState.activeBarberiaId = null;
+
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('onboarding.branchNamePlaceholder'), { target: { value: 'Depilación Centro' } });
+    fireEvent.change(screen.getByPlaceholderText('onboarding.fields.phone'), { target: { value: '54' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar y seguir' }));
+
+    expect(screen.getByText('Ingresá un número de WhatsApp válido. Ejemplo: +54 9 291 123 4567.')).toBeTruthy();
+    expect(authState.createBarberia).not.toHaveBeenCalled();
+  });
+
+  it('vuelve desde presets, permite corregir el negocio y actualiza sus datos', async () => {
+    onboardingState.currentStep = 3;
+    apiPatchMock.mockResolvedValue({ data: {} });
+
+    const view = render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.actions.back' }));
+    expect(onboardingState.setCurrentStep).toHaveBeenCalledWith(2);
+
+    onboardingState.currentStep = 2;
+    view.rerender(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('onboarding.branchNamePlaceholder'), { target: { value: 'Depilación Centro' } });
+    fireEvent.change(screen.getByPlaceholderText('onboarding.fields.phone'), { target: { value: '+54 9 291 123 4567' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar y seguir' }));
+
+    await waitFor(() => expect(apiPatchMock).toHaveBeenCalledWith('/barberias/barberia_1', expect.objectContaining({
+      nombre: 'Depilación Centro',
+      telefono: '+54 9 291 123 4567',
+    })));
+    expect(apiPatchMock).toHaveBeenCalledWith('/sucursales/sucursal_1', expect.objectContaining({
+      telefono: '+54 9 291 123 4567',
+    }));
+    expect(onboardingState.setCurrentStep).toHaveBeenCalledWith(3);
   });
 });

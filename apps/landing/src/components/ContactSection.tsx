@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { MessageCircle, Send } from 'lucide-react';
+import { isValidWhatsappPhone } from '@barberos/shared';
 import { contactEmail, contactWhatsapp, landingApiUrl, productName } from '../data/config';
 import { SectionHeading } from './SectionHeading';
 
@@ -66,6 +67,11 @@ export function ContactSection() {
       return;
     }
 
+    if (!isValidWhatsappPhone(form.whatsapp)) {
+      setError('Ingresá un número de WhatsApp válido. Ejemplo: +54 9 291 123 4567.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       setError(null);
@@ -127,7 +133,7 @@ export function ContactSection() {
               <input value={form.city} onChange={(event) => setForm((current) => ({ ...current, city: event.target.value }))} required placeholder="Tu ciudad" />
             </Field>
             <Field label="WhatsApp">
-              <input value={form.whatsapp} onChange={(event) => setForm((current) => ({ ...current, whatsapp: event.target.value }))} required placeholder="11 2345 6789" />
+              <input type="tel" inputMode="tel" value={form.whatsapp} onChange={(event) => setForm((current) => ({ ...current, whatsapp: event.target.value }))} required placeholder="+54 9 11 2345 6789" />
             </Field>
             <Field label="Email">
               <input type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required placeholder="tu@email.com" />

@@ -1,4 +1,5 @@
 import type { PublicSpecialty } from '@barberos/api-client';
+import { isValidWhatsappPhone } from '@barberos/shared';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -114,8 +115,12 @@ export function RegisterScreen({ navigation }: Props) {
       setError('Ingresá un email válido.');
       return;
     }
-    if (draft.telefono.trim().length < 6 || draft.password.length < 6) {
-      setError('Ingresá teléfono y una contraseña de al menos 6 caracteres.');
+    if (!isValidWhatsappPhone(draft.telefono)) {
+      setError('Ingresá un número de WhatsApp válido. Ejemplo: +54 9 291 123 4567.');
+      return;
+    }
+    if (draft.password.length < 6) {
+      setError('Ingresá una contraseña de al menos 6 caracteres.');
       return;
     }
     setError(null);

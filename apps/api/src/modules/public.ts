@@ -9,6 +9,7 @@ import {
   publicBookingHoldCreateSchema,
   publicBookingRequestCreateSchema,
   publicWhatsappLeadCreateSchema,
+  isValidWhatsappPhone,
 } from '@barberos/shared';
 import { getPublicAccountBySlug } from '../lib/account';
 import { consumePublicRateLimit } from '../lib/public-rate-limit';
@@ -41,7 +42,7 @@ const contactLeadSchema = z.object({
   fullName: z.string().trim().min(2),
   barbershopName: z.string().trim().min(2),
   city: z.string().trim().min(2),
-  whatsapp: z.string().trim().min(6),
+  whatsapp: z.string().trim().refine(isValidWhatsappPhone, 'Ingresá un número de WhatsApp válido.'),
   email: z.string().trim().email(),
   barbersCount: z.string().trim().min(1),
   locationsCount: z.string().trim().min(1),

@@ -1,4 +1,4 @@
-import { applyServicePresetResultSchema, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
+import { applyServicePresetResultSchema, isValidWhatsappPhone, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -37,7 +37,7 @@ export function resolveOnboardingPlanBadge(
 
 export function OnboardingPage() {
   const navigate = useNavigate();
-  const { account, activeBarberiaId, barberias, createBarberia } = useAuth();
+  const { account, activeBarberiaId, activeSucursalId, barberias, createBarberia } = useAuth();
   const { t } = useI18n();
   const {
     currentStep,
@@ -53,6 +53,7 @@ export function OnboardingPage() {
   } = useOnboarding();
 
   const [skipTour, setSkipTour] = useState(false);
+  const [editingBusiness, setEditingBusiness] = useState(false);
   const [barberiaForm, setBarberiaForm] = useState({ nombre: '', telefono: '', direccion: '', email: '' });
   const [barberoForm, setBarberoForm] = useState({ nombre: '', apellido: '', telefono: '', email: '' });
   const [servicioForm, setServicioForm] = useState({ nombre: '', categoria: '', duracionMinutos: '30', precio: '0' });
@@ -98,10 +99,10 @@ export function OnboardingPage() {
   }, [completed, skipped, activeBarberiaId, navigate]);
 
   useEffect(() => {
-    if (activeBarberiaId && currentStep < 3) {
+    if (activeBarberiaId && currentStep < 3 && !editingBusiness) {
       setCurrentStep(3);
     }
-  }, [activeBarberiaId, currentStep, setCurrentStep]);
+  }, [activeBarberiaId, currentStep, editingBusiness, setCurrentStep]);
 
   const summary = useMemo(
     () => [
@@ -124,11 +125,28 @@ export function OnboardingPage() {
 
   async function handleCreateBarberia(event: FormEvent) {
     event.preventDefault();
+    if (!isValidWhatsappPhone(barberiaForm.telefono)) {
+      setError('Ingresá un número de WhatsApp válido. Ejemplo: +54 9 291 123 4567.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
-      const barberia = await createBarberia(barberiaForm);
-      updateDraft({ createdBarberiaName: barberia.nombre });
+      if (activeBarberiaId) {
+        await api.patch(`/barberias/${activeBarberiaId}`, barberiaForm);
+        if (activeSucursalId) {
+          await api.patch(`/sucursales/${activeSucursalId}`, {
+            nombre: 'Sucursal Principal',
+            telefono: barberiaForm.telefono,
+            direccion: barberiaForm.direccion,
+          });
+        }
+        updateDraft({ createdBarberiaName: barberiaForm.nombre });
+      } else {
+        const barberia = await createBarberia(barberiaForm);
+        updateDraft({ createdBarberiaName: barberia.nombre });
+      }
+      setEditingBusiness(false);
       setCurrentStep(3);
     } catch (createError) {
       setError(humanizeApiError(createError, { fallback: t('onboarding.createBranchFallback') }));
@@ -244,7 +262,10 @@ export function OnboardingPage() {
             </div>
             {error ? <p className="text-sm text-red-600">{error}</p> : null}
             <div className="flex gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(1)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => {
+                setEditingBusiness(false);
+                setCurrentStep(1);
+              }}>
                 {t('common.actions.back')}
               </button>
               <button className="rounded-2xl bg-ink px-5 py-3 font-semibold text-white" disabled={submitting}>
@@ -293,7 +314,10 @@ export function OnboardingPage() {
 
             {error ? <p className="text-sm text-red-600">{error}</p> : null}
             <div className="flex flex-wrap gap-3">
-              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => setCurrentStep(2)}>
+              <button type="button" className="rounded-2xl border border-stone-300 px-5 py-3 font-semibold text-stone-700" onClick={() => {
+                setEditingBusiness(true);
+                setCurrentStep(2);
+              }}>
                 {t('common.actions.back')}
               </button>
               {!presetResult && hasPresetProposal ? (

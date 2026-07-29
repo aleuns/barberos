@@ -1,5 +1,6 @@
 import type { CustomerUpdateInput } from '@barberos/api-client';
 import type { DisclosureSectionState } from '@barberos/ui-foundation';
+import { isValidWhatsappPhone } from '@barberos/shared';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -118,7 +119,7 @@ export function CustomerDetailScreen({ navigation, route }: Props) {
   }
 
   function submit() {
-    if (!form.nombre.trim() || !form.apellido.trim() || form.telefono.trim().length < 6) {
+    if (!form.nombre.trim() || !form.apellido.trim() || !isValidWhatsappPhone(form.telefono)) {
       setFormError('Completá nombre, apellido y un teléfono válido.');
       return;
     }

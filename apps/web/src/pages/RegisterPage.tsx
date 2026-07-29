@@ -1,4 +1,4 @@
-import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, isValidWhatsappPhone, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -341,6 +341,11 @@ export function RegisterPage() {
       return;
     }
 
+    if (!isValidWhatsappPhone(form.telefono)) {
+      setError('Ingresá un número de WhatsApp válido. Ejemplo: +54 9 291 123 4567.');
+      return;
+    }
+
     if (!form.password.trim()) {
       setError('Ingresá tu contraseña.');
       return;
@@ -518,7 +523,7 @@ export function RegisterPage() {
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.firstNamePlaceholder')} value={form.nombre} onChange={(e) => setForm((c) => ({ ...c, nombre: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.lastNamePlaceholder')} value={form.apellido} onChange={(e) => setForm((c) => ({ ...c, apellido: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" type="email" placeholder={t('auth.register.emailPlaceholder')} value={form.email} onChange={(e) => setForm((c) => ({ ...c, email: e.target.value }))} />
-          <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.phonePlaceholder')} value={form.telefono} onChange={(e) => setForm((c) => ({ ...c, telefono: e.target.value }))} />
+          <input className="rounded-2xl border border-stone-300 px-4 py-3" type="tel" inputMode="tel" placeholder={t('auth.register.phonePlaceholder')} value={form.telefono} onChange={(e) => setForm((c) => ({ ...c, telefono: e.target.value }))} />
           <input className="rounded-2xl border border-stone-300 px-4 py-3" placeholder={t('auth.register.businessNamePlaceholder')} value={form.businessName} onChange={(e) => setForm((c) => ({ ...c, businessName: e.target.value }))} required minLength={2} />
           <select className="rounded-2xl border border-stone-300 px-4 py-3 md:col-span-2" value={form.countryCode} onChange={(e) => setForm((c) => ({ ...c, countryCode: e.target.value }))}>
             {countryOptions.map((option) => (

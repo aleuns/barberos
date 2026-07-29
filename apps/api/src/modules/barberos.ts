@@ -4,7 +4,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { FastifyInstance } from 'fastify';
 import { Prisma } from '@prisma/client';
-import { barberoSchema, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema } from '@barberos/shared';
+import { barberoSchema, isValidWhatsappPhone, professionalAvailabilityAssignmentSchema, professionalServiceAssignmentSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { resolveAccountEntitlements, resolveTenantAccount, sendPlanLimitReached } from '../lib/account';
@@ -67,7 +67,7 @@ const optionalProfileUrlSchema = z.string().trim().url().optional().or(z.literal
 const professionalProfileUpdateSchema = z.object({
   nombre: z.string().trim().min(2),
   apellido: z.string().trim().min(2),
-  telefono: z.string().trim().min(6),
+  telefono: z.string().trim().refine(isValidWhatsappPhone, 'Ingresá un número de WhatsApp válido.'),
   email: z.string().trim().email().optional().or(z.literal('')).nullable(),
   publicRole: z.string().trim().max(120).optional().or(z.literal('')).nullable(),
   bioShort: optionalProfileTextSchema,

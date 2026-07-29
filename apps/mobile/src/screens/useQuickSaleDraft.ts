@@ -1,4 +1,5 @@
 import type { BarberSummary, CustomerCreateInput, CustomerSummary, SaleCreateInput, SaleRecord, ServiceSummary } from '@barberos/api-client';
+import { isValidWhatsappPhone } from '@barberos/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { humanizeApiError } from '../api/humanizeApiError';
@@ -209,7 +210,7 @@ export function useQuickSaleDraft() {
       setCustomerError(`Elegí una sucursal concreta antes de crear ${terminology.customerSingular.toLowerCase()}.`);
       return;
     }
-    if (!quickCustomerForm.nombre.trim() || !quickCustomerForm.apellido.trim() || !quickCustomerForm.telefono.trim() || !quickCustomerForm.email.trim()) {
+    if (!quickCustomerForm.nombre.trim() || !quickCustomerForm.apellido.trim() || !isValidWhatsappPhone(quickCustomerForm.telefono) || !quickCustomerForm.email.trim()) {
       setCustomerError('Completá nombre, apellido, teléfono y email.');
       return;
     }

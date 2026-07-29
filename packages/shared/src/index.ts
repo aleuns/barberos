@@ -1213,7 +1213,7 @@ export const registerSchema = z.object({
   nombre: z.string().trim().min(2, 'Falta completar el nombre.'),
   apellido: z.string().trim().min(2, 'Falta completar el apellido.').optional().default('Owner'),
   email: z.string().email(),
-  telefono: z.string().trim().min(6, 'Falta completar el teléfono.'),
+  telefono: z.string().trim().refine(isValidWhatsappPhone, 'Ingresá un número de WhatsApp válido.'),
   businessName: z.string().trim().min(2, 'Falta completar el nombre comercial.'),
   countryCode: registerCountryCodeSchema.default(DEFAULT_BILLING_COUNTRY),
   plan: registerPlanSchema,
@@ -1493,7 +1493,7 @@ export const createBarberiaSchema = z.object({
   nombre: z.string().min(2),
   razonSocial: z.string().optional(),
   cuit: z.string().optional(),
-  telefono: z.string().optional(),
+  telefono: z.string().trim().refine((value) => !value || isValidWhatsappPhone(value), 'Ingresá un número de WhatsApp válido.').optional(),
   email: z.string().email().optional().or(z.literal('')),
   direccion: z.string().optional(),
   ciudad: z.string().optional(),
@@ -1505,7 +1505,7 @@ export const updateBarberiaSchema = createBarberiaSchema;
 
 export const createSucursalSchema = z.object({
   nombre: z.string().min(2),
-  telefono: z.string().optional(),
+  telefono: z.string().trim().refine((value) => !value || isValidWhatsappPhone(value), 'Ingresá un número de WhatsApp válido.').optional(),
   direccion: z.string().optional(),
 });
 
@@ -1514,7 +1514,7 @@ export const updateSucursalSchema = createSucursalSchema;
 export const clienteSchema = z.object({
   nombre: z.string().min(2),
   apellido: z.string().min(2),
-  telefono: z.string().min(6),
+  telefono: z.string().trim().refine(isValidWhatsappPhone, 'Ingresá un número de WhatsApp válido.'),
   email: z.string().trim().email(),
   fechaNacimiento: optionalNullableString,
   observaciones: optionalNullableString,
@@ -1527,7 +1527,7 @@ export const clienteSchema = z.object({
 export const barberoSchema = z.object({
   nombre: z.string().min(2),
   apellido: z.string().min(2),
-  telefono: z.string().min(6),
+  telefono: z.string().trim().refine(isValidWhatsappPhone, 'Ingresá un número de WhatsApp válido.'),
   email: z.string().email().optional().or(z.literal('')),
   accessEmail: z.string().email().optional().or(z.literal('')),
   createUserAccess: z.boolean().optional().default(false),
@@ -1662,6 +1662,14 @@ export function toWhatsappDigits(phoneE164: string | null | undefined) {
 
 export function normalizeWhatsappPhone(value: string | null | undefined) {
   return toWhatsappDigits(value);
+}
+
+export function normalizeWhatsappContactPhone(value: string | null | undefined) {
+  return normalizeInternationalPhone(value) ?? normalizeArgentinaCustomerPhone(value);
+}
+
+export function isValidWhatsappPhone(value: string | null | undefined) {
+  return Boolean(normalizeWhatsappContactPhone(value));
 }
 
 type WhatsappBookingMessageParams = {
