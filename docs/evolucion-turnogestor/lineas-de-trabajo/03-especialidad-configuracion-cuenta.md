@@ -8,17 +8,17 @@ PR: #6
 
 Integración: `main@fe2c6ff`
 
-Última actualización: 2026-07-24
+Última actualización: 2026-07-28
 
 ## Ampliación local web de continuidad
 
-Sobre `main`, sin rama, commit, push ni deploy, se agregó una ampliación local centrada en la continuidad entre landing comercial, registro web y onboarding web. No cambia backend, Prisma ni contratos de persistencia: reutiliza `specialtySlug`, `acquisitionSiteId`, `Cuenta.primarySpecialtyId` y `ResolvedProductProfile` ya integrados por la línea original.
+Sobre `main@a02d4d2`, publicado en `origin/main`, se agregó una ampliación centrada en la continuidad entre landing comercial, registro web y onboarding web. No cambia backend, Prisma ni contratos de persistencia: reutiliza `specialtySlug`, `acquisitionSiteId`, `Cuenta.primarySpecialtyId` y `ResolvedProductProfile` ya integrados por la línea original.
 
-La landing comercial ahora infiere `specialty` desde `/especialidades/:slug` cuando la query todavía no lo trae, para que los CTA no pierdan intención. El registro web suma una selección explícita de área y especialidad, preseleccionada desde la URL o el sitio comercial, editable antes del alta y persistida en la propia URL y en `POST /auth/register` con el slug realmente elegido. El onboarding web deja el flujo barbería-barbero-servicio como secuencia implícita y pasa a un orden guiado por especialidad: negocio y Sucursal, preset inicial, primer profesional y revisión manual de servicios o prestaciones, y cierre.
+La landing comercial ahora infiere `specialty` desde `/especialidades/:slug` cuando la query todavía no lo trae, para que los CTA no pierdan intención. El registro web presenta una pantalla independiente de selección explícita de área y especialidad en `/register/specialty`, con confirmación editable desde una landing específica; la pantalla `/register` conserva sólo los datos de cuenta. La decisión se persiste en la URL y en `POST /auth/register` con el slug realmente elegido. El onboarding web deja el flujo barbería-barbero-servicio como secuencia implícita y pasa a un orden guiado por especialidad: negocio y Sucursal, preset inicial, primer profesional y revisión manual de servicios o prestaciones, y cierre.
 
-La ampliación también consume `account.productProfile.configuration.terminology` para evitar copy fijo de barbería en perfiles como Kinesiología o Legal. No introduce cambio de especialidad posterior al alta, ni edición del catálogo central, ni aplicación automática silenciosa de presets.
+La ampliación también consume `account.productProfile.terminology` para evitar copy fijo de barbería en perfiles como Kinesiología o Legal. No introduce cambio de especialidad posterior al alta, ni edición del catálogo central, ni aplicación automática silenciosa de presets.
 
-Estado de esta ampliación: **VALIDACIÓN LOCAL**. No forma parte todavía del estado confirmado de `origin/main`.
+Estado de esta ampliación: **PUBLICADA, PENDIENTE DE DESPLIEGUE**. El 2026-07-28, los CTA de TurnoConsulta y TurnoSalón apuntaron correctamente a la ruta nueva con su `site`, pero `app.turnogestor.com` todavía la redirigió a `/login`; no se crearon cuentas de prueba hasta desplegar el frontend que contiene este commit.
 
 ## Objetivo
 

@@ -285,7 +285,7 @@ describe('App public landing routing', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
 
     render(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -298,20 +298,20 @@ describe('App public landing routing', () => {
     expect(document.body.textContent?.includes('auth.register.selectedPlan')).toBe(true);
   });
 
-  it('renderiza registro publico sin plan explicito y usa el flujo normal de alta', () => {
+  it('redirige a la elección de especialidad cuando entra a registro sin plan explicito', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
 
     render(
       <MemoryRouter initialEntries={['/register']}>
         <App />
+        <LocationProbe />
       </MemoryRouter>,
     );
 
     expect(screen.queryByTestId('login-page')).toBeNull();
-    expect(screen.getByText('Elegí tu plan para continuar')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /Probar Professional gratis/i })).not.toBeNull();
-    expect(screen.getByRole('button', { name: /Continuar con Profesional/i })).not.toBeNull();
-    expect(screen.getByRole('button', { name: /Continuar con Multi sucursal/i })).not.toBeNull();
+    expect(screen.getByText('Paso 1 de 2')).not.toBeNull();
+    expect(screen.getByText('¿Qué tipo de negocio querés gestionar?')).not.toBeNull();
+    expect(screen.getByTestId('location-probe').textContent).toBe('/register/specialty?plan=pro');
   });
 
   it('preserva el referido cuando entra a registro sin plan explicito', () => {
@@ -320,11 +320,12 @@ describe('App public landing routing', () => {
     render(
       <MemoryRouter initialEntries={['/register?ref=CODIGO60']}>
         <App />
+        <LocationProbe />
       </MemoryRouter>,
     );
 
     expect(screen.queryByTestId('login-page')).toBeNull();
-    expect(document.body.textContent?.includes('Invitación CODIGO60')).toBe(true);
+    expect(screen.getByTestId('location-probe').textContent).toBe('/register/specialty?plan=pro&ref=CODIGO60');
   });
 
   it('preserva el benefit code cuando entra a registro sin plan explicito', () => {
@@ -333,14 +334,15 @@ describe('App public landing routing', () => {
     render(
       <MemoryRouter initialEntries={['/register?promo=EXPO2026']}>
         <App />
+        <LocationProbe />
       </MemoryRouter>,
     );
 
     expect(screen.queryByTestId('login-page')).toBeNull();
-    expect(document.body.textContent?.includes('Promo EXPO2026')).toBe(true);
+    expect(screen.getByTestId('location-probe').textContent).toBe('/register/specialty?plan=pro&code=EXPO2026');
   });
 
-  it('preserva fbclid y utm avanzados al elegir plan en registro publico', () => {
+  it('preserva fbclid y utm avanzados al redirigir al paso de especialidad', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
 
     render(
@@ -350,9 +352,9 @@ describe('App public landing routing', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Probar Professional gratis/i }));
-
-    expect(screen.getByDisplayValue('LANDING30')).not.toBeNull();
+    expect(screen.getByText('Paso 1 de 2')).not.toBeNull();
+    expect(screen.getByTestId('location-probe').textContent?.includes('/register/specialty?plan=pro')).toBe(true);
+    expect(screen.getByTestId('location-probe').textContent?.includes('code=LANDING30')).toBe(true);
     expect(screen.getByTestId('location-probe').textContent?.includes('utm_content=hero-video')).toBe(true);
     expect(screen.getByTestId('location-probe').textContent?.includes('utm_term=barber-software')).toBe(true);
     expect(screen.getByTestId('location-probe').textContent?.includes('fbclid=fbclid-123')).toBe(true);
@@ -362,7 +364,7 @@ describe('App public landing routing', () => {
     vi_resolveHostLandingSlugMock.mockReturnValue(null);
 
     render(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -378,7 +380,7 @@ describe('App public landing routing', () => {
     authState.token = 'token';
 
     const { rerender } = render(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -390,7 +392,7 @@ describe('App public landing routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión y continuar registro' }));
     rerender(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&ref=CODIGO60&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -405,7 +407,7 @@ describe('App public landing routing', () => {
     authState.token = 'token';
 
     const { rerender } = render(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -416,7 +418,7 @@ describe('App public landing routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión y continuar registro' }));
     rerender(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&code=EXPO2026&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -540,7 +542,7 @@ describe('App public landing routing', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/register?plan=INITIAL']}>
+      <MemoryRouter initialEntries={['/register?plan=INITIAL&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
@@ -596,7 +598,7 @@ describe('App public landing routing', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/register?plan=pro&code=LANDING30']}>
+      <MemoryRouter initialEntries={['/register?plan=pro&code=LANDING30&area=estetica-y-bienestar&specialty=barberia']}>
         <App />
       </MemoryRouter>,
     );
