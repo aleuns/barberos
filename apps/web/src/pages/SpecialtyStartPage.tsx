@@ -3,6 +3,7 @@ import { buildRegisterPath, resolveRegisterEntry } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { RegistrationFlowLayout } from '../components/RegistrationFlowLayout';
 import {
   prioritizeRegisterSpecialtyAreas,
   resolveRegisterSpecialtyFallback,
@@ -137,8 +138,17 @@ export function SpecialtyStartPage() {
   }
 
   return (
-    <main className="min-h-screen bg-sand px-4 pb-28 pt-6 sm:px-6 sm:pt-10">
-      <section className="mx-auto max-w-3xl">
+    <RegistrationFlowLayout footer={(
+      <footer className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white/95 px-4 py-4 backdrop-blur sm:px-6">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
+          <p className="hidden text-sm text-stone-500 sm:block">{selectedSpecialty ? `${selectedArea?.name} · ${selectedSpecialty.name}` : 'Elegí una especialidad para continuar.'}</p>
+          <button type="button" className="ml-auto rounded-2xl bg-copper px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={!canContinue} onClick={continueToAccount}>
+            Continuar
+          </button>
+        </div>
+      </footer>
+    )}>
+      <section>
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-copper">Paso 1 de 2</p>
         <h1 className="mt-3 max-w-2xl font-display text-4xl leading-tight text-ink sm:text-5xl">{resolveTitle(entry.acquisitionSiteId, confirmedSpecialty ? selectedSpecialty?.name ?? null : null)}</h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600">Esta elección adapta la terminología, la configuración inicial y las sugerencias del onboarding. Podés cambiarla antes de crear tu cuenta.</p>
@@ -207,15 +217,6 @@ export function SpecialtyStartPage() {
 
         {catalogError ? <p className="mt-5 text-sm text-amber-700">{catalogError}</p> : null}
       </section>
-
-      <footer className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white/95 px-4 py-4 backdrop-blur sm:px-6">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
-          <p className="hidden text-sm text-stone-500 sm:block">{selectedSpecialty ? `${selectedArea?.name} · ${selectedSpecialty.name}` : 'Elegí una especialidad para continuar.'}</p>
-          <button type="button" className="ml-auto rounded-2xl bg-copper px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={!canContinue} onClick={continueToAccount}>
-            Continuar
-          </button>
-        </div>
-      </footer>
-    </main>
+    </RegistrationFlowLayout>
   );
 }

@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { minimumRegisterSpecialtyFallback } from '../lib/registerSpecialties';
+import { RegistrationFlowLayout } from '../components/RegistrationFlowLayout';
 import { useAuth } from '../lib/auth';
 import { describeApiError } from '../lib/humanizeApiError';
 import { useI18n } from '../shared/i18n/i18n';
@@ -498,8 +499,8 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-sand px-4 py-6 sm:px-6 sm:py-10">
-      <form onSubmit={handleSubmit} className="w-full max-w-lg rounded-[2rem] bg-white p-8 shadow-xl">
+    <RegistrationFlowLayout>
+      <form onSubmit={handleSubmit} className="w-full rounded-[2rem] bg-white p-8 shadow-xl">
         <p className="text-sm uppercase tracking-[0.3em] text-copper">Paso 2 de 2</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.register.title')}</h1>
         <p className="mt-3 text-sm leading-6 text-stone-600">{isPublicProfessionalTrial ? 'Probás Professional gratis por 30 días.' : 'Completá tus datos para crear la cuenta.'}</p>
@@ -623,6 +624,6 @@ export function RegisterPage() {
           {t('auth.register.loginPrompt')} <Link className="text-copper" to="/login">{t('auth.register.loginLink')}</Link>
         </p>
       </form>
-    </div>
+    </RegistrationFlowLayout>
   );
 }
