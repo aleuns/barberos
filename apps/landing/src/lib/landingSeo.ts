@@ -5,6 +5,7 @@ type LandingSeoOptions = {
   description: string;
   canonical?: string | null;
   siteName?: string | null;
+  image?: string | null;
 };
 
 function getOrCreateMeta(selector: string, attribute: 'name' | 'property', value: string) {
@@ -37,6 +38,11 @@ export function setLandingSeoMetadata(options: LandingSeoOptions) {
 
   if (options.siteName) {
     getOrCreateMeta('meta[property="og:site_name"]', 'property', 'og:site_name').content = options.siteName;
+  }
+
+  if (options.image) {
+    getOrCreateMeta('meta[property="og:image"]', 'property', 'og:image').content = options.image;
+    getOrCreateMeta('meta[name="twitter:image"]', 'name', 'twitter:image').content = options.image;
   }
 
   if (options.canonical) {

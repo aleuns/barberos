@@ -1,4 +1,4 @@
-import { applyServicePresetResultSchema, isValidWhatsappPhone, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
+import { applyServicePresetResultSchema, isValidWhatsappPhone, resolveBrandForProductProfile, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -62,6 +62,7 @@ export function OnboardingPage() {
   const [presetResult, setPresetResult] = useState<ApplyServicePresetResult | null>(null);
   const planBadge = resolveOnboardingPlanBadge(account, t);
   const specialty = account?.productProfile?.specialty ?? null;
+  const onboardingBrand = resolveBrandForProductProfile(account?.productProfile);
   const onboardingTitle = specialty
     ? t('onboarding.specialtyTitle', { specialty: specialty.name })
     : t('onboarding.title');
@@ -214,6 +215,7 @@ export function OnboardingPage() {
       <div className="rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
+            <img src={onboardingBrand.logoHorizontal} alt={onboardingBrand.name} className="h-11 w-auto max-w-full object-contain" />
             <p className="text-sm uppercase tracking-[0.25em] text-copper">Onboarding</p>
             <h1 className="font-display text-4xl text-ink">{onboardingTitle}</h1>
             {planBadge ? <p className="mt-3 text-sm font-semibold text-stone-500">{planBadge}</p> : null}

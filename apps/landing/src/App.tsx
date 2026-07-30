@@ -20,6 +20,7 @@ import {
   appPublicUrl,
   appRegisterUrl,
   buildCanonicalUrl,
+  currentMarketingBrand,
   currentMarketingSite,
   landingApiUrl,
 } from './data/config';
@@ -404,11 +405,19 @@ export default function App() {
     }
 
     document.documentElement.dataset.marketingSite = currentMarketingSite.id;
+    const favicon = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.createElement('link');
+    favicon.rel = 'icon';
+    favicon.type = 'image/png';
+    favicon.href = currentMarketingBrand.favicon;
+    if (!favicon.parentElement) {
+      document.head.appendChild(favicon);
+    }
     setLandingSeoMetadata({
       title: currentMarketingSite.title,
       description: currentMarketingSite.description,
       canonical: buildCanonicalUrl(window.location.pathname),
       siteName: currentMarketingSite.productName,
+      image: buildCanonicalUrl(currentMarketingBrand.logoHorizontal),
     });
   }, [route.mode]);
 

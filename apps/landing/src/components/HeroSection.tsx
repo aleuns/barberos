@@ -1,5 +1,5 @@
 import { ArrowRight, Clock3 } from 'lucide-react';
-import { currentMarketingSite } from '../data/config';
+import { currentMarketingBrand, currentMarketingSite } from '../data/config';
 import { buildCommercialRegisterHref } from '../data/register';
 import { MobileAutoCarousel } from './MobileAutoCarousel';
 
@@ -54,6 +54,7 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
       <div className="absolute left-1/2 top-20 h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-gold/10 blur-3xl" />
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
         <div className="relative z-10">
+          <img src={currentMarketingBrand.logoHorizontalLight} alt={currentMarketingBrand.name} className="h-12 w-auto max-w-full object-contain object-left" />
           <span className="inline-flex items-center rounded-full border border-gold/30 bg-gold/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em] text-gold">
             {currentMarketingSite.heroEyebrow}
           </span>

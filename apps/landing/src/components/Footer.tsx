@@ -1,11 +1,11 @@
-import { appLoginUrl, contactEmail, contactWhatsapp, currentMarketingSite, navigationLinks, productName } from '../data/config';
+import { appLoginUrl, contactEmail, contactWhatsapp, currentMarketingBrand, currentMarketingSite, navigationLinks, productName } from '../data/config';
 
 export function Footer() {
   return (
     <footer className="border-t border-white/5 bg-obsidian py-10">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:px-6 lg:grid-cols-[1.2fr,0.8fr,0.8fr] lg:px-8">
         <div>
-          <h2 className="font-display text-4xl text-ivory">{productName}</h2>
+          <img src={currentMarketingBrand.logoHorizontalLight} alt={productName} className="h-11 w-auto max-w-full object-contain object-left" />
           <p className="mt-3 text-sm leading-7 text-mist">{currentMarketingSite.description}</p>
           <p className="mt-4 text-xs leading-6 text-mist/60">Producto en evolucion. Algunas funcionalidades pueden estar disponibles segun el plan o etapa de implementacion.</p>
         </div>

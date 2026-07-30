@@ -27,6 +27,7 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
+import { resolveBrandForProductProfile } from '@barberos/shared';
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../lib/auth';
 import { useNotifications } from '../lib/notifications';
@@ -151,6 +152,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
   const { unreadByArea, unreadCount } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
+  const operationalBrand = resolveBrandForProductProfile(account?.productProfile);
   const isProfessionalPortal = activeRole === 'BARBERO' && !canAccessSystem;
   const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: canAccessSystem ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, canAccessSystem, user?.platformRole]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
@@ -562,7 +564,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     return (
       <>
         <div className="sidebar-header-row">
-          <BrandLogo collapsed={collapsed} />
+          <BrandLogo collapsed={collapsed} productProfile={operationalBrand.brandKey === 'turnogestor' ? null : account?.productProfile} />
           <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>

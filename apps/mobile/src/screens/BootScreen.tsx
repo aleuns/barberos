@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { spacing } from '../theme/tokens';
 import { BFIcon } from '../ui/BFIcon';
+import { MobileBrandLogo } from '../ui/MobileBrandLogo';
 
 const bootSteps = [
   { icon: 'calendar', label: 'Cargando agenda...' },
@@ -17,13 +18,7 @@ export function BootScreen() {
       <View pointerEvents="none" style={[styles.backgroundBand, styles.backgroundBandBottom]} />
 
       <View style={styles.brand}>
-        <View style={styles.brandMark}>
-          <BFIcon color="#D7F0F0" name="clock" size={38} />
-          <View style={styles.brandCalendar}>
-            <BFIcon color="#D7F0F0" name="calendar" size={23} />
-          </View>
-        </View>
-        <Text style={styles.brandName}>TurnoGestor</Text>
+        <MobileBrandLogo brandKey="turnogestor" width={212} />
         <Text style={styles.brandSubtitle}>Gestión de turnos y operación</Text>
       </View>
 

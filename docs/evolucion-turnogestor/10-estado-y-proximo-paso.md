@@ -1,8 +1,14 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-28
+Última actualización: 2026-07-30
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
+
+## Assets de marca TurnoGestor
+
+Sobre `main`, sin commit, push, PR ni despliegue, se incorporaron assets runtime PNG de TurnoGestor, TurnoSalón y TurnoConsulta en los `public/` de web/landing y los assets de Expo mobile. `resolveBrandForProductProfile` centraliza el fallback de marca madre, belleza y consulta; la landing comercial resuelve por sitio público. Login, splash e icono instalado usan TurnoGestor; el registro mobile y el onboarding web muestran la vertical una vez conocida la especialidad.
+
+Validación local: resolver compartido 9/9, builds shared/web/landing, typecheck mobile y APK release correctos. Playwright verificó landing general y login web en desktop, 390 y 430 px sin overflow. La validación visual de hosts TurnoSalón/TurnoConsulta requiere hosts de producción o equivalentes locales, y la de Android requiere un emulador/dispositivo conectado. La landing pública no recibe `productProfile` en su contrato frontend, por lo que su fallback dinámico por vertical queda pendiente de una línea autorizada de API. Detalle en [Línea 17](./lineas-de-trabajo/17-brand-assets-turnogestor.md).
 
 ## Continuidad web de especialidad entre landing, registro y onboarding
 

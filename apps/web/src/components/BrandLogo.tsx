@@ -1,24 +1,26 @@
+import { resolveBrandForProductProfile, type BrandIdentity, type ProductProfileBrandInput } from '@barberos/shared';
 import { useI18n } from '../shared/i18n/i18n';
 
 type BrandLogoProps = {
   subtitle?: string;
   compact?: boolean;
   collapsed?: boolean;
+  productProfile?: ProductProfileBrandInput | null;
 };
 
-export function BrandLogo({ subtitle = 'Gestion online', compact = false, collapsed = false }: BrandLogoProps) {
+export function BrandLogo({ subtitle = 'Gestion online', compact = false, collapsed = false, productProfile }: BrandLogoProps) {
   const { t } = useI18n();
   const resolvedSubtitle = subtitle === 'Gestion online' ? t('app.subtitle') : subtitle;
-  const brandName = t('app.brand');
+  const brand: BrandIdentity = resolveBrandForProductProfile(productProfile);
+  const brandName = brand.name;
   const internalPanel = t('app.internalPanel');
-  //const logoSize = compact ? 'h-[4.125rem] w-[4.125rem]' : 'h-[4.5rem] w-[4.5rem]';
-  const logoSize = compact ? 'h-[4.95rem] w-[4.95rem]' : 'h-[5.4rem] w-[5.4rem]';
+  const logoSize = compact ? 'h-12 w-12' : 'h-14 w-14';
 
   return (
     <div className={`flex items-center gap-4 ${collapsed ? '' : 'pr-12'}`}>
       <span className={`flex ${logoSize} shrink-0 items-center justify-center`}>
         <img
-          src="/Logo257.png?v=20260520"
+          src={brand.icon}
           alt={brandName}
           className="h-full w-full object-contain drop-shadow-[0_12px_30px_rgba(0,0,0,0.35)]"
         />

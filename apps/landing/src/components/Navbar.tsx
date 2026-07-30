@@ -1,18 +1,12 @@
-import { CalendarDays, Menu, Scissors, Stethoscope, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { appLoginUrl, currentMarketingSite, navigationLinks, productName } from '../data/config';
+import { appLoginUrl, currentMarketingBrand, currentMarketingSite, navigationLinks, productName } from '../data/config';
 import { buildCommercialRegisterHref } from '../data/register';
 
 export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?: string; benefitCode?: string }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const primaryCta = buildCommercialRegisterHref({ referralCode, benefitCode: benefitCode || undefined });
-  const BrandIcon = currentMarketingSite.id === 'salon'
-    ? Scissors
-    : currentMarketingSite.id === 'consulta'
-      ? Stethoscope
-      : CalendarDays;
-
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 14);
     onScroll();
@@ -26,11 +20,9 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
     >
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
         <a href="/" className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-gold/40 bg-gold/10 text-gold">
-            <BrandIcon size={18} />
-          </span>
+          <img src={currentMarketingBrand.icon} alt="" className="h-11 w-11 shrink-0 object-contain" />
           <span>
-            <span className="block font-display text-2xl text-ivory">{productName}</span>
+            <img src={currentMarketingBrand.logoHorizontalLight} alt={productName} className="h-7 w-auto max-w-[11rem] object-contain object-left" />
             <span className="block text-xs uppercase tracking-[0.32em] text-mist">{currentMarketingSite.tagline}</span>
           </span>
         </a>

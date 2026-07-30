@@ -2,6 +2,7 @@ import {
   PUBLIC_MARKETING_SITES,
   buildPublicMarketingUrl,
   findPublicMarketingSiteByHostname,
+  resolveBrandForMarketingSite,
   resolvePublicMarketingSite,
   type PublicMarketingSite,
 } from '@barberos/shared';
@@ -146,6 +147,7 @@ export function resolveCurrentMarketingSite(location = getBrowserLocation()): Pu
 }
 
 export const currentMarketingSite = resolveCurrentMarketingSite();
+export const currentMarketingBrand = resolveBrandForMarketingSite(currentMarketingSite.id);
 export const marketingSiteId = currentMarketingSite.id;
 export const productName = currentMarketingSite.productName;
 

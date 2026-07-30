@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  resolveBrandForMarketingSite,
+  resolveBrandForProductProfile,
   resolveProductProfileConfiguration,
   resolveProfilePrimaryModules,
   resolvedProductProfileSchema,
@@ -81,4 +83,42 @@ test('módulos primarios siempre se intersectan con permisos del rol', () => {
     'reports',
   ]);
   assert.deepEqual(resolveProfilePrimaryModules(profile, null), []);
+});
+
+test('la marca madre es el fallback para una cuenta sin especialidad', () => {
+  const brand = resolveBrandForProductProfile();
+
+  assert.equal(brand.brandKey, 'turnogestor');
+  assert.equal(brand.name, 'TurnoGestor');
+  assert.equal(brand.favicon, '/brand/turnogestor/favicon.png');
+});
+
+test('los perfiles de belleza resuelven TurnoSalón', () => {
+  const brand = resolveBrandForProductProfile({
+    specialty: {
+      slug: 'depilacion-con-cera',
+      area: { slug: 'estetica-y-bienestar' },
+    },
+  });
+
+  assert.equal(brand.brandKey, 'turnosalon');
+  assert.equal(brand.primaryColor, '#073F4D');
+});
+
+test('los perfiles de consulta resuelven TurnoConsulta', () => {
+  const brand = resolveBrandForProductProfile({
+    specialty: {
+      slug: 'kinesiologia',
+      area: { slug: 'rehabilitacion' },
+    },
+  });
+
+  assert.equal(brand.brandKey, 'turnoconsulta');
+  assert.equal(brand.logoHorizontal, '/brand/turnoconsulta/logo-horizontal.png');
+});
+
+test('los sitios comerciales resuelven su identidad visual', () => {
+  assert.equal(resolveBrandForMarketingSite('main').brandKey, 'turnogestor');
+  assert.equal(resolveBrandForMarketingSite('salon').brandKey, 'turnosalon');
+  assert.equal(resolveBrandForMarketingSite('consulta').brandKey, 'turnoconsulta');
 });

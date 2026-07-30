@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { resolveBrandForProductProfile } from '@barberos/shared';
 import { api, resolveAssetUrl } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { accountHasFeature } from '../lib/accountPlan';
@@ -89,6 +90,7 @@ export function LoginPage() {
   const [resendMessage, setResendMessage] = useState('');
   const [error, setError] = useState('');
   const [publicAccount, setPublicAccount] = useState<PublicAccount | null>(null);
+  const platformBrand = resolveBrandForProductProfile();
 
   useEffect(() => {
     const prefilledEmail = searchParams.get('email')?.trim() ?? '';
@@ -219,6 +221,7 @@ export function LoginPage() {
   return (
     <div className="grid min-h-screen place-items-center px-6" style={backgroundStyle}>
       <form onSubmit={handleSubmit} className="w-full max-w-md rounded-[2rem] bg-white p-8 shadow-2xl">
+        <img src={platformBrand.logoHorizontal} alt={platformBrand.name} className="h-12 w-auto max-w-full object-contain" />
         <p className="text-sm uppercase tracking-[0.3em]" style={{ color: primaryColor }}>{heading}</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.login.title')}</h1>
         {welcomeText ? <p className="mt-3 text-sm leading-6 text-stone-600">{welcomeText}</p> : null}

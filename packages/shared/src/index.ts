@@ -1419,6 +1419,92 @@ export function resolveProductProfileConfiguration(
   });
 }
 
+export type BrandKey = 'turnogestor' | 'turnosalon' | 'turnoconsulta';
+
+export type BrandIdentity = {
+  brandKey: BrandKey;
+  name: 'TurnoGestor' | 'TurnoSalón' | 'TurnoConsulta';
+  logoHorizontal: string;
+  logoHorizontalLight: string;
+  logoHorizontalDark: string;
+  icon: string;
+  favicon: string;
+  splashLogo: string;
+  primaryColor: string;
+};
+
+export type ProductProfileBrandInput = {
+  specialty?: {
+    slug?: string | null;
+    area?: {
+      slug?: string | null;
+    } | null;
+  } | null;
+};
+
+const brandIdentityByKey: Record<BrandKey, BrandIdentity> = {
+  turnogestor: {
+    brandKey: 'turnogestor',
+    name: 'TurnoGestor',
+    logoHorizontal: '/brand/turnogestor/logo-horizontal.png',
+    logoHorizontalLight: '/brand/turnogestor/logo-horizontal-light.png',
+    logoHorizontalDark: '/brand/turnogestor/logo-horizontal-dark.png',
+    icon: '/brand/turnogestor/icon.png',
+    favicon: '/brand/turnogestor/favicon.png',
+    splashLogo: '/brand/turnogestor/splash-logo.png',
+    primaryColor: '#073F4D',
+  },
+  turnosalon: {
+    brandKey: 'turnosalon',
+    name: 'TurnoSalón',
+    logoHorizontal: '/brand/turnosalon/logo-horizontal.png',
+    logoHorizontalLight: '/brand/turnosalon/logo-horizontal-light.png',
+    logoHorizontalDark: '/brand/turnosalon/logo-horizontal-dark.png',
+    icon: '/brand/turnosalon/icon.png',
+    favicon: '/brand/turnosalon/favicon.png',
+    splashLogo: '/brand/turnosalon/splash-logo.png',
+    primaryColor: '#073F4D',
+  },
+  turnoconsulta: {
+    brandKey: 'turnoconsulta',
+    name: 'TurnoConsulta',
+    logoHorizontal: '/brand/turnoconsulta/logo-horizontal.png',
+    logoHorizontalLight: '/brand/turnoconsulta/logo-horizontal-light.png',
+    logoHorizontalDark: '/brand/turnoconsulta/logo-horizontal-dark.png',
+    icon: '/brand/turnoconsulta/icon.png',
+    favicon: '/brand/turnoconsulta/favicon.png',
+    splashLogo: '/brand/turnoconsulta/splash-logo.png',
+    primaryColor: '#6AA6A0',
+  },
+};
+
+export function resolveBrandForProductProfile(productProfile?: ProductProfileBrandInput | null): BrandIdentity {
+  const specialtySlug = productProfile?.specialty?.slug?.trim().toLowerCase() ?? '';
+  const areaSlug = productProfile?.specialty?.area?.slug?.trim().toLowerCase() ?? '';
+
+  if (areaSlug === 'estetica-y-bienestar' || specialtySlug === 'barberia') {
+    return brandIdentityByKey.turnosalon;
+  }
+
+  if (['salud', 'salud-mental', 'rehabilitacion', 'legal'].includes(areaSlug)) {
+    return brandIdentityByKey.turnoconsulta;
+  }
+
+  return brandIdentityByKey.turnogestor;
+}
+
+export function resolveBrandForMarketingSite(siteId?: string | null): BrandIdentity {
+  if (siteId === 'salon') {
+    return brandIdentityByKey.turnosalon;
+  }
+
+  if (siteId === 'consulta') {
+    return brandIdentityByKey.turnoconsulta;
+  }
+
+  return brandIdentityByKey.turnogestor;
+}
+
 export const createMercadoPagoSubscriptionSchema = z.object({
   accountId: z.string().min(1),
   planId: paidPlanIdSchema,

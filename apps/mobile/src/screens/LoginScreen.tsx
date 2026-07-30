@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
 import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
+import { MobileBrandLogo } from '../ui/MobileBrandLogo';
 import { BFScreen } from '../ui/BFScreen';
 import { colors, radii, spacing } from '../theme/tokens';
 import type { RootStackParamList } from '../navigation/types';
@@ -43,6 +44,7 @@ export function LoginScreen() {
   return (
     <BFScreen>
       <View style={styles.hero}>
+        <MobileBrandLogo brandKey="turnogestor" />
         <Text style={styles.title}>Ingresar a TurnoGestor</Text>
         <Text style={styles.subtitle}>Gestioná turnos, clientes y operación de tu negocio.</Text>
       </View>

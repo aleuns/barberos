@@ -1,5 +1,5 @@
 import type { PublicSpecialty } from '@barberos/api-client';
-import { isValidWhatsappPhone } from '@barberos/shared';
+import { isValidWhatsappPhone, resolveBrandForProductProfile } from '@barberos/shared';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -17,6 +17,7 @@ import { colors, radii, spacing } from '../theme/tokens';
 import { BFButton } from '../ui/BFButton';
 import { BFChip } from '../ui/BFChip';
 import { BFInlineNotice } from '../ui/BFInlineNotice';
+import { MobileBrandLogo } from '../ui/MobileBrandLogo';
 import { BFScreen } from '../ui/BFScreen';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Register'>;
@@ -100,6 +101,7 @@ export function RegisterScreen({ navigation }: Props) {
   }, [areas, selectedAreaSlug]);
 
   const selectedArea = areas.find((area) => area.slug === selectedAreaSlug) ?? areas[0] ?? null;
+  const selectedBrand = resolveBrandForProductProfile({ specialty: selectedSpecialty });
   const stepNumber = step === 'specialty' ? 1 : step === 'personal' ? 2 : 3;
 
   function updateDraft(field: keyof RegistrationDraft, value: string) {
@@ -168,6 +170,7 @@ export function RegisterScreen({ navigation }: Props) {
   return (
     <BFScreen>
       <View style={styles.header}>
+        <MobileBrandLogo brandKey={selectedBrand.brandKey} width={step === 'specialty' ? 184 : 208} />
         <BFChip label={`Paso ${stepNumber} de 3`} tone="accent" />
         <Text style={styles.title}>Crear cuenta</Text>
         <Text style={styles.subtitle}>
