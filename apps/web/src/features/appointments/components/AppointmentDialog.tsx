@@ -24,6 +24,7 @@ type AppointmentDialogProps = {
   onChangeEstado: (turnoId: string, payload: Record<string, unknown>) => Promise<void>;
   onCreateCliente?: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }) => void;
   onCreateServicio?: (context: { fecha: string; horaInicio: string; horaFin: string; barberoId: string; clienteId: string }) => void;
+  professionalSingular?: string;
 };
 
 type FormState = {
@@ -68,7 +69,7 @@ function mergeById<T extends { id: string }>(...collections: T[][]) {
   return Array.from(merged.values());
 }
 
-export function AppointmentDialog({ open, turno, preset, initialClienteId = null, initialServicioId = null, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado, onCreateCliente, onCreateServicio }: AppointmentDialogProps) {
+export function AppointmentDialog({ open, turno, preset, initialClienteId = null, initialServicioId = null, clientes, servicios, barberos, onClose, onSave, onMarkAtendido, onOpenFacturador, onChangeEstado, onCreateCliente, onCreateServicio, professionalSingular = 'Barbero' }: AppointmentDialogProps) {
   const { pushToast } = useNotifications();
   const isMobileLayout = useIsMobileLayout();
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -405,7 +406,7 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
             </div>
 
             <div>
-              <p className="mb-3 text-sm font-medium text-stone-700">Barbero</p>
+              <p className="mb-3 text-sm font-medium text-stone-700">{professionalSingular}</p>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {barberos.map((barbero) => {
                   const selected = form.barberoId === barbero.id;
@@ -455,12 +456,12 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
                   selectId="appointment-servicio"
                   required
                   helperText={!selectedBarber
-                    ? 'Elegí un barbero para seleccionar un servicio. Si hace falta, podés crear uno nuevo.'
+                    ? `Elegí un ${professionalSingular.toLocaleLowerCase('es-AR')} para seleccionar un servicio. Si hace falta, podés crear uno nuevo.`
                     : availableServices.length > 0
                       ? 'Seleccioná un servicio para calcular la duración.'
                       : availableCatalogServices.length === 0
                         ? null
-                        : 'Este barbero todavía no tiene servicios habilitados.'}
+                        : `Este ${professionalSingular.toLocaleLowerCase('es-AR')} todavía no tiene servicios habilitados.`}
                   emptyText={availableCatalogServices.length === 0 ? 'Sin servicios todavía. Creá uno para usarlo en este turno.' : null}
                   errorText={selectorErrors.servicioId}
                 />

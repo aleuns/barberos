@@ -34,6 +34,7 @@ import { useNotifications } from '../lib/notifications';
 import { accountHasFeature, type FrontendAccountFeature } from '../lib/accountPlan';
 import { canAccessReportsCenter, resolveInsightsRole } from '../lib/insights';
 import { canAccessPermission, getActiveBarberiaRole, type AppPermission } from '../lib/permissions';
+import { resolveProductTerminology } from '../lib/productTerminology';
 import { systemConfigurationLinks, systemDashboardLinks } from '../pages/SystemShared';
 import { useI18n } from '../shared/i18n/i18n';
 
@@ -153,6 +154,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
   const operationalBrand = resolveBrandForProductProfile(account?.productProfile);
+  const terminology = resolveProductTerminology(account?.productProfile);
   const isProfessionalPortal = activeRole === 'BARBERO' && !canAccessSystem;
   const insightsRole = useMemo(() => resolveInsightsRole({ platformRole: canAccessSystem ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, canAccessSystem, user?.platformRole]);
   const topLevelItems = useMemo<SidebarLeaf[]>(() => [
@@ -188,12 +190,12 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     },
     {
       key: 'barberos',
-      label: t('sidebar.barbers'),
+      label: terminology.professionalPlural,
       path: '/app/barberos',
       icon: <Scissors size={18} />,
       requiredPermission: 'barbers',
     },
-  ], [t, unreadByArea.appointmentRequests]);
+  ], [t, terminology.professionalPlural, unreadByArea.appointmentRequests]);
   const groupedItems = useMemo<SidebarGroup[]>(() => [
     {
       key: 'ventas',

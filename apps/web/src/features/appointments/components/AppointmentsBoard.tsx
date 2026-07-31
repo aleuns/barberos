@@ -14,9 +14,10 @@ type AppointmentsBoardProps = {
   containerRef: RefObject<HTMLDivElement>;
   onOpenCreate: (preset: { fecha: string; horaInicio: string; horaFin: string; barberoId: string }) => void;
   onOpenEdit: (turno: AppointmentRecord) => void;
+  professionalSingular?: string;
 };
 
-export function AppointmentsBoard({ barberos, turnos, date, loading, containerRef, onOpenCreate, onOpenEdit }: AppointmentsBoardProps) {
+export function AppointmentsBoard({ barberos, turnos, date, loading, containerRef, onOpenCreate, onOpenEdit, professionalSingular = 'Barbero' }: AppointmentsBoardProps) {
   const timeColumnWidth = 64;
   const barberColumnWidth = 220;
   const slots = useMemo(() => createTimeSlots(), []);
@@ -89,7 +90,7 @@ export function AppointmentsBoard({ barberos, turnos, date, loading, containerRe
               ))}
             </div>
           ) : (
-            <div className="p-10 text-sm text-stone-500">Necesitás al menos un barbero activo para mostrar la agenda.</div>
+            <div className="p-10 text-sm text-stone-500">Necesitás al menos un {professionalSingular.toLocaleLowerCase('es-AR')} activo para mostrar la agenda.</div>
           )}
         </div>
       </div>

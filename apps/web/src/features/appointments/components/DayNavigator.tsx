@@ -10,9 +10,10 @@ type DayNavigatorProps = {
   onScrollHalfUp: () => void;
   onScrollHalfDown: () => void;
   onOpenLegend: () => void;
+  professionalSingular?: string;
 };
 
-export function DayNavigator({ date, loading, onDateChange, onToday, onPrevDay, onNextDay, onScrollShortUp, onScrollShortDown, onScrollHalfUp, onScrollHalfDown, onOpenLegend }: DayNavigatorProps) {
+export function DayNavigator({ date, loading, onDateChange, onToday, onPrevDay, onNextDay, onScrollShortUp, onScrollShortDown, onScrollHalfUp, onScrollHalfDown, onOpenLegend, professionalSingular = 'Barbero' }: DayNavigatorProps) {
   const formattedDate = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T00:00:00`));
 
   return (
@@ -20,7 +21,7 @@ export function DayNavigator({ date, loading, onDateChange, onToday, onPrevDay, 
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <p className="text-sm uppercase tracking-[0.2em] text-copper">Agenda diaria</p>
-          <h1 className="font-display text-4xl text-ink">Turnos por barbero</h1>
+          <h1 className="font-display text-4xl text-ink">Turnos por {professionalSingular.toLocaleLowerCase('es-AR')}</h1>
           <p className="mt-2 text-sm capitalize text-stone-500">{formattedDate}{loading ? ' · cargando...' : ''}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

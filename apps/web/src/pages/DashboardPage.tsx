@@ -9,6 +9,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { buildDashboardViewModel, resolveInsightsRole, type DashboardApiSnapshot, type LandingAssistantMetricsSnapshot } from '../lib/insights';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { resolveProductTerminology } from '../lib/productTerminology';
 
 function formatAssistantActivity(value: string | null) {
   if (!value) {
@@ -30,6 +31,7 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const showAssistantSummary = role === 'OWNER' || role === 'ADMIN';
+  const terminology = resolveProductTerminology(account?.productProfile);
 
   useEffect(() => {
     if (!role || role === 'SUPERADMIN') {
@@ -80,7 +82,7 @@ export function DashboardPage() {
     };
   }, [activeSucursalId, role, showAssistantSummary]);
 
-  const viewModel = role ? buildDashboardViewModel(role, dashboard) : null;
+  const viewModel = role ? buildDashboardViewModel(role, dashboard, terminology) : null;
   const compactDashboardChrome = isPlatformSuperadmin || Boolean(impersonation?.active);
   const assistantNeedsAttention = (assistantMetrics?.handoffsRequested ?? 0) > 0;
   const assistantHasActivity = Boolean(
@@ -94,7 +96,7 @@ export function DashboardPage() {
     : '/app/conversaciones?channel=LANDING_ASSISTANT';
 
   if (!role) {
-    return <EmptyState title="Sin perfil operativo activo" description="Seleccioná una barbería activa para ver indicadores y accesos rápidos del dashboard." />;
+    return <EmptyState title="Sin perfil operativo activo" description="Seleccioná un negocio activo para ver indicadores y accesos rápidos del dashboard." />;
   }
 
   return (

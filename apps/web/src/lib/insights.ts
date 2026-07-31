@@ -107,6 +107,18 @@ export type DashboardViewModel = {
   quickActions: QuickActionView[];
 };
 
+export type InsightsTerminology = {
+  professionalSingular: string;
+  professionalPlural: string;
+  businessSingular: string;
+};
+
+const defaultInsightsTerminology: InsightsTerminology = {
+  professionalSingular: 'Barbero',
+  professionalPlural: 'Barberos',
+  businessSingular: 'negocio',
+};
+
 export type ReportDefinition = {
   id: string;
   title: string;
@@ -323,7 +335,7 @@ export function getVisibleReportModules(role: InsightsViewerRole | null) {
     .filter((module) => module.reports.length > 0);
 }
 
-export function buildDashboardViewModel(role: InsightsViewerRole, api: DashboardApiSnapshot | null): DashboardViewModel {
+export function buildDashboardViewModel(role: InsightsViewerRole, api: DashboardApiSnapshot | null, terminology: InsightsTerminology = defaultInsightsTerminology): DashboardViewModel {
   const lowStockCount = api?.productosStockBajo.length ?? 0;
   const topService = api?.serviciosMasVendidos[0];
   const topProduct = api?.productosMasVendidos[0];
@@ -331,7 +343,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
   const ticketPromedio = api?.ticketPromedio ?? estimateTicket(api);
   const note = role === 'SUPERADMIN'
     ? 'Vista preparada para sumar analítica SaaS y salud transversal de la plataforma.'
-    : 'Datos reales del período según tu perfil operativo y el contexto actual de la barbería.';
+    : `Datos reales del período según tu perfil operativo y el contexto actual del ${terminology.businessSingular}.`;
 
   switch (role) {
     case 'OWNER':
@@ -357,7 +369,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
         panels: [
           {
             id: 'ranking-barberos',
-            title: 'Ranking de barberos',
+            title: `Ranking de ${terminology.professionalPlural.toLocaleLowerCase('es-AR')}`,
             description: 'Referencia rápida de producción del equipo este mes.',
             items: api?.rankingBarberos.length
               ? api.rankingBarberos.slice(0, 3).map((item) => ({ label: item.nombre, value: currency(item.total), helper: 'Facturación del mes' }))
@@ -366,7 +378,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
           {
             id: 'servicios-top',
             title: 'Servicios más vendidos',
-            description: 'Lo que más tracciona hoy en la barbería.',
+            description: `Lo que más tracciona hoy en el ${terminology.businessSingular}.`,
             items: api?.serviciosMasVendidos.length
               ? api.serviciosMasVendidos.slice(0, 3).map((item) => ({ label: item.nombre, value: integer(item.cantidad), helper: 'Servicios atendidos' }))
               : [{ label: 'Servicio destacado', value: topService ? integer(topService.cantidad) : 'Sin datos', helper: topService?.nombre ?? 'Sin movimiento suficiente' }],
@@ -387,7 +399,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
         note,
         metrics: [
           { id: 'turnos-estado', title: 'Turnos de hoy', value: integer(api?.turnosHoy ?? 0), helper: `${integer(api?.turnosPendientes ?? 0)} pendientes de atención`, tone: 'accent' },
-          { id: 'barberos-activos', title: 'Barberos activos', value: integer(api?.barberosActivos ?? 0), helper: 'Equipo operativo actual' },
+          { id: 'barberos-activos', title: `${terminology.professionalPlural} activos`, value: integer(api?.barberosActivos ?? 0), helper: 'Equipo operativo actual' },
           { id: 'caja-dia', title: 'Caja del día', value: currency(api?.cajaDelDia ?? 0), helper: 'Saldo operativo actual' },
           { id: 'ventas-pendientes', title: 'Ventas pendientes de cobro', value: integer(api?.ventasPendientesCobro ?? 0), helper: 'Revisar antes del cierre', tone: 'warning' },
           { id: 'turnos-sin-facturar', title: 'Turnos sin facturar', value: integer(api?.turnosSinFacturarHoy ?? 0), helper: 'Atendidos sin pasar por facturación', tone: 'warning' },
@@ -406,7 +418,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
             description: 'Señales rápidas para ordenar el día.',
             items: [
               { label: 'Turnos pendientes', value: integer(api?.turnosPendientes ?? 0), helper: 'Necesitan confirmación o atención' },
-              { label: 'Top barbero del mes', value: topBarber?.nombre ?? 'Sin datos', helper: topBarber ? currency(topBarber.total) : 'Aparece cuando haya movimiento' },
+              { label: `Top ${terminology.professionalSingular.toLocaleLowerCase('es-AR')} del mes`, value: topBarber?.nombre ?? 'Sin datos', helper: topBarber ? currency(topBarber.total) : 'Aparece cuando haya movimiento' },
               { label: 'Servicio más activo', value: topService?.nombre ?? 'Sin datos', helper: topService ? `${integer(topService.cantidad)} atenciones` : 'Sin movimiento suficiente' },
             ],
           },
@@ -468,7 +480,7 @@ export function buildDashboardViewModel(role: InsightsViewerRole, api: Dashboard
               : [
                   { label: 'Clientes frecuentes', value: integer(0), helper: 'Todavía no hay recurrencia suficiente' },
                   { label: 'Próximo turno', value: api?.proximoTurno?.horaInicio ?? 'Sin turno', helper: 'Agenda personal' },
-                  { label: 'Comisión estimada', value: currency(api?.comisionEstimada ?? 0), helper: 'Si la barbería usa comisión' },
+                  { label: 'Comisión estimada', value: currency(api?.comisionEstimada ?? 0), helper: `Si el ${terminology.businessSingular} usa comisión` },
                 ],
           },
         ],

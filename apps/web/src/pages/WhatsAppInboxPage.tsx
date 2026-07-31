@@ -449,7 +449,7 @@ function resolveModeLabel(mode: ConversationMode) {
 
 function resolveHandoffReasonLabel(value: unknown) {
   if (value === 'CUSTOMER_REQUESTED_HUMAN') {
-    return 'Hablar con el salón';
+    return 'Hablar con el negocio';
   }
 
   return 'Sin motivo explícito';
@@ -564,7 +564,7 @@ function resolveThreadPreview(thread: ThreadListItem) {
   }
 
   if (thread.channel === 'LANDING_ASSISTANT' && (thread.mode === 'HANDOFF_REQUESTED' || thread.mode === 'HUMAN_ACTIVE')) {
-    return 'Quiere hablar con el salón';
+    return 'Quiere hablar con el negocio';
   }
 
   return 'Sin actividad visible';
@@ -610,7 +610,7 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
         {detail.thread.channel === 'LANDING_ASSISTANT' ? (
           <>
             <p className="mt-2 font-semibold text-ink">Asistente landing</p>
-            <p className="mt-1 text-stone-600">{detail.context.assistant?.assistantName || 'Asistente del salón'}</p>
+            <p className="mt-1 text-stone-600">{detail.context.assistant?.assistantName || 'Asistente del negocio'}</p>
             <div className="mt-3 space-y-2 rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Estado de conversación</p>
@@ -999,7 +999,7 @@ export function WhatsAppInboxPage() {
         title: 'Mensaje enviado',
         message: detail?.thread.channel === 'LANDING_ASSISTANT'
           ? 'La respuesta quedó disponible en el asistente de la landing.'
-          : 'La respuesta salió por el WhatsApp del salón y quedó guardada en la conversación.',
+          : 'La respuesta salió por el WhatsApp del negocio y quedó guardada en la conversación.',
       });
       await loadThreads(searchParams.get('q') ?? '', { background: true });
       await loadThread(selectedThreadId, { background: true });
@@ -1056,7 +1056,7 @@ export function WhatsAppInboxPage() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-semibold text-ink">Conversaciones</h1>
-            <p className="mt-1 text-sm text-stone-600">Chats, asistente y atención del salón.</p>
+            <p className="mt-1 text-sm text-stone-600">Chats, asistente y atención del negocio.</p>
           </div>
           <button
             type="button"
@@ -1362,7 +1362,7 @@ export function WhatsAppInboxPage() {
                   <p className="mt-2 px-2 text-[11px] text-stone-500">
                     {detail?.thread.channel === 'LANDING_ASSISTANT'
                       ? 'Las respuestas del staff aparecen dentro del widget público, sin usar WhatsApp Cloud API.'
-                      : 'Se envía por el canal ACCOUNT del salón, sin fallback PLATFORM.'}
+                      : 'Se envía por el canal ACCOUNT del negocio, sin fallback PLATFORM.'}
                   </p>
                 ) : null}
               </div>

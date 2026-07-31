@@ -10,6 +10,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canUseLiveReportsPreview, getVisibleReportModules, resolveInsightsRole, type LandingAssistantMetricsSnapshot, type ReportModuleKey, type ReportPreviewSnapshot } from '../lib/insights';
 import { humanizeApiError } from '../lib/humanizeApiError';
+import { resolveProductTerminology } from '../lib/productTerminology';
 
 function currency(value: number) {
   return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value);
@@ -36,10 +37,16 @@ function percentage(value: number | null) {
 }
 
 export function ReportesPage() {
-  const { barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
+  const { account, barberias, activeBarberiaId, sucursales, activeSucursalId, user, allSucursales, isPlatformSuperadmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const role = useMemo(() => resolveInsightsRole({ platformRole: isPlatformSuperadmin ? user?.platformRole : 'USER', barberias, activeBarberiaId }), [activeBarberiaId, barberias, isPlatformSuperadmin, user?.platformRole]);
-  const modules = useMemo(() => getVisibleReportModules(role), [role]);
+  const terminology = resolveProductTerminology(account?.productProfile);
+  const modules = useMemo(
+    () => getVisibleReportModules(role).map((module) => module.key === 'barberos'
+      ? { ...module, title: terminology.professionalPlural }
+      : module),
+    [role, terminology.professionalPlural],
+  );
   const activeBranch = useMemo(
     () => allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null,
     [activeSucursalId, allSucursales, sucursales],
@@ -244,7 +251,7 @@ export function ReportesPage() {
               <MetricCard title="Servicio líder" value={preview.serviciosMasVendidos[0]?.nombre ?? 'Sin datos'} helper={preview.serviciosMasVendidos[0] ? `${preview.serviciosMasVendidos[0].cantidad} atenciones` : 'Sin datos'} />
             </div>
             <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-              <h3 className="font-display text-3xl text-ink">Vista previa por barbero</h3>
+              <h3 className="font-display text-3xl text-ink">Vista previa por {terminology.professionalSingular.toLocaleLowerCase('es-AR')}</h3>
               <p className="mt-2 text-sm leading-6 text-stone-600">Facturación y productividad por profesional con datos actuales.</p>
               <div className="mt-4 h-72">
                 <ResponsiveContainer width="100%" height="100%">
@@ -370,7 +377,7 @@ export function ReportesPage() {
               <MetricCard title="Conversaciones" value={String(assistantMetrics?.conversationsStarted ?? 0)} helper="Iniciadas en el período" tone="accent" />
               <MetricCard title="Solicitudes" value={String(assistantMetrics?.bookingRequestsCreated ?? 0)} helper="Creadas por el asistente" />
               <MetricCard title="Turnos" value={String(assistantMetrics?.appointmentsConfirmed ?? 0)} helper="Confirmados automáticamente" />
-              <MetricCard title="Derivadas al salón" value={String(assistantMetrics?.handoffsRequested ?? 0)} helper="Requieren atención humana" tone={(assistantMetrics?.handoffsRequested ?? 0) > 0 ? 'warning' : 'success'} />
+              <MetricCard title="Derivadas al negocio" value={String(assistantMetrics?.handoffsRequested ?? 0)} helper="Requieren atención humana" tone={(assistantMetrics?.handoffsRequested ?? 0) > 0 ? 'warning' : 'success'} />
               <MetricCard title="Sin disponibilidad" value={String(assistantMetrics?.noAvailabilityCount ?? 0)} helper="Fechas sin horario disponible" />
               <MetricCard title="Conversión" value={percentage(conversion)} helper={assistantMetrics?.conversationsStarted ? 'Solicitudes + turnos sobre conversaciones' : 'Sin datos'} />
             </div>

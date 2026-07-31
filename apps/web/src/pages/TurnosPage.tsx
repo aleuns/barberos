@@ -10,6 +10,7 @@ import { appointmentLegendItems } from '../features/appointments/utils/appointme
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots, parseTimeToMinutes } from '../features/appointments/utils/timeSlots';
 import { useAuth } from '../lib/auth';
 import { canAccessPermission } from '../lib/permissions';
+import { resolveProductTerminology } from '../lib/productTerminology';
 import { buildTurnosCreateResourceUrl } from '../lib/turnosReturn';
 import { useIsMobileLayout } from '../shared/hooks/useIsMobileLayout';
 import { useI18n } from '../shared/i18n/i18n';
@@ -79,7 +80,7 @@ function findNextDateWithAvailability(barberos: BarberRecord[], startDate: strin
 
 export function TurnosPage() {
   const agenda = useAppointmentsBoard();
-  const { sucursales, activeSucursalId, allSucursales, effectiveRole } = useAuth();
+  const { account, sucursales, activeSucursalId, allSucursales, effectiveRole } = useAuth();
   const navigate = useNavigate();
   const isMobileLayout = useIsMobileLayout();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -94,6 +95,7 @@ export function TurnosPage() {
   const pixelsPerMinute = SLOT_HEIGHT / SLOT_MINUTES;
   const todayDate = todayDateString();
   const isProfessionalPortal = effectiveRole === 'BARBERO';
+  const terminology = resolveProductTerminology(account?.productProfile);
   const canCreateClientes = canAccessPermission(effectiveRole, 'customers');
   const canCreateServicios = canAccessPermission(effectiveRole, 'services');
   const activeBranch = allSucursales ? { id: '__all__', nombre: 'Todas las sucursales', activa: true } : sucursales.find((item) => item.id === activeSucursalId) ?? sucursales[0] ?? null;
@@ -345,7 +347,7 @@ export function TurnosPage() {
         <h1 className="mt-2 font-display text-4xl text-ink">{isProfessionalPortal ? 'Mis turnos' : 'Turnos y agenda'}</h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-stone-600">
           {isProfessionalPortal
-            ? 'La agenda muestra sólo tus turnos y tu disponibilidad dentro de la barbería activa.'
+            ? `La agenda muestra sólo tus turnos y tu disponibilidad dentro del ${terminology.businessSingular} activo.`
             : 'La agenda diaria consolida turnos, disponibilidad y estados operativos de la sucursal activa.'}
         </p>
       </div>
@@ -369,6 +371,7 @@ export function TurnosPage() {
           onScrollHalfUp={() => scrollHalfDay(-1)}
           onScrollHalfDown={() => scrollHalfDay(1)}
           onOpenLegend={() => setLegendOpen(true)}
+          professionalSingular={terminology.professionalSingular}
         />
       </div>
 
@@ -450,6 +453,7 @@ export function TurnosPage() {
         containerRef={scrollContainerRef}
         onOpenCreate={(preset) => setDialogState({ preset })}
         onOpenEdit={(turno) => setDialogState({ turno })}
+        professionalSingular={terminology.professionalSingular}
       />
 
       {isMobileLayout && canShowFirstUseBanner ? (
@@ -490,6 +494,7 @@ export function TurnosPage() {
         onMarkAtendido={agenda.markAtendido}
         onOpenFacturador={(turnoId) => navigate(`/app/ventas?turnoId=${turnoId}`)}
         onChangeEstado={agenda.changeTurnoEstado}
+        professionalSingular={terminology.professionalSingular}
         onCreateCliente={canCreateClientes ? (context) => navigate(buildTurnosCreateResourceUrl('/app/clientes', {
           fecha: context.fecha || agenda.selectedDate,
           horaInicio: context.horaInicio,

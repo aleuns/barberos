@@ -102,7 +102,7 @@ describe('ReportesPage', () => {
     expect(screen.getAllByText('Conversaciones').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Solicitudes').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Turnos').length).toBeGreaterThan(0);
-    expect(screen.getByText('Derivadas al salón')).toBeTruthy();
+    expect(screen.getByText('Derivadas al negocio')).toBeTruthy();
     expect(screen.getAllByText('Sin disponibilidad').length).toBeGreaterThan(0);
     expect(screen.getByText('Conversión')).toBeTruthy();
     expect(screen.queryByText(/metadataJson/i)).toBeNull();
