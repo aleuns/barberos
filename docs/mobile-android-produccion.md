@@ -1,5 +1,7 @@
 # Mobile Android contra producción
 
+> Para la preparación de Google Play, package `com.turnogestor.app`, firma y AAB, consultar [mobile-android-play-release.md](./evolucion-turnogestor/mobile-android-play-release.md). El flujo de esta guía se conserva para QA interno y uso contra producción.
+
 ## Objetivo
 
 Ejecutar o instalar la app Android apuntando explícitamente a la API productiva de TurnoGestor sin cambiar el flujo local por defecto.
@@ -83,6 +85,13 @@ Para generar solo el APK release sin instalar:
 npm run android:mobile:prod:apk
 ```
 
+Para el AAB de Play, luego de regenerar Android con Expo y configurar una firma release real:
+
+```bash
+npx expo prebuild --clean --platform android
+npm run android:prod:aab -w @barberos/mobile
+```
+
 APK esperado:
 
 - `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`
@@ -92,6 +101,7 @@ APK esperado:
 - La build `release` actual usa el `debug.keystore` configurado en `apps/mobile/android/app/build.gradle`.
 - Eso sirve para instalar y probar en un teléfono físico fuera de Play Store.
 - No es una configuración final para publicación en tienda.
+- El package versionado para la próxima ficha Android es `com.turnogestor.app`; el legacy `fashion.barberos.mobile` sólo figura en el último release QA histórico.
 - El flujo local de emulador sigue usando `adb reverse` y `http://127.0.0.1:4000/api` como fallback de desarrollo.
 
 ## Canal de distribución definido

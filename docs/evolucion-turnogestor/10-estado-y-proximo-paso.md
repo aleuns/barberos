@@ -4,6 +4,12 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Preparación Android para Google Play
+
+Sobre `main`, sin commit, push, PR ni despliegue, la configuración Expo versionada de mobile adopta el package Android `com.turnogestor.app`, `versionCode: 1` y el scheme `turnogestor`. El package `fashion.barberos.mobile` queda documentado como legado. `android/` continúa ignorado; se requiere `npx expo prebuild --clean --platform android` para regenerar localmente namespace, applicationId y paquetes Kotlin.
+
+Se agregó el script `android:prod:aab` para `bundleRelease`, pero la firma release sigue bloqueada: el proyecto generado usa `debug.keystore` y no existe upload keystore ni configuración Play. No se deben publicar AAB/APK hasta configurar un upload key real desde secretos externos y activar Play App Signing. Validación y siguientes pasos en [Android Play Release](./mobile-android-play-release.md).
+
 ## Ajuste local de landing comercial por tema
 
 Sobre cambios locales sin commit, push, PR ni despliegue, la landing comercial quedó alineada en sus tres entradas: TurnoGestor, TurnoSalón y TurnoConsulta usan superficies claras alternadas, formularios claros, agenda con estados legibles y CTAs contrastados. TurnoGestor adopta una base neutra de blanco y gris frío `#F6F7F9` con acento secundario `#D7DEE8`; no se modificaron backend, Prisma, permisos, pagos, infraestructura ni el panel operativo.

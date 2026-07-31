@@ -40,6 +40,7 @@
     "android:build": "expo run:android",
     "android:prod:install": "NODE_ENV=production expo run:android --variant release",
     "android:prod:apk": "cd android && NODE_ENV=production ./gradlew assembleRelease",
+    "android:prod:aab": "cd android && ./gradlew bundleRelease",
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit"

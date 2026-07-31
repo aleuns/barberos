@@ -7,7 +7,7 @@
     "backgroundColor": "#062A35",
     "icon": "./assets/brand/turnogestor/icon-512.png",
     "userInterfaceStyle": "light",
-    "scheme": "barberos-mobile",
+    "scheme": "turnogestor",
     "plugins": [
       "expo-secure-store",
       [
@@ -25,7 +25,8 @@
       "bundleIdentifier": "fashion.barberos.mobile"
     },
     "android": {
-      "package": "fashion.barberos.mobile",
+      "package": "com.turnogestor.app",
+      "versionCode": 1,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
