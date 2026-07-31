@@ -7,6 +7,8 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const primaryCta = buildCommercialRegisterHref({ referralCode, benefitCode: benefitCode || undefined });
+  const isSalon = currentMarketingSite.id === 'salon';
+  const logo = isSalon && !scrolled ? currentMarketingBrand.logoHorizontal : currentMarketingBrand.logoHorizontalDark;
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 14);
     onScroll();
@@ -22,7 +24,7 @@ export function Navbar({ referralCode = '', benefitCode = '' }: { referralCode?:
         <a href="/" className="flex items-center gap-3">
           <img src={currentMarketingBrand.icon} alt="" className="h-11 w-11 shrink-0 object-contain" />
           <span>
-            <img src={currentMarketingBrand.logoHorizontalDark} alt={productName} className="h-7 w-auto max-w-[11rem] object-contain object-left" />
+            <img src={logo} alt={productName} className="h-7 w-auto max-w-[11rem] object-contain object-left" />
             <span className="block text-xs uppercase tracking-[0.32em] text-mist">{currentMarketingSite.tagline}</span>
           </span>
         </a>

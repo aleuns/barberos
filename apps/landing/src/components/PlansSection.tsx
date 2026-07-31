@@ -23,7 +23,13 @@ const landingPlanIdToAccountPlan: Record<LandingPlanId, AccountPlan> = {
   multi_branch: 'MULTI_BRANCH',
 };
 
-function planPillClass(plan: LandingPlan) {
+function planPillClass(plan: LandingPlan, isSalon: boolean) {
+  if (isSalon) {
+    return plan.featured
+      ? 'border-gold/45 bg-[linear-gradient(180deg,rgb(var(--landing-primary))_0%,rgb(var(--landing-text))_100%)] shadow-[0_18px_44px_rgb(var(--landing-primary)/0.24)]'
+      : 'border-white/15 bg-[rgb(var(--landing-surface)/0.1)] shadow-[0_18px_44px_rgb(0_0_0/0.16)]';
+  }
+
   return plan.featured
     ? 'border-gold/35 bg-[linear-gradient(180deg,rgba(39,31,24,0.98)_0%,rgba(18,18,18,0.98)_100%)] shadow-[0_18px_44px_rgba(176,122,70,0.18)]'
     : 'border-white/10 bg-[linear-gradient(180deg,rgba(28,24,22,0.96)_0%,rgba(12,12,12,0.98)_100%)] shadow-[0_18px_44px_rgba(0,0,0,0.22)]';
@@ -76,6 +82,7 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
   const [pricingCatalog, setPricingCatalog] = useState(fallbackLandingPlanPriceCatalog);
   const [landingPlans, setLandingPlans] = useState<LandingPlan[]>(() => buildLandingPlans());
   const [pricingSource, setPricingSource] = useState<'api' | 'fallback'>('fallback');
+  const isSalon = currentMarketingSite.id === 'salon';
   const maxSavings = useMemo(() => Math.max(...landingPlans.map((plan) => getPlanSavingsPercentage(pricingCatalog, plan.id))), [landingPlans, pricingCatalog]);
 
   useEffect(() => {
@@ -117,7 +124,7 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
     },
     salon: {
       mobile: 'Elegí el plan para tu salón',
-      desktop: 'Elegí el plan comercial que acompaña la etapa de tu salón',
+      desktop: 'Elegí el plan que acompaña a tu equipo y tus sucursales',
     },
     consulta: {
       mobile: 'Elegí el plan para tu consulta',
@@ -140,7 +147,7 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
                 <span className="hidden sm:inline">{planHeading.desktop}</span>
               </h2>
               <p className="mx-auto mt-2 max-w-2xl text-[13px] leading-5 text-mist sm:mt-4 sm:text-base sm:leading-7">
-                <span>Compará precio, alcance y beneficios clave de cada plan.</span>
+                <span>{isSalon ? 'Agenda online, reservas públicas, profesionales, clientes, caja, inventario, reportes, recordatorios, sucursales y comisiones según el plan.' : 'Compará precio, alcance y beneficios clave de cada plan.'}</span>
               </p>
             </div>
 
@@ -189,7 +196,7 @@ export function PlansSection({ referralCode = '', benefitCode = '' }: { referral
                 return (
                   <article
                     key={plan.id}
-                    className={`relative overflow-hidden rounded-[1.7rem] border p-4 sm:p-5 ${planPillClass(plan)}`}
+                    className={`relative overflow-hidden rounded-[1.7rem] border p-4 sm:p-5 ${planPillClass(plan, isSalon)}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>

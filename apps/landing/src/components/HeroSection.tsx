@@ -35,7 +35,26 @@ const agendaColumns = [
   },
 ] as const;
 
-const landingAgendaColumns = agendaColumns.slice(0, 2);
+const salonAgendaColumns = [
+  {
+    barber: 'Camila Rios',
+    phone: '11 4567 3221',
+    photoUrl: '/barbers/melina-lucio.svg',
+    appointments: [
+      { client: 'Julieta Sosa', service: 'Coloración y brushing', time: '09:00 - 10:30', state: 'enAtencion' as const },
+      { client: 'Andrea Paz', service: 'Perfilado de cejas', time: '11:00 - 11:30', state: 'confirmado' as const },
+    ],
+  },
+  {
+    barber: 'Martina Vega',
+    phone: '11 4456 8890',
+    photoUrl: '/barbers/rafael-bertini.svg',
+    appointments: [
+      { client: 'Sofia Mendez', service: 'Manicura semipermanente', time: '09:15 - 10:15', state: 'pendiente' as const },
+      { client: 'Valentina Rey', service: 'Limpieza facial', time: '10:30 - 11:30', state: 'atendidoPendiente' as const },
+    ],
+  },
+] as const;
 
 const statusStyles = {
   pendiente: 'border-sky-400/35 bg-sky-500/12 text-sky-100',
@@ -47,14 +66,21 @@ const statusStyles = {
 
 export function HeroSection({ referralCode = '', benefitCode = '' }: { referralCode?: string; benefitCode?: string }) {
   const registerHref = buildCommercialRegisterHref({ referralCode, benefitCode: benefitCode || undefined });
+  const isSalon = currentMarketingSite.id === 'salon';
+  const landingAgendaColumns = (isSalon ? salonAgendaColumns : agendaColumns).slice(0, 2);
+  const dialogClient = isSalon ? 'Julieta Sosa' : 'Lucas Benitez';
+  const dialogService = isSalon ? 'Coloración y brushing' : 'Corte clásico';
+  const dialogObservation = isSalon
+    ? 'Prefiere tonos cálidos y terminación con brushing suave.'
+    : 'Cliente prefiere laterales bajos y repasar barba.';
 
   return (
-    <section id="inicio" className="relative overflow-hidden pb-12 pt-28 sm:pb-16 sm:pt-36">
+    <section id="inicio" className={`landing-hero-section relative overflow-hidden pb-12 pt-28 sm:pb-16 sm:pt-36 ${isSalon ? 'landing-hero-section--salon' : ''}`}>
       <div className="absolute inset-0 bg-grain opacity-80" />
       <div className="absolute left-1/2 top-20 h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-gold/10 blur-3xl" />
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
-        <div className="relative z-10">
-          <img src={currentMarketingBrand.logoHorizontalDark} alt={currentMarketingBrand.name} className="h-12 w-auto max-w-full object-contain object-left" />
+        <div className="landing-hero-copy relative z-10">
+          <img src={isSalon ? currentMarketingBrand.logoHorizontal : currentMarketingBrand.logoHorizontalDark} alt={currentMarketingBrand.name} className="h-12 w-auto max-w-full object-contain object-left" />
           <span className="landing-on-dark-accent inline-flex items-center rounded-full border px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em]">
             {currentMarketingSite.heroEyebrow}
           </span>
@@ -85,10 +111,10 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
         </div>
 
         <div className="relative z-10">
-          <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] p-4 shadow-glow backdrop-blur sm:p-5">
+          <div className={`landing-hero-shell relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03] p-4 shadow-glow backdrop-blur sm:p-5 ${isSalon ? 'landing-hero-shell--salon' : ''}`}>
             <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-r from-gold/20 via-copper/12 to-transparent" />
-            <div className="landing-hero-demo relative overflow-hidden rounded-[1.7rem] border border-gold/15 bg-[linear-gradient(180deg,rgba(33,28,24,0.96)_0%,rgba(15,15,15,0.98)_100%)] p-3 shadow-panel sm:p-4">
-              <div className="rounded-[1.4rem] border border-gold/15 bg-[linear-gradient(180deg,rgba(30,26,23,0.96)_0%,rgba(14,14,14,0.98)_100%)] p-3 shadow-sm sm:p-4">
+            <div className={`landing-hero-demo relative overflow-hidden rounded-[1.7rem] border border-gold/15 bg-[linear-gradient(180deg,rgba(33,28,24,0.96)_0%,rgba(15,15,15,0.98)_100%)] p-3 shadow-panel sm:p-4 ${isSalon ? 'landing-hero-demo--salon' : ''}`}>
+              <div className={`landing-hero-panel rounded-[1.4rem] border border-gold/15 bg-[linear-gradient(180deg,rgba(30,26,23,0.96)_0%,rgba(14,14,14,0.98)_100%)] p-3 shadow-sm sm:p-4 ${isSalon ? 'landing-hero-panel--salon' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-copper">Agenda diaria</p>
@@ -199,16 +225,16 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
                         <div className="grid grid-cols-2 gap-2 text-[10px] text-mist/75">
                           <div>
                             <span className="mb-1 block">Cliente</span>
-                            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 font-medium text-ivory">Lucas Benitez</div>
+                            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 font-medium text-ivory">{dialogClient}</div>
                           </div>
                           <div>
                             <span className="mb-1 block">Servicio</span>
-                            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 font-medium text-ivory">Corte clásico</div>
+                            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 font-medium text-ivory">{dialogService}</div>
                           </div>
                         </div>
                         <div>
                           <span className="mb-1 block text-[10px] text-mist/75">Observación</span>
-                          <div className="min-h-[3.4rem] rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] text-mist/75">Cliente prefiere laterales bajos y repasar barba.</div>
+                          <div className="min-h-[3.4rem] rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] text-mist/75">{dialogObservation}</div>
                         </div>
                       </div>
                       <div className="rounded-[1rem] border border-white/10 bg-black/20 p-3">

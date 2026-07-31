@@ -113,6 +113,63 @@ img {
   background-color: rgb(var(--landing-on-dark-accent) / 0.12);
   color: rgb(var(--landing-on-dark-accent));
 }
+
+.landing-hero-section--salon {
+  background:
+    radial-gradient(circle at 80% 15%, rgb(var(--landing-secondary-accent) / 0.18), transparent 26%),
+    radial-gradient(circle at 15% 35%, rgb(var(--landing-primary) / 0.1), transparent 30%);
+}
+
+.landing-hero-section--salon .landing-on-dark-accent {
+  border-color: rgb(var(--landing-secondary-accent) / 0.56);
+  background: rgb(var(--landing-secondary-accent) / 0.16);
+  color: rgb(var(--landing-primary));
+}
+
+.landing-hero-section--salon .text-ivory {
+  color: rgb(var(--landing-text));
+}
+
+.landing-hero-section--salon .text-mist {
+  color: rgb(var(--landing-muted));
+}
+
+.landing-hero-section--salon .border-white\/10,
+.landing-hero-section--salon .border-white\/15 {
+  border-color: rgb(var(--landing-border));
+}
+
+.landing-hero-section--salon .bg-white\/5,
+.landing-hero-section--salon .bg-white\/\[0\.03\],
+.landing-hero-section--salon .bg-white\/\[0\.035\],
+.landing-hero-section--salon .bg-white\/\[0\.04\] {
+  background-color: rgb(var(--landing-surface));
+}
+
+.landing-hero-shell--salon {
+  border-color: rgb(var(--landing-primary) / 0.16);
+  background: rgb(var(--landing-surface) / 0.78);
+  box-shadow: 0 24px 60px rgb(var(--landing-primary) / 0.14);
+}
+
+.landing-hero-demo--salon {
+  border-color: rgb(var(--landing-primary) / 0.18);
+  background: rgb(var(--landing-background));
+}
+
+.landing-hero-panel--salon {
+  border-color: rgb(var(--landing-border));
+  background: rgb(var(--landing-surface));
+}
+
+.landing-hero-section--salon .border-white\/8 {
+  border-color: rgb(var(--landing-border));
+}
+
+.landing-hero-section--salon .bg-black\/20,
+.landing-hero-section--salon .bg-black\/25 {
+  background-color: rgb(var(--landing-text) / 0.08);
+}
 @media (max-width: 767px) {
   .landing-hero-demo {
     min-height: 13.5rem;
