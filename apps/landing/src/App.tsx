@@ -12,6 +12,7 @@ import { PlansSection } from './components/PlansSection';
 import { RoadmapSection } from './components/RoadmapSection';
 import { ContactSection } from './components/ContactSection';
 import { ShareSection } from './components/ShareSection';
+import { BetaAndroidPage } from './components/BetaAndroidPage';
 import { PrivacyPage, TermsPage } from './components/LegalPage';
 import { SpecialtiesHomeSection } from './components/specialties/SpecialtiesHomeSection';
 import { SpecialtiesIndexPage } from './components/specialties/SpecialtiesIndexPage';
@@ -54,7 +55,7 @@ type MercadoPagoReturnPayload = {
 };
 
 type LandingRoute = {
-  mode: 'default' | 'referral' | 'widget' | 'paymentReturn' | 'privacy' | 'terms' | 'specialtiesIndex' | 'specialtyLanding';
+  mode: 'default' | 'referral' | 'widget' | 'paymentReturn' | 'privacy' | 'terms' | 'betaAndroid' | 'specialtiesIndex' | 'specialtyLanding';
   referralCode: string;
   benefitCode: string;
   redirectToCanonical?: boolean;
@@ -135,6 +136,14 @@ function useLandingRoute() {
     if (pathname === '/terminos') {
       return {
         mode: 'terms' as const,
+        referralCode: '',
+        benefitCode: '',
+      };
+    }
+
+    if (pathname === '/beta/android') {
+      return {
+        mode: 'betaAndroid' as const,
         referralCode: '',
         benefitCode: '',
       };
@@ -576,6 +585,10 @@ export default function App() {
 
   if (route.mode === 'terms') {
     return <TermsPage />;
+  }
+
+  if (route.mode === 'betaAndroid') {
+    return <BetaAndroidPage />;
   }
 
   if (route.mode === 'widget') {
