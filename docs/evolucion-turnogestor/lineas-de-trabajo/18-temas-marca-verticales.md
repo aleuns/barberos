@@ -2,7 +2,7 @@
 
 Estado: **VALIDACION LOCAL**
 
-Última actualización: 2026-07-30
+Última actualización: 2026-07-31
 
 ## Alcance
 
@@ -23,7 +23,7 @@ Composición UI aplicada:
 - `resolveBrandTheme(productProfile)`;
 - `resolveBrandThemeForMarketingSite(siteId)`.
 
-El contrato define `primary`, `onPrimary`, `primarySoft`, `accent`, `background`, `surface`, `text`, `muted` y `border`; TurnoSalón agrega `secondaryAccent`. TurnoConsulta usa texto `#102A32` sobre su primario `#5CA69D` para evitar texto blanco de bajo contraste.
+El contrato define `primary`, `onPrimary`, `primarySoft`, `accent`, `background`, `surface`, `text`, `muted` y `border`; las tres marcas pueden definir `secondaryAccent`. TurnoConsulta usa texto `#102A32` sobre su primario `#5CA69D` para evitar texto blanco de bajo contraste.
 
 La clasificación de `veterinaria` se unificó como TurnoConsulta en el resolver de marca y el de tema.
 
@@ -59,6 +59,16 @@ Validación local ejecutada:
 - Playwright local: TurnoGestor desktop, TurnoSalón 430 px, TurnoConsulta 390 px y Login web 390 px sin overflow horizontal; assets, títulos y variables de sitio correctos;
 - `git diff --check`: correcto.
 - suite pública API: 76/77; el contrato de perfil mínimo pasó. Permanece un fallo no relacionado de disponibilidad multi-Sucursal que esperaba `201` y recibió `409`.
+
+## Ajuste local de landing comercial
+
+Sobre cambios locales sin commit, push, PR ni despliegue, las tres entradas comerciales adoptan el mismo patrón legible de superficies claras: fondo de marca pastel alternado con blanco, cards claras, agenda con estados funcionales legibles y acciones sólidas con texto blanco.
+
+TurnoGestor incorpora una base neutra de blanco y gris frío (`background #F6F7F9`, `secondaryAccent #D7DEE8`), distinta del crema de TurnoSalón y del verde pálido de TurnoConsulta. El navbar comercial usa wordmark horizontal único y mantiene la misma geometría antes y después del sticky. Sus acciones sólidas resuelven `#073B46` con texto blanco; TurnoConsulta conserva `#0E4652` y TurnoSalón su acción dorada.
+
+Archivos principales: `packages/shared/src/index.ts`, `apps/landing/src/App.tsx`, `apps/landing/src/styles.css` y componentes de landing comercial bajo `apps/landing/src/components/`.
+
+Validación local: build compartido y build de landing correctos; Playwright local verificó TurnoGestor en desktop, 390 px y 430 px sin overflow horizontal, agenda modal oculta en mobile, superficies `#F1F5FC`/blanco, CTAs con contraste y navbar estable antes/después de scroll. Smoke de regresión: TurnoSalón y TurnoConsulta mantienen sus logos, fondos y ausencia de overflow. Pendiente: revisión visual humana y autorización explícita antes de commit o publicación.
 
 ## Pendientes reales
 

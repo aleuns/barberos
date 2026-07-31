@@ -59,7 +59,8 @@ No usar colores de marca para reemplazar estados funcionales.
 - `primary`: `#073B46`
 - `primarySoft`: `#DCECEE`
 - `accent`: `#D8B57A`
-- `background`: `#F7F4EC`
+- `secondaryAccent`: `#D7DEE8`
+- `background`: `#F6F7F9`
 - `surface`: `#FFFFFF`
 - `text`: `#102A32`
 - `muted`: `#66777C`
@@ -82,6 +83,7 @@ No usar colores de marca para reemplazar estados funcionales.
 - `primary`: `#5CA69D`
 - `primarySoft`: `#E1F1EF`
 - `accent`: `#0E4652`
+- `secondaryAccent`: `#8CC7DE`
 - `background`: `#F1F8F6`
 - `surface`: `#FFFFFF`
 - `text`: `#102A32`

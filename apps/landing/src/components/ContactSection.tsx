@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { MessageCircle, Send } from 'lucide-react';
 import { isValidWhatsappPhone } from '@barberos/shared';
-import { contactEmail, contactWhatsapp, landingApiUrl, productName } from '../data/config';
+import { contactEmail, contactWhatsapp, currentMarketingSite, landingApiUrl, productName } from '../data/config';
 import { SectionHeading } from './SectionHeading';
 
 type LeadForm = {
@@ -35,6 +35,9 @@ export function ContactSection() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isSalon = currentMarketingSite.id === 'salon';
+  const isConsulta = currentMarketingSite.id === 'consulta';
+  const isLightMarketing = true;
 
   const whatsappHref = useMemo(
     () => `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent(`Hola, quiero información sobre ${productName} para mi actividad.`)}`,
@@ -100,13 +103,14 @@ export function ContactSection() {
   };
 
   return (
-    <section id="contacto" className="border-t border-white/5 bg-charcoal py-20 sm:py-24">
+    <section id="contacto" className={`landing-contact border-t py-20 sm:py-24 ${isLightMarketing ? 'landing-contact--light border-[rgb(var(--landing-border))] bg-[rgb(var(--landing-surface))]' : 'border-white/5 bg-charcoal'}`}>
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.9fr,1.1fr] lg:px-8">
         <div>
           <SectionHeading
             eyebrow="Contacto"
             title="Pedi una demo o deja tus datos y te contactamos"
             description="Si queres probar el sistema, conocer el plan gratis o evaluar un abono mensual para tu equipo, dejanos tus datos."
+            tone={isLightMarketing ? 'light' : 'dark'}
           />
 
           <div className="mt-8 space-y-4 rounded-[1.8rem] border border-white/8 bg-white/[0.03] p-6">
@@ -153,7 +157,7 @@ export function ContactSection() {
 
           <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col gap-3 sm:flex-row">
-              <button type="submit" disabled={submitting} className="rounded-full bg-gold px-7 py-4 text-sm font-semibold text-obsidian transition hover:bg-sand disabled:opacity-60">
+              <button type="submit" disabled={submitting} className={`rounded-full px-7 py-4 text-sm font-semibold transition disabled:opacity-60 ${isConsulta || !isSalon ? 'landing-solid-cta' : 'bg-gold text-obsidian hover:bg-sand'}`}>
                 {submitting ? 'Enviando...' : 'Enviar por correo'}
               </button>
               <a href={whatsappLeadHref} target="_blank" rel="noreferrer" className="rounded-full border border-gold/35 bg-gold/10 px-7 py-4 text-sm font-semibold text-sand transition hover:bg-gold/20">

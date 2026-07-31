@@ -414,6 +414,9 @@ export default function App() {
     document.documentElement.dataset.marketingSite = currentMarketingSite.id;
     const variables = {
       '--landing-primary': toRgbChannels(currentMarketingTheme.primary),
+      '--landing-primary-soft': toRgbChannels(currentMarketingTheme.primarySoft),
+      '--landing-solid-primary': currentMarketingTheme.primary,
+      '--landing-solid-accent': currentMarketingTheme.accent,
       '--landing-secondary-accent': toRgbChannels(currentMarketingTheme.secondaryAccent ?? currentMarketingTheme.accent),
       '--landing-accent': toRgbChannels(currentMarketingTheme.accent),
       '--landing-on-dark-accent': toRgbChannels(

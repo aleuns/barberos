@@ -4,6 +4,7 @@
 
 :root {
   --landing-primary: 7 59 70;
+  --landing-primary-soft: 220 236 238;
   --landing-secondary-accent: 216 181 122;
   --landing-accent: 216 181 122;
   --landing-on-dark-accent: 216 181 122;
@@ -57,6 +58,14 @@ img {
 ::selection {
   background: rgb(var(--landing-accent) / 0.42);
   color: rgb(var(--landing-text));
+}
+
+html[data-marketing-site='salon'] :is(a, button, input, textarea, select):focus-visible,
+html[data-marketing-site='consulta'] :is(a, button, input, textarea, select):focus-visible {
+  outline-color: rgb(var(--landing-secondary-accent));
+  outline-offset: 3px;
+  outline-style: solid;
+  outline-width: 3px;
 }
 
 @keyframes landing-board-pan {
@@ -114,61 +123,133 @@ img {
   color: rgb(var(--landing-on-dark-accent));
 }
 
-.landing-hero-section--salon {
-  background:
-    radial-gradient(circle at 80% 15%, rgb(var(--landing-secondary-accent) / 0.18), transparent 26%),
-    radial-gradient(circle at 15% 35%, rgb(var(--landing-primary) / 0.1), transparent 30%);
+.landing-solid-cta {
+  background-color: #073b46 !important;
+  color: #fff !important;
 }
 
-.landing-hero-section--salon .landing-on-dark-accent {
+.landing-solid-cta:hover {
+  background-color: #102a32 !important;
+}
+
+.landing-primary-cta {
+  background-color: #073b46 !important;
+  color: #fff !important;
+}
+
+html[data-marketing-site='salon'] .landing-primary-cta {
+  background-color: #0a5963 !important;
+}
+
+html[data-marketing-site='consulta'] .landing-primary-cta {
+  background-color: #0e4652 !important;
+}
+
+html[data-marketing-site='consulta'] .landing-solid-cta {
+  background-color: #0e4652 !important;
+}
+
+.landing-navbar--light {
+  border-bottom: 1px solid rgb(var(--landing-primary) / 0.18);
+  background-color: rgb(246 247 249 / 0.97);
+  box-shadow: 0 8px 24px rgb(var(--landing-primary) / 0.08);
+}
+
+.landing-navbar--salon {
+  background-color: rgb(250 243 234 / 0.97);
+}
+
+.landing-navbar--consulta {
+  background-color: rgb(241 248 246 / 0.97);
+}
+
+.landing-hero-section--light {
+  background:
+    radial-gradient(circle at 80% 15%, rgb(var(--landing-secondary-accent) / 0.16), transparent 26%),
+    radial-gradient(circle at 15% 35%, rgb(var(--landing-primary) / 0.08), transparent 30%),
+    rgb(var(--landing-background));
+}
+
+.landing-hero-section--light .landing-on-dark-accent {
   border-color: rgb(var(--landing-secondary-accent) / 0.56);
   background: rgb(var(--landing-secondary-accent) / 0.16);
   color: rgb(var(--landing-primary));
 }
 
-.landing-hero-section--salon .text-ivory {
+.landing-hero-section--light .text-ivory {
   color: rgb(var(--landing-text));
 }
 
-.landing-hero-section--salon .text-mist {
+.landing-hero-section--light .text-mist {
   color: rgb(var(--landing-muted));
 }
 
-.landing-hero-section--salon .border-white\/10,
-.landing-hero-section--salon .border-white\/15 {
+.landing-hero-section--light .border-white\/10,
+.landing-hero-section--light .border-white\/15 {
   border-color: rgb(var(--landing-border));
 }
 
-.landing-hero-section--salon .bg-white\/5,
-.landing-hero-section--salon .bg-white\/\[0\.03\],
-.landing-hero-section--salon .bg-white\/\[0\.035\],
-.landing-hero-section--salon .bg-white\/\[0\.04\] {
+.landing-hero-section--light .bg-white\/5,
+.landing-hero-section--light .bg-white\/\[0\.03\],
+.landing-hero-section--light .bg-white\/\[0\.035\],
+.landing-hero-section--light .bg-white\/\[0\.04\] {
   background-color: rgb(var(--landing-surface));
 }
 
-.landing-hero-shell--salon {
+.landing-hero-shell--light {
   border-color: rgb(var(--landing-primary) / 0.16);
   background: rgb(var(--landing-surface) / 0.78);
   box-shadow: 0 24px 60px rgb(var(--landing-primary) / 0.14);
 }
 
-.landing-hero-demo--salon {
+.landing-hero-demo--light {
   border-color: rgb(var(--landing-primary) / 0.18);
   background: rgb(var(--landing-background));
 }
 
-.landing-hero-panel--salon {
+.landing-hero-panel--light {
   border-color: rgb(var(--landing-border));
   background: rgb(var(--landing-surface));
 }
 
-.landing-hero-section--salon .border-white\/8 {
+.landing-hero-section--light .border-white\/8 {
   border-color: rgb(var(--landing-border));
 }
 
-.landing-hero-section--salon .bg-black\/20,
-.landing-hero-section--salon .bg-black\/25 {
+.landing-hero-section--light .bg-black\/20,
+.landing-hero-section--light .bg-black\/25 {
   background-color: rgb(var(--landing-text) / 0.08);
+}
+
+.landing-contact--light .bg-white\/\[0\.03\] {
+  border-color: rgb(var(--landing-border));
+  background-color: rgb(var(--landing-background));
+  box-shadow: 0 10px 24px rgb(var(--landing-primary) / 0.06);
+}
+
+.landing-contact--light .text-ivory,
+.landing-contact--light .text-sand {
+  color: rgb(var(--landing-text));
+}
+
+.landing-contact--light .text-mist {
+  color: rgb(var(--landing-muted));
+}
+
+.landing-contact--light .bg-obsidian\/80 {
+  border-color: rgb(var(--landing-border));
+  background-color: rgb(var(--landing-surface));
+  color: rgb(var(--landing-text));
+}
+
+.landing-contact--light :is(input, textarea) {
+  background-color: rgb(var(--landing-surface)) !important;
+  color: rgb(var(--landing-text)) !important;
+}
+
+.landing-contact--light :is(input, textarea)::placeholder {
+  color: rgb(var(--landing-muted)) !important;
+  opacity: 1;
 }
 @media (max-width: 767px) {
   .landing-hero-demo {

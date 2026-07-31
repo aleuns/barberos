@@ -23,16 +23,17 @@ function MiniChart({ values }: { values: readonly number[] }) {
 
 export function ReportsSection() {
   const isSalon = currentMarketingSite.id === 'salon';
+  const isLightMarketing = true;
 
   return (
-    <section id="reportes" className={`py-14 sm:py-20 ${isSalon ? 'bg-[rgb(var(--landing-background))]' : ''}`}>
+    <section id="reportes" className={`py-14 sm:py-20 ${isLightMarketing ? 'bg-[rgb(var(--landing-background))]' : ''}`}>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Indicadores y reportes"
           title="Para la toma de decisiones"
           description="Una vista demostrativa de ingresos, actividad y operación sin depender de planillas paralelas."
           align="left"
-          tone={isSalon ? 'light' : 'dark'}
+          tone={isLightMarketing ? 'light' : 'dark'}
         />
 
         <MobileAutoCarousel
@@ -42,15 +43,15 @@ export function ReportsSection() {
         >
           <div className="grid gap-4 xl:grid-cols-3">
             {reportCards.map((card) => (
-              <article key={card.title} className={`rounded-[1.6rem] border p-4 sm:p-5 ${isSalon ? 'border-[rgb(var(--landing-border))] bg-[rgb(var(--landing-surface))] shadow-[0_14px_28px_rgb(var(--landing-primary)/0.08)]' : 'border-white/8 bg-white/[0.03] shadow-panel'}`}>
-                <p className={`text-xs uppercase tracking-[0.3em] ${isSalon ? 'text-copper' : 'text-gold/75'}`}>KPI</p>
-                <h3 className={`mt-2 font-display text-[1.8rem] sm:text-3xl ${isSalon ? 'text-obsidian' : 'text-ivory'}`}>{card.title}</h3>
+              <article key={card.title} className={`rounded-[1.6rem] border p-4 sm:p-5 ${isLightMarketing ? 'border-[rgb(var(--landing-border))] bg-[rgb(var(--landing-surface))] shadow-[0_14px_28px_rgb(var(--landing-primary)/0.08)]' : 'border-white/8 bg-white/[0.03] shadow-panel'}`}>
+                <p className={`text-xs uppercase tracking-[0.3em] ${isLightMarketing ? 'text-copper' : 'text-gold/75'}`}>KPI</p>
+                <h3 className={`mt-2 font-display text-[1.8rem] sm:text-3xl ${isLightMarketing ? 'text-obsidian' : 'text-ivory'}`}>{card.title}</h3>
                 <MiniChart values={card.chart} />
                 <ul className="mt-4 space-y-2 text-sm leading-6 text-mist">
                   {card.stats.map((stat) => (
                     <li key={stat} className="flex items-center justify-between gap-4 border-b border-white/6 pb-2 last:border-b-0 last:pb-0">
                       <span>{stat}</span>
-                      <span className={`rounded-full px-3 py-1 text-xs uppercase tracking-[0.18em] ${isSalon ? 'bg-[rgb(var(--landing-primary)/0.1)] text-obsidian' : 'bg-white/[0.05] text-gold'}`}>Ver</span>
+                      <span className={`rounded-full px-3 py-1 text-xs uppercase tracking-[0.18em] ${isLightMarketing ? 'bg-[rgb(var(--landing-primary)/0.1)] text-obsidian' : 'bg-white/[0.05] text-gold'}`}>Ver</span>
                     </li>
                   ))}
                 </ul>
@@ -63,14 +64,14 @@ export function ReportsSection() {
               const Icon = metric.icon;
 
               return (
-                <article key={metric.label} className={`rounded-[1.6rem] border p-4 sm:p-5 ${isSalon ? 'border-[rgb(var(--landing-border))] bg-[rgb(var(--landing-surface))] shadow-[0_14px_28px_rgb(var(--landing-primary)/0.08)]' : 'border-white/8 bg-white/[0.03] shadow-panel'}`}>
+                <article key={metric.label} className={`rounded-[1.6rem] border p-4 sm:p-5 ${isLightMarketing ? 'border-[rgb(var(--landing-border))] bg-[rgb(var(--landing-surface))] shadow-[0_14px_28px_rgb(var(--landing-primary)/0.08)]' : 'border-white/8 bg-white/[0.03] shadow-panel'}`}>
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-xs uppercase tracking-[0.26em] text-mist/70">{metric.label}</p>
-                      <p className={`mt-2 font-display text-3xl sm:text-[2.3rem] ${isSalon ? 'text-obsidian' : 'text-ivory'}`}>{metric.value}</p>
+                      <p className={`mt-2 font-display text-3xl sm:text-[2.3rem] ${isLightMarketing ? 'text-obsidian' : 'text-ivory'}`}>{metric.value}</p>
                       <p className="mt-2 text-sm leading-6 text-mist">{metric.hint}</p>
                     </div>
-                    <span className={`rounded-2xl border p-3 ${isSalon ? 'border-[rgb(var(--landing-secondary-accent)/0.35)] bg-[rgb(var(--landing-secondary-accent)/0.14)] text-copper' : 'border-gold/20 bg-gold/10 text-gold'}`}>
+                    <span className={`rounded-2xl border p-3 ${isLightMarketing ? 'border-[rgb(var(--landing-secondary-accent)/0.35)] bg-[rgb(var(--landing-secondary-accent)/0.14)] text-copper' : 'border-gold/20 bg-gold/10 text-gold'}`}>
                       <Icon size={20} />
                     </span>
                   </div>

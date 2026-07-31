@@ -4,6 +4,12 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Ajuste local de landing comercial por tema
+
+Sobre cambios locales sin commit, push, PR ni despliegue, la landing comercial quedó alineada en sus tres entradas: TurnoGestor, TurnoSalón y TurnoConsulta usan superficies claras alternadas, formularios claros, agenda con estados legibles y CTAs contrastados. TurnoGestor adopta una base neutra de blanco y gris frío `#F6F7F9` con acento secundario `#D7DEE8`; no se modificaron backend, Prisma, permisos, pagos, infraestructura ni el panel operativo.
+
+La navegación comercial mantiene un wordmark único y geometría sticky estable. La validación local cubrió build compartido, build de landing, desktop, 390 px y 430 px para TurnoGestor, además de smoke de regresión en TurnoSalón y TurnoConsulta sin overflow. Estado: **VALIDACIÓN LOCAL**; falta revisión visual humana y autorización antes de commit, push o despliegue. Detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
+
 ## Temas de marca verticales
 
 Sobre `main`, sin commit, push, PR ni despliegue, se incorporó el contrato `BrandTheme` para TurnoGestor, TurnoSalón y TurnoConsulta. Marca, tema mobile y landing usan una clasificación única; veterinaria resuelve TurnoConsulta en todos los consumidores. Mobile migró Login, Registro y chips al tema dinámico; web aplicó variables aisladas a Login, Registro, selector de especialidad y Onboarding; la landing comercial resuelve sus tokens por sitio y la landing pública recibe el mínimo perfil público para su fallback por vertical.
