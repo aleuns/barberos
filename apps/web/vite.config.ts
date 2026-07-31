@@ -14,5 +14,12 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'https://api.turnogestor.com',
+        changeOrigin: true,
+        secure: true,
+      },
+    },
   },
 });
