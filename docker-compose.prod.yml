@@ -160,6 +160,8 @@ services:
 
       - /var/www/certbot:/var/www/certbot:ro
 
+      - /srv/turnogestor/android:/var/www/turnogestor/apps:ro
+
     networks:
 
       - barber_manager_net
