@@ -54,8 +54,8 @@ export function HeroSection({ referralCode = '', benefitCode = '' }: { referralC
       <div className="absolute left-1/2 top-20 h-[34rem] w-[34rem] -translate-x-1/2 rounded-full bg-gold/10 blur-3xl" />
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.95fr,1.05fr] lg:items-start lg:px-8">
         <div className="relative z-10">
-          <img src={currentMarketingBrand.logoHorizontalLight} alt={currentMarketingBrand.name} className="h-12 w-auto max-w-full object-contain object-left" />
-          <span className="inline-flex items-center rounded-full border border-gold/30 bg-gold/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em] text-gold">
+          <img src={currentMarketingBrand.logoHorizontalDark} alt={currentMarketingBrand.name} className="h-12 w-auto max-w-full object-contain object-left" />
+          <span className="landing-on-dark-accent inline-flex items-center rounded-full border px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em]">
             {currentMarketingSite.heroEyebrow}
           </span>
           <h1 className="mt-8 max-w-3xl font-display text-[2.9rem] leading-[0.9] text-ivory sm:text-6xl sm:leading-[0.94] lg:text-7xl">

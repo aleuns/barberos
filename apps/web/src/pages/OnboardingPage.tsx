@@ -1,4 +1,4 @@
-import { applyServicePresetResultSchema, isValidWhatsappPhone, resolveBrandForProductProfile, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
+import { applyServicePresetResultSchema, isValidWhatsappPhone, resolveBrandForProductProfile, resolveBrandTheme, resolveServicePreset, type ApplyServicePresetResult } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth';
 import { humanizeApiError } from '../lib/humanizeApiError';
 import { useOnboarding } from '../lib/onboarding';
 import { useI18n } from '../shared/i18n/i18n';
+import { BrandThemeScope } from '../components/BrandThemeScope';
 
 const totalSteps = 5;
 
@@ -63,6 +64,7 @@ export function OnboardingPage() {
   const planBadge = resolveOnboardingPlanBadge(account, t);
   const specialty = account?.productProfile?.specialty ?? null;
   const onboardingBrand = resolveBrandForProductProfile(account?.productProfile);
+  const onboardingTheme = resolveBrandTheme(account?.productProfile);
   const onboardingTitle = specialty
     ? t('onboarding.specialtyTitle', { specialty: specialty.name })
     : t('onboarding.title');
@@ -211,7 +213,7 @@ export function OnboardingPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <BrandThemeScope className="mx-auto max-w-5xl space-y-6" theme={onboardingTheme}>
       <div className="rounded-[2rem] border border-stone-200 bg-white p-8 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
@@ -415,6 +417,6 @@ export function OnboardingPage() {
           </div>
         ) : null}
       </div>
-    </div>
+    </BrandThemeScope>
   );
 }

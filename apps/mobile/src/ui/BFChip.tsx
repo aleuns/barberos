@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, radii, spacing } from '../theme/tokens';
+import { radii, spacing } from '../theme/tokens';
+import { useBFTheme } from '../theme/BFThemeProvider';
 
 type BFChipProps = {
   label: string;
@@ -7,9 +8,21 @@ type BFChipProps = {
 };
 
 export function BFChip({ label, tone = 'default' }: BFChipProps) {
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
+
   return (
-    <View style={[styles.base, tone === 'accent' ? styles.accent : tone === 'muted' ? styles.muted : styles.default]}>
-      <Text style={[styles.label, tone === 'accent' ? styles.labelAccent : styles.labelDefault]}>{label}</Text>
+    <View
+      style={[
+        styles.base,
+        tone === 'accent'
+          ? { backgroundColor: colors.primary }
+          : tone === 'muted'
+            ? { backgroundColor: colors.primarySoft }
+            : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
+      ]}
+    >
+      <Text style={[styles.label, { color: tone === 'accent' ? colors.onPrimary : colors.text }]}>{label}</Text>
     </View>
   );
 }
@@ -21,25 +34,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
-  default: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  accent: {
-    backgroundColor: colors.chipDark,
-  },
-  muted: {
-    backgroundColor: colors.accentSoft,
-  },
   label: {
     fontSize: 12,
     fontWeight: '700',
-  },
-  labelDefault: {
-    color: colors.ink,
-  },
-  labelAccent: {
-    color: '#fff',
   },
 });

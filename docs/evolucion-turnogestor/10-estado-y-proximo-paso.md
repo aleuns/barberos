@@ -4,6 +4,16 @@
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
+## Temas de marca verticales
+
+Sobre `main`, sin commit, push, PR ni despliegue, se incorporó el contrato `BrandTheme` para TurnoGestor, TurnoSalón y TurnoConsulta. Marca, tema mobile y landing usan una clasificación única; veterinaria resuelve TurnoConsulta en todos los consumidores. Mobile migró Login, Registro y chips al tema dinámico; web aplicó variables aisladas a Login, Registro, selector de especialidad y Onboarding; la landing comercial resuelve sus tokens por sitio y la landing pública recibe el mínimo perfil público para su fallback por vertical.
+
+La configuración `landing.primaryColor` de cada cuenta sigue siendo prioritaria para sus CTAs. No se hizo reemplazo global de `ink/copper`: panel operativo, sidebar y Superadmin quedan fuera de esta tanda. Las acciones primarias verificadas cumplen contraste: TurnoGestor 12.19:1, TurnoSalón 8.01:1 y TurnoConsulta 5.29:1; Consulta usa `primarySoft` para énfasis sobre fondos petróleo.
+
+Validación local: resolver 10/10, build UI foundation, typecheck mobile, builds API/web/landing y prueba focal de landing pública 40/40 correctos; Playwright local comprobó desktop TurnoGestor, 430 px TurnoSalón, 390 px TurnoConsulta y Login web 390 px sin overflow horizontal. Los servidores de revisión local permanecen en `http://localhost:5174` y `http://localhost:5175`. Detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
+
+La decisión de contrato transversal y el límite de alcance quedó aceptada en [ADR-006](./decisiones/ADR-006-temas-verticales-y-branding-de-cuenta.md). La suite API pública aprobó 76/77, incluido el nuevo contrato de `productProfile`; queda un fallo no relacionado en disponibilidad multi-Sucursal (`409` donde el escenario esperaba `201`).
+
 ## Assets de marca TurnoGestor
 
 Sobre `main`, sin commit, push, PR ni despliegue, se incorporaron assets runtime PNG de TurnoGestor, TurnoSalón y TurnoConsulta en los `public/` de web/landing y los assets de Expo mobile. `resolveBrandForProductProfile` centraliza el fallback de marca madre, belleza y consulta; la landing comercial resuelve por sitio público. Login, splash e icono instalado usan TurnoGestor; el registro mobile y el onboarding web muestran la vertical una vez conocida la especialidad.

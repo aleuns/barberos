@@ -10,7 +10,8 @@ import { BFButton } from '../ui/BFButton';
 import { BFCard } from '../ui/BFCard';
 import { MobileBrandLogo } from '../ui/MobileBrandLogo';
 import { BFScreen } from '../ui/BFScreen';
-import { colors, radii, spacing } from '../theme/tokens';
+import { radii, spacing } from '../theme/tokens';
+import { useBFTheme } from '../theme/BFThemeProvider';
 import type { RootStackParamList } from '../navigation/types';
 
 const loginSchema = z.object({
@@ -23,6 +24,8 @@ type LoginForm = z.infer<typeof loginSchema>;
 export function LoginScreen() {
   const { login } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'Login'>>();
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { control, handleSubmit, formState: { errors, isSubmitting } } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -45,13 +48,13 @@ export function LoginScreen() {
     <BFScreen>
       <View style={styles.hero}>
         <MobileBrandLogo brandKey="turnogestor" />
-        <Text style={styles.title}>Ingresar a TurnoGestor</Text>
-        <Text style={styles.subtitle}>Gestioná turnos, clientes y operación de tu negocio.</Text>
+        <Text style={[styles.title, { color: colors.text }]}>Ingresar a TurnoGestor</Text>
+        <Text style={[styles.subtitle, { color: colors.textMuted }]}>Gestioná turnos, clientes y operación de tu negocio.</Text>
       </View>
 
       <BFCard>
         <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={[styles.label, { color: colors.text }]}>Email</Text>
           <Controller
             control={control}
             name="email"
@@ -65,17 +68,17 @@ export function LoginScreen() {
                 onBlur={onBlur}
                 onChangeText={onChange}
                 placeholder="owner@turnogestor.com"
-                placeholderTextColor={colors.muted}
-                style={styles.input}
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
                 value={value}
               />
             )}
           />
-          {errors.email ? <Text style={styles.error}>{errors.email.message}</Text> : null}
+          {errors.email ? <Text style={[styles.error, { color: colors.danger }]}>{errors.email.message}</Text> : null}
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Contraseña</Text>
+          <Text style={[styles.label, { color: colors.text }]}>Contraseña</Text>
           <Controller
             control={control}
             name="password"
@@ -88,17 +91,17 @@ export function LoginScreen() {
                 onBlur={onBlur}
                 onChangeText={onChange}
                 placeholder="••••••••"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.textMuted}
                 secureTextEntry
-                style={styles.input}
+                style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
                 value={value}
               />
             )}
           />
-          {errors.password ? <Text style={styles.error}>{errors.password.message}</Text> : null}
+          {errors.password ? <Text style={[styles.error, { color: colors.danger }]}>{errors.password.message}</Text> : null}
         </View>
 
-        {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
+        {errorMessage ? <Text style={[styles.error, { color: colors.danger }]}>{errorMessage}</Text> : null}
 
         <BFButton label="Ingresar" loading={isSubmitting} onPress={handleSubmit(onSubmit)} />
         <BFButton disabled={isSubmitting} label="Crear cuenta" onPress={() => navigation.navigate('Register')} variant="ghost" />
@@ -113,12 +116,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxl,
   },
   title: {
-    color: colors.ink,
     fontSize: 34,
     fontWeight: '800',
   },
   subtitle: {
-    color: colors.muted,
     fontSize: 16,
     lineHeight: 24,
   },
@@ -126,7 +127,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   label: {
-    color: colors.ink,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -134,14 +134,10 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
     paddingHorizontal: spacing.md,
-    color: colors.ink,
     fontSize: 16,
   },
   error: {
-    color: colors.danger,
     fontSize: 13,
     fontWeight: '600',
   },

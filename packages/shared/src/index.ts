@@ -1421,6 +1421,21 @@ export function resolveProductProfileConfiguration(
 
 export type BrandKey = 'turnogestor' | 'turnosalon' | 'turnoconsulta';
 
+export type BrandTheme = {
+  brandKey: BrandKey;
+  name: 'TurnoGestor' | 'TurnoSalón' | 'TurnoConsulta';
+  primary: string;
+  onPrimary: string;
+  primarySoft: string;
+  accent: string;
+  secondaryAccent?: string;
+  background: string;
+  surface: string;
+  text: string;
+  muted: string;
+  border: string;
+};
+
 export type BrandIdentity = {
   brandKey: BrandKey;
   name: 'TurnoGestor' | 'TurnoSalón' | 'TurnoConsulta';
@@ -1442,6 +1457,49 @@ export type ProductProfileBrandInput = {
   } | null;
 };
 
+const brandThemeByKey: Record<BrandKey, BrandTheme> = {
+  turnogestor: {
+    brandKey: 'turnogestor',
+    name: 'TurnoGestor',
+    primary: '#073B46',
+    onPrimary: '#FFFFFF',
+    primarySoft: '#DCECEE',
+    accent: '#D8B57A',
+    background: '#F7F4EC',
+    surface: '#FFFFFF',
+    text: '#102A32',
+    muted: '#66777C',
+    border: '#E3DDD1',
+  },
+  turnosalon: {
+    brandKey: 'turnosalon',
+    name: 'TurnoSalón',
+    primary: '#0A5963',
+    onPrimary: '#FFFFFF',
+    primarySoft: '#DDF0EF',
+    accent: '#D4AA73',
+    secondaryAccent: '#D98A72',
+    background: '#FAF3EA',
+    surface: '#FFFFFF',
+    text: '#102A32',
+    muted: '#66777C',
+    border: '#E8DED1',
+  },
+  turnoconsulta: {
+    brandKey: 'turnoconsulta',
+    name: 'TurnoConsulta',
+    primary: '#5CA69D',
+    onPrimary: '#102A32',
+    primarySoft: '#E1F1EF',
+    accent: '#0E4652',
+    background: '#F1F8F6',
+    surface: '#FFFFFF',
+    text: '#102A32',
+    muted: '#66777C',
+    border: '#D7E8E4',
+  },
+};
+
 const brandIdentityByKey: Record<BrandKey, BrandIdentity> = {
   turnogestor: {
     brandKey: 'turnogestor',
@@ -1452,7 +1510,7 @@ const brandIdentityByKey: Record<BrandKey, BrandIdentity> = {
     icon: '/brand/turnogestor/icon.png',
     favicon: '/brand/turnogestor/favicon.png',
     splashLogo: '/brand/turnogestor/splash-logo.png',
-    primaryColor: '#073F4D',
+    primaryColor: brandThemeByKey.turnogestor.primary,
   },
   turnosalon: {
     brandKey: 'turnosalon',
@@ -1463,7 +1521,7 @@ const brandIdentityByKey: Record<BrandKey, BrandIdentity> = {
     icon: '/brand/turnosalon/icon.png',
     favicon: '/brand/turnosalon/favicon.png',
     splashLogo: '/brand/turnosalon/splash-logo.png',
-    primaryColor: '#073F4D',
+    primaryColor: brandThemeByKey.turnosalon.primary,
   },
   turnoconsulta: {
     brandKey: 'turnoconsulta',
@@ -1474,23 +1532,31 @@ const brandIdentityByKey: Record<BrandKey, BrandIdentity> = {
     icon: '/brand/turnoconsulta/icon.png',
     favicon: '/brand/turnoconsulta/favicon.png',
     splashLogo: '/brand/turnoconsulta/splash-logo.png',
-    primaryColor: '#6AA6A0',
+    primaryColor: brandThemeByKey.turnoconsulta.primary,
   },
 };
 
-export function resolveBrandForProductProfile(productProfile?: ProductProfileBrandInput | null): BrandIdentity {
+export function resolveBrandKeyForProductProfile(productProfile?: ProductProfileBrandInput | null): BrandKey {
   const specialtySlug = productProfile?.specialty?.slug?.trim().toLowerCase() ?? '';
   const areaSlug = productProfile?.specialty?.area?.slug?.trim().toLowerCase() ?? '';
 
   if (areaSlug === 'estetica-y-bienestar' || specialtySlug === 'barberia') {
-    return brandIdentityByKey.turnosalon;
+    return 'turnosalon';
   }
 
-  if (['salud', 'salud-mental', 'rehabilitacion', 'legal'].includes(areaSlug)) {
-    return brandIdentityByKey.turnoconsulta;
+  if (['salud', 'salud-mental', 'rehabilitacion', 'legal', 'veterinaria'].includes(areaSlug)) {
+    return 'turnoconsulta';
   }
 
-  return brandIdentityByKey.turnogestor;
+  return 'turnogestor';
+}
+
+export function resolveBrandTheme(productProfile?: ProductProfileBrandInput | null): BrandTheme {
+  return brandThemeByKey[resolveBrandKeyForProductProfile(productProfile)];
+}
+
+export function resolveBrandForProductProfile(productProfile?: ProductProfileBrandInput | null): BrandIdentity {
+  return brandIdentityByKey[resolveBrandKeyForProductProfile(productProfile)];
 }
 
 export function resolveBrandForMarketingSite(siteId?: string | null): BrandIdentity {
@@ -1503,6 +1569,18 @@ export function resolveBrandForMarketingSite(siteId?: string | null): BrandIdent
   }
 
   return brandIdentityByKey.turnogestor;
+}
+
+export function resolveBrandThemeForMarketingSite(siteId?: string | null): BrandTheme {
+  if (siteId === 'salon') {
+    return brandThemeByKey.turnosalon;
+  }
+
+  if (siteId === 'consulta') {
+    return brandThemeByKey.turnoconsulta;
+  }
+
+  return brandThemeByKey.turnogestor;
 }
 
 export const createMercadoPagoSubscriptionSchema = z.object({

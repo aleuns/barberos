@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge } from './PublicLandingPage';
+import { PublicLandingPage, resolvePublicBookingHeader, resolvePublicLandingBadge, resolvePublicLandingTheme } from './PublicLandingPage';
 
 const { apiGetMock, apiPostMock, openMock } = vi.hoisted(() => ({
   apiGetMock: vi.fn(),
@@ -257,6 +257,23 @@ function buildAvailabilityResponse(overrides?: Partial<Record<string, unknown>>)
     ...overrides,
   };
 }
+
+describe('resolvePublicLandingTheme', () => {
+  it('uses the consultation palette from the minimal public product profile', () => {
+    const theme = resolvePublicLandingTheme({
+      productProfile: {
+        specialty: {
+          slug: 'kinesiologia',
+          area: { slug: 'rehabilitacion' },
+        },
+      },
+    });
+
+    expect(theme.brandKey).toBe('turnoconsulta');
+    expect(theme.primary).toBe('#5CA69D');
+    expect(theme.onPrimary).toBe('#102A32');
+  });
+});
 
 function buildAssistantConversationPayload(
   response: ReturnType<typeof buildPublicLandingResponse>,

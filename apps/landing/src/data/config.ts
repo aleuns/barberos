@@ -3,13 +3,16 @@ import {
   buildPublicMarketingUrl,
   findPublicMarketingSiteByHostname,
   resolveBrandForMarketingSite,
+  resolveBrandThemeForMarketingSite,
   resolvePublicMarketingSite,
+  resolvePublicMarketingSiteById,
   type PublicMarketingSite,
 } from '@barberos/shared';
 
 type BrowserLocationLike = {
   protocol: string;
   hostname: string;
+  pathname?: string;
 };
 
 function getBrowserLocation(): BrowserLocationLike | null {
@@ -143,11 +146,26 @@ export function resolveMarketingHostContext(hostname?: string | null) {
 }
 
 export function resolveCurrentMarketingSite(location = getBrowserLocation()): PublicMarketingSite {
+  if (location?.pathname === '/turnosalon.html') {
+    return resolvePublicMarketingSiteById('salon')!;
+  }
+
+  if (location?.pathname === '/turnoconsulta.html') {
+    return resolvePublicMarketingSiteById('consulta')!;
+  }
+
+  const staticSiteId = typeof document === 'undefined' ? null : document.documentElement.dataset.marketingSite;
+  const staticSite = resolvePublicMarketingSiteById(staticSiteId);
+  if (staticSite) {
+    return staticSite;
+  }
+
   return resolvePublicMarketingSite(location?.hostname);
 }
 
 export const currentMarketingSite = resolveCurrentMarketingSite();
 export const currentMarketingBrand = resolveBrandForMarketingSite(currentMarketingSite.id);
+export const currentMarketingTheme = resolveBrandThemeForMarketingSite(currentMarketingSite.id);
 export const marketingSiteId = currentMarketingSite.id;
 export const productName = currentMarketingSite.productName;
 

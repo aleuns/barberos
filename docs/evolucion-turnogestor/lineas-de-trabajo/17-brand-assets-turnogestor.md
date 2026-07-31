@@ -34,9 +34,9 @@ Se eligió una estructura por aplicación porque web y landing usan `public/` de
 - Web interna: favicon TurnoGestor; login TurnoGestor; sidebar y onboarding resuelven la marca desde `productProfile`; Superadmin conserva TurnoGestor.
 - Landing comercial: navbar, hero, footer, favicon y `og:image` usan TurnoGestor, TurnoSalón o TurnoConsulta según hostname.
 
-## Límite conocido
+## Continuidad en landing pública
 
-La landing pública de cuentas conserva su logo propio cuando el payload lo expone. Su payload frontend actual no incluye `productProfile`, por lo que el fallback dinámico TurnoSalón/TurnoConsulta no se añadió: hacerlo exigiría cambiar API, fuera de alcance. El fallback visual institucional existente sigue siendo TurnoGestor y debe completarse en una línea autorizada de contrato público.
+La landing pública recibe ahora el mínimo `productProfile` público: slug de especialidad y área. Esto permite resolver TurnoSalón o TurnoConsulta como fallback visual sin exponer información operativa; `landing.primaryColor` de cuenta continúa siendo prioritario para sus CTAs. La validación con cuentas verticales reales queda pendiente de una próxima QA autorizada.
 
 ## Assets faltantes y deuda visual
 

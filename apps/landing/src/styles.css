@@ -3,8 +3,17 @@
 @tailwind utilities;
 
 :root {
-  color: #fff7eb;
-  background: #090909;
+  --landing-primary: 7 59 70;
+  --landing-secondary-accent: 216 181 122;
+  --landing-accent: 216 181 122;
+  --landing-on-dark-accent: 216 181 122;
+  --landing-background: 247 244 236;
+  --landing-surface: 255 255 255;
+  --landing-text: 16 42 50;
+  --landing-muted: 102 119 124;
+  --landing-border: 227 221 209;
+  color: rgb(var(--landing-text));
+  background: rgb(var(--landing-background));
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -25,8 +34,8 @@ body {
   min-width: 320px;
   font-family: 'Trebuchet MS', 'Segoe UI', sans-serif;
   background:
-    radial-gradient(circle at top, rgba(176, 122, 70, 0.18), transparent 30%),
-    linear-gradient(180deg, #111111 0%, #090909 100%);
+    radial-gradient(circle at top, rgb(var(--landing-accent) / 0.2), transparent 34%),
+    linear-gradient(180deg, rgb(var(--landing-background)) 0%, rgb(var(--landing-surface)) 100%);
 }
 
 button,
@@ -46,8 +55,8 @@ img {
 }
 
 ::selection {
-  background: rgba(215, 176, 113, 0.32);
-  color: #fff7eb;
+  background: rgb(var(--landing-accent) / 0.42);
+  color: rgb(var(--landing-text));
 }
 
 @keyframes landing-board-pan {
@@ -98,6 +107,12 @@ img {
 .landing-hero-demo {
   min-height: 15.75rem;
 }
+
+.landing-on-dark-accent {
+  border-color: rgb(var(--landing-on-dark-accent) / 0.42);
+  background-color: rgb(var(--landing-on-dark-accent) / 0.12);
+  color: rgb(var(--landing-on-dark-accent));
+}
 @media (max-width: 767px) {
   .landing-hero-demo {
     min-height: 13.5rem;
@@ -137,9 +152,9 @@ img {
   top: 3.95rem;
   width: 18.5%;
   height: 3.2rem;
-  border: 2px solid rgba(176, 122, 70, 0.55);
+  border: 2px solid rgb(var(--landing-secondary-accent) / 0.6);
   border-radius: 1rem;
-  box-shadow: 0 0 0 6px rgba(176, 122, 70, 0.12);
+  box-shadow: 0 0 0 6px rgb(var(--landing-secondary-accent) / 0.16);
   animation: landing-selection-pulse 14s ease-in-out infinite;
 }
 
@@ -168,10 +183,10 @@ img {
   top: 1.2rem;
   z-index: 20;
   width: min(31rem, 67%);
-  border: 1px solid rgba(215, 176, 113, 0.16);
+  border: 1px solid rgb(var(--landing-accent) / 0.26);
   border-radius: 1.3rem;
-  background: linear-gradient(180deg, rgba(27, 23, 20, 0.98) 0%, rgba(10, 10, 10, 0.98) 100%);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.34);
+  background: linear-gradient(180deg, rgb(var(--landing-surface) / 0.98) 0%, rgb(var(--landing-background) / 0.98) 100%);
+  box-shadow: 0 28px 80px rgb(var(--landing-text) / 0.22);
   animation: landing-dialog-pop 14s ease-in-out infinite;
 }
 

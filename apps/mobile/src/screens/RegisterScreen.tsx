@@ -13,7 +13,8 @@ import {
   resolveAcquisitionSiteId,
 } from '../lib/onboardingSpecialties';
 import type { RootStackParamList } from '../navigation/types';
-import { colors, radii, spacing } from '../theme/tokens';
+import { radii, spacing } from '../theme/tokens';
+import { useBFTheme } from '../theme/BFThemeProvider';
 import { BFButton } from '../ui/BFButton';
 import { BFChip } from '../ui/BFChip';
 import { BFInlineNotice } from '../ui/BFInlineNotice';
@@ -58,18 +59,21 @@ function FormField({
   secureTextEntry?: boolean;
   value: string;
 }) {
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
+
   return (
     <View style={styles.fieldGroup}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
       <TextInput
         autoCapitalize={autoCapitalize}
         autoCorrect={false}
         keyboardType={keyboardType}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={colors.textMuted}
         secureTextEntry={secureTextEntry}
-        style={styles.input}
+        style={[styles.input, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
         value={value}
       />
     </View>
@@ -78,6 +82,8 @@ function FormField({
 
 export function RegisterScreen({ navigation }: Props) {
   const { registerAndBootstrap } = useAuth();
+  const { theme } = useBFTheme();
+  const colors = theme.colors;
   const [step, setStep] = useState<Step>('specialty');
   const [selectedAreaSlug, setSelectedAreaSlug] = useState<string | null>(null);
   const [selectedSpecialty, setSelectedSpecialty] = useState<PublicSpecialty | null>(null);
@@ -172,8 +178,8 @@ export function RegisterScreen({ navigation }: Props) {
       <View style={styles.header}>
         <MobileBrandLogo brandKey={selectedBrand.brandKey} width={step === 'specialty' ? 184 : 208} />
         <BFChip label={`Paso ${stepNumber} de 3`} tone="accent" />
-        <Text style={styles.title}>Crear cuenta</Text>
-        <Text style={styles.subtitle}>
+        <Text style={[styles.title, { color: colors.text }]}>Crear cuenta</Text>
+        <Text style={[styles.subtitle, { color: colors.textMuted }]}>
           {step === 'specialty' ? 'Elegí la actividad que mejor describe tu trabajo.' : step === 'personal' ? 'Contanos quién administrará la cuenta.' : 'Dejá listo tu primer contexto operativo.'}
         </Text>
       </View>
@@ -192,9 +198,13 @@ export function RegisterScreen({ navigation }: Props) {
                   setSelectedAreaSlug(area.slug);
                   setSelectedSpecialty(null);
                 }}
-                style={[styles.areaButton, selectedArea?.slug === area.slug ? styles.areaButtonSelected : null]}
+                style={[
+                  styles.areaButton,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  selectedArea?.slug === area.slug ? { backgroundColor: colors.primarySoft, borderColor: colors.primary } : null,
+                ]}
               >
-                <Text style={[styles.areaLabel, selectedArea?.slug === area.slug ? styles.areaLabelSelected : null]}>{area.name}</Text>
+                <Text style={[styles.areaLabel, { color: selectedArea?.slug === area.slug ? colors.text : colors.textMuted }]}>{area.name}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -205,14 +215,18 @@ export function RegisterScreen({ navigation }: Props) {
                 accessibilityState={{ checked: selectedSpecialty?.slug === specialty.slug }}
                 key={specialty.id}
                 onPress={() => setSelectedSpecialty(specialty)}
-                style={[styles.specialtyOption, selectedSpecialty?.slug === specialty.slug ? styles.specialtyOptionSelected : null]}
+                style={[
+                  styles.specialtyOption,
+                  { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
+                  selectedSpecialty?.slug === specialty.slug ? { backgroundColor: colors.primarySoft, borderColor: colors.primary, borderWidth: 2 } : null,
+                ]}
               >
-                <Text style={styles.specialtyName}>{specialty.name}</Text>
-                {specialty.summary ? <Text numberOfLines={2} style={styles.specialtySummary}>{specialty.summary}</Text> : null}
+                <Text style={[styles.specialtyName, { color: colors.text }]}>{specialty.name}</Text>
+                {specialty.summary ? <Text numberOfLines={2} style={[styles.specialtySummary, { color: colors.textMuted }]}>{specialty.summary}</Text> : null}
               </Pressable>
             ))}
           </View>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
           <BFButton
             disabled={!selectedSpecialty}
             label="Continuar"
@@ -231,23 +245,23 @@ export function RegisterScreen({ navigation }: Props) {
           <FormField autoCapitalize="none" keyboardType="email-address" label="Email" onChangeText={(value) => updateDraft('email', value)} placeholder="nombre@email.com" value={draft.email} />
           <FormField keyboardType="phone-pad" label="Teléfono" onChangeText={(value) => updateDraft('telefono', value)} placeholder="Tu teléfono" value={draft.telefono} />
           <FormField autoCapitalize="none" label="Contraseña" onChangeText={(value) => updateDraft('password', value)} placeholder="Mínimo 6 caracteres" secureTextEntry value={draft.password} />
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
           <BFButton label="Continuar" onPress={continueFromPersonal} />
           <BFButton label="Volver" onPress={() => setStep('specialty')} variant="ghost" />
         </View>
       ) : (
         <View style={styles.section}>
-          <View style={styles.selectionSummary}>
-            <Text style={styles.selectionLabel}>Actividad elegida</Text>
-            <Text style={styles.selectionValue}>{selectedSpecialty?.name}</Text>
+          <View style={[styles.selectionSummary, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
+            <Text style={[styles.selectionLabel, { color: colors.textMuted }]}>Actividad elegida</Text>
+            <Text style={[styles.selectionValue, { color: colors.text }]}>{selectedSpecialty?.name}</Text>
           </View>
           <FormField label="Nombre del negocio o consultorio" onChangeText={(value) => updateDraft('businessName', value)} placeholder="Ej. Consultorio Norte" value={draft.businessName} />
-          <View style={styles.selectionSummary}>
-            <Text style={styles.selectionLabel}>País</Text>
-            <Text style={styles.selectionValue}>Argentina</Text>
+          <View style={[styles.selectionSummary, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
+            <Text style={[styles.selectionLabel, { color: colors.textMuted }]}>País</Text>
+            <Text style={[styles.selectionValue, { color: colors.text }]}>Argentina</Text>
           </View>
-          <Text style={styles.helper}>Crearemos tu cuenta Inicial, una Sucursal Principal y tu acceso Owner.</Text>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Text style={[styles.helper, { color: colors.textMuted }]}>Crearemos tu cuenta Inicial, una Sucursal Principal y tu acceso Owner.</Text>
+          {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
           <BFButton label="Crear cuenta" loading={submitting} onPress={() => void submit()} />
           <BFButton disabled={submitting} label="Volver" onPress={() => setStep('personal')} variant="ghost" />
         </View>
@@ -258,25 +272,22 @@ export function RegisterScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   header: { gap: spacing.sm },
-  title: { color: colors.ink, fontSize: 30, fontWeight: '800' },
-  subtitle: { color: colors.muted, fontSize: 16, lineHeight: 23 },
+  title: { fontSize: 30, fontWeight: '800' },
+  subtitle: { fontSize: 16, lineHeight: 23 },
   section: { gap: spacing.md },
   areaRow: { gap: spacing.sm, paddingRight: spacing.md },
-  areaButton: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
-  areaButtonSelected: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
-  areaLabel: { color: colors.muted, fontSize: 14, fontWeight: '700' },
-  areaLabelSelected: { color: colors.ink },
+  areaButton: { borderRadius: radii.md, borderWidth: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
+  areaLabel: { fontSize: 14, fontWeight: '700' },
   specialtyList: { gap: spacing.sm },
-  specialtyOption: { backgroundColor: colors.surfaceStrong, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: spacing.xs, minHeight: 56, padding: spacing.md },
-  specialtyOptionSelected: { backgroundColor: colors.accentSoft, borderColor: colors.accent, borderWidth: 2 },
-  specialtyName: { color: colors.ink, fontSize: 16, fontWeight: '800' },
-  specialtySummary: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  specialtyOption: { borderRadius: radii.md, borderWidth: 1, gap: spacing.xs, minHeight: 56, padding: spacing.md },
+  specialtyName: { fontSize: 16, fontWeight: '800' },
+  specialtySummary: { fontSize: 13, lineHeight: 18 },
   fieldGroup: { gap: spacing.xs },
-  label: { color: colors.ink, fontSize: 14, fontWeight: '700' },
-  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, color: colors.ink, fontSize: 16, minHeight: 52, paddingHorizontal: spacing.md },
-  selectionSummary: { backgroundColor: colors.surfaceStrong, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: spacing.xs, padding: spacing.md },
-  selectionLabel: { color: colors.muted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
-  selectionValue: { color: colors.ink, fontSize: 17, fontWeight: '800' },
-  helper: { color: colors.muted, fontSize: 14, lineHeight: 21 },
-  error: { color: colors.danger, fontSize: 13, fontWeight: '600' },
+  label: { fontSize: 14, fontWeight: '700' },
+  input: { borderRadius: radii.md, borderWidth: 1, fontSize: 16, minHeight: 52, paddingHorizontal: spacing.md },
+  selectionSummary: { borderRadius: radii.md, borderWidth: 1, gap: spacing.xs, padding: spacing.md },
+  selectionLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
+  selectionValue: { fontSize: 17, fontWeight: '800' },
+  helper: { fontSize: 14, lineHeight: 21 },
+  error: { fontSize: 13, fontWeight: '600' },
 });

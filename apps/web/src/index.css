@@ -30,6 +30,86 @@ a {
   text-decoration: none;
 }
 
+.brand-theme {
+  color: var(--brand-text);
+}
+
+.brand-theme-page {
+  background: var(--brand-background);
+}
+
+.brand-theme-card {
+  border: 1px solid var(--brand-border);
+  background: var(--brand-surface);
+}
+
+.brand-theme-eyebrow {
+  color: var(--brand-primary);
+}
+
+.brand-theme-title {
+  color: var(--brand-text);
+}
+
+.brand-theme-muted {
+  color: var(--brand-muted);
+}
+
+.brand-theme-input {
+  border-color: var(--brand-border);
+  color: var(--brand-text);
+}
+
+.brand-theme-input:focus {
+  border-color: var(--brand-primary);
+  outline: 2px solid var(--brand-primary-soft);
+  outline-offset: 1px;
+}
+
+.brand-theme-primary-action {
+  background: var(--brand-primary);
+  color: var(--brand-on-primary);
+}
+
+.brand-theme-soft-surface {
+  border-color: var(--brand-border);
+  background: var(--brand-primary-soft);
+}
+
+.brand-theme .bg-sand,
+.brand-theme .bg-stone-100,
+.brand-theme .bg-stone-50 {
+  background-color: var(--brand-primary-soft);
+}
+
+.brand-theme .text-copper {
+  color: var(--brand-primary);
+}
+
+.brand-theme .text-ink,
+.brand-theme .text-stone-900,
+.brand-theme .text-stone-800 {
+  color: var(--brand-text);
+}
+
+.brand-theme .text-stone-700,
+.brand-theme .text-stone-600,
+.brand-theme .text-stone-500 {
+  color: var(--brand-muted);
+}
+
+.brand-theme .border-stone-300,
+.brand-theme .border-stone-200,
+.brand-theme .border-copper {
+  border-color: var(--brand-border);
+}
+
+.brand-theme .bg-ink,
+.brand-theme .bg-copper {
+  background-color: var(--brand-primary);
+  color: var(--brand-on-primary);
+}
+
 @layer components {
   .app-sidebar {
     @apply flex flex-col border-r border-white/10 bg-[#0b0b0b] px-2.5 py-6 text-white shadow-[0_30px_80px_rgba(0,0,0,0.55)] transition duration-300;

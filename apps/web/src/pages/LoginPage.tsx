@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { resolveBrandForProductProfile } from '@barberos/shared';
+import { resolveBrandForProductProfile, resolveBrandTheme } from '@barberos/shared';
+import { BrandThemeScope } from '../components/BrandThemeScope';
 import { api, resolveAssetUrl } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { accountHasFeature } from '../lib/accountPlan';
@@ -91,6 +92,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [publicAccount, setPublicAccount] = useState<PublicAccount | null>(null);
   const platformBrand = resolveBrandForProductProfile();
+  const platformTheme = resolveBrandTheme();
 
   useEffect(() => {
     const prefilledEmail = searchParams.get('email')?.trim() ?? '';
@@ -125,7 +127,7 @@ export function LoginPage() {
   }, [searchParams]);
 
   const brandingEnabled = resolveLoginBrandingEnabled(publicAccount);
-  const primaryColor = brandingEnabled ? publicAccount?.branding?.primaryColor || '#a95d2d' : '#a95d2d';
+  const primaryColor = brandingEnabled ? publicAccount?.branding?.primaryColor || platformTheme.primary : platformTheme.primary;
   const backgroundStyle = useMemo(() => {
     const backgroundUrl = brandingEnabled ? resolveAssetUrl(publicAccount?.branding?.loginBackgroundUrl) : null;
     if (backgroundUrl) {
@@ -137,9 +139,9 @@ export function LoginPage() {
     }
 
     return {
-      backgroundImage: `linear-gradient(135deg, #161616, #4a2a17, ${primaryColor})`,
+      backgroundImage: `linear-gradient(135deg, ${platformTheme.text}, ${platformTheme.primary}, ${primaryColor})`,
     };
-  }, [brandingEnabled, primaryColor, publicAccount?.branding?.loginBackgroundUrl]);
+  }, [brandingEnabled, platformTheme.primary, platformTheme.text, primaryColor, publicAccount?.branding?.loginBackgroundUrl]);
 
   const heading = brandingEnabled ? publicAccount?.branding?.businessName || publicAccount?.businessName || t('auth.login.eyebrow') : t('auth.login.eyebrow');
   const welcomeText = brandingEnabled ? publicAccount?.branding?.welcomeText : null;
@@ -219,17 +221,17 @@ export function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-6" style={backgroundStyle}>
-      <form onSubmit={handleSubmit} className="w-full max-w-md rounded-[2rem] bg-white p-8 shadow-2xl">
+    <BrandThemeScope className="brand-theme-page grid min-h-screen place-items-center px-6" style={backgroundStyle} theme={platformTheme}>
+      <form onSubmit={handleSubmit} className="brand-theme-card w-full max-w-md rounded-[2rem] p-8 shadow-2xl">
         <img src={platformBrand.logoHorizontal} alt={platformBrand.name} className="h-12 w-auto max-w-full object-contain" />
-        <p className="text-sm uppercase tracking-[0.3em]" style={{ color: primaryColor }}>{heading}</p>
-        <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.login.title')}</h1>
-        {welcomeText ? <p className="mt-3 text-sm leading-6 text-stone-600">{welcomeText}</p> : null}
+        <p className="brand-theme-eyebrow text-sm uppercase tracking-[0.3em]" style={brandingEnabled ? { color: primaryColor } : undefined}>{heading}</p>
+        <h1 className="brand-theme-title mt-3 font-display text-4xl">{t('auth.login.title')}</h1>
+        {welcomeText ? <p className="brand-theme-muted mt-3 text-sm leading-6">{welcomeText}</p> : null}
         <div className="mt-6 space-y-4">
           {!challenge ? (
             <>
-              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="email" placeholder={t('auth.login.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
-              <input className="w-full rounded-2xl border border-stone-300 px-4 py-3" type="password" placeholder={t('auth.login.passwordPlaceholder')} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <input className="brand-theme-input w-full rounded-2xl border px-4 py-3" type="email" placeholder={t('auth.login.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input className="brand-theme-input w-full rounded-2xl border px-4 py-3" type="password" placeholder={t('auth.login.passwordPlaceholder')} value={password} onChange={(e) => setPassword(e.target.value)} />
             </>
           ) : (
             <>
@@ -249,7 +251,7 @@ export function LoginPage() {
         </div>
         {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
         {resendMessage ? <p className="mt-4 text-sm text-emerald-700">{resendMessage}</p> : null}
-        <button className="mt-6 w-full rounded-2xl px-4 py-3 font-semibold text-white" style={{ backgroundColor: primaryColor }}>{challenge ? 'Verificar acceso' : t('auth.login.submit')}</button>
+        <button className="brand-theme-primary-action mt-6 w-full rounded-2xl px-4 py-3 font-semibold" style={brandingEnabled ? { backgroundColor: primaryColor, color: '#FFFFFF' } : undefined}>{challenge ? 'Verificar acceso' : t('auth.login.submit')}</button>
         {challenge?.method === 'EMAIL' ? (
           <button type="button" className="mt-3 w-full rounded-2xl border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700" onClick={() => void handleResendEmailCode()}>
             Reenviar código por email
@@ -272,6 +274,6 @@ export function LoginPage() {
           {t('auth.login.registerPrompt')} <Link className="font-semibold" style={{ color: primaryColor }} to="/register">{t('auth.login.registerLink')}</Link>
         </p>
       </form>
-    </div>
+    </BrandThemeScope>
   );
 }

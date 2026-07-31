@@ -1,0 +1,67 @@
+# Línea 18 - Temas de marca verticales
+
+Estado: **VALIDACION LOCAL**
+
+Última actualización: 2026-07-30
+
+## Alcance
+
+Sobre `main`, sin commit, push, PR ni despliegue, se alineó la identidad cromática de TurnoGestor, TurnoSalón y TurnoConsulta en los accesos, onboarding y landings. No se modificaron Prisma, migraciones, permisos, reglas de negocio, pagos ni infraestructura.
+
+Composición UI aplicada:
+
+- mobile: pantallas completas de Login, Registro y servicios sugeridos; acciones y navegación permanecen dentro del flujo existente;
+- web: Login, selector de especialidad, Registro y Onboarding mantienen wizard y formularios compactos;
+- landing comercial: mismo layout responsive, con tokens resueltos por sitio;
+- landing pública: mantiene la landing de cuenta; el color configurado por el negocio conserva prioridad para CTAs.
+
+## Contrato
+
+`packages/shared/src/index.ts` incorpora `BrandTheme` y los resolutores:
+
+- `resolveBrandKeyForProductProfile()`;
+- `resolveBrandTheme(productProfile)`;
+- `resolveBrandThemeForMarketingSite(siteId)`.
+
+El contrato define `primary`, `onPrimary`, `primarySoft`, `accent`, `background`, `surface`, `text`, `muted` y `border`; TurnoSalón agrega `secondaryAccent`. TurnoConsulta usa texto `#102A32` sobre su primario `#5CA69D` para evitar texto blanco de bajo contraste.
+
+La clasificación de `veterinaria` se unificó como TurnoConsulta en el resolver de marca y el de tema.
+
+La decisión durable de fuente de verdad, alcance inicial y prioridad del branding de cuenta quedó registrada en [ADR-006](../decisiones/ADR-006-temas-verticales-y-branding-de-cuenta.md).
+
+## Consumidores
+
+- `packages/ui-foundation/src/themes.ts` adopta la paleta semántica; los estados funcionales continúan independientes.
+- Mobile: `BFChip`, Login y Registro consumen `useBFTheme()`. Bottom navigation, cards, botones y servicios sugeridos ya consumían el tema dinámico.
+- Web: `BrandThemeScope` define variables CSS para los flujos de acceso y onboarding. No cambia `ink`, `copper` ni la sidebar global.
+- Landing comercial: los alias Tailwind `obsidian`, `gold`, `copper`, `sand`, `ivory` y `mist` se resuelven con variables por sitio. `/turnosalon.html` y `/turnoconsulta.html` resuelven su sitio también bajo Vite local.
+- Landing pública: `GET /api/public/landing/by-slug/:slug` expone sólo `account.productProfile.specialty.slug` y `area.slug`. La web usa ese dato para el fallback de tema; `landing.primaryColor` sigue siendo el override de cuenta.
+
+## Contraste y validación
+
+Ratios calculados para acción primaria:
+
+- TurnoGestor `#073B46` sobre blanco: 12.19:1;
+- TurnoSalón `#0A5963` sobre blanco: 8.01:1;
+- TurnoConsulta `#5CA69D` con `#102A32`: 5.29:1.
+
+En fondos petróleo de la landing comercial, TurnoConsulta usa `primarySoft #E1F1EF` como énfasis legible; el acento petróleo profundo queda reservado para superficies y detalle.
+
+Validación local ejecutada:
+
+- resolver compartido: 10/10;
+- UI foundation build: correcto;
+- typecheck mobile: correcto;
+- API build: correcto;
+- web build: correcto;
+- landing build: correcto;
+- prueba focal de landing pública: 40/40;
+- Playwright local: TurnoGestor desktop, TurnoSalón 430 px, TurnoConsulta 390 px y Login web 390 px sin overflow horizontal; assets, títulos y variables de sitio correctos;
+- `git diff --check`: correcto.
+- suite pública API: 76/77; el contrato de perfil mínimo pasó. Permanece un fallo no relacionado de disponibilidad multi-Sucursal que esperaba `201` y recibió `409`.
+
+## Pendientes reales
+
+- revisar en Android físico Login y Registro con las nuevas paletas;
+- migrar panel operativo web y Superadmin por componentes compartidos, en una línea separada;
+- validar la landing pública con una cuenta real de TurnoSalón y otra de TurnoConsulta después de cargar datos de QA, sin alterar el branding de cuenta.

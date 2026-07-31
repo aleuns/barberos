@@ -10,6 +10,8 @@ export type SemanticColors = Readonly<{
   primary: string;
   onPrimary: string;
   primarySoft: string;
+  accent: string;
+  secondaryAccent?: string;
   success: string;
   successSoft: string;
   warning: string;
@@ -26,12 +28,10 @@ export type UiTheme = Readonly<{
 }>;
 
 const operationalColors = {
-  surface: '#fffaf3',
+  surface: '#ffffff',
   surfaceStrong: '#ffffff',
-  text: '#16110c',
-  textMuted: '#6b6256',
-  border: '#e2d7c6',
-  onPrimary: '#ffffff',
+  text: '#102a32',
+  textMuted: '#66777c',
   success: '#1f8f63',
   successSoft: '#d9f2e7',
   warning: '#a35d15',
@@ -47,27 +47,37 @@ export const themes: Record<ThemeName, UiTheme> = {
     name: 'turnogestor',
     colors: {
       ...operationalColors,
-      background: '#eef6f5',
-      primary: '#126b6f',
-      primarySoft: '#d4ecea',
+      background: '#f7f4ec',
+      border: '#e3ddd1',
+      primary: '#073b46',
+      onPrimary: '#ffffff',
+      primarySoft: '#dcecee',
+      accent: '#d8b57a',
     },
   },
   turnosalon: {
     name: 'turnosalon',
     colors: {
       ...operationalColors,
-      background: '#f3efe7',
-      primary: '#994a1e',
-      primarySoft: '#f6d9bf',
+      background: '#faf3ea',
+      border: '#e8ded1',
+      primary: '#0a5963',
+      onPrimary: '#ffffff',
+      primarySoft: '#ddf0ef',
+      accent: '#d4aa73',
+      secondaryAccent: '#d98a72',
     },
   },
   turnoconsulta: {
     name: 'turnoconsulta',
     colors: {
       ...operationalColors,
-      background: '#eef3f8',
-      primary: '#2762b6',
-      primarySoft: '#d8e5fb',
+      background: '#f1f8f6',
+      border: '#d7e8e4',
+      primary: '#5ca69d',
+      onPrimary: '#102a32',
+      primarySoft: '#e1f1ef',
+      accent: '#0e4652',
     },
   },
 };

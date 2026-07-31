@@ -585,6 +585,68 @@ test('GET /api/public/landing/by-slug devuelve fallback de servicios cuando el p
   }
 });
 
+test('GET /api/public/landing/by-slug expone sólo la identidad vertical mínima para el fallback visual', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture();
+  const suffix = `public-theme-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let areaId: string | null = null;
+  let specialtyId: string | null = null;
+
+  try {
+    const area = await prisma.specialtyArea.create({
+      data: {
+        slug: `${suffix}-area`,
+        name: 'Área pública de prueba',
+      },
+    });
+    areaId = area.id;
+    const specialty = await prisma.specialty.create({
+      data: {
+        areaId: area.id,
+        slug: `${suffix}-specialty`,
+        name: 'Especialidad pública de prueba',
+      },
+    });
+    specialtyId = specialty.id;
+    await prisma.cuenta.update({
+      where: { id: fixture.accountId },
+      data: { primarySpecialtyId: specialty.id },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    const body = response.json() as {
+      account: {
+        productProfile?: {
+          specialty: {
+            slug: string;
+            area: { slug: string };
+          };
+        } | null;
+      };
+    };
+    assert.deepEqual(body.account.productProfile, {
+      specialty: {
+        slug: specialty.slug,
+        area: { slug: area.slug },
+      },
+    });
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    if (specialtyId) {
+      await prisma.specialty.delete({ where: { id: specialtyId } });
+    }
+    if (areaId) {
+      await prisma.specialtyArea.delete({ where: { id: areaId } });
+    }
+    await app.close();
+  }
+});
+
 test('GET /api/public/landing/by-slug/:slug/availability respeta la agenda pública semanal del profesional', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture();

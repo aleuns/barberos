@@ -42,11 +42,13 @@ Existen tres temas:
 - `turnosalon`;
 - `turnoconsulta`.
 
-Todos exponen las mismas claves semánticas: fondo, superficies, texto, borde, primario y estados de éxito, advertencia, peligro e información.
+Todos exponen las mismas claves semánticas: fondo, superficies, texto, borde, primario, `onPrimary`, `primarySoft`, acento y estados de éxito, advertencia, peligro e información. TurnoSalón agrega un segundo acento coral para identidad, sin convertirlo en color funcional.
 
-Los tests exigen una relación de contraste mínima 4.5:1 para `primary/onPrimary`, `primary/primarySoft` y `text/background` en los tres temas. El primario de TurnoSalón usa un cobre oscuro para cumplir ese contrato.
+`BrandTheme` y `resolveBrandTheme(productProfile)` en `packages/shared` son la clasificación común para identidad, web y landing. TurnoGestor usa petróleo `#073B46` y champagne; TurnoSalón usa `#0A5963`, champagne y coral; TurnoConsulta usa `#5CA69D` con texto `#102A32` y petróleo profundo como acento. El resolver clasifica veterinaria como TurnoConsulta de forma consistente con mobile.
 
-Mobile consume los temas mediante `BFThemeProvider`, resuelto desde el área de la especialidad activa, y mantiene adaptadores BF por plataforma. Esto preserva compatibilidad y no equivale a una migración completa de identidad visual. Web todavía no consume el paquete porque aún no existe un consumidor real de estos nuevos patrones.
+Los pares de acción primaria verificados cumplen 4.5:1: TurnoGestor 12.19:1, TurnoSalón 8.01:1 y TurnoConsulta 5.29:1. Un acento oscuro no se usa como texto sobre superficie petróleo: la landing comercial cuenta con énfasis legible específico para ese contexto.
+
+Mobile consume los temas mediante `BFThemeProvider`; Login, Registro y `BFChip` ya no dependen del alias estático TurnoSalón. Web usa `BrandThemeScope` sólo en Login, Registro, selector de especialidad y Onboarding. El panel operativo y Superadmin mantienen su paleta legacy hasta una migración por componentes compartidos.
 
 ## Normas vigentes
 

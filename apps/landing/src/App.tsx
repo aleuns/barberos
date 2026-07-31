@@ -22,6 +22,7 @@ import {
   buildCanonicalUrl,
   currentMarketingBrand,
   currentMarketingSite,
+  currentMarketingTheme,
   landingApiUrl,
 } from './data/config';
 import { setLandingSeoMetadata } from './lib/landingSeo';
@@ -103,6 +104,11 @@ export function buildRegisterHref(referralCode: string, baseUrl = appRegisterUrl
 }
 
 export { buildCommercialRegisterHref };
+
+function toRgbChannels(hex: string) {
+  const value = hex.slice(1);
+  return `${Number.parseInt(value.slice(0, 2), 16)} ${Number.parseInt(value.slice(2, 4), 16)} ${Number.parseInt(value.slice(4, 6), 16)}`;
+}
 
 function useLandingRoute() {
   return useMemo<LandingRoute>(() => {
@@ -405,6 +411,24 @@ export default function App() {
     }
 
     document.documentElement.dataset.marketingSite = currentMarketingSite.id;
+    const variables = {
+      '--landing-primary': toRgbChannels(currentMarketingTheme.primary),
+      '--landing-secondary-accent': toRgbChannels(currentMarketingTheme.secondaryAccent ?? currentMarketingTheme.accent),
+      '--landing-accent': toRgbChannels(currentMarketingTheme.accent),
+      '--landing-on-dark-accent': toRgbChannels(
+        currentMarketingTheme.brandKey === 'turnoconsulta'
+          ? currentMarketingTheme.primarySoft
+          : currentMarketingTheme.accent,
+      ),
+      '--landing-background': toRgbChannels(currentMarketingTheme.background),
+      '--landing-surface': toRgbChannels(currentMarketingTheme.surface),
+      '--landing-text': toRgbChannels(currentMarketingTheme.text),
+      '--landing-muted': toRgbChannels(currentMarketingTheme.muted),
+      '--landing-border': toRgbChannels(currentMarketingTheme.border),
+    };
+    for (const [name, value] of Object.entries(variables)) {
+      document.documentElement.style.setProperty(name, value);
+    }
     const favicon = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.createElement('link');
     favicon.rel = 'icon';
     favicon.type = 'image/png';

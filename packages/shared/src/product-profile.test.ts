@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   resolveBrandForMarketingSite,
   resolveBrandForProductProfile,
+  resolveBrandTheme,
   resolveProductProfileConfiguration,
   resolveProfilePrimaryModules,
   resolvedProductProfileSchema,
@@ -102,7 +103,7 @@ test('los perfiles de belleza resuelven TurnoSalón', () => {
   });
 
   assert.equal(brand.brandKey, 'turnosalon');
-  assert.equal(brand.primaryColor, '#073F4D');
+  assert.equal(brand.primaryColor, '#0A5963');
 });
 
 test('los perfiles de consulta resuelven TurnoConsulta', () => {
@@ -115,6 +116,33 @@ test('los perfiles de consulta resuelven TurnoConsulta', () => {
 
   assert.equal(brand.brandKey, 'turnoconsulta');
   assert.equal(brand.logoHorizontal, '/brand/turnoconsulta/logo-horizontal.png');
+});
+
+test('el tema de marca mantiene las paletas aprobadas y el contraste de consulta', () => {
+  const salonTheme = resolveBrandTheme({
+    specialty: { slug: 'barberia', area: { slug: 'estetica-y-bienestar' } },
+  });
+  const consultationTheme = resolveBrandTheme({
+    specialty: { slug: 'veterinaria', area: { slug: 'veterinaria' } },
+  });
+
+  assert.deepEqual(salonTheme, {
+    brandKey: 'turnosalon',
+    name: 'TurnoSalón',
+    primary: '#0A5963',
+    onPrimary: '#FFFFFF',
+    primarySoft: '#DDF0EF',
+    accent: '#D4AA73',
+    secondaryAccent: '#D98A72',
+    background: '#FAF3EA',
+    surface: '#FFFFFF',
+    text: '#102A32',
+    muted: '#66777C',
+    border: '#E8DED1',
+  });
+  assert.equal(consultationTheme.brandKey, 'turnoconsulta');
+  assert.equal(consultationTheme.onPrimary, '#102A32');
+  assert.equal(consultationTheme.accent, '#0E4652');
 });
 
 test('los sitios comerciales resuelven su identidad visual', () => {

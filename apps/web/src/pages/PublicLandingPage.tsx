@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { DEFAULT_BUSINESS_TIME_ZONE, buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, buildRegisterPath, buildUtcDateTimeValue, buildWhatsappBookingMessage, buildWhatsappBookingUrl, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone, resolveBrandTheme, resolveRegisterEntry, type AccountPlan } from '@barberos/shared';
+import { BrandThemeScope } from '../components/BrandThemeScope';
 import { LandingAssistantWidget } from '../features/public-landing/LandingAssistantWidget';
 import { api, resolveAssetUrl } from '../lib/api';
 import { resolvePublicLandingSlug } from '../lib/publicLandingRouting';
@@ -24,6 +25,14 @@ type PublicLandingResponse = {
     };
     publicBookingEnabled: boolean;
     bookingPath: string;
+    productProfile?: {
+      specialty: {
+        slug: string;
+        area: {
+          slug: string;
+        };
+      };
+    } | null;
   };
   landing: {
     title: string;
@@ -268,6 +277,10 @@ export function resolvePublicLandingBadge(account: PublicLandingResponse['accoun
   }
 
   return 'Barbería en línea';
+}
+
+export function resolvePublicLandingTheme(account: Pick<PublicLandingResponse['account'], 'productProfile'> | null | undefined) {
+  return resolveBrandTheme(account?.productProfile);
 }
 
 type CustomerForm = {
@@ -1661,22 +1674,23 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
     };
   }, [resolvedSlug]);
 
-  const primaryColor = data?.landing.primaryColor || '#9a5a2b';
+  const publicTheme = resolvePublicLandingTheme(data?.account);
+  const primaryColor = data?.landing.primaryColor || publicTheme.primary;
 
   const heroStyle = useMemo(() => {
     const imageUrl = resolveAssetUrl(data?.landing.bannerImageUrl);
     if (imageUrl) {
       return {
-        backgroundImage: `linear-gradient(135deg, rgba(16, 16, 16, 0.82), rgba(78, 44, 20, 0.56)), url(${imageUrl})`,
+        backgroundImage: `linear-gradient(135deg, ${hexToRgba(publicTheme.text, 0.84)}, ${hexToRgba(primaryColor, 0.56)}), url(${imageUrl})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       };
     }
 
     return {
-      backgroundImage: `radial-gradient(circle at 20% 20%, ${primaryColor}22, transparent 32%), linear-gradient(135deg, #120f0c, #2d1c11 52%, #f6efe5 170%)`,
+      backgroundImage: `radial-gradient(circle at 20% 20%, ${primaryColor}22, transparent 32%), linear-gradient(135deg, ${publicTheme.text}, ${publicTheme.primary} 52%, ${publicTheme.background} 170%)`,
     };
-  }, [data?.landing.bannerImageUrl, primaryColor]);
+  }, [data?.landing.bannerImageUrl, primaryColor, publicTheme.background, publicTheme.primary, publicTheme.text]);
 
   const visibleServices = useMemo(() => {
     if (!data) {
@@ -1738,7 +1752,7 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
   }
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,_#f7f0e7_0%,_#fbf7f1_22%,_#fffdf9_55%,_#efe2d0_100%)] text-stone-900">
+    <BrandThemeScope className="min-h-screen text-stone-900" theme={publicTheme} style={{ background: `linear-gradient(180deg, ${publicTheme.background} 0%, ${publicTheme.surface} 55%, ${publicTheme.primarySoft} 100%)` }}>
       <header className="sticky top-0 z-30 border-b border-stone-200/70 bg-[#f7efe5]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4 md:px-10 lg:px-16">
           <a href="#home" className="flex items-center gap-3" onClick={(event) => {
@@ -2154,6 +2168,6 @@ export function PublicLandingPage({ publicSlug: propPublicSlug }: { publicSlug?:
             )
             : null)}
       />
-    </div>
+    </BrandThemeScope>
   );
 }

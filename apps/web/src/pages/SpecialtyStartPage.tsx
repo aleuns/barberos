@@ -1,5 +1,5 @@
 import type { PublicSpecialtyArea } from '@barberos/api-client';
-import { buildRegisterPath, resolveRegisterEntry } from '@barberos/shared';
+import { buildRegisterPath, resolveBrandTheme, resolveRegisterEntry } from '@barberos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -67,6 +67,12 @@ export function SpecialtyStartPage() {
 
   const selectedArea = areas.find((area) => area.slug === selectedAreaSlug) ?? null;
   const selectedSpecialty = selectedArea?.specialties.find((specialty) => specialty.slug === selectedSpecialtySlug) ?? null;
+  const registrationTheme = resolveBrandTheme({
+    specialty: {
+      slug: selectedSpecialty?.slug,
+      area: { slug: selectedArea?.slug },
+    },
+  });
   const confirmedSpecialty = Boolean(entry.specialtySlug && selectedSpecialty && !changeMode);
   const canContinue = Boolean(selectedArea && selectedSpecialty);
 
@@ -138,7 +144,7 @@ export function SpecialtyStartPage() {
   }
 
   return (
-    <RegistrationFlowLayout footer={(
+    <RegistrationFlowLayout theme={registrationTheme} footer={(
       <footer className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white/95 px-4 py-4 backdrop-blur sm:px-6">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
           <p className="hidden text-sm text-stone-500 sm:block">{selectedSpecialty ? `${selectedArea?.name} · ${selectedSpecialty.name}` : 'Elegí una especialidad para continuar.'}</p>

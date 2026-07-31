@@ -908,6 +908,16 @@ export async function loadPublicLandingContext(slug: string) {
           cuenta: {
             include: {
               branding: true,
+              primarySpecialty: {
+                select: {
+                  slug: true,
+                  area: {
+                    select: {
+                      slug: true,
+                    },
+                  },
+                },
+              },
             },
           },
           settings: true,
@@ -1033,6 +1043,16 @@ export async function serializePublicLanding(landing: LoadedPublicLanding) {
       },
       publicBookingEnabled,
       bookingPath: `/turnos/${account.slug}`,
+      productProfile: account.primarySpecialty
+        ? {
+          specialty: {
+            slug: account.primarySpecialty.slug,
+            area: {
+              slug: account.primarySpecialty.area.slug,
+            },
+          },
+        }
+        : null,
     },
     landing: {
       title: landing.title ?? landing.barberia.nombre,

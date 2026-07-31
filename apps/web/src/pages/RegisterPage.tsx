@@ -1,4 +1,4 @@
-import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, isValidWhatsappPhone, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
+import { buildRegisterPath, DEFAULT_BILLING_COUNTRY, DEFAULT_BILLING_CURRENCY, isValidWhatsappPhone, listBillingCountryOptions, normalizeBenefitCode, normalizeCountryCode, normalizeReferralCode, resolveBrandTheme, resolveRegisterEntry, trackMetaEvent, type AccountPlan } from '@barberos/shared';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -139,6 +139,12 @@ export function RegisterPage() {
   const { t } = useI18n();
   const registerEntry = useMemo(() => resolveRegisterEntry(searchParams), [searchParams]);
   const registerAttribution = useMemo(() => buildRegisterAttribution(registerEntry), [registerEntry]);
+  const registrationTheme = useMemo(() => resolveBrandTheme({
+    specialty: {
+      slug: registerAttribution.specialtySlug,
+      area: { slug: registerAttribution.areaSlug },
+    },
+  }), [registerAttribution.areaSlug, registerAttribution.specialtySlug]);
   const hasExplicitPlanParam = searchParams.has('plan');
   const selectedPlan = registerEntry.plan;
   const initialReferralCode = registerEntry.referralCode;
@@ -504,7 +510,7 @@ export function RegisterPage() {
   }
 
   return (
-    <RegistrationFlowLayout>
+    <RegistrationFlowLayout theme={registrationTheme}>
       <form onSubmit={handleSubmit} className="w-full rounded-[2rem] bg-white p-8 shadow-xl">
         <p className="text-sm uppercase tracking-[0.3em] text-copper">Paso 2 de 2</p>
         <h1 className="mt-3 font-display text-4xl text-ink">{t('auth.register.title')}</h1>
