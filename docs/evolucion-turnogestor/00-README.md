@@ -35,6 +35,7 @@ Antes de modificar código relacionado con esta evolución:
 6. Verificar el código antes de asumir que la documentación continúa vigente.
 7. Aplicar las reglas de [11-mantenimiento-documental-para-agentes.md](./11-mantenimiento-documental-para-agentes.md).
 8. Para cualquier pantalla web o mobile, aplicar [12-politica-ui-no-paginas-chorizo.md](./12-politica-ui-no-paginas-chorizo.md).
+9. Antes de tocar logos, paletas, landing, mobile o Tailwind, leer [AGENTES-brand-themes-colores.md](./AGENTES-brand-themes-colores.md).
 
 ## Documentos
 
@@ -49,6 +50,7 @@ Antes de modificar código relacionado con esta evolución:
 | 10-estado-y-proximo-paso.md | Checkpoint operativo | En cada cambio material |
 | 11-mantenimiento-documental-para-agentes.md | Forma obligatoria de mantener viva esta documentación | Sólo cuando cambia la gobernanza |
 | 12-politica-ui-no-paginas-chorizo.md | Contrato obligatorio de composición responsive y progressive disclosure | Antes de crear o modificar pantallas web/mobile |
+| AGENTES-brand-themes-colores.md | Brand, themes y colores de las verticales | Antes de tocar logos, paletas, landing, mobile o Tailwind |
 | decisiones/ | Decisiones duraderas; ADR-004 define presets y ADR-005 navegación/contexto mobile | Una entrada por decisión relevante |
 | lineas-de-trabajo/ | Alcance y seguimiento; Líneas 12 a 15 continúan Clientes, Venta rápida, navegación diaria de Agenda y Home/Resumen mobile | Durante cada iniciativa |
 
