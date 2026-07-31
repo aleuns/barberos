@@ -64,11 +64,17 @@ Validación local ejecutada:
 
 Sobre cambios locales sin commit, push, PR ni despliegue, las tres entradas comerciales adoptan el mismo patrón legible de superficies claras: fondo de marca pastel alternado con blanco, cards claras, agenda con estados funcionales legibles y acciones sólidas con texto blanco.
 
-TurnoGestor incorpora una base neutra de blanco y gris frío (`background #F6F7F9`, `secondaryAccent #D7DEE8`), distinta del crema de TurnoSalón y del verde pálido de TurnoConsulta. El navbar comercial usa wordmark horizontal único y mantiene la misma geometría antes y después del sticky. Sus acciones sólidas resuelven `#073B46` con texto blanco; TurnoConsulta conserva `#0E4652` y TurnoSalón su acción dorada.
+Paleta final de la landing comercial:
+
+- TurnoGestor: base neutra blanco/gris frío (`background #F6F7F9`, `secondaryAccent #D7DEE8`);
+- TurnoSalón: crema cálido (`background #FAF3EA`, `secondaryAccent #D98A72`);
+- TurnoConsulta: verde pálido (`background #F1F8F6`, `secondaryAccent #8CC7DE`).
+
+El navbar comercial usa wordmark horizontal único y mantiene la misma geometría antes y después del sticky. Las acciones sólidas resuelven `#073B46` con texto blanco para TurnoGestor, `#0E4652` para TurnoConsulta y dorado con texto oscuro para TurnoSalón.
 
 Archivos principales: `packages/shared/src/index.ts`, `apps/landing/src/App.tsx`, `apps/landing/src/styles.css` y componentes de landing comercial bajo `apps/landing/src/components/`.
 
-Validación local: build compartido y build de landing correctos; Playwright local verificó TurnoGestor en desktop, 390 px y 430 px sin overflow horizontal, agenda modal oculta en mobile, superficies `#F1F5FC`/blanco, CTAs con contraste y navbar estable antes/después de scroll. Smoke de regresión: TurnoSalón y TurnoConsulta mantienen sus logos, fondos y ausencia de overflow. Pendiente: revisión visual humana y autorización explícita antes de commit o publicación.
+Validación local: build compartido y build de landing correctos; Playwright local verificó TurnoGestor en desktop, 390 px y 430 px sin overflow horizontal, agenda modal oculta en mobile, superficies `#F6F7F9`/blanco, CTAs con contraste y navbar estable antes/después de scroll. Smoke de regresión: TurnoSalón y TurnoConsulta mantienen sus logos, fondos y ausencia de overflow. Pendiente: revisión visual humana y autorización explícita antes de commit o publicación.
 
 ## Pendientes reales
 

@@ -1,6 +1,6 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-30
+Última actualización: 2026-07-31
 
 Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
 
