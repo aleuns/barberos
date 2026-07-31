@@ -314,7 +314,7 @@
     "skipTour": "Skip tour and configure manually",
     "createBranchTitle": "Create barbershop",
     "createBranchDescription": "This step is required to enable the account's first operational barbershop.",
-    "branchNamePlaceholder": "Barbershop name",
+    "branchNamePlaceholder": "Business name",
     "createBranchCta": "Create barbershop and continue",
     "createBranchFallback": "We couldn't create the initial barbershop. Check the data and try again.",
     "basicDataTitle": "Optional basic data",

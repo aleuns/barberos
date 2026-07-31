@@ -17,7 +17,7 @@ export function BrandLogo({ subtitle = 'Gestion online', compact = false, collap
   const logoSize = compact ? 'h-12 w-12' : 'h-14 w-14';
 
   return (
-    <div className={`flex items-center gap-4 ${collapsed ? '' : 'pr-12'}`}>
+    <div className={`flex items-center ${compact ? 'gap-3' : 'gap-4'} ${collapsed ? '' : compact ? '' : 'pr-12'}`}>
       <span className={`flex ${logoSize} shrink-0 items-center justify-center`}>
         <img
           src={brand.icon}
@@ -26,8 +26,8 @@ export function BrandLogo({ subtitle = 'Gestion online', compact = false, collap
         />
       </span>
       {!collapsed ? (
-        <span className="max-w-[190px]">
-          <span className={`block font-display text-white ${compact ? 'text-[1.8rem] leading-[0.9]' : 'text-[2.1rem] leading-[0.9]'}`}>{brandName}</span>
+        <span className={compact ? 'max-w-[170px]' : 'max-w-[190px]'}>
+          <span className={`block font-display text-white ${compact ? 'text-[1.55rem] leading-[0.9]' : 'text-[2.1rem] leading-[0.9]'}`}>{brandName}</span>
           <span className={`block text-[#dbc38d] ${compact ? 'text-[0.9rem] tracking-[0.2em]' : 'text-[0.98rem] tracking-[0.22em]'}`}>{internalPanel}</span>
           <span className="mt-1.5 block text-[10px] uppercase tracking-[0.34em] text-white/58">{resolvedSubtitle}</span>
         </span>

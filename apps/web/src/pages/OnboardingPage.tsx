@@ -222,7 +222,7 @@ export function OnboardingPage() {
             <h1 className="font-display text-4xl text-ink">{onboardingTitle}</h1>
             {planBadge ? <p className="mt-3 text-sm font-semibold text-stone-500">{planBadge}</p> : null}
           </div>
-          <span className="rounded-full bg-sand px-4 py-2 text-sm font-semibold text-copper">{t('onboarding.step', { current: currentStep, total: totalSteps })}</span>
+          <span className="inline-flex shrink-0 whitespace-nowrap rounded-full bg-sand px-4 py-2 text-sm font-semibold text-copper">{t('onboarding.step', { current: currentStep, total: totalSteps })}</span>
         </div>
       </div>
 

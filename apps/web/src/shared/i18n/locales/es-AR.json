@@ -314,7 +314,7 @@
     "skipTour": "Saltear tour y configurar manualmente",
     "createBranchTitle": "Crear barbería",
     "createBranchDescription": "Este paso es obligatorio para habilitar la primera barbería operativa de la cuenta.",
-    "branchNamePlaceholder": "Nombre de la barbería",
+    "branchNamePlaceholder": "Nombre del negocio",
     "createBranchCta": "Crear barbería y continuar",
     "createBranchFallback": "No pudimos crear la barbería inicial. Revisá los datos e intentá nuevamente.",
     "basicDataTitle": "Datos básicos opcionales",

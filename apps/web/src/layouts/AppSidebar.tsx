@@ -564,7 +564,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
     return (
       <>
         <div className="sidebar-header-row">
-          <BrandLogo collapsed={collapsed} productProfile={operationalBrand.brandKey === 'turnogestor' ? null : account?.productProfile} />
+          <BrandLogo collapsed={collapsed} compact={operationalBrand.brandKey === 'turnoconsulta'} productProfile={operationalBrand.brandKey === 'turnogestor' ? null : account?.productProfile} />
           <button type="button" onClick={onToggleCollapse} className="sidebar-collapse-button hidden xl:inline-flex" aria-label={collapsed ? t('common.aria.expandSidebar') : t('common.aria.collapseSidebar')}>
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
