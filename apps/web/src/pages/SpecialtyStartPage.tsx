@@ -47,6 +47,17 @@ function resolveTitle(siteId?: string | null, specialtyName?: string | null) {
   return '¿Qué tipo de negocio querés gestionar?';
 }
 
+function describeAreaSpecialties(area: PublicSpecialtyArea) {
+  const names = area.specialties.slice(0, 3).map((specialty) => specialty.name);
+  const remaining = area.specialties.length - names.length;
+
+  if (remaining > 0) {
+    return `${names.join(', ')} y otras especialidades.`;
+  }
+
+  return names.join(', ');
+}
+
 export function SpecialtyStartPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -181,7 +192,7 @@ export function SpecialtyStartPage() {
                       <button
                         key={area.id}
                         type="button"
-                        className={`min-h-24 rounded-2xl border p-4 text-left transition ${isSelected ? 'border-copper bg-white shadow-sm' : 'border-stone-200 bg-white/70 hover:border-copper/40 hover:bg-white'}`}
+                        className={`min-h-28 rounded-2xl border p-4 text-left transition ${isSelected ? 'border-copper bg-white shadow-sm' : 'border-stone-200 bg-white/70 hover:border-copper/40 hover:bg-white'}`}
                         onClick={() => {
                           setSelectedAreaSlug(area.slug);
                           setSelectedSpecialtySlug(null);
@@ -189,6 +200,7 @@ export function SpecialtyStartPage() {
                       >
                         <p className="font-semibold text-ink">{area.name}</p>
                         {area.description ? <p className="mt-1 text-sm leading-5 text-stone-500">{area.description}</p> : null}
+                        <p className="mt-3 text-xs leading-5 text-stone-600">{describeAreaSpecialties(area)}</p>
                       </button>
                     );
                   })}

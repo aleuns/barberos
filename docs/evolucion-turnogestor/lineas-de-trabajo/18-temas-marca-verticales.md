@@ -76,6 +76,14 @@ Archivos principales: `packages/shared/src/index.ts`, `apps/landing/src/App.tsx`
 
 Validación local: build compartido y build de landing correctos; Playwright local verificó TurnoGestor en desktop, 390 px y 430 px sin overflow horizontal, agenda modal oculta en mobile, superficies `#F6F7F9`/blanco, CTAs con contraste y navbar estable antes/después de scroll. Smoke de regresión: TurnoSalón y TurnoConsulta mantienen sus logos, fondos y ausencia de overflow. Pendiente: revisión visual humana y autorización explícita antes de commit o publicación.
 
+## Catálogo de especialidades en registro
+
+Sobre cambios locales sin commit, push, PR ni despliegue, `apps/web/src/pages/SpecialtyStartPage.tsx` muestra en cada tarjeta de área una muestra de hasta tres especialidades por nombre antes de que la persona seleccione el área. Cuando existen más, indica que hay otras especialidades sin mostrar una cantidad. La selección final continúa en la grilla de especialidades y no se amplía la pantalla inicial con catálogos extensos.
+
+El endpoint productivo `GET /api/public/specialty-areas?site=consulta` respondió 29 especialidades activas en Salud, 6 en Salud mental, 9 en Legal y 3 en Rehabilitación durante la comprobación local del 2026-07-31. La vista local de registro puede mostrar sólo Kinesiología cuando `localhost:4000` no está disponible: es el fallback reducido definido en `apps/web/src/lib/registerSpecialties.ts`, no el catálogo productivo.
+
+Validación local: build web correcto; smoke con respuesta simulada de catálogo completo en desktop y 390 px, sin error de carga ni overflow horizontal. Pendiente: revisión visual humana y autorización explícita antes de commit o publicación.
+
 ## Pendientes reales
 
 - revisar en Android físico Login y Registro con las nuevas paletas;
