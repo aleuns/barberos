@@ -1,6 +1,6 @@
 # Mobile Android contra producción
 
-> Para la preparación de Google Play, package `com.turnogestor.app`, firma y AAB, consultar [mobile-android-play-release.md](./evolucion-turnogestor/mobile-android-play-release.md). El flujo de esta guía se conserva para QA interno y uso contra producción.
+> Para la preparación de Google Play, package `com.turnogestor.app`, firma y AAB, consultar [mobile-android-play-release.md](./evolucion-turnogestor/mobile-android-play-release.md). Para el canal beta directo por APK, consultar [publicar-apk-beta-android.md](./runbooks/publicar-apk-beta-android.md).
 
 ## Objetivo
 
@@ -98,17 +98,15 @@ APK esperado:
 
 ## Notas
 
-- La build `release` actual usa el `debug.keystore` configurado en `apps/mobile/android/app/build.gradle`.
-- Eso sirve para instalar y probar en un teléfono físico fuera de Play Store.
-- No es una configuración final para publicación en tienda.
-- El package versionado para la próxima ficha Android es `com.turnogestor.app`; el legacy `fashion.barberos.mobile` sólo figura en el último release QA histórico.
+- La beta directa publicada usa una firma no-debug, con keystore externo al repositorio.
+- El package publicado es `com.turnogestor.app`; el legacy `fashion.barberos.mobile` sólo figura en el último release QA histórico.
 - El flujo local de emulador sigue usando `adb reverse` y `http://127.0.0.1:4000/api` como fallback de desarrollo.
 
 ## Canal de distribución definido
 
-### Canal actual: QA interno por APK
+### Canal actual: beta directa por APK
 
-Mientras la variante release continúe firmada con `debug.keystore`, el APK se distribuye sólo por instalación directa a dispositivos autorizados del equipo. No debe publicarse, compartirse como descarga pública ni presentarse como build de tienda.
+La APK directa se usa para pilotos, QA en teléfonos reales y distribución controlada desde `https://turnogestor.com/apps/`. Cada entrega debe estar firmada con una clave beta o upload no-debug y publicarse con su SHA-256 conforme al [runbook APK beta](./runbooks/publicar-apk-beta-android.md). No es el canal definitivo para clientes finales.
 
 Cada entrega interna debe registrar:
 
@@ -126,7 +124,7 @@ El primer canal oficial será Google Play Internal Testing. Después de validarl
 Antes de subir a Play Console se requiere:
 
 1. configurar Play App Signing y una upload key release fuera del repositorio;
-2. retirar `debug.keystore` de la variante release;
+2. mantener la firma release no-debug y custodiar la upload key fuera del repositorio;
 3. incrementar `versionCode` en cada entrega;
 4. generar un Android App Bundle (`.aab`) firmado;
 5. completar ficha, política de privacidad, Data safety y acceso para revisión;
