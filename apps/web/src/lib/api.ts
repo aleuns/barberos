@@ -1,5 +1,7 @@
 import axios from 'axios';
 import { trustedDeviceHeaderName } from '@barberos/shared';
+import { getApiOrigin } from './marketingSite';
+import { resolveHostLandingSlug } from './publicLandingRouting';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:4000/api',
@@ -38,6 +40,10 @@ export function resolveAssetUrl(assetPath?: string | null) {
   }
 
   const baseURL = api.defaults.baseURL ?? window.location.origin;
+  if (!/^https?:\/\//.test(baseURL) && resolveHostLandingSlug(window.location.hostname)) {
+    return new URL(assetPath, getApiOrigin()).toString();
+  }
+
   const origin = /^https?:\/\//.test(baseURL) ? new URL(baseURL).origin : window.location.origin;
   return new URL(assetPath, origin).toString();
 }
