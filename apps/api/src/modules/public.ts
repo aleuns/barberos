@@ -7,7 +7,7 @@ import {
   publicBookingAvailabilityQuerySchema,
   publicBookingConfirmationSchema,
   publicBookingHoldCreateSchema,
-  publicBookingRequestCreateSchema,
+  publicPendingTurnoCreateSchema,
   publicWhatsappLeadCreateSchema,
   isValidWhatsappPhone,
 } from '@barberos/shared';
@@ -17,7 +17,6 @@ import { sendMail } from '../lib/mail';
 import {
   createPublicBookingHold,
   createPublicPendingBooking,
-  createPublicBookingRequest,
   createPublicWhatsappLead,
   confirmPublicAutoBooking,
   getPublicAvailability,
@@ -551,7 +550,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
 
     try {
       if (!isHoldConfirmation) {
-        const input = publicBookingRequestCreateSchema.parse(rawInput);
+        const input = publicPendingTurnoCreateSchema.parse(rawInput);
         const booking = await createPublicPendingBooking({
           landing,
           serviceId: input.serviceId,
@@ -644,78 +643,6 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         return reply.badRequest(error.message);
       }
       return reply.conflict(error instanceof Error ? error.message : 'No pudimos confirmar la reserva pública.');
-    }
-  });
-
-  app.post('/public/landing/by-slug/:slug/booking-requests', async (request, reply) => {
-    const params = request.params as { slug?: string };
-    const parsedSlug = landingSlugSchema.safeParse(params.slug ?? '');
-
-    if (!parsedSlug.success) {
-      return reply.notFound('Landing no encontrada');
-    }
-
-    const rateLimit = consumePublicRateLimit('booking-requests', getPublicClientKey(request, parsedSlug.data));
-    if (!rateLimit.allowed) {
-      reply.header('Retry-After', rateLimit.retryAfterSeconds);
-      return reply.code(429).send({
-        error: 'RATE_LIMITED',
-        message: 'Hay demasiadas solicitudes desde esta conexión. Intentá nuevamente en unos minutos.',
-      });
-    }
-
-    const input = publicBookingRequestCreateSchema.parse(request.body ?? {});
-    const landing = await loadPublicLandingContext(parsedSlug.data);
-    if (!isPublishedLanding(landing)) {
-      return reply.notFound('Landing no encontrada');
-    }
-
-    if (!await isPublicBookingEnabled(landing)) {
-      return reply.forbidden('La landing no tiene reservas públicas habilitadas.');
-    }
-
-    try {
-      const result = await createPublicBookingRequest({
-        landing,
-        serviceId: input.serviceId,
-        serviceIds: input.serviceIds,
-        sucursalId: input.sucursalId,
-        barberId: input.barberId,
-        requestedStartsAt: new Date(input.requestedStartsAt),
-        customerName: input.customerName,
-        customerPhone: input.customerPhone,
-        customerEmail: input.customerEmail || null,
-        message: input.message || null,
-        acceptsTransactionalNotifications: input.acceptsTransactionalNotifications,
-        acceptsMarketingNotifications: input.acceptsMarketingNotifications,
-        preferredChannel: input.preferredChannel ?? null,
-        anyBarber: input.anyBarber,
-      });
-
-      return reply.code(201).send({
-        request: {
-          id: result.request.id,
-          customerName: result.request.customerName,
-          status: result.request.status,
-          requestedStartsAt: result.request.requestedStartsAt,
-          requestedEndsAt: result.request.requestedEndsAt,
-          publicRef: result.request.publicRef,
-          publicRefExpiresAt: result.request.publicRefExpiresAt,
-          whatsappHandoffStatus: result.request.whatsappHandoffStatus,
-        },
-        branch: {
-          sucursalId: result.availability.branch.id,
-          name: result.availability.branch.nombre,
-        },
-        service: result.availability.service,
-        services: result.availability.services,
-        handoff: result.handoff,
-      });
-    } catch (error) {
-      if (isPublicPhoneValidationMessage(error)) {
-        return reply.badRequest(error.message);
-      }
-      return reply.conflict(error instanceof Error ? error.message : 'No pudimos registrar la solicitud de turno.');
     }
   });
 

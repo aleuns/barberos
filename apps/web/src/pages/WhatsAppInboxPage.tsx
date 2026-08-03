@@ -28,16 +28,6 @@ type ThreadListItem = {
   unreadCount: number | null;
   assignedToUserId?: string | null;
   handoffReason?: string | null;
-  requestSummary?: {
-    publicBookingRequestId: string;
-    publicBookingRequestStatus: string;
-    requestedStartsAt: string;
-    serviceName: string;
-    professionalName: string | null;
-    branchName: string | null;
-    customerName: string;
-    customerPhone: string | null;
-  } | null;
   appointmentSummary?: {
     turnoId: string;
     appointmentStatus: string;
@@ -119,7 +109,6 @@ type ThreadDetailResponse = {
     bookingSession: {
       id: string;
       state: BookingSessionState;
-      createdPublicBookingRequestId: string | null;
       createdTurnoId: string | null;
       selectedSucursalId: string | null;
       customerName: string | null;
@@ -251,35 +240,6 @@ function formatRelativeRequestMoment(value: string | null) {
   }
 
   return `${new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(date)} ${time}`;
-}
-
-function resolveRequestStatusLabel(status: string | null | undefined) {
-  switch (status) {
-    case 'PENDING':
-      return 'Pendiente';
-    case 'APPROVED':
-      return 'Aprobada';
-    case 'CANCELLED':
-      return 'Cancelada';
-    case 'WAITING_WHATSAPP_CONFIRMATION':
-      return 'Esperando confirmación';
-    default:
-      return status ?? 'Sin estado';
-  }
-}
-
-function resolveRequestStatusTone(status: string | null | undefined) {
-  switch (status) {
-    case 'PENDING':
-    case 'WAITING_WHATSAPP_CONFIRMATION':
-      return 'border-amber-200 bg-amber-50 text-amber-900';
-    case 'APPROVED':
-      return 'border-emerald-200 bg-emerald-50 text-emerald-900';
-    case 'CANCELLED':
-      return 'border-stone-200 bg-stone-100 text-stone-700';
-    default:
-      return 'border-stone-200 bg-stone-50 text-stone-700';
-  }
 }
 
 function resolveAppointmentStatusLabel(status: string | null | undefined) {
@@ -414,18 +374,6 @@ function resolveOperationalBadge(thread: ThreadListItem) {
     return { label: 'TURNO', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
   }
 
-  if (thread.channel === 'LANDING_ASSISTANT' && thread.requestSummary) {
-    if (thread.mode === 'HANDOFF_REQUESTED' || thread.mode === 'HUMAN_ACTIVE') {
-      return { label: 'HUMANO', className: 'border-amber-200 bg-amber-50 text-amber-900' };
-    }
-
-    if (thread.mode === 'RESOLVED') {
-      return { label: 'RESUELTA', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
-    }
-
-    return { label: 'SOLICITUD', className: 'border-sky-200 bg-sky-50 text-sky-900' };
-  }
-
   return resolveModeBadge(thread.mode);
 }
 
@@ -462,10 +410,6 @@ function resolveThreadOperationalLink(detail: ThreadDetailResponse | null) {
 
   if (detail.context.turno?.id) {
     return 'Turno';
-  }
-
-  if (detail.context.request?.id) {
-    return 'Solicitud';
   }
 
   return 'Sin turno';
@@ -558,11 +502,6 @@ function resolveThreadPreview(thread: ThreadListItem) {
     return `Turno confirmado · ${thread.appointmentSummary.serviceName} · ${formatRelativeRequestMoment(thread.appointmentSummary.startsAt)}`;
   }
 
-  if (thread.channel === 'LANDING_ASSISTANT' && thread.requestSummary) {
-    const status = thread.requestSummary.publicBookingRequestStatus === 'APPROVED' ? 'Solicitud creada' : 'Solicitud pendiente';
-    return `${status} para ${formatRelativeRequestMoment(thread.requestSummary.requestedStartsAt)}`;
-  }
-
   if (thread.channel === 'LANDING_ASSISTANT' && (thread.mode === 'HANDOFF_REQUESTED' || thread.mode === 'HUMAN_ACTIVE')) {
     return 'Quiere hablar con el negocio';
   }
@@ -585,19 +524,15 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
     : detail.context.bookingSession?.customerName || detail.thread.displayName || 'Sin cliente vinculado';
   const clienteTelefono = detail.context.cliente?.telefono || detail.context.bookingSession?.customerPhone || detail.thread.participantPhone || 'Sin teléfono';
   const clienteEmail = detail.context.cliente?.email || 'Sin email';
-  const operationService = detail.context.turno?.servicio.nombre || detail.context.request?.service.nombre || 'Sin servicio asociado';
+  const operationService = detail.context.turno?.servicio.nombre || 'Sin servicio asociado';
   const operationDate = detail.context.turno
     ? `${formatAbsoluteDate(detail.context.turno.fecha)} · ${detail.context.turno.horaInicio}`
-    : detail.context.request
-      ? formatAbsoluteDate(detail.context.request.requestedStartsAt)
-      : 'Sin fecha asociada';
-  const operationStatus = detail.context.turno?.estado || detail.context.request?.status || 'Sin estado';
+    : 'Sin fecha asociada';
+  const operationStatus = detail.context.turno?.estado || 'Sin estado';
   const operationBarber = detail.context.turno
     ? `${detail.context.turno.barbero.nombre} ${detail.context.turno.barbero.apellido}`
-    : detail.context.request?.barber
-      ? `${detail.context.request.barber.nombre} ${detail.context.request.barber.apellido}`
-      : 'Sin profesional';
-  const operationSucursal = detail.context.sucursal?.nombre || detail.context.request?.sucursal.nombre || detail.context.turno?.sucursal.nombre || 'Sin sucursal';
+    : 'Sin profesional';
+  const operationSucursal = detail.context.sucursal?.nombre || detail.context.turno?.sucursal.nombre || 'Sin sucursal';
 
   return (
     <div className="space-y-3">
@@ -621,18 +556,13 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
                 <p className="mt-1 text-sm text-stone-600">{clienteTelefono}</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">{detail.context.turno?.id ? 'Turno asociado' : 'Solicitud pública'}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Turno asociado</p>
                 <p className="mt-1 text-sm font-semibold text-ink">
-                  {detail.context.turno?.id ? 'Turno confirmado' : detail.context.request?.id ? 'Solicitud asociada' : 'Sin solicitud asociada'}
+                  {detail.context.turno?.id ? 'Turno asociado' : 'Sin turno asociado'}
                 </p>
                 {detail.context.turno ? (
                   <p className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveAppointmentStatusTone(detail.context.turno.estado)}`}>
                     {resolveAppointmentStatusLabel(detail.context.turno.estado)}
-                  </p>
-                ) : null}
-                {!detail.context.turno && detail.context.request ? (
-                  <p className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveRequestStatusTone(detail.context.request.status)}`}>
-                    {resolveRequestStatusLabel(detail.context.request.status)}
                   </p>
                 ) : null}
               </div>
@@ -1147,12 +1077,10 @@ export function WhatsAppInboxPage() {
                   sessionState: detail?.thread.id === thread.id ? detail.context.bookingSession?.state : null,
                 });
                 const modeBadge = resolveOperationalBadge(thread);
-                const requestStatusLabel = thread.requestSummary ? resolveRequestStatusLabel(thread.requestSummary.publicBookingRequestStatus) : null;
-                const requestStatusTone = thread.requestSummary ? resolveRequestStatusTone(thread.requestSummary.publicBookingRequestStatus) : null;
                 const appointmentStatusLabel = thread.appointmentSummary ? resolveAppointmentStatusLabel(thread.appointmentSummary.appointmentStatus) : null;
                 const appointmentStatusTone = thread.appointmentSummary ? resolveAppointmentStatusTone(thread.appointmentSummary.appointmentStatus) : null;
-                const cardDisplayName = thread.appointmentSummary?.customerName || thread.requestSummary?.customerName || thread.displayName || thread.participantPhone || 'Visitante landing';
-                const cardPhone = thread.appointmentSummary?.customerPhone || thread.requestSummary?.customerPhone || thread.participantPhone || thread.participantNormalizedPhone || '';
+                const cardDisplayName = thread.appointmentSummary?.customerName || thread.displayName || thread.participantPhone || 'Visitante landing';
+                const cardPhone = thread.appointmentSummary?.customerPhone || thread.participantPhone || thread.participantNormalizedPhone || '';
 
                 return (
                   <button
@@ -1177,18 +1105,11 @@ export function WhatsAppInboxPage() {
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
                           <span>{formatCompactTime(thread.lastMessageAt) || 'Sin hora'}</span>
                           {thread.appointmentSummary
-                            ? <span>Turno confirmado</span>
-                            : thread.requestSummary
-                              ? <span>Solicitud</span>
-                              : <span>{detail?.thread.id === thread.id ? resolveThreadOperationalLink(detail) : 'Sin turno'}</span>}
+                            ? <span>Turno asociado</span>
+                            : <span>{detail?.thread.id === thread.id ? resolveThreadOperationalLink(detail) : 'Sin turno'}</span>}
                           {appointmentStatusLabel ? (
                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${appointmentStatusTone}`}>
                               {appointmentStatusLabel}
-                            </span>
-                          ) : null}
-                          {requestStatusLabel ? (
-                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${requestStatusTone}`}>
-                              {requestStatusLabel}
                             </span>
                           ) : null}
                         </div>
@@ -1197,7 +1118,7 @@ export function WhatsAppInboxPage() {
                         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${modeBadge.className}`}>
                           {modeBadge.label}
                         </span>
-                        {!thread.requestSummary && !thread.appointmentSummary ? (
+                        {!thread.appointmentSummary ? (
                           <>
                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] ${resolveResolutionTone(thread.resolutionStatus)}`}>
                               {resolveResolutionLabel(thread.resolutionStatus)}
@@ -1229,11 +1150,6 @@ export function WhatsAppInboxPage() {
                 {detail?.context.turno ? (
                   <p className="mt-2 text-xs font-medium text-stone-600">
                     Turno confirmado · {detail.context.turno.servicio.nombre} · {formatRelativeRequestMoment(`${detail.context.turno.fecha.slice(0, 10)}T${detail.context.turno.horaInicio}:00.000Z`)}
-                  </p>
-                ) : null}
-                {!detail?.context.turno && detail?.context.request ? (
-                  <p className="mt-2 text-xs font-medium text-stone-600">
-                    Solicitud {resolveRequestStatusLabel(detail.context.request.status).toLowerCase()} · {detail.context.request.service.nombre} · {formatRelativeRequestMoment(detail.context.request.requestedStartsAt)}
                   </p>
                 ) : null}
                 {refreshingDetail ? (

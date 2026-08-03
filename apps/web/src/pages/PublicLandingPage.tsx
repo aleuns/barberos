@@ -234,32 +234,6 @@ type PublicBookingResponse = {
   } | null;
 };
 
-type PublicBookingRequestResponse = {
-  request: {
-    id: string;
-    status: string;
-    requestedStartsAt: string;
-    requestedEndsAt: string;
-    publicRef?: string | null;
-    publicRefExpiresAt?: string | null;
-    whatsappHandoffStatus?: string | null;
-  };
-  branch: {
-    sucursalId: string;
-    name: string;
-  };
-  service: PublicLandingResponse['services'][number];
-  services: PublicLandingResponse['services'];
-  handoff?: {
-    destination: 'ASSISTED';
-    publicRef: string;
-    expiresAt: string;
-    whatsappPhone: string;
-    whatsappMessage: string;
-    whatsappUrl: string | null;
-  } | null;
-};
-
 type PublicBookingLeadResponse = {
   lead: {
     id: string;
@@ -292,8 +266,6 @@ type CustomerForm = {
   acceptsTransactionalNotifications: boolean;
   acceptsMarketingNotifications: boolean;
 };
-
-type PublicBookingWhatsappHandoff = NonNullable<PublicBookingRequestResponse['handoff']>;
 
 const INVALID_PUBLIC_PHONE_MESSAGE = 'Ingresá un número válido con código de país. Ejemplo: +54 9 291 123 4567.';
 
@@ -576,7 +548,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [selectedSlotKey, setSelectedSlotKey] = useState('');
   const [anyBarber, setAnyBarber] = useState(false);
-  const [bookingStep, setBookingStep] = useState<'selection' | 'confirm' | 'handoff'>('selection');
+  const [bookingStep, setBookingStep] = useState<'selection' | 'confirm'>('selection');
   const [mobileBookingStep, setMobileBookingStep] = useState<MobileBookingStep>('barber');
   const [availability, setAvailability] = useState<PublicAvailabilityResponse | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
@@ -586,7 +558,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
   const [submitting, setSubmitting] = useState(false);
   const [unavailableSlotsByDate, setUnavailableSlotsByDate] = useState<Record<string, PublicBookingUnavailableSlot[]>>({});
   const [customer, setCustomer] = useState<CustomerForm>(() => createEmptyCustomerForm(settings));
-  const [whatsappHandoff, setWhatsappHandoff] = useState<PublicBookingWhatsappHandoff | null>(null);
 
   const selectedBranch = useMemo(
     () => bookableBranches.find((branch) => branch.sucursalId === selectedBranchId) ?? bookableBranches[0] ?? null,
@@ -892,7 +863,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     setAvailabilityError(null);
     setUnavailableSlotsByDate({});
     setCustomer(createEmptyCustomerForm(settings));
-    setWhatsappHandoff(null);
   }
 
   function validateCustomerPhone() {
@@ -1352,63 +1322,6 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
     );
   }
 
-  function renderWhatsappHandoffStep() {
-    if (!whatsappHandoff) {
-      return null;
-    }
-
-    const handoffUrl = isValidWhatsappHandoffUrl(whatsappHandoff.whatsappUrl)
-      ? whatsappHandoff.whatsappUrl
-      : null;
-
-    return (
-      <div className="rounded-[1.5rem] border border-white/10 bg-white/5 p-5">
-        <p className="text-xs uppercase tracking-[0.18em] text-white/45">Continuidad</p>
-        <h3 className="mt-3 text-2xl font-semibold text-white">Confirmá tu solicitud por WhatsApp</h3>
-        <p className="mt-3 max-w-2xl text-sm leading-7 text-white/80">
-          Te preparamos un mensaje con el resumen de tu turno. Revisalo y tocá Enviar en WhatsApp para que el negocio reciba tu solicitud.
-        </p>
-
-        <div className="mt-4 rounded-[1.25rem] border border-white/10 bg-[#171513] p-4">
-          <p className="text-xs uppercase tracking-[0.18em] text-white/45">Código</p>
-          <p className="mt-2 text-lg font-semibold text-white">{whatsappHandoff.publicRef}</p>
-          <p className="mt-2 text-sm text-white/70 whitespace-pre-line">{whatsappHandoff.whatsappMessage}</p>
-        </div>
-
-        <div className="mt-5 flex flex-wrap gap-3">
-          {handoffUrl ? (
-            <a
-              href={handoffUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-full px-5 py-3 text-sm font-semibold text-white"
-              style={{ backgroundColor: primaryColor }}
-            >
-              Enviar por WhatsApp
-            </a>
-          ) : (
-            <div className="space-y-2">
-              <span
-                className="inline-flex rounded-full px-5 py-3 text-sm font-semibold text-white opacity-45"
-                style={{ backgroundColor: primaryColor }}
-              >
-                Enviar por WhatsApp
-              </span>
-              <p className="text-sm text-rose-200">No pudimos preparar el enlace de WhatsApp. Probá nuevamente o contactá al negocio.</p>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setBookingStep('selection')}
-            className="rounded-full border border-white/10 px-5 py-3 text-sm font-semibold text-white"
-          >
-            Volver a editar
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   async function handleSubmitBooking() {
     if (!selectedService || !selectedBranch || selectedServices.length === 0 || !selectedSlot || !hasRequiredCustomerFields()) {
       return;
@@ -1467,7 +1380,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         return;
       }
 
-      if (activeMode === 'CALENDAR_REQUEST') {
+      {
         const bookingResponse = await api.post<PublicBookingResponse>(`/public/landing/by-slug/${data.account.publicSlug}/bookings`, {
           serviceId: selectedService.serviceId,
           serviceIds: selectedServiceIds,
@@ -1484,52 +1397,22 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
           anyBarber,
         });
 
-        setSuccessMessage(`Reserva recibida para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Quedó pendiente de aprobación por la barbería.`);
-        resetBookingSelection();
-        return;
-      }
+        const businessWhatsappUrl = usesBusinessWhatsappAtEnd
+          ? buildBusinessWhatsappConversationUrl({
+              dateLabel: bookingResponse.data.turno.date,
+              timeLabel: bookingResponse.data.turno.horaInicio,
+            })
+          : null;
 
-      const requestResponse = await api.post<PublicBookingRequestResponse>(`/public/landing/by-slug/${data.account.publicSlug}/booking-requests`, {
-        serviceId: selectedService.serviceId,
-        serviceIds: selectedServiceIds,
-        sucursalId: selectedBranch.sucursalId,
-        barberId: selectedSlot.professionalId,
-        requestedStartsAt: selectedSlot.startsAtUtc,
-        customerName: customer.customerName,
-        customerPhone: customer.customerPhone,
-        customerEmail: customer.customerEmail || null,
-        message: customer.message || null,
-        acceptsTransactionalNotifications: customer.acceptsTransactionalNotifications,
-        acceptsMarketingNotifications: customer.acceptsMarketingNotifications,
-        preferredChannel: null,
-        anyBarber,
-      });
-
-      if (usesAssistedWhatsappFlow && requestResponse.data.handoff) {
-        if (requestResponse.data.handoff.whatsappUrl && !isValidWhatsappHandoffUrl(requestResponse.data.handoff.whatsappUrl)) {
-          console.warn('Public booking handoff returned an invalid WhatsApp URL.', requestResponse.data.handoff.whatsappUrl);
+        if (usesBusinessWhatsappAtEnd && businessWhatsappUrl) {
+          openWhatsappUrl(businessWhatsappUrl);
+          setSuccessMessage(`Reserva recibida para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Quedó pendiente de aprobación por la barbería. Te abrimos WhatsApp para continuar la conversación.`);
+        } else {
+          setSuccessMessage(`Reserva recibida para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Quedó pendiente de aprobación por la barbería.`);
         }
-        setWhatsappHandoff(requestResponse.data.handoff);
-        setBookingStep('handoff');
-        setSuccessMessage(null);
-        return;
-      }
-
-      const businessWhatsappUrl = usesBusinessWhatsappAtEnd
-        ? buildBusinessWhatsappConversationUrl({
-            publicRef: requestResponse.data.request.publicRef ?? null,
-          })
-        : null;
-
-      if (usesBusinessWhatsappAtEnd && businessWhatsappUrl) {
-        openWhatsappUrl(businessWhatsappUrl);
-        setSuccessMessage('Solicitud enviada. Te abrimos WhatsApp para continuar la conversación con el negocio.');
         resetBookingSelection();
         return;
       }
-
-      setSuccessMessage('Solicitud enviada. Quedó pendiente de aprobación por la barbería.');
-      resetBookingSelection();
     } catch (error: unknown) {
       const message = typeof error === 'object' && error !== null && 'response' in error
         ? ((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? null)
@@ -1612,7 +1495,7 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
       </div>
 
       <div className="mt-5 space-y-4">
-        {bookingStep === 'selection' ? renderSelectionStep() : bookingStep === 'confirm' ? renderConfirmationStep() : renderWhatsappHandoffStep()}
+        {bookingStep === 'selection' ? renderSelectionStep() : renderConfirmationStep()}
       </div>
     </div>
   );

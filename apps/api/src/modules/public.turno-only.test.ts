@@ -1,0 +1,412 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import bcrypt from 'bcryptjs';
+import { buildServer } from '../server';
+import { prisma } from '../lib/prisma';
+import { handleAccountWhatsAppBookingAssistantInbound } from '../services/whatsapp-booking-assistant.service';
+import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
+import { updateLandingAssistantPlatformConfig } from '../services/landing-assistant-config.service';
+import { systemSettingsService } from '../services/system-settings.service';
+
+type Fixture = {
+  accountId: string;
+  barberiaId: string;
+  sucursalId: string;
+  ownerId: string;
+  ownerEmail: string;
+  barberoId: string;
+  serviceId: string;
+  slug: string;
+};
+
+function futureSlot(daysAhead = 10) {
+  const value = new Date();
+  value.setUTCDate(value.getUTCDate() + daysAhead);
+  value.setUTCHours(15, 0, 0, 0);
+  return value;
+}
+
+async function createFixture(): Promise<Fixture> {
+  const suffix = `public-turno-only-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const owner = await prisma.usuario.create({
+    data: {
+      nombre: 'Owner',
+      apellido: suffix,
+      email: `owner-${suffix}@example.com`,
+      passwordHash: await bcrypt.hash('Segura1234!Aa', 10),
+    },
+  });
+  const account = await prisma.cuenta.create({
+    data: {
+      ownerId: owner.id,
+      plan: 'MULTI_BRANCH',
+      businessName: `Cuenta ${suffix}`,
+      phone: '5491111111111',
+      countryCode: 'AR',
+      slug: `cuenta-${suffix}`,
+      subscription: {
+        create: {
+          plan: 'MULTI_BRANCH',
+          countryCode: 'AR',
+          status: 'ACTIVE',
+          provider: 'MANUAL',
+          externalReference: `subscription-${suffix}`,
+        },
+      },
+    },
+  });
+  const barberia = await prisma.barberia.create({
+    data: {
+      cuentaId: account.id,
+      nombre: `Barberia ${suffix}`,
+      pais: 'Argentina',
+      sucursales: { create: { nombre: 'Sucursal Principal' } },
+      landingConfig: {
+        create: {
+          enabled: true,
+          bookingEnabled: true,
+          bookingMode: 'CALENDAR_AUTO',
+          bookingConfirmationMode: 'CALENDAR_AUTO',
+          bookingWhatsappDestination: 'ASSISTED',
+          whatsappAssistantEnabled: true,
+          slug: `landing-${suffix}`,
+          title: `Landing ${suffix}`,
+          publicEmail: `turnos-${suffix}@example.com`,
+          assistantConfigJson: { enabled: true },
+        },
+      },
+    },
+    include: { sucursales: true, landingConfig: true },
+  });
+  const sucursalId = barberia.sucursales[0]!.id;
+  await prisma.usuarioBarberia.create({ data: { usuarioId: owner.id, barberiaId: barberia.id, rol: 'OWNER' } });
+  const [barbero, service] = await Promise.all([
+    prisma.barbero.create({
+      data: {
+        barberiaId: barberia.id,
+        sucursalId,
+        nombre: 'Lucia',
+        apellido: 'Publica',
+        telefono: '5491111111112',
+        activeForPublicBooking: true,
+      },
+    }),
+    prisma.servicio.create({
+      data: {
+        barberiaId: barberia.id,
+        nombre: 'Corte público',
+        categoria: 'Cabello',
+        duracionMinutos: 30,
+        precio: 12000,
+      },
+    }),
+  ]);
+  await prisma.professionalService.create({ data: { barberiaId: barberia.id, professionalId: barbero.id, serviceId: service.id } });
+  await prisma.professionalAvailability.createMany({
+    data: Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      barberiaId: barberia.id,
+      professionalId: barbero.id,
+      dayOfWeek,
+      startTime: '09:00',
+      endTime: '18:00',
+    })),
+  });
+
+  return {
+    accountId: account.id,
+    barberiaId: barberia.id,
+    sucursalId,
+    ownerId: owner.id,
+    ownerEmail: owner.email,
+    barberoId: barbero.id,
+    serviceId: service.id,
+    slug: barberia.landingConfig!.slug,
+  };
+}
+
+async function cleanupFixture(fixture: Fixture) {
+  await prisma.appNotification.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.publicBookingAccessToken.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.publicBookingHold.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.whatsAppBookingSession.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.conversationMessage.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.conversationThread.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.whatsAppChannel.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.turno.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.cliente.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.professionalAvailability.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.professionalService.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.servicio.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barbero.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.landingConfig.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.sucursal.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.barberia.deleteMany({ where: { id: fixture.barberiaId } });
+  await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
+  await prisma.cuenta.deleteMany({ where: { id: fixture.accountId } });
+  await prisma.usuario.deleteMany({ where: { id: fixture.ownerId } });
+}
+
+function ownerAuthHeader(app: Awaited<ReturnType<typeof buildServer>>, fixture: Fixture) {
+  return {
+    authorization: `Bearer ${app.jwt.sign({
+      sub: fixture.ownerId,
+      email: fixture.ownerEmail,
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.sucursalId,
+      platformRole: 'USER',
+    })}`,
+  };
+}
+
+function bookingPayload(fixture: Fixture, requestedStartsAt: Date) {
+  return {
+    serviceId: fixture.serviceId,
+    sucursalId: fixture.sucursalId,
+    barberId: fixture.barberoId,
+    requestedStartsAt: requestedStartsAt.toISOString(),
+    customerName: 'Camila Turno',
+    customerPhone: '2915044843',
+    customerEmail: 'camila@example.com',
+    acceptsTransactionalNotifications: true,
+    acceptsMarketingNotifications: false,
+  };
+}
+
+type AssistantResponse = {
+  conversation: {
+    id: string;
+    sessionToken: string;
+    metadata: { booking?: { step?: string } | null; publicTurnoId?: string | null };
+  };
+  messages: Array<{ direction: string; quickActions: Array<{ id: string; label: string }> }>;
+};
+
+function firstBookingAction(response: AssistantResponse) {
+  const message = [...response.messages].reverse().find((item) => item.direction === 'OUTBOUND' && item.quickActions.some((action) => action.id !== 'HUMAN'));
+  const action = message?.quickActions.find((item) => item.id !== 'HUMAN');
+  assert.ok(action, 'Brisa debe ofrecer la próxima acción de reserva.');
+  return action.label;
+}
+
+test.afterEach(() => {
+  resetPublicRateLimiterForTests();
+});
+
+test('landing automática confirma Turno, emite token Turno-only y el portal lo cancela', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const startsAt = futureSlot();
+    const holdResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/booking-holds`,
+      payload: { serviceId: fixture.serviceId, sucursalId: fixture.sucursalId, barberId: fixture.barberoId, startsAt: startsAt.toISOString() },
+    });
+    assert.equal(holdResponse.statusCode, 201);
+    const holdId = (holdResponse.json() as { hold: { id: string } }).hold.id;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/bookings`,
+      payload: { ...bookingPayload(fixture, startsAt), holdId },
+    });
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as { turno: { id: string } };
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turno.id } });
+    assert.equal(turno.estado, 'CONFIRMADO');
+    assert.equal(turno.source, 'PUBLIC_LANDING');
+
+    const token = await prisma.publicBookingAccessToken.findFirstOrThrow({ where: { turnoId: turno.id } });
+    assert.equal(token.turnoId, turno.id);
+    assert.deepEqual(Object.keys(token).filter((key) => key.endsWith('RequestId')), []);
+
+    const rawToken = await prisma.$transaction((tx) => import('../services/public-booking-access').then(({ issuePublicBookingCustomerPortalToken }) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      turnoId: turno.id,
+    })));
+    const portalResponse = await app.inject({ method: 'GET', url: `/api/public/booking-access/${rawToken.rawToken}` });
+    assert.equal(portalResponse.statusCode, 200);
+    assert.equal(portalResponse.json().booking.turnoId, turno.id);
+    assert.equal((await app.inject({ method: 'POST', url: `/api/public/booking-access/${rawToken.rawToken}/confirm` })).statusCode, 409);
+    assert.equal((await app.inject({ method: 'POST', url: `/api/public/booking-access/${rawToken.rawToken}/cancel` })).statusCode, 200);
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } })).estado, 'CANCELADO');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('landing con aprobación crea Turno pendiente y notificación que abre Agenda', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await prisma.landingConfig.update({ where: { barberiaId: fixture.barberiaId }, data: { bookingMode: 'CALENDAR_REQUEST', bookingConfirmationMode: 'CALENDAR_REQUEST' } });
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/bookings`,
+      payload: bookingPayload(fixture, futureSlot(11)),
+    });
+    assert.equal(response.statusCode, 201);
+    const turnoId = (response.json() as { turno: { id: string; estado: string } }).turno.id;
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: turnoId } })).estado, 'PENDIENTE');
+    const notification = await prisma.appNotification.findFirstOrThrow({ where: { entityType: 'Turno', entityId: turnoId } });
+    assert.equal(notification.targetUrl, `/app/turnos?turnoId=${turnoId}`);
+
+    const agendaResponse = await app.inject({ method: 'GET', url: `/api/turnos?estado=PENDIENTE`, headers: ownerAuthHeader(app, fixture) });
+    assert.equal(agendaResponse.statusCode, 200);
+    assert.match(agendaResponse.body, new RegExp(turnoId));
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('Brisa conserva conversaciones generales sin Turno y serializa sólo publicTurnoId en reservas', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await updateLandingAssistantPlatformConfig({
+      config: { assistantEnabledGlobally: true },
+      actorUserId: fixture.ownerId,
+    });
+    const created = await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} });
+    assert.equal(created.statusCode, 201);
+    const initial = created.json() as { conversation: { id: string; sessionToken: string } };
+    const general = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${initial.conversation.id}/messages`,
+      payload: { sessionToken: initial.conversation.sessionToken, text: 'Hola, ¿cuáles son los horarios?' },
+    });
+    assert.equal(general.statusCode, 200);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+
+    const bookingConversation = (await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} })).json() as AssistantResponse;
+    const send = async (text: string) => (await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${bookingConversation.conversation.id}/messages`,
+      payload: { sessionToken: bookingConversation.conversation.sessionToken, text },
+    })).json() as AssistantResponse;
+
+    let response = await send('Reservar turno');
+    for (let attempts = 0; response.conversation.metadata.booking?.step !== 'AWAITING_DATE' && attempts < 3; attempts += 1) {
+      response = await send(firstBookingAction(response));
+    }
+    assert.equal(response.conversation.metadata.booking?.step, 'AWAITING_DATE');
+    response = await send(futureSlot(12).toISOString().slice(0, 10));
+    assert.equal(response.conversation.metadata.booking?.step, 'AWAITING_SLOT');
+    response = await send(firstBookingAction(response));
+    assert.equal(response.conversation.metadata.booking?.step, 'AWAITING_NAME');
+    response = await send('Camila Brisa');
+    assert.equal(response.conversation.metadata.booking?.step, 'AWAITING_PHONE');
+    response = await send('2915044844');
+
+    const turnoId = response.conversation.metadata.publicTurnoId;
+    assert.ok(turnoId);
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: turnoId } })).source, 'PUBLIC_LANDING');
+    assert.deepEqual(Object.keys(response.conversation.metadata).filter((key) => key.endsWith('RequestId')), []);
+  } finally {
+    await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('WhatsApp general no crea Turno y una sesión de confirmación concreta crea un Turno', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    const channel = await prisma.whatsAppChannel.create({ data: { ownerType: 'ACCOUNT', useCase: 'TENANT_BOOKING', provider: 'META_CLOUD', status: 'CONECTADO', accountId: fixture.accountId, barberiaId: fixture.barberiaId, phoneNumberId: `phone-${Date.now()}`, wabaId: `waba-${Date.now()}` } });
+    const generalThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'META_CLOUD', whatsappChannelId: channel.id, externalContactKey: `general-${Date.now()}`, externalContactId: '5492915044843', displayName: 'General', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
+    await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: generalThread.id, inboundMessageId: `general-${Date.now()}`, phoneNumber: '2915044843', whatsappContactId: '5492915044843', waId: '5492915044843', displayName: 'General', text: 'hola', occurredAt: new Date() });
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+
+    const bookingThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'META_CLOUD', whatsappChannelId: channel.id, externalContactKey: `booking-${Date.now()}`, externalContactId: '5492915044844', displayName: 'Camila', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
+    const startsAt = futureSlot(13);
+    await prisma.whatsAppBookingSession.create({ data: { threadId: bookingThread.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, whatsappChannelId: channel.id, customerWaId: '5492915044844', customerPhone: '2915044844', customerName: 'Camila WhatsApp', state: 'ASKING_CONFIRMATION', selectedSucursalId: fixture.sucursalId, selectedServiceId: fixture.serviceId, selectedProfessionalId: fixture.barberoId, selectedSlotStart: startsAt, selectedSlotEnd: new Date(startsAt.getTime() + 30 * 60_000), metadataJson: { confirmationStage: 'ASKING_CONFIRMATION' } } });
+    await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: bookingThread.id, inboundMessageId: `booking-${Date.now()}`, phoneNumber: '2915044844', whatsappContactId: '5492915044844', waId: '5492915044844', displayName: 'Camila WhatsApp', text: 'confirmar', occurredAt: new Date() });
+    await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: bookingThread.id, inboundMessageId: `booking-confirm-${Date.now()}`, phoneNumber: '2915044844', whatsappContactId: '5492915044844', waId: '5492915044844', displayName: 'Camila WhatsApp', text: 'confirmar', occurredAt: new Date() });
+    const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: bookingThread.id } });
+    assert.equal(session.state, 'BOOKING_CREATED');
+    assert.ok(session.createdTurnoId);
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: session.createdTurnoId! } })).estado, 'CONFIRMADO');
+
+    const managementThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'META_CLOUD', whatsappChannelId: channel.id, externalContactKey: `manage-${Date.now()}`, externalContactId: '5492915044844', displayName: 'Camila', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
+    const managementInput = {
+      whatsappChannelId: channel.id,
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      threadId: managementThread.id,
+      phoneNumber: '2915044844',
+      whatsappContactId: '5492915044844',
+      waId: '5492915044844',
+      displayName: 'Camila WhatsApp',
+      occurredAt: new Date(),
+    };
+    await handleAccountWhatsAppBookingAssistantInbound({ ...managementInput, inboundMessageId: `manage-${Date.now()}`, text: 'reservar' });
+    await handleAccountWhatsAppBookingAssistantInbound({ ...managementInput, inboundMessageId: `manage-cancel-${Date.now()}`, text: 'cancelar' });
+    await handleAccountWhatsAppBookingAssistantInbound({ ...managementInput, inboundMessageId: `manage-confirm-${Date.now()}`, text: 'confirmar' });
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: session.createdTurnoId! } })).estado, 'CANCELADO');
+
+    const originalStartsAt = futureSlot(16);
+    const originalTurno = await prisma.turno.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        clienteId: (await prisma.turno.findUniqueOrThrow({ where: { id: session.createdTurnoId! } })).clienteId,
+        barberoId: fixture.barberoId,
+        servicioId: fixture.serviceId,
+        fecha: originalStartsAt,
+        horaInicio: '15:00',
+        horaFin: '15:30',
+        source: 'PUBLIC_LANDING',
+        estado: 'CONFIRMADO',
+      },
+    });
+    const replacementStartsAt = futureSlot(17);
+    const changeThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'META_CLOUD', whatsappChannelId: channel.id, externalContactKey: `change-${Date.now()}`, externalContactId: '5492915044844', displayName: 'Camila', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
+    await prisma.whatsAppBookingSession.create({
+      data: {
+        threadId: changeThread.id,
+        accountId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        whatsappChannelId: channel.id,
+        customerWaId: '5492915044844',
+        customerPhone: '2915044844',
+        customerName: 'Camila WhatsApp',
+        state: 'ASKING_CONFIRMATION',
+        selectedSucursalId: fixture.sucursalId,
+        selectedServiceId: fixture.serviceId,
+        selectedProfessionalId: fixture.barberoId,
+        selectedSlotStart: replacementStartsAt,
+        selectedSlotEnd: new Date(replacementStartsAt.getTime() + 30 * 60_000),
+        metadataJson: {
+          existingBookingActionMode: 'CHANGE',
+          existingBookingChangeTurnoId: originalTurno.id,
+          existingBookingTurnoId: originalTurno.id,
+          existingBookingStartsAt: originalStartsAt.toISOString(),
+          existingBookingEndsAt: new Date(originalStartsAt.getTime() + 30 * 60_000).toISOString(),
+          existingBookingBranchName: 'Sucursal principal',
+          existingBookingServiceName: 'Corte',
+          existingBookingProfessionalName: 'Barbero',
+          existingBookingSubjectLabel: 'Tu turno:',
+          selectedDate: replacementStartsAt.toISOString().slice(0, 10),
+        },
+      },
+    });
+    await handleAccountWhatsAppBookingAssistantInbound({ ...managementInput, threadId: changeThread.id, inboundMessageId: `change-confirm-${Date.now()}`, text: 'confirmar' });
+    const changedSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: changeThread.id } });
+    assert.equal(changedSession.state, 'BOOKING_CREATED');
+    assert.ok(changedSession.createdTurnoId);
+    assert.notEqual(changedSession.createdTurnoId, originalTurno.id);
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: originalTurno.id } })).estado, 'CANCELADO');
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: changedSession.createdTurnoId! } })).estado, 'CONFIRMADO');
+  } finally {
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});

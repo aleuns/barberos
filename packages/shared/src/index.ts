@@ -1729,7 +1729,6 @@ export const MAX_BANNER_PHRASE_LENGTH = 90;
 export const publicBookingModeSchema = z.enum(['WHATSAPP', 'CALENDAR_REQUEST', 'CALENDAR_AUTO']);
 export const appointmentOverlapPolicySchema = z.enum(['BLOCK', 'WARN', 'ALLOW']);
 export const publicBookingBranchModeSchema = z.enum(['CHOOSE_BRANCH', 'DEFAULT_BRANCH', 'AUTO_BY_AVAILABILITY']);
-export const publicBookingRequestStatusSchema = z.enum(['WAITING_WHATSAPP_CONFIRMATION', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']);
 export const publicBookingHoldStatusSchema = z.enum(['ACTIVE', 'CONFIRMED', 'EXPIRED', 'CANCELLED']);
 export const publicBookingLeadStatusSchema = z.enum(['NEW', 'CONTACTED', 'CONVERTED', 'DISCARDED']);
 export const publicBookingWhatsappDestinationSchema = z.enum(['BUSINESS', 'ASSISTED']);
@@ -2258,7 +2257,7 @@ export const publicBookingConfirmationSchema = withPublicBookingServiceSelection
   preferredChannel: preferredContactChannelSchema.optional().nullable(),
 }, { required: false });
 
-export const publicBookingRequestCreateSchema = withPublicBookingServiceSelection({
+export const publicPendingTurnoCreateSchema = withPublicBookingServiceSelection({
   sucursalId: z.string().cuid(),
   barberId: z.string().cuid().optional().nullable(),
   requestedStartsAt: z.string().datetime(),

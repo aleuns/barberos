@@ -158,17 +158,18 @@ async function createFixture(): Promise<Fixture> {
     },
   });
 
-  await prisma.publicBookingRequest.create({
+  await prisma.turno.create({
     data: {
       barberiaId: ownerBarberia.id,
       sucursalId: ownerSucursal.id,
-      barberId: ownerBarberoProfile.id,
-      serviceId: ownerServicio.id,
-      customerId: ownerCliente.id,
-      customerName: `${ownerCliente.nombre} ${ownerCliente.apellido}`,
-      customerPhone: ownerCliente.telefono,
-      requestedStartsAt: fixtureDate,
-      requestedEndsAt: new Date(fixtureDate.getTime() + 45 * 60 * 1000),
+      clienteId: ownerCliente.id,
+      barberoId: ownerBarberoProfile.id,
+      servicioId: ownerServicio.id,
+      fecha: fixtureDate,
+      horaInicio: '11:00',
+      horaFin: '11:45',
+      source: 'PUBLIC_LANDING',
+      estado: 'PENDIENTE',
     },
   });
 
@@ -438,7 +439,6 @@ async function cleanupFixture(fixture: Fixture) {
   await prisma.referralPointLedger.deleteMany({ where: { description: { contains: fixture.suffix } } });
   await prisma.referral.deleteMany({ where: { OR: [{ referrerAccountId: { in: fixture.accountIds } }, { referredAccountId: { in: fixture.accountIds } }] } });
   await prisma.referralCode.deleteMany({ where: { code: { contains: fixture.suffix.toUpperCase() } } });
-  await prisma.publicBookingRequest.deleteMany({ where: { barberiaId: fixture.ownerBarberiaId } });
   await prisma.turno.deleteMany({ where: { barberiaId: fixture.ownerBarberiaId } });
   await prisma.venta.deleteMany({ where: { barberiaId: fixture.ownerBarberiaId } });
   await prisma.servicio.deleteMany({ where: { barberiaId: fixture.ownerBarberiaId } });
@@ -620,6 +620,9 @@ test('platform dashboard endpoints return aggregated superadmin metrics', async 
       assert.equal(typeof performance.items[0].publicBookingsCount, 'number');
       assert.equal(typeof performance.items[0].suggestedRisk, 'string');
     }
+    const ownerPerformance = performance.items.find((item: { accountId: string }) => item.accountId === fixture.accountIds[0]);
+    assert.ok(ownerPerformance);
+    assert.equal(ownerPerformance.publicBookingsCount, 1);
   } finally {
     await cleanupFixture(fixture);
     await app.close();

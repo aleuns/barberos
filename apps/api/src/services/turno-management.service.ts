@@ -15,12 +15,6 @@ const turnoCancellationInclude = {
     },
   },
   movimientoCaja: true,
-  approvedPublicBookingRequest: {
-    select: {
-      id: true,
-      customerName: true,
-    },
-  },
 } satisfies Prisma.TurnoInclude;
 
 export type TurnoCancellationRecord = Prisma.TurnoGetPayload<{

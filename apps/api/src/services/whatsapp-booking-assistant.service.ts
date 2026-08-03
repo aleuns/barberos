@@ -5,8 +5,7 @@ import { prisma } from '../lib/prisma';
 import { createAppointmentRequestUpdatedNotifications, createWhatsAppAssistantHandoffNotifications } from './notifications';
 import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
 import {
-  approvePublicBookingRequestToTurno,
-  createPublicBookingRequest,
+  createPublicPendingBooking,
   evaluateAssistantAutoConfirmEligibility,
   getPublicAvailability,
   getPublicBookingSettingsSnapshot,
@@ -64,22 +63,12 @@ type AssistantResumeIntent = 'CONTINUE' | 'RESTART' | 'CANCEL' | 'NONE';
 
 type SessionExpirationReason = 'INACTIVITY_TIMEOUT' | 'SELECTED_SLOT_TIMEOUT';
 
-type ExistingFutureBookingRecord = Prisma.PublicBookingRequestGetPayload<{
-  include: {
-    sucursal: { select: { id: true; nombre: true } };
-    service: { select: { id: true; nombre: true } };
-    barber: { select: { id: true; nombre: true; apellido: true } };
-    approvedTurno: { select: { id: true; fecha: true; horaInicio: true; estado: true; estadoAtencion: true } };
-  };
-}>;
-
 type ExistingFutureBookingSummary = {
   id: string;
   sourceId: string;
-  type: 'TURN' | 'PUBLIC_BOOKING_REQUEST';
+  type: 'TURN';
   status: string;
-  requestId: string | null;
-  turnoId: string | null;
+  turnoId: string;
   startsAt: Date;
   endsAt: Date;
   branchName: string;
@@ -87,14 +76,12 @@ type ExistingFutureBookingSummary = {
   professionalName: string;
   customerName: string | null;
   managementUrl: string | null;
-  managementRequestId: string | null;
   subjectLabel: string;
 };
 
 type ExistingFutureBookingLookup = {
   selectedBooking: ExistingFutureBookingSummary | null;
   existingFutureBookingsCount: number;
-  existingFutureRequestsCount: number;
 };
 
 type HandleAccountWhatsAppBookingAssistantInput = {
@@ -968,7 +955,8 @@ function appendAssistantObservation(existing: string | null | undefined, note: s
 
 function buildExistingBookingSummaryFromMetadata(metadata: Record<string, Prisma.JsonValue>) {
   if (
-    typeof metadata.existingBookingStartsAt !== 'string'
+    typeof metadata.existingBookingTurnoId !== 'string'
+    || typeof metadata.existingBookingStartsAt !== 'string'
     || typeof metadata.existingBookingBranchName !== 'string'
     || typeof metadata.existingBookingServiceName !== 'string'
     || typeof metadata.existingBookingProfessionalName !== 'string'
@@ -978,24 +966,13 @@ function buildExistingBookingSummaryFromMetadata(metadata: Record<string, Prisma
   }
 
   return {
-    id: typeof metadata.selectedExistingBookingId === 'string' ? metadata.selectedExistingBookingId : metadata.existingBookingRequestId as string ?? 'existing-booking',
-    sourceId: typeof metadata.existingBookingSourceId === 'string'
-      ? metadata.existingBookingSourceId
-      : typeof metadata.selectedExistingBookingId === 'string'
-        ? metadata.selectedExistingBookingId
-        : typeof metadata.existingBookingRequestId === 'string'
-          ? metadata.existingBookingRequestId
-          : typeof metadata.existingBookingTurnoId === 'string'
-            ? metadata.existingBookingTurnoId
-            : 'existing-booking',
-    type: metadata.existingBookingType === 'TURN' ? 'TURN' : 'PUBLIC_BOOKING_REQUEST',
+    id: metadata.existingBookingTurnoId,
+    sourceId: metadata.existingBookingTurnoId,
+    type: 'TURN',
     status: typeof metadata.existingBookingStatus === 'string'
       ? metadata.existingBookingStatus
-      : typeof metadata.existingBookingTurnoId === 'string'
-        ? 'CONFIRMADO'
-        : 'PENDING',
-    requestId: typeof metadata.existingBookingRequestId === 'string' ? metadata.existingBookingRequestId : null,
-    turnoId: typeof metadata.existingBookingTurnoId === 'string' ? metadata.existingBookingTurnoId : null,
+      : 'CONFIRMADO',
+    turnoId: metadata.existingBookingTurnoId,
     startsAt: new Date(metadata.existingBookingStartsAt),
     endsAt: typeof metadata.existingBookingEndsAt === 'string'
       ? new Date(metadata.existingBookingEndsAt)
@@ -1004,126 +981,18 @@ function buildExistingBookingSummaryFromMetadata(metadata: Record<string, Prisma
     serviceName: metadata.existingBookingServiceName,
     professionalName: metadata.existingBookingProfessionalName,
     customerName: typeof metadata.existingBookingCustomerName === 'string' ? metadata.existingBookingCustomerName : null,
-    managementUrl: typeof metadata.existingBookingPortalUrl === 'string' ? metadata.existingBookingPortalUrl : null,
-    managementRequestId: typeof metadata.existingBookingRequestId === 'string' ? metadata.existingBookingRequestId : null,
+    managementUrl: null,
     subjectLabel: metadata.existingBookingSubjectLabel,
   } satisfies ExistingFutureBookingSummary;
-}
-
-async function hydrateExistingFutureBookingManagementUrl(barberiaId: string, booking: ExistingFutureBookingSummary) {
-  if (!booking.managementRequestId) {
-    return booking;
-  }
-
-  return {
-    ...booking,
-    managementUrl: await issuePortalUrlForPublicBookingRequest(barberiaId, booking.managementRequestId),
-  } satisfies ExistingFutureBookingSummary;
-}
-
-async function requestExistingBookingChangeFromAssistant(params: {
-  barberiaId: string;
-  requestId: string;
-  selectedDate: string;
-  timeLabel: string;
-  occurredAt: Date;
-}) {
-  const existingRequest = await prisma.publicBookingRequest.findFirst({
-    where: {
-      id: params.requestId,
-      barberiaId: params.barberiaId,
-      status: { in: [...ACTIVE_FUTURE_PUBLIC_BOOKING_REQUEST_STATUSES] },
-      customerCancelledAt: null,
-    },
-    select: {
-      id: true,
-      status: true,
-      approvedTurnoId: true,
-      customerName: true,
-      requestedStartsAt: true,
-      barberiaId: true,
-      barberia: { select: { cuentaId: true } },
-    },
-  });
-
-  if (!existingRequest) {
-    throw new Error('No encontré una reserva activa para registrar el cambio.');
-  }
-
-  const currentTime = `${formatDateLabel(getLocalDateString(existingRequest.requestedStartsAt, DEFAULT_BUSINESS_TIME_ZONE))} ${existingRequest.requestedStartsAt.toISOString().slice(11, 16)}`;
-  const changeMessage = [
-    'Pedido de reprogramación recibido por WhatsApp ACCOUNT.',
-    `Turno actual: ${currentTime}.`,
-    `Nuevo horario pedido: ${formatDateLabel(params.selectedDate)} ${params.timeLabel}.`,
-  ].join('\n');
-
-  await prisma.publicBookingRequest.update({
-    where: { id: existingRequest.id },
-    data: {
-      status: existingRequest.approvedTurnoId ? existingRequest.status : 'PENDING',
-      customerChangeRequestedAt: params.occurredAt,
-      customerChangeRequestMessage: changeMessage,
-      customerChangeRequestedDatePreference: params.selectedDate,
-      customerChangeRequestedTimePreference: params.timeLabel,
-    },
-  });
-
-  await createAppointmentRequestUpdatedNotifications(prisma, {
-    barberiaId: existingRequest.barberiaId,
-    cuentaId: existingRequest.barberia.cuentaId,
-    requestId: existingRequest.id,
-    title: 'Cliente pidió cambiar su turno',
-    message: `${existingRequest.customerName} pidió por WhatsApp mover el turno de ${currentTime} a ${formatDateLabel(params.selectedDate)} ${params.timeLabel}.`,
-  });
-
-  await prisma.technicalAuditLog.create({
-    data: {
-      actorUserId: null,
-      action: 'WHATSAPP_BOOKING_EXISTING_CHANGE_REQUESTED',
-      entityType: 'PublicBookingRequest',
-      entityId: existingRequest.id,
-      metadataJson: {
-        selectedDate: params.selectedDate,
-        selectedTime: params.timeLabel,
-        occurredAt: params.occurredAt.toISOString(),
-      } satisfies Prisma.InputJsonValue,
-    },
-  });
 }
 
 async function loadExistingBookingActionTarget(params: {
   barberiaId: string;
   booking: ExistingFutureBookingSummary;
 }) {
-  const request = params.booking.requestId
-    ? await prisma.publicBookingRequest.findFirst({
+  const turno = await prisma.turno.findFirst({
         where: {
-          id: params.booking.requestId,
-          barberiaId: params.barberiaId,
-        },
-        select: {
-          id: true,
-          status: true,
-          customerName: true,
-          customerId: true,
-          customerPhone: true,
-          customerEmail: true,
-          sucursalId: true,
-          serviceId: true,
-          barberId: true,
-          requestedStartsAt: true,
-          requestedEndsAt: true,
-          approvedTurnoId: true,
-          barberia: { select: { cuentaId: true } },
-        },
-      })
-    : null;
-
-  const turnoId = request?.approvedTurnoId ?? params.booking.turnoId ?? null;
-  const turno = turnoId
-    ? await prisma.turno.findFirst({
-        where: {
-          id: turnoId,
+          id: params.booking.turnoId,
           barberiaId: params.barberiaId,
         },
         select: {
@@ -1140,36 +1009,31 @@ async function loadExistingBookingActionTarget(params: {
           fecha: true,
           horaInicio: true,
           horaFin: true,
+          barberia: { select: { cuentaId: true } },
         },
-      })
-    : null;
+      });
 
   return {
-    request,
     turno,
-    accountId: request?.barberia.cuentaId ?? null,
-    requestId: request?.id ?? params.booking.requestId ?? null,
-    turnoId: turno?.id ?? params.booking.turnoId ?? null,
-    sucursalId: request?.sucursalId ?? turno?.sucursalId ?? null,
-    serviceId: request?.serviceId ?? turno?.servicioId ?? null,
-    professionalId: request?.barberId ?? turno?.barberoId ?? null,
-    customerId: request?.customerId ?? turno?.clienteId ?? null,
+    accountId: turno?.barberia.cuentaId ?? null,
+    turnoId: turno?.id ?? null,
+    sucursalId: turno?.sucursalId ?? null,
+    serviceId: turno?.servicioId ?? null,
+    professionalId: turno?.barberoId ?? null,
+    customerId: turno?.clienteId ?? null,
   };
 }
 
 async function cancelExistingBookingAfterReplacement(params: {
   barberiaId: string;
-  accountId: string | null;
-  requestId: string | null;
-  turnoId: string | null;
+  turnoId: string;
   requestedByUserId?: string | null;
   reason: string;
-  replacementRequestId: string;
-  replacementTurnoId: string | null;
+  replacementTurnoId: string;
   occurredAt: Date;
 }) {
   await prisma.$transaction(async (tx) => {
-    if (params.turnoId) {
+    {
       const currentTurno = await tx.turno.findFirst({
         where: {
           id: params.turnoId,
@@ -1207,53 +1071,6 @@ async function cancelExistingBookingAfterReplacement(params: {
             entityType: 'Turno',
             entityId: currentTurno.id,
             metadataJson: {
-              replacementRequestId: params.replacementRequestId,
-              replacementTurnoId: params.replacementTurnoId,
-              occurredAt: params.occurredAt.toISOString(),
-            } satisfies Prisma.InputJsonValue,
-          },
-        });
-      }
-    }
-
-    if (params.requestId) {
-      const currentRequest = await tx.publicBookingRequest.findFirst({
-        where: {
-          id: params.requestId,
-          barberiaId: params.barberiaId,
-        },
-        select: {
-          id: true,
-          customerName: true,
-          requestedStartsAt: true,
-        },
-      });
-
-      if (currentRequest) {
-        await tx.publicBookingRequest.update({
-          where: { id: currentRequest.id },
-          data: {
-            status: 'CANCELLED',
-            customerCancelledAt: params.occurredAt,
-          },
-        });
-
-        await createAppointmentRequestUpdatedNotifications(tx, {
-          barberiaId: params.barberiaId,
-          cuentaId: params.accountId,
-          requestId: currentRequest.id,
-          title: 'Cliente reprogramó por WhatsApp',
-          message: `${currentRequest.customerName} reprogramó por WhatsApp la reserva de ${formatDateLabel(getLocalDateString(currentRequest.requestedStartsAt, DEFAULT_BUSINESS_TIME_ZONE))} ${currentRequest.requestedStartsAt.toISOString().slice(11, 16)}.`,
-        });
-
-        await tx.technicalAuditLog.create({
-          data: {
-            actorUserId: params.requestedByUserId ?? null,
-            action: 'WHATSAPP_BOOKING_EXISTING_REQUEST_REPLACED',
-            entityType: 'PublicBookingRequest',
-            entityId: currentRequest.id,
-            metadataJson: {
-              replacementRequestId: params.replacementRequestId,
               replacementTurnoId: params.replacementTurnoId,
               occurredAt: params.occurredAt.toISOString(),
             } satisfies Prisma.InputJsonValue,
@@ -1310,36 +1127,6 @@ async function cancelExistingBookingDirectly(params: {
       }
     }
 
-    if (target.requestId) {
-      await tx.publicBookingRequest.update({
-        where: { id: target.requestId },
-        data: {
-          status: 'CANCELLED',
-          customerCancelledAt: params.occurredAt,
-        },
-      });
-
-      await createAppointmentRequestUpdatedNotifications(tx, {
-        barberiaId: params.barberiaId,
-        cuentaId: params.accountId,
-        requestId: target.requestId,
-        title: 'Cliente canceló por WhatsApp',
-        message: `${params.booking.customerName ?? 'El cliente'} canceló por WhatsApp la reserva prevista para ${formatDateLabel(getLocalDateString(params.booking.startsAt, DEFAULT_BUSINESS_TIME_ZONE))} ${params.booking.startsAt.toISOString().slice(11, 16)}.`,
-      });
-
-      await tx.technicalAuditLog.create({
-        data: {
-          actorUserId: params.requestedByUserId ?? null,
-          action: 'WHATSAPP_BOOKING_EXISTING_CANCELLED',
-          entityType: 'PublicBookingRequest',
-          entityId: target.requestId,
-          metadataJson: {
-            turnoId: target.turnoId,
-            occurredAt: params.occurredAt.toISOString(),
-          } satisfies Prisma.InputJsonValue,
-        },
-      });
-    }
   });
 }
 
@@ -1347,7 +1134,6 @@ async function recordBookingStartDecision(params: {
   sessionId: string;
   input: HandleAccountWhatsAppBookingAssistantInput;
   existingFutureBookingsCount: number;
-  existingFutureRequestsCount: number;
   selectedExistingBookingId: string | null;
   action: 'SHOW_EXISTING_BOOKING_MENU' | 'START_NEW_BOOKING' | 'ASK_RESUME_ACTIVE_SESSION';
   bypassExistingBooking?: boolean;
@@ -1364,7 +1150,6 @@ async function recordBookingStartDecision(params: {
         waId: params.input.waId,
         normalizedPhone: normalizePhone(params.input.phoneNumber),
         existingFutureBookingsCount: params.existingFutureBookingsCount,
-        existingFutureRequestsCount: params.existingFutureRequestsCount,
         selectedExistingBookingId: params.selectedExistingBookingId,
         bypassExistingBooking: params.bypassExistingBooking ?? false,
         action: params.action,
@@ -1383,12 +1168,11 @@ async function presentExistingFutureBookingOffer(params: {
     return null;
   }
 
-  const booking = await hydrateExistingFutureBookingManagementUrl(params.input.barberiaId, selectedBooking);
+  const booking = selectedBooking;
   const updatedSession = await updateSessionState(params.session.id, {
     lastInboundAt: params.input.occurredAt,
     metadataJson: mergeSessionMetadata(params.session, {
       existingBookingOfferActive: true,
-      existingBookingRequestId: booking.requestId,
       existingBookingTurnoId: booking.turnoId,
       existingBookingPortalUrl: booking.managementUrl,
       existingBookingStartsAt: booking.startsAt.toISOString(),
@@ -1403,7 +1187,6 @@ async function presentExistingFutureBookingOffer(params: {
       existingBookingSourceId: booking.sourceId,
       selectedExistingBookingId: booking.id,
       existingFutureBookingsCount: params.bookingLookup.existingFutureBookingsCount,
-      existingFutureRequestsCount: params.bookingLookup.existingFutureRequestsCount,
       resumePromptActive: false,
     }),
   });
@@ -1412,7 +1195,6 @@ async function presentExistingFutureBookingOffer(params: {
     sessionId: params.session.id,
     input: params.input,
     existingFutureBookingsCount: params.bookingLookup.existingFutureBookingsCount,
-    existingFutureRequestsCount: params.bookingLookup.existingFutureRequestsCount,
     selectedExistingBookingId: booking.id,
     action: 'SHOW_EXISTING_BOOKING_MENU',
   });
@@ -1426,7 +1208,7 @@ async function presentExistingFutureBookingOffer(params: {
     }),
     metadata: {
       action: 'EXISTING_BOOKING_FOUND',
-      publicBookingRequestId: booking.requestId,
+      createdTurnoId: booking.turnoId,
     },
   });
 }
@@ -1448,7 +1230,6 @@ async function handleBookIntent(params: {
       selectedAnyProfessional: false,
       selectedSlotStart: null,
       selectedSlotEnd: null,
-      createdPublicBookingRequestId: null,
       createdTurnoId: null,
       lastInboundAt: params.input.occurredAt,
       metadataJson: mergeSessionMetadata(effectiveSession, {
@@ -1497,7 +1278,6 @@ async function handleBookIntent(params: {
       sessionId: updatedSession.id,
       input: params.input,
       existingFutureBookingsCount: existingFutureBooking.existingFutureBookingsCount,
-      existingFutureRequestsCount: existingFutureBooking.existingFutureRequestsCount,
       selectedExistingBookingId: existingFutureBooking.selectedBooking?.id ?? null,
       action: 'ASK_RESUME_ACTIVE_SESSION',
       bypassExistingBooking: params.allowExistingBookingBypass ?? false,
@@ -1515,7 +1295,6 @@ async function handleBookIntent(params: {
     sessionId: effectiveSession.id,
     input: params.input,
     existingFutureBookingsCount: existingFutureBooking.existingFutureBookingsCount,
-    existingFutureRequestsCount: existingFutureBooking.existingFutureRequestsCount,
     selectedExistingBookingId: existingFutureBooking.selectedBooking?.id ?? null,
     action: 'START_NEW_BOOKING',
     bypassExistingBooking: params.allowExistingBookingBypass ?? false,
@@ -1587,12 +1366,6 @@ function buildPhoneIdentityVariants(phoneNumber: string | null) {
   return [...values];
 }
 
-async function issuePortalUrlForPublicBookingRequest(barberiaId: string, publicBookingRequestId: string) {
-  void barberiaId;
-  void publicBookingRequestId;
-  return null;
-}
-
 function buildTurnoStartsAt(turno: { fecha: Date; horaInicio: string }) {
   return new Date(`${turno.fecha.toISOString().slice(0, 10)}T${turno.horaInicio}:00.000Z`);
 }
@@ -1615,7 +1388,6 @@ async function findExistingFutureBooking(params: {
   const normalizedPhoneVariants = phoneVariants
     .map((value) => normalizePhone(value))
     .filter((value): value is string => Boolean(value));
-  const identityFilters: Prisma.PublicBookingRequestWhereInput[] = [];
   const turnoIdentityFilters: Prisma.TurnoWhereInput[] = [];
 
   const thread = await prisma.conversationThread.findUnique({
@@ -1644,29 +1416,13 @@ async function findExistingFutureBooking(params: {
   ].filter((value): value is string => Boolean(value))));
 
   if (externalIds.length > 0) {
-    identityFilters.push({ whatsappContactId: { in: externalIds } });
-    identityFilters.push({ whatsappWaId: { in: externalIds } });
-    turnoIdentityFilters.push({ approvedPublicBookingRequest: { is: { whatsappContactId: { in: externalIds } } } });
-    turnoIdentityFilters.push({ approvedPublicBookingRequest: { is: { whatsappWaId: { in: externalIds } } } });
   }
 
   if (participantDigits.length > 0 || participantPhones.length > 0) {
     if (participantDigits.length > 0) {
-      identityFilters.push({ contactPhoneNormalized: { in: participantDigits } });
     }
     if (participantPhones.length > 0) {
-      identityFilters.push({ customerPhone: { in: participantPhones } });
     }
-    identityFilters.push({
-      customer: {
-        is: {
-          OR: [
-            ...(participantPhones.length > 0 ? [{ telefono: { in: participantPhones } }] : []),
-            ...(participantDigits.length > 0 ? [{ normalizedPhone: { in: participantDigits } }] : []),
-          ],
-        },
-      },
-    });
     turnoIdentityFilters.push({
       cliente: {
         OR: [
@@ -1677,34 +1433,12 @@ async function findExistingFutureBooking(params: {
     });
   }
 
-  if (identityFilters.length === 0 && turnoIdentityFilters.length === 0) {
+  if (turnoIdentityFilters.length === 0) {
     return {
       selectedBooking: null,
       existingFutureBookingsCount: 0,
-      existingFutureRequestsCount: 0,
     };
   }
-
-  const requests = await prisma.publicBookingRequest.findMany({
-    where: {
-      barberiaId: params.barberiaId,
-      status: { in: [...ACTIVE_FUTURE_PUBLIC_BOOKING_REQUEST_STATUSES] },
-      customerCancelledAt: null,
-      requestedStartsAt: { gte: params.occurredAt },
-      OR: identityFilters,
-    },
-    include: {
-      sucursal: { select: { id: true, nombre: true } },
-      service: { select: { id: true, nombre: true } },
-      barber: { select: { id: true, nombre: true, apellido: true } },
-      approvedTurno: { select: { id: true, fecha: true, horaInicio: true, estado: true, estadoAtencion: true } },
-    },
-    orderBy: [{ requestedStartsAt: 'asc' }, { createdAt: 'asc' }],
-  });
-
-  const linkedTurnoIds = requests
-    .map((request) => request.approvedTurnoId)
-    .filter((value): value is string => Boolean(value));
 
   const turnos = await prisma.turno.findMany({
     where: {
@@ -1717,40 +1451,16 @@ async function findExistingFutureBooking(params: {
       sucursal: { select: { id: true, nombre: true } },
       servicio: { select: { id: true, nombre: true } },
       barbero: { select: { id: true, nombre: true, apellido: true } },
-      approvedPublicBookingRequest: {
-        select: {
-          id: true,
-          whatsappThreadId: true,
-        },
-      },
     },
     orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }],
   });
 
   const futureTurnos = turnos.filter((turno) => buildTurnoStartsAt(turno).getTime() >= params.occurredAt.getTime());
-  const requestSummaries = requests.map((request) => ({
-    id: request.id,
-    sourceId: request.id,
-    type: 'PUBLIC_BOOKING_REQUEST' as const,
-    status: request.status,
-    requestId: request.id,
-    turnoId: request.approvedTurnoId,
-    startsAt: request.requestedStartsAt,
-    endsAt: request.requestedEndsAt,
-    branchName: request.sucursal.nombre,
-    serviceName: request.service.nombre,
-    professionalName: request.barber ? `${request.barber.nombre} ${request.barber.apellido}`.trim() : 'A confirmar',
-    customerName: request.customerName,
-    managementUrl: null,
-    managementRequestId: request.id,
-    subjectLabel: request.approvedTurnoId ? 'Veo que ya tenés una reserva próxima:' : 'Veo que ya tenés una solicitud próxima:',
-  }));
   const turnoSummaries = futureTurnos.map((turno) => ({
     id: turno.id,
     sourceId: turno.id,
     type: 'TURN' as const,
     status: turno.estado,
-    requestId: turno.approvedPublicBookingRequest?.id ?? null,
     turnoId: turno.id,
     startsAt: buildTurnoStartsAt(turno),
     endsAt: buildTurnoEndsAt(turno),
@@ -1759,16 +1469,14 @@ async function findExistingFutureBooking(params: {
     professionalName: `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim(),
     customerName: null,
     managementUrl: null,
-    managementRequestId: turno.approvedPublicBookingRequest?.id ?? null,
     subjectLabel: 'Veo que ya tenés una reserva próxima:',
   }));
 
-  const selectedBooking = turnoSummaries[0] ?? requestSummaries[0] ?? null;
+  const selectedBooking = turnoSummaries[0] ?? null;
 
   return {
     selectedBooking,
     existingFutureBookingsCount: futureTurnos.length,
-    existingFutureRequestsCount: requests.length,
   };
 }
 
@@ -2174,7 +1882,7 @@ async function resetToSlotSelection(params: {
   });
 }
 
-async function createPendingRequestFromAssistantSession(params: {
+async function createTurnoFromAssistantSession(params: {
   context: AssistantFlowContext;
   session: {
     id: string;
@@ -2191,6 +1899,7 @@ async function createPendingRequestFromAssistantSession(params: {
   };
   input: HandleAccountWhatsAppBookingAssistantInput;
   messageOverride?: string | null;
+  estado?: 'PENDIENTE' | 'CONFIRMADO';
 }) {
   if (!params.session.selectedSucursalId || !params.session.selectedServiceId || !params.session.selectedSlotStart || !params.session.customerName) {
     throw new Error('La sesión no tiene suficientes datos para generar la solicitud.');
@@ -2202,14 +1911,14 @@ async function createPendingRequestFromAssistantSession(params: {
     ? `Contacto WhatsApp: ${normalizedDisplayName}. Cliente confirmado para la reserva: ${normalizedCustomerName}.`
     : null;
 
-  const result = await createPublicBookingRequest({
+  const result = await createPublicPendingBooking({
     landing: params.context.landing,
     sucursalId: params.session.selectedSucursalId,
     serviceId: params.session.selectedServiceId,
     barberId: params.session.selectedAnyProfessional ? null : params.session.selectedProfessionalId,
     requestedStartsAt: params.session.selectedSlotStart,
     customerName: normalizedCustomerName,
-    customerPhone: normalizeRequestPhone(params.session.customerPhone),
+    customerPhone: normalizeRequestPhone(params.session.customerPhone) ?? params.session.customerWaId ?? '0000000000',
     customerEmail: null,
     message: [
       params.messageOverride?.trim() || 'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT.',
@@ -2219,13 +1928,7 @@ async function createPendingRequestFromAssistantSession(params: {
     acceptsMarketingNotifications: false,
     preferredChannel: 'WHATSAPP',
     anyBarber: params.session.selectedAnyProfessional,
-    whatsappConversationContext: {
-      threadId: params.session.threadId,
-      whatsappContactId: params.input.whatsappContactId ?? params.session.customerWaId,
-      waId: params.session.customerWaId ?? params.input.waId,
-      occurredAt: params.input.occurredAt,
-      confirmedAt: params.input.occurredAt,
-    },
+    estado: params.estado ?? 'PENDIENTE',
   });
 
   return result;
@@ -2532,7 +2235,6 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
       selectedServiceId: null,
       selectedProfessionalId: null,
       selectedAnyProfessional: false,
-      createdPublicBookingRequestId: null,
       lastInboundAt: params.occurredAt,
       metadataJson: mergeSessionMetadata(existingSession ?? { metadataJson: null }, {
         slotSelectionStage: null,
@@ -2565,7 +2267,6 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
     selectedServiceId: null,
     selectedProfessionalId: null,
     selectedAnyProfessional: false,
-    createdPublicBookingRequestId: null,
     lastInboundAt: params.occurredAt,
     metadataJson: mergeSessionMetadata(existingSession ?? { metadataJson: null }, {
       slotSelectionStage: null,
@@ -2690,7 +2391,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       selectedAnyProfessional: false,
       selectedSlotStart: null,
       selectedSlotEnd: null,
-      createdPublicBookingRequestId: null,
       createdTurnoId: null,
       lastInboundAt: input.occurredAt,
       metadataJson: mergeSessionMetadata(session, {
@@ -2856,7 +2556,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         replyText: buildExistingFutureBookingManageReply(typeof sessionMetadata.existingBookingPortalUrl === 'string' ? sessionMetadata.existingBookingPortalUrl : null, 'MANAGE'),
         metadata: {
           action: 'EXISTING_BOOKING_PORTAL',
-          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+          createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
         },
       });
     }
@@ -2878,7 +2578,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           replyText: buildExistingFutureBookingManageReply(typeof sessionMetadata.existingBookingPortalUrl === 'string' ? sessionMetadata.existingBookingPortalUrl : null, 'CHANGE'),
           metadata: {
             action: 'EXISTING_BOOKING_CHANGE',
-            publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+            createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
           },
         });
       }
@@ -2902,7 +2602,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           replyText: buildExistingFutureBookingManageReply(typeof sessionMetadata.existingBookingPortalUrl === 'string' ? sessionMetadata.existingBookingPortalUrl : null, 'CHANGE'),
           metadata: {
             action: 'EXISTING_BOOKING_CHANGE',
-            publicBookingRequestId: target.requestId,
+            createdTurnoId: target.turnoId,
           },
         });
       }
@@ -2920,7 +2620,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         metadataJson: mergeSessionMetadata(session, {
           existingBookingOfferActive: false,
           existingBookingActionMode: 'CHANGE',
-          existingBookingChangeRequestId: target.requestId,
           existingBookingChangeTurnoId: target.turnoId,
           slotSelectionStage: 'ASKING_DATE',
           selectedDate: null,
@@ -2949,7 +2648,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }),
         metadata: {
           action: 'EXISTING_BOOKING_CHANGE',
-          publicBookingRequestId: target.requestId,
+          createdTurnoId: target.turnoId,
         },
       });
     }
@@ -2969,7 +2668,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         replyText: buildExistingBookingCancelConfirmationPrompt(),
         metadata: {
           action: 'EXISTING_BOOKING_CANCEL',
-          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+          createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
         },
       });
     }
@@ -2998,7 +2697,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           : 'Encontré una reserva futura asociada a este WhatsApp. Si querés gestionarla online, elegí 1. Si no, respondé 4 para sacar otro turno.',
         metadata: {
           action: 'EXISTING_BOOKING_PROMPT',
-          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+          createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
         },
       });
     }
@@ -3032,7 +2731,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         replyText: buildExistingBookingCancelledReply(),
         metadata: {
           action: 'EXISTING_BOOKING_CANCEL',
-          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+          createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
         },
       });
     }
@@ -3057,7 +2756,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           : 'Perfecto. Mantenemos el turno actual sin cambios.',
         metadata: {
           action: 'EXISTING_BOOKING_PROMPT',
-          publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+          createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
         },
       });
     }
@@ -3068,7 +2767,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       replyText: buildExistingBookingCancelConfirmationPrompt(),
       metadata: {
         action: 'EXISTING_BOOKING_CANCEL',
-        publicBookingRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+        createdTurnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
       },
     });
   }
@@ -3233,7 +2932,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           lastInboundAt: input.occurredAt,
           metadataJson: mergeSessionMetadata(session, {
             existingBookingActionMode: null,
-            existingBookingChangeRequestId: null,
             existingBookingChangeTurnoId: null,
             slotSelectionStage: null,
             selectedDate: null,
@@ -3270,11 +2968,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
 
       const selectedDate = getSessionMetadataRecord(session.metadataJson).selectedDate;
       const timeLabel = buildTimeLabelFromSlot(session);
-      const originalRequestId = typeof sessionMetadata.existingBookingChangeRequestId === 'string'
-        ? sessionMetadata.existingBookingChangeRequestId
-        : typeof sessionMetadata.existingBookingRequestId === 'string'
-          ? sessionMetadata.existingBookingRequestId
-          : null;
       const originalTurnoId = typeof sessionMetadata.existingBookingChangeTurnoId === 'string'
         ? sessionMetadata.existingBookingChangeTurnoId
         : typeof sessionMetadata.existingBookingTurnoId === 'string'
@@ -3291,18 +2984,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       });
 
       if (!originalBookingTarget.sucursalId || !originalBookingTarget.serviceId || !originalBookingTarget.professionalId) {
-        if (!originalRequestId) {
-          throw new Error('No pudimos identificar la reserva actual para reprogramarla automáticamente.');
-        }
-
-        await requestExistingBookingChangeFromAssistant({
-          barberiaId: input.barberiaId,
-          requestId: originalRequestId,
-          selectedDate,
-          timeLabel,
-          occurredAt: input.occurredAt,
-        });
-
         const updatedSession = await updateSessionState(session.id, {
           state: WhatsAppBookingSessionState.STARTED,
           selectedSucursalId: null,
@@ -3314,7 +2995,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           lastInboundAt: input.occurredAt,
           metadataJson: mergeSessionMetadata(session, {
             existingBookingActionMode: null,
-            existingBookingChangeRequestId: null,
             existingBookingChangeTurnoId: null,
             slotSelectionStage: null,
             selectedDate: null,
@@ -3332,7 +3012,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           sessionId: updatedSession.id,
           state: updatedSession.state,
           replyText: 'No pude aplicar el cambio automático con los datos actuales. Ya registré el pedido para que el salón lo tome desde BarberOS y te responda por este WhatsApp.',
-          metadata: { action: 'EXISTING_BOOKING_CHANGE_FALLBACK', publicBookingRequestId: originalRequestId },
+          metadata: { action: 'EXISTING_BOOKING_CHANGE_FALLBACK', createdTurnoId: originalTurnoId },
         });
       }
 
@@ -3360,8 +3040,8 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       }
 
       const replacementMessage = [
-        'Solicitud generada desde el asistente de reservas por WhatsApp ACCOUNT para reprogramar una reserva existente.',
-        `Reserva original: request ${originalRequestId ?? 'sin-request'} / turno ${originalTurnoId ?? 'sin-turno'}.`,
+        'Reserva generada desde el asistente de reservas por WhatsApp ACCOUNT para reprogramar un turno existente.',
+        `Turno original: ${originalTurnoId ?? 'sin-turno'}.`,
       ].join('\n');
 
       const autoConfirmEnabled = shouldAutoConfirmAssistantBooking(bookingFlowContext);
@@ -3397,82 +3077,39 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }
       }
 
-      const createdRequest = await createPendingRequestFromAssistantSession({
+      const createdBooking = await createTurnoFromAssistantSession({
         context: bookingFlowContext,
         session,
         input,
         messageOverride: replacementMessage,
+        estado: eligibility?.kind === 'AUTO_CONFIRM' ? 'CONFIRMADO' : 'PENDIENTE',
       });
+      const createdTurnoId = createdBooking.result.turno.id;
 
-      let createdTurnoId: string | null = null;
-      let portalUrl: string | null = null;
-
-      if (eligibility?.kind === 'AUTO_CONFIRM') {
-          const approval = await approvePublicBookingRequestToTurno({
-            requestId: createdRequest.request.id,
-            barberiaId: input.barberiaId,
-            issuePortalAccess: true,
-            auditAction: 'WHATSAPP_BOOKING_ASSISTANT_REBOOKED',
-            auditMetadata: {
-              source: 'whatsapp_booking_assistant',
-              replacedRequestId: originalRequestId,
-              replacedTurnoId: originalTurnoId,
-            },
-          });
-
-          if (approval.ok) {
-            createdTurnoId = approval.turno.id;
-            portalUrl = approval.portalUrl;
-          } else if (approval.code === 'OVERLAP_BLOCKED') {
-            await prisma.publicBookingRequest.delete({
-              where: { id: createdRequest.request.id },
-            });
-
-            const resetResponse = await resetToSlotSelection({
-              session,
-              context: bookingFlowContext,
-              occurredAt: input.occurredAt,
-              sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario y tu turno actual sigue intacto.',
-              unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha y tu turno actual sigue intacto.',
-            });
-
-            return {
-              ...resetResponse,
-              replyText: resetResponse.replyText
-                ? `${approval.message}\n\nNo tocamos tu turno actual.\n\n${resetResponse.replyText}`
-                : `${approval.message}\n\nNo tocamos tu turno actual.`,
-              metadata: { action: 'RESET_UNAVAILABLE_SLOT' },
-            };
-          }
+      if (!originalTurnoId) {
+        throw new Error('No pudimos identificar el turno actual para reprogramarlo.');
       }
 
       await cancelExistingBookingAfterReplacement({
         barberiaId: input.barberiaId,
-        accountId: originalBookingTarget.accountId,
-        requestId: originalRequestId,
         turnoId: originalTurnoId,
-        replacementRequestId: createdRequest.request.id,
         replacementTurnoId: createdTurnoId,
         occurredAt: input.occurredAt,
         reason: `Reprogramado por WhatsApp ACCOUNT. Nuevo horario: ${formatDateLabel(selectedDate)} ${timeLabel}.`,
       });
 
-      const requestPortalUrl = createdTurnoId ? null : await issuePortalUrlForPublicBookingRequest(input.barberiaId, createdRequest.request.id);
-
       const updatedSession = await updateSessionState(session.id, {
-        state: createdTurnoId ? WhatsAppBookingSessionState.BOOKING_CREATED : WhatsAppBookingSessionState.REQUEST_CREATED,
+        state: WhatsAppBookingSessionState.BOOKING_CREATED,
         selectedSucursalId: null,
         selectedServiceId: null,
         selectedProfessionalId: null,
         selectedAnyProfessional: false,
         selectedSlotStart: null,
         selectedSlotEnd: null,
-        createdPublicBookingRequestId: createdRequest.request.id,
         createdTurnoId,
         lastInboundAt: input.occurredAt,
         metadataJson: mergeSessionMetadata(session, {
           existingBookingActionMode: null,
-          existingBookingChangeRequestId: null,
           existingBookingChangeTurnoId: null,
           slotSelectionStage: null,
           selectedDate: null,
@@ -3481,10 +3118,8 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           slotPage: 0,
           slotOptions: null,
           selectedSlotLabel: null,
-          confirmationStage: createdTurnoId ? 'BOOKING_CREATED' : 'REQUEST_CREATED',
+          confirmationStage: 'BOOKING_CREATED',
           existingBookingOfferActive: false,
-          requestPortalUrl,
-          confirmedPortalUrl: portalUrl,
         }),
       });
 
@@ -3499,7 +3134,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }),
         metadata: {
           action: 'EXISTING_BOOKING_CHANGE_REQUESTED',
-          publicBookingRequestId: createdRequest.request.id,
           createdTurnoId,
         },
       });
@@ -3742,126 +3376,64 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         }
 
         if (eligibility.kind === 'AUTO_CONFIRM') {
-          const createdRequest = await createPendingRequestFromAssistantSession({
+          const createdBooking = await createTurnoFromAssistantSession({
             context: bookingFlowContext,
             session,
             input,
+            estado: 'CONFIRMADO',
           });
-          const approval = await approvePublicBookingRequestToTurno({
-            requestId: createdRequest.request.id,
-            barberiaId: input.barberiaId,
-            issuePortalAccess: true,
-            auditAction: 'WHATSAPP_BOOKING_ASSISTANT_AUTO_CONFIRMED',
-            auditMetadata: {
-              turnoAutoConfirmed: true,
-              source: 'whatsapp_booking_assistant',
-            },
-          });
-
-          if (approval.ok) {
-            const updatedSession = await updateSessionState(session.id, {
-              state: WhatsAppBookingSessionState.BOOKING_CREATED,
-              createdPublicBookingRequestId: createdRequest.request.id,
-              createdTurnoId: approval.turno.id,
-              lastInboundAt: input.occurredAt,
-              metadataJson: mergeSessionMetadata(session, {
-                confirmationStage: 'BOOKING_CREATED',
-                createdPublicBookingRequestId: createdRequest.request.id,
-                createdTurnoId: approval.turno.id,
-                confirmedPortalUrl: approval.portalUrl,
-              }),
-            });
-
-            await prisma.technicalAuditLog.create({
-              data: {
-                action: 'WHATSAPP_BOOKING_CONFIRMATION_RESULT',
-                entityType: 'WhatsAppBookingSession',
-                entityId: session.id,
-                metadataJson: {
-                  selectedSlot: session.selectedSlotStart.toISOString(),
-                  availabilityRevalidated: true,
-                  slotStillAvailable: true,
-                  createdRequestId: createdRequest.request.id,
-                  createdTurnoId: approval.turno.id,
-                } satisfies Prisma.InputJsonValue,
-              },
-            });
-
-            return buildHandledResponse({
-              sessionId: updatedSession.id,
-              state: updatedSession.state,
-              replyText: buildBookingCreatedReply({
-                context: bookingFlowContext,
-                session: updatedSession,
-                portalUrl: approval.portalUrl,
-              }),
-              metadata: {
-                action: 'BOOKING_CREATED',
-                createdTurnoId: approval.turno.id,
-                publicBookingRequestId: createdRequest.request.id,
-              },
-            });
-          }
-
-          if (approval.code === 'OVERLAP_BLOCKED') {
-            const resetResponse = await resetToSlotSelection({
-              session,
-              context: bookingFlowContext,
-              occurredAt: input.occurredAt,
-              sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario disponible.',
-              unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha para seguir.',
-            });
-
-            return {
-              ...resetResponse,
-              replyText: resetResponse.replyText
-                ? `${approval.message}\n\n${resetResponse.replyText}`
-                : approval.message,
-              metadata: { action: 'RESET_UNAVAILABLE_SLOT' },
-            };
-          }
-
-          const fallbackSession = await updateSessionState(session.id, {
-            state: WhatsAppBookingSessionState.REQUEST_CREATED,
-            createdPublicBookingRequestId: createdRequest.request.id,
+          const updatedSession = await updateSessionState(session.id, {
+            state: WhatsAppBookingSessionState.BOOKING_CREATED,
+            createdTurnoId: createdBooking.result.turno.id,
             lastInboundAt: input.occurredAt,
             metadataJson: mergeSessionMetadata(session, {
-              confirmationStage: 'REQUEST_CREATED',
-              createdPublicBookingRequestId: createdRequest.request.id,
-            }),
-          });
-          const portalUrl = await issuePortalUrlForPublicBookingRequest(input.barberiaId, createdRequest.request.id);
-          const fallbackSessionWithPortal = await updateSessionState(fallbackSession.id, {
-            metadataJson: mergeSessionMetadata(fallbackSession, {
-              requestPortalUrl: portalUrl,
+              confirmationStage: 'BOOKING_CREATED',
+              createdTurnoId: createdBooking.result.turno.id,
             }),
           });
 
+          await prisma.technicalAuditLog.create({
+            data: {
+              action: 'WHATSAPP_BOOKING_CONFIRMATION_RESULT',
+              entityType: 'WhatsAppBookingSession',
+              entityId: session.id,
+              metadataJson: {
+                selectedSlot: session.selectedSlotStart.toISOString(),
+                availabilityRevalidated: true,
+                slotStillAvailable: true,
+                createdTurnoId: createdBooking.result.turno.id,
+              } satisfies Prisma.InputJsonValue,
+            },
+          });
           return buildHandledResponse({
-            sessionId: fallbackSessionWithPortal.id,
-            state: fallbackSessionWithPortal.state,
-            replyText: buildRequestCreatedReply({ selectedDate, timeLabel, portalUrl }),
+            sessionId: updatedSession.id,
+            state: updatedSession.state,
+            replyText: buildBookingCreatedReply({
+              context: bookingFlowContext,
+              session: updatedSession,
+              portalUrl: null,
+            }),
             metadata: {
-              action: 'REQUEST_CREATED',
-              publicBookingRequestId: createdRequest.request.id,
+              action: 'BOOKING_CREATED',
+              createdTurnoId: createdBooking.result.turno.id,
             },
           });
         }
       }
 
-      const result = await createPendingRequestFromAssistantSession({
+      const result = await createTurnoFromAssistantSession({
         context: bookingFlowContext,
         session,
         input,
       });
 
       const updatedSession = await updateSessionState(session.id, {
-        state: WhatsAppBookingSessionState.REQUEST_CREATED,
-        createdPublicBookingRequestId: result.request.id,
+        state: WhatsAppBookingSessionState.BOOKING_CREATED,
+        createdTurnoId: result.result.turno.id,
         lastInboundAt: input.occurredAt,
         metadataJson: mergeSessionMetadata(session, {
-          confirmationStage: 'REQUEST_CREATED',
-          createdPublicBookingRequestId: result.request.id,
+          confirmationStage: 'BOOKING_CREATED',
+          createdTurnoId: result.result.turno.id,
         }),
       });
       await prisma.technicalAuditLog.create({
@@ -3873,25 +3445,17 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
             selectedSlot: session.selectedSlotStart.toISOString(),
             availabilityRevalidated: true,
             slotStillAvailable: true,
-            createdRequestId: result.request.id,
-            createdTurnoId: null,
+            createdTurnoId: result.result.turno.id,
           } satisfies Prisma.InputJsonValue,
         },
       });
-      const portalUrl = await issuePortalUrlForPublicBookingRequest(input.barberiaId, result.request.id);
-      const updatedSessionWithPortal = await updateSessionState(updatedSession.id, {
-        metadataJson: mergeSessionMetadata(updatedSession, {
-          requestPortalUrl: portalUrl,
-        }),
-      });
-
       return buildHandledResponse({
-        sessionId: updatedSessionWithPortal.id,
-        state: updatedSessionWithPortal.state,
-        replyText: buildRequestCreatedReply({ selectedDate, timeLabel, portalUrl }),
+        sessionId: updatedSession.id,
+        state: updatedSession.state,
+        replyText: buildBookingCreatedReply({ context: bookingFlowContext, session: updatedSession, portalUrl: null }),
         metadata: {
-          action: 'REQUEST_CREATED',
-          publicBookingRequestId: result.request.id,
+          action: 'BOOKING_CREATED',
+          createdTurnoId: result.result.turno.id,
         },
       });
     } catch (error) {
@@ -3935,12 +3499,12 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     }
   }
 
-  if (session.state === WhatsAppBookingSessionState.REQUEST_CREATED && command !== 'BOOK' && command !== 'MENU') {
+  if (session.state === WhatsAppBookingSessionState.BOOKING_CREATED && command !== 'BOOK' && command !== 'MENU') {
     return buildHandledResponse({
       sessionId: session.id,
       state: session.state,
-      replyText: 'Tu solicitud ya fue recibida y ya la asociamos a este chat. Si querés iniciar otra reserva, escribí reservar.',
-      metadata: { action: 'REQUEST_ALREADY_CREATED', publicBookingRequestId: session.createdPublicBookingRequestId },
+      replyText: 'Tu turno ya fue creado y quedó asociado a este chat. Si querés iniciar otra reserva, escribí reservar.',
+      metadata: { action: 'BOOKING_ALREADY_CREATED', createdTurnoId: session.createdTurnoId },
     });
   }
 
@@ -3951,7 +3515,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       selectedServiceId: null,
       selectedProfessionalId: null,
       selectedAnyProfessional: false,
-      createdPublicBookingRequestId: null,
       lastInboundAt: input.occurredAt,
       metadataJson: mergeSessionMetadata(session, {
         slotSelectionStage: null,
@@ -4223,7 +3786,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
               serviceDuration: availability.totalDurationMinutes,
               candidateSlotsCount: availability.observability?.candidateSlotsCount ?? null,
               blockedByTurnosCount: availability.observability?.blockedByTurnosCount ?? null,
-              blockedByRequestsCount: availability.observability?.blockedByRequestsCount ?? null,
               returnedSlotsCount: availability.observability?.returnedSlotsCount ?? null,
             } satisfies Prisma.InputJsonValue,
           },
@@ -4375,18 +3937,16 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         booking: buildExistingBookingSummaryFromMetadata(sessionMetadata) ?? {
           id: 'existing-booking',
           sourceId: 'existing-booking',
-          type: 'PUBLIC_BOOKING_REQUEST',
-          status: 'PENDING',
-          requestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
-          turnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : null,
+          type: 'TURN',
+          status: 'CONFIRMADO',
+          turnoId: typeof sessionMetadata.existingBookingTurnoId === 'string' ? sessionMetadata.existingBookingTurnoId : 'existing-booking',
           startsAt: new Date(String(sessionMetadata.existingBookingStartsAt ?? resolvedSlot.startsAt.toISOString())),
           endsAt: new Date(String(sessionMetadata.existingBookingEndsAt ?? resolvedSlot.endsAt.toISOString())),
           branchName: String(sessionMetadata.existingBookingBranchName ?? ''),
           serviceName: String(sessionMetadata.existingBookingServiceName ?? ''),
           professionalName: String(sessionMetadata.existingBookingProfessionalName ?? ''),
           customerName: typeof sessionMetadata.existingBookingCustomerName === 'string' ? sessionMetadata.existingBookingCustomerName : null,
-          managementUrl: typeof sessionMetadata.existingBookingPortalUrl === 'string' ? sessionMetadata.existingBookingPortalUrl : null,
-          managementRequestId: typeof sessionMetadata.existingBookingRequestId === 'string' ? sessionMetadata.existingBookingRequestId : null,
+          managementUrl: null,
           subjectLabel: String(sessionMetadata.existingBookingSubjectLabel ?? 'Veo que ya tenés una reserva próxima:'),
         },
         context: bookingFlowContext,
@@ -4427,7 +3987,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     selectedAnyProfessional: false,
     selectedSlotStart: null,
     selectedSlotEnd: null,
-    createdPublicBookingRequestId: null,
     metadataJson: mergeSessionMetadata(session, {
       slotSelectionStage: null,
       selectedDate: null,

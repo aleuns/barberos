@@ -206,9 +206,7 @@ async function createFixture(): Promise<Fixture> {
 
 async function cleanupFixture(fixture: Fixture) {
   await prisma.publicBookingAccessToken.deleteMany({ where: { barberiaId: fixture.barberiaId } });
-  await prisma.publicBookingRequest.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.publicBookingAccessToken.deleteMany({ where: { barberiaId: fixture.otherBarberiaId } });
-  await prisma.publicBookingRequest.deleteMany({ where: { barberiaId: fixture.otherBarberiaId } });
   await prisma.turno.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.turno.deleteMany({ where: { barberiaId: fixture.otherBarberiaId } });
   await prisma.communicationWebhookEvent.deleteMany();
@@ -1700,25 +1698,6 @@ test('thread con sucursal nula sigue visible en inbox si la solicitud WhatsApp a
     },
   });
 
-  const request = await prisma.publicBookingRequest.create({
-    data: {
-      barberiaId: fixture.barberiaId,
-      sucursalId: fixture.sucursalId,
-      barberId: fixture.barberoId,
-      serviceId: fixture.servicioId,
-      customerId: fixture.clienteId,
-      customerName: 'Gregorio Moreno',
-      customerPhone: '+5491199990001',
-      requestedStartsAt: new Date('2026-07-03T09:30:00.000Z'),
-      requestedEndsAt: new Date('2026-07-03T10:00:00.000Z'),
-      status: 'APPROVED',
-      source: 'WHATSAPP',
-      whatsappThreadId: thread.id,
-      whatsappHandoffStatus: 'RECEIVED',
-      approvedTurnoId: turno.id,
-    },
-  });
-
   await prisma.whatsAppBookingSession.create({
     data: {
       threadId: thread.id,
@@ -1729,7 +1708,6 @@ test('thread con sucursal nula sigue visible en inbox si la solicitud WhatsApp a
       customerPhone: '+5491199990001',
       state: 'BOOKING_CREATED',
       selectedSucursalId: fixture.sucursalId,
-      createdPublicBookingRequestId: request.id,
       createdTurnoId: turno.id,
     },
   });
@@ -1764,14 +1742,10 @@ test('thread con sucursal nula sigue visible en inbox si la solicitud WhatsApp a
     assert.equal(detailResponse.statusCode, 200);
     const detailBody = detailResponse.json() as {
       context: {
-        request: { id: string; status: string; sucursal: { id: string } } | null;
         turno: { id: string } | null;
         sucursal: { id: string; nombre: string } | null;
       };
     };
-    assert.equal(detailBody.context.request?.id, request.id);
-    assert.equal(detailBody.context.request?.status, 'APPROVED');
-    assert.equal(detailBody.context.request?.sucursal.id, fixture.sucursalId);
     assert.equal(detailBody.context.turno?.id, turno.id);
     assert.equal(detailBody.context.sucursal?.id, fixture.sucursalId);
   } finally {
@@ -2029,7 +2003,7 @@ test('appointment_confirmed con ACCOUNT inactivo o sin credenciales no altera el
   }
 });
 
-test('appointment_confirmed no duplica ni reemite portal seguro para turnos aprobados desde solicitud pública', async () => {
+test('appointment_confirmed no duplica ni reemite portal seguro para turnos públicos', async () => {
   const fixture = await createFixture();
   const previousFetch = globalThis.fetch;
   const realGetSecret = secretService.getSecret;
@@ -2038,23 +2012,6 @@ test('appointment_confirmed no duplica ni reemite portal seguro para turnos apro
 
   await createAppointmentTestChannel(fixture, {
     phoneNumberId: 'phone-portal-appointment',
-  });
-
-  const bookingRequest = await prisma.publicBookingRequest.create({
-    data: {
-      barberiaId: fixture.barberiaId,
-      sucursalId: fixture.sucursalId,
-      barberId: fixture.barberoId,
-      serviceId: fixture.servicioId,
-      customerId: fixture.clienteId,
-      customerName: 'Cliente Reserva',
-      customerPhone: '+5491112345678',
-      contactPhoneNormalized: '+5491112345678',
-      requestedStartsAt: new Date('2026-08-20T14:00:00.000Z'),
-      requestedEndsAt: new Date('2026-08-20T14:30:00.000Z'),
-      status: 'APPROVED',
-      source: 'PUBLIC_LANDING',
-    },
   });
 
   const turno = await prisma.turno.create({
@@ -2073,11 +2030,6 @@ test('appointment_confirmed no duplica ni reemite portal seguro para turnos apro
       precioEstimado: 15000,
       source: 'PUBLIC_LANDING',
     },
-  });
-
-  await prisma.publicBookingRequest.update({
-    where: { id: bookingRequest.id },
-    data: { approvedTurnoId: turno.id },
   });
 
   secretService.getSecret = async () => 'account-token-portal';
@@ -2130,22 +2082,6 @@ test('appointment_confirmed por email envía branding y evita duplicados', async
     data: { email: 'cliente-confirmado@example.com' },
   });
 
-  const bookingRequest = await prisma.publicBookingRequest.create({
-    data: {
-      barberiaId: fixture.barberiaId,
-      sucursalId: fixture.sucursalId,
-      serviceId: fixture.servicioId,
-      customerName: 'Lucia Cliente',
-      customerPhone: '5491112345678',
-      customerEmail: 'cliente-confirmado@example.com',
-      requestedStartsAt: new Date('2026-08-20T14:00:00.000Z'),
-      requestedEndsAt: new Date('2026-08-20T14:30:00.000Z'),
-      status: 'APPROVED',
-      source: 'PUBLIC_LANDING',
-      approvedAt: new Date('2026-08-19T18:00:00.000Z'),
-    },
-  });
-
   await prisma.landingConfig.create({
     data: {
       barberiaId: fixture.barberiaId,
@@ -2186,11 +2122,6 @@ test('appointment_confirmed por email envía branding y evita duplicados', async
       precioEstimado: 15000,
       source: 'PUBLIC_LANDING',
     },
-  });
-
-  await prisma.publicBookingRequest.update({
-    where: { id: bookingRequest.id },
-    data: { approvedTurnoId: turno.id },
   });
 
   const sentEmails: Array<{ to: string; subject: string; html?: string; text?: string; replyTo?: string }> = [];

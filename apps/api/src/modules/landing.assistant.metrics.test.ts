@@ -164,7 +164,6 @@ async function createFixture(): Promise<Fixture> {
 
 async function cleanupFixture(fixture: Fixture) {
   await prisma.conversationMessage.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.otherBarberiaId] } } });
-  await prisma.publicBookingRequest.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.otherBarberiaId] } } });
   await prisma.turno.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.otherBarberiaId] } } });
   await prisma.conversationThread.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.otherBarberiaId] } } });
   await prisma.cliente.deleteMany({ where: { barberiaId: { in: [fixture.barberiaId, fixture.otherBarberiaId] } } });
@@ -252,24 +251,9 @@ async function seedMetricsData(fixture: Fixture) {
     },
   });
 
-  await prisma.publicBookingRequest.create({
-    data: {
-      barberiaId: fixture.barberiaId,
-      sucursalId: fixture.sucursalAId,
-      barberId: fixture.barberId,
-      serviceId: fixture.serviceId,
-      customerId: fixture.customerId,
-      customerName: 'Camila Torres',
-      customerPhone: '+5492911234567',
-      requestedStartsAt: now,
-      requestedEndsAt: now,
-      status: 'PENDING',
-      source: 'PUBLIC_LANDING',
-      whatsappThreadId: threadA.id,
-      approvedAt: now,
-      approvedTurnoId: turnoA.id,
-      createdAt: now,
-    },
+  await prisma.conversationThread.update({
+    where: { id: threadA.id },
+    data: { metadataJson: { publicTurnoId: turnoA.id, booking: { branchId: fixture.sucursalAId } } },
   });
 
   const threadB = await prisma.conversationThread.create({
@@ -291,22 +275,24 @@ async function seedMetricsData(fixture: Fixture) {
     },
   });
 
-  await prisma.publicBookingRequest.create({
+  const turnoB = await prisma.turno.create({
     data: {
       barberiaId: fixture.barberiaId,
       sucursalId: fixture.sucursalBId,
-      barberId: fixture.barberId,
-      serviceId: fixture.serviceId,
-      customerId: fixture.customerId,
-      customerName: 'Luciana Perez',
-      customerPhone: '+5492911234568',
-      requestedStartsAt: now,
-      requestedEndsAt: now,
-      status: 'PENDING',
+      clienteId: fixture.customerId,
+      barberoId: fixture.barberId,
+      servicioId: fixture.serviceId,
+      fecha: now,
+      horaInicio: '11:00',
+      horaFin: '11:45',
       source: 'PUBLIC_LANDING',
-      whatsappThreadId: threadB.id,
+      estado: 'PENDIENTE',
       createdAt: now,
     },
+  });
+  await prisma.conversationThread.update({
+    where: { id: threadB.id },
+    data: { metadataJson: { publicTurnoId: turnoB.id, booking: { branchId: fixture.sucursalBId } } },
   });
 
   const threadOld = await prisma.conversationThread.create({
@@ -328,22 +314,24 @@ async function seedMetricsData(fixture: Fixture) {
     },
   });
 
-  await prisma.publicBookingRequest.create({
+  const turnoOld = await prisma.turno.create({
     data: {
       barberiaId: fixture.barberiaId,
       sucursalId: fixture.sucursalAId,
-      barberId: fixture.barberId,
-      serviceId: fixture.serviceId,
-      customerId: fixture.customerId,
-      customerName: 'Rocio Diaz',
-      customerPhone: '+5492911234569',
-      requestedStartsAt: tenDaysAgo,
-      requestedEndsAt: tenDaysAgo,
-      status: 'PENDING',
+      clienteId: fixture.customerId,
+      barberoId: fixture.barberId,
+      servicioId: fixture.serviceId,
+      fecha: tenDaysAgo,
+      horaInicio: '12:00',
+      horaFin: '12:45',
       source: 'PUBLIC_LANDING',
-      whatsappThreadId: threadOld.id,
+      estado: 'PENDIENTE',
       createdAt: tenDaysAgo,
     },
+  });
+  await prisma.conversationThread.update({
+    where: { id: threadOld.id },
+    data: { metadataJson: { publicTurnoId: turnoOld.id, booking: { branchId: fixture.sucursalAId } } },
   });
 
   await prisma.conversationThread.create({

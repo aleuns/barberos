@@ -62,6 +62,11 @@ function resolveThreadBranchId(metadataJson: Prisma.JsonValue | null | undefined
   return typeof booking?.branchId === 'string' ? booking.branchId : null;
 }
 
+function resolveThreadPublicTurnoId(metadataJson: Prisma.JsonValue | null | undefined) {
+  const metadata = asRecord(metadataJson);
+  return typeof metadata?.publicTurnoId === 'string' ? metadata.publicTurnoId : null;
+}
+
 function createEmptySeries(start: Date, end: Date) {
   const series = new Map<string, LandingAssistantMetricsDailyPoint>();
   for (let cursor = new Date(start); cursor < end; cursor = addDays(cursor, 1)) {
@@ -114,36 +119,23 @@ export async function getLandingAssistantMetrics(input: {
       metadataJson: true,
       bookingSession: {
         select: {
-          createdPublicBookingRequestId: true,
           createdTurnoId: true,
         },
       },
     },
   });
 
-  const relatedRequestIds = candidateThreads
-    .map((thread) => thread.bookingSession?.createdPublicBookingRequestId ?? null)
-    .filter((value): value is string => Boolean(value));
-  const relatedTurnoIds = candidateThreads
-    .map((thread) => thread.bookingSession?.createdTurnoId ?? null)
-    .filter((value): value is string => Boolean(value));
+  const relatedTurnoIds = [...new Set(candidateThreads
+    .flatMap((thread) => [thread.bookingSession?.createdTurnoId, resolveThreadPublicTurnoId(thread.metadataJson)])
+    .filter((value): value is string => Boolean(value)))];
 
-  const [relatedRequests, relatedTurnos] = await Promise.all([
-    relatedRequestIds.length
-      ? db.publicBookingRequest.findMany({
-          where: { id: { in: relatedRequestIds } },
-          select: { id: true, sucursalId: true },
-        })
-      : Promise.resolve([]),
-    relatedTurnoIds.length
+  const relatedTurnos = await (relatedTurnoIds.length
       ? db.turno.findMany({
-          where: { id: { in: relatedTurnoIds } },
+          where: { id: { in: relatedTurnoIds }, source: 'PUBLIC_LANDING' },
           select: { id: true, sucursalId: true },
         })
-      : Promise.resolve([]),
-  ]);
+      : Promise.resolve([]));
 
-  const requestBranchById = new Map(relatedRequests.map((item) => [item.id, item.sucursalId]));
   const turnoBranchById = new Map(relatedTurnos.map((item) => [item.id, item.sucursalId]));
 
   const scopedThreads = candidateThreads.filter((thread) => {
@@ -151,43 +143,28 @@ export async function getLandingAssistantMetrics(input: {
       return true;
     }
 
-    const requestBranchId = thread.bookingSession?.createdPublicBookingRequestId
-      ? requestBranchById.get(thread.bookingSession.createdPublicBookingRequestId)
-      : null;
     const turnoBranchId = thread.bookingSession?.createdTurnoId
       ? turnoBranchById.get(thread.bookingSession.createdTurnoId)
       : null;
     const metadataBranchId = resolveThreadBranchId(thread.metadataJson);
 
     return thread.sucursalId === scopedSucursalId
-      || requestBranchId === scopedSucursalId
       || turnoBranchId === scopedSucursalId
       || metadataBranchId === scopedSucursalId;
   });
 
   const scopedThreadIds = scopedThreads.map((thread) => thread.id);
-  const [bookingRequests, approvedRequests, noAvailabilityMessages] = scopedThreadIds.length
+  const [bookingTurnos, noAvailabilityMessages] = scopedThreadIds.length
     ? await Promise.all([
-        db.publicBookingRequest.findMany({
+        db.turno.findMany({
           where: {
             barberiaId: input.barberiaId,
+            id: { in: relatedTurnoIds },
             source: 'PUBLIC_LANDING',
-            whatsappThreadId: { in: scopedThreadIds },
             createdAt: { gte: start, lt: end },
             ...(scopedSucursalId ? { sucursalId: scopedSucursalId } : {}),
           },
-          select: { id: true, createdAt: true, sucursalId: true },
-        }),
-        db.publicBookingRequest.findMany({
-          where: {
-            barberiaId: input.barberiaId,
-            source: 'PUBLIC_LANDING',
-            whatsappThreadId: { in: scopedThreadIds },
-            approvedAt: { gte: start, lt: end },
-            approvedTurnoId: { not: null },
-            ...(scopedSucursalId ? { sucursalId: scopedSucursalId } : {}),
-          },
-          select: { id: true, approvedAt: true, sucursalId: true },
+          select: { id: true, createdAt: true, estado: true, updatedAt: true, sucursalId: true },
         }),
         db.conversationMessage.findMany({
         where: {
@@ -201,7 +178,7 @@ export async function getLandingAssistantMetrics(input: {
         select: { id: true, createdAt: true },
       }),
       ])
-    : [[], [], []];
+    : [[], []];
 
   const series = createEmptySeries(start, end);
   const increment = (date: Date, field: keyof Omit<LandingAssistantMetricsDailyPoint, 'date'>) => {
@@ -221,13 +198,13 @@ export async function getLandingAssistantMetrics(input: {
     }
   });
 
-  bookingRequests.forEach((request) => {
-    increment(request.createdAt, 'bookingRequestsCreated');
+  bookingTurnos.forEach((turno) => {
+    increment(turno.createdAt, 'bookingRequestsCreated');
   });
 
-  approvedRequests.forEach((request) => {
-    if (request.approvedAt) {
-      increment(request.approvedAt, 'appointmentsConfirmed');
+  bookingTurnos.forEach((turno) => {
+    if (turno.estado === 'CONFIRMADO') {
+      increment(turno.updatedAt, 'appointmentsConfirmed');
     }
   });
 
@@ -253,8 +230,8 @@ export async function getLandingAssistantMetrics(input: {
   return {
     range: input.range,
     conversationsStarted: scopedThreads.filter((thread) => thread.createdAt >= start && thread.createdAt < end).length,
-    bookingRequestsCreated: bookingRequests.length,
-    appointmentsConfirmed: approvedRequests.length,
+    bookingRequestsCreated: bookingTurnos.length,
+    appointmentsConfirmed: bookingTurnos.filter((turno) => turno.estado === 'CONFIRMADO').length,
     handoffsRequested,
     noAvailabilityCount: noAvailabilityMessages.length,
     botResolvedCount,

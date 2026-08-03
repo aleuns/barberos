@@ -500,22 +500,6 @@ enum PublicBookingBranchMode {
   AUTO_BY_AVAILABILITY
 }
 
-enum PublicBookingRequestStatus {
-  WAITING_WHATSAPP_CONFIRMATION
-  PENDING
-  APPROVED
-  REJECTED
-  CANCELLED
-  EXPIRED
-}
-
-enum PublicBookingWhatsappHandoffStatus {
-  NONE
-  WAITING
-  RECEIVED
-  EXPIRED
-}
-
 enum PublicBookingWhatsappDestination {
   BUSINESS
   ASSISTED
@@ -799,7 +783,6 @@ model Usuario {
   updatedSystemSettings SystemSetting[]         @relation("SystemSettingUpdatedBy")
   technicalAuditLogs    TechnicalAuditLog[]
   phoneVerificationChallenges PhoneVerificationChallenge[]
-  approvedPublicBookingRequests PublicBookingRequest[] @relation("ApprovedPublicBookingRequests")
   appNotifications      AppNotification[]
   authChallenges        AuthChallenge[]
   trustedDevices        TrustedDevice[]
@@ -1633,7 +1616,6 @@ model Barberia {
   professionalServices       ProfessionalService[]
   professionalAvailabilities ProfessionalAvailability[]
   settings                   BarberiaSettings?
-  publicBookingRequests      PublicBookingRequest[]
   publicBookingHolds         PublicBookingHold[]
   publicBookingLeads         PublicBookingLead[]
   publicBookingAccessTokens  PublicBookingAccessToken[]
@@ -1671,7 +1653,6 @@ model Sucursal {
   movimientosCaja MovimientoCaja[]
   defaultSettings BarberiaSettings[] @relation("DefaultPublicBookingBranch")
   serviceAvailabilities ServiceBranchAvailability[]
-  publicBookingRequests PublicBookingRequest[]
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
   barberAccesses      BarberAccess[]
@@ -1725,7 +1706,6 @@ model Cliente {
   cobros               CobroCliente[]
   movimientosCaja      MovimientoCaja[]
   movimientosCuenta    MovimientoCuentaCliente[]
-  publicBookingRequests PublicBookingRequest[]
   publicBookingHolds   PublicBookingHold[]
   publicBookingLeads   PublicBookingLead[]
 
@@ -1773,7 +1753,6 @@ model Barbero {
   movimientosCaja    MovimientoCaja[]
   professionalServices ProfessionalService[]
   publicAvailability ProfessionalAvailability[]
-  publicBookingRequests PublicBookingRequest[]
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
   barberAccesses     BarberAccess[]
@@ -1879,7 +1858,6 @@ model Servicio {
   movimientosCaja MovimientoCaja[]
   professionalServices ProfessionalService[]
   branchAvailabilities ServiceBranchAvailability[]
-  publicBookingRequests PublicBookingRequest[]
   publicBookingHolds PublicBookingHold[]
   publicBookingLeads PublicBookingLead[]
   presetApplicationItems ServicePresetApplicationItem[]
@@ -2018,7 +1996,6 @@ model Turno {
   servicio         Servicio        @relation(fields: [servicioId], references: [id], onDelete: Restrict)
   movimientoCaja   MovimientoCaja? @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
   venta            Venta?
-  approvedPublicBookingRequest PublicBookingRequest? @relation("ApprovedPublicBookingTurno")
   publicBookingAccessTokens PublicBookingAccessToken[]
 
   @@index([barberiaId, fecha])
@@ -2473,60 +2450,6 @@ model ServiceBranchAvailability {
   @@index([sucursalId])
 }
 
-model PublicBookingRequest {
-  id                String                     @id @default(cuid())
-  barberiaId        String
-  sucursalId        String
-  barberId          String?
-  serviceId         String
-  customerId        String?
-  customerName      String
-  customerPhone     String?
-  contactPhoneNormalized String?
-  customerEmail     String?
-  requestedStartsAt DateTime
-  requestedEndsAt   DateTime
-  message           String?
-  status            PublicBookingRequestStatus @default(PENDING)
-  source            PublicBookingSource        @default(PUBLIC_LANDING)
-  publicRef         String?                    @unique
-  publicRefExpiresAt DateTime?
-  whatsappHandoffStatus PublicBookingWhatsappHandoffStatus @default(NONE)
-  whatsappThreadId  String?
-  whatsappContactId String?
-  whatsappWaId      String?
-  receivedViaWhatsAppAt DateTime?
-  createdAt         DateTime                   @default(now())
-  updatedAt         DateTime                   @updatedAt
-  approvedAt        DateTime?
-  approvedByUserId  String?
-  approvedTurnoId   String?                    @unique
-  rejectedAt        DateTime?
-  rejectionReason   String?
-  customerConfirmedAt DateTime?
-  customerCancelledAt DateTime?
-  customerChangeRequestedAt DateTime?
-  customerChangeRequestMessage String?
-  customerChangeRequestedDatePreference String?
-  customerChangeRequestedTimePreference String?
-  publicLastEmailSentAt DateTime?
-  barberia          Barberia                   @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  sucursal          Sucursal                   @relation(fields: [sucursalId], references: [id], onDelete: Restrict)
-  barber            Barbero?                   @relation(fields: [barberId], references: [id], onDelete: SetNull)
-  service           Servicio                   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  customer          Cliente?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  approvedByUser    Usuario?                   @relation("ApprovedPublicBookingRequests", fields: [approvedByUserId], references: [id], onDelete: SetNull)
-  approvedTurno     Turno?                     @relation("ApprovedPublicBookingTurno", fields: [approvedTurnoId], references: [id], onDelete: SetNull)
-
-  @@index([barberiaId, status, requestedStartsAt])
-  @@index([sucursalId, requestedStartsAt])
-  @@index([barberId, requestedStartsAt])
-  @@index([customerId])
-  @@index([contactPhoneNormalized, createdAt])
-  @@index([whatsappContactId])
-  @@index([publicRef, publicRefExpiresAt])
-}
-
 model PublicBookingAccessToken {
   id                     String                         @id @default(cuid())
   barberiaId             String
@@ -2768,7 +2691,6 @@ model WhatsAppBookingSession {
   selectedAnyProfessional Boolean                @default(false)
   selectedSlotStart  DateTime?
   selectedSlotEnd    DateTime?
-  createdPublicBookingRequestId String?
   createdTurnoId     String?
   handedToHumanAt   DateTime?
   lastInboundMessageId String?
@@ -2785,7 +2707,6 @@ model WhatsAppBookingSession {
   @@index([whatsappChannelId, state, updatedAt])
   @@index([customerWaId])
   @@index([barberiaId, selectedSucursalId, selectedServiceId, state])
-  @@index([createdPublicBookingRequestId])
   @@index([createdTurnoId])
 }
 

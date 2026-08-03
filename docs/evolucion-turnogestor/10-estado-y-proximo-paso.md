@@ -2,7 +2,7 @@
 
 Última actualización: 2026-08-03
 
-Estado general: **TURNOS PÚBLICOS DIRECTOS EN VALIDACIÓN LOCAL**
+Estado general: **CORTE DE SOLICITUDES PÚBLICAS A TURNOS EN VALIDACIÓN LOCAL**
 
 ## Simplificación de reservas públicas
 
@@ -12,13 +12,15 @@ La landing web dejó de enviar el modo `CALENDAR_REQUEST` al endpoint de solicit
 
 En la segunda fase local se retiraron la página y pruebas web sin ruta de solicitudes públicas, junto con la relación `publicBookingRequest` que Agenda serializaba para mostrar un turno. Agenda usa ahora sólo el Cliente vinculado al `Turno`; Configuración, preferencias de notificaciones y Conversaciones dejaron de ofrecer enlaces a `/app/solicitudes-publicas`. Conversaciones conserva su función de comunicación y sólo ofrece el enlace a Agenda cuando existe un turno asociado.
 
-Validación local: `npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts` aprobó 78/78, incluidos los contratos de reserva automática, reserva pendiente directa y Brisa. Los builds de `@barberos/api` y `@barberos/web` son correctos.
-
 El portal público opera exclusivamente sobre `Turno`. La migración local `20260803120000_add_turno_public_booking_access_token` borra los tokens existentes, elimina la FK y columna `publicBookingRequestId`, y agrega `turnoId` obligatorio con FK e índice hacia `Turno`. Las reservas públicas nuevas, tanto automáticas como pendientes, emiten token con `turnoId`; el portal serializa, cancela y permite volver a reservar desde ese Turno. Un turno pendiente no se confirma desde portal porque la Agenda conserva esa acción. Las notificaciones de confirmación también emiten enlaces asociados al Turno. Los tokens emitidos antes de esta migración dejan de ser válidos.
 
-Validación local: `npm run build -w @barberos/api` correcto; `npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts` aprobó 78/78, incluida la persistencia de token directo, lectura del portal, bloqueo de confirmación y cancelación del Turno pendiente; `npm run test -w @barberos/web -- src/pages/PublicBookingCustomerPortalPage.test.tsx` aprobó 5/5. La interfaz conserva una tarjeta compacta con detalles y acciones bajo demanda; no hubo una revisión visual nueva en desktop, 430 px y 390 px para este ajuste de contrato/copy.
+En el corte local posterior se retiraron las rutas legacy `/booking-requests` y `/public-booking-requests`, sus helpers de creación, aprobación y limpieza, y todo consumidor productivo de la entidad: asistente de landing y WhatsApp, conversaciones, inbox, métricas, dashboard, notificaciones y sesiones de WhatsApp. Las conversaciones generales permanecen disponibles sin reserva concreta; cuando existe una reserva, sólo se enlaza a `Turno`. `PublicBookingHold` se mantiene como bloqueo técnico temporal.
 
-No es aún la eliminación física completa de `PublicBookingRequest`: los endpoints legacy `/booking-requests` y `/public-booking-requests`, el asistente WhatsApp y sus sesiones de conversación, el motor de conversaciones, las métricas de landing y dashboard, las tareas de limpieza y la relación histórica de `Turno` todavía lo consumen. Ninguno de esos consumidores participa ya del portal. El siguiente paso es relevar y migrarlos por bloques, manteniendo WhatsApp como conversación general, y recién entonces eliminar modelo, relaciones y enum mediante una migración Prisma revisable. Estos cambios están locales, sin commit, push, PR ni despliegue.
+El schema Prisma ya no define `PublicBookingRequest`, `PublicBookingRequestStatus`, `PublicBookingWhatsappHandoffStatus`, relaciones inversas ni `WhatsAppBookingSession.createdPublicBookingRequestId`. La nueva migración local `20260803130000_remove_public_booking_request` elimina los datos históricos de la tabla, la columna de sesión y los tipos propios antes de retirar la tabla. Es una migración destructiva todavía no aplicada a ninguna base ni desplegada.
+
+La cobertura focal ya quedó reconstruida sin reintroducir compatibilidad: `public.turno-only.test.ts` cubre landing automática, landing con aprobación y Agenda, portal de cliente de sólo Turno con confirmación `409` y cancelación, Brisa general sin Turno y Brisa concreta con `publicTurnoId`, y WhatsApp general, creación, cancelación y reprogramación sobre `Turno`. La reprogramación crea el reemplazo y sólo entonces cancela el turno original. `landing-assistant-metrics.service.ts` resuelve los `publicTurnoId` de las conversaciones de Brisa y contabiliza únicamente Turnos `PUBLIC_LANDING`; el dashboard comprueba el conteo exacto de ese origen.
+
+Validación local ejecutada: `npx prisma validate`, `npm run prisma:generate`, builds de shared/API/web, y `git diff --check` correctos. Las suites focales aprobaron: API pública 4/4, métricas 3/3, dashboard 2/2, landing web 38/38 y portal web 5/5. La búsqueda de identificadores de solicitudes públicas eliminadas no devolvió resultados en código activo. No hubo commit, push, PR, migración aplicada ni despliegue.
 
 ## Preparación Android para Google Play
 

@@ -72,16 +72,6 @@ function mockInboxData(options?: {
               unreadCount: 1,
               assignedToUserId: null,
               handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
-              requestSummary: isLandingAssistant && !withAppointmentSummary ? {
-                publicBookingRequestId: 'request-1',
-                publicBookingRequestStatus: 'APPROVED',
-                requestedStartsAt: '2026-07-03T09:30:00.000Z',
-                serviceName: 'Uñas top',
-                professionalName: 'Gisela Navajini',
-                branchName: 'Caballito',
-                customerName: 'Josefina Cliente',
-                customerPhone: '+5491199990001',
-              } : null,
               appointmentSummary: isLandingAssistant && withAppointmentSummary ? {
                 turnoId: 'turno-1',
                 appointmentStatus: 'CONFIRMADO',
@@ -133,16 +123,6 @@ function mockInboxData(options?: {
             barberiaId: 'barberia-1',
             assignedToUserId: null,
             handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
-            requestSummary: isLandingAssistant && !withAppointmentSummary ? {
-              publicBookingRequestId: 'request-1',
-              publicBookingRequestStatus: 'APPROVED',
-              requestedStartsAt: '2026-07-03T09:30:00.000Z',
-              serviceName: 'Uñas top',
-              professionalName: 'Gisela Navajini',
-              branchName: 'Caballito',
-              customerName: 'Josefina Cliente',
-              customerPhone: '+5491199990001',
-            } : null,
             appointmentSummary: isLandingAssistant && withAppointmentSummary ? {
               turnoId: 'turno-1',
               appointmentStatus: 'CONFIRMADO',
@@ -173,7 +153,6 @@ function mockInboxData(options?: {
                 bookingSession: {
                   id: 'session-1',
                   state: 'HANDED_TO_HUMAN',
-                  createdPublicBookingRequestId: 'request-1',
                   createdTurnoId: withTurno ? 'turno-1' : null,
                   selectedSucursalId: 'sucursal-1',
                   customerName: 'Gregorio Moreno',
@@ -574,7 +553,6 @@ describe('WhatsAppInboxPage', () => {
           barberiaId: 'barberia-1',
           assignedToUserId: null,
           handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
-          requestSummary: null,
           appointmentSummary: null,
           lastMessage: null,
         },
@@ -587,7 +565,6 @@ describe('WhatsAppInboxPage', () => {
           bookingSession: {
             id: 'session-1',
             state: 'HANDED_TO_HUMAN',
-            createdPublicBookingRequestId: 'request-1',
             createdTurnoId: null,
             selectedSucursalId: 'sucursal-1',
             customerName: 'Josefina Cliente',

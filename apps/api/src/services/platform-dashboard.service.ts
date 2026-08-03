@@ -997,10 +997,11 @@ export async function getPlatformBarbershopsPerformance(
       _sum: { total: true },
       _max: { updatedAt: true },
     }),
-    db.publicBookingRequest.groupBy({
+    db.turno.groupBy({
       by: ['barberiaId'],
       where: {
         createdAt: { gte: from, lt: toExclusive },
+        source: 'PUBLIC_LANDING',
       },
       _count: { _all: true },
       _max: { updatedAt: true },

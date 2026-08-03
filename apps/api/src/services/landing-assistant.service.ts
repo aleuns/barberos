@@ -34,7 +34,7 @@ type LandingAssistantMetadata = {
   supportFlow?: {
     step: 'AWAITING_PHONE_FOR_MODIFY' | 'AWAITING_PHONE_FOR_CANCEL' | 'AWAITING_CANCELLATION_SELECTION' | 'AWAITING_CANCELLATION_CONFIRMATION';
     candidates?: Array<{
-      kind: 'REQUEST' | 'TURNO';
+      kind: 'TURNO';
       id: string;
       label: string;
       summary: string;
@@ -55,11 +55,10 @@ type LandingAssistantMetadata = {
   bookingPath?: string | null;
   servicesPath?: string | null;
   hoursPath?: string | null;
-  publicBookingRequestId?: string | null;
   publicTurnoId?: string | null;
   bookingFlow?: {
     completed: boolean;
-    result: 'REQUEST' | 'BOOKING';
+    result: 'PENDING_TURNO' | 'BOOKING';
     completedAt?: string | null;
   } | null;
   booking?: {
@@ -269,7 +268,7 @@ function shouldHideExpiredBotOnlyThread(thread: {
     return false;
   }
 
-  if (metadata.publicBookingRequestId || metadata.publicTurnoId) {
+  if (metadata.publicTurnoId) {
     return false;
   }
 
@@ -511,9 +510,9 @@ function normalizeMetadata(value: Prisma.JsonValue | null | undefined): LandingA
           ? supportFlowRecord.candidates
               .map((value) => asRecord(value))
               .filter((value): value is Record<string, unknown> => Boolean(value))
-              .filter((value) => (value.kind === 'REQUEST' || value.kind === 'TURNO') && typeof value.id === 'string' && typeof value.label === 'string' && typeof value.summary === 'string' && typeof value.successMessage === 'string')
+              .filter((value) => value.kind === 'TURNO' && typeof value.id === 'string' && typeof value.label === 'string' && typeof value.summary === 'string' && typeof value.successMessage === 'string')
               .map((value) => ({
-                kind: value.kind as 'REQUEST' | 'TURNO',
+                kind: 'TURNO' as const,
                 id: value.id as string,
                 label: value.label as string,
                 summary: value.summary as string,
@@ -538,12 +537,11 @@ function normalizeMetadata(value: Prisma.JsonValue | null | undefined): LandingA
     bookingPath: typeof record?.bookingPath === 'string' ? record.bookingPath : null,
     servicesPath: typeof record?.servicesPath === 'string' ? record.servicesPath : null,
     hoursPath: typeof record?.hoursPath === 'string' ? record.hoursPath : null,
-    publicBookingRequestId: typeof record?.publicBookingRequestId === 'string' ? record.publicBookingRequestId : null,
     publicTurnoId: typeof record?.publicTurnoId === 'string' ? record.publicTurnoId : null,
     bookingFlow: asRecord(record?.bookingFlow) && asRecord(record?.bookingFlow)?.completed === true
       ? {
         completed: true,
-        result: asRecord(record?.bookingFlow)?.result === 'BOOKING' ? 'BOOKING' : 'REQUEST',
+        result: asRecord(record?.bookingFlow)?.result === 'BOOKING' ? 'BOOKING' : 'PENDING_TURNO',
         completedAt: typeof asRecord(record?.bookingFlow)?.completedAt === 'string' ? asRecord(record?.bookingFlow)?.completedAt as string : null,
       }
       : null,
@@ -949,7 +947,7 @@ function clearBookingState(metadata: LandingAssistantMetadata): LandingAssistant
 }
 
 function isBookingFlowCompleted(metadata: LandingAssistantMetadata) {
-  return metadata.bookingFlow?.completed === true || Boolean(metadata.publicBookingRequestId || metadata.publicTurnoId);
+  return metadata.bookingFlow?.completed === true || Boolean(metadata.publicTurnoId);
 }
 
 async function appendCompletedBookingSummary(input: {
@@ -984,18 +982,6 @@ async function appendCompletedBookingSummary(input: {
     return;
   }
 
-  if (input.metadata.publicBookingRequestId) {
-    await createThreadMessage({
-      threadId: input.threadId,
-      barberiaId: input.landing.barberiaId,
-      cuentaId,
-      direction: ConversationDirection.OUTBOUND,
-      senderType: 'SYSTEM',
-      textBody: 'Tu solicitud ya fue enviada al salón.',
-      visualState: 'SUCCESS',
-      quickActions,
-    });
-  }
 }
 
 async function resolveLatestCompletionMetadata(threadId: string) {
@@ -1086,7 +1072,7 @@ async function findCancelableReservationsByPhone(input: {
   const normalized = normalizeArgentinaCustomerPhone(input.phone) ?? normalizeInternationalPhone(input.phone) ?? normalizePhone(input.phone);
   if (!normalized) {
     return [] as Array<{
-      kind: 'REQUEST' | 'TURNO';
+      kind: 'TURNO';
       id: string;
       clienteId: string | null;
       phone: string;
@@ -1098,8 +1084,7 @@ async function findCancelableReservationsByPhone(input: {
 
   const now = new Date();
   const startOfToday = new Date(`${getLocalDateString(now, DEFAULT_BUSINESS_TIME_ZONE)}T00:00:00.000Z`);
-  const [turnos, requests] = await prisma.$transaction([
-    prisma.turno.findMany({
+  const turnos = await prisma.turno.findMany({
       where: {
         barberiaId: input.landing.barberiaId,
         fecha: { gte: startOfToday },
@@ -1125,28 +1110,7 @@ async function findCancelableReservationsByPhone(input: {
         barbero: { select: { nombre: true, apellido: true } },
         cliente: { select: { nombre: true, apellido: true, telefono: true } },
       },
-    }),
-    prisma.publicBookingRequest.findMany({
-      where: {
-        barberiaId: input.landing.barberiaId,
-        contactPhoneNormalized: normalized,
-        status: 'PENDING',
-        customerCancelledAt: null,
-        approvedTurnoId: null,
-      },
-      orderBy: { requestedStartsAt: 'asc' },
-      select: {
-        id: true,
-        customerId: true,
-        customerName: true,
-        customerPhone: true,
-        requestedStartsAt: true,
-        sucursal: { select: { nombre: true } },
-        service: { select: { nombre: true } },
-        barber: { select: { nombre: true, apellido: true } },
-      },
-    }),
-  ]);
+    });
 
   const turnoCandidates = turnos
     .map((turno) => {
@@ -1168,19 +1132,7 @@ async function findCancelableReservationsByPhone(input: {
     })
     .filter((value): value is NonNullable<typeof value> => Boolean(value));
 
-  const requestCandidates = requests
-    .filter((request) => request.requestedStartsAt.getTime() > now.getTime())
-    .map((request) => ({
-      kind: 'REQUEST' as const,
-      id: request.id,
-      clienteId: request.customerId ?? null,
-      phone: request.customerPhone ?? normalized,
-      label: formatCandidateChipLabel({ startsAt: request.requestedStartsAt, serviceName: request.service.nombre }),
-      summary: `${request.service.nombre}\n${formatBookingDateLabel(request.requestedStartsAt.toISOString().slice(0, 10))} ${request.requestedStartsAt.toISOString().slice(11, 16)}\n${request.sucursal.nombre}${request.barber ? `\nProfesional: ${`${request.barber.nombre} ${request.barber.apellido}`.trim()}` : ''}`,
-      successMessage: 'Listo, cancelé tu solicitud de turno.',
-    }));
-
-  return [...requestCandidates, ...turnoCandidates]
+  return turnoCandidates
     .sort((left, right) => left.label.localeCompare(right.label, 'es-AR'));
 }
 
@@ -1188,68 +1140,11 @@ async function cancelReservationCandidate(input: {
   landing: LoadedLanding;
   cuentaId: string;
   candidate: {
-    kind: 'REQUEST' | 'TURNO';
+    kind: 'TURNO';
     id: string;
     successMessage: string;
   };
 }) {
-  if (input.candidate.kind === 'REQUEST') {
-    const current = await prisma.publicBookingRequest.findFirst({
-      where: {
-        id: input.candidate.id,
-        barberiaId: input.landing.barberiaId,
-        status: 'PENDING',
-        customerCancelledAt: null,
-        approvedTurnoId: null,
-      },
-      include: {
-        barberia: {
-          include: {
-            cuenta: { select: { id: true } },
-          },
-        },
-      },
-    });
-
-    if (!current || current.requestedStartsAt.getTime() <= Date.now()) {
-      return false;
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const cancelledAt = new Date();
-      await tx.publicBookingRequest.update({
-        where: { id: current.id },
-        data: {
-          status: 'CANCELLED',
-          customerCancelledAt: cancelledAt,
-        },
-      });
-
-      await createAppointmentRequestUpdatedNotifications(tx, {
-        barberiaId: current.barberiaId,
-        cuentaId: current.barberia.cuenta?.id ?? input.cuentaId,
-        requestId: current.id,
-        title: 'Cliente canceló una solicitud desde LANDING_ASSISTANT',
-        message: `${current.customerName} canceló desde la landing la solicitud para ${current.requestedStartsAt.toISOString()}.`,
-        severity: 'ACTION_REQUIRED',
-      });
-
-      await tx.technicalAuditLog.create({
-        data: {
-          actorUserId: null,
-          action: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED',
-          entityType: 'PublicBookingRequest',
-          entityId: current.id,
-          metadataJson: {
-            source: 'LANDING_ASSISTANT',
-          },
-        },
-      });
-    });
-
-    return true;
-  }
-
   const current = await prisma.turno.findFirst({
     where: {
       id: input.candidate.id,
@@ -1794,7 +1689,6 @@ async function finalizeBookingRequest(input: {
         ...clearBookingState(input.metadata),
         visitorName: input.metadata.visitorName,
         visitorPhone: input.metadata.visitorPhone,
-        publicBookingRequestId: null,
         publicTurnoId: result.result.turno.id,
         bookingFlow: {
           completed: true,
@@ -1921,7 +1815,6 @@ async function finalizeAutoBooking(input: {
         ...clearBookingState(input.metadata),
         visitorName: input.metadata.visitorName,
         visitorPhone: input.metadata.visitorPhone,
-        publicBookingRequestId: null,
         publicTurnoId: bookingResult.result.turno.id,
         bookingFlow: {
           completed: true,

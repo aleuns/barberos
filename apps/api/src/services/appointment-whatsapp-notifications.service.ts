@@ -92,13 +92,6 @@ type AppointmentNotificationTurno = Prisma.TurnoGetPayload<{
         };
       };
     };
-    approvedPublicBookingRequest: {
-      select: {
-        id: true;
-        customerName: true;
-        customerEmail: true;
-      };
-    };
   };
 }>;
 
@@ -135,11 +128,6 @@ function formatAppointmentDate(value: Date) {
 }
 
 function resolveClientName(turno: AppointmentNotificationTurno) {
-  const publicName = turno.approvedPublicBookingRequest?.customerName?.trim();
-  if (publicName) {
-    return publicName;
-  }
-
   return `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
 }
 
@@ -355,13 +343,6 @@ async function loadTurnoForNotification(input: AppointmentConfirmationInput) {
           },
         },
       },
-      approvedPublicBookingRequest: {
-        select: {
-          id: true,
-          customerName: true,
-          customerEmail: true,
-        },
-      },
     },
   });
 }
@@ -384,12 +365,7 @@ function resolveAppointmentPublicAddress(turno: AppointmentNotificationTurno) {
 
 function resolveAppointmentNotificationEmail(turno: AppointmentNotificationTurno) {
   const customerEmail = turno.cliente.email?.trim();
-  if (customerEmail) {
-    return customerEmail;
-  }
-
-  const requestEmail = turno.approvedPublicBookingRequest?.customerEmail?.trim();
-  return requestEmail && requestEmail.length > 0 ? requestEmail : null;
+  return customerEmail && customerEmail.length > 0 ? customerEmail : null;
 }
 
 function resolveAppointmentReplyTo(turno: AppointmentNotificationTurno) {
@@ -2112,12 +2088,6 @@ export async function runAppointmentReminder24hSweep(input: AppointmentReminder2
               businessName: true,
             },
           },
-        },
-      },
-      approvedPublicBookingRequest: {
-        select: {
-          id: true,
-          customerName: true,
         },
       },
     },
