@@ -2,14 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { normalizeWhatsappPhone } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
-import { createAppointmentRequestUpdatedNotifications } from './notifications';
+import { createTurnoPortalActionNotifications } from './notifications';
 import { cancelTurnoWithSideEffects } from './turno-management.service';
 
 const CUSTOMER_PORTAL_TOKEN_BYTES = 24;
 const CUSTOMER_PORTAL_ROUTE = '/booking';
 
 const publicBookingAccessTokenInclude = {
-  publicBookingRequest: {
+  turno: {
     include: {
       barberia: {
         include: {
@@ -53,31 +53,28 @@ const publicBookingAccessTokenInclude = {
           publicWhatsappPhone: true,
         },
       },
-      barber: {
+      cliente: {
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          telefono: true,
+          email: true,
+        },
+      },
+      barbero: {
         select: {
           id: true,
           nombre: true,
           apellido: true,
         },
       },
-      service: {
+      servicio: {
         select: {
           id: true,
           nombre: true,
           duracionMinutos: true,
           precio: true,
-        },
-      },
-      approvedTurno: {
-        select: {
-          id: true,
-          fecha: true,
-          horaInicio: true,
-          horaFin: true,
-          estado: true,
-          estadoAtencion: true,
-          estadoCobro: true,
-          observaciones: true,
         },
       },
     },
@@ -88,7 +85,7 @@ type PublicBookingAccessTokenRecord = Prisma.PublicBookingAccessTokenGetPayload<
   include: typeof publicBookingAccessTokenInclude;
 }>;
 
-type CustomerPortalChangeMode = 'REQUEST_CHANGE' | 'CANCEL_AND_REBOOK';
+type PortalTurno = PublicBookingAccessTokenRecord['turno'];
 
 export class PublicBookingCustomerPortalError extends Error {
   code: 'NOT_FOUND' | 'ACTION_NOT_ALLOWED' | 'INVALID_REQUEST';
@@ -182,70 +179,8 @@ function resolveCustomerPortalOrigin(publicSlug: string | null) {
 }
 
 function resolvePublicRebookingPath(record: PublicBookingAccessTokenRecord) {
-  const accountSlug = record.publicBookingRequest.barberia.cuenta?.slug?.trim();
+  const accountSlug = record.turno.barberia.cuenta?.slug?.trim();
   return accountSlug ? `/turnos/${accountSlug}` : null;
-}
-
-function buildApprovedTurnoEndsAt(turno: NonNullable<PublicBookingAccessTokenRecord['publicBookingRequest']['approvedTurno']>) {
-  const [hours, minutes] = turno.horaFin.split(':').map(Number);
-  return new Date(Date.UTC(
-    turno.fecha.getUTCFullYear(),
-    turno.fecha.getUTCMonth(),
-    turno.fecha.getUTCDate(),
-    Number.isFinite(hours) ? hours : 0,
-    Number.isFinite(minutes) ? minutes : 0,
-    0,
-    0,
-  ));
-}
-
-function resolveApprovedTurnoPortalUnavailableReason(record: PublicBookingAccessTokenRecord, now = new Date()) {
-  const approvedTurno = record.publicBookingRequest.approvedTurno;
-  if (!approvedTurno) {
-    return null;
-  }
-
-  if (approvedTurno.estado === 'CANCELADO') {
-    return 'Este turno ya fue cancelado y no admite más acciones desde el portal.';
-  }
-
-  if (approvedTurno.estado === 'NO_ASISTIO') {
-    return 'Este turno ya quedó cerrado y no admite más acciones desde el portal.';
-  }
-
-  if (approvedTurno.estado === 'ATENDIDO' || approvedTurno.estadoAtencion === 'ATENDIDO') {
-    return 'Este turno ya fue atendido y no admite cambios desde el portal.';
-  }
-
-  if (approvedTurno.estado === 'EN_ATENCION' || approvedTurno.estadoAtencion === 'EN_ATENCION') {
-    return 'Este turno ya está en atención y no admite cambios desde el portal.';
-  }
-
-  if (buildApprovedTurnoEndsAt(approvedTurno).getTime() <= now.getTime()) {
-    return 'Este turno ya pasó y no admite cambios desde el portal.';
-  }
-
-  return null;
-}
-
-function resolveWhatsappContact(record: PublicBookingAccessTokenRecord) {
-  const rawPhone = record.publicBookingRequest.sucursal.publicWhatsappPhone
-    ?? record.publicBookingRequest.barberia.landingConfig?.bookingWhatsapp
-    ?? record.publicBookingRequest.barberia.landingConfig?.whatsapp
-    ?? record.publicBookingRequest.sucursal.telefono
-    ?? record.publicBookingRequest.barberia.landingConfig?.publicPhone
-    ?? null;
-  const normalized = normalizeWhatsappPhone(rawPhone);
-
-  return normalized
-    ? {
-        phone: normalized,
-        url: `https://wa.me/${normalized}`,
-      }
-    : {
-        phone: null,
-        url: null,
-      };
 }
 
 function resolveReplyToEmail(input: { publicEmail?: string | null; businessName?: string | null }) {
@@ -258,46 +193,16 @@ function resolveReplyToEmail(input: { publicEmail?: string | null; businessName?
     : input.publicEmail;
 }
 
-function resolvePortalBranding(record: PublicBookingAccessTokenRecord) {
-  const accountBranding = record.publicBookingRequest.barberia.cuenta?.branding ?? null;
-  const landing = record.publicBookingRequest.barberia.landingConfig;
-  const businessName = accountBranding?.businessName?.trim()
-    || record.publicBookingRequest.barberia.cuenta?.businessName?.trim()
-    || landing?.title?.trim()
-    || record.publicBookingRequest.barberia.nombre.trim();
-  const subtitle = landing?.subtitle?.trim() || null;
-  const primaryColor = normalizeBrandColor(landing?.primaryColor) ?? normalizeBrandColor(accountBranding?.primaryColor) ?? '#9a5a2b';
-  const publicPhone = landing?.publicPhone?.trim() || accountBranding?.whatsappNumber?.trim() || null;
-  const locationParts = [landing?.address?.trim(), landing?.city?.trim(), landing?.province?.trim()].filter(Boolean);
-
-  return {
-    businessName,
-    logoUrl: accountBranding?.logoUrl?.trim() || null,
-    primaryColor,
-    subtitle,
-    publicEmail: landing?.publicEmail?.trim() || null,
-    publicPhone,
-    publicSlug: landing?.slug?.trim() || null,
-    publicAddress: locationParts.length > 0 ? locationParts.join(', ') : null,
-  };
-}
-
 function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
-  const status = record.publicBookingRequest.status;
-  const isClosed = status === 'REJECTED' || status === 'EXPIRED' || status === 'CANCELLED';
-  const isPending = status === 'PENDING';
-  const hasApprovedTurn = Boolean(record.publicBookingRequest.approvedTurnoId);
-  const changeMode: CustomerPortalChangeMode = hasApprovedTurn ? 'CANCEL_AND_REBOOK' : 'REQUEST_CHANGE';
-  const portalActionUnavailableReason = hasApprovedTurn ? resolveApprovedTurnoPortalUnavailableReason(record) : null;
-  const cancelLabel = isPending && !hasApprovedTurn ? 'Cancelar solicitud' : 'Cancelar turno';
+  const portalActionUnavailableReason = resolveTurnoPortalUnavailableReason(record.turno);
 
   return {
-    canConfirm: !isClosed && !record.publicBookingRequest.customerConfirmedAt,
-    canRequestChange: !isClosed && !record.publicBookingRequest.customerCancelledAt && !portalActionUnavailableReason,
-    canCancel: !isClosed && !record.publicBookingRequest.customerCancelledAt && !portalActionUnavailableReason,
+    canConfirm: false,
+    canRequestChange: !portalActionUnavailableReason,
+    canCancel: !portalActionUnavailableReason,
     confirmLabel: 'Confirmar que me sirve',
-    cancelLabel,
-    changeMode,
+    cancelLabel: 'Cancelar turno',
+    changeMode: 'CANCEL_AND_REBOOK' as const,
     rebookLabel: 'Reservar nuevo turno',
     rebookPath: resolvePublicRebookingPath(record),
     portalActionUnavailableReason,
@@ -305,82 +210,95 @@ function resolveCustomerPortalActions(record: PublicBookingAccessTokenRecord) {
 }
 
 function serializeCustomerPortal(record: PublicBookingAccessTokenRecord) {
-  const request = record.publicBookingRequest;
-  const branding = resolvePortalBranding(record);
-  const businessName = branding.businessName;
-  const replyToEmail = branding.publicEmail;
-  const whatsapp = resolveWhatsappContact(record);
+  return serializeTurnoCustomerPortal(record, record.turno);
+}
+
+function resolveTurnoPortalUnavailableReason(turno: PortalTurno, now = new Date()) {
+  if (turno.estado === 'CANCELADO') return 'Este turno ya fue cancelado y no admite más acciones desde el portal.';
+  if (turno.estado === 'NO_ASISTIO') return 'Este turno ya quedó cerrado y no admite más acciones desde el portal.';
+  if (turno.estado === 'ATENDIDO' || turno.estadoAtencion === 'ATENDIDO') return 'Este turno ya fue atendido y no admite cambios desde el portal.';
+  if (turno.estado === 'EN_ATENCION' || turno.estadoAtencion === 'EN_ATENCION') return 'Este turno ya está en atención y no admite cambios desde el portal.';
+  if (buildTurnoEndsAt(turno).getTime() <= now.getTime()) return 'Este turno ya pasó y no admite más acciones desde el portal.';
+  return null;
+}
+
+function buildTurnoEndsAt(turno: Pick<PortalTurno, 'fecha' | 'horaFin'>) {
+  const [hours, minutes] = turno.horaFin.split(':').map(Number);
+  return new Date(Date.UTC(turno.fecha.getUTCFullYear(), turno.fecha.getUTCMonth(), turno.fecha.getUTCDate(), hours || 0, minutes || 0));
+}
+
+function serializeTurnoCustomerPortal(record: PublicBookingAccessTokenRecord, turno: PortalTurno) {
+  const accountBranding = turno.barberia.cuenta?.branding ?? null;
+  const landing = turno.barberia.landingConfig;
+  const businessName = accountBranding?.businessName?.trim()
+    || turno.barberia.cuenta?.businessName?.trim()
+    || landing?.title?.trim()
+    || turno.barberia.nombre.trim();
+  const primaryColor = normalizeBrandColor(landing?.primaryColor) ?? normalizeBrandColor(accountBranding?.primaryColor) ?? '#9a5a2b';
+  const publicEmail = landing?.publicEmail?.trim() || null;
+  const rawWhatsapp = turno.sucursal.publicWhatsappPhone ?? landing?.bookingWhatsapp ?? landing?.whatsapp ?? turno.sucursal.telefono ?? landing?.publicPhone ?? null;
+  const whatsappPhone = normalizeWhatsappPhone(rawWhatsapp);
+  const startsAt = new Date(Date.UTC(turno.fecha.getUTCFullYear(), turno.fecha.getUTCMonth(), turno.fecha.getUTCDate(), ...turno.horaInicio.split(':').map(Number), 0));
+  const locationParts = [landing?.address?.trim(), landing?.city?.trim(), landing?.province?.trim()].filter(Boolean);
 
   return {
     brand: {
       businessName,
-      logoUrl: branding.logoUrl,
-      primaryColor: branding.primaryColor,
-      subtitle: branding.subtitle,
-      publicSlug: branding.publicSlug,
-      publicAddress: branding.publicAddress,
+      logoUrl: accountBranding?.logoUrl?.trim() || null,
+      primaryColor,
+      subtitle: landing?.subtitle?.trim() || null,
+      publicSlug: landing?.slug?.trim() || null,
+      publicAddress: locationParts.length > 0 ? locationParts.join(', ') : null,
     },
     booking: {
-      requestId: request.id,
-      status: request.status,
+      turnoId: turno.id,
+      status: turno.estado,
       customer: {
-        name: request.customerName,
-        phone: request.customerPhone,
-        email: request.customerEmail,
+        name: `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim(),
+        phone: turno.cliente.telefono,
+        email: turno.cliente.email,
       },
-      branch: {
-        id: request.sucursal.id,
-        name: request.sucursal.nombre,
-      },
+      branch: { id: turno.sucursal.id, name: turno.sucursal.nombre },
       service: {
-        id: request.service.id,
-        name: request.service.nombre,
-        durationMinutes: request.service.duracionMinutos,
-        price: request.service.precio,
+        id: turno.servicio.id,
+        name: turno.servicio.nombre,
+        durationMinutes: turno.servicio.duracionMinutos,
+        price: turno.servicio.precio,
       },
-      professional: request.barber
-        ? {
-            id: request.barber.id,
-            displayName: `${request.barber.nombre} ${request.barber.apellido}`.trim(),
-          }
-        : null,
+      professional: { id: turno.barbero.id, displayName: `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim() },
       requestedSlot: {
-        startsAt: request.requestedStartsAt.toISOString(),
-        endsAt: request.requestedEndsAt.toISOString(),
-        formatted: formatDateTime(request.requestedStartsAt),
+        startsAt: startsAt.toISOString(),
+        endsAt: buildTurnoEndsAt(turno).toISOString(),
+        formatted: formatDateTime(startsAt),
       },
-      approvedTurno: request.approvedTurno
-        ? {
-            id: request.approvedTurno.id,
-            date: request.approvedTurno.fecha.toISOString(),
-            dateLabel: formatDate(request.approvedTurno.fecha),
-            horaInicio: request.approvedTurno.horaInicio,
-            horaFin: request.approvedTurno.horaFin,
-            estado: request.approvedTurno.estado,
-            estadoAtencion: request.approvedTurno.estadoAtencion,
-            estadoCobro: request.approvedTurno.estadoCobro,
-          }
-        : null,
+      approvedTurno: {
+        id: turno.id,
+        date: turno.fecha.toISOString(),
+        dateLabel: formatDate(turno.fecha),
+        horaInicio: turno.horaInicio,
+        horaFin: turno.horaFin,
+        estado: turno.estado,
+        estadoAtencion: turno.estadoAtencion,
+        estadoCobro: turno.estadoCobro,
+      },
       customerActions: {
-        confirmedAt: request.customerConfirmedAt?.toISOString() ?? null,
-        changeRequestedAt: request.customerChangeRequestedAt?.toISOString() ?? null,
-        changeRequestMessage: request.customerChangeRequestMessage ?? null,
-        changeRequestedDatePreference: request.customerChangeRequestedDatePreference ?? null,
-        changeRequestedTimePreference: request.customerChangeRequestedTimePreference ?? null,
-        cancelledAt: request.customerCancelledAt?.toISOString() ?? null,
+        confirmedAt: null,
+        changeRequestedAt: null,
+        changeRequestMessage: null,
+        changeRequestedDatePreference: null,
+        changeRequestedTimePreference: null,
+        cancelledAt: turno.estado === 'CANCELADO' ? turno.updatedAt.toISOString() : null,
       },
     },
     contact: {
       businessName,
-      replyToEmail,
-      publicPhone: branding.publicPhone,
-      publicAddress: branding.publicAddress,
-      replyToLabel: resolveReplyToEmail({ publicEmail: replyToEmail, businessName }),
-      whatsappPhone: whatsapp.phone,
-      whatsappUrl: whatsapp.url,
-      emailUrl: replyToEmail
-        ? `mailto:${encodeURIComponent(replyToEmail)}?subject=${encodeURIComponent(`Consulta sobre mi turno en ${businessName}`)}`
-        : null,
+      replyToEmail: publicEmail,
+      publicPhone: landing?.publicPhone?.trim() || accountBranding?.whatsappNumber?.trim() || null,
+      publicAddress: locationParts.length > 0 ? locationParts.join(', ') : null,
+      replyToLabel: resolveReplyToEmail({ publicEmail, businessName }),
+      whatsappPhone,
+      whatsappUrl: whatsappPhone ? `https://wa.me/${whatsappPhone}` : null,
+      emailUrl: publicEmail ? `mailto:${encodeURIComponent(publicEmail)}?subject=${encodeURIComponent(`Consulta sobre mi turno en ${businessName}`)}` : null,
     },
     actions: resolveCustomerPortalActions(record),
   };
@@ -424,123 +342,48 @@ async function touchAccessToken(db: Prisma.TransactionClient | typeof prisma, ac
 }
 
 function ensureActionAllowed(record: PublicBookingAccessTokenRecord, action: 'confirm' | 'request-change' | 'cancel') {
-  if (record.publicBookingRequest.status === 'REJECTED' || record.publicBookingRequest.status === 'EXPIRED') {
-    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'Esta solicitud ya no admite acciones desde el portal.', 409);
+  if (action === 'confirm') {
+    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'La aprobación del turno se gestiona desde la agenda del negocio.', 409);
   }
 
-  if ((action === 'request-change' || action === 'cancel') && record.publicBookingRequest.customerCancelledAt) {
-    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'Esta solicitud ya no admite acciones desde el portal.', 409);
-  }
-
-  const portalActionUnavailableReason = resolveApprovedTurnoPortalUnavailableReason(record);
-  if ((action === 'request-change' || action === 'cancel') && portalActionUnavailableReason) {
-    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', portalActionUnavailableReason, 409);
-  }
-
-  if (action === 'confirm' && record.publicBookingRequest.customerConfirmedAt) {
-    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', 'La solicitud ya fue confirmada desde este portal.', 409);
+  const unavailableReason = resolveTurnoPortalUnavailableReason(record.turno);
+  if (unavailableReason) {
+    throw new PublicBookingCustomerPortalError('ACTION_NOT_ALLOWED', unavailableReason, 409);
   }
 }
 
 async function cancelPublicBookingFromPortal(rawToken: string, mode: 'DIRECT_CANCEL' | 'CHANGE_AND_REBOOK') {
-  const record = await prisma.$transaction(async (tx) => {
-    const portalRecord = await requireActiveAccessToken(tx, rawToken);
-    ensureActionAllowed(portalRecord, 'cancel');
+  const record = await requireActiveAccessToken(prisma, rawToken);
+  ensureActionAllowed(record, 'cancel');
+  const turno = record.turno;
+  const cancellationNote = mode === 'CHANGE_AND_REBOOK'
+    ? `Cancelado por el cliente desde portal seguro para reservar un nuevo horario el ${formatDateTime(new Date())}.`
+    : `Cancelado por el cliente desde portal seguro el ${formatDateTime(new Date())}.`;
 
-    const shouldCancelApprovedTurn = Boolean(portalRecord.publicBookingRequest.approvedTurnoId);
-    const cancelledAt = new Date();
-
-    await tx.publicBookingRequest.update({
-      where: { id: portalRecord.publicBookingRequest.id },
-      data: {
-        customerCancelledAt: cancelledAt,
-        status: shouldCancelApprovedTurn || portalRecord.publicBookingRequest.status === 'PENDING'
-          ? 'CANCELLED'
-          : undefined,
-      },
-    });
-
-    await touchAccessToken(tx, portalRecord.id);
-    await notifyCustomerAction(tx, portalRecord, {
-      title: shouldCancelApprovedTurn
-        ? mode === 'CHANGE_AND_REBOOK'
-          ? 'Cliente canceló el turno para reservar otro horario'
-          : 'Cliente canceló un turno confirmado'
-        : 'Cliente canceló la solicitud',
-      message: shouldCancelApprovedTurn
-        ? mode === 'CHANGE_AND_REBOOK'
-          ? `${portalRecord.publicBookingRequest.customerName} canceló desde el portal público el turno confirmado para ${formatDateTime(portalRecord.publicBookingRequest.requestedStartsAt)} y seguirá con una nueva reserva desde la landing.`
-          : `${portalRecord.publicBookingRequest.customerName} canceló desde el portal público el turno confirmado para ${formatDateTime(portalRecord.publicBookingRequest.requestedStartsAt)}.`
-        : `${portalRecord.publicBookingRequest.customerName} canceló desde el portal público la solicitud para ${formatDateTime(portalRecord.publicBookingRequest.requestedStartsAt)}.`,
-      severity: 'ACTION_REQUIRED',
-      auditAction: shouldCancelApprovedTurn
-        ? mode === 'CHANGE_AND_REBOOK'
-          ? 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED_FOR_REBOOK'
-          : 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED_APPROVED_TURNO'
-        : 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED',
-      metadata: {
-        approvedTurnoId: portalRecord.publicBookingRequest.approvedTurnoId,
-        requestStatusUpdatedToCancelled: shouldCancelApprovedTurn || portalRecord.publicBookingRequest.status === 'PENDING',
-        mode,
-      },
-    });
-
-    return portalRecord;
+  await cancelTurnoWithSideEffects({
+    turnoId: turno.id,
+    barberiaId: turno.barberiaId,
+    cuentaId: turno.barberia.cuenta?.id ?? null,
+    requestedByUserId: null,
+    observationNote: cancellationNote,
+    auditAction: mode === 'CHANGE_AND_REBOOK'
+      ? 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL_FOR_REBOOK'
+      : 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL',
+    auditMetadata: { publicBookingAccessTokenId: record.id, mode },
   });
 
-  if (record.publicBookingRequest.approvedTurnoId) {
-    const cancellationNote = mode === 'CHANGE_AND_REBOOK'
-      ? `Cancelado por el cliente desde portal seguro para reservar un nuevo horario el ${formatDateTime(new Date())}.`
-      : `Cancelado por el cliente desde portal seguro el ${formatDateTime(new Date())}.`;
-    await cancelTurnoWithSideEffects({
-      turnoId: record.publicBookingRequest.approvedTurnoId,
-      barberiaId: record.publicBookingRequest.barberiaId,
-      cuentaId: record.publicBookingRequest.barberia.cuenta?.id ?? null,
-      requestedByUserId: null,
-      observationNote: cancellationNote,
-      auditAction: mode === 'CHANGE_AND_REBOOK'
-        ? 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL_FOR_REBOOK'
-        : 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL',
-      auditMetadata: {
-        publicBookingRequestId: record.publicBookingRequest.id,
-        publicBookingAccessTokenId: record.id,
-        mode,
-      },
+  await prisma.$transaction(async (tx) => {
+    await touchAccessToken(tx, record.id);
+    await createTurnoPortalActionNotifications(tx, {
+      barberiaId: turno.barberiaId,
+      cuentaId: turno.barberia.cuenta?.id ?? null,
+      turnoId: turno.id,
+      title: mode === 'CHANGE_AND_REBOOK' ? 'Cliente canceló el turno para reservar otro horario' : 'Cliente canceló un turno',
+      message: `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim() + ` canceló desde el portal público el turno para ${formatDateTime(new Date(Date.UTC(turno.fecha.getUTCFullYear(), turno.fecha.getUTCMonth(), turno.fecha.getUTCDate(), ...turno.horaInicio.split(':').map(Number), 0)))}.`,
     });
-  }
+  });
 
   return getPublicBookingCustomerPortal(rawToken);
-}
-
-async function notifyCustomerAction(
-  tx: Prisma.TransactionClient,
-  record: PublicBookingAccessTokenRecord,
-  input: {
-    title: string;
-    message: string;
-    severity?: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR' | 'CRITICAL' | 'ACTION_REQUIRED';
-    auditAction: string;
-    metadata?: Prisma.InputJsonValue;
-  },
-) {
-  await createAppointmentRequestUpdatedNotifications(tx, {
-    barberiaId: record.publicBookingRequest.barberiaId,
-    cuentaId: record.publicBookingRequest.barberia.cuenta?.id ?? null,
-    requestId: record.publicBookingRequest.id,
-    title: input.title,
-    message: input.message,
-    severity: input.severity,
-  });
-
-  await tx.technicalAuditLog.create({
-    data: {
-      actorUserId: null,
-      action: input.auditAction,
-      entityType: 'PublicBookingRequest',
-      entityId: record.publicBookingRequest.id,
-      metadataJson: input.metadata === undefined ? undefined : input.metadata,
-    },
-  });
 }
 
 export function buildPublicBookingCustomerPortalUrl(rawToken: string) {
@@ -559,28 +402,20 @@ export async function issuePublicBookingCustomerPortalToken(
   tx: Prisma.TransactionClient,
   input: {
     barberiaId: string;
-    publicBookingRequestId: string;
+    turnoId: string;
     expiresAt?: Date | null;
     metadata?: Prisma.InputJsonValue;
   },
 ) {
-  const request = await tx.publicBookingRequest.findUnique({
-    where: { id: input.publicBookingRequestId },
+  const target = await tx.turno.findUnique({
+    where: { id: input.turnoId },
     select: {
       barberiaId: true,
-      barberia: {
-        select: {
-          landingConfig: {
-            select: {
-              slug: true,
-            },
-          },
-        },
-      },
+      barberia: { select: { landingConfig: { select: { slug: true } } } },
     },
   });
 
-  if (!request || request.barberiaId !== input.barberiaId) {
+  if (!target || target.barberiaId !== input.barberiaId) {
     throw new PublicBookingCustomerPortalError('NOT_FOUND', 'La reserva pública no está disponible para emitir acceso.', 404);
   }
 
@@ -590,7 +425,7 @@ export async function issuePublicBookingCustomerPortalToken(
   await tx.publicBookingAccessToken.create({
     data: {
       barberiaId: input.barberiaId,
-      publicBookingRequestId: input.publicBookingRequestId,
+      turnoId: input.turnoId,
       purpose: 'CUSTOMER_PORTAL',
       tokenHash,
       expiresAt: input.expiresAt ?? null,
@@ -600,7 +435,7 @@ export async function issuePublicBookingCustomerPortalToken(
 
   return {
     rawToken,
-    portalUrl: buildPublicBookingCustomerPortalUrlForSlug(rawToken, request.barberia.landingConfig?.slug ?? null),
+    portalUrl: buildPublicBookingCustomerPortalUrlForSlug(rawToken, target.barberia.landingConfig?.slug ?? null),
     expiresAt: input.expiresAt ?? null,
   };
 }
@@ -612,29 +447,8 @@ export async function getPublicBookingCustomerPortal(rawToken: string) {
 }
 
 export async function confirmPublicBookingCustomerPortal(rawToken: string) {
-  await prisma.$transaction(async (tx) => {
-    const record = await requireActiveAccessToken(tx, rawToken);
-    ensureActionAllowed(record, 'confirm');
-
-    await tx.publicBookingRequest.update({
-      where: { id: record.publicBookingRequest.id },
-      data: {
-        customerConfirmedAt: new Date(),
-      },
-    });
-
-    await touchAccessToken(tx, record.id);
-    await notifyCustomerAction(tx, record, {
-      title: 'Cliente confirmó la propuesta',
-      message: `${record.publicBookingRequest.customerName} confirmó desde el portal público que el horario ${formatDateTime(record.publicBookingRequest.requestedStartsAt)} le sirve.`,
-      severity: 'INFO',
-      auditAction: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CONFIRMED',
-      metadata: {
-        requestedStartsAt: record.publicBookingRequest.requestedStartsAt.toISOString(),
-      },
-    });
-  });
-
+  const record = await requireActiveAccessToken(prisma, rawToken);
+  ensureActionAllowed(record, 'confirm');
   return getPublicBookingCustomerPortal(rawToken);
 }
 
@@ -648,50 +462,12 @@ export async function requestPublicBookingCustomerChange(
   },
 ) {
   const currentRecord = await requireActiveAccessToken(prisma, rawToken);
-  if (currentRecord.publicBookingRequest.approvedTurnoId) {
-    if (!input.confirmCancellation) {
-      throw new PublicBookingCustomerPortalError('INVALID_REQUEST', 'Confirmá la cancelación del turno actual para reservar uno nuevo.', 422);
-    }
-
-    return cancelPublicBookingFromPortal(rawToken, 'CHANGE_AND_REBOOK');
+  if (!input.confirmCancellation) {
+    throw new PublicBookingCustomerPortalError('INVALID_REQUEST', 'Confirmá la cancelación del turno actual para reservar uno nuevo.', 422);
   }
 
-  const message = input.message?.trim() ?? '';
-  if (message.length < 3) {
-    throw new PublicBookingCustomerPortalError('INVALID_REQUEST', 'Describí brevemente el cambio que necesitás.', 422);
-  }
-
-  await prisma.$transaction(async (tx) => {
-    const record = await requireActiveAccessToken(tx, rawToken);
-    ensureActionAllowed(record, 'request-change');
-
-    await tx.publicBookingRequest.update({
-      where: { id: record.publicBookingRequest.id },
-      data: {
-        status: 'PENDING',
-        customerChangeRequestedAt: new Date(),
-        customerChangeRequestMessage: message,
-        customerChangeRequestedDatePreference: input.requestedDate?.trim() || null,
-        customerChangeRequestedTimePreference: input.requestedTime?.trim() || null,
-      },
-    });
-
-    await touchAccessToken(tx, record.id);
-    await notifyCustomerAction(tx, record, {
-      title: 'Cliente pidió reprogramar',
-      message: `${record.publicBookingRequest.customerName} pidió un cambio desde el portal público para ${formatDateTime(record.publicBookingRequest.requestedStartsAt)}.`,
-      severity: 'ACTION_REQUIRED',
-      auditAction: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CHANGE_REQUESTED',
-      metadata: {
-        message,
-        requestedDate: input.requestedDate?.trim() || null,
-        requestedTime: input.requestedTime?.trim() || null,
-        affectsApprovedTurno: false,
-      },
-    });
-  });
-
-  return getPublicBookingCustomerPortal(rawToken);
+  ensureActionAllowed(currentRecord, 'request-change');
+  return cancelPublicBookingFromPortal(rawToken, 'CHANGE_AND_REBOOK');
 }
 
 export async function cancelPublicBookingFromCustomerPortal(rawToken: string) {

@@ -3,7 +3,7 @@ import type { NotificationPreferenceAreaKey, NotificationSeverity } from '@barbe
 import { useNotifications } from '../../lib/notifications';
 
 const areaOptions: Array<{ key: NotificationPreferenceAreaKey; label: string; description: string }> = [
-  { key: 'appointments', label: 'Solicitudes de turno', description: 'Solicitudes manuales y confirmaciones pendientes.' },
+  { key: 'appointments', label: 'Turnos pendientes', description: 'Reservas pendientes y confirmaciones operativas.' },
   { key: 'payments', label: 'Pagos y planes', description: 'Cobros, pagos rechazados y eventos de facturacion.' },
   { key: 'subscriptions', label: 'Suscripciones', description: 'Renovaciones en riesgo, limites y estado de cuenta.' },
   { key: 'referrals', label: 'Referidos', description: 'Conversiones, recompensas y eventos globales del programa de referidos.' },

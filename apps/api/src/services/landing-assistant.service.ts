@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 import { createAppointmentRequestUpdatedNotifications } from './notifications';
 import { getLandingAssistantPlatformConfig, buildLandingAssistantPublicConfig } from './landing-assistant-config.service';
 import { createWhatsAppAssistantHandoffNotifications } from './notifications';
-import { confirmPublicAutoBooking, createPublicBookingHold, createPublicBookingRequest, getPublicAvailability, loadPublicLandingContext, resolveBranchRequirement, resolveProfessionalCandidates, resolveServicesForLanding, resolveVisibleBranches } from './public-booking';
+import { confirmPublicAutoBooking, createPublicBookingHold, createPublicPendingBooking, getPublicAvailability, loadPublicLandingContext, resolveBranchRequirement, resolveProfessionalCandidates, resolveServicesForLanding, resolveVisibleBranches } from './public-booking';
 import { cancelTurnoWithSideEffects } from './turno-management.service';
 
 type LoadedLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
@@ -965,15 +965,19 @@ async function appendCompletedBookingSummary(input: {
   ];
 
   if (input.metadata.publicTurnoId) {
+    const turno = await prisma.turno.findUnique({
+      where: { id: input.metadata.publicTurnoId },
+      select: { estado: true },
+    });
+    const alreadyConfirmed = turno?.estado === 'CONFIRMADO';
+
     await createThreadMessage({
       threadId: input.threadId,
       barberiaId: input.landing.barberiaId,
       cuentaId,
       direction: ConversationDirection.OUTBOUND,
       senderType: 'SYSTEM',
-      textBody: input.intent === 'CHANGE_CANCEL'
-        ? 'Tu turno ya está confirmado.'
-        : 'Tu turno ya está confirmado.',
+      textBody: alreadyConfirmed ? 'Tu turno ya está confirmado.' : 'Tu turno está pendiente de aprobación.',
       visualState: 'SUCCESS',
       quickActions,
     });
@@ -1762,10 +1766,10 @@ async function finalizeBookingRequest(input: {
   const cuentaId = resolveCuentaId(input.landing);
   const booking = input.metadata.booking;
   if (!booking?.branchId || !booking.serviceId || !booking.selectedStartsAt || !input.metadata.visitorName || !input.metadata.visitorPhone) {
-    throw new Error('Faltan datos para generar la solicitud pública.');
+    throw new Error('Faltan datos para generar el turno público.');
   }
 
-  const result = await createPublicBookingRequest({
+  const result = await createPublicPendingBooking({
     landing: input.landing,
     sucursalId: booking.branchId,
     serviceId: booking.serviceId,
@@ -1774,16 +1778,10 @@ async function finalizeBookingRequest(input: {
     customerName: input.metadata.visitorName,
     customerPhone: input.metadata.visitorPhone,
     customerEmail: input.metadata.visitorEmail ?? null,
-    message: 'Solicitud creada desde LANDING_ASSISTANT.',
+    message: 'Reserva creada desde LANDING_ASSISTANT.',
     acceptsTransactionalNotifications: true,
     acceptsMarketingNotifications: false,
     preferredChannel: 'WHATSAPP',
-    conversationContext: {
-      threadId: input.thread.id,
-      channel: 'LANDING_ASSISTANT',
-      occurredAt: new Date(),
-      confirmedAt: new Date(),
-    },
   });
 
   await prisma.conversationThread.update({
@@ -1796,11 +1794,11 @@ async function finalizeBookingRequest(input: {
         ...clearBookingState(input.metadata),
         visitorName: input.metadata.visitorName,
         visitorPhone: input.metadata.visitorPhone,
-        publicBookingRequestId: result.request.id,
-        publicTurnoId: null,
+        publicBookingRequestId: null,
+        publicTurnoId: result.result.turno.id,
         bookingFlow: {
           completed: true,
-          result: 'REQUEST',
+          result: 'PENDING_TURNO',
           completedAt: new Date().toISOString(),
         },
       } as Prisma.InputJsonValue,
@@ -1814,7 +1812,7 @@ async function finalizeBookingRequest(input: {
     cuentaId,
     direction: ConversationDirection.OUTBOUND,
     senderType: 'BOT',
-    textBody: '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.',
+    textBody: '¡Listo! Tu turno quedó pendiente de aprobación. Te avisarán cuando lo confirmen.',
     visualState: 'SUCCESS',
     quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
   });

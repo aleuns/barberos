@@ -28,8 +28,8 @@ const basePortalResponse = {
     publicAddress: 'Av. Siempreviva 742, Bahía Blanca',
   },
   booking: {
-    requestId: 'req_1',
-    status: 'APPROVED',
+    turnoId: 'turno_1',
+    status: 'CONFIRMADO',
     customer: {
       name: 'Valentina Rojas',
       phone: '5491166667777',
@@ -153,7 +153,7 @@ describe('PublicBookingCustomerPortalPage', () => {
     expect(visibleActionLabels.length).toBeLessThanOrEqual(3);
     expect(screen.queryByText('Acciones realizadas')).toBeNull();
     expect(screen.queryByText('Valentina Rojas')).toBeNull();
-    expect(screen.queryByText('Gestión online facilitada por Barberos.Fashion')).toBeTruthy();
+    expect(screen.queryByText('Gestión online facilitada por TurnoGestor')).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
@@ -182,7 +182,7 @@ describe('PublicBookingCustomerPortalPage', () => {
         ...basePortalResponse,
         booking: {
           ...basePortalResponse.booking,
-          status: 'CANCELLED',
+          status: 'CANCELADO',
           customerActions: {
             ...basePortalResponse.booking.customerActions,
             cancelledAt: '2026-05-20T12:10:00.000Z',
@@ -220,7 +220,7 @@ describe('PublicBookingCustomerPortalPage', () => {
       expect(apiPostMock).toHaveBeenCalledWith('/public/booking-access/token-demo-12345678901234567890/cancel');
     });
 
-    expect(screen.getByText('La solicitud quedó cancelada.')).toBeTruthy();
+    expect(screen.getByText('La reserva quedó cancelada.')).toBeTruthy();
   });
 
   it('mantiene la tarjeta compacta en 360, 390 y 430 px', async () => {
@@ -243,7 +243,7 @@ describe('PublicBookingCustomerPortalPage', () => {
         ...basePortalResponse,
         booking: {
           ...basePortalResponse.booking,
-          status: 'CANCELLED',
+          status: 'CANCELADO',
           approvedTurno: {
             ...basePortalResponse.booking.approvedTurno,
             estado: 'CANCELADO',

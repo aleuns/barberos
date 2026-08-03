@@ -53,37 +53,15 @@ function toDayEnd(value: string) {
   return end;
 }
 
-function resolveTurnoCustomerDisplayName(turno: Pick<TurnoWithRelations, 'cliente' | 'approvedPublicBookingRequest'>) {
-  const requestCustomerName = turno.approvedPublicBookingRequest?.customerName?.trim();
-  if (requestCustomerName) {
-    return requestCustomerName;
-  }
-
+function resolveTurnoCustomerDisplayName(turno: Pick<TurnoWithRelations, 'cliente'>) {
   return `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
-}
-
-function resolveTurnoLinkedCustomerName(turno: Pick<TurnoWithRelations, 'cliente' | 'approvedPublicBookingRequest'>) {
-  const linkedCustomerName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
-  const displayCustomerName = resolveTurnoCustomerDisplayName(turno);
-
-  if (!linkedCustomerName || linkedCustomerName === displayCustomerName) {
-    return null;
-  }
-
-  return linkedCustomerName;
 }
 
 function serializeTurno(turno: TurnoWithRelations) {
   return {
     ...turno,
     customerDisplayName: resolveTurnoCustomerDisplayName(turno),
-    linkedCustomerName: resolveTurnoLinkedCustomerName(turno),
-    publicBookingRequest: turno.approvedPublicBookingRequest
-      ? {
-          id: turno.approvedPublicBookingRequest.id,
-          customerName: turno.approvedPublicBookingRequest.customerName,
-        }
-      : null,
+    linkedCustomerName: null,
   };
 }
 
@@ -91,14 +69,13 @@ function buildTurnUpdateNotification(turno: {
   cliente: { nombre: string; apellido: string; telefono?: string | null; email?: string | null };
   barbero: { nombre: string; apellido: string };
   servicio: { nombre: string };
-  approvedPublicBookingRequest?: { customerName: string } | null;
   fecha: Date;
   horaInicio: string;
   horaFin: string;
   estado: string;
   observaciones?: string | null;
 }) {
-  const clientName = turno.approvedPublicBookingRequest?.customerName?.trim() || `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
+  const clientName = `${turno.cliente.nombre} ${turno.cliente.apellido}`.trim();
   const professionalName = `${turno.barbero.nombre} ${turno.barbero.apellido}`.trim();
   const formattedDate = new Intl.DateTimeFormat('es-AR', {
     day: '2-digit',

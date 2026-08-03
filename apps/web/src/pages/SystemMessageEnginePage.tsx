@@ -179,7 +179,7 @@ export function SystemMessageEnginePage() {
   const useCases = [
     { title: 'Validación de teléfono / OTP', status: 'Activo controlado', description: 'El flujo existe y depende del canal operativo disponible. Su activación no se hereda automáticamente del estado técnico de WhatsApp.' },
     { title: 'Invitaciones de Profesionales', status: draft.whatsappEnabled || draft.emailEnabled ? 'Activo' : 'Deshabilitado', description: `Canal predeterminado global: ${formatDefaultChannelMode(draft.defaultChannelMode)}.` },
-    { title: 'Solicitudes públicas', status: 'Pendiente', description: 'La decisión funcional sigue separada del estado operativo de WhatsApp y SMTP.' },
+    { title: 'Turnos públicos', status: 'Pendiente', description: 'La confirmación de un turno sigue separada del estado operativo de WhatsApp y SMTP.' },
     { title: 'Turnos y recordatorios', status: 'Pendiente', description: 'No se activan por tener un canal operativo; requieren política funcional explícita.' },
     { title: 'Avisos SaaS', status: 'Pendiente', description: 'Reservado para comunicaciones transaccionales internas de la plataforma.' },
     { title: 'Campañas', status: 'Deshabilitado', description: 'Quedan fuera de la activación automática del motor hasta definir consentimiento y reglas de uso.' },

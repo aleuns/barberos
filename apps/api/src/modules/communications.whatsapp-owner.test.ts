@@ -2112,7 +2112,7 @@ test('appointment_confirmed no duplica ni reemite portal seguro para turnos apro
     assert.equal(fetchCalls, 1);
 
     const tokenCount = await prisma.publicBookingAccessToken.count({
-      where: { publicBookingRequestId: bookingRequest.id },
+      where: { turnoId: turno.id },
     });
     assert.equal(tokenCount, 1);
   } finally {

@@ -2019,6 +2019,7 @@ model Turno {
   movimientoCaja   MovimientoCaja? @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
   venta            Venta?
   approvedPublicBookingRequest PublicBookingRequest? @relation("ApprovedPublicBookingTurno")
+  publicBookingAccessTokens PublicBookingAccessToken[]
 
   @@index([barberiaId, fecha])
   @@index([barberoId, fecha])
@@ -2516,7 +2517,6 @@ model PublicBookingRequest {
   customer          Cliente?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
   approvedByUser    Usuario?                   @relation("ApprovedPublicBookingRequests", fields: [approvedByUserId], references: [id], onDelete: SetNull)
   approvedTurno     Turno?                     @relation("ApprovedPublicBookingTurno", fields: [approvedTurnoId], references: [id], onDelete: SetNull)
-  accessTokens      PublicBookingAccessToken[]
 
   @@index([barberiaId, status, requestedStartsAt])
   @@index([sucursalId, requestedStartsAt])
@@ -2530,7 +2530,7 @@ model PublicBookingRequest {
 model PublicBookingAccessToken {
   id                     String                         @id @default(cuid())
   barberiaId             String
-  publicBookingRequestId String
+  turnoId                String
   purpose                PublicBookingAccessTokenPurpose @default(CUSTOMER_PORTAL)
   tokenHash              String                         @unique
   expiresAt              DateTime?
@@ -2540,10 +2540,10 @@ model PublicBookingAccessToken {
   updatedAt              DateTime                       @updatedAt
   metadataJson           Json?
   barberia               Barberia                       @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
-  publicBookingRequest   PublicBookingRequest           @relation(fields: [publicBookingRequestId], references: [id], onDelete: Cascade)
+  turno                  Turno                          @relation(fields: [turnoId], references: [id], onDelete: Cascade)
 
   @@index([barberiaId, purpose, revokedAt])
-  @@index([publicBookingRequestId, purpose, revokedAt])
+  @@index([turnoId, purpose, revokedAt])
   @@index([expiresAt])
 }
 

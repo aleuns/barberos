@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { DismissibleErrorNotice } from '../components/DismissibleErrorNotice';
 import { UpgradePlanCard } from '../components/UpgradePlanCard';
 import { api } from '../lib/api';
@@ -1905,7 +1905,7 @@ export function ConfiguracionPage() {
               </div>
 
               <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                Las solicitudes públicas pendientes bloquean siempre el horario en la disponibilidad pública. Ya no es una opción configurable.
+                Los turnos públicos pendientes bloquean siempre el horario en la disponibilidad pública. Ya no es una opción configurable.
               </p>
 
               <div className="mt-6 flex justify-end">
@@ -1915,14 +1915,6 @@ export function ConfiguracionPage() {
               </div>
             </form>
 
-            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
-              <p className="text-sm uppercase tracking-[0.18em] text-copper">Solicitudes pendientes</p>
-              <h2 className="font-display text-3xl text-ink">Bandeja de aprobación manual</h2>
-              <p className="mt-3 text-sm text-stone-600">La aprobación manual ahora vive como vista operativa en el menú lateral para que Owner y soporte trabajen el mismo flujo.</p>
-              <Link to="/app/solicitudes-publicas" className="mt-5 inline-flex rounded-2xl bg-ink px-5 py-3 text-sm font-semibold text-white">
-                Abrir bandeja de solicitudes
-              </Link>
-            </div>
           </div>
         ) : (
           <UpgradePlanCard

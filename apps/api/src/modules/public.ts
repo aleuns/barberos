@@ -16,6 +16,7 @@ import { consumePublicRateLimit } from '../lib/public-rate-limit';
 import { sendMail } from '../lib/mail';
 import {
   createPublicBookingHold,
+  createPublicPendingBooking,
   createPublicBookingRequest,
   createPublicWhatsappLead,
   confirmPublicAutoBooking,
@@ -537,7 +538,8 @@ export async function registerPublicRoutes(app: FastifyInstance) {
       });
     }
 
-    const input = publicBookingConfirmationSchema.parse(request.body ?? {});
+    const rawInput = request.body ?? {};
+    const isHoldConfirmation = typeof rawInput === 'object' && rawInput !== null && 'holdId' in rawInput;
     const landing = await loadPublicLandingContext(parsedSlug.data);
     if (!isPublishedLanding(landing)) {
       return reply.notFound('Landing no encontrada');
@@ -548,6 +550,50 @@ export async function registerPublicRoutes(app: FastifyInstance) {
     }
 
     try {
+      if (!isHoldConfirmation) {
+        const input = publicBookingRequestCreateSchema.parse(rawInput);
+        const booking = await createPublicPendingBooking({
+          landing,
+          serviceId: input.serviceId,
+          serviceIds: input.serviceIds,
+          sucursalId: input.sucursalId,
+          barberId: input.barberId,
+          requestedStartsAt: new Date(input.requestedStartsAt),
+          customerName: input.customerName,
+          customerPhone: input.customerPhone,
+          customerEmail: input.customerEmail || null,
+          message: input.message || null,
+          acceptsTransactionalNotifications: input.acceptsTransactionalNotifications,
+          acceptsMarketingNotifications: input.acceptsMarketingNotifications,
+          preferredChannel: input.preferredChannel ?? null,
+          anyBarber: input.anyBarber,
+        });
+
+        return reply.code(201).send({
+          customer: {
+            id: booking.result.cliente.id,
+            fullName: `${booking.result.cliente.nombre} ${booking.result.cliente.apellido}`.trim(),
+            phone: booking.result.cliente.telefono,
+            email: booking.result.cliente.email,
+          },
+          branch: {
+            sucursalId: booking.availability.branch.id,
+            name: booking.availability.branch.nombre,
+          },
+          service: booking.availability.service,
+          turno: {
+            id: booking.result.turno.id,
+            date: booking.result.turno.fecha,
+            horaInicio: booking.result.turno.horaInicio,
+            horaFin: booking.result.turno.horaFin,
+            servicioPrincipalId: booking.result.turno.servicioId,
+            estado: booking.result.turno.estado,
+          },
+          sale: null,
+        });
+      }
+
+      const input = publicBookingConfirmationSchema.parse(rawInput);
       const booking = await confirmPublicAutoBooking({
         landing,
         holdId: input.holdId,

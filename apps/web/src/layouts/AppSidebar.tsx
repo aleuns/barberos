@@ -4,7 +4,6 @@ import {
   CalendarClock,
   ChevronDown,
   Gift,
-  Inbox,
   LayoutDashboard,
   Lock,
   Megaphone,
@@ -150,7 +149,7 @@ function SidebarGroupBlock({
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
   const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem, logout } = useAuth();
-  const { unreadByArea, unreadCount } = useNotifications();
+  const { unreadCount } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
   const operationalBrand = resolveBrandForProductProfile(account?.productProfile);
@@ -173,15 +172,6 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       requiredPermission: 'appointments',
     },
     {
-      key: 'solicitudes-publicas',
-      label: 'Solicitudes',
-      path: '/app/solicitudes-publicas',
-      icon: <Inbox size={18} />,
-      badgeCount: unreadByArea.appointmentRequests,
-      requiredFeature: 'PUBLIC_BOOKING',
-      requiredPermission: 'appointments',
-    },
-    {
       key: 'whatsapp',
       label: 'Conversaciones',
       path: '/app/whatsapp',
@@ -195,7 +185,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       icon: <Scissors size={18} />,
       requiredPermission: 'barbers',
     },
-  ], [t, terminology.professionalPlural, unreadByArea.appointmentRequests]);
+  ], [t, terminology.professionalPlural]);
   const groupedItems = useMemo<SidebarGroup[]>(() => [
     {
       key: 'ventas',

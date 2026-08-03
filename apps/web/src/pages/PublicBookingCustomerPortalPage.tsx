@@ -3,7 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { api, resolveAssetUrl } from '../lib/api';
 import { humanizeApiError } from '../lib/humanizeApiError';
 
-type PortalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+type PortalStatus =
+  | 'PENDIENTE'
+  | 'CONFIRMADO'
+  | 'EN_ATENCION'
+  | 'ATENDIDO'
+  | 'CANCELADO'
+  | 'NO_ASISTIO';
 
 type PortalResponse = {
   brand: {
@@ -15,7 +21,7 @@ type PortalResponse = {
     publicAddress?: string | null;
   };
   booking: {
-    requestId: string;
+    turnoId: string;
     status: PortalStatus;
     customer: {
       name: string;
@@ -85,16 +91,18 @@ type PortalResponse = {
 
 function statusLabel(status: PortalStatus) {
   switch (status) {
-    case 'PENDING':
+    case 'PENDIENTE':
       return 'Pendiente';
-    case 'APPROVED':
-      return 'Aprobada';
-    case 'REJECTED':
-      return 'Rechazada';
-    case 'CANCELLED':
+    case 'CONFIRMADO':
+      return 'Confirmado';
+    case 'EN_ATENCION':
+      return 'En atención';
+    case 'ATENDIDO':
+      return 'Atendido';
+    case 'NO_ASISTIO':
+      return 'No asistió';
+    case 'CANCELADO':
       return 'Cancelada';
-    case 'EXPIRED':
-      return 'Expirada';
     default:
       return status;
   }
@@ -102,16 +110,18 @@ function statusLabel(status: PortalStatus) {
 
 function statusClass(status: PortalStatus) {
   switch (status) {
-    case 'PENDING':
+    case 'PENDIENTE':
       return 'border-amber-200 bg-amber-50 text-amber-900';
-    case 'APPROVED':
+    case 'CONFIRMADO':
       return 'border-emerald-200 bg-emerald-50 text-emerald-900';
-    case 'REJECTED':
+    case 'EN_ATENCION':
+      return 'border-sky-200 bg-sky-50 text-sky-900';
+    case 'ATENDIDO':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-900';
+    case 'NO_ASISTIO':
       return 'border-red-200 bg-red-50 text-red-900';
-    case 'CANCELLED':
+    case 'CANCELADO':
       return 'border-stone-200 bg-stone-100 text-stone-700';
-    case 'EXPIRED':
-      return 'border-slate-200 bg-slate-100 text-slate-700';
     default:
       return 'border-stone-200 bg-stone-100 text-stone-700';
   }
@@ -147,14 +157,14 @@ function formatPortalTime(value: string, fallback?: string | null) {
 }
 
 function resolveSummaryCopy(portal: PortalResponse) {
-  if (portal.booking.status === 'PENDING') {
+  if (portal.booking.status === 'PENDIENTE') {
     return {
-      title: 'Solicitud pendiente',
-      message: 'El salón todavía tiene que confirmar tu solicitud.',
+      title: 'Turno pendiente de aprobación',
+      message: 'El salón revisará tu reserva desde la agenda.',
     };
   }
 
-  if (portal.booking.status === 'APPROVED') {
+  if (portal.booking.status === 'CONFIRMADO') {
     if (portal.actions.canConfirm && !portal.booking.customerActions.confirmedAt) {
       return {
         title: 'Turno actualizado',
@@ -168,14 +178,28 @@ function resolveSummaryCopy(portal: PortalResponse) {
     };
   }
 
-  if (portal.booking.status === 'REJECTED') {
+  if (portal.booking.status === 'EN_ATENCION') {
     return {
-      title: 'Solicitud no confirmada',
-      message: 'El salón no pudo confirmar esta solicitud.',
+      title: 'Turno en atención',
+      message: 'Tu turno ya está siendo atendido.',
     };
   }
 
-  if (portal.booking.status === 'CANCELLED') {
+  if (portal.booking.status === 'ATENDIDO') {
+    return {
+      title: 'Turno atendido',
+      message: 'Este turno ya fue completado.',
+    };
+  }
+
+  if (portal.booking.status === 'NO_ASISTIO') {
+    return {
+      title: 'Reserva no confirmada',
+      message: 'El salón no pudo confirmar esta reserva.',
+    };
+  }
+
+  if (portal.booking.status === 'CANCELADO') {
     return {
       title: 'Reserva cancelada',
       message: 'Esta reserva ya no está activa.',
@@ -268,8 +292,8 @@ export function PublicBookingCustomerPortalPage() {
       } else if (action === 'cancel') {
         setSuccessMessage(response.data.booking.approvedTurno?.estado === 'CANCELADO'
           ? 'Tu turno fue cancelado.'
-          : response.data.booking.status === 'CANCELLED'
-            ? 'La solicitud quedó cancelada.'
+          : response.data.booking.status === 'CANCELADO'
+            ? 'La reserva quedó cancelada.'
             : 'Avisamos al salón que querés cancelar este turno.');
       } else {
         setSuccessMessage(response.data.booking.approvedTurno?.estado === 'CANCELADO'
@@ -289,7 +313,7 @@ export function PublicBookingCustomerPortalPage() {
   }
 
   if (loading) {
-    return <div className="grid min-h-screen place-items-center bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] px-6 text-stone-500">Cargando tu solicitud...</div>;
+    return <div className="grid min-h-screen place-items-center bg-[radial-gradient(circle_at_top,_#f4efe4,_#f8f5ee_42%,_#fdfcf9)] px-6 text-stone-500">Cargando tu reserva...</div>;
   }
 
   const brandLogoUrl = portal?.brand.logoUrl

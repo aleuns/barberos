@@ -317,8 +317,7 @@ describe('WhatsAppInboxPage', () => {
     expect(composer.getAttribute('placeholder')).toBe('Responder por WhatsApp...');
     expect(screen.getByText('Esperando humano')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Ver operación/i }));
-    const requestLinks = await screen.findAllByRole('link', { name: 'Ver solicitud' });
-    expect(requestLinks[0]?.getAttribute('href')).toBe('/app/solicitudes-publicas?requestId=request-1');
+    expect(screen.queryByRole('link', { name: 'Ver solicitud' })).toBeNull();
 
     const turnoLinks = screen.getAllByRole('link', { name: 'Ver turno' });
     expect(turnoLinks[0]?.getAttribute('href')).toContain('/app/turnos?');
@@ -403,7 +402,7 @@ describe('WhatsAppInboxPage', () => {
     expect(screen.getByText(/Solicitud aprobada · Uñas top/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Tomar conversación' })).toBeTruthy();
     expect(screen.getByText('Solicitud asociada')).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: 'Ver solicitud' })[0]?.getAttribute('href')).toBe('/app/solicitudes-publicas?requestId=request-1');
+    expect(screen.queryByRole('link', { name: 'Ver solicitud' })).toBeNull();
     expect(screen.getByText('+54 9 11 9999 0001')).toBeTruthy();
   });
 

@@ -224,6 +224,7 @@ type PublicBookingResponse = {
     horaInicio: string;
     horaFin: string;
     servicioPrincipalId: string;
+    estado?: string;
   };
   sale?: {
     id: string;
@@ -1462,6 +1463,28 @@ function PublicBookingPanel({ data, primaryColor }: { data: PublicLandingRespons
         } else {
           setSuccessMessage(`Reserva confirmada para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}.`);
         }
+        resetBookingSelection();
+        return;
+      }
+
+      if (activeMode === 'CALENDAR_REQUEST') {
+        const bookingResponse = await api.post<PublicBookingResponse>(`/public/landing/by-slug/${data.account.publicSlug}/bookings`, {
+          serviceId: selectedService.serviceId,
+          serviceIds: selectedServiceIds,
+          sucursalId: selectedBranch.sucursalId,
+          barberId: selectedSlot.professionalId,
+          requestedStartsAt: selectedSlot.startsAtUtc,
+          customerName: customer.customerName,
+          customerPhone: customer.customerPhone,
+          customerEmail: customer.customerEmail || null,
+          message: customer.message || null,
+          acceptsTransactionalNotifications: customer.acceptsTransactionalNotifications,
+          acceptsMarketingNotifications: customer.acceptsMarketingNotifications,
+          preferredChannel: null,
+          anyBarber,
+        });
+
+        setSuccessMessage(`Reserva recibida para el ${bookingResponse.data.turno.date} a las ${bookingResponse.data.turno.horaInicio}. Quedó pendiente de aprobación por la barbería.`);
         resetBookingSelection();
         return;
       }

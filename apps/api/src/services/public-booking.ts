@@ -5,7 +5,7 @@ import { parseGalleryItems } from '../lib/landing-gallery';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY, calculateBookingSummary, fromMinutes, resolveProfessionalServiceIds, splitFullName, toMinutes } from '../lib/public-booking';
 import { resolveAccountEntitlements } from '../lib/account';
 import { prisma } from '../lib/prisma';
-import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedNotifications, createPublicWhatsappLeadNotifications } from './notifications';
+import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedNotifications, createPendingTurnoNotifications, createPublicWhatsappLeadNotifications } from './notifications';
 import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import { assertTurnoFitsBarberoConfiguration, enforceOverlapPolicy, validateTurnoReferences } from './turno-reschedule.service';
 import { getActiveTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
@@ -580,10 +580,9 @@ export async function approvePublicBookingRequestToTurno(params: {
     const issuedPortalToken = params.issuePortalAccess
       ? await issuePublicBookingCustomerPortalToken(tx, {
         barberiaId: params.barberiaId,
-        publicBookingRequestId: bookingRequest.id,
+        turnoId: turno.id,
         metadata: {
           source: 'whatsapp_booking_assistant_auto_confirm',
-          turnoId: turno.id,
         },
       })
       : null;
@@ -608,6 +607,7 @@ export async function approvePublicBookingRequestToTurno(params: {
         },
       },
     });
+
   }
 
   return {
@@ -1608,6 +1608,14 @@ export async function confirmPublicAutoBooking(params: {
       },
     });
 
+    const portalAccess = await issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: params.landing.barberiaId,
+      turnoId: turno.id,
+      metadata: {
+        source: 'public_landing_auto_booking',
+      },
+    });
+
     const venta = settings.publicBookingCreateDraftSale
       ? await tx.venta.create({
           data: {
@@ -1649,7 +1657,7 @@ export async function confirmPublicAutoBooking(params: {
       },
     });
 
-    return { cliente, turno, venta };
+    return { cliente, turno, venta, portalAccess };
   });
 
   return {
@@ -1658,6 +1666,104 @@ export async function confirmPublicAutoBooking(params: {
     service,
     result,
   };
+}
+
+export async function createPublicPendingBooking(params: {
+  landing: LoadedPublicLanding;
+  serviceId?: string | null;
+  serviceIds?: string[] | null;
+  sucursalId: string;
+  barberId?: string | null;
+  requestedStartsAt: Date;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  message?: string | null;
+  acceptsTransactionalNotifications: boolean;
+  acceptsMarketingNotifications: boolean;
+  preferredChannel?: 'WHATSAPP' | 'EMAIL' | 'SMS' | null;
+  anyBarber?: boolean;
+}) {
+  await runPublicBookingMaintenance();
+  const normalizedCustomerEmail = normalizeCustomerEmail(params.customerEmail);
+  const normalizedCustomerPhone = validatePublicCustomerPhone(params.customerPhone);
+  const bookingTimezone = resolveLandingBookingTimezone(params.landing);
+  const availability = await getPublicAvailability({
+    landing: params.landing,
+    date: formatLocalDateInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
+    serviceId: params.serviceId,
+    serviceIds: params.serviceIds,
+    sucursalId: params.sucursalId,
+    barberId: params.barberId,
+    anyBarber: params.anyBarber,
+  });
+
+  if (availability.mode !== 'CALENDAR_REQUEST') {
+    throw new Error('La landing no está configurada para aprobación de turnos.');
+  }
+
+  const slot = findMatchingAvailabilitySlot(availability.slots, params.requestedStartsAt, params.barberId);
+  if (!slot) {
+    throw new Error('El horario solicitado ya no está disponible.');
+  }
+
+  const selectedServicesNote = buildSelectedServicesNote(availability.services);
+  const result = await prisma.$transaction(async (tx) => {
+    const cliente = await upsertPublicClient(tx, {
+      barberiaId: params.landing.barberiaId,
+      sucursalId: availability.branch.id,
+      accountId: params.landing.barberia.cuenta!.id,
+      fullName: params.customerName,
+      phone: params.customerPhone,
+      email: normalizedCustomerEmail,
+      note: joinNotes(params.message || null, selectedServicesNote),
+      acceptsTransactionalNotifications: params.acceptsTransactionalNotifications,
+      acceptsMarketingNotifications: params.acceptsMarketingNotifications,
+      preferredChannel: params.preferredChannel ?? null,
+      source: 'PUBLIC_LANDING',
+    });
+
+    const turno = await tx.turno.create({
+      data: {
+        barberiaId: params.landing.barberiaId,
+        sucursalId: availability.branch.id,
+        clienteId: cliente.id,
+        barberoId: slot.professionalId,
+        servicioId: availability.service.serviceId,
+        fecha: buildNaiveDateStartValue(formatLocalDateInputValueForTimezone(params.requestedStartsAt, bookingTimezone)),
+        horaInicio: formatLocalTimeInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
+        horaFin: formatLocalTimeInputValueForTimezone(addMinutes(params.requestedStartsAt, availability.totalDurationMinutes), bookingTimezone),
+        estado: 'PENDIENTE',
+        estadoAtencion: 'PENDIENTE',
+        estadoCobro: 'PENDIENTE',
+        precioEstimado: availability.totalEstimatedPrice,
+        observaciones: joinNotes(`Reserva pública pendiente desde landing ${params.landing.slug}`, params.message || null, selectedServicesNote),
+        source: 'PUBLIC_LANDING',
+      },
+    });
+
+    const portalAccess = await issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: params.landing.barberiaId,
+      turnoId: turno.id,
+      metadata: {
+        source: 'public_landing_pending_booking',
+      },
+    });
+
+    await createPendingTurnoNotifications(tx, {
+      barberiaId: params.landing.barberiaId,
+      cuentaId: params.landing.barberia.cuenta?.id ?? null,
+      turnoId: turno.id,
+      customerName: `${cliente.nombre} ${cliente.apellido}`.trim(),
+      serviceName: availability.service.name,
+      barberName: slot.professionalName,
+      startsAt: params.requestedStartsAt,
+    });
+
+    return { cliente, turno, portalAccess };
+  });
+
+  return { availability, result };
 }
 
 export async function createPublicBookingRequest(params: {

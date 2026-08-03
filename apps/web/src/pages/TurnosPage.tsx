@@ -8,6 +8,7 @@ import { DayNavigator } from '../features/appointments/components/DayNavigator';
 import { type AppointmentRecord, type BarberRecord, useAppointmentsBoard } from '../features/appointments/hooks/useAppointmentsBoard';
 import { appointmentLegendItems } from '../features/appointments/utils/appointmentStatusStyles';
 import { HALF_DAY_MINUTES, SHORT_SCROLL_MINUTES, SLOT_HEIGHT, SLOT_MINUTES, createTimeSlots, parseTimeToMinutes } from '../features/appointments/utils/timeSlots';
+import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canAccessPermission } from '../lib/permissions';
 import { resolveProductTerminology } from '../lib/productTerminology';
@@ -246,6 +247,39 @@ export function TurnosPage() {
       agenda.setSelectedDate(onboardingTargetDate);
     }
   }, [agenda, onboardingTargetDate]);
+
+  useEffect(() => {
+    const turnoId = searchParams.get('turnoId');
+    if (!turnoId) {
+      return;
+    }
+
+    let cancelled = false;
+    void api.get<AppointmentRecord>(`/turnos/${turnoId}`)
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+
+        const turno = response.data;
+        agenda.setSelectedDate(formatLocalDateInputValue(turno.fecha));
+        setDialogState({ turno });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (cancelled) {
+          return;
+        }
+
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('turnoId');
+        setSearchParams(nextParams, { replace: true });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [agenda.setSelectedDate, searchParams, setSearchParams]);
 
   useEffect(() => {
     const openNewAppointment = searchParams.get('openNewAppointment') === '1';

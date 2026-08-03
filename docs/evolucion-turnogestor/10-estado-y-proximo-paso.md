@@ -1,8 +1,24 @@
 # Estado y próximo paso
 
-Última actualización: 2026-07-31
+Última actualización: 2026-08-03
 
-Estado general: **CLIENTES MOBILE EN VALIDACIÓN**
+Estado general: **TURNOS PÚBLICOS DIRECTOS EN VALIDACIÓN LOCAL**
+
+## Simplificación de reservas públicas
+
+Sobre cambios locales sin commit, push, PR ni despliegue, la landing pública usa `POST /api/public/landing/by-slug/:slug/bookings` como contrato único para reservas de calendario. Las confirmaciones automáticas continúan creando un `Turno` `CONFIRMADO` desde un `PublicBookingHold` técnico; las reservas que requieren aprobación crean directamente un `Turno` `PENDIENTE`, con `source: PUBLIC_LANDING`, cliente, Sucursal, profesional y servicios resueltos en la disponibilidad pública.
+
+La landing web dejó de enviar el modo `CALENDAR_REQUEST` al endpoint de solicitudes. La navegación web ya no muestra ni registra la ruta `/app/solicitudes-publicas`; Owner y profesionales confirman o cancelan el turno pendiente desde Agenda mediante las transiciones existentes. Cada turno público pendiente emite una notificación transversal de acción requerida con entidad `Turno`, enlace a `/app/turnos?turnoId=...` y apertura del diálogo de Agenda; la campana, badges y demás áreas de notificación se conservan. Brisa (`LANDING_ASSISTANT`) también registra `publicTurnoId` y comunica una aprobación pendiente; conserva el texto de turno confirmado para reservas automáticas.
+
+En la segunda fase local se retiraron la página y pruebas web sin ruta de solicitudes públicas, junto con la relación `publicBookingRequest` que Agenda serializaba para mostrar un turno. Agenda usa ahora sólo el Cliente vinculado al `Turno`; Configuración, preferencias de notificaciones y Conversaciones dejaron de ofrecer enlaces a `/app/solicitudes-publicas`. Conversaciones conserva su función de comunicación y sólo ofrece el enlace a Agenda cuando existe un turno asociado.
+
+Validación local: `npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts` aprobó 78/78, incluidos los contratos de reserva automática, reserva pendiente directa y Brisa. Los builds de `@barberos/api` y `@barberos/web` son correctos.
+
+El portal público opera exclusivamente sobre `Turno`. La migración local `20260803120000_add_turno_public_booking_access_token` borra los tokens existentes, elimina la FK y columna `publicBookingRequestId`, y agrega `turnoId` obligatorio con FK e índice hacia `Turno`. Las reservas públicas nuevas, tanto automáticas como pendientes, emiten token con `turnoId`; el portal serializa, cancela y permite volver a reservar desde ese Turno. Un turno pendiente no se confirma desde portal porque la Agenda conserva esa acción. Las notificaciones de confirmación también emiten enlaces asociados al Turno. Los tokens emitidos antes de esta migración dejan de ser válidos.
+
+Validación local: `npm run build -w @barberos/api` correcto; `npm run test:file -w @barberos/api -- src/modules/public.booking.test.ts` aprobó 78/78, incluida la persistencia de token directo, lectura del portal, bloqueo de confirmación y cancelación del Turno pendiente; `npm run test -w @barberos/web -- src/pages/PublicBookingCustomerPortalPage.test.tsx` aprobó 5/5. La interfaz conserva una tarjeta compacta con detalles y acciones bajo demanda; no hubo una revisión visual nueva en desktop, 430 px y 390 px para este ajuste de contrato/copy.
+
+No es aún la eliminación física completa de `PublicBookingRequest`: los endpoints legacy `/booking-requests` y `/public-booking-requests`, el asistente WhatsApp y sus sesiones de conversación, el motor de conversaciones, las métricas de landing y dashboard, las tareas de limpieza y la relación histórica de `Turno` todavía lo consumen. Ninguno de esos consumidores participa ya del portal. El siguiente paso es relevar y migrarlos por bloques, manteniendo WhatsApp como conversación general, y recién entonces eliminar modelo, relaciones y enum mediante una migración Prisma revisable. Estos cambios están locales, sin commit, push, PR ni despliegue.
 
 ## Preparación Android para Google Play
 

@@ -493,16 +493,11 @@ function buildReminderWindowDateBounds(now: Date) {
 }
 
 async function issuePortalUrlIfApplicable(turno: AppointmentNotificationTurno) {
-  if (!turno.approvedPublicBookingRequest?.id) {
-    return null;
-  }
-
   const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
     barberiaId: turno.barberiaId,
-    publicBookingRequestId: turno.approvedPublicBookingRequest!.id,
+    turnoId: turno.id,
     metadata: {
-      source: 'appointment_confirmed',
-      turnoId: turno.id,
+      source: turno.source === 'PUBLIC_LANDING' ? 'appointment_confirmed_public_turno' : 'appointment_confirmed_turno',
     },
   }));
 

@@ -280,6 +280,114 @@ export async function createAppointmentRequestNotifications(
   return result.count;
 }
 
+export async function createPendingTurnoNotifications(
+  tx: NotificationDbClient,
+  input: {
+    barberiaId: string;
+    cuentaId: string | null;
+    turnoId: string;
+    customerName: string;
+    serviceName: string;
+    barberName?: string | null;
+    startsAt: Date;
+  },
+) {
+  const recipients = await tx.usuarioBarberia.findMany({
+    where: {
+      barberiaId: input.barberiaId,
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'appointments')),
+      },
+      usuario: { activo: true },
+    },
+    select: { usuarioId: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const formattedDate = formatRequestedAt(input.startsAt);
+  const barberSegment = input.barberName ? ` con ${input.barberName}` : '';
+  const targetUrl = `/app/turnos?turnoId=${encodeURIComponent(input.turnoId)}`;
+
+  const result = await tx.appNotification.createMany({
+    data: recipients.map((recipient) => ({
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      userId: recipient.usuarioId,
+      type: 'APPOINTMENT_REQUEST_CREATED',
+      severity: 'ACTION_REQUIRED',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'APPOINTMENT_REQUESTS',
+      title: 'Turno pendiente de aprobación',
+      message: `${input.customerName} reservó ${input.serviceName}${barberSegment} para ${formattedDate}.`,
+      targetUrl,
+      entityType: 'Turno',
+      entityId: input.turnoId,
+      metadata: {
+        source: 'PUBLIC_LANDING',
+        turnoId: input.turnoId,
+        estado: 'PENDIENTE',
+      },
+    })),
+  });
+
+  return result.count;
+}
+
+export async function createTurnoPortalActionNotifications(
+  tx: NotificationDbClient,
+  input: {
+    barberiaId: string;
+    cuentaId: string | null;
+    turnoId: string;
+    title: string;
+    message: string;
+    severity?: AppNotificationSeverity;
+  },
+) {
+  const recipients = await tx.usuarioBarberia.findMany({
+    where: {
+      barberiaId: input.barberiaId,
+      rol: {
+        in: userRoles.filter((role) => canAccessPermission(role, 'appointments')),
+      },
+      usuario: { activo: true },
+    },
+    select: { usuarioId: true },
+  });
+
+  if (recipients.length === 0) {
+    return 0;
+  }
+
+  const result = await tx.appNotification.createMany({
+    data: recipients.map((recipient) => ({
+      barberiaId: input.barberiaId,
+      cuentaId: input.cuentaId,
+      userId: recipient.usuarioId,
+      type: 'APPOINTMENT_REQUEST_UPDATED',
+      severity: input.severity ?? 'ACTION_REQUIRED',
+      status: 'UNREAD',
+      primaryChannel: 'IN_APP',
+      area: 'APPOINTMENT_REQUESTS',
+      title: input.title,
+      message: input.message,
+      targetUrl: `/app/turnos?turnoId=${encodeURIComponent(input.turnoId)}`,
+      entityType: 'Turno',
+      entityId: input.turnoId,
+      metadata: {
+        source: 'PUBLIC_BOOKING_PORTAL',
+        turnoId: input.turnoId,
+      },
+    })),
+  });
+
+  return result.count;
+}
+
 export async function createAppointmentRequestUpdatedNotifications(
   tx: NotificationDbClient,
   input: {

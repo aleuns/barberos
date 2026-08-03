@@ -176,7 +176,7 @@ export function AppointmentDialog({ open, turno, preset, initialClienteId = null
     });
   }, [availableCatalogServices, form.servicioId, initialServicioId, inlineServicios, selectedBarber, turno]);
   const selectedService = useMemo(() => availableCatalogServices.find((item) => item.id === form.servicioId) ?? null, [availableCatalogServices, form.servicioId]);
-  const publicRequestCustomerName = turno?.publicBookingRequest?.customerName?.trim() || null;
+  const publicRequestCustomerName = null;
   const linkedCustomerName = turno?.linkedCustomerName?.trim() || null;
   const duration = Math.max(parseTimeToMinutes(form.horaFin) - parseTimeToMinutes(form.horaInicio), 0);
   const clienteOptions = useMemo(() => availableClientes.map((cliente) => ({ value: cliente.id, label: `${cliente.nombre} ${cliente.apellido}` })), [availableClientes]);

@@ -1638,6 +1638,117 @@ test('POST /api/public/landing/by-slug/:slug/bookings confirma un hold y crea tu
     assert.equal(turno.horaFin, '10:30');
     assert.equal(turno.source, 'PUBLIC_LANDING');
     assert.equal(bookingBody.sale, null);
+
+    const accessToken = await prisma.publicBookingAccessToken.findFirstOrThrow({
+      where: { turnoId: turno.id },
+      select: { turnoId: true },
+    });
+    assert.equal(accessToken.turnoId, turno.id);
+  } finally {
+    await cleanupPublicBookingFixture(fixture);
+    await app.close();
+  }
+});
+
+test('POST /api/public/landing/by-slug/:slug/bookings crea un turno pendiente cuando requiere aprobación', async () => {
+  const app = await buildServer();
+  const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
+
+  try {
+    await prisma.barbero.update({
+      where: { id: fixture.barberoId },
+      data: {
+        professionalServices: {
+          create: [{ barberiaId: fixture.barberiaId, serviceId: fixture.serviceAId }],
+        },
+      },
+    });
+
+    await prisma.professionalAvailability.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        professionalId: fixture.barberoId,
+        dayOfWeek: 4,
+        startTime: '10:00',
+        endTime: '12:00',
+      },
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.landingSlug}/bookings`,
+      payload: {
+        sucursalId: fixture.sucursalId,
+        barberId: fixture.barberoId,
+        serviceId: fixture.serviceAId,
+        requestedStartsAt: getNextWeekdayLocalStartIso(4, 10, 0, 2),
+        customerName: 'Valentina Rojas',
+        customerPhone: '+54 9 291 123 4567',
+        customerEmail: 'valentina@example.com',
+        message: 'Reserva pendiente desde la landing',
+        acceptsTransactionalNotifications: true,
+        acceptsMarketingNotifications: false,
+        anyBarber: false,
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json() as { turno: { id: string; estado: string } };
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turno.id } });
+
+    assert.equal(body.turno.estado, 'PENDIENTE');
+    assert.equal(turno.estado, 'PENDIENTE');
+    assert.equal(turno.source, 'PUBLIC_LANDING');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+
+    const notifications = await prisma.appNotification.findMany({
+      where: { entityType: 'Turno', entityId: turno.id },
+    });
+    assert.equal(notifications.length > 0, true);
+    assert.equal(notifications[0]?.title, 'Turno pendiente de aprobación');
+    assert.equal(notifications[0]?.targetUrl, `/app/turnos?turnoId=${turno.id}`);
+
+    const accessToken = await prisma.publicBookingAccessToken.findFirstOrThrow({
+      where: { turnoId: turno.id },
+      select: { tokenHash: true, turnoId: true },
+    });
+    assert.equal(accessToken.turnoId, turno.id);
+
+    const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
+      barberiaId: fixture.barberiaId,
+      turnoId: turno.id,
+      metadata: { issuedFrom: 'TEST_DIRECT_TURNO' },
+    }));
+    const portalResponse = await app.inject({
+      method: 'GET',
+      url: `/api/public/booking-access/${issued.rawToken}`,
+    });
+    assert.equal(portalResponse.statusCode, 200);
+    const portalBody = portalResponse.json() as {
+      booking: { turnoId?: string; requestId?: string | null; status: string };
+      actions: { canConfirm: boolean; canCancel: boolean };
+    };
+    assert.equal(portalBody.booking.turnoId, turno.id);
+    assert.equal(portalBody.booking.requestId ?? null, null);
+    assert.equal(portalBody.booking.status, 'PENDIENTE');
+    assert.equal(portalBody.actions.canConfirm, false);
+    assert.equal(portalBody.actions.canCancel, true);
+
+    const confirmResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/confirm`,
+    });
+    assert.equal(confirmResponse.statusCode, 409);
+
+    const cancelResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public/booking-access/${issued.rawToken}/cancel`,
+    });
+    assert.equal(cancelResponse.statusCode, 200);
+    assert.equal((cancelResponse.json() as { booking: { status: string } }).booking.status, 'CANCELADO');
+
+    const cancelledTurno = await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } });
+    assert.equal(cancelledTurno.estado, 'CANCELADO');
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -3655,76 +3766,29 @@ test('LANDING_ASSISTANT crea PublicBookingRequest conversacional en CALENDAR_REQ
     });
     assert.equal(emailResponse.statusCode, 200);
     const emailBody = emailResponse.json() as {
-      conversation: { metadata?: { publicBookingRequestId?: string | null } };
+      conversation: { metadata?: { publicBookingRequestId?: string | null; publicTurnoId?: string | null } };
       messages: Array<{ textBody: string | null }>;
     };
 
-    const requestId = emailBody.conversation.metadata?.publicBookingRequestId ?? null;
-    assert.ok(requestId);
-    assert.equal(emailBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
+    const turnoId = emailBody.conversation.metadata?.publicTurnoId ?? null;
+    assert.ok(turnoId);
+    assert.equal(emailBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(emailBody.messages.at(-1)?.textBody, '¡Listo! Tu turno quedó pendiente de aprobación. Te avisarán cuando lo confirmen.');
 
-    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId! } });
-    assert.equal(request.status, 'PENDING');
-    assert.equal(request.whatsappThreadId, created.conversation.id);
-    assert.equal(request.source, 'PUBLIC_LANDING');
-    assert.equal(request.customerName, 'Camila Torres');
-    assert.equal(request.contactPhoneNormalized, '+542915044843');
-    assert.equal(request.customerEmail, 'camila.torres@example.com');
-    assert.equal(request.approvedTurnoId, null);
-    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: turnoId } });
+    assert.equal(turno.estado, 'PENDIENTE');
+    assert.equal(turno.source, 'PUBLIC_LANDING');
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
 
     const thread = await prisma.conversationThread.findUniqueOrThrow({
       where: { id: created.conversation.id },
       select: { participantPhone: true, metadataJson: true },
     });
     assert.equal(thread.participantPhone, '+542915044843');
-    const metadata = thread.metadataJson as { publicBookingRequestId?: string | null; booking?: unknown } | null;
-    assert.equal(metadata?.publicBookingRequestId, requestId);
+    const metadata = thread.metadataJson as { publicBookingRequestId?: string | null; publicTurnoId?: string | null; booking?: unknown } | null;
+    assert.equal(metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(metadata?.publicTurnoId, turnoId);
     assert.equal(metadata?.booking ?? null, null);
-
-    const notifications = await prisma.appNotification.findMany({
-      where: { entityId: requestId },
-      orderBy: { createdAt: 'asc' },
-    });
-    assert.equal(notifications.length > 0, true);
-    assert.equal(notifications[0]?.type, 'APPOINTMENT_REQUEST_CREATED');
-
-    const listResponse = await app.inject({
-      method: 'GET',
-      url: '/api/me/conversations?channel=LANDING_ASSISTANT',
-      headers: ownerAuthHeader(app, fixture, { sucursalId: null }),
-    });
-    assert.equal(listResponse.statusCode, 200);
-    const listBody = listResponse.json() as {
-      items: Array<{
-        id: string;
-        channel: string;
-        metadataJson?: unknown;
-        requestSummary?: {
-          publicBookingRequestId: string;
-          publicBookingRequestStatus: string;
-          requestedStartsAt: string;
-          serviceName: string;
-          professionalName: string | null;
-          branchName: string | null;
-          customerName: string;
-          customerPhone: string | null;
-        } | null;
-      }>;
-    };
-
-    const listedThread = listBody.items.find((item) => item.id === created.conversation.id) ?? null;
-    assert.ok(listedThread);
-    assert.equal(listedThread?.channel, 'LANDING_ASSISTANT');
-    assert.equal('metadataJson' in (listedThread ?? {}), false);
-    assert.equal(listedThread?.requestSummary?.publicBookingRequestId, requestId);
-    assert.equal(listedThread?.requestSummary?.publicBookingRequestStatus, 'PENDING');
-    assert.equal(listedThread?.requestSummary?.requestedStartsAt, request.requestedStartsAt.toISOString());
-    assert.equal(listedThread?.requestSummary?.serviceName, service.nombre);
-    assert.equal(listedThread?.requestSummary?.professionalName ? listedThread.requestSummary.professionalName.length > 0 : true, true);
-    assert.equal(listedThread?.requestSummary?.branchName ? listedThread.requestSummary.branchName.length > 0 : true, true);
-    assert.equal(listedThread?.requestSummary?.customerName, 'Camila Torres');
-    assert.equal(listedThread?.requestSummary?.customerPhone, '+542915044843');
 
     const repeatedResponse = await app.inject({
       method: 'POST',
@@ -3739,12 +3803,12 @@ test('LANDING_ASSISTANT crea PublicBookingRequest conversacional en CALENDAR_REQ
       messages: Array<{ textBody: string | null }>;
       conversation: { metadata?: { publicBookingRequestId?: string | null; publicTurnoId?: string | null; bookingFlow?: { completed?: boolean } | null } };
     };
-    assert.equal(repeatedBody.messages.at(-1)?.textBody, 'Tu solicitud ya fue enviada al salón.');
-    assert.equal(repeatedBody.conversation.metadata?.publicBookingRequestId, requestId);
-    assert.equal(repeatedBody.conversation.metadata?.publicTurnoId ?? null, null);
+    assert.equal(repeatedBody.messages.at(-1)?.textBody, 'Tu turno está pendiente de aprobación.');
+    assert.equal(repeatedBody.conversation.metadata?.publicBookingRequestId ?? null, null);
+    assert.equal(repeatedBody.conversation.metadata?.publicTurnoId, turnoId);
     assert.equal(repeatedBody.conversation.metadata?.bookingFlow?.completed, true);
-    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 1);
-    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.publicBookingRequest.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
@@ -4040,16 +4104,16 @@ test('LANDING_ASSISTANT en espera de teléfono responde error funcional, conserv
     });
     assert.equal(validEmailResponse.statusCode, 200);
     const validEmailBody = validEmailResponse.json() as {
-      conversation: { metadata?: { publicBookingRequestId?: string | null } };
+      conversation: { metadata?: { publicBookingRequestId?: string | null; publicTurnoId?: string | null } };
       messages: Array<{ textBody: string | null }>;
     };
-    assert.equal(validEmailBody.messages.at(-1)?.textBody, '¡Listo! Tu solicitud fue enviada al salón. Te avisarán cuando la confirmen.');
-    const requestId = validEmailBody.conversation.metadata?.publicBookingRequestId ?? null;
-    assert.ok(requestId);
+    assert.equal(validEmailBody.messages.at(-1)?.textBody, '¡Listo! Tu turno quedó pendiente de aprobación. Te avisarán cuando lo confirmen.');
+    const turnoId = validEmailBody.conversation.metadata?.publicTurnoId ?? null;
+    assert.ok(turnoId);
+    assert.equal(validEmailBody.conversation.metadata?.publicBookingRequestId ?? null, null);
 
-    const request = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId! } });
-    assert.equal(request.contactPhoneNormalized, '+542915044843');
-    assert.equal(request.customerEmail, 'camila@example.com');
+    const turno = await prisma.turno.findUniqueOrThrow({ where: { id: turnoId } });
+    assert.equal(turno.estado, 'PENDIENTE');
   } finally {
     await cleanupLandingAssistantConfig(fixture.ownerId);
     await cleanupPublicBookingFixture(fixture);
@@ -4525,14 +4589,12 @@ test('POST /api/public-booking-requests/:id/approve expone en el turno el nombre
       cliente: { id: string; nombre: string; apellido: string };
       customerDisplayName?: string;
       linkedCustomerName?: string | null;
-      publicBookingRequest?: { id: string; customerName: string } | null;
     }>;
     assert.equal(turnos.length, 1);
     assert.equal(turnos[0]?.cliente.id, existingCustomer.id);
     assert.equal(turnos[0]?.cliente.nombre, 'Rodolfo');
-    assert.equal(turnos[0]?.customerDisplayName, 'Ale');
-    assert.equal(turnos[0]?.linkedCustomerName, 'Rodolfo Moreno');
-    assert.equal(turnos[0]?.publicBookingRequest?.customerName, 'Ale');
+    assert.equal(turnos[0]?.customerDisplayName, 'Rodolfo Moreno');
+    assert.equal(turnos[0]?.linkedCustomerName, null);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -4842,13 +4904,13 @@ test('POST /api/public-booking-requests/:id/notify reenvia email con Reply-To de
       businessName: fixture.accountBusinessName,
     }));
     assert.equal(body.notification.replyToConfigured, true);
-    assert.ok(body.notification.portalUrl?.startsWith(`https://${fixture.landingSlug}.barberos.test/booking/`));
-    assert.match(body.notification.messageText, /Gestioná tu solicitud desde este enlace seguro:/);
+    assert.equal(body.notification.portalUrl ?? null, null);
+    assert.doesNotMatch(body.notification.messageText, /Gestioná tu solicitud desde este enlace seguro:/);
 
     const persistedToken = await prisma.publicBookingAccessToken.findFirst({
-      where: { publicBookingRequestId: requestId },
+      where: { barberiaId: fixture.barberiaId },
     });
-    assert.ok(persistedToken);
+    assert.equal(persistedToken, null);
 
     const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
     assert.ok(updatedRequest.publicLastEmailSentAt);
@@ -4904,7 +4966,7 @@ test('POST /api/public-booking-requests/:id/approve guarda el approvedTurnoId en
   }
 });
 
-test('POST /api/public/booking-access/:token/confirm registra confirmación del cliente y crea notificación interna', async () => {
+test('POST /api/public/booking-access/:token/confirm rechaza la confirmación porque Agenda administra el turno', async () => {
   const app = await buildServer();
   const fixture = await createPublicBookingFixture('MULTI_BRANCH', true, false, 'CALENDAR_REQUEST');
 
@@ -4929,9 +4991,17 @@ test('POST /api/public/booking-access/:token/confirm registra confirmación del 
     });
 
     const requestId = await createPendingBookingRequest(app, fixture, getNextWeekdayLocalStartIso(4, 10, 0, 2));
+    const approveResponse = await app.inject({
+      method: 'POST',
+      url: `/api/public-booking-requests/${requestId}/approve`,
+      headers: ownerAuthHeader(app, fixture),
+      payload: {},
+    });
+    assert.equal(approveResponse.statusCode, 200);
+    const approveBody = approveResponse.json() as { turnoId: string };
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 
@@ -4942,28 +5012,15 @@ test('POST /api/public/booking-access/:token/confirm registra confirmación del 
 
     assert.equal(getResponse.statusCode, 200);
     const getBody = getResponse.json() as { actions: { canConfirm: boolean } };
-    assert.equal(getBody.actions.canConfirm, true);
+    assert.equal(getBody.actions.canConfirm, false);
 
     const confirmResponse = await app.inject({
       method: 'POST',
       url: `/api/public/booking-access/${issued.rawToken}/confirm`,
     });
 
-    assert.equal(confirmResponse.statusCode, 200);
-    const confirmBody = confirmResponse.json() as { booking: { customerActions: { confirmedAt?: string | null } } };
-    assert.ok(confirmBody.booking.customerActions.confirmedAt);
-
-    const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.ok(updatedRequest.customerConfirmedAt);
-
-    const notificationCount = await prisma.appNotification.count({
-      where: {
-        barberiaId: fixture.barberiaId,
-        entityId: requestId,
-        type: 'APPOINTMENT_REQUEST_UPDATED',
-      },
-    });
-    assert.ok(notificationCount > 0);
+    assert.equal(confirmResponse.statusCode, 409);
+    assert.match(confirmResponse.body, /agenda del negocio/i);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -5010,7 +5067,7 @@ test('POST /api/public/booking-access/:token/cancel sobre turno aprobado cancela
 
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 
@@ -5021,13 +5078,13 @@ test('POST /api/public/booking-access/:token/cancel sobre turno aprobado cancela
 
     assert.equal(cancelResponse.statusCode, 200);
     const cancelBody = cancelResponse.json() as { actions: { canCancel: boolean }; booking: { status: string; customerActions: { cancelledAt?: string | null } } };
-    assert.equal(cancelBody.booking.status, 'CANCELLED');
+    assert.equal(cancelBody.booking.status, 'CANCELADO');
     assert.ok(cancelBody.booking.customerActions.cancelledAt);
     assert.equal(cancelBody.actions.canCancel, false);
 
     const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.equal(updatedRequest.status, 'CANCELLED');
-    assert.ok(updatedRequest.customerCancelledAt);
+    assert.equal(updatedRequest.status, 'APPROVED');
+    assert.equal(updatedRequest.customerCancelledAt, null);
 
     const updatedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: approveBody.turnoId } });
     assert.equal(updatedTurno.estado, 'CANCELADO');
@@ -5038,7 +5095,7 @@ test('POST /api/public/booking-access/:token/cancel sobre turno aprobado cancela
     const notificationCount = await prisma.appNotification.count({
       where: {
         barberiaId: fixture.barberiaId,
-        entityId: requestId,
+        entityId: approveBody.turnoId,
         type: 'APPOINTMENT_REQUEST_UPDATED',
       },
     });
@@ -5089,7 +5146,7 @@ test('POST /api/public/booking-access/:token/request-change sobre turno aprobado
 
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 
@@ -5117,7 +5174,7 @@ test('POST /api/public/booking-access/:token/request-change sobre turno aprobado
         rebookLabel?: string | null;
       };
     };
-    assert.equal(responseBody.booking.status, 'CANCELLED');
+    assert.equal(responseBody.booking.status, 'CANCELADO');
     assert.equal(responseBody.booking.approvedTurno?.estado, 'CANCELADO');
     assert.equal(responseBody.booking.customerActions.changeRequestedAt ?? null, null);
     assert.ok(responseBody.booking.customerActions.cancelledAt);
@@ -5126,12 +5183,12 @@ test('POST /api/public/booking-access/:token/request-change sobre turno aprobado
     assert.ok(responseBody.actions.rebookPath?.startsWith('/turnos/'));
 
     const updatedRequest = await prisma.publicBookingRequest.findUniqueOrThrow({ where: { id: requestId } });
-    assert.equal(updatedRequest.status, 'CANCELLED');
+    assert.equal(updatedRequest.status, 'APPROVED');
     assert.equal(updatedRequest.customerChangeRequestedAt, null);
     assert.equal(updatedRequest.customerChangeRequestMessage, null);
     assert.equal(updatedRequest.customerChangeRequestedDatePreference, null);
     assert.equal(updatedRequest.customerChangeRequestedTimePreference, null);
-    assert.ok(updatedRequest.customerCancelledAt);
+    assert.equal(updatedRequest.customerCancelledAt, null);
 
     const approvedTurno = await prisma.turno.findUniqueOrThrow({ where: { id: updatedRequest.approvedTurnoId! } });
     assert.equal(approvedTurno.id, approveBody.turnoId);
@@ -5154,13 +5211,13 @@ test('POST /api/public/booking-access/:token/request-change sobre turno aprobado
         action: 'WHATSAPP_APPOINTMENT_RESCHEDULED_SENT',
       },
     }), 0);
-    assert.ok(await prisma.technicalAuditLog.count({
+    assert.equal(await prisma.technicalAuditLog.count({
       where: {
         entityType: 'PublicBookingRequest',
         entityId: requestId,
         action: 'PUBLIC_BOOKING_REQUEST_CUSTOMER_CANCELLED_FOR_REBOOK',
       },
-    }) > 0);
+    }), 0);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -5200,10 +5257,11 @@ test('POST /api/public/booking-access/:token/request-change sobre turno aprobado
     });
 
     assert.equal(approveResponse.statusCode, 200);
+  const approveBody = approveResponse.json() as { turnoId: string };
 
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 
@@ -5261,10 +5319,11 @@ test('POST /api/public/booking-access/:token/request-change no permite repetir l
     });
 
     assert.equal(approveResponse.statusCode, 200);
+    const approveBody = approveResponse.json() as { turnoId: string };
 
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 
@@ -5283,7 +5342,7 @@ test('POST /api/public/booking-access/:token/request-change no permite repetir l
     });
 
     assert.equal(secondResponse.statusCode, 409);
-    assert.match(secondResponse.body, /ya no admite acciones/i);
+    assert.match(secondResponse.body, /ya fue cancelado/i);
   } finally {
     await cleanupPublicBookingFixture(fixture);
     await app.close();
@@ -5335,7 +5394,7 @@ test('POST /api/public/booking-access/:token/request-change bloquea el flujo si 
 
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 
@@ -5377,10 +5436,11 @@ test('POST /api/public/booking-access/:token/request-change bloquea el flujo si 
     });
 
     assert.equal(approveResponse.statusCode, 200);
+    const approveBody = approveResponse.json() as { turnoId: string };
 
     const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: fixture.barberiaId,
-      publicBookingRequestId: requestId,
+      turnoId: approveBody.turnoId,
       metadata: { issuedFrom: 'TEST' },
     }));
 

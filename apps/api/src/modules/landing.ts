@@ -1456,15 +1456,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return saved;
     });
 
-    const issuedPortalToken = hasRelevantChange
-      ? await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
-        barberiaId: updated.barberia.id,
-        publicBookingRequestId: updated.id,
-        metadata: {
-          issuedFrom: 'INTERNAL_UPDATE',
-        },
-      }))
-      : null;
+    const issuedPortalToken = null;
 
     const replyTo = resolvePublicBookingReplyTo({
       publicEmail: updated.barberia.landingConfig?.publicEmail ?? null,
@@ -1492,7 +1484,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       startsAt: updated.requestedStartsAt,
       timezone: timing.timezone,
       statusLabel: formatPublicBookingRequestStatusLabel(updated.status),
-      portalUrl: issuedPortalToken?.portalUrl ?? null,
+      portalUrl: null,
     });
 
     let emailDelivery: Awaited<ReturnType<typeof deliverPublicBookingEmail>> | null = null;
@@ -1562,13 +1554,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       return reply.notFound('Solicitud pública no encontrada.');
     }
 
-    const issuedPortalToken = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
-      barberiaId: bookingRequest.barberiaId,
-      publicBookingRequestId: bookingRequest.id,
-      metadata: {
-        issuedFrom: 'INTERNAL_NOTIFY',
-      },
-    }));
+    const issuedPortalToken = null;
 
     const replyToEmail = bookingRequest.barberia.landingConfig?.publicEmail ?? null;
     const notificationPayload = buildPublicBookingNotificationPayload({
@@ -1585,7 +1571,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       serviceName: bookingRequest.service.nombre,
       barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
       startsAt: bookingRequest.requestedStartsAt,
-      portalUrl: issuedPortalToken.portalUrl,
+      portalUrl: null,
     });
 
     if (input.channel === 'whatsapp') {
@@ -1731,10 +1717,9 @@ export async function registerLandingRoutes(app: FastifyInstance) {
 
     const issuedPortalToken = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
       barberiaId: bookingRequest.barberia.id,
-      publicBookingRequestId: bookingRequest.id,
+      turnoId: approval.turno.id,
       metadata: {
         issuedFrom: 'REQUEST_APPROVED',
-        turnoId: approval.turno.id,
       },
     }));
 
@@ -1839,13 +1824,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
       },
     });
 
-    const issuedPortalToken = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
-      barberiaId: bookingRequest.barberia.id,
-      publicBookingRequestId: bookingRequest.id,
-      metadata: {
-        issuedFrom: 'REQUEST_REJECTED',
-      },
-    }));
+    const issuedPortalToken = null;
 
     if (bookingRequest.customerEmail) {
       const replyTo = resolvePublicBookingReplyTo({
@@ -1870,7 +1849,7 @@ export async function registerLandingRoutes(app: FastifyInstance) {
         barberName: bookingRequest.barber ? `${bookingRequest.barber.nombre} ${bookingRequest.barber.apellido}` : null,
         startsAt: bookingRequest.requestedStartsAt,
         statusLabel: 'Rechazada',
-        portalUrl: issuedPortalToken.portalUrl,
+        portalUrl: null,
       });
 
       const emailDelivery = await deliverPublicBookingEmail({

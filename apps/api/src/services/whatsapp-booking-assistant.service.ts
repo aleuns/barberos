@@ -3,7 +3,6 @@ import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalP
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestUpdatedNotifications, createWhatsAppAssistantHandoffNotifications } from './notifications';
-import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
 import {
   approvePublicBookingRequestToTurno,
@@ -1589,12 +1588,9 @@ function buildPhoneIdentityVariants(phoneNumber: string | null) {
 }
 
 async function issuePortalUrlForPublicBookingRequest(barberiaId: string, publicBookingRequestId: string) {
-  const issued = await prisma.$transaction((tx) => issuePublicBookingCustomerPortalToken(tx, {
-    barberiaId,
-    publicBookingRequestId,
-  }));
-
-  return issued.portalUrl;
+  void barberiaId;
+  void publicBookingRequestId;
+  return null;
 }
 
 function buildTurnoStartsAt(turno: { fecha: Date; horaInicio: string }) {

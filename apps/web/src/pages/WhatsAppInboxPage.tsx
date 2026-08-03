@@ -598,7 +598,6 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
       ? `${detail.context.request.barber.nombre} ${detail.context.request.barber.apellido}`
       : 'Sin profesional';
   const operationSucursal = detail.context.sucursal?.nombre || detail.context.request?.sucursal.nombre || detail.context.turno?.sucursal.nombre || 'Sin sucursal';
-  const requestHref = detail.context.request?.id ? `/app/solicitudes-publicas?requestId=${encodeURIComponent(detail.context.request.id)}` : null;
 
   return (
     <div className="space-y-3">
@@ -666,16 +665,6 @@ function ContextContent({ detail, turnoHref }: { detail: ThreadDetailResponse; t
           </>
         )}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-copper">
-          {requestHref ? (
-            <Link to={requestHref} className="transition hover:text-ink">
-              Ver solicitud
-            </Link>
-          ) : null}
-          {requestHref ? (
-            <Link to={requestHref} className="transition hover:text-ink">
-              Abrir en Solicitudes públicas
-            </Link>
-          ) : null}
           {turnoHref ? (
             <Link to={turnoHref} className="transition hover:text-ink">
               Ver turno
