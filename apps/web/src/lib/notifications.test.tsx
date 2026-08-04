@@ -63,7 +63,7 @@ function createNotification(id: string, input?: Partial<AppNotificationDto>): Ap
 }
 
 function Harness() {
-  const { refreshNotifications, updatePreferences, pushToast } = useNotifications();
+  const { refreshNotifications, unreadCount, updatePreferences, pushToast } = useNotifications();
   const location = useLocation();
 
   return (
@@ -71,6 +71,7 @@ function Harness() {
       <button type="button" onClick={() => void refreshNotifications()}>refresh</button>
       <button type="button" onClick={() => updatePreferences({ soundEnabled: false })}>mute</button>
       <button type="button" onClick={() => pushToast({ severity: 'success', title: 'Guardado local', message: 'La acción se completó.' })}>local-toast</button>
+      <div data-testid="unread-count">{unreadCount}</div>
       <div data-testid="location">{location.pathname}{location.search}</div>
     </div>
   );
@@ -132,6 +133,17 @@ describe('NotificationsProvider', () => {
 
     await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('Solicitud existente')).toBeNull();
+  });
+
+  it('actualiza el contador cuando llega una nueva notificación', async () => {
+    queueNotificationCycle(0, []);
+    queueNotificationCycle(1, [createNotification('turno-confirmado', { title: 'Nuevo turno confirmado' })]);
+
+    renderProvider();
+
+    await waitFor(() => expect(screen.getByTestId('unread-count').textContent).toBe('0'));
+    fireEvent.click(screen.getByRole('button', { name: 'refresh' }));
+    await waitFor(() => expect(screen.getByTestId('unread-count').textContent).toBe('1'));
   });
 
   it('shows a new success toast after bootstrap and navigates with Ver', async () => {

@@ -56,6 +56,7 @@ describe('AppSidebar account users item', () => {
     authState.activeBarberiaId = 'barberia-1';
     authState.logout.mockClear();
     roleState.current = 'OWNER';
+    notificationsState.unreadCount = 0;
     cleanup();
   });
 
@@ -87,6 +88,19 @@ describe('AppSidebar account users item', () => {
       expect(screen.queryByText('Usuarios')).toBeNull();
       unmount();
     }
+  });
+
+  it('muestra el contador de novedades no leídas en Notificaciones', () => {
+    notificationsState.unreadCount = 3;
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const notificationsLink = screen.getAllByRole('link').find((link) => link.getAttribute('href') === '/app/notificaciones');
+    expect(notificationsLink?.textContent).toContain('3');
   });
 
   it('muestra la navegación Superadmin limpia y mantiene Planes bajo Configuraciones', () => {

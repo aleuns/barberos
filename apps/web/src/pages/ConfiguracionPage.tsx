@@ -246,7 +246,6 @@ type AppointmentSettingsFormState = {
   appointmentOverlapPolicy: 'BLOCK' | 'WARN' | 'ALLOW';
   appointmentGridIntervalMinutes: 15 | 30;
   appointmentDefaultStatus: 'PENDIENTE' | 'CONFIRMADO' | 'EN_ATENCION' | 'ATENDIDO' | 'CANCELADO' | 'NO_ASISTIO' | 'BLOQUEADO';
-  createDraftSaleFromAppointment: boolean;
 };
 
 type PublicBookingSettingsFormState = {
@@ -414,7 +413,6 @@ function createEmptyAppointmentSettingsForm(): AppointmentSettingsFormState {
     appointmentOverlapPolicy: 'BLOCK',
     appointmentGridIntervalMinutes: 15,
     appointmentDefaultStatus: 'PENDIENTE',
-    createDraftSaleFromAppointment: false,
   };
 }
 
@@ -1830,12 +1828,6 @@ export function ConfiguracionPage() {
               </select>
             </label>
 
-            <label className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-700 md:col-span-2">
-              <span className="flex items-center gap-3 font-medium text-ink">
-                <input type="checkbox" checked={appointmentSettingsForm.createDraftSaleFromAppointment} onChange={(event) => setAppointmentSettingsForm((current) => ({ ...current, createDraftSaleFromAppointment: event.target.checked }))} />
-                Crear venta borrador al generar turnos internos
-              </span>
-            </label>
           </div>
 
           <div className="mt-6 flex justify-end">

@@ -360,9 +360,9 @@ function getBookingModeLabel(mode: BookingMode) {
     case 'WHATSAPP':
       return 'WhatsApp al finalizar';
     case 'CALENDAR_AUTO':
-      return 'Confirmación automática';
+      return 'Reserva confirmada automáticamente';
     case 'CALENDAR_REQUEST':
-      return 'Solicitud para aprobar';
+      return 'Reserva pendiente de confirmación';
     default:
       return 'Reserva pública';
   }
@@ -378,12 +378,12 @@ export function resolvePublicBookingHeader(mode: BookingMode) {
     case 'CALENDAR_AUTO':
       return {
         title: 'Reserva con confirmación automática',
-        badge: 'Confirmación automática',
+        badge: 'Reserva confirmada automáticamente',
       };
     case 'CALENDAR_REQUEST':
       return {
-        title: 'Reserva para aprobar',
-        badge: 'Solicitud para aprobar',
+        title: 'Reserva pendiente de confirmación',
+        badge: 'Reserva pendiente de confirmación',
       };
     default:
       return {

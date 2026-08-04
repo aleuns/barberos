@@ -161,9 +161,9 @@ describe('PublicLandingSettings', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getAllByText('¿Cómo querés confirmar las reservas?').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Confirmación automática').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Solicitud para aprobar').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('¿Cómo querés confirmar los turnos?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Reserva confirmada automáticamente').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Reserva pendiente de confirmación').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Canal de gestión de turnos').length).toBeGreaterThan(0);
     expect(screen.getAllByText('WhatsApp del salón').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Correo electrónico').length).toBeGreaterThan(0);

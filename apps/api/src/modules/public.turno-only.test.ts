@@ -217,6 +217,13 @@ test('landing automática confirma Turno, emite token Turno-only y el portal lo 
     const turno = await prisma.turno.findUniqueOrThrow({ where: { id: body.turno.id } });
     assert.equal(turno.estado, 'CONFIRMADO');
     assert.equal(turno.source, 'PUBLIC_LANDING');
+    const confirmedNotification = await prisma.appNotification.findFirstOrThrow({ where: { entityType: 'Turno', entityId: turno.id } });
+    assert.equal(confirmedNotification.status, 'UNREAD');
+    assert.equal(confirmedNotification.title, 'Nuevo turno confirmado');
+    const confirmedUnreadCount = await app.inject({ method: 'GET', url: '/api/notifications/unread-count', headers: ownerAuthHeader(app, fixture) });
+    assert.equal(confirmedUnreadCount.statusCode, 200);
+    assert.equal(confirmedUnreadCount.json().total, 1);
+    assert.equal(confirmedUnreadCount.json().byArea.appointmentRequests, 1);
 
     const token = await prisma.publicBookingAccessToken.findFirstOrThrow({ where: { turnoId: turno.id } });
     assert.equal(token.turnoId, turno.id);
@@ -254,6 +261,11 @@ test('landing con aprobación crea Turno pendiente y notificación que abre Agen
     assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: turnoId } })).estado, 'PENDIENTE');
     const notification = await prisma.appNotification.findFirstOrThrow({ where: { entityType: 'Turno', entityId: turnoId } });
     assert.equal(notification.targetUrl, `/app/turnos?turnoId=${turnoId}`);
+    assert.equal(notification.status, 'UNREAD');
+    const pendingUnreadCount = await app.inject({ method: 'GET', url: '/api/notifications/unread-count', headers: ownerAuthHeader(app, fixture) });
+    assert.equal(pendingUnreadCount.statusCode, 200);
+    assert.equal(pendingUnreadCount.json().total, 1);
+    assert.equal(pendingUnreadCount.json().byArea.appointmentRequests, 1);
 
     const agendaResponse = await app.inject({ method: 'GET', url: `/api/turnos?estado=PENDIENTE`, headers: ownerAuthHeader(app, fixture) });
     assert.equal(agendaResponse.statusCode, 200);

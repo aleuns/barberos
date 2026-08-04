@@ -1231,6 +1231,17 @@ export async function confirmPublicAutoBooking(params: {
       },
     });
 
+    await createPendingTurnoNotifications(tx, {
+      barberiaId: params.landing.barberiaId,
+      cuentaId: params.landing.barberia.cuenta?.id ?? null,
+      turnoId: turno.id,
+      customerName: `${cliente.nombre} ${cliente.apellido}`.trim(),
+      serviceName: service.name,
+      barberName: `${hold.barber.nombre} ${hold.barber.apellido}`.trim(),
+      startsAt: hold.startsAt,
+      estado: 'CONFIRMADO',
+    });
+
     const venta = settings.publicBookingCreateDraftSale
       ? await tx.venta.create({
           data: {

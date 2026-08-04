@@ -290,6 +290,7 @@ export async function createPendingTurnoNotifications(
     serviceName: string;
     barberName?: string | null;
     startsAt: Date;
+    estado?: 'PENDIENTE' | 'CONFIRMADO';
   },
 ) {
   const recipients = await tx.usuarioBarberia.findMany({
@@ -310,6 +311,7 @@ export async function createPendingTurnoNotifications(
   const formattedDate = formatRequestedAt(input.startsAt);
   const barberSegment = input.barberName ? ` con ${input.barberName}` : '';
   const targetUrl = `/app/turnos?turnoId=${encodeURIComponent(input.turnoId)}`;
+  const isPending = input.estado !== 'CONFIRMADO';
 
   const result = await tx.appNotification.createMany({
     data: recipients.map((recipient) => ({
@@ -317,19 +319,19 @@ export async function createPendingTurnoNotifications(
       cuentaId: input.cuentaId,
       userId: recipient.usuarioId,
       type: 'APPOINTMENT_REQUEST_CREATED',
-      severity: 'ACTION_REQUIRED',
+      severity: isPending ? 'ACTION_REQUIRED' : 'INFO',
       status: 'UNREAD',
       primaryChannel: 'IN_APP',
       area: 'APPOINTMENT_REQUESTS',
-      title: 'Turno pendiente de aprobación',
-      message: `${input.customerName} reservó ${input.serviceName}${barberSegment} para ${formattedDate}.`,
+      title: isPending ? 'Turno pendiente de aprobación' : 'Nuevo turno confirmado',
+      message: `${input.customerName} reservó ${input.serviceName}${barberSegment} para ${formattedDate}.${isPending ? '' : ' El turno quedó confirmado automáticamente.'}`,
       targetUrl,
       entityType: 'Turno',
       entityId: input.turnoId,
       metadata: {
         source: 'PUBLIC_LANDING',
         turnoId: input.turnoId,
-        estado: 'PENDIENTE',
+        estado: input.estado ?? 'PENDIENTE',
       },
     })),
   });

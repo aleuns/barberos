@@ -280,7 +280,7 @@ export function PublicLandingSettings({
               {canConfigurePublicBooking ? (
                 <div className="mt-4 space-y-4">
                   <div className="space-y-3 rounded-2xl border border-stone-200 bg-stone-50/80 p-3">
-                    <p className="text-sm font-medium text-ink">¿Cómo querés confirmar las reservas?</p>
+                    <p className="text-sm font-medium text-ink">¿Cómo querés confirmar los turnos?</p>
                     <div className="grid gap-3 md:grid-cols-2">
                       <label className={`rounded-2xl border px-4 py-4 ${bookingConfirmationPreference === 'CALENDAR_AUTO' ? 'border-ink bg-white' : 'border-stone-200 bg-white'}`}>
                         <span className="flex items-start gap-3">
@@ -292,7 +292,7 @@ export function PublicLandingSettings({
                             disabled={!landingForm.bookingEnabled}
                           />
                           <span>
-                            <span className="block font-medium text-ink">Confirmación automática</span>
+                            <span className="block font-medium text-ink">Reserva confirmada automáticamente</span>
                             <span className="mt-1 block text-sm text-stone-500">El cliente elige un horario disponible y el turno queda confirmado automáticamente.</span>
                           </span>
                         </span>
@@ -308,8 +308,8 @@ export function PublicLandingSettings({
                             disabled={!landingForm.bookingEnabled}
                           />
                           <span>
-                            <span className="block font-medium text-ink">Solicitud para aprobar</span>
-                            <span className="mt-1 block text-sm text-stone-500">El cliente propone un horario y vos lo aprobás antes de confirmarlo.</span>
+                            <span className="block font-medium text-ink">Reserva pendiente de confirmación</span>
+                            <span className="mt-1 block text-sm text-stone-500">El cliente elige un horario y se crea un turno pendiente. Lo confirmás desde Agenda.</span>
                           </span>
                         </span>
                       </label>

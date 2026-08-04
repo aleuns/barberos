@@ -2395,11 +2395,11 @@ describe('PublicLandingPage', () => {
     });
     expect(resolvePublicBookingHeader('CALENDAR_AUTO')).toEqual({
       title: 'Reserva con confirmación automática',
-      badge: 'Confirmación automática',
+      badge: 'Reserva confirmada automáticamente',
     });
     expect(resolvePublicBookingHeader('CALENDAR_REQUEST')).toEqual({
-      title: 'Reserva para aprobar',
-      badge: 'Solicitud para aprobar',
+      title: 'Reserva pendiente de confirmación',
+      badge: 'Reserva pendiente de confirmación',
     });
   });
 
