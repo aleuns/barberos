@@ -28,6 +28,7 @@ import {
 } from './notificationPreferences';
 
 type NotificationAreaCounts = NotificationUnreadCountDto['byArea'];
+type AppointmentTurnoCounts = NotificationUnreadCountDto['appointmentTurnos'];
 type AppNotification = AppNotificationDto;
 type ActionToastInput = {
   title: string;
@@ -52,6 +53,7 @@ type NotificationsContextValue = {
   notifications: AppNotification[];
   unreadCount: number;
   unreadByArea: NotificationAreaCounts;
+  unreadAppointmentTurnos: AppointmentTurnoCounts;
   preferences: NotificationPreferences;
   refreshNotifications: () => Promise<void>;
   markNotificationAsRead: (notificationId: string) => Promise<void>;
@@ -72,6 +74,11 @@ const emptyCounts: NotificationAreaCounts = {
   sales: 0,
   system: 0,
   general: 0,
+};
+
+const emptyAppointmentTurnoCounts: AppointmentTurnoCounts = {
+  pending: 0,
+  confirmed: 0,
 };
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
@@ -224,6 +231,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadByArea, setUnreadByArea] = useState<NotificationAreaCounts>(emptyCounts);
+  const [unreadAppointmentTurnos, setUnreadAppointmentTurnos] = useState<AppointmentTurnoCounts>(emptyAppointmentTurnoCounts);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [preferences, setPreferences] = useState<NotificationPreferences>(() => loadNotificationPreferences());
   const bootstrappedRef = useRef(false);
@@ -417,18 +425,20 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
       setNotifications([]);
       setUnreadCount(0);
       setUnreadByArea(emptyCounts);
+      setUnreadAppointmentTurnos(emptyAppointmentTurnoCounts);
       unreadCountRef.current = 0;
       unreadCountsKeyRef.current = JSON.stringify(emptyCounts);
       return;
     }
 
-    const countResponse = await api.get<{ total: number; byArea: NotificationAreaCounts }>('/notifications/unread-count');
+    const countResponse = await api.get<{ total: number; byArea: NotificationAreaCounts; appointmentTurnos: AppointmentTurnoCounts }>('/notifications/unread-count');
     const nextTotal = countResponse.data.total ?? 0;
     const nextByArea = countResponse.data.byArea ?? emptyCounts;
     unreadCountRef.current = nextTotal;
     unreadCountsKeyRef.current = JSON.stringify(nextByArea);
     setUnreadCount(nextTotal);
     setUnreadByArea(nextByArea);
+    setUnreadAppointmentTurnos(countResponse.data.appointmentTurnos ?? emptyAppointmentTurnoCounts);
     await syncUnreadNotifications();
   }, [canPollNotifications, syncUnreadNotifications]);
 
@@ -444,7 +454,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
 
     async function tick() {
       try {
-        const countResponse = await api.get<{ total: number; byArea: NotificationAreaCounts }>('/notifications/unread-count');
+        const countResponse = await api.get<{ total: number; byArea: NotificationAreaCounts; appointmentTurnos: AppointmentTurnoCounts }>('/notifications/unread-count');
         const nextTotal = countResponse.data.total ?? 0;
         const nextByArea = countResponse.data.byArea ?? emptyCounts;
         const nextByAreaKey = JSON.stringify(nextByArea);
@@ -456,6 +466,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
         unreadCountsKeyRef.current = nextByAreaKey;
         setUnreadCount(nextTotal);
         setUnreadByArea(nextByArea);
+        setUnreadAppointmentTurnos(countResponse.data.appointmentTurnos ?? emptyAppointmentTurnoCounts);
 
         if (shouldRefreshUnread) {
           await syncUnreadNotifications();
@@ -464,6 +475,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
         if (!cancelled) {
           setUnreadCount(0);
           setUnreadByArea(emptyCounts);
+          setUnreadAppointmentTurnos(emptyAppointmentTurnoCounts);
         }
       }
     }
@@ -535,13 +547,14 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     notifications,
     unreadCount,
     unreadByArea,
+    unreadAppointmentTurnos,
     preferences,
     refreshNotifications,
     markNotificationAsRead,
     markEntityAsRead,
     updatePreferences,
     pushToast,
-  }), [markEntityAsRead, markNotificationAsRead, notifications, preferences, pushToast, refreshNotifications, unreadByArea, unreadCount, updatePreferences]);
+  }), [markEntityAsRead, markNotificationAsRead, notifications, preferences, pushToast, refreshNotifications, unreadAppointmentTurnos, unreadByArea, unreadCount, updatePreferences]);
 
   return (
     <NotificationsContext.Provider value={value}>

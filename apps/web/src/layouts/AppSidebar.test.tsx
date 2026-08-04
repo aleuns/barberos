@@ -23,6 +23,7 @@ const { notificationsState, i18nState } = vi.hoisted(() => ({
   notificationsState: {
     unreadByArea: { appointmentRequests: 0 },
     unreadCount: 0,
+    unreadAppointmentTurnos: { pending: 0, confirmed: 0 },
   },
   i18nState: {
     t: (key: string) => key,
@@ -57,6 +58,7 @@ describe('AppSidebar account users item', () => {
     authState.logout.mockClear();
     roleState.current = 'OWNER';
     notificationsState.unreadCount = 0;
+    notificationsState.unreadAppointmentTurnos = { pending: 0, confirmed: 0 };
     cleanup();
   });
 
@@ -101,6 +103,53 @@ describe('AppSidebar account users item', () => {
 
     const notificationsLink = screen.getAllByRole('link').find((link) => link.getAttribute('href') === '/app/notificaciones');
     expect(notificationsLink?.textContent).toContain('3');
+  });
+
+  it('muestra sólo el contador rojo para turnos pendientes', () => {
+    notificationsState.unreadAppointmentTurnos = { pending: 3, confirmed: 0 };
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const turnosLink = screen.getByRole('link', { name: 'sidebar.appointments' });
+    expect(turnosLink.textContent).toBe('sidebar.appointments3');
+    expect(screen.getByLabelText('3 turnos pendientes').className).toContain('text-red-500');
+    expect(screen.queryByText('/')).toBeNull();
+    expect(screen.queryByText(/rojo|verde|pendientes|confirmados/i)).toBeNull();
+  });
+
+  it('muestra sólo el contador verde para turnos confirmados nuevos', () => {
+    notificationsState.unreadAppointmentTurnos = { pending: 0, confirmed: 2 };
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const turnosLink = screen.getByRole('link', { name: 'sidebar.appointments' });
+    expect(turnosLink.textContent).toBe('sidebar.appointments2');
+    expect(screen.getByLabelText('2 turnos confirmados nuevos').className).toContain('text-emerald-500');
+    expect(screen.queryByText('/')).toBeNull();
+  });
+
+  it('muestra ambos contadores con separador neutro', () => {
+    notificationsState.unreadAppointmentTurnos = { pending: 1, confirmed: 2 };
+
+    render(
+      <MemoryRouter initialEntries={['/app/dashboard']}>
+        <AppSidebar collapsed={false} mobileOpen={false} onToggleCollapse={() => {}} onCloseMobile={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const turnosLink = screen.getByRole('link', { name: 'sidebar.appointments' });
+    expect(turnosLink.textContent).toBe('sidebar.appointments1/2');
+    expect(screen.getByLabelText('1 turno pendiente').className).toContain('text-red-500');
+    expect(screen.getByLabelText('2 turnos confirmados nuevos').className).toContain('text-emerald-500');
+    expect(screen.getByText('/').className).toContain('text-stone-400');
   });
 
   it('muestra la navegación Superadmin limpia y mantiene Planes bajo Configuraciones', () => {

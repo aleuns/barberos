@@ -43,6 +43,7 @@ type SidebarLeaf = {
   path: string;
   icon: ReactNode;
   badgeCount?: number;
+  appointmentBadge?: { pending: number; confirmed: number };
   activePaths?: string[];
   requiredFeature?: FrontendAccountFeature;
   requiredPermission?: AppPermission;
@@ -93,10 +94,18 @@ function SidebarLeafLink({ item, collapsed, onNavigate }: { item: SidebarLeaf; c
         onNavigate();
       }}
       title={collapsed ? item.label : undefined}
+      aria-label={item.label}
       className={disabled ? 'sidebar-link sidebar-link-disabled' : active ? 'sidebar-link sidebar-link-active' : 'sidebar-link'}
     >
       <span className="sidebar-icon">{disabled ? <Lock size={16} /> : item.icon}</span>
       {!collapsed ? <span className="sidebar-label">{item.label}</span> : null}
+      {item.appointmentBadge && (item.appointmentBadge.pending > 0 || item.appointmentBadge.confirmed > 0) ? (
+        <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+          {item.appointmentBadge.pending > 0 ? <span className="text-red-500" aria-label={`${item.appointmentBadge.pending} ${item.appointmentBadge.pending === 1 ? 'turno pendiente' : 'turnos pendientes'}`}>{item.appointmentBadge.pending > 99 ? '99+' : item.appointmentBadge.pending}</span> : null}
+          {item.appointmentBadge.pending > 0 && item.appointmentBadge.confirmed > 0 ? <span className="text-stone-400" aria-hidden="true">/</span> : null}
+          {item.appointmentBadge.confirmed > 0 ? <span className="text-emerald-500" aria-label={`${item.appointmentBadge.confirmed} ${item.appointmentBadge.confirmed === 1 ? 'turno confirmado nuevo' : 'turnos confirmados nuevos'}`}>{item.appointmentBadge.confirmed > 99 ? '99+' : item.appointmentBadge.confirmed}</span> : null}
+        </span>
+      ) : null}
       {item.badgeCount && item.badgeCount > 0 ? <span className="ml-auto inline-flex min-w-6 items-center justify-center rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">{item.badgeCount > 99 ? '99+' : item.badgeCount}</span> : null}
     </Link>
   );
@@ -149,7 +158,7 @@ function SidebarGroupBlock({
 export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMobile }: AppSidebarProps) {
   const location = useLocation();
   const { account, barberias, activeBarberiaId, user, effectiveRole, canAccessSystem, logout } = useAuth();
-  const { unreadCount } = useNotifications();
+  const { unreadCount, unreadAppointmentTurnos } = useNotifications();
   const { t } = useI18n();
   const activeRole = useMemo(() => effectiveRole, [effectiveRole]);
   const operationalBrand = resolveBrandForProductProfile(account?.productProfile);
@@ -169,6 +178,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       label: t('sidebar.appointments'),
       path: '/app/turnos',
       icon: <CalendarClock size={18} />,
+      appointmentBadge: unreadAppointmentTurnos,
       requiredPermission: 'appointments',
     },
     {
@@ -185,7 +195,7 @@ export function AppSidebar({ collapsed, mobileOpen, onToggleCollapse, onCloseMob
       icon: <Scissors size={18} />,
       requiredPermission: 'barbers',
     },
-  ], [t, terminology.professionalPlural]);
+  ], [t, terminology.professionalPlural, unreadAppointmentTurnos]);
   const groupedItems = useMemo<SidebarGroup[]>(() => [
     {
       key: 'ventas',

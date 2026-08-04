@@ -158,6 +158,10 @@ export type AppNotificationDto = z.infer<typeof appNotificationSchema>;
 
 export const notificationUnreadCountSchema = z.object({
   total: z.number().int().nonnegative(),
+  appointmentTurnos: z.object({
+    pending: z.number().int().nonnegative(),
+    confirmed: z.number().int().nonnegative(),
+  }),
   byArea: z.object({
     appointmentRequests: z.number().int().nonnegative(),
     payments: z.number().int().nonnegative(),

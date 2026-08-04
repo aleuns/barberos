@@ -646,17 +646,24 @@ export async function getNotificationUnreadCount(input: {
   userId: string;
   barberiaId: string | null;
 }): Promise<NotificationUnreadCountDto> {
-  const groups = await prisma.appNotification.groupBy({
-    by: ['area'],
-    where: {
-      userId: input.userId,
-      barberiaId: input.barberiaId,
-      status: 'UNREAD',
-    },
-    _count: {
-      _all: true,
-    },
-  });
+  const unreadWhere = {
+    userId: input.userId,
+    barberiaId: input.barberiaId,
+    status: 'UNREAD' as const,
+  };
+  const [groups, turnoNotifications] = await Promise.all([
+    prisma.appNotification.groupBy({
+      by: ['area'],
+      where: unreadWhere,
+      _count: {
+        _all: true,
+      },
+    }),
+    prisma.appNotification.findMany({
+      where: { ...unreadWhere, entityType: 'Turno' },
+      select: { metadata: true },
+    }),
+  ]);
 
   const byArea: NotificationUnreadCountDto['byArea'] = {
     appointmentRequests: 0,
@@ -674,8 +681,22 @@ export async function getNotificationUnreadCount(input: {
     byArea[areaKeyFromDb[group.area]] = group._count._all;
   }
 
+  const appointmentTurnos = turnoNotifications.reduce((counts, notification) => {
+    const estado = notification.metadata && typeof notification.metadata === 'object' && !Array.isArray(notification.metadata)
+      ? notification.metadata.estado
+      : null;
+    if (estado === 'PENDIENTE') {
+      counts.pending += 1;
+    }
+    if (estado === 'CONFIRMADO') {
+      counts.confirmed += 1;
+    }
+    return counts;
+  }, { pending: 0, confirmed: 0 });
+
   return {
     total: Object.values(byArea).reduce((sum, value) => sum + value, 0),
+    appointmentTurnos,
     byArea,
   };
 }

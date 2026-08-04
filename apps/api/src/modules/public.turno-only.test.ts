@@ -224,6 +224,7 @@ test('landing automática confirma Turno, emite token Turno-only y el portal lo 
     assert.equal(confirmedUnreadCount.statusCode, 200);
     assert.equal(confirmedUnreadCount.json().total, 1);
     assert.equal(confirmedUnreadCount.json().byArea.appointmentRequests, 1);
+    assert.deepEqual(confirmedUnreadCount.json().appointmentTurnos, { pending: 0, confirmed: 1 });
 
     const token = await prisma.publicBookingAccessToken.findFirstOrThrow({ where: { turnoId: turno.id } });
     assert.equal(token.turnoId, turno.id);
@@ -266,6 +267,7 @@ test('landing con aprobación crea Turno pendiente y notificación que abre Agen
     assert.equal(pendingUnreadCount.statusCode, 200);
     assert.equal(pendingUnreadCount.json().total, 1);
     assert.equal(pendingUnreadCount.json().byArea.appointmentRequests, 1);
+    assert.deepEqual(pendingUnreadCount.json().appointmentTurnos, { pending: 1, confirmed: 0 });
 
     const agendaResponse = await app.inject({ method: 'GET', url: `/api/turnos?estado=PENDIENTE`, headers: ownerAuthHeader(app, fixture) });
     assert.equal(agendaResponse.statusCode, 200);
