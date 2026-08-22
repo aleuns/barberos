@@ -35,6 +35,20 @@ La identidad pública se resuelve desde un registro compartido. Landing y API so
 - evitar que cada pantalla decida colores, espaciado, overlays o estados;
 - construir páginas mediante patrones compartidos, no mediante estilos locales.
 
+## Arquitectura actual vs objetivo — reservas públicas
+
+Objetivo: la reserva pública es un `Turno`, no una entidad intermedia de solicitud.
+
+Estado confirmado en `main`: `PublicBookingRequest` fue eliminado. La landing y los asistentes (WhatsApp y Brisa) crean `Turno` con `source: PUBLIC_LANDING`; el portal de cliente se enlaza por `PublicBookingAccessToken.turnoId`. `PublicBookingHold` persiste sólo como bloqueo técnico temporal del modo auto. La confirmación o cancelación operativa vive en Agenda.
+
+## Arquitectura actual vs objetivo — comunicaciones
+
+Objetivo: el dominio de negocio (turnos, reservas, auth, invitaciones) no debe conocer a un proveedor de mensajería. Debe hablar con un servicio interno detrás de una interfaz de provider, de modo que `WHATSAPP`, `EMAIL`, `IN_APP` o `SMS` sean intercambiables.
+
+Estado confirmado en `main`: existe un registry de providers en `apps/api/src/services/communication-providers.service.ts` (`CommunicationChannelProvider` con `sendTextMessage`). El envío de WhatsApp se resuelve por canal (`WhatsAppChannel.provider`, hoy `"META_CLOUD"`); la ingesta entrante normaliza a un tipo interno `IncomingWhatsAppEvent` en `conversation-engine.service.ts`. Persisten acoplamientos a Meta en el envelope de envío, el handshake del webhook y el Embedded Signup.
+
+La evaluación de un provider alternativo (WAHA) es una decisión pendiente, no una arquitectura vigente. Detalle en [Línea 19](./lineas-de-trabajo/19-canal-whatsapp-y-provider.md).
+
 ## Configuración de cuenta
 
 ### Primer contrato persistente

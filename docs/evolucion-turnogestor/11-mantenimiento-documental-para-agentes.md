@@ -24,6 +24,7 @@ Este procedimiento aplica a cualquier agente que modifique código relacionado c
 - Si el alcance cambia, actualizar la línea de trabajo antes de continuar.
 - No marcar como implementado lo que sólo fue diseñado.
 - No presentar cambios locales no subidos como estado confirmado.
+- No presentar trabajo ya commiteado como “local”, “pendiente de commit” o “sin commit”: si el código y las migraciones están en `main`, el checkpoint y el estado confirmado deben reflejarlo (regla simétrica).
 
 ## Al terminar
 

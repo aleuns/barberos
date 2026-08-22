@@ -1,5 +1,7 @@
 # Canales y Comunicación con WhatsApp Business Platform
 
+> **HISTÓRICO — PARCIALMENTE REEMPLAZADO.** Este es el plan de implementación original. El estado **confirmado** del canal WhatsApp (módulos, persistencia, limitaciones y la decisión pendiente Meta/WAHA) vive en [docs/evolucion-turnogestor/lineas-de-trabajo/19-canal-whatsapp-y-provider.md](evolucion-turnogestor/lineas-de-trabajo/19-canal-whatsapp-y-provider.md). Además, este plan describe `PublicBookingRequest` en la sección 2.4; esa entidad fue eliminada en `main` (`1e77476`, 2026-08-03). Conservar como referencia histórica.
+
 ## 1. Resumen ejecutivo
 
 Barberos.Fashion necesita una base de comunicación reutilizable y multi-canal, no una integración puntual para validar teléfonos. La decisión recomendada es construir un módulo transversal de `Canales y Comunicación` donde WhatsApp Business Platform oficial de Meta sea el primer `ChannelProvider` real, sin acoplar el dominio a Meta de forma irreversible.

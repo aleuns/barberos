@@ -2,13 +2,13 @@
 
 Estado: **RELEVAMIENTO ACTUALIZADO**
 
-Fecha de corte: 2026-07-25
+Fecha de corte: 2026-08-22
 
 Rama base relevada: main
 
-Commit base de corte: 3200ff7b5c9f6344d421da1dd3bda5fc212f08c1
+Commit base de corte: beeb1d3 (2026-08-04)
 
-Este documento sólo afirma lo comprobado en el repositorio remoto. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
+Este documento sólo afirma lo comprobado en el repositorio. Los cambios locales que todavía no hayan sido subidos deben considerarse no verificados.
 
 ## Stack y estructura confirmados
 
@@ -35,6 +35,16 @@ El repositorio es un monorepo npm workspaces.
 Se confirmaron autenticación, multi-tenancy, suscripciones, profesionales, agenda, reservas públicas, clientes, servicios, ventas, cobros, caja, inventario, proveedores, compras, sucursales, landing pública, WhatsApp, conversaciones, notificaciones, atribución, Mercado Pago y comunicaciones públicas.
 
 Este inventario no implica que todas las superficies tengan el mismo grado de madurez o adaptación móvil.
+
+## Reservas públicas sobre Turno
+
+Confirmado en `main` (`1e77476` y `19524be`, 2026-08-03): `PublicBookingRequest` fue eliminado. La reserva pública crea directamente un `Turno` con `source: PUBLIC_LANDING` (`schema.prisma`), estado `PENDIENTE` (aprobación manual) o `CONFIRMADO` (auto), y el portal de cliente se enlaza a `Turno` mediante `PublicBookingAccessToken.turnoId`.
+
+Dos migraciones destructivas acompañan el cambio y están confirmadas en `main` pero **no aplicadas en producción**: `20260803120000_add_turno_public_booking_access_token` (borra tokens de portal) y `20260803130000_remove_public_booking_request` (borra histórico y tabla). Ver [10-estado-y-proximo-paso.md](./10-estado-y-proximo-paso.md).
+
+## WhatsApp y comunicaciones
+
+Confirmado en `main`: el canal WhatsApp opera sobre Meta Cloud API con `WhatsAppChannel` dual (`ownerType PLATFORM | ACCOUNT`, `provider String @default("META_CLOUD")`), asistente de reservas determinístico, bot institucional, bandeja de conversaciones y notificaciones transaccionales de turnos. **No hay Template API implementada**: todos los envíos son texto libre, por lo que fuera de la ventana de 24 horas de Meta no pueden entregarse mensajes (limitación confirmada, no deuda planificada). El reemplazo o coexistencia con WAHA es una decisión pendiente, no implementada. Detalle en [Línea 19](./lineas-de-trabajo/19-canal-whatsapp-y-provider.md).
 
 ## Áreas y especialidades
 
@@ -148,12 +158,13 @@ PR #20 fue fusionado en `main@70b7f5b`. La Línea 10 reconcilia el drift complet
 
 El 2026-07-25 producción se alineó con `main@486fe14`. Las migraciones de presets y reconciliación se aplicaron con backup previo y `prisma migrate deploy`: 59/59, cero fallidas, conteos 6 cuentas/9 usuarios/5 turnos preservados, API healthy y smoke público 14/14. El diff remanente se limita a `_backup_WhatsAppChannel_20260702`, una tabla histórica ajena al modelo que no se eliminó.
 
+Desde ese corte, `main` avanzó 50 commits hasta `beeb1d3` (2026-08-04) sin nuevo despliegue productivo. El siguiente deploy arrastra las dos migraciones destructivas del corte de reservas públicas.
+
 ## Deuda documental
 
 - README.md todavía presenta “Barbería Manager SaaS”.
 - AGENTS.md describe un mapa anterior del producto.
-- algunas instrucciones y limitaciones pueden estar obsoletas;
-- no existía un checkpoint único hacia TurnoGestor;
+- algunos documentos históricos (`docs/flujo-solicitudes-turno-publicas.md`, `docs/canales-comunicacion-whatsapp-business-platform.md` y notas de `docs/agentes-junio-2026/`) describen `PublicBookingRequest` como entidad vigente cuando ya fue eliminada; quedan rotulados como reemplazados y apuntan a este documento.
 - la estrategia estaba distribuida entre conversaciones y documentos históricos.
 
 ## Riesgos
@@ -165,7 +176,9 @@ El 2026-07-25 producción se alineó con `main@486fe14`. Las migraciones de pres
 5. Prometer capacidades clínicas sin permisos y auditoría suficientes.
 6. Cambiar identificadores legacy de forma destructiva.
 7. Trabajar sobre documentación sin verificar código.
+8. Desplegar `main` sin decidir el destino del histórico de `PublicBookingRequest` y de los tokens de portal vigentes.
+9. Mensajes de WhatsApp fuera de la ventana de 24 horas sin Template API implementada.
 
 ## Próximo relevamiento
 
-Relevar el primer slice mobile de Clientes sobre `main@3200ff7`: búsqueda/lista, detalle en lectura y edición progresiva por secciones. El onboarding de presets permanece en una línea separada hasta planificar su consumidor, y el QA en teléfono físico continúa bloqueado hasta que `adb` exponga un serial real.
+El slice mobile de Clientes ya está confirmado en `main` (`34d9c60`). Pendiente: QA en teléfono físico, historial operativo del Cliente y la decisión de canal Meta/WAHA ([Línea 19](./lineas-de-trabajo/19-canal-whatsapp-y-provider.md)).

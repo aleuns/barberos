@@ -1,12 +1,12 @@
 # Línea 16 — Onboarding mobile mínimo
 
-Estado: **VALIDACION LOCAL**
+Estado: **COMPLETADA**
 
 Base: `main@da587e8`
 
-Sin rama, commit, PR, push ni deploy
+Onboarding A confirmado en `main@283732d`; Onboarding B confirmado en `main@65fc855`
 
-Última actualización: 2026-07-28
+Última actualización: 2026-08-22
 
 ## Objetivo
 

@@ -1,8 +1,8 @@
 # Línea 17 — Assets de marca TurnoGestor
 
-Estado: **VALIDACION LOCAL**
+Estado: **COMPLETADA**
 
-Última actualización: 2026-07-30
+Última actualización: 2026-08-22
 
 ## Alcance
 

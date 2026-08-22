@@ -2,11 +2,13 @@
 
 Estado: **PROPUESTA VIGENTE**
 
-Última actualización: 2026-07-25
+Última actualización: 2026-08-22
 
-Base confirmada: `main@c455722`
+Base confirmada: `main@beeb1d3` (2026-08-04)
 
-Última línea completada: Línea 11, alta y reprogramación guiada mediante PR #23
+Última línea completada: Línea 18, temas de marca verticales (confirmada en `main`)
+
+Despliegue pendiente: producción sigue en `main@486fe14`, 50 commits por detrás, con las migraciones destructivas `20260803120000` y `20260803130000` sin aplicar.
 
 ## Objetivo
 
@@ -92,7 +94,7 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | B6 | Persistir procedencia y aplicar presets mediante confirmación explícita | COMPLETADA | PR #17, `main@33238cd` |
 | B7 | Implementar onboarding que muestre y confirme la configuración antes de aplicarla | COMPLETADA | Tanda 3B integrada en `a82cbbd` |
 | B8 | Adaptar Home y Agenda como primeros consumidores reales | COMPLETADA | PR #18; `main@cb48755` |
-| B9 | Observar presets vigentes desde Superadmin | IMPLEMENTADA LOCALMENTE | Tanda 3C sólo lectura, sin migración ni commit |
+| B9 | Observar presets vigentes desde Superadmin | COMPLETADA | Tanda 3C sólo lectura confirmada en `main@31b0569`, sin migración |
 | B10 | Editar presets desde Superadmin con persistencia global | BLOQUEADA | Requiere modelo y migración explícitamente autorizados |
 
 ### C — Continuidad de experiencia
@@ -104,10 +106,10 @@ Los carriles C, D y E pueden avanzar en paralelo después de integrar PR #6, per
 | C3 | Agregar ActionSheet o StickyActionBar sólo si el slice los exige | COMPLETADA | BottomSheet y barra fija consumidos por Detalle |
 | C4 | Revalidar 360, 390 y 430 px y estados de carga, vacío y error | COMPLETADA | Android emulado, pocos/muchos, vacío, error, tres temas y roles |
 | C5 | Alta y reprogramación guiada con disponibilidad real | COMPLETADA | PR #23; squash merge `3200ff7`, QA Android emulado completo |
-| C6 | Clientes mobile: lista, búsqueda, detalle y edición progresiva | VALIDACION | Línea 12 sobre `agent/mobile-clients-slice`; QA Android emulado completo, falta publicación |
+| C6 | Clientes mobile: lista, búsqueda, detalle y edición progresiva | COMPLETADA | Confirmada en `main@34d9c60`; queda QA en teléfono físico |
 | C7 | Historial operativo y acciones contextuales de Cliente | PROPUESTA | C6 integrado |
-| C8 | Rediseñar Venta rápida como ticket mobile con selectores bajo demanda | VALIDACION | Implementación local no commiteada sobre `main@6e27ff1`; typecheck correcto, APK abre hasta Login y falta recorrido autenticado |
-| C9 | Agregar rail reutilizable de fechas y conteos a Agenda mobile | VALIDACION | Línea 14 local sobre `main@6e27ff1`; typecheck y selección con conteos reales correctos |
+| C8 | Rediseñar Venta rápida como ticket mobile con selectores bajo demanda | COMPLETADA | Confirmada en `main@dda6b4a`; falta recorrido autenticado en teléfono físico |
+| C9 | Agregar rail reutilizable de fechas y conteos a Agenda mobile | COMPLETADA | Confirmada en `main@dda6b4a` |
 
 ### D — Reproducibilidad de producción
 
@@ -141,6 +143,6 @@ Estas decisiones requieren ADR sólo si cambian una decisión duradera de arquit
 
 ## Próximas tres acciones
 
-1. Completar QA y publicar la Línea 12 de Clientes mobile.
-2. Revisar el diff local de Línea 13 y repetir su smoke en Android estable.
-3. Autorizar o descartar el commit de Línea 13; mantener separado el historial operativo de Cliente.
+1. Decidir y ejecutar el despliegue de los 50 commits pendientes y las dos migraciones destructivas, con backup y ventana (riesgo P0).
+2. Completar el QA en teléfono físico de Clientes, Venta rápida y Home/Resumen mobile.
+3. Resolver la decisión de canal Meta/WAHA según [Línea 19](./lineas-de-trabajo/19-canal-whatsapp-y-provider.md); no implementar cambios de canal antes de esa decisión.

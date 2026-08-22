@@ -1,5 +1,7 @@
 # Flujo de solicitudes públicas de turno
 
+> **HISTÓRICO — REEMPLAZADO.** Este documento describe `PublicBookingRequest` como entidad vigente. Fue eliminada en `main` (`1e77476` y `19524be`, 2026-08-03): la reserva pública crea directamente un `Turno` con `source: PUBLIC_LANDING`. Estado vigente en [docs/evolucion-turnogestor/02-estado-actual-confirmado.md](evolucion-turnogestor/02-estado-actual-confirmado.md).
+
 ## Objetivo
 
 Documentar el flujo operativo actual de solicitudes públicas de turno generado desde la landing pública, incluyendo:

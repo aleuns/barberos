@@ -1,14 +1,14 @@
 # Línea 13 — Venta rápida mobile como ticket
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
-Base de implementación local: `main@6e27ff1`
+Base de implementación: `main@dda6b4a`
 
-Última actualización: 2026-07-26
+Última actualización: 2026-08-22
 
 ## Condición del relevamiento
 
-La implementación está presente únicamente como cambios locales no commiteados sobre `main`. No debe considerarse integrada ni confirmada en `origin/main` hasta su revisión y publicación explícita.
+La implementación está confirmada en `main` (`dda6b4a`, 2026-07-26). Queda pendiente el recorrido autenticado en teléfono físico.
 
 La implementación debe vivir en un PR independiente. No corresponde reabrir ni modificar el PR #25, ni mezclar esta iniciativa con cambios de backend, pagos o infraestructura.
 
@@ -316,4 +316,4 @@ Pendiente real:
 
 ## Próximo paso
 
-Revisar el diff local. El criterio de teclado y safe area ya está validado en S24; cualquier smoke transaccional posterior requiere autorización explícita. Este trabajo permanece sin commit, push ni deploy.
+El trabajo quedó confirmado en `main` (`dda6b4a`). El criterio de teclado y safe area ya está validado en S24; falta el recorrido autenticado de Venta rápida en teléfono físico.

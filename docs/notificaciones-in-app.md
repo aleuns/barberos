@@ -1,5 +1,7 @@
 # Notificaciones in-app
 
+> **HISTÓRICO — PARCIALMENTE REEMPLAZADO.** Documenta la versión inicial sobre `PublicBookingRequest`, entidad eliminada en `main` (`1e77476`, 2026-08-03). Las notificaciones de reserva pública ahora operan sobre `Turno`. Estado vigente en [docs/evolucion-turnogestor/02-estado-actual-confirmado.md](evolucion-turnogestor/02-estado-actual-confirmado.md).
+
 ## Objetivo
 
 Documentar la primera implementación transversal de notificaciones in-app en Barber Manager, iniciada con solicitudes públicas de turno que requieren intervención operativa.

@@ -52,7 +52,7 @@ Antes de modificar código relacionado con esta evolución:
 | 12-politica-ui-no-paginas-chorizo.md | Contrato obligatorio de composición responsive y progressive disclosure | Antes de crear o modificar pantallas web/mobile |
 | AGENTES-brand-themes-colores.md | Brand, themes y colores de las verticales | Antes de tocar logos, paletas, landing, mobile o Tailwind |
 | decisiones/ | Decisiones duraderas; ADR-004 define presets y ADR-005 navegación/contexto mobile | Una entrada por decisión relevante |
-| lineas-de-trabajo/ | Alcance y seguimiento; Líneas 12 a 15 continúan Clientes, Venta rápida, navegación diaria de Agenda y Home/Resumen mobile | Durante cada iniciativa |
+| lineas-de-trabajo/ | Alcance y seguimiento; Línea 19 documenta el canal WhatsApp y la decisión pendiente Meta/WAHA | Durante cada iniciativa |
 
 ## Estados admitidos
 

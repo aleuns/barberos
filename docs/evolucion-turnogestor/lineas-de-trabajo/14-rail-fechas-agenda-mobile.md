@@ -1,10 +1,10 @@
 # Línea 14 — Rail de fechas para Agenda mobile
 
-Estado: **VALIDACION**
+Estado: **COMPLETADA**
 
-Base de implementación local: `main@6e27ff1`
+Base de implementación: `main@dda6b4a`
 
-Última actualización: 2026-07-26
+Última actualización: 2026-08-22
 
 ## Objetivo
 
@@ -87,11 +87,11 @@ Para cliente debe usarse una etiqueta como `5 disp.`, no `5 t`.
 - 360, 390 y 430 dp;
 - tres temas.
 
-## Estado local
+## Estado
 
-Este trabajo se realiza directamente sobre `main` sin commit, push ni deploy. Debe permanecer como cambio local hasta revisar el diff y completar el smoke Android.
+Este trabajo quedó confirmado en `main` (`dda6b4a`). Falta completar el smoke Android en teléfono físico.
 
-## Implementación local
+## Implementación
 
 - `apps/mobile/src/ui/BFDateRail.tsx`: rail genérico de dos renglones, selección y accesibilidad;
 - `apps/mobile/src/hooks/useAgendaDateRange.ts`: siete fechas, cache por contexto y conteos reales;

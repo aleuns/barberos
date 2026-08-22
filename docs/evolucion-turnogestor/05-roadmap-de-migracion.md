@@ -2,6 +2,8 @@
 
 Estado: **PROPUESTA VIGENTE**
 
+Última actualización: 2026-08-22
+
 El roadmap es progresivo. El detalle operativo y las dependencias actuales viven en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).
 
 ## Fase 0 — Fundación documental
@@ -111,11 +113,11 @@ Estado: **EN_CURSO**
 - alta guiada;
 - reprogramación;
 - cancelación;
-- solicitudes públicas.
+- reservas públicas (como Turnos `PENDIENTE` con `source: PUBLIC_LANDING`; la entidad `PublicBookingRequest` fue eliminada).
 
 Resultado: flujo operativo principal consistente.
 
-La Línea 09 implementa Agenda del día, tarjeta compacta, Detalle, acciones operativas, BottomSheet, confirmación y estados de vista. La Línea 11 agrega alta y reprogramación guiada con horarios derivados de disponibilidad y ocupaciones reales. Filtros y solicitudes públicas quedan para slices posteriores.
+La Línea 09 implementa Agenda del día, tarjeta compacta, Detalle, acciones operativas, BottomSheet, confirmación y estados de vista. La Línea 11 agrega alta y reprogramación guiada con horarios derivados de disponibilidad y ocupaciones reales. Filtros quedan para slices posteriores; las reservas públicas ya no usan solicitudes, sino Turnos pendientes confirmables o cancelables desde Agenda.
 
 ## Fase 5 — Clientes y profesionales
 

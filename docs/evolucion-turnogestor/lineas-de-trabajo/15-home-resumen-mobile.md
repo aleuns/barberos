@@ -1,14 +1,14 @@
 # Línea 15 — Home y Resumen mobile
 
-Estado: **VALIDACION LOCAL**
+Estado: **COMPLETADA**
 
 Base: `main@75277d0`
 
-Tanda A: commit local `75277d0`
+Tanda A: confirmada en `main@75277d0`
 
-Tanda B: sin rama, commit, PR ni push
+Tanda B: confirmada en `main@da587e8`
 
-Última actualización: 2026-07-28
+Última actualización: 2026-08-22
 
 ## Objetivo
 

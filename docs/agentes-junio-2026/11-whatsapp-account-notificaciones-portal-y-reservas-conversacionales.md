@@ -1,5 +1,7 @@
 # 11 — WhatsApp ACCOUNT: notificaciones, portal seguro y reservas conversacionales
 
+> **HISTÓRICO — PARCIALMENTE REEMPLAZADO.** Describe `PublicBookingRequest` como entidad vigente; fue eliminada en `main` (`1e77476`, 2026-08-03) y las reservas conversacionales ahora crean `Turno`. Estado confirmado del canal en [docs/evolucion-turnogestor/lineas-de-trabajo/19-canal-whatsapp-y-provider.md](../../evolucion-turnogestor/lineas-de-trabajo/19-canal-whatsapp-y-provider.md).
+
 ## Objetivo
 
 Dejar explícito qué parte del stream WhatsApp ya quedó implementada, qué cierre tuvo la capa conversacional hasta `PublicBookingRequest`, y cuál es el siguiente slice correcto.

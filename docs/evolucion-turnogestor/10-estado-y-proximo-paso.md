@@ -1,56 +1,67 @@
 # Estado y próximo paso
 
-Última actualización: 2026-08-03
+Última actualización: 2026-08-22
 
-Estado general: **CORTE DE SOLICITUDES PÚBLICAS A TURNOS EN VALIDACIÓN LOCAL**
+Base confirmada de este checkpoint: `main@beeb1d3` (2026-08-04).
+
+Estado general: **CORTE DE SOLICITUDES PÚBLICAS A TURNOS CONFIRMADO EN MAIN — DESPLIEGUE PENDIENTE**
+
+## Despliegue pendiente de producción
+
+Producción quedó alineada con `main@486fe14` (2026-07-25). `main` está **50 commits por delante** e incluye dos migraciones destructivas **confirmadas pero no aplicadas**:
+
+- `20260803120000_add_turno_public_booking_access_token`: borra los tokens de portal existentes y reenlaza `PublicBookingAccessToken` a `Turno`.
+- `20260803130000_remove_public_booking_request`: borra el histórico de `PublicBookingRequest` y elimina la tabla y sus enums.
+
+Ningún deploy de `main` es seguro sin backup, ventana y decisión explícita sobre descartar ese histórico. Ver también [Deploy de producción](../runbooks/deploy-produccion.md).
 
 ## Simplificación de reservas públicas
 
-Sobre cambios locales sin commit, push, PR ni despliegue, la landing pública usa `POST /api/public/landing/by-slug/:slug/bookings` como contrato único para reservas de calendario. Las confirmaciones automáticas continúan creando un `Turno` `CONFIRMADO` desde un `PublicBookingHold` técnico; las reservas que requieren aprobación crean directamente un `Turno` `PENDIENTE`, con `source: PUBLIC_LANDING`, cliente, Sucursal, profesional y servicios resueltos en la disponibilidad pública.
+Confirmado en `main` (`1e77476` y `19524be`, 2026-08-03): la landing pública usa `POST /api/public/landing/by-slug/:slug/bookings` como contrato único para reservas de calendario. Las confirmaciones automáticas crean un `Turno` `CONFIRMADO` desde un `PublicBookingHold` técnico; las reservas que requieren aprobación crean directamente un `Turno` `PENDIENTE`, con `source: PUBLIC_LANDING`, cliente, Sucursal, profesional y servicios resueltos en la disponibilidad pública.
 
 La landing web dejó de enviar el modo `CALENDAR_REQUEST` al endpoint de solicitudes. La navegación web ya no muestra ni registra la ruta `/app/solicitudes-publicas`; Owner y profesionales confirman o cancelan el turno pendiente desde Agenda mediante las transiciones existentes. Cada turno público pendiente emite una notificación transversal de acción requerida con entidad `Turno`, enlace a `/app/turnos?turnoId=...` y apertura del diálogo de Agenda; la campana, badges y demás áreas de notificación se conservan. Brisa (`LANDING_ASSISTANT`) también registra `publicTurnoId` y comunica una aprobación pendiente; conserva el texto de turno confirmado para reservas automáticas.
 
-En la segunda fase local se retiraron la página y pruebas web sin ruta de solicitudes públicas, junto con la relación `publicBookingRequest` que Agenda serializaba para mostrar un turno. Agenda usa ahora sólo el Cliente vinculado al `Turno`; Configuración, preferencias de notificaciones y Conversaciones dejaron de ofrecer enlaces a `/app/solicitudes-publicas`. Conversaciones conserva su función de comunicación y sólo ofrece el enlace a Agenda cuando existe un turno asociado.
+En la segunda fase, confirmada en `main`, se retiraron la página y pruebas web sin ruta de solicitudes públicas, junto con la relación `publicBookingRequest` que Agenda serializaba para mostrar un turno. Agenda usa ahora sólo el Cliente vinculado al `Turno`; Configuración, preferencias de notificaciones y Conversaciones dejaron de ofrecer enlaces a `/app/solicitudes-publicas`. Conversaciones conserva su función de comunicación y sólo ofrece el enlace a Agenda cuando existe un turno asociado.
 
-El portal público opera exclusivamente sobre `Turno`. La migración local `20260803120000_add_turno_public_booking_access_token` borra los tokens existentes, elimina la FK y columna `publicBookingRequestId`, y agrega `turnoId` obligatorio con FK e índice hacia `Turno`. Las reservas públicas nuevas, tanto automáticas como pendientes, emiten token con `turnoId`; el portal serializa, cancela y permite volver a reservar desde ese Turno. Un turno pendiente no se confirma desde portal porque la Agenda conserva esa acción. Las notificaciones de confirmación también emiten enlaces asociados al Turno. Los tokens emitidos antes de esta migración dejan de ser válidos.
+El portal público opera exclusivamente sobre `Turno`. La migración `20260803120000_add_turno_public_booking_access_token` borra los tokens existentes, elimina la FK y columna `publicBookingRequestId`, y agrega `turnoId` obligatorio con FK e índice hacia `Turno`. Las reservas públicas nuevas, tanto automáticas como pendientes, emiten token con `turnoId`; el portal serializa, cancela y permite volver a reservar desde ese Turno. Un turno pendiente no se confirma desde portal porque la Agenda conserva esa acción. Las notificaciones de confirmación también emiten enlaces asociados al Turno. Los tokens emitidos antes de esta migración dejan de ser válidos.
 
-En el corte local posterior se retiraron las rutas legacy `/booking-requests` y `/public-booking-requests`, sus helpers de creación, aprobación y limpieza, y todo consumidor productivo de la entidad: asistente de landing y WhatsApp, conversaciones, inbox, métricas, dashboard, notificaciones y sesiones de WhatsApp. Las conversaciones generales permanecen disponibles sin reserva concreta; cuando existe una reserva, sólo se enlaza a `Turno`. `PublicBookingHold` se mantiene como bloqueo técnico temporal.
+En el corte posterior, confirmado en `main`, se retiraron las rutas legacy `/booking-requests` y `/public-booking-requests`, sus helpers de creación, aprobación y limpieza, y todo consumidor productivo de la entidad: asistente de landing y WhatsApp, conversaciones, inbox, métricas, dashboard, notificaciones y sesiones de WhatsApp. Las conversaciones generales permanecen disponibles sin reserva concreta; cuando existe una reserva, sólo se enlaza a `Turno`. `PublicBookingHold` se mantiene como bloqueo técnico temporal.
 
-El schema Prisma ya no define `PublicBookingRequest`, `PublicBookingRequestStatus`, `PublicBookingWhatsappHandoffStatus`, relaciones inversas ni `WhatsAppBookingSession.createdPublicBookingRequestId`. La nueva migración local `20260803130000_remove_public_booking_request` elimina los datos históricos de la tabla, la columna de sesión y los tipos propios antes de retirar la tabla. Es una migración destructiva todavía no aplicada a ninguna base ni desplegada.
+El schema Prisma ya no define `PublicBookingRequest`, `PublicBookingRequestStatus`, `PublicBookingWhatsappHandoffStatus`, relaciones inversas ni `WhatsAppBookingSession.createdPublicBookingRequestId`. La migración `20260803130000_remove_public_booking_request` elimina los datos históricos de la tabla, la columna de sesión y los tipos propios antes de retirar la tabla. Es una migración destructiva confirmada en `main` pero todavía no aplicada a ninguna base productiva.
 
 La cobertura focal ya quedó reconstruida sin reintroducir compatibilidad: `public.turno-only.test.ts` cubre landing automática, landing con aprobación y Agenda, portal de cliente de sólo Turno con confirmación `409` y cancelación, Brisa general sin Turno y Brisa concreta con `publicTurnoId`, y WhatsApp general, creación, cancelación y reprogramación sobre `Turno`. La reprogramación crea el reemplazo y sólo entonces cancela el turno original. `landing-assistant-metrics.service.ts` resuelve los `publicTurnoId` de las conversaciones de Brisa y contabiliza únicamente Turnos `PUBLIC_LANDING`; el dashboard comprueba el conteo exacto de ese origen.
 
-Validación local ejecutada: `npx prisma validate`, `npm run prisma:generate`, builds de shared/API/web, y `git diff --check` correctos. Las suites focales aprobaron: API pública 4/4, métricas 3/3, dashboard 2/2, landing web 38/38 y portal web 5/5. La búsqueda de identificadores de solicitudes públicas eliminadas no devolvió resultados en código activo. No hubo commit, push, PR, migración aplicada ni despliegue.
+Validación registrada en `1e77476`: `npx prisma validate`, `npm run prisma:generate`, builds de shared/API/web, y `git diff --check` correctos. Las suites focales aprobaron: API pública 4/4, métricas 3/3, dashboard 2/2, landing web 38/38 y portal web 5/5. La búsqueda de identificadores de solicitudes públicas eliminadas no devolvió resultados en código activo. Confirmado en `main`; no hubo migración aplicada ni despliegue productivo.
 
 ## Preparación Android para Google Play
 
-Sobre `main`, sin commit, push, PR ni despliegue, la configuración Expo versionada de mobile adopta el package Android `com.turnogestor.app`, `versionCode: 1` y el scheme `turnogestor`. El package `fashion.barberos.mobile` queda documentado como legado. `android/` continúa ignorado; se requiere `npx expo prebuild --clean --platform android` para regenerar localmente namespace, applicationId y paquetes Kotlin.
+Confirmado en `main` (`9c9aef9`, `939cd8b`, `7a04b0d`): la configuración Expo versionada de mobile adopta el package Android `com.turnogestor.app`, `versionCode: 1` y el scheme `turnogestor`. El package `fashion.barberos.mobile` queda documentado como legado. `android/` continúa ignorado; se requiere `npx expo prebuild --clean --platform android` para regenerar localmente namespace, applicationId y paquetes Kotlin.
 
 Se agregó el script `android:prod:aab` para `bundleRelease`, pero la firma release sigue bloqueada: el proyecto generado usa `debug.keystore` y no existe upload keystore ni configuración Play. No se deben publicar AAB/APK hasta configurar un upload key real desde secretos externos y activar Play App Signing. Validación y siguientes pasos en [Android Play Release](./mobile-android-play-release.md).
 
-## Ajuste local de landing comercial por tema
+## Landing comercial por tema
 
-Sobre cambios locales sin commit, push, PR ni despliegue, la landing comercial quedó alineada en sus tres entradas: TurnoGestor, TurnoSalón y TurnoConsulta usan superficies claras alternadas, formularios claros, agenda con estados legibles y CTAs contrastados. TurnoGestor adopta una base neutra de blanco y gris frío `#F6F7F9` con acento secundario `#D7DEE8`; no se modificaron backend, Prisma, permisos, pagos, infraestructura ni el panel operativo.
+Confirmado en `main` (serie de commits `778fdfb` a `2836c06`, 2026-07-31/08-01): la landing comercial quedó alineada en sus tres entradas: TurnoGestor, TurnoSalón y TurnoConsulta usan superficies claras alternadas, formularios claros, agenda con estados legibles y CTAs contrastados. TurnoGestor adopta una base neutra de blanco y gris frío `#F6F7F9` con acento secundario `#D7DEE8`; no se modificaron backend, Prisma, permisos, pagos, infraestructura ni el panel operativo.
 
-La navegación comercial mantiene un wordmark único y geometría sticky estable. La validación local cubrió build compartido, build de landing, desktop, 390 px y 430 px para TurnoGestor, además de smoke de regresión en TurnoSalón y TurnoConsulta sin overflow. Estado: **VALIDACIÓN LOCAL**; falta revisión visual humana y autorización antes de commit, push o despliegue. Detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
+La navegación comercial mantiene un wordmark único y geometría sticky estable. La validación registrada cubrió build compartido, build de landing, desktop, 390 px y 430 px para TurnoGestor, además de smoke de regresión en TurnoSalón y TurnoConsulta sin overflow. Estado: **CONFIRMADO EN MAIN**; la revisión visual humana de los hosts TurnoSalón/TurnoConsulta requiere dominios productivos. Detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
 
-El registro web ahora adelanta cada área con una muestra de especialidades por nombre, manteniendo la selección detallada en el paso siguiente. El catálogo productivo de Consulta contiene Salud, Salud mental, Legal y Rehabilitación; la vista reducida con sólo Kinesiología aparece cuando falla la carga del API y se usa el fallback local. Build web y smoke desktop/390 px con catálogo completo simulado correctos. Estado: **VALIDACIÓN LOCAL**; detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
+El registro web ahora adelanta cada área con una muestra de especialidades por nombre, manteniendo la selección detallada en el paso siguiente. El catálogo productivo de Consulta contiene Salud, Salud mental, Legal y Rehabilitación; la vista reducida con sólo Kinesiología aparece cuando falla la carga del API y se usa el fallback local. Build web y smoke desktop/390 px con catálogo completo simulado correctos. Estado: **CONFIRMADO EN MAIN**; detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
 
 ## Temas de marca verticales
 
-Sobre `main`, sin commit, push, PR ni despliegue, se incorporó el contrato `BrandTheme` para TurnoGestor, TurnoSalón y TurnoConsulta. Marca, tema mobile y landing usan una clasificación única; veterinaria resuelve TurnoConsulta en todos los consumidores. Mobile migró Login, Registro y chips al tema dinámico; web aplicó variables aisladas a Login, Registro, selector de especialidad y Onboarding; la landing comercial resuelve sus tokens por sitio y la landing pública recibe el mínimo perfil público para su fallback por vertical.
+Confirmado en `main` (serie de commits `778fdfb` a `2836c06` y `f75a1ea`/`a972718`): se incorporó el contrato `BrandTheme` para TurnoGestor, TurnoSalón y TurnoConsulta. Marca, tema mobile y landing usan una clasificación única; veterinaria resuelve TurnoConsulta en todos los consumidores. Mobile migró Login, Registro y chips al tema dinámico; web aplicó variables aisladas a Login, Registro, selector de especialidad y Onboarding; la landing comercial resuelve sus tokens por sitio y la landing pública recibe el mínimo perfil público para su fallback por vertical.
 
 La configuración `landing.primaryColor` de cada cuenta sigue siendo prioritaria para sus CTAs. No se hizo reemplazo global de `ink/copper`: panel operativo, sidebar y Superadmin quedan fuera de esta tanda. Las acciones primarias verificadas cumplen contraste: TurnoGestor 12.19:1, TurnoSalón 8.01:1 y TurnoConsulta 5.29:1; Consulta usa `primarySoft` para énfasis sobre fondos petróleo.
 
-Validación local: resolver 10/10, build UI foundation, typecheck mobile, builds API/web/landing y prueba focal de landing pública 40/40 correctos; Playwright local comprobó desktop TurnoGestor, 430 px TurnoSalón, 390 px TurnoConsulta y Login web 390 px sin overflow horizontal. Los servidores de revisión local permanecen en `http://localhost:5174` y `http://localhost:5175`. Detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
+Validación registrada: resolver 10/10, build UI foundation, typecheck mobile, builds API/web/landing y prueba focal de landing pública 40/40 correctos; Playwright local comprobó desktop TurnoGestor, 430 px TurnoSalón, 390 px TurnoConsulta y Login web 390 px sin overflow horizontal. Detalle en [Línea 18](./lineas-de-trabajo/18-temas-marca-verticales.md).
 
 La decisión de contrato transversal y el límite de alcance quedó aceptada en [ADR-006](./decisiones/ADR-006-temas-verticales-y-branding-de-cuenta.md). La suite API pública aprobó 76/77, incluido el nuevo contrato de `productProfile`; queda un fallo no relacionado en disponibilidad multi-Sucursal (`409` donde el escenario esperaba `201`).
 
 ## Assets de marca TurnoGestor
 
-Sobre `main`, sin commit, push, PR ni despliegue, se incorporaron assets runtime PNG de TurnoGestor, TurnoSalón y TurnoConsulta en los `public/` de web/landing y los assets de Expo mobile. `resolveBrandForProductProfile` centraliza el fallback de marca madre, belleza y consulta; la landing comercial resuelve por sitio público. Login, splash e icono instalado usan TurnoGestor; el registro mobile y el onboarding web muestran la vertical una vez conocida la especialidad.
+Confirmado en `main`: se incorporaron assets runtime PNG de TurnoGestor, TurnoSalón y TurnoConsulta en los `public/` de web/landing y los assets de Expo mobile. `resolveBrandForProductProfile` centraliza el fallback de marca madre, belleza y consulta; la landing comercial resuelve por sitio público. Login, splash e icono instalado usan TurnoGestor; el registro mobile y el onboarding web muestran la vertical una vez conocida la especialidad.
 
-Validación local: resolver compartido 9/9, builds shared/web/landing, typecheck mobile y APK release correctos. Playwright verificó landing general y login web en desktop, 390 y 430 px sin overflow. La validación visual de hosts TurnoSalón/TurnoConsulta requiere hosts de producción o equivalentes locales, y la de Android requiere un emulador/dispositivo conectado. La landing pública no recibe `productProfile` en su contrato frontend, por lo que su fallback dinámico por vertical queda pendiente de una línea autorizada de API. Detalle en [Línea 17](./lineas-de-trabajo/17-brand-assets-turnogestor.md).
+Validación registrada: resolver compartido 9/9, builds shared/web/landing, typecheck mobile y APK release correctos. Playwright verificó landing general y login web en desktop, 390 y 430 px sin overflow. La validación visual de hosts TurnoSalón/TurnoConsulta requiere hosts de producción o equivalentes locales, y la de Android requiere un emulador/dispositivo conectado. La landing pública no recibe `productProfile` en su contrato frontend, por lo que su fallback dinámico por vertical queda pendiente de una línea autorizada de API. Detalle en [Línea 17](./lineas-de-trabajo/17-brand-assets-turnogestor.md).
 
 ## Continuidad web de especialidad entre landing, registro y onboarding
 
@@ -64,7 +75,7 @@ Estado: **PUBLICADO, PENDIENTE DE DESPLIEGUE Y SMOKE PRODUCTIVO**. El siguiente 
 
 ## Mobile Onboarding A y B
 
-Mobile Onboarding A está implementado localmente sobre `main@da587e8`, sin rama, commit, push, PR ni deploy. Login incorpora Crear cuenta y un wizard de tres pasos para especialidad, datos personales y negocio. Reutiliza `GET /public/specialty-areas`, `POST /auth/register` y `POST /barberias`; no modifica backend, Prisma ni migraciones.
+Mobile Onboarding A está confirmado en `main` (`283732d`, 2026-07-29). Login incorpora Crear cuenta y un wizard de tres pasos para especialidad, datos personales y negocio. Reutiliza `GET /public/specialty-areas`, `POST /auth/register` y `POST /barberias`; no modifica backend, Prisma ni migraciones.
 
 El bootstrap persiste una sesión recuperable, respeta `accessDecision`, crea Barbería, Sucursal Principal y membresía OWNER, renueva el token y consulta `/auth/me`. Un session gate impide montar Home sin contexto operativo y deriva cuentas incompletas o bloqueadas a rutas dedicadas. Owner con `allSucursales=true` continúa admitido como contexto consolidado válido.
 
@@ -74,45 +85,45 @@ Mobile Onboarding B agrega una ruta post-bootstrap de servicios o prestaciones s
 
 Validación B: typecheck mobile correcto; suite focal 18/18; Barbería en 390 px con seis servicios y segundo intento `existing: 6`; Kinesiología en 430 px con Consulta inicial y Control, sin copy de Barbería; omisión con cero servicios; falla controlada con sesión preservada y reintento exitoso. Cleanup final: cuentas, usuarios, Barberías, servicios y aplicaciones en cero. Producción no fue mutada.
 
-Estado: **VALIDACIÓN LOCAL**. Revisar el diff antes de autorizar commit o publicación. El siguiente paso es Mobile V1 QA final. Detalle en [Línea 16](./lineas-de-trabajo/16-onboarding-mobile-minimo.md).
+Estado: **CONFIRMADO EN MAIN** (`65fc855`). El siguiente paso es Mobile V1 QA final en teléfono físico. Detalle en [Línea 16](./lineas-de-trabajo/16-onboarding-mobile-minimo.md).
 
 ## Tandas Mobile Home A y B
 
-Home A está confirmada en el commit local `75277d0`. Inicio queda enfocado en la operación diaria y `Resumen` pasa a ser un cuarto tab estable. Home conserva contexto, síntesis compacta del día, acciones rápidas, hasta tres próximas atenciones y alertas sólo cuando existen; las métricas de actividad, ventas o cobros, caja y stock se muestran en una pantalla compacta y se filtran por permisos de dominio.
+Home A está confirmada en `main` (`75277d0`, 2026-07-28). Inicio queda enfocado en la operación diaria y `Resumen` pasa a ser un cuarto tab estable. Home conserva contexto, síntesis compacta del día, acciones rápidas, hasta tres próximas atenciones y alertas sólo cuando existen; las métricas de actividad, ventas o cobros, caja y stock se muestran en una pantalla compacta y se filtran por permisos de dominio.
 
 Mobile reutiliza `GET /api/dashboard` mediante un adaptador tipado. La actividad del día usa los turnos Argentina-locales de Home para evitar el desfase de fecha del servidor; no se modificaron backend, Prisma ni migraciones.
 
 Validación local: typecheck mobile correcto, pruebas focales 8/8, Samsung S24 con perfil salón Owner y smoke Kinesiología Owner local en 390/430 px. Inicio y Resumen no presentan overflow horizontal; el perfil consulta usa `Consultas`, `Solicitudes de consulta` y `Cobros`, y no ofrece `Nueva venta`. La fixture fue eliminada con cuenta, usuario y Barberías en cero. No se crearon datos operativos ni se mutó producción.
 
-Home B está implementada localmente sobre `main@75277d0`, sin rama, commit, push, PR ni deploy. Rediseña las acciones en un grid de dos columnas con familias suaves, jerarquía primaria/secundaria e iconos más visibles. ProductProfile mantiene la recomendación de Agenda/Venta; Home agrega sólo destinos mobile reales y autorizados: alta, Clientes/Pacientes y Resumen. Barbero/Profesional queda limitado a agenda y próxima atención; Cajero prioriza venta/cobro y Caja; Stock accede a Resumen filtrado. No se muestra Servicios/Prestaciones porque no existe ruta mobile.
+Home B está confirmada en `main` (`da587e8`, 2026-07-28). Rediseña las acciones en un grid de dos columnas con familias suaves, jerarquía primaria/secundaria e iconos más visibles. ProductProfile mantiene la recomendación de Agenda/Venta; Home agrega sólo destinos mobile reales y autorizados: alta, Clientes/Pacientes y Resumen. Barbero/Profesional queda limitado a agenda y próxima atención; Cajero prioriza venta/cobro y Caja; Stock accede a Resumen filtrado. No se muestra Servicios/Prestaciones porque no existe ruta mobile.
 
 Validación Home B: typecheck mobile correcto; pruebas focales combinadas 12/12; Samsung S24 Owner salón en 390/430 dp; Kinesiología Owner local en 390/430 px sin Nueva venta, Prestaciones placeholder ni overflow. Agenda, alta guiada, Pacientes y Resumen abrieron sus rutas reales. La fixture fue eliminada con cuenta, usuario y Barberías en cero y la densidad del S24 volvió a 640.
 
-Estado: **VALIDACIÓN LOCAL**. Revisar el diff de Home B antes de autorizar commit o publicación. Detalle en [Línea 15](./lineas-de-trabajo/15-home-resumen-mobile.md).
+Estado: **CONFIRMADO EN MAIN**. Detalle en [Línea 15](./lineas-de-trabajo/15-home-resumen-mobile.md).
 
 ## ProductProfile vertical completo en mobile
 
-Sobre `main@5e29141`, sin rama, commit ni push, `ResolvedProductProfile` agrega venta/cobro, caja, solicitudes de reserva, etiqueta de agenda y labels/subtitles de acciones rápidas. Se preservan los IDs de `navigation.quickActions`; las pantallas mobile consumen copy resuelto y no infieren reglas desde área o especialidad.
+Confirmado en `main` (`75804b5`/`81bcee0`, 2026-07-28): `ResolvedProductProfile` agrega venta/cobro, caja, solicitudes de reserva, etiqueta de agenda y labels/subtitles de acciones rápidas. Se preservan los IDs de `navigation.quickActions`; las pantallas mobile consumen copy resuelto y no infieren reglas desde área o especialidad.
 
 La adopción abarca navegación, Home, Agenda, alta/reprogramación, detalle, Clientes, cobro desde agenda y Venta rápida. General/salón/barbería mantienen Agenda y venta rápida; salud, legal y veterinaria mantienen sólo Agenda. Los permisos siguen siendo la autorización efectiva.
 
-Validación local: shared, API y api-client compilan; typecheck mobile correcto; pruebas focales 12/12; `git diff --check` correcto. El APK debug ARM64 se instaló y recorrió autenticado en Samsung S24 con perfil salón: Home, Agenda, Clientes y labels/subtitles de acciones rápidas correctos. Una cuenta temporal Kinesiología se validó contra API y PostgreSQL locales en 390/430 px: Home, Agenda y Pacientes sin overflow, con `Consultas`, `Solicitudes de consulta`, `Crear consulta` y `Ver consultas del día`. El cleanup dejó cuenta, usuario y Barberías temporales en cero. No se crearon turnos, ventas ni cobros y producción no fue mutada.
+Validación registrada: shared, API y api-client compilan; typecheck mobile correcto; pruebas focales 12/12; `git diff --check` correcto. El APK debug ARM64 se instaló y recorrió autenticado en Samsung S24 con perfil salón: Home, Agenda, Clientes y labels/subtitles de acciones rápidas correctos. Una cuenta temporal Kinesiología se validó contra API y PostgreSQL locales en 390/430 px: Home, Agenda y Pacientes sin overflow, con `Consultas`, `Solicitudes de consulta`, `Crear consulta` y `Ver consultas del día`. El cleanup dejó cuenta, usuario y Barberías temporales en cero. No se crearon turnos, ventas ni cobros y producción no fue mutada.
 
-Estado: **VALIDACIÓN LOCAL**. Pendiente revisar el diff y autorizar publicación; otros perfiles quedan cubiertos por pruebas focales y pueden sumarse a QA visual posterior sin bloquear este contrato.
+Estado: **CONFIRMADO EN MAIN**. Otros perfiles quedan cubiertos por pruebas focales y pueden sumarse a QA visual posterior sin bloquear este contrato.
 
-## Corrección local de teclado mobile
+## Corrección de teclado mobile
 
-Sobre `main`, sin rama ni commit, se incorporó un patrón reusable para formularios con teclado. Expo declara `softwareKeyboardLayoutMode: "resize"`; `BFScreen` usa `BFKeyboardAwareScrollView`; `BFBottomSheet` reduce su altura dentro del modal y mantiene scroll interno. Se aplicó a Venta rápida, Login, Clientes, alta/reprogramación y cobro de turnos sin cambiar lógica de negocio ni contratos.
+Confirmado en `main` (`5e29141`, 2026-07-28): se incorporó un patrón reusable para formularios con teclado. Expo declara `softwareKeyboardLayoutMode: "resize"`; `BFScreen` usa `BFKeyboardAwareScrollView`; `BFBottomSheet` reduce su altura dentro del modal y mantiene scroll interno. Se aplicó a Venta rápida, Login, Clientes, alta/reprogramación y cobro de turnos sin cambiar lógica de negocio ni contratos.
 
 Validación: `npm run typecheck:mobile` correcto, APK release construido e instalado en Samsung S24, inputs de búsqueda/cliente/monto/referencia visibles sobre el teclado, botones accesibles por scroll, layout restaurado al cerrar, 390/430 dp sin bounds horizontales fuera del viewport y sin crash fatal. No se creó cliente, venta o cobro. No se modificaron backend, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta, Docker/Nginx o landing.
 
-Estado: **VALIDACIÓN LOCAL**, pendiente de revisión del diff. No hacer commit, push ni deploy sin autorización explícita.
+Estado: **CONFIRMADO EN MAIN** (`5e29141`).
 
 ## Presets TurnoSalón y simplificación correctiva
 
-`main@a82cbbd`, confirmado en `origin/main`, integra el catálogo TurnoSalón y su onboarding. Agrega categorías al contrato de servicios sugeridos y presets para barbería, peluquería, manicuría y uñas, pedicuría, pestañas y cejas, depilación con cera, estética y cosmetología.
+`main@a82cbbd`, confirmado en `main`, integra el catálogo TurnoSalón y su onboarding. Agrega categorías al contrato de servicios sugeridos y presets para barbería, peluquería, manicuría y uñas, pedicuría, pestañas y cejas, depilación con cera, estética y cosmetología.
 
-La simplificación a un único preset vigente por especialidad está commiteada localmente y pendiente de push; todavía no forma parte de `origin/main`.
+La simplificación a un único preset vigente por especialidad está confirmada en `main` (`7b07e9a`).
 
 La ampliación no modifica Prisma, especialidades, landing ni onboarding. `Specialty` continúa representando la especialidad o subespecialidad comercial y `Servicio.categoria` el agrupador operativo del preset. Los servicios se crean con precio `0`; la cuenta debe configurarlo.
 
@@ -122,15 +133,15 @@ Validación local ejecutada: shared 7/7, API 5/5 y builds focales shared/API cor
 
 Tanda 3B agrega el quinto paso del onboarding web. Presenta la especialidad detectada y los servicios agrupados por categoría, aclara que no tienen precio configurado y permite aplicarlos o continuar sin hacerlo. La aplicación usa confirmación literal contra el endpoint existente y muestra creados, existentes y omitidos; no se agregó un GET ni una aplicación automática.
 
-Validación local de 3B: tests focales web 6/6, build web correcto y smoke aislado con API interceptada en desktop y 390 x 844. La aplicación y el feedback funcionan sin overflow horizontal y una recarga conserva el paso 4. No se crearon cuentas ni datos operativos durante el smoke.
+Validación de 3B: tests focales web 6/6, build web correcto y smoke aislado con API interceptada en desktop y 390 x 844. La aplicación y el feedback funcionan sin overflow horizontal y una recarga conserva el paso 4. No se crearon cuentas ni datos operativos durante el smoke.
 
-### Tanda 3C local — Superadmin de presets
+### Tanda 3C — Superadmin de presets
 
-Se agregó una vista Superadmin sólo lectura en `/app/sistema/configuraciones/presets-servicios` y `GET /api/system/service-presets`. Permite observar el preset efectivo por especialidad, categorías, servicios, duración y precio inicial, sin aplicar ni modificar datos.
+Confirmado en `main` (`31b0569`): se agregó una vista Superadmin sólo lectura en `/app/sistema/configuraciones/presets-servicios` y `GET /api/system/service-presets`. Permite observar el preset efectivo por especialidad, categorías, servicios, duración y precio inicial, sin aplicar ni modificar datos.
 
 La edición no se implementó: el catálogo vive en código y no existe persistencia adecuada para sus definiciones. Habilitar agregar, editar, eliminar y guardar requiere una migración autorizada en una Tanda 3D. No se reutilizan campos de landing, `Specialty` ni settings tenant para evitar mezclar responsabilidades.
 
-Validación local: API 2/2, web 1/1, builds API/web correctos y smoke aislado desktop/390 x 844 sin overflow horizontal de página. Trabajo sin commit ni push.
+Validación: API 2/2, web 1/1, builds API/web correctos y smoke aislado desktop/390 x 844 sin overflow horizontal de página.
 
 ## Base confirmada
 
@@ -290,15 +301,9 @@ Validación actual: UI foundation 8/8, Clientes API 3/3 sobre base temporal con 
 
 ## Próximo slice
 
-Clientes mobile:
+Clientes mobile quedó confirmado en `main` (`34d9c60`, 2026-07-26): búsqueda/lista compacta, detalle en lectura, edición progresiva y acciones frecuentes sin formularios largos. Queda pendiente el QA en teléfono físico.
 
-- búsqueda y lista compacta;
-- detalle primero en lectura;
-- edición por secciones bajo demanda;
-- acciones frecuentes sin formularios largos;
-- reutilizar selección, estados, encabezado y progressive disclosure.
-
-Próxima línea propuesta después de integrar Línea 12: historial operativo y acciones contextuales de Cliente.
+Próxima línea propuesta: historial operativo y acciones contextuales de Cliente.
 
 ## Línea 13 propuesta
 
@@ -313,11 +318,11 @@ La propuesta reemplaza el formulario largo por:
 - footer fijo con próxima acción o `Cobrar`;
 - estado concentrado en un futuro `useQuickSaleDraft` sin duplicar reglas del backend.
 
-Estado: **VALIDACION LOCAL**. El ticket, los slots, los BottomSheets y `useQuickSaleDraft` están implementados como cambios no commiteados sobre `main@6e27ff1`. `npm run typecheck:mobile` terminó correctamente. Después de reiniciar `emulator-5554` con cold boot, el APK debug construyó, se instaló y cargó correctamente hasta Login; falta el recorrido autenticado de Venta rápida. El S24 continúa `unauthorized`. No se modificaron API, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta o infraestructura.
+Estado: **CONFIRMADO EN MAIN** (`dda6b4a`, 2026-07-26). El ticket, los slots, los BottomSheets y `useQuickSaleDraft` están en `main`. Falta el recorrido autenticado de Venta rápida en teléfono físico. No se modificaron API, Prisma, pagos, Mercado Pago, Rebill, WhatsApp, Meta o infraestructura.
 
-## Línea 14 en curso
+## Línea 14 confirmada
 
-Se implementó localmente el rail de fechas de Agenda mobile: siete días, dos renglones por opción y cantidad real de turnos. Android validó `0 t` para el día actual y `2 t` para el siguiente; al seleccionarlo actualizó encabezado y mostró los dos turnos reales. El componente es genérico para que un futuro consumidor de cliente muestre disponibilidad (`disp.`) en vez de ocupación interna. La línea no agrega API, Prisma, permisos ni calendario mensual y permanece sin commit, push o deploy.
+Confirmado en `main` (`dda6b4a`, 2026-07-26): el rail de fechas de Agenda mobile con siete días, dos renglones por opción y cantidad real de turnos. Android validó `0 t` para el día actual y `2 t` para el siguiente; al seleccionarlo actualizó encabezado y mostró los dos turnos reales. El componente es genérico para que un futuro consumidor de cliente muestre disponibilidad (`disp.`) en vez de ocupación interna. La línea no agrega API, Prisma, permisos ni calendario mensual.
 
 ## Decisiones vigentes
 
@@ -330,5 +335,7 @@ Se implementó localmente el rail de fechas de Agenda mobile: siete días, dos r
 - navegación inferior estable en el flujo operativo;
 - componentes BF como adaptadores durante la transición;
 - sin renombrado destructivo de identificadores legacy.
+
+El estado confirmado del canal WhatsApp y la decisión pendiente Meta/WAHA están documentados en [Línea 19 — Canal WhatsApp y provider](./lineas-de-trabajo/19-canal-whatsapp-y-provider.md).
 
 El backlog y el diagrama actualizado están en [06-plan-de-ejecucion-pendiente.md](./06-plan-de-ejecucion-pendiente.md).

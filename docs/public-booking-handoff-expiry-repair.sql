@@ -1,3 +1,9 @@
+-- OBSOLETO — NO EJECUTAR.
+-- Este script consulta y actualiza la tabla "PublicBookingRequest", que fue ELIMINADA
+-- en main (migración 20260803130000_remove_public_booking_request, commit 1e77476).
+-- Si se ejecuta hoy contra cualquier base alineada con main fallará con un error de tabla inexistente.
+-- Conservado sólo como referencia histórica. Estado vigente: docs/evolucion-turnogestor/02-estado-actual-confirmado.md
+
 BEGIN;
 
 -- Preview rows that were likely expired by handoff/code expiry even though the appointment is still in the future.

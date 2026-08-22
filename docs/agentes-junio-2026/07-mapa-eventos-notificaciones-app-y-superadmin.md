@@ -1,5 +1,7 @@
 # Mapa de eventos, notificaciones, alertas y toasts app y Superadmin
 
+> **HISTÓRICO — PARCIALMENTE REEMPLAZADO.** Menciona eventos sobre `PublicBookingRequest`, entidad eliminada en `main` (`1e77476`, 2026-08-03). La acción requerida por reserva pública ahora se emite sobre `Turno`. Estado vigente en [docs/evolucion-turnogestor/02-estado-actual-confirmado.md](../../evolucion-turnogestor/02-estado-actual-confirmado.md).
+
 ## Fecha
 
 4 de junio de 2026.

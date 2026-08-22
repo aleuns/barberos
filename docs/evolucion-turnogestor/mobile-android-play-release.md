@@ -1,8 +1,8 @@
 # Android Play Release
 
-Estado: **VALIDACION LOCAL**
+Estado: **BLOQUEADA** — la configuración de package/scheme/versionCode está confirmada en `main` (`9c9aef9`), pero la publicación sigue bloqueada por la firma release (upload keystore y Play App Signing).
 
-Última actualización: 2026-07-31
+Última actualización: 2026-08-22
 
 ## Decisión aprobada
 

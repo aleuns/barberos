@@ -105,7 +105,7 @@ Validación local:
 
 ## Superadmin Tanda 3C — 2026-07-27
 
-Estado: **IMPLEMENTADA LOCALMENTE, SIN COMMIT NI PUSH**
+Estado: **COMPLETADA**. Confirmada en `main` (`31b0569`).
 
 El diagnóstico confirmó que el catálogo vigente vive en `packages/shared/src/service-presets.ts`. Prisma persiste aplicaciones e ítems auditables, pero no definiciones editables del catálogo. No existe un endpoint administrativo de escritura ni un modelo global apropiado para guardar esas definiciones.
 

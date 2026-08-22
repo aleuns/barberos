@@ -14,7 +14,7 @@ Integración: `main@fc57e3d`
 
 ## Ampliación local mobile
 
-Sobre `main@5e29141`, sin rama, commit ni push, se amplió el contrato existente con terminología de venta/cobro, caja, solicitudes de reserva y etiqueta de agenda. `navigation.quickActions` conserva sus identificadores por compatibilidad y `navigation.quickActionLabels` agrega label y subtitle resueltos por perfil.
+Confirmado en `main` (`75804b5`/`81bcee0`): se amplió el contrato existente con terminología de venta/cobro, caja, solicitudes de reserva y etiqueta de agenda. `navigation.quickActions` conserva sus identificadores por compatibilidad y `navigation.quickActionLabels` agrega label y subtitle resueltos por perfil.
 
 Mobile consume el perfil mediante `apps/mobile/src/lib/mobileTerminology.ts`. El helper centraliza fallback y cruza recomendaciones, permisos y rutas implementadas; las pantallas no derivan vocabulario desde área o especialidad. Home, navegación, Agenda, alta/reprogramación, detalle, Clientes, cobro y Venta rápida usan el contrato resuelto.
 
@@ -24,7 +24,7 @@ Validación local: builds de shared, API y api-client correctos; typecheck mobil
 
 Se creó además una cuenta Kinesiología sólo en PostgreSQL local. El contrato y la UI mostraron `Pacientes`, `Consultas`, `Prestaciones`, `Solicitudes de consulta`, `Crear consulta` y `Agenda · Ver consultas del día`; quick-sale no apareció porque el perfil no la recomienda, mientras el contrato conserva `Nuevo cobro · Cobrar consulta`. Home, Agenda y Pacientes se validaron a 390 y 430 px sin overflow ni controles fuera del viewport. La cuenta, usuario, Barbería, Sucursal y membresía temporales se eliminaron al finalizar. No se crearon turnos, ventas ni cobros y no se mutó producción.
 
-Estado de esta ampliación: **VALIDACIÓN LOCAL**. No forma parte todavía del estado confirmado del repositorio remoto.
+Estado de esta ampliación: **COMPLETADA**. Confirmada en `main` (`75804b5`/`81bcee0`).
 
 ## Objetivo
 
