@@ -480,6 +480,15 @@ function killChild(signal) {
 
 let strategistChild = null;
 
+// Reintento transitorio de agentes operativos (Supervisor/Builder/Reviewer).
+const AUTO_RETRY_ENABLED = (process.env.AGENT_AUTO_RETRY ?? '1') !== '0';
+const retryTracker = new Set();
+
+function isRetryableFailure(error) {
+  // "terminó con exit N" (N >= 1) = fallo potencialmente transitorio (conexión/API).
+  return error instanceof Error && /terminó con exit [1-9]\d*/.test(error.message);
+}
+
 function countRemaining(status) {
   const active = new Set(['TODO', 'BUILD', 'READY_FOR_REVIEW']);
   return (status.roadmap || []).filter((r) => active.has(r.status)).length;
@@ -488,16 +497,18 @@ function countRemaining(status) {
 async function countOpenOpportunities() {
   try {
     const raw = await readFile(path.join(repoRoot, '.agent', 'strategic', 'opportunities.md'), 'utf8');
-    return (raw.match(/estado:\s*PROPOSED/gi) || []).length;
+    // cuenta sólo propuestas reales (### STRATEGIC-<n>), no el placeholder de la plantilla (STRATEGIC-XXX)
+    return (raw.match(/^###\s+STRATEGIC-\d+/gm) || []).length;
   } catch {
     return 0;
   }
 }
 
 function strategistFingerprint(status) {
+  // Sin HEAD: el dedup se basa en el estado lógico del roadmap (estados + restantes),
+  // no en el commit, para no relanzar el Strategist por cada commit de tarea.
   const roadmapStates = (status.roadmap || []).map((r) => `${r.id}:${r.status}`).join(',');
-  const head = (runGit(['rev-parse', '--short', 'HEAD']).stdout || '').trim();
-  return JSON.stringify({ roadmapStates, remaining: countRemaining(status), head });
+  return JSON.stringify({ roadmapStates, remaining: countRemaining(status) });
 }
 
 function strategistConfig() {
@@ -681,7 +692,31 @@ async function main() {
       console.log(`\nCiclo ${cycle}/${maxCycles}`);
       const beforeFingerprint = progressFingerprint(before);
 
-      await runAgent(before);
+      let agentError = null;
+      try {
+        await runAgent(before);
+      } catch (error) {
+        agentError = error instanceof Error ? error : new Error(String(error));
+      }
+
+      if (agentError) {
+        const retryKey = `${before.currentTask}:${before.currentAgent}`;
+        if (AUTO_RETRY_ENABLED && !retryTracker.has(retryKey) && isRetryableFailure(agentError)) {
+          retryTracker.add(retryKey);
+          await writeRuntime({ lastError: `Error transitorio (${agentError.message}) — reintento automático 1/1` });
+          console.log(`\n⚠ ${before.currentAgent} falló (transitorio). Reintento 1/1 (mismo task).`);
+          continue;
+        }
+        await writeRuntime({
+          lastError: agentError.message,
+          orchestrator: { running: false, pid: process.pid, startedAt: null, maxCycles },
+          currentAgentProcess: {},
+        });
+        console.log(`\n⛔ ${before.currentAgent} falló (${agentError.message}). Detenido (no bloqueado).`);
+        exitCode = 2;
+        break;
+      }
+
       await sleep(1000);
 
       const after = await readStatus();
