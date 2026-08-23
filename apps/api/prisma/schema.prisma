@@ -2590,6 +2590,9 @@ model WhatsAppChannel {
   disconnectedAt     DateTime?
   webhookSubscribedAt DateTime?
   lastError          String?
+  wahaSessionId      String?
+  wahaInstanceId     String?
+  wahaSessionState   String?
   metadataJson       Json?
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
@@ -2603,6 +2606,7 @@ model WhatsAppChannel {
   @@index([accountId, status, createdAt])
   @@index([barberiaId, status, createdAt])
   @@index([wabaId])
+  @@index([wahaSessionId])
 }
 
 model ConversationThread {

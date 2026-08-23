@@ -2549,7 +2549,7 @@ export function getConversationEngineStatus() {
   return {
     version: 'phase-2-persisted-foundation',
     supportedChannels: ['WHATSAPP'] as ConversationChannel[],
-    supportedProviders: ['META_CLOUD'] as ConversationProvider[],
+    supportedProviders: ['META_CLOUD', 'WAHA'] as ConversationProvider[],
     supportedActorKinds: ['CLIENTE', 'PROFESIONAL', 'OWNER', 'ADMINISTRATOR', 'DEVOPS', 'UNKNOWN'] as ConversationActorKind[],
     routingMode: 'provider-abstracted',
     persistenceMode: 'conversation_threads_and_messages',

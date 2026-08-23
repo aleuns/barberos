@@ -8,7 +8,7 @@ type WhatsAppRuntimeOverride = {
 
 export type ConversationActorKind = 'CLIENTE' | 'PROFESIONAL' | 'OWNER' | 'ADMINISTRATOR' | 'DEVOPS' | 'UNKNOWN';
 export type ConversationChannel = 'WHATSAPP' | 'LANDING_ASSISTANT';
-export type ConversationProvider = 'META_CLOUD' | 'INTERNAL';
+export type ConversationProvider = 'META_CLOUD' | 'INTERNAL' | 'WAHA';
 
 export type ConversationSendTextInput = {
   channel: ConversationChannel;
@@ -126,9 +126,23 @@ const landingAssistantInternalProvider: CommunicationChannelProvider = {
   },
 };
 
+const wahaProvider: CommunicationChannelProvider = {
+  channel: 'WHATSAPP',
+  provider: 'WAHA',
+  async sendTextMessage() {
+    const error = new Error('El provider WAHA se implementa en WAHA-002 (envío de texto).');
+    error.name = 'WAHA_NOT_IMPLEMENTED';
+    throw error;
+  },
+};
+
 export function resolveCommunicationProvider(input: { channel: ConversationChannel; provider?: ConversationProvider | null }) {
   if (input.channel === 'WHATSAPP' && (!input.provider || input.provider === 'META_CLOUD')) {
     return whatsAppCloudProvider;
+  }
+
+  if (input.channel === 'WHATSAPP' && input.provider === 'WAHA') {
+    return wahaProvider;
   }
 
   if (input.channel === 'LANDING_ASSISTANT' && (!input.provider || input.provider === 'INTERNAL')) {
@@ -143,6 +157,10 @@ export function listCommunicationProviders() {
     {
       channel: whatsAppCloudProvider.channel,
       provider: whatsAppCloudProvider.provider,
+    },
+    {
+      channel: wahaProvider.channel,
+      provider: wahaProvider.provider,
     },
     {
       channel: landingAssistantInternalProvider.channel,
