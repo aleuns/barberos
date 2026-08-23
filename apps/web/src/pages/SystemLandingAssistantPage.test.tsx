@@ -83,8 +83,11 @@ describe('SystemLandingAssistantPage', () => {
     const labels = within(navigation).getAllByRole('link').map((item) => item.textContent);
     expect(labels).toEqual([
       'Planes',
+      'Especialidades',
+      'Presets de servicios',
       'Providers SaaS',
       'Motor de Mensajería',
+      'Sesiones de WhatsApp',
       'Asistente de landing',
       'Variables de entorno',
       'Backups',

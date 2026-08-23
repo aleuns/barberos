@@ -2,14 +2,14 @@
   "schemaVersion": 2,
   "project": "TurnoGestor",
   "epic": "WAHA",
-  "status": "BUILD",
+  "status": "DONE",
   "currentTask": "WAHA-005",
-  "currentAgent": "Builder",
-  "lastUpdate": "2026-08-23T01:10:00-03:00",
-  "review": null,
+  "currentAgent": "Supervisor",
+  "lastUpdate": "2026-08-23T13:23:52-03:00",
+  "review": "APPROVED",
   "blocked": false,
   "blockReason": null,
-  "next": "WAHA-005 (UI de QR y estado de sesión en el panel system) definido y delegado a Builder: UI superadmin que lista canales WAHA y consume POST /waha/start, GET /waha/qr, GET /waha/status y POST /waha/stop de WAHA-004. Sin cambios de backend.",
+  "next": "WAHA-005 APPROVED (UI de sesiones WAHA en panel system). Siguiente sugerida al Supervisor: WAHA-006 (Piloto). El commit tras APPROVED lo ejecuta el Orchestrator.",
   "roadmap": [
     {
       "id": "WAHA-001",
@@ -34,7 +34,7 @@
     {
       "id": "WAHA-005",
       "title": "UI QR y estado",
-      "status": "BUILD"
+      "status": "DONE"
     },
     {
       "id": "WAHA-006",
@@ -79,13 +79,13 @@
   ],
   "tests": {
     "focal": {
-      "passed": 29,
+      "passed": 7,
       "failed": 0
     },
     "regression": {
-      "passed": 41,
+      "passed": 26,
       "failed": 0,
-      "knownFailures": 2
+      "knownFailures": 0
     },
     "build": "OK"
   },
@@ -257,6 +257,41 @@
       "action": "WAHA-005 definido y delegado a Builder: UI superadmin de QR/estado de sesión WAHA (lista canales WAHA + start/qr/status/stop), consumiendo endpoints de WAHA-004. Sin cambios de backend.",
       "from": "DONE",
       "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T09:30:00-03:00",
+      "agent": "Builder",
+      "action": "Inicio: implementando WAHA-005 (UI superadmin de sesiones WAHA)",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T09:50:00-03:00",
+      "agent": "Builder",
+      "action": "Implementación terminada: SystemWhatsAppSessionsPage (lista canales WAHA + start/qr/status/stop + errores mapeados, QR sin persistir), ruta /app/sistema/configuraciones/sesiones-whatsapp bajo SuperadminGate, nav en systemConfigurationLinks + link cruzado en Canales",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T10:15:00-03:00",
+      "agent": "Builder",
+      "action": "Tests terminados: focales 7/7 (SystemWhatsAppSessionsPage.test), regresión superficie afectada 26/26, build web exit 0. Suite web completa 301 pass / 13 fallos pre-existentes ajenos (baseline confirmado: App benefitCode, notifications audio, AccountUsers, Clientes, Ventas, WhatsAppInbox, PublicLandingSettings). Tests de nav pre-fallidos actualizados a la lista real de Configuraciones.",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T10:20:00-03:00",
+      "agent": "Builder",
+      "action": "Handoff a Reviewer",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-23T13:23:52-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: SystemWhatsAppSessionsPage lista canales provider==='WAHA' desde /channels (shape MaskedWhatsAppChannel verificado), start/qr/status/stop contra endpoints WAHA-004 correctos (POST .../waha/start, GET .../waha/qr, GET .../waha/status, POST .../waha/stop), QR como <img> desde qrDataUrl sin persistir ni loguear, mapeo de errores 401/404/400/503 coherente con sendWahaSessionError (WHATSAPP_CHANNEL_NOT_FOUND→404, WRONG_PROVIDER→400, WAHA_MISSING_CONFIGURATION/SESSION_*_FAILED→503), ruta bajo SuperadminGate + nav en systemConfigurationLinks + link cruzado en Canales. Sin cambios de backend. Verificado por Reviewer: build @barberos/web exit 0, focales 7/7 + nav/regresión 10/10 (SystemMessageEngine + SystemLandingAssistant) verdes. Falla pre-existente de nav (lista desactualizada) corregida en tests. Sin bloqueantes. Commit a cargo del Orchestrator.",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
     }
   ]
 }

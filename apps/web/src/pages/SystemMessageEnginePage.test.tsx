@@ -230,8 +230,11 @@ describe('SystemMessageEnginePage', () => {
 
     expect(labels).toEqual([
       'Planes',
+      'Especialidades',
+      'Presets de servicios',
       'Providers SaaS',
       'Motor de Mensajería',
+      'Sesiones de WhatsApp',
       'Asistente de landing',
       'Variables de entorno',
       'Backups',

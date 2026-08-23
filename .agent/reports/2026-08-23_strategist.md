@@ -1,54 +1,43 @@
-# Reporte Strategist — 2026-08-23
+# Reporte Strategist — 2026-08-23 (segunda corrida)
 
-Disparo: roadmap operativo con 2 tareas abiertas (WAHA-005, WAHA-006). Corrida no
+Disparo: roadmap operativo con 2 tareas abiertas (WAHA-005 BUILD, WAHA-006 TODO). Corrida no
 bloqueante, en paralelo al loop operativo.
 
 ## Contexto leído
 
 `AGENTS.md`, `.agent/roles/strategist.md`, `.agent/state/status.json`,
 `.agent/state/roadmap.md`, `.agent/strategic/opportunities.md`, y para fundamentar:
-`docs/evolucion-turnogestor/01-vision-producto-y-negocio.md`,
-`06-plan-de-ejecucion-pendiente.md`, `10-estado-y-proximo-paso.md`,
-`lineas-de-trabajo/19-canal-whatsapp-y-provider.md`.
+`docs/evolucion-turnogestor/01-vision-producto-y-negocio.md` y `06-plan-de-ejecucion-pendiente.md`.
 
 ## Estado del backlog
 
-Antes: 0 oportunidades `PROPOSED`. No hubo que fusionar ni descartar.
-Después: 3 `PROPOSED` (queda margen de 2 sobre el máximo de 5).
+Antes: 3 oportunidades `PROPOSED` (STRATEGIC-001/002/003, todas del canal WhatsApp).
+Después: 5 `PROPOSED` (se alcanzó el máximo; no quedó margen). No fue necesario fusionar ni descartar.
 
-## Propuestas agregadas
+## Propuestas agregadas en esta corrida
 
 | id | título | prioridad |
 |---|---|---|
-| STRATEGIC-001 | Confirmación accionable de turnos y métrica de ausentismo | P1 |
-| STRATEGIC-002 | Reactivación automática de clientes inactivos (win-back) | P2 |
-| STRATEGIC-003 | Entrega confiable y anti-bloqueo del canal WhatsApp | P2 → P1 antes de volumen |
+| STRATEGIC-004 | Presencia pública — link de reserva online | P1 |
+| STRATEGIC-005 | Tablero de negocio (KPI cockpit) para Owner | P2 |
 
 ## Razonamiento
 
-La épica WAHA está por cerrar cuatro tareas de infraestructura de canal (provider,
-envío, webhook, sesiones) sin ninguna capacidad de negocio nueva encima. El valor de
-WAHA no es el canal: es lo que el canal habilita al caer la ventana de 24h y el costo
-por conversación de Meta. Las tres propuestas son esa capa.
+Las tres propuestas previas cubren qué habilita el canal WAHA. Estas dos amplían la mira a las
+capacidades de producto que la visión ya declara ("presencia pública", "reportes base") pero que
+no existen, y que son el núcleo de la propuesta de valor de Booksy/Fresha/Naclix:
 
-- **001** cierra el círculo del recordatorio que hoy es unidireccional (la ingesta lee
-  sólo `message.text.body` y ninguna respuesta mueve el turno). Es la métrica con la
-  que un salón justifica la suscripción, y reutiliza transiciones de Agenda existentes.
-- **002** monetiza datos que ya existen (`Cliente` + histórico de `Turno`/`Venta`) y hoy
-  no accionan nada.
-- **003** protege la apuesta: la Línea 19 ya registra ausencia de retries y rate
-  limiting, y el riesgo de bloqueo de número como costo de WAHA. Un bloqueo no pierde
-  un mensaje, deja sin canal a la cuenta entera.
-
-Dependencia sugerida: 003 antes de subir el volumen de 002.
+- **004** convierte el tráfico que el salón ya genera (Instagram/Google/WhatsApp) en turnos sin un
+  humano, reutilizando la disponibilidad real ya resuelta en C5. Es el principal motor de activación.
+- **005** vuelve visible el valor ya persistido (`Venta`/`Turno`/`MovimientoInventario`) y sostiene
+  la decisión de renovar. Complementa a 001 (ausentismo puntual) con la vista agregada del negocio.
 
 ## Descartado en esta corrida
 
-- Deploy de los 50 commits pendientes y las dos migraciones destructivas: riesgo P0 real,
-  pero ya está registrado en `06-plan-de-ejecucion-pendiente.md` y es decisión operativa
-  con ventana y backup, no oportunidad estratégica.
-- Capacidades TurnoConsulta (E1–E4) y edición de presets desde Superadmin (B10): ya
-  figuran como PROPUESTA/BLOQUEADA en el plan; duplicarlas no agrega información.
+- Multi-sucursal y matriz de roles avanzada: real, pero es expansión de dominio costosa y sin
+  demanda validada; va contra el principio de "construcción vertical por demanda comprobada".
+- TurnoConsulta (E1–E4) y edición de presets (B10): ya figuran como PROPUESTA/BLOQUEADA en el plan;
+  duplicarlas no agrega información.
 
 ## Límites respetados
 
@@ -58,4 +47,5 @@ Dependencia sugerida: 003 antes de subir el volumen de 002.
 
 ## Siguiente paso
 
-Priorización humana. El Supervisor no promueve nada al roadmap sin esa aprobación.
+Priorización humana. El Supervisor no promueve nada al roadmap sin esa aprobación. El backlog está
+en el máximo (5); la próxima corrida deberá fusionar o descartar antes de agregar nuevas.

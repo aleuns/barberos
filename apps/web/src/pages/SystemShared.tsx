@@ -22,6 +22,7 @@ export const systemConfigurationLinks: readonly SystemConfigurationLink[] = [
   { to: '/app/sistema/configuraciones/presets-servicios', label: 'Presets de servicios', sidebarLabel: 'Presets' },
   { to: '/app/sistema/configuraciones/providers-saas', label: 'Providers SaaS' },
   { to: '/app/sistema/configuraciones/mensajeria', label: 'Motor de Mensajería', sidebarLabel: 'Mensajería' },
+  { to: '/app/sistema/configuraciones/sesiones-whatsapp', label: 'Sesiones de WhatsApp' },
   { to: '/app/sistema/configuraciones/asistente-landing', label: 'Asistente de landing' },
   { to: '/app/sistema/configuraciones/variables-entorno', label: 'Variables de entorno' },
   { to: '/app/sistema/configuraciones/backups', label: 'Backups' },

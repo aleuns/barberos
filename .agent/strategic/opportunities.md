@@ -83,3 +83,46 @@ Máximo 5 abiertas (estado `PROPOSED`).
 - estado: PROPOSED
 - fecha: 2026-08-23
 - origen: corrida Strategist (remaining_tasks=2)
+
+### STRATEGIC-004 — Presencia pública: link de reserva online (agenda de autogestión)
+
+- id: STRATEGIC-004
+- título: Presencia pública — link de reserva online para el cliente
+- problema/oportunidad: la captación de turnos es hoy 100% manual: el salón publica en
+  Instagram/Google/WhatsApp pero el cliente no tiene dónde agendar solo, y cada turno entra por
+  un humano. La visión lista "presencia pública" como configurable, pero no existe en el producto.
+  Un link de reserva por profesional/servicio con disponibilidad real convierte el tráfico ya
+  existente en turnos sin que el local toque la agenda.
+- referencia competitiva: Booksy, Fresha y Naclix basan su propuesta de valor central en la página
+  pública de reserva; es su principal motor de activación de salones nuevos.
+- impacto esperado: desbloquea ventas y activación (criterio explícito de la visión): el salón deja
+  de necesitar un humano 24/7 y el link se vuelve la puerta de entrada medible. Reutiliza agenda,
+  disponibilidad real (C5) y la terminología por especialidad ya resuelta.
+- esfuerzo estimado: L — página pública por cuenta, slots de disponibilidad por profesional/servicio,
+  alta de turno sin sesión de owner y confirmación/cancelación del cliente. Sin migración destructiva;
+  requiere definir el contrato de acceso público y su límite de abuso.
+- prioridad sugerida: P1
+- estado: PROPOSED
+- fecha: 2026-08-23
+- origen: corrida Strategist (remaining_tasks=2)
+
+### STRATEGIC-005 — Tablero de negocio (KPI cockpit) para el Owner
+
+- id: STRATEGIC-005
+- título: Tablero de negocio — ingresos, ocupación, ticket e inventario
+- problema/oportunidad: el sistema ya persiste `Venta`, `Turno`, `MovimientoInventario` y cuentas
+  corrientes, pero el Owner no tiene una vista que responda "cuánto facturé, cuánta agenda llené,
+  qué servicio rinde y cuánto vale mi stock". Hoy la justificación de la suscripción queda en la
+  memoria del dueño. Un tablero base convierte datos ya persistidos en retención y en argumento de
+  upgrade, sin inventar dominio nuevo.
+- referencia competitiva: el panel de negocio es el segundo pilar de Booksy/Fresha/Naclix.
+  Complementa a STRATEGIC-001 (métrica de ausentismo puntual) con una vista agregada del negocio.
+- impacto esperado: reduce churn al hacer visible el valor y aumenta valor pago (criterios de la
+  visión). Es la vista que un Owner abre todos los días y que sostiene la decisión de renovar.
+- esfuerzo estimado: M — agregaciones de Venta/Turno por período y por profesional/servicio, ocupación
+  de agenda, valor de inventario y ticket promedio; un endpoint de reporte y una pantalla compacta
+  (master-detail, según la política UI anti-páginas-chorizo).
+- prioridad sugerida: P2
+- estado: PROPOSED
+- fecha: 2026-08-23
+- origen: corrida Strategist (remaining_tasks=2)

@@ -7,6 +7,14 @@ type RuntimeConfigSource = 'database' | 'environment_fallback' | 'missing';
 type MessageEngineTab = 'summary' | 'channels' | 'use-cases' | 'templates' | 'deliveries' | 'events';
 type DefaultChannelMode = 'EMAIL' | 'WHATSAPP' | 'EMAIL_WHATSAPP';
 
+type ChannelCard = {
+  title: string;
+  status: string;
+  detail: string;
+  linkLabel: string;
+  sessionLink?: string;
+};
+
 type WhatsAppMessagingStatus = {
   source: RuntimeConfigSource;
   operational: boolean;
@@ -245,12 +253,13 @@ export function SystemMessageEnginePage() {
       {!loading && activeTab === 'channels' ? (
         <div className="grid gap-4 xl:grid-cols-[1.3fr_1fr]">
           <section className="grid gap-4 md:grid-cols-3">
-            {[
+            {([
               {
                 title: 'WhatsApp',
                 status: whatsAppOperational.label,
                 detail: 'Canal operativo centralizado sobre Meta Cloud API. La edición técnica sigue en Variables de entorno.',
                 linkLabel: 'Configurar WhatsApp',
+                sessionLink: '/app/sistema/configuraciones/sesiones-whatsapp',
               },
               {
                 title: 'SMTP',
@@ -264,15 +273,22 @@ export function SystemMessageEnginePage() {
                 detail: 'Canal interno persistido para señalización y seguimiento dentro del panel.',
                 linkLabel: 'Ver Variables de entorno',
               },
-            ].map((channel) => (
+            ] as ChannelCard[]).map((channel) => (
               <article key={channel.title} className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
                 <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Canal</p>
                 <h2 className="mt-2 font-display text-3xl text-ink">{channel.title}</h2>
                 <p className={`mt-3 inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase ${toneClass(channel.status === 'Activo' || channel.status === 'Operativo' ? 'healthy' : 'warning')}`}>{channel.status}</p>
                 <p className="mt-4 text-sm text-stone-600">{channel.detail}</p>
-                <Link to="/app/sistema/configuraciones/variables-entorno" className="mt-5 inline-flex rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700">
-                  {channel.linkLabel}
-                </Link>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Link to="/app/sistema/configuraciones/variables-entorno" className="inline-flex rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700">
+                    {channel.linkLabel}
+                  </Link>
+                  {channel.sessionLink ? (
+                    <Link to={channel.sessionLink} className="inline-flex rounded-2xl border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700">
+                      Gestionar sesiones WAHA
+                    </Link>
+                  ) : null}
+                </div>
               </article>
             ))}
           </section>

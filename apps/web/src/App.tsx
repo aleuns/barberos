@@ -56,6 +56,7 @@ import { SystemVersionsPage } from './pages/SystemVersionsPage';
 import { SystemMercadoPagoPage } from './pages/SystemMercadoPagoPage';
 import { SystemLandingAssistantPage } from './pages/SystemLandingAssistantPage';
 import { SystemMessageEnginePage } from './pages/SystemMessageEnginePage';
+import { SystemWhatsAppSessionsPage } from './pages/SystemWhatsAppSessionsPage';
 import { SystemSecurityPage } from './pages/SystemSecurityPage';
 import { SystemBackupsPage } from './pages/SystemBackupsPage';
 import { SystemAlertsPage } from './pages/SystemAlertsPage';
@@ -357,6 +358,7 @@ export default function App() {
           <Route path="sistema/configuraciones/presets-servicios" element={<SuperadminGate><SystemServicePresetsPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/providers-saas" element={<SuperadminGate><SystemProviderSelectionPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/mensajeria" element={<SuperadminGate><SystemMessageEnginePage /></SuperadminGate>} />
+          <Route path="sistema/configuraciones/sesiones-whatsapp" element={<SuperadminGate><SystemWhatsAppSessionsPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/asistente-landing" element={<SuperadminGate><SystemLandingAssistantPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/variables-entorno" element={<SuperadminGate><SystemMercadoPagoPage /></SuperadminGate>} />
           <Route path="sistema/configuraciones/backups" element={<SuperadminGate><SystemBackupsPage /></SuperadminGate>} />
