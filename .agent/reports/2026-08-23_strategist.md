@@ -222,3 +222,39 @@ push, deploy ni migraciones. Escritura sólo en `.agent/strategic/opportunities.
 ## Siguiente paso
 
 Priorización humana. El Supervisor no promueve nada sin aprobación. Backlog en 5/5 (máximo).
+
+---
+
+# Reporte Strategist — 2026-08-23 (séptima corrida)
+
+Disparo: roadmap operativo sin trabajo (0 tareas TODO/BUILD/READY_FOR_REVIEW); épica WAHA completa
+(WAHA-001..006 DONE y commiteada). Corrida no bloqueante, en paralelo al loop operativo.
+
+## Estado del backlog
+
+5/5 (máximo). Sin fusiones ni descartes: las cinco siguen no-solapadas (presencia → canal → cobro →
+retención). Churnear degradaría calidad sin nueva información.
+
+## Ajuste aplicado (no nueva propuesta)
+
+WAHA-006 pasó de READY_FOR_REVIEW a DONE/commiteado: la épica quedó cerrada y el roadmap vacío. Se
+actualizó `opportunities.md` para reflejarlo:
+
+- "Secuencia sugerida de promoción": encabezado al estado DONE.
+- STRATEGIC-003: primera mitad del gatillo P2→P1 (aprobación de WAHA-006) cumplida; sigue P2 hasta
+  correr la primera sesión real. No se promueve: implementado/commiteado ≠ canal validado con tráfico.
+
+## Razonamiento
+
+El cuello de botella dejó de ser ideación: cinco `PROPOSED` sin promoción y roadmap vacío. El próximo
+movimiento es del Supervisor/humano: elegir la siguiente épica (004/007/001 son candidatas naturales)
+o cerrar. Agregar o rotar una sexta idea es ruido.
+
+## Límites respetados
+
+Sin cambios en código de producto, `status.json` ni `roadmap.md`. Sin tareas ejecutables, commit,
+push, deploy ni migraciones. Escritura sólo en `.agent/strategic/opportunities.md` y este reporte.
+
+## Siguiente paso
+
+Priorización humana de la próxima épica. El Supervisor no promueve nada sin aprobación. Backlog en 5/5.

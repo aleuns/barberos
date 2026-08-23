@@ -1,22 +1,19 @@
 # Roadmap activo
 
-## EN DESARROLLO
+## COMPLETADO
 
 ### WAHA
-Estado: PLAN
+Estado: COMPLETADA (épica cerrada)
 Prioridad: P1
+Secuencia: WAHA-001..006, todos DONE y committeados (último `77a1325`).
 
-Secuencia inicial:
-1. WAHA-001 Foundation/provider
-2. WAHA-002 Envío de texto
-3. WAHA-003 Webhook entrante
-4. WAHA-004 Gestión de sesiones
-5. WAHA-005 UI QR y estado
-6. WAHA-006 Piloto
+## EN DESARROLLO
 
-Regla:
-una sola tarea activa a la vez.
+Sin épica activa. Una nueva épica requiere promoción humana de una oportunidad
+del backlog estratégico.
 
 ## EVALUACIÓN
 
-Las oportunidades estratégicas no entran aquí hasta ser promovidas explícitamente.
+El backlog estratégico (`strategic/opportunities.md`) tiene 5 oportunidades
+PROPOSED pendientes de decisión humana. No entran al roadmap hasta ser
+promovidas explícitamente.

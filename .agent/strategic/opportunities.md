@@ -7,7 +7,7 @@ Máximo 5 abiertas (estado `PROPOSED`).
 
 ## Secuencia sugerida de promoción (no vinculante)
 
-Con WAHA-006 (piloto) implementado y en review —la validación real del canal es inminente—, el orden sugerido al priorizar:
+Con la épica WAHA completa (WAHA-001..006 DONE y commiteada) y el canal listo para el piloto real, el orden sugerido al priorizar:
 
 1. STRATEGIC-003 (P2 → P1 al escalar el piloto): entrega confiable/anti-bloqueo protege el canal antes de volumen.
 2. STRATEGIC-004 (P1): link de reserva público — motor de activación.
@@ -70,7 +70,7 @@ Con WAHA-006 (piloto) implementado y en review —la validación real del canal 
   Sin esto, STRATEGIC-002 falla en silencio y erosiona la confianza en el canal.
 - esfuerzo estimado: M — outbox con reintento y backoff, límite por sesión, y estado de entrega
   visible; se apoya en `waha-session.service` y en el registry de providers ya existentes.
-- prioridad sugerida: P2 — sube a P1 al aprobarse WAHA-006 y correr la primera sesión real (el canal deja de ser piloto).
+- prioridad sugerida: P2 — sube a P1 al correr la primera sesión real (WAHA-006 ya aprobado y commiteado; el canal deja de ser piloto).
 - estado: PROPOSED
 - fecha: 2026-08-23
 - origen: corrida Strategist (remaining_tasks=2)

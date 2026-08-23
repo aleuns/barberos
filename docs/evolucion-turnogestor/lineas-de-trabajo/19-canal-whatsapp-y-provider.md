@@ -1,66 +1,57 @@
 # Línea 19 — Canal WhatsApp y provider
 
-Estado: **PROPUESTA**
+Estado: **COMPLETADA**
 
-Última actualización: 2026-08-22
+Última actualización: 2026-08-23
 
-## Objetivo
+## Resultado
 
-Documentar el estado confirmado del canal WhatsApp y dejar como decisión pendiente la evaluación de un proveedor alternativo (WAHA) sin cambiar la estrategia actual (Meta WhatsApp Business Platform). Esta línea no autoriza implementación hasta una decisión explícita.
+La épica WAHA está completa: WAHA-001..006 en DONE y committeados. Meta WhatsApp
+Business Platform y WAHA (self-hosted) coexisten como providers de WhatsApp, sin
+degradar Meta Cloud. El canal `PLATFORM` (institucional) permanece en Meta; el
+canal `ACCOUNT` (salón) puede usar Meta o WAHA.
 
-## Estado actual confirmado (Meta WhatsApp Business Platform)
+## Arquitectura final implementada
 
-Todo lo siguiente está verificado en `main`:
+- `WhatsAppChannel.provider` (`META_CLOUD` | `WAHA`) selecciona el provider por canal.
+- Registry de providers en `communication-providers.service.ts`: `sendTextMessage`
+  con conexión resuelta por canal.
+- Envío saliente: `META_CLOUD` vía Graph API; `WAHA` vía `POST /api/sendText` (WAHA-002).
+- Webhook entrante: Meta `/whatsapp/webhook` (HMAC) y WAHA `/communications/waha/webhook`
+  (header `X-Api-Key`) (WAHA-003).
+- Gestión de sesiones WAHA: start / QR / status / stop (WAHA-004), consumida por la UI
+  superadmin (WAHA-005).
+- Piloto: registro de canal WAHA + runbook (WAHA-006).
 
-### Arquitectura
+Commits: `ca2f874` (WAHA-001), `dedc095` (WAHA-002), `3522c89` (WAHA-003),
+`909efa3` (WAHA-004), `3ca87d0` (WAHA-005), `77a1325` (WAHA-006).
 
-- `WhatsAppChannel` (`apps/api/prisma/schema.prisma`) es dual: `ownerType PLATFORM | ACCOUNT` y `provider String @default("META_CLOUD")`.
-- Regla madre: `PLATFORM` es el número institucional de la plataforma; `ACCOUNT` es el número del salón/owner. No se usa `PLATFORM` como fallback para clientes finales.
-- Envío saliente: único punto de salida a Graph en `apps/api/src/services/communication-providers.service.ts` (`whatsAppCloudProvider.sendTextMessage`), detrás de la interfaz `CommunicationChannelProvider`.
-- Ingesta entrante: `apps/api/src/modules/communications.ts` (webhook GET verify / POST), normalizada a `IncomingWhatsAppEvent` en `apps/api/src/services/conversation-engine.service.ts`.
+## Qué quedó listo para el piloto
 
-### Módulos
+- Registrar un canal WAHA por cuenta (superadmin).
+- Iniciar sesión, mostrar QR de vinculación, consultar estado y detener sesión.
+- Runbook de piloto entregado en WAHA-006.
 
-- `services/whatsapp-config.service.ts`: configuración global (DB + env), test message, verificación de firma.
-- `services/whatsapp-channel.service.ts`: resolución de canal por tenant y secretos por canal.
-- `services/whatsapp-embedded-signup.service.ts`: Embedded Signup de Meta.
-- `services/conversation-engine.service.ts`: threads, mensajes, dedupe por `rawBody`, bandeja.
-- `services/whatsapp-booking-assistant.service.ts`: asistente determinístico de reservas (sin LLM).
-- `services/institutional-whatsapp-bot.service.ts`: bot institucional por keywords.
-- `services/appointment-whatsapp-notifications.service.ts`: confirmado / recordatorio 24h / cancelado / reprogramado.
+## Qué requiere configuración operativa real antes de usar WAHA
 
-### Persistencia
+- `WAHA_API_URL` y `WAHA_API_KEY` (instancia WAHA self-hosted, versión pineada).
+- Motor de WAHA elegido; integración no oficial (riesgo de bloqueo de número documentado).
+- Número real del salón vinculado vía QR (no el institucional).
+- `WAHA_WEBHOOK_URL` apuntando al endpoint WAHA del API.
 
-`ConversationThread`, `ConversationMessage`, `CommunicationWebhookEvent`, `WhatsAppBookingSession`, `TechnicalAuditLog` (todos en `apps/api/prisma/schema.prisma`).
+## Known issues (deuda no bloqueante)
 
-### Limitaciones confirmadas
+- KI-001: `communications.whatsapp-owner` unique `phoneNumberId` por polución de la DB de tests.
+- KI-002: `system.whatsapp` `externalMessageId` fijo colisiona entre runs.
+- KI-003: `test:agent` / `npm test` bloqueados por el guard anti-AI de Prisma Migrate.
 
-- **No hay Template API**: todo envío es texto libre. Fuera de la ventana de 24 horas de Meta los mensajes no se entregan. El recordatorio de 24h depende de esta ventana.
-- Sin retries ni rate limiting en el envío saliente.
-- Ingesta lee sólo `message.text.body`; no se procesan media ni mensajes interactivos.
-- `.env.example` no documenta las variables `WHATSAPP_*`.
+## Backlog estratégico (separado, pendiente de decisión humana)
 
-## Decisión pendiente: Meta vs WAHA
-
-No se ha tomado decisión. Puntos a evaluar:
-
-- WAHA (self-hosted, HTTP API sobre motores no oficiales) elimina la ventana de 24h y el costo por conversación, pero introduce riesgo de bloqueo de número y requiere gestionar el ciclo de vida de sesión (QR/reconexión).
-- El desacople ya cuenta con dos costuras: el registry de providers en `communication-providers.service.ts` y la normalización entrante en `conversation-engine.service.ts`. `WhatsAppChannel.provider` es `String`, por lo que agregar `"WAHA"` no requiere migración de esquema.
-
-## No hacer en esta línea
-
-- No implementar WAHA ni modificar `communication-providers.service.ts`.
-- No cambiar el modelo de canales `PLATFORM`/`ACCOUNT`.
-- No tocar la máquina de estados de reservas, el bot institucional ni las notificaciones de turnos.
-
-## Validación requerida para decidir
-
-- Medir estabilidad de sesión de un provider alternativo en un spike aislado.
-- Confirmar con negocio la tolerancia al riesgo de bloqueo sobre números de clientes.
-- Definir si el canal `PLATFORM` migra o permanece en Meta.
+5 oportunidades `PROPOSED` en `.agent/strategic/opportunities.md`
+(STRATEGIC-001/003/004/006/007). No forman parte de la épica WAHA; requieren
+priorización/promoción humana para abrir una nueva épica.
 
 ## Fuentes
 
-- [10-estado-y-proximo-paso.md](../10-estado-y-proximo-paso.md)
+- [03-arquitectura-objetivo.md](../03-arquitectura-objetivo.md)
 - [02-estado-actual-confirmado.md](../02-estado-actual-confirmado.md)
-- [canales-comunicacion-whatsapp-business-platform.md](../../canales-comunicacion-whatsapp-business-platform.md) (plan original, parcialmente reemplazado por el estado confirmado)

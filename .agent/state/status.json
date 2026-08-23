@@ -2,14 +2,14 @@
   "schemaVersion": 2,
   "project": "TurnoGestor",
   "epic": "WAHA",
-  "status": "DONE",
-  "currentTask": "WAHA-006",
-  "currentAgent": "Supervisor",
-  "lastUpdate": "2026-08-23T11:09:00-03:00",
+  "status": "EPIC_DONE",
+  "currentTask": null,
+  "currentAgent": null,
+  "lastUpdate": "2026-08-23T11:18:31-03:00",
   "review": "APPROVED",
   "blocked": false,
   "blockReason": null,
-  "next": "Épica WAHA completa (WAHA-001..006). Supervisor decide próxima tarea/épica o cierre; commit de WAHA-006 a cargo del Orchestrator.",
+  "next": "Épica WAHA cerrada. Backlog estratégico (5 PROPOSED) pendiente de decisión humana.",
   "roadmap": [
     {
       "id": "WAHA-001",
@@ -320,6 +320,20 @@
       "action": "Review APPROVED: createWahaChannel (provider WAHA, wahaSessionId obligatorio/no vacío, dedupe por findFirst, status NO_CONECTADO, phoneNumberId/wabaId null, audit WAHA_CHANNEL_CREATED) correcto y sin reutilizar upsertAccountWhatsAppChannel; ruta POST /system/communications/whatsapp/channels/waha bajo systemAccess (401/403/400 sin-vacío-duplicado/201 + MaskedWhatsAppChannel) consistente con patrones WAHA-004; runbook docs/runbooks/piloto-waha.md completo (instancia+env, registro, QR, webhook X-Api-Key, E2E, divergencias WAHA-003/004). Sin cambios en prisma/ ni en rama Meta/embedded-signup/import-legacy. Verificado por Reviewer: build @barberos/api exit 0, focales 11/11 (4 unit + 7 ruta) verdes, regresión 60/62 con 2 fallos pre-existentes KI-002 no bloqueantes. Sin bloqueantes. Commit a cargo del Orchestrator.",
       "from": "READY_FOR_REVIEW",
       "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T11:10:19-03:00",
+      "agent": "Orchestrator",
+      "action": "Commit automático 77a1325: WAHA-006: Piloto",
+      "from": "DONE",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T11:10:39-03:00",
+      "agent": "Supervisor",
+      "action": "Épica WAHA completa (WAHA-001..006, todos DONE y committeados). Backlog estratégico con 5 oportunidades PROPOSED pendientes (STRATEGIC-001/003/004/006/007). Transición a HUMAN_DECISION: esperando priorización/promoción del backlog estratégico.",
+      "from": "DONE",
+      "to": "HUMAN_DECISION"
     }
   ]
 }
