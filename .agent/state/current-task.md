@@ -1,74 +1,61 @@
 # Current Task
 
-ID: WAHA-004
+ID: WAHA-005
 
 Estado: BUILD (definido por Supervisor, listo para Builder)
 
 Objetivo:
-Gestión del ciclo de vida de sesiones WAHA en backend: iniciar sesión, obtener QR de vinculación, consultar estado y detener sesión, persistiendo el resultado en `WhatsAppChannel` (`wahaSessionState`, `wahaInstanceId`, `status`, timestamps). Además, consumir los eventos `session.status` del webhook WAHA (ya persistidos como evento raw en WAHA-003) para actualizar el estado del canal **sin crear threads**.
+Panel de gestión de sesiones WAHA en el panel system (superadmin): listar canales WAHA, iniciar sesión, mostrar QR de vinculación, consultar estado y detener sesión, consumiendo los endpoints ya construidos en WAHA-004. Sin cambios de backend.
 
 Alcance (mínimo):
-1. Servicio nuevo `apps/api/src/services/waha-session.service.ts` con un cliente HTTP WAHA mínimo (usa `env.WAHA_API_URL` + `env.WAHA_API_KEY`, header `X-Api-Key`):
-   - `startWahaSession({ channelId, requestedByUserId })`: resuelve el canal por id (debe ser `provider === 'WAHA'` y tener `wahaSessionId`); llama `POST {WAHA_API_URL}/api/sessions/start` con `{ name: wahaSessionId, config }`; persiste `wahaInstanceId` (si WAHA lo devuelve), `wahaSessionState` con el estado reportado, y transiciona `status`/`connectedAt` sólo cuando WAHA reporte `WORKING`. Registra audit log (`WAHA_SESSION_STARTED`).
-   - `getWahaSessionQr({ channelId })`: llama `GET {WAHA_API_URL}/api/sessions/{session}/qr`; devuelve el QR como data URL (`image/png` base64) sin persistirlo en DB.
-   - `getWahaSessionState({ channelId })`: llama `GET {WAHA_API_URL}/api/sessions/{session}`; devuelve estado normalizado (`status`, `instanceId`, `me`/phone si está disponible).
-   - `stopWahaSession({ channelId, requestedByUserId })`: llama `POST {WAHA_API_URL}/api/sessions/{session}/stop` (o `DELETE /api/sessions/{session}` si el Builder lo documenta); actualiza el canal a `DESCONECTADO`, `wahaSessionState='STOPPED'`, `disconnectedAt`, y registra audit log (`WAHA_SESSION_STOPPED`).
-   - Errores con `name` consistente y reutilizando los ya existentes: `WAHA_MISSING_CONFIGURATION` (falta `WAHA_API_URL`/`WAHA_API_KEY`), `WHATSAPP_CHANNEL_NOT_FOUND`, `WHATSAPP_CHANNEL_WRONG_PROVIDER`, `WAHA_SESSION_START_FAILED` / `WAHA_SESSION_STOP_FAILED` / `WAHA_SESSION_STATE_FAILED`.
-2. Consumo de `session.status` en el webhook: en `ingestWahaWebhook` (`conversation-engine.service.ts`), para los eventos de estado (`WAHA_SESSION.STATUS` y similares de `extractIncomingWahaEvents`), además de persistir el evento raw (comportamiento WAHA-003), actualizar `wahaSessionState` del canal resuelto por `wahaSessionId`:
-   - `WORKING` → canal `CONECTADO` (con `connectedAt` si no existía) y `wahaSessionState='WORKING'`.
-   - `STOPPED`/`FAILED` → canal `DESCONECTADO` (con `disconnectedAt`) y `wahaSessionState` correspondiente.
-   - Otros estados (`STARTING`, `SCAN_QR_CODE`) → sólo `wahaSessionState`.
-   - Si el canal no existe, persistir sólo el evento raw y NO fallar el webhook (mismo comportamiento tolerante que WAHA-003).
-   - No crear thread en ningún caso de evento de estado.
-3. Rutas nuevas (auth `systemAccess` = requireAuth + requireSuperadmin, coherente con el resto de `/system/communications/whatsapp/channels`), en `apps/api/src/modules/system.ts`:
-   - `POST /system/communications/whatsapp/channels/:channelId/waha/start`
-   - `GET  /system/communications/whatsapp/channels/:channelId/waha/qr`
-   - `GET  /system/communications/whatsapp/channels/:channelId/waha/status`
-   - `POST /system/communications/whatsapp/channels/:channelId/waha/stop`
-   - (validar `:channelId` con zod; devolver el canal enmascarado `toMaskedWhatsAppChannel` o el estado/QR según corresponda; mapear errores con `name` a códigos HTTP correctos: 404 / 400 / 503).
-4. Sin migración de esquema: `wahaSessionId`, `wahaInstanceId`, `wahaSessionState` ya existen en `WhatsAppChannel`.
+1. UI nueva en el panel system (superadmin, bajo `SuperadminGate`) para el ciclo de vida de sesiones WAHA:
+   - Lista canales con `provider === 'WAHA'` desde `GET /system/communications/whatsapp/channels` (filtrar por `provider`), mostrando `status` persistido (`CONECTADO`/`DESCONECTADO`), `connectedAt`/`disconnectedAt` y estado de sesión live cuando esté disponible.
+   - Por canal, acciones: **Iniciar** (`POST /system/communications/whatsapp/channels/:channelId/waha/start`), **Ver QR** (`GET .../waha/qr`), **Consultar estado** (`GET .../waha/status`), **Detener** (`POST .../waha/stop`).
+   - QR: renderizar `qrDataUrl` (data URL `image/png` base64) como `<img>` sin persistirlo en ningún estado/lógica del cliente; botón para recargar QR/estado manualmente (sin polling automático).
+   - Estado: mostrar `status`, `instanceId`, `me`/`phone` devueltos por `/waha/status`.
+   - Errores mapeados a mensajes amigables: 401 (sesión expirada), 404 (canal inexistente / no-WAHA), 400 (`WHATSAPP_CHANNEL_WRONG_PROVIDER`), 503 (sin `WAHA_API_URL`/`WAHA_API_KEY` o WAHA no disponible).
+   - Refrescar el listado tras cada mutación (start/stop) para reflejar el `status` persistido actualizado.
+2. Registro de ruta en `apps/web/src/App.tsx` bajo `SuperadminGate` y entrada de navegación en `apps/web/src/layouts/AppSidebar.tsx` coherente con el resto de la sección system.
+3. Sin cambios de backend: los 4 endpoints existen desde WAHA-004.
 
 Fuera de alcance:
-- UI de QR/estado (WAHA-005), piloto (WAHA-006).
-- Polling automático de QR o reconnect en background.
-- Configuración avanzada de instancia WAHA ni multi-instancia.
-- Persistir `WAHA_*` en DB cifrada.
-
-Archivos probables:
-- apps/api/src/services/waha-session.service.ts (nuevo)
-- apps/api/src/services/whatsapp-channel.service.ts (agregar helper `updateWahaChannelSessionState`/`updateWhatsAppChannelSession` si aplica)
-- apps/api/src/services/conversation-engine.service.ts (consumir `session.status` para actualizar estado)
-- apps/api/src/modules/system.ts (rutas)
-- apps/api/src/services/waha-session.service.test.ts (nuevo, fetch mockeado, sin DB)
+- Piloto (WAHA-006), creación/importación de canales WAHA, polling automático de QR/reconexión en background, configuración avanzada de instancia WAHA, persistir el QR.
 
 Decisiones técnicas a documentar por Builder en el reporte:
-- Contrato exacto de los endpoints WAHA usados (start/status/qr/stop) y mapeo de estados (`WORKING`→CONECTADO, `STOPPED`/`FAILED`→DESCONECTADO, `STARTING`/`SCAN_QR_CODE`→sólo `wahaSessionState`).
-- Forma de exponer el QR al cliente (data URL base64) sin persistirlo en DB ni en logs.
-- Confirmar si `stop` usa `POST /api/sessions/{session}/stop` o `DELETE /api/sessions/{session}` en la versión de WAHA integrada.
+- Patrón de composición elegido (ruta dedicada vs tab/sección dentro del Motor de Mensajería) según `docs/evolucion-turnogestor/12-politica-ui-no-paginas-chorizo.md`.
+- Dónde se resuelve el listado de canales WAHA (filtro `provider === 'WAHA'` sobre `/channels`) y cómo se expone el estado de sesión live sin duplicar estado del backend.
+- Confirmar que el QR no se persiste ni se loguea en el cliente.
 
-Tests focales (unitarios, mock fetch, sin DB):
-- `startWahaSession`: canal WAHA con sesión → llama WAHA y persiste estado; sin `WAHA_API_URL` → `WAHA_MISSING_CONFIGURATION`; canal no-WAHA → `WHATSAPP_CHANNEL_WRONG_PROVIDER`; canal inexistente → `WHATSAPP_CHANNEL_NOT_FOUND`.
-- `getWahaSessionQr` / `getWahaSessionState`: normalizan respuesta de WAHA.
-- `stopWahaSession`: actualiza canal a `DESCONECTADO` con `wahaSessionState='STOPPED'`.
-- `session.status` en `ingestWahaWebhook`: actualiza `wahaSessionState` y NO crea thread; sin canal → persiste sólo evento raw sin error.
-- Rutas: start/status/qr/stop con auth superadmin (401 sin auth, 404 canal inexistente, 503 sin configuración WAHA).
-- Sin regresión: focales WAHA-001/002/003, `integrations.meta` (8/8), `system.whatsapp` (14/14, salvo KI-001/KI-002 pre-existentes ya registrados).
+Archivos probables:
+- apps/web/src/pages/SystemWhatsAppSessionsPage.tsx (nuevo)
+- apps/web/src/pages/SystemWhatsAppSessionsPage.test.tsx (nuevo)
+- apps/web/src/App.tsx (ruta)
+- apps/web/src/layouts/AppSidebar.tsx (nav)
+- apps/web/src/pages/SystemMessageEnginePage.tsx (link cruzado opcional desde "Canales")
+
+Tests focales (component, mock de `api`):
+- Renderiza el listado de canales WAHA y omite los no-WAHA (META_CLOUD/legacy).
+- Acciones start/stop llaman a los endpoints correctos y refrescan el listado.
+- QR se renderiza como imagen desde `qrDataUrl` (sin persistir).
+- Estado muestra `status`/`instanceId`/`phone`.
+- Errores: 404, 503, 401 → mensajes amigables, sin crash.
 
 Criterios de aceptación (DoD):
-- Start/stop/status/QR de sesión WAHA funcionan contra WAHA y persisten `wahaSessionState`/`status`/timestamps en `WhatsAppChannel`.
-- Eventos `session.status` del webhook actualizan el estado del canal sin crear threads y sin degradar la ingesta de mensajes.
-- Sin migración de esquema; rama Meta Cloud sin cambio de comportamiento.
-- `npm run build -w @barberos/api` exit 0 + tests focales verdes.
+- Un superadmin puede ver los canales WAHA y su estado, e iniciar/detener sesión y ver el QR desde el panel system, consumiendo los endpoints de WAHA-004.
+- El QR se muestra como imagen y no se persiste.
+- Errores 401/404/400/503 se muestran como mensajes claros.
+- Sin overflow horizontal; responsive verificado en desktop, 430px y 390px; acciones primarias visibles (política UI).
+- `npm run build -w @barberos/web` exit 0 + tests focales verdes (y build completo si no lo bloquea KI-003).
 
 Siguiente agente:
 Builder → Reviewer → Supervisor.
 
 Permitido:
-- crear/editar `waha-session.service.ts`, `whatsapp-channel.service.ts`, `conversation-engine.service.ts`, `system.ts` y tests focales.
-- `npm run build -w @barberos/api` y correr tests focales.
+- crear/editar `SystemWhatsAppSessionsPage.tsx` (+ test), `App.tsx`, `AppSidebar.tsx` y, si aplica, un link en `SystemMessageEnginePage.tsx`.
+- `npm run build -w @barberos/web` y correr tests focales del frontend.
 
 Prohibido:
 - deploy; push; commit (salvo autorización expresa); migraciones productivas.
-- implementar UI QR/estado (WAHA-005) ni piloto (WAHA-006).
-- relajar la auth de las rutas (debe ser superadmin).
-- persistir el QR o credenciales WAHA en DB en texto plano.
+- cambios de backend (los endpoints ya existen).
+- persistir el QR o credenciales WAHA en el cliente.
+- implementar piloto (WAHA-006) ni polling automático de QR.
