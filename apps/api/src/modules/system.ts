@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { FastifyInstance } from 'fastify';
 import { accountPlanSchema, accountPlanToPaidPlanId, buildMarketingLandingPath, countryCodeSchema, getBillingCurrencyForCountry, isBillingCountryActiveInWeb, landingAssistantPlatformConfigSchema, landingAssistantVisualStateSchema, normalizeMarketingCampaignCode, paymentProviderSchema, resolveServicePreset, systemAccountRealPlanChangeSchema } from '@barberos/shared';
-import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SpecialtyStatus, SystemAlertStatus, SystemStatus, UserRole } from '@prisma/client';
+import { AccountPlan, AccountSubscriptionStatus, AlertSeverity, BackupRunStatus, BenefitCodeScope, BenefitCodeStatus, CommunicationWebhookProcessingStatus, MarketingCampaignStatus, MarketingCityDiscoveryStatus, MarketingCityOutreachStatus, MarketingDiscoveryRunMode, MarketingDiscoveryRunStatus, MarketingOutreachChannel, MarketingProspectSource, MarketingProspectStatus, PlatformRole, Prisma, SpecialtyStatus, SystemAlertStatus, SystemStatus, UserRole, WhatsAppChannelOwnerType, WhatsAppChannelUseCase } from '@prisma/client';
 import { z } from 'zod';
 import { resolveAccountEntitlements } from '../lib/account';
 import { buildAccessDecision } from '../lib/account-access';
@@ -23,7 +23,7 @@ import { getRebillPlanConfig } from '../services/rebill-plan-config.service';
 import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
 import { getMaskedWhatsAppRuntimeConfig, importWhatsAppConfigFromEnv, storeWhatsAppLastError, validateWhatsAppConnection, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
-import { getPlatformWhatsAppCloudApiChecklist, getPlatformWhatsAppOperationalDiagnostic, getSystemWhatsAppChannelDetail, getSystemWhatsAppChannelDiagnostic, importPlatformWhatsAppChannelFromLegacyConfig, listSystemWhatsAppChannels, toMaskedWhatsAppChannel } from '../services/whatsapp-channel.service';
+import { createWahaChannel, getPlatformWhatsAppCloudApiChecklist, getPlatformWhatsAppOperationalDiagnostic, getSystemWhatsAppChannelDetail, getSystemWhatsAppChannelDiagnostic, importPlatformWhatsAppChannelFromLegacyConfig, listSystemWhatsAppChannels, toMaskedWhatsAppChannel } from '../services/whatsapp-channel.service';
 import { getWahaSessionQr, getWahaSessionState, startWahaSession, stopWahaSession } from '../services/waha-session.service';
 import { runAppointmentReminder24hSweep } from '../services/appointment-whatsapp-notifications.service';
 import { getConversationEngineStatus, getConversationThreadMessages, getConversationThreadResolutionCandidates, listConversationThreads, resolveConversationThreadManually, sendConversationTextMessage } from '../services/conversation-engine.service';
@@ -313,6 +313,15 @@ const conversationThreadParamsSchema = z.object({
 
 const whatsappChannelParamsSchema = z.object({
   channelId: z.string().trim().min(1),
+});
+
+const createWahaChannelSchema = z.object({
+  wahaSessionId: z.string().trim().min(1, 'El wahaSessionId es obligatorio.'),
+  ownerType: z.nativeEnum(WhatsAppChannelOwnerType).optional(),
+  useCase: z.nativeEnum(WhatsAppChannelUseCase).optional(),
+  accountId: z.string().trim().min(1).nullable().optional(),
+  barberiaId: z.string().trim().min(1).nullable().optional(),
+  displayPhoneNumber: z.string().trim().min(1).nullable().optional(),
 });
 
 const resolveConversationThreadSchema = z.object({
@@ -5058,6 +5067,42 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     }
 
     return detail;
+  });
+
+  app.post('/system/communications/whatsapp/channels/waha', systemAccess, async (request, reply) => {
+    const parsed = createWahaChannelSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({
+        ok: false,
+        code: 'WAHA_CHANNEL_SESSION_ID_REQUIRED',
+        message: 'El wahaSessionId es obligatorio y no puede estar vacío.',
+      });
+    }
+
+    const input = parsed.data;
+
+    try {
+      const channel = await createWahaChannel({
+        wahaSessionId: input.wahaSessionId,
+        ownerType: input.ownerType,
+        useCase: input.useCase,
+        accountId: input.accountId ?? null,
+        barberiaId: input.barberiaId ?? null,
+        displayPhoneNumber: input.displayPhoneNumber ?? null,
+        requestedByUserId: request.authUser!.id,
+      });
+
+      return reply.code(201).send({ ok: true, channel });
+    } catch (error) {
+      if (error instanceof Error && ['WAHA_CHANNEL_SESSION_ID_REQUIRED', 'WAHA_CHANNEL_DUPLICATE_SESSION_ID'].includes(error.name)) {
+        return reply.code(400).send({
+          ok: false,
+          code: error.name,
+          message: error.message,
+        });
+      }
+      throw error;
+    }
   });
 
   app.post('/system/communications/whatsapp/channels/:channelId/waha/start', systemAccess, async (request, reply) => {

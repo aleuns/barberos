@@ -3,13 +3,13 @@
   "project": "TurnoGestor",
   "epic": "WAHA",
   "status": "DONE",
-  "currentTask": "WAHA-005",
+  "currentTask": "WAHA-006",
   "currentAgent": "Supervisor",
-  "lastUpdate": "2026-08-23T13:23:52-03:00",
+  "lastUpdate": "2026-08-23T11:09:00-03:00",
   "review": "APPROVED",
   "blocked": false,
   "blockReason": null,
-  "next": "WAHA-005 APPROVED (UI de sesiones WAHA en panel system). Siguiente sugerida al Supervisor: WAHA-006 (Piloto). El commit tras APPROVED lo ejecuta el Orchestrator.",
+  "next": "Épica WAHA completa (WAHA-001..006). Supervisor decide próxima tarea/épica o cierre; commit de WAHA-006 a cargo del Orchestrator.",
   "roadmap": [
     {
       "id": "WAHA-001",
@@ -39,7 +39,7 @@
     {
       "id": "WAHA-006",
       "title": "Piloto",
-      "status": "TODO"
+      "status": "DONE"
     }
   ],
   "knownIssues": [
@@ -79,15 +79,15 @@
   ],
   "tests": {
     "focal": {
-      "passed": 7,
+      "passed": 11,
       "failed": 0
     },
     "regression": {
-      "passed": 26,
-      "failed": 0,
-      "knownFailures": 0
+      "passed": 60,
+      "failed": 2,
+      "knownFailures": 2
     },
-    "build": "OK"
+    "build": 0
   },
   "activity": [
     {
@@ -290,6 +290,34 @@
       "at": "2026-08-23T13:23:52-03:00",
       "agent": "Reviewer",
       "action": "Review APPROVED: SystemWhatsAppSessionsPage lista canales provider==='WAHA' desde /channels (shape MaskedWhatsAppChannel verificado), start/qr/status/stop contra endpoints WAHA-004 correctos (POST .../waha/start, GET .../waha/qr, GET .../waha/status, POST .../waha/stop), QR como <img> desde qrDataUrl sin persistir ni loguear, mapeo de errores 401/404/400/503 coherente con sendWahaSessionError (WHATSAPP_CHANNEL_NOT_FOUND→404, WRONG_PROVIDER→400, WAHA_MISSING_CONFIGURATION/SESSION_*_FAILED→503), ruta bajo SuperadminGate + nav en systemConfigurationLinks + link cruzado en Canales. Sin cambios de backend. Verificado por Reviewer: build @barberos/web exit 0, focales 7/7 + nav/regresión 10/10 (SystemMessageEngine + SystemLandingAssistant) verdes. Falla pre-existente de nav (lista desactualizada) corregida en tests. Sin bloqueantes. Commit a cargo del Orchestrator.",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T10:24:27-03:00",
+      "agent": "Orchestrator",
+      "action": "Commit automático 3ca87d0: WAHA-005: UI QR y estado",
+      "from": "DONE",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T13:26:47-03:00",
+      "agent": "Supervisor",
+      "action": "WAHA-006 definido y delegado a Builder: registro de canal WAHA (superadmin, POST /system/communications/whatsapp/channels/waha + createWahaChannel) y runbook del piloto (docs/runbooks/piloto-waha.md). Sin cambios en Meta/embedded-signup.",
+      "from": "DONE",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T11:05:00-03:00",
+      "agent": "Builder",
+      "action": "WAHA-006 implementado: createWahaChannel (provider WAHA, wahaSessionId obligatorio, status NO_CONECTADO, sin phoneNumberId, audit WAHA_CHANNEL_CREATED) + ruta POST /system/communications/whatsapp/channels/waha bajo systemAccess (400 sin/duplicado wahaSessionId, 401/403) + runbook docs/runbooks/piloto-waha.md. Tests: focales 11/11 (4 unit + 7 ruta), regresión superficie 60/62 (2 fallos pre-existentes KI-002 no bloqueantes), build @barberos/api exit 0. Handoff a Reviewer.",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-23T11:09:00-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: createWahaChannel (provider WAHA, wahaSessionId obligatorio/no vacío, dedupe por findFirst, status NO_CONECTADO, phoneNumberId/wabaId null, audit WAHA_CHANNEL_CREATED) correcto y sin reutilizar upsertAccountWhatsAppChannel; ruta POST /system/communications/whatsapp/channels/waha bajo systemAccess (401/403/400 sin-vacío-duplicado/201 + MaskedWhatsAppChannel) consistente con patrones WAHA-004; runbook docs/runbooks/piloto-waha.md completo (instancia+env, registro, QR, webhook X-Api-Key, E2E, divergencias WAHA-003/004). Sin cambios en prisma/ ni en rama Meta/embedded-signup/import-legacy. Verificado por Reviewer: build @barberos/api exit 0, focales 11/11 (4 unit + 7 ruta) verdes, regresión 60/62 con 2 fallos pre-existentes KI-002 no bloqueantes. Sin bloqueantes. Commit a cargo del Orchestrator.",
       "from": "READY_FOR_REVIEW",
       "to": "DONE"
     }

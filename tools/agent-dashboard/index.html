@@ -528,29 +528,47 @@
     );
 
     const regression = tests.regression || {};
-    const knownFailures =
-      regression.knownFailures ?? 0;
+    const failedTotal = Number(regression.failed ?? 0);
+    const knownFailures = Number(regression.knownFailures ?? 0);
+    const newFailed = Math.max(0, failedTotal - knownFailures);
 
-    el.regression.textContent =
-      `${regression.passed ?? 0} passed · ` +
-      `${regression.failed ?? 0} failed` +
-      (
-        knownFailures
-          ? ` · ${knownFailures} known`
-          : ''
-      );
+    const regressionParts = [`${regression.passed ?? 0} passed`];
+    if (newFailed > 0) {
+      regressionParts.push(`${newFailed} new failed`);
+    }
+    if (knownFailures > 0) {
+      regressionParts.push(`${knownFailures} known`);
+    }
+    if (newFailed === 0 && knownFailures === 0) {
+      regressionParts.push('0 failed');
+    }
+
+    el.regression.textContent = regressionParts.join(' · ');
 
     setClass(
       el.regression,
       'value small',
-      (regression.failed ?? 0) > 0
+      newFailed > 0
         ? 'bad'
         : knownFailures > 0
           ? 'warn'
           : 'ok'
     );
 
-    const build = tests.build ?? 'NOT_RUN';
+    // Normalizar tests.build: 0/"0" → PASS, número != 0 → FAIL,
+    // "PASS"/"FAIL" se conservan, ausencia → NOT_RUN.
+    const rawBuild = tests.build;
+    let build = 'NOT_RUN';
+    if (rawBuild == null || rawBuild === '') {
+      build = 'NOT_RUN';
+    } else if (rawBuild === 'PASS' || rawBuild === 'FAIL') {
+      build = rawBuild;
+    } else if (rawBuild === 0 || rawBuild === '0') {
+      build = 'PASS';
+    } else {
+      const num = typeof rawBuild === 'number' ? rawBuild : Number(rawBuild);
+      build = Number.isNaN(num) ? 'NOT_RUN' : num === 0 ? 'PASS' : 'FAIL';
+    }
 
     el.build.textContent = build;
 

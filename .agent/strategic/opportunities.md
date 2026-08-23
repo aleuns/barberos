@@ -5,6 +5,16 @@ sólo las promueve al roadmap tras aprobación/priorización humana.
 
 Máximo 5 abiertas (estado `PROPOSED`).
 
+## Secuencia sugerida de promoción (no vinculante)
+
+Con WAHA-006 (piloto) implementado y en review —la validación real del canal es inminente—, el orden sugerido al priorizar:
+
+1. STRATEGIC-003 (P2 → P1 al escalar el piloto): entrega confiable/anti-bloqueo protege el canal antes de volumen.
+2. STRATEGIC-004 (P1): link de reserva público — motor de activación.
+3. STRATEGIC-007 (P1): cobro online sobre 004 — reserva pagada (baja no-shows).
+4. STRATEGIC-001 (P1): confirmación accionable y ausentismo sobre el canal vivo.
+5. STRATEGIC-006 (P2): packs/abonos una vez que el cobro existe.
+
 ## Plantilla
 
 ### STRATEGIC-XXX — Título
@@ -45,25 +55,6 @@ Máximo 5 abiertas (estado `PROPOSED`).
 - fecha: 2026-08-23
 - origen: corrida Strategist (remaining_tasks=2)
 
-### STRATEGIC-002 — Reactivación automática de clientes inactivos
-
-- id: STRATEGIC-002
-- título: Reactivación automática de clientes inactivos (win-back)
-- problema/oportunidad: el sistema ya sabe quién no vuelve — hay `Cliente`, `Turno` histórico y
-  `Venta` por cuenta — pero no hay ninguna acción sobre esa base. La ventana de 24h de Meta y el
-  costo por conversación hacían inviable el saliente proactivo; WAHA lo remueve. Un segmento
-  "sin turno hace N días" con envío controlado y opt-out convierte datos muertos en facturación.
-- referencia competitiva: el saliente masivo suele ser un add-on pago (o directamente inviable)
-  en plataformas atadas a la API oficial. Con canal propio es una capacidad incluida.
-- impacto esperado: ingreso incremental atribuible por campaña, sin adquisición de clientes nuevos.
-  Es el argumento de upgrade de plan más fuerte que habilita la apuesta WAHA.
-- esfuerzo estimado: M/L — segmentación por inactividad, plantilla por cuenta, ejecución acotada,
-  registro de resultado y opt-out por cliente. Depende de STRATEGIC-003 antes de subir volumen.
-- prioridad sugerida: P2
-- estado: PROPOSED
-- fecha: 2026-08-23
-- origen: corrida Strategist (remaining_tasks=2)
-
 ### STRATEGIC-003 — Entrega confiable y anti-bloqueo del canal WhatsApp
 
 - id: STRATEGIC-003
@@ -79,7 +70,7 @@ Máximo 5 abiertas (estado `PROPOSED`).
   Sin esto, STRATEGIC-002 falla en silencio y erosiona la confianza en el canal.
 - esfuerzo estimado: M — outbox con reintento y backoff, límite por sesión, y estado de entrega
   visible; se apoya en `waha-session.service` y en el registry de providers ya existentes.
-- prioridad sugerida: P2 — pasa a P1 antes de habilitar campañas o cualquier envío masivo.
+- prioridad sugerida: P2 — sube a P1 al aprobarse WAHA-006 y correr la primera sesión real (el canal deja de ser piloto).
 - estado: PROPOSED
 - fecha: 2026-08-23
 - origen: corrida Strategist (remaining_tasks=2)
@@ -106,23 +97,46 @@ Máximo 5 abiertas (estado `PROPOSED`).
 - fecha: 2026-08-23
 - origen: corrida Strategist (remaining_tasks=2)
 
-### STRATEGIC-005 — Tablero de negocio (KPI cockpit) para el Owner
+### STRATEGIC-006 — Packs, abonos y membresías (ingreso recurrente y cobro anticipado)
 
-- id: STRATEGIC-005
-- título: Tablero de negocio — ingresos, ocupación, ticket e inventario
-- problema/oportunidad: el sistema ya persiste `Venta`, `Turno`, `MovimientoInventario` y cuentas
-  corrientes, pero el Owner no tiene una vista que responda "cuánto facturé, cuánta agenda llené,
-  qué servicio rinde y cuánto vale mi stock". Hoy la justificación de la suscripción queda en la
-  memoria del dueño. Un tablero base convierte datos ya persistidos en retención y en argumento de
-  upgrade, sin inventar dominio nuevo.
-- referencia competitiva: el panel de negocio es el segundo pilar de Booksy/Fresha/Naclix.
-  Complementa a STRATEGIC-001 (métrica de ausentismo puntual) con una vista agregada del negocio.
-- impacto esperado: reduce churn al hacer visible el valor y aumenta valor pago (criterios de la
-  visión). Es la vista que un Owner abre todos los días y que sostiene la decisión de renovar.
-- esfuerzo estimado: M — agregaciones de Venta/Turno por período y por profesional/servicio, ocupación
-  de agenda, valor de inventario y ticket promedio; un endpoint de reporte y una pantalla compacta
-  (master-detail, según la política UI anti-páginas-chorizo).
+- id: STRATEGIC-006
+- título: Packs, abonos y membresías (ingreso recurrente y cobro anticipado)
+- problema/oportunidad: el núcleo comercial ya persiste `Venta`, cuentas corrientes y cobros, pero
+  todo se cobra turno a turno: el salón no puede vender un "pack de 10 sesiones" ni una membresía
+  mensual, no hay saldo a favor del cliente ni forma de imputar un turno contra un abono ya pagado.
+  Eso deja fuera el cobro anticipado (mejor caja, menor ausentismo) y una palanca de retención, y
+  obliga a cobrar servicio por servicio.
+- referencia competitiva: Booksy (memberships), Fresha (packages) y Naclix comercializan paquetes y
+  membresías como la primera palanca de retención y cash-flow que activan en un salón.
+- impacto esperado: aumenta valor pago y retención (criterios de la visión): cobro anticipado que
+  refuerza caja, saldo a favor que ancla al cliente al local y reduce no-shows. Reutiliza `Venta`,
+  `MovimientoCuentaCliente` y `createCashMovement`; no inventa dominio nuevo.
+- esfuerzo estimado: M — abono/paquete por cliente con saldo y vencimiento, alta como venta
+  anticipada y descuento del saldo al confirmar/cobrar un turno. Sin migración destructiva; requiere
+  decidir el contrato de vencimiento y no-expiración.
 - prioridad sugerida: P2
 - estado: PROPOSED
 - fecha: 2026-08-23
 - origen: corrida Strategist (remaining_tasks=2)
+
+### STRATEGIC-007 — Cobro online (pasarela de pagos) para reserva y abonos
+
+- id: STRATEGIC-007
+- título: Cobro online — pasarela de pagos (MercadoPago) para reserva y abonos
+- problema/oportunidad: todo cobro es hoy presencial o por cuenta corriente: `Venta` admite métodos
+  de pago mixtos, pero no existe pasarela online. El link de reserva (004) sin cobro es sólo una
+  "solicitud" que el local debe confirmar y que el cliente puede no honrar; los packs (006) no
+  pueden cobrarse a distancia. Una pasarela (p. ej. MercadoPago, dominante en el mercado local)
+  convierte la reserva en "reserva pagada" —baja no-shows— y habilita el cobro anticipado de abonos
+  sin presencia física.
+- referencia competitiva: Booksy, Fresha y Naclix monetizan y anclan al cliente vía pagos online
+  (seña/pago completo); en LATAM, MercadoPago es la puerta de entrada estándar.
+- impacto esperado: desbloquea ventas y aumenta valor pago (criterios de la visión); multiplica el
+  valor de 004 (reserva que se cumple) y de 006 (abono cobrado a distancia). Reutiliza `Venta`,
+  `createCashMovement` y los métodos de pago mixtos ya existentes; no inventa dominio nuevo.
+- esfuerzo estimado: L — integración del proveedor, webhooks de pago, estados y conciliación; un
+  método de pago online nuevo en `Venta`. Requiere decidir política de reembolsos y retención de seña.
+- prioridad sugerida: P1 — secuenciado después de 004 (lo potencia) y antes de cobrar 006 a distancia.
+- estado: PROPOSED
+- fecha: 2026-08-23
+- origen: corrida Strategist (remaining_tasks=1)

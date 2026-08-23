@@ -1315,3 +1315,76 @@ export async function resolveOutgoingWahaRuntimeByChannelId(channelId: string): 
     apiKey: env.WAHA_API_KEY ?? null,
   };
 }
+
+export type CreateWahaChannelInput = {
+  wahaSessionId: string;
+  ownerType?: WhatsAppChannelOwnerType;
+  useCase?: WhatsAppChannelUseCase;
+  accountId?: string | null;
+  barberiaId?: string | null;
+  displayPhoneNumber?: string | null;
+  requestedByUserId: string;
+};
+
+export async function createWahaChannel(input: CreateWahaChannelInput): Promise<MaskedWhatsAppChannel> {
+  const wahaSessionId = input.wahaSessionId.trim();
+  if (!wahaSessionId) {
+    throw buildOperationalError('El wahaSessionId es obligatorio para registrar un canal WAHA.', 'WAHA_CHANNEL_SESSION_ID_REQUIRED');
+  }
+
+  const existing = await prisma.whatsAppChannel.findFirst({
+    where: { wahaSessionId },
+  });
+
+  if (existing) {
+    throw buildOperationalError('Ya existe un canal WhatsApp con ese wahaSessionId.', 'WAHA_CHANNEL_DUPLICATE_SESSION_ID');
+  }
+
+  const ownerType = input.ownerType ?? 'ACCOUNT';
+  const useCase = input.useCase ?? (ownerType === 'PLATFORM' ? 'PLATFORM_COMMERCIAL' : 'TENANT_BOOKING');
+
+  const persisted = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType,
+      useCase,
+      provider: 'WAHA',
+      status: 'NO_CONECTADO',
+      accountId: input.accountId?.trim() || null,
+      barberiaId: input.barberiaId?.trim() || null,
+      wabaId: null,
+      phoneNumberId: null,
+      displayPhoneNumber: input.displayPhoneNumber?.trim() || null,
+      verifiedName: null,
+      connectedAt: null,
+      disconnectedAt: null,
+      webhookSubscribedAt: null,
+      lastError: null,
+      wahaSessionId,
+      wahaInstanceId: null,
+      wahaSessionState: null,
+      metadataJson: {
+        source: 'waha_pilot_registration',
+      },
+    },
+  });
+
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: input.requestedByUserId,
+      action: 'WAHA_CHANNEL_CREATED',
+      entityType: 'WhatsAppChannel',
+      entityId: persisted.id,
+      metadataJson: {
+        provider: 'WAHA',
+        ownerType: persisted.ownerType,
+        useCase: persisted.useCase,
+        accountId: persisted.accountId,
+        barberiaId: persisted.barberiaId,
+        status: persisted.status,
+        wahaSessionId,
+      },
+    },
+  });
+
+  return toMaskedWhatsAppChannel(serializeDatabaseChannel(persisted));
+}
