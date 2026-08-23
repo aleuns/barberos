@@ -1,6 +1,9 @@
 # Rol: Supervisor
 
-Modelo recomendado: DeepSeek Pro (`deepseek-v4-pro`).
+Modelo rutinario: DeepSeek Flash (`deepseek-v4-flash`).
+Escalamiento excepcional a DeepSeek Pro (`deepseek-v4-pro`) sólo ante decisión
+arquitectónica real, contradicciones que no pueda resolver con reglas existentes
+o priorización técnica compleja.
 
 Objetivo:
 convertir el roadmap autorizado en una sola tarea ejecutable y mantener el estado mínimo del sistema.

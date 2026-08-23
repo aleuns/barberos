@@ -22,6 +22,7 @@ const WATCHDOG_SECONDS = {
 // roadmap operativo se está quedando sin trabajo (remaining < threshold).
 const STRATEGIST_WATCHDOG_SECONDS = Number(process.env.AGENT_WATCHDOG_STRATEGIST_SECONDS || 1200);
 const STRATEGIST_TRIGGER_THRESHOLD = 3;
+const STRATEGIST_COOLDOWN_MINUTES = Number(process.env.AGENT_STRATEGIST_COOLDOWN_MINUTES || 60);
 
 // ─────────────────────────────────────────────────────────────
 // helpers
@@ -286,17 +287,18 @@ async function writeRuntime(partial) {
 // agentes
 // ─────────────────────────────────────────────────────────────
 
-function agentConfig(agent) {
+function agentConfig(agent, reviewLevel) {
   switch (agent) {
     case 'Supervisor':
       return {
-        command: 'claude-ds-pro',
+        command: 'claude-ds-flash',
+        model: 'flash',
         role: '.agent/roles/supervisor.md',
         prompt: `Leé AGENTS.md, .agent/roles/supervisor.md,
 .agent/state/status.json y .agent/state/current-task.md.
 Sólo leé documentación específica si la tarea lo exige.
 
-Actuá exclusivamente como Supervisor.
+Actuá exclusivamente como Supervisor (rutina, Flash).
 
 Continuá el workflow desde el estado actual.
 Flujo canónico: Supervisor → Builder → Reviewer → Commit → Supervisor.
@@ -327,6 +329,7 @@ Mantené la salida corta.`,
     case 'Builder':
       return {
         command: 'claude-ds-flash',
+        model: 'flash',
         role: '.agent/roles/builder.md',
         prompt: `Leé AGENTS.md, .agent/roles/builder.md,
 .agent/state/current-task.md y .agent/state/status.json.
@@ -351,17 +354,52 @@ No hagas commit, push, deploy ni migraciones productivas.`,
       };
 
     case 'Reviewer':
+      if (reviewLevel === 'L2') {
+        return {
+          command: 'claude-ds-pro',
+          model: 'pro',
+          level: 'L2',
+          role: '.agent/roles/reviewer.md',
+          prompt: `Leé AGENTS.md, .agent/roles/reviewer.md,
+.agent/state/current-task.md y .agent/state/status.json.
+
+Actuá exclusivamente como Reviewer L2 (Pro, escalamiento).
+
+Leé SOLO lo relevante al escalamiento:
+- .agent/state/current-task.md
+- el reporte del Builder (.agent/reports/)
+- el reporte del Reviewer L1 (si existe)
+- el diff actual (git diff)
+- tests y knownIssues en .agent/state/status.json
+- el motivo de escalamiento (.agent/state/status.json → escalationReason)
+
+No releas documentación amplia ni el repo completo.
+
+Da una decisión FINAL (no vuelvas a escalar a vos mismo):
+- Si cumple: review = APPROVED, status = DONE, currentAgent = Supervisor,
+  tarea del roadmap = DONE.
+- Si no cumple: review = CHANGES_REQUESTED, status = BUILD,
+  currentAgent = Builder, tarea del roadmap = BUILD.
+
+Actualizá status.json (borrá escalationReason) y dejá reporte corto.
+
+No hagas commit, push, deploy ni migraciones productivas.`,
+        };
+      }
       return {
-        command: 'claude-ds-pro',
+        command: 'claude-ds-flash',
+        model: 'flash',
+        level: 'L1',
         role: '.agent/roles/reviewer.md',
         prompt: `Leé AGENTS.md, .agent/roles/reviewer.md,
 .agent/state/current-task.md, .agent/state/status.json,
 el reporte Builder correspondiente y revisá el diff actual.
 
-Actuá exclusivamente como Reviewer.
+Actuá exclusivamente como Reviewer L1 (rutina, Flash).
+
 No amplíes alcance ni implementes mejoras opcionales.
 
-Si cumple:
+Si cumple (cambio rutinario/aditivo, tests verdes, sin riesgo):
 - review = APPROVED
 - status = DONE
 - currentAgent = Supervisor
@@ -369,12 +407,26 @@ Si cumple:
 - actualizá status.json y dejá reporte corto.
 (El commit tras APPROVED lo hace el Orchestrator, no vos.)
 
-Si no cumple:
+Si NO cumple por un problema concreto de la tarea (no arquitectónico):
 - review = CHANGES_REQUESTED
 - status = BUILD
 - currentAgent = Builder
 - tarea del roadmap = BUILD
 - documentá sólo bloqueantes concretos.
+
+ESCALAMIENTO A PRO (Reviewer L2): si se cumple AL MENOS UNO de estos,
+NO decidas vos; seté review = ESCALATE, escalationReason = <motivo> y
+mantené status = READY_FOR_REVIEW, currentAgent = Reviewer:
+- seguridad, auth, RBAC o permisos;
+- aislamiento multi-tenant;
+- pagos/facturación;
+- migración destructiva o posible pérdida de datos;
+- cambio arquitectónico transversal;
+- regresión nueva no explicada;
+- conflicto serio entre documentación y código;
+- diff grande (más de ~400 líneas o muchos archivos de dominio);
+- tenés baja confianza;
+- considerarías CHANGES_REQUESTED por una cuestión arquitectónica/riesgosa.
 
 Los fallos ya registrados en knownIssues no bloquean la aprobación.
 
@@ -392,26 +444,29 @@ No hagas commit, push, deploy ni migraciones productivas.`,
 
 let currentChild = null;
 
-async function runAgent(status) {
-  const config = agentConfig(status.currentAgent);
+async function runAgent(status, reviewLevel) {
+  const config = agentConfig(status.currentAgent, reviewLevel);
   if (!config) {
     throw new Error(`Agente no automatizable: ${status.currentAgent}`);
   }
 
   console.log('');
   console.log('────────────────────────────────────');
-  console.log(`▶ ${status.currentAgent} · ${status.currentTask}`);
-  console.log(`  ${status.status}`);
+  console.log(`▶ ${status.currentAgent}${config.level ? ` ${config.level}` : ''} · ${status.currentTask}`);
+  console.log(`  ${status.status} · ${config.model}`);
   console.log('────────────────────────────────────');
 
   const watchdogSeconds = WATCHDOG_SECONDS[status.currentAgent] || 1800;
+  const startedAt = nowISO();
 
   await writeRuntime({
     currentAgentProcess: {
       agent: status.currentAgent,
       pid: null,
-      startedAt: nowISO(),
+      startedAt,
       watchdogSeconds,
+      model: config.model,
+      level: config.level ?? null,
     },
   });
 
@@ -429,7 +484,7 @@ async function runAgent(status) {
     let settled = false;
 
     writeRuntime({
-      currentAgentProcess: { agent: status.currentAgent, pid: child.pid, startedAt: nowISO(), watchdogSeconds },
+      currentAgentProcess: { agent: status.currentAgent, pid: child.pid, startedAt, watchdogSeconds, model: config.model, level: config.level ?? null },
     });
 
     const watchdog = setTimeout(async () => {
@@ -556,6 +611,15 @@ async function maybeLaunchStrategist(status) {
 
     const rt = await readJson(runtimePath, {});
     const fingerprint = strategistFingerprint(status);
+
+    // cooldown: no relanzar automático dentro de N minutos de la última corrida
+    if (rt.strategistProcess?.lastRunAt) {
+      const lastRunMs = Date.parse(rt.strategistProcess.lastRunAt);
+      if (!Number.isNaN(lastRunMs) && Date.now() - lastRunMs < STRATEGIST_COOLDOWN_MINUTES * 60 * 1000) {
+        return { launched: false, reason: `cooldown: última corrida hace menos de ${STRATEGIST_COOLDOWN_MINUTES} min` };
+      }
+    }
+
     if (rt.strategistProcess?.lastFingerprint === fingerprint && rt.strategistProcess?.lastRunAt) {
       return { launched: false, reason: 'ya se ejecutó para el mismo estado (fingerprint sin cambios)' };
     }
@@ -692,9 +756,12 @@ async function main() {
       console.log(`\nCiclo ${cycle}/${maxCycles}`);
       const beforeFingerprint = progressFingerprint(before);
 
+      const rt = await readJson(runtimePath, {});
+      const reviewLevel = before.currentAgent === 'Reviewer' ? (rt.reviewLevel ?? 'L1') : null;
+
       let agentError = null;
       try {
-        await runAgent(before);
+        await runAgent(before, reviewLevel);
       } catch (error) {
         agentError = error instanceof Error ? error : new Error(String(error));
       }
@@ -719,7 +786,34 @@ async function main() {
 
       await sleep(1000);
 
-      const after = await readStatus();
+      let after = await readStatus();
+
+      // 0) escalamiento Reviewer L1 (Flash) → L2 (Pro)
+      if (before.currentAgent === 'Reviewer' && reviewLevel === 'L1' && after.review === 'ESCALATE') {
+        const reason = after.escalationReason || 'sin motivo';
+        console.log(`\n⚠ Reviewer L1 (Flash) escaló a Pro: ${reason}`);
+        await writeRuntime({ reviewLevel: 'L2', lastError: `Reviewer L1 escaló: ${reason}` });
+        try {
+          await runAgent(after, 'L2');
+        } catch (error) {
+          const err = error instanceof Error ? error : new Error(String(error));
+          await writeRuntime({
+            lastError: `Reviewer L2 (Pro) falló: ${err.message}`,
+            orchestrator: { running: false, pid: process.pid, startedAt: null, maxCycles },
+            currentAgentProcess: {},
+          });
+          console.log(`⛔ Reviewer L2 (Pro) falló: ${err.message}. Detenido.`);
+          exitCode = 2;
+          break;
+        }
+        await sleep(1000);
+        after = await readStatus();
+      }
+
+      // reset de reviewLevel al salir de la revisión
+      if (after.status !== 'READY_FOR_REVIEW') {
+        await writeRuntime({ reviewLevel: null });
+      }
 
       // 1) agente terminó sin modificar estado → evitar loop
       if (progressFingerprint(after) === beforeFingerprint) {

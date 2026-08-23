@@ -583,7 +583,9 @@
     );
 
     el.review.textContent =
-      statusData.review ?? '—';
+      statusData.escalationReason
+        ? `${statusData.review ?? '—'} · escalado: ${statusData.escalationReason}`
+        : statusData.review ?? '—';
 
     setClass(
       el.review,
@@ -592,7 +594,9 @@
         ? 'ok'
         : statusData.review === 'CHANGES_REQUESTED'
           ? 'bad'
-          : ''
+          : statusData.review === 'ESCALATE'
+            ? 'warn'
+            : ''
     );
 
     const blocked = Boolean(statusData.blocked);
@@ -632,6 +636,14 @@
       const parts = [
         processInfo.agent,
       ];
+
+      if (processInfo.model) {
+        parts.push(processInfo.model === 'pro' ? 'Pro' : 'Flash');
+      }
+
+      if (processInfo.level) {
+        parts.push(processInfo.level);
+      }
 
       if (processInfo.pid) {
         parts.push(`PID ${processInfo.pid}`);
