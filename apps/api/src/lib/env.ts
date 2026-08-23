@@ -175,6 +175,8 @@ const envSchema = z.object({
   MARKETING_DISCOVERY_PROVIDER: z.enum(['MOCK', 'GOOGLE_PLACES']).optional(),
   GOOGLE_PLACES_API_KEY: z.string().min(1).optional(),
   GOOGLE_PLACES_BASE_URL: z.string().url().optional(),
+  WAHA_API_URL: z.string().url().optional(),
+  WAHA_API_KEY: z.string().min(1).optional(),
   PLAN_INITIAL_MONTHLY: z.string().optional(),
   PLAN_INITIAL_ANNUAL: z.string().optional(),
   PLAN_PROFESSIONAL_MONTHLY: z.string().optional(),
@@ -296,6 +298,8 @@ export const env = {
   MARKETING_DISCOVERY_PROVIDER: parsedEnv.MARKETING_DISCOVERY_PROVIDER ?? 'MOCK',
   GOOGLE_PLACES_API_KEY: parsedEnv.GOOGLE_PLACES_API_KEY,
   GOOGLE_PLACES_BASE_URL: parsedEnv.GOOGLE_PLACES_BASE_URL ?? 'https://places.googleapis.com/v1',
+  WAHA_API_URL: parsedEnv.WAHA_API_URL,
+  WAHA_API_KEY: parsedEnv.WAHA_API_KEY,
 };
 
 export const envDiagnostics = {

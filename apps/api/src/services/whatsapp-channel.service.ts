@@ -1,5 +1,6 @@
 import { Prisma, WhatsAppChannelOwnerType, WhatsAppChannelStatus, WhatsAppChannelUseCase } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { env } from '../lib/env';
 import { getPublicApiUrl } from '../lib/public-urls';
 import { secretService } from './secret.service';
 import { resolveWhatsAppRuntimeConfig, whatsappSecretKeys } from './whatsapp-config.service';
@@ -28,6 +29,9 @@ export type ResolvedWhatsAppChannel = {
   disconnectedAt: Date | null;
   webhookSubscribedAt: Date | null;
   lastError: string | null;
+  wahaSessionId: string | null;
+  wahaInstanceId: string | null;
+  wahaSessionState: string | null;
   metadataJson: unknown;
   operational: boolean;
   secretEnvironment: string | null;
@@ -39,6 +43,15 @@ export type ResolvedOutgoingWhatsAppRuntime = {
   provider: string;
   phoneNumberId: string;
   accessToken: string;
+};
+
+export type ResolvedOutgoingWahaRuntime = {
+  channel: ResolvedWhatsAppChannel;
+  provider: 'WAHA';
+  sessionId: string;
+  instanceId: string | null;
+  apiUrl: string;
+  apiKey: string | null;
 };
 
 export type MaskedWhatsAppChannel = {
@@ -199,6 +212,9 @@ function buildEmptyLegacyPlatformChannel(config: Awaited<ReturnType<typeof resol
     disconnectedAt: null,
     webhookSubscribedAt: null,
     lastError: config.lastError,
+    wahaSessionId: null,
+    wahaInstanceId: null,
+    wahaSessionState: null,
     metadataJson: {
       legacySource: config.source,
       warningCode: config.warningCode,
@@ -411,6 +427,9 @@ function serializeDatabaseChannel(record: {
   disconnectedAt: Date | null;
   webhookSubscribedAt: Date | null;
   lastError: string | null;
+  wahaSessionId: string | null;
+  wahaInstanceId: string | null;
+  wahaSessionState: string | null;
   metadataJson: unknown;
 }): ResolvedWhatsAppChannel {
   return {
@@ -430,6 +449,9 @@ function serializeDatabaseChannel(record: {
     disconnectedAt: record.disconnectedAt,
     webhookSubscribedAt: record.webhookSubscribedAt,
     lastError: record.lastError,
+    wahaSessionId: record.wahaSessionId,
+    wahaInstanceId: record.wahaInstanceId,
+    wahaSessionState: record.wahaSessionState,
     metadataJson: record.metadataJson,
     operational: record.status === 'CONECTADO' && Boolean(record.phoneNumberId),
     secretEnvironment: buildWhatsAppChannelSecretEnvironment(record.id),
@@ -460,6 +482,9 @@ async function buildLegacyPlatformChannel(): Promise<ResolvedWhatsAppChannel | n
     disconnectedAt: null,
     webhookSubscribedAt: null,
     lastError: config.lastError,
+    wahaSessionId: null,
+    wahaInstanceId: null,
+    wahaSessionState: null,
     metadataJson: {
       legacySource: config.source,
       warningCode: config.warningCode,
@@ -1184,4 +1209,32 @@ export async function resolveOutgoingWhatsAppRuntimeByChannelId(channelId: strin
   }
 
   throw buildOperationalError('El canal institucional no tiene configuración suficiente para enviar mensajes.', 'WHATSAPP_CHANNEL_MISSING_CONFIGURATION');
+}
+
+export async function resolveOutgoingWahaRuntimeByChannelId(channelId: string): Promise<ResolvedOutgoingWahaRuntime> {
+  const channel = await getWhatsAppChannelById(channelId);
+  if (!channel) {
+    throw buildOperationalError('El canal WhatsApp asociado al thread no existe.', 'WHATSAPP_CHANNEL_NOT_FOUND');
+  }
+
+  if (channel.status !== 'CONECTADO') {
+    throw buildOperationalError('El canal WhatsApp WAHA no está activo para enviar mensajes.', 'WHATSAPP_CHANNEL_INACTIVE');
+  }
+
+  if (!channel.wahaSessionId) {
+    throw buildOperationalError('El canal WhatsApp WAHA no tiene sesión configurada.', 'WAHA_MISSING_CONFIGURATION');
+  }
+
+  if (!env.WAHA_API_URL) {
+    throw buildOperationalError('Falta WAHA_API_URL en el entorno para enviar mensajes por WAHA.', 'WAHA_MISSING_CONFIGURATION');
+  }
+
+  return {
+    channel,
+    provider: 'WAHA',
+    sessionId: channel.wahaSessionId,
+    instanceId: channel.wahaInstanceId ?? null,
+    apiUrl: env.WAHA_API_URL,
+    apiKey: env.WAHA_API_KEY ?? null,
+  };
 }

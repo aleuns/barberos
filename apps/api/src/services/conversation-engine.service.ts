@@ -7,7 +7,7 @@ import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { systemSettingsService } from './system-settings.service';
 import { handleAccountWhatsAppBookingAssistantInbound } from './whatsapp-booking-assistant.service';
-import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
+import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
   kind: 'message' | 'status' | 'account_update' | 'raw';
@@ -2405,30 +2405,67 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
     const selectedChannelId = existingThread?.whatsappChannelId ?? null;
 
     if (selectedChannelId) {
-      const runtime = await resolveOutgoingWhatsAppRuntimeByChannelId(selectedChannelId);
-      resolvedChannelOwnerType = runtime.channel.ownerType;
+      const channel = await getWhatsAppChannelById(selectedChannelId);
 
-      if (input.requiredOwnerType && runtime.channel.ownerType !== input.requiredOwnerType) {
-        const error = new Error(input.requiredOwnerType === 'ACCOUNT'
-          ? 'La comunicación requiere un canal ACCOUNT y el thread está asociado al canal institucional.'
-          : 'La comunicación requiere un canal PLATFORM y el thread no está asociado a ese tipo de canal.');
-        error.name = 'WHATSAPP_CHANNEL_OWNER_TYPE_MISMATCH';
+      if (!channel) {
+        const error = new Error('El canal WhatsApp asociado al thread no existe.');
+        error.name = 'WHATSAPP_CHANNEL_NOT_FOUND';
         throw error;
       }
 
-      provider = resolveCommunicationProvider({
-        channel: input.channel,
-        provider: runtime.provider as ConversationProvider,
-      });
-      resolvedWhatsAppRuntimeSource = runtime.source;
-      providerInput = {
-        ...input,
-        provider: runtime.provider as ConversationProvider,
-        whatsappRuntimeOverride: {
-          phoneNumberId: runtime.phoneNumberId,
-          accessToken: runtime.accessToken,
-        },
-      };
+      if (channel.provider === 'WAHA') {
+        const runtime = await resolveOutgoingWahaRuntimeByChannelId(selectedChannelId);
+        resolvedChannelOwnerType = runtime.channel.ownerType;
+
+        if (input.requiredOwnerType && runtime.channel.ownerType !== input.requiredOwnerType) {
+          const error = new Error(input.requiredOwnerType === 'ACCOUNT'
+            ? 'La comunicación requiere un canal ACCOUNT y el thread está asociado al canal institucional.'
+            : 'La comunicación requiere un canal PLATFORM y el thread no está asociado a ese tipo de canal.');
+          error.name = 'WHATSAPP_CHANNEL_OWNER_TYPE_MISMATCH';
+          throw error;
+        }
+
+        provider = resolveCommunicationProvider({
+          channel: input.channel,
+          provider: 'WAHA',
+        });
+        resolvedWhatsAppRuntimeSource = null;
+        providerInput = {
+          ...input,
+          provider: 'WAHA',
+          wahaRuntimeOverride: {
+            sessionId: runtime.sessionId,
+            instanceId: runtime.instanceId,
+            apiUrl: runtime.apiUrl,
+            apiKey: runtime.apiKey,
+          },
+        };
+      } else {
+        const runtime = await resolveOutgoingWhatsAppRuntimeByChannelId(selectedChannelId);
+        resolvedChannelOwnerType = runtime.channel.ownerType;
+
+        if (input.requiredOwnerType && runtime.channel.ownerType !== input.requiredOwnerType) {
+          const error = new Error(input.requiredOwnerType === 'ACCOUNT'
+            ? 'La comunicación requiere un canal ACCOUNT y el thread está asociado al canal institucional.'
+            : 'La comunicación requiere un canal PLATFORM y el thread no está asociado a ese tipo de canal.');
+          error.name = 'WHATSAPP_CHANNEL_OWNER_TYPE_MISMATCH';
+          throw error;
+        }
+
+        provider = resolveCommunicationProvider({
+          channel: input.channel,
+          provider: runtime.provider as ConversationProvider,
+        });
+        resolvedWhatsAppRuntimeSource = runtime.source;
+        providerInput = {
+          ...input,
+          provider: runtime.provider as ConversationProvider,
+          whatsappRuntimeOverride: {
+            phoneNumberId: runtime.phoneNumberId,
+            accessToken: runtime.accessToken,
+          },
+        };
+      }
     } else if (input.requiredOwnerType === 'ACCOUNT') {
       const error = new Error('La comunicación requiere un canal ACCOUNT y el thread no tiene un canal WhatsApp asociado.');
       error.name = 'WHATSAPP_ACCOUNT_CHANNEL_REQUIRED';

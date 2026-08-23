@@ -6,6 +6,13 @@ type WhatsAppRuntimeOverride = {
   accessToken: string;
 };
 
+type WahaRuntimeOverride = {
+  sessionId: string;
+  instanceId?: string | null;
+  apiUrl: string;
+  apiKey?: string | null;
+};
+
 export type ConversationActorKind = 'CLIENTE' | 'PROFESIONAL' | 'OWNER' | 'ADMINISTRATOR' | 'DEVOPS' | 'UNKNOWN';
 export type ConversationChannel = 'WHATSAPP' | 'LANDING_ASSISTANT';
 export type ConversationProvider = 'META_CLOUD' | 'INTERNAL' | 'WAHA';
@@ -29,6 +36,7 @@ export type ConversationSendTextInput = {
   sucursalId?: string | null;
   metadata?: Record<string, unknown> | null;
   whatsappRuntimeOverride?: WhatsAppRuntimeOverride | null;
+  wahaRuntimeOverride?: WahaRuntimeOverride | null;
 };
 
 export type ConversationSendTextResult = {
@@ -126,13 +134,85 @@ const landingAssistantInternalProvider: CommunicationChannelProvider = {
   },
 };
 
+export function toWahaChatId(to: string) {
+  const trimmed = to.trim();
+  if (trimmed.endsWith('@c.us') || trimmed.endsWith('@g.us')) {
+    return trimmed;
+  }
+
+  const digits = trimmed.replace(/\D/g, '');
+  return `${digits}@c.us`;
+}
+
+function buildWahaSendFailedError(rawBody: string) {
+  let parsedMessage: string | null = null;
+  try {
+    const parsed = JSON.parse(rawBody) as { message?: unknown; error?: unknown };
+    parsedMessage = typeof parsed.message === 'string'
+      ? parsed.message
+      : typeof parsed.error === 'string'
+        ? parsed.error
+        : (typeof parsed.error === 'object' && parsed.error !== null
+            ? String((parsed.error as { message?: unknown }).message ?? rawBody)
+            : null);
+  } catch {
+    parsedMessage = null;
+  }
+
+  const message = parsedMessage && parsedMessage.trim().length > 0 ? parsedMessage : rawBody;
+  const error = new Error(message);
+  error.name = 'WAHA_SEND_FAILED';
+  return error;
+}
+
 const wahaProvider: CommunicationChannelProvider = {
   channel: 'WHATSAPP',
   provider: 'WAHA',
-  async sendTextMessage() {
-    const error = new Error('El provider WAHA se implementa en WAHA-002 (envío de texto).');
-    error.name = 'WAHA_NOT_IMPLEMENTED';
-    throw error;
+  async sendTextMessage(input) {
+    if (!input.wahaRuntimeOverride) {
+      const error = new Error('Falta configuración WAHA para enviar el mensaje. Se requiere wahaRuntimeOverride.');
+      error.name = 'WAHA_MISSING_CONFIGURATION';
+      throw error;
+    }
+
+    const { apiUrl, sessionId, apiKey } = input.wahaRuntimeOverride;
+    const chatId = toWahaChatId(input.to);
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (apiKey) {
+      headers['X-Api-Key'] = apiKey;
+    }
+
+    const response = await fetch(`${apiUrl}/api/sendText`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        session: sessionId,
+        chatId,
+        text: input.text,
+      }),
+    });
+
+    if (!response.ok) {
+      const rawBody = await response.text();
+      throw buildWahaSendFailedError(rawBody);
+    }
+
+    const body = await response.json() as {
+      id?: string | null;
+      message?: { id?: string | null };
+      key?: { remoteJid?: string | null };
+    };
+
+    return {
+      channel: 'WHATSAPP',
+      provider: 'WAHA',
+      accepted: true,
+      externalMessageId: body.id ?? body.message?.id ?? null,
+      externalRecipientId: body.key?.remoteJid ?? chatId,
+    };
   },
 };
 
