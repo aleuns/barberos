@@ -1,29 +1,25 @@
-# Oportunidades estratégicas
+# Oportunidades estratégicas (backlog)
 
-Máximo 5 abiertas.
+Backlog de propuestas del Strategist. No son tareas ejecutables: el Supervisor
+sólo las promueve al roadmap tras aprobación/priorización humana.
+
+Máximo 5 abiertas (estado `PROPOSED`).
 
 ## Plantilla
 
 ### STRATEGIC-XXX — Título
 
-Estado: CANDIDATO
-Origen: Naclix / otro competidor / feedback / métricas
+- id: STRATEGIC-XXX
+- título:
+- problema/oportunidad:
+- referencia competitiva: Naclix / otro / —
+- impacto esperado:
+- esfuerzo estimado:
+- prioridad sugerida: P1 / P2 / P3
+- estado: PROPOSED
+- fecha:
+- origen: corrida Strategist (remaining_tasks=N)
 
-Qué hace bien:
+## Oportunidades
 
-Qué hace mal:
-
-Estado actual de TurnoGestor:
-
-Gap:
-
-Cómo igualar:
-
-Cómo superar:
-
-Impacto:
-
-Esfuerzo:
-
-Recomendación:
-PROMOVER / MANTENER / DESCARTAR
+<!-- Las propuestas del Strategist se agregan debajo, una por sección. -->

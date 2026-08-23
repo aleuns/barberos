@@ -18,6 +18,11 @@ const WATCHDOG_SECONDS = {
   Reviewer: Number(process.env.AGENT_WATCHDOG_REVIEWER_SECONDS || 900),
 };
 
+// Strategist: se lanza de forma automática y NO bloqueante cuando el
+// roadmap operativo se está quedando sin trabajo (remaining < threshold).
+const STRATEGIST_WATCHDOG_SECONDS = Number(process.env.AGENT_WATCHDOG_STRATEGIST_SECONDS || 1200);
+const STRATEGIST_TRIGGER_THRESHOLD = 3;
+
 // ─────────────────────────────────────────────────────────────
 // helpers
 // ─────────────────────────────────────────────────────────────
@@ -171,7 +176,7 @@ async function autoCommit(status) {
     return { ok: false, humanDecision: false, error: `git status falló: ${porc.stderr || porc.status}` };
   }
 
-  const lines = porc.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = porc.stdout.split('\n').filter((l) => l.length > 0);
   if (lines.length === 0) {
     return { ok: true, committed: false, reason: 'working tree limpio, nada para commitear' };
   }
@@ -267,6 +272,7 @@ async function writeRuntime(partial) {
     schemaVersion: 1,
     orchestrator: { running: true, pid: process.pid, startedAt: current.orchestrator?.startedAt ?? nowISO(), maxCycles },
     currentAgentProcess: {},
+    strategistProcess: {},
     lastCycle: {},
     lastError: null,
     ...current,
@@ -298,8 +304,13 @@ Flujo canónico: Supervisor → Builder → Reviewer → Commit → Supervisor.
 Si la tarea anterior está DONE:
 - si quedan tareas del roadmap, definí la siguiente autorizada
   y dejala lista para Builder (status=BUILD, currentAgent=Builder);
-- si TODAS están DONE, cerrá la épica (status=EPIC_DONE,
-  currentAgent=null, next=null) y no inventes tareas nuevas.
+- si TODAS están DONE:
+  - revisá .agent/strategic/opportunities.md;
+  - si hay oportunidades PROPOSED pendientes → status=HUMAN_DECISION,
+    currentAgent=null, next="esperando priorización/promoción del
+    backlog estratégico" (no uses EPIC_DONE);
+  - no inventes tareas nuevas; usá EPIC_DONE sólo si la épica está
+    realmente terminada y no hay backlog estratégico pendiente.
 
 Actualizá current-task.md y status.json (schema canónico).
 
@@ -461,6 +472,170 @@ function killChild(signal) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Strategist (auto, no bloqueante)
+// ─────────────────────────────────────────────────────────────
+
+let strategistChild = null;
+
+function countRemaining(status) {
+  const active = new Set(['TODO', 'BUILD', 'READY_FOR_REVIEW']);
+  return (status.roadmap || []).filter((r) => active.has(r.status)).length;
+}
+
+async function countOpenOpportunities() {
+  try {
+    const raw = await readFile(path.join(repoRoot, '.agent', 'strategic', 'opportunities.md'), 'utf8');
+    return (raw.match(/estado:\s*PROPOSED/gi) || []).length;
+  } catch {
+    return 0;
+  }
+}
+
+function strategistFingerprint(status) {
+  const roadmapStates = (status.roadmap || []).map((r) => `${r.id}:${r.status}`).join(',');
+  const head = (runGit(['rev-parse', '--short', 'HEAD']).stdout || '').trim();
+  return JSON.stringify({ roadmapStates, remaining: countRemaining(status), head });
+}
+
+function strategistConfig() {
+  return {
+    command: 'claude-ds-pro',
+    role: '.agent/roles/strategist.md',
+    prompt: `Leé AGENTS.md, .agent/roles/strategist.md,
+.agent/state/status.json, .agent/state/roadmap.md y .agent/strategic/.
+
+Actuá exclusivamente como Strategist (no bloqueante, paralelo al loop operativo).
+
+Proponé oportunidades estratégicas en el backlog, NO en el roadmap.
+
+Escribí SÓLO en:
+- .agent/strategic/opportunities.md (backlog estratégico)
+- .agent/reports/YYYY-MM-DD_strategist.md (reporte corto)
+
+No modifiques código de producto, .agent/state/status.json ni .agent/state/roadmap.md.
+No crees tareas ejecutables. No hagas commit, push, deploy ni migraciones.
+
+Límites: máximo 3 oportunidades nuevas; si ya hay 5 abiertas (PROPOSED),
+primero fusioná o descartá antes de agregar nuevas.
+
+Mantené la salida corta.`,
+  };
+}
+
+async function strategistIsRunning() {
+  const rt = await readJson(runtimePath, {});
+  const sp = rt.strategistProcess;
+  return Boolean(sp && sp.status === 'RUNNING' && sp.pid && pidAlive(sp.pid));
+}
+
+async function maybeLaunchStrategist(status) {
+  try {
+    const remaining = countRemaining(status);
+
+    if (remaining >= STRATEGIST_TRIGGER_THRESHOLD) {
+      return { launched: false, reason: `remaining_tasks=${remaining} (>= ${STRATEGIST_TRIGGER_THRESHOLD})` };
+    }
+
+    if (await strategistIsRunning()) {
+      return { launched: false, reason: 'strategist ya en ejecución' };
+    }
+
+    const rt = await readJson(runtimePath, {});
+    const fingerprint = strategistFingerprint(status);
+    if (rt.strategistProcess?.lastFingerprint === fingerprint && rt.strategistProcess?.lastRunAt) {
+      return { launched: false, reason: 'ya se ejecutó para el mismo estado (fingerprint sin cambios)' };
+    }
+
+    const config = strategistConfig();
+    const watchdogSeconds = STRATEGIST_WATCHDOG_SECONDS;
+    const openOpportunities = await countOpenOpportunities();
+
+    const child = spawn(config.command, ['-p', config.prompt], {
+      cwd: repoRoot,
+      stdio: 'ignore',
+      env: { ...process.env, CLAUDE_CODE_MAX_CONTEXT_TOKENS: CONTEXT_TOKENS },
+    });
+    strategistChild = child;
+
+    await writeRuntime({
+      strategistProcess: {
+        status: 'RUNNING',
+        pid: child.pid,
+        startedAt: nowISO(),
+        lastRunAt: null,
+        lastTriggerReason: `remaining_tasks=${remaining}`,
+        lastFingerprint: fingerprint,
+        watchdogSeconds,
+        openOpportunities,
+      },
+    });
+
+    console.log(`\n♟ Strategist lanzado (remaining_tasks=${remaining}, open=${openOpportunities}) PID ${child.pid} — no bloqueante`);
+
+    const watchdog = setTimeout(async () => {
+      if (!pidAlive(child.pid)) return;
+      try { child.kill('SIGTERM'); } catch {}
+      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000);
+      const prev = (await readJson(runtimePath, {})).strategistProcess || {};
+      await writeRuntime({
+        strategistProcess: {
+          ...prev,
+          status: 'FAILED',
+          pid: null,
+          lastRunAt: nowISO(),
+          lastError: `Strategist superó el watchdog de ${watchdogSeconds}s`,
+        },
+      });
+    }, watchdogSeconds * 1000);
+
+    child.on('error', async (error) => {
+      clearTimeout(watchdog);
+      strategistChild = null;
+      const prev = (await readJson(runtimePath, {})).strategistProcess || {};
+      await writeRuntime({
+        strategistProcess: {
+          ...prev,
+          status: 'FAILED',
+          pid: null,
+          lastRunAt: nowISO(),
+          lastError: `Strategist no pudo iniciar: ${error.message}`,
+        },
+      });
+    });
+
+    child.on('exit', async (code) => {
+      clearTimeout(watchdog);
+      strategistChild = null;
+      const prev = (await readJson(runtimePath, {})).strategistProcess || {};
+      await writeRuntime({
+        strategistProcess: {
+          ...prev,
+          status: code === 0 ? 'IDLE' : 'FAILED',
+          pid: null,
+          lastRunAt: nowISO(),
+          lastError: code === 0 ? null : `Strategist exit ${code}`,
+          openOpportunities: await countOpenOpportunities(),
+        },
+      });
+    });
+
+    return { launched: true, reason: `remaining_tasks=${remaining}`, pid: child.pid };
+  } catch (error) {
+    return { launched: false, reason: `error: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+function killStrategist(signal) {
+  if (strategistChild && strategistChild.pid) {
+    try {
+      strategistChild.kill(signal);
+    } catch {
+      // ya terminó
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
 // main
 // ─────────────────────────────────────────────────────────────
 
@@ -475,9 +650,17 @@ async function main() {
   await writeRuntime({
     orchestrator: { running: true, pid: process.pid, startedAt: nowISO(), maxCycles },
     currentAgentProcess: {},
+    strategistProcess: {},
     lastCycle: {},
     lastError: null,
   });
+
+  // al iniciar, evaluar si corresponde lanzar el Strategist (remaining < threshold)
+  const initialStatus = await readStatus();
+  const strategistStart = await maybeLaunchStrategist(initialStatus);
+  if (!strategistStart.launched) {
+    console.log(`♟ Strategist no lanzado al iniciar: ${strategistStart.reason}`);
+  }
 
   let exitCode = 0;
   let cycle = 1;
@@ -590,6 +773,12 @@ async function main() {
         }
       }
 
+      // 3.5) tras un commit aprobado, evaluar lanzar Strategist si quedan pocas tareas
+      const strategistAfter = await maybeLaunchStrategist(after);
+      if (strategistAfter.launched) {
+        console.log(`♟ Strategist: ${strategistAfter.reason}`);
+      }
+
       // 4) detenerse si el nuevo estado requiere intervención humana
       const newStopReason = shouldStop(after);
       if (newStopReason) {
@@ -619,8 +808,10 @@ async function main() {
 async function shutdown(signal) {
   console.log(`\nRecibido ${signal}. Terminando proceso hijo y liberando lock…`);
   killChild('SIGTERM');
+  killStrategist('SIGTERM');
   await sleep(2000);
   killChild('SIGKILL');
+  killStrategist('SIGKILL');
   await releaseLock();
   process.exit(128 + (signal === 'SIGINT' ? 2 : 15));
 }

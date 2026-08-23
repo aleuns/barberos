@@ -4,228 +4,857 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TurnoGestor AI Control</title>
+
   <style>
-    :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color-scheme: dark; }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #111; color: #eee; }
-    main { max-width: 1180px; margin: 0 auto; padding: 28px; }
-    h1 { margin: 0 0 4px; font-size: 26px; }
-    .muted { color: #999; font-size: 13px; }
-    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 22px 0; }
-    .card { background: #1b1b1b; border: 1px solid #2b2b2b; border-radius: 12px; padding: 16px; }
-    .label { font-size: 12px; color: #999; text-transform: uppercase; letter-spacing: .06em; }
-    .value { font-size: 20px; margin-top: 6px; word-break: break-word; }
-    .value.small { font-size: 15px; }
-    .progress { height: 10px; background: #2b2b2b; border-radius: 999px; overflow: hidden; margin-top: 8px; }
-    .progress > div { height: 100%; background: #d6d6d6; transition: width .4s; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #2b2b2b; vertical-align: top; }
-    th { color: #999; font-size: 12px; font-weight: 600; }
-    td { font-size: 14px; }
-    .status { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .ok { color: #9bd18b; }
-    .bad { color: #f08c8c; }
-    .warn { color: #e8c97a; }
-    .section { margin-top: 22px; }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-family: ui-monospace, monospace; border: 1px solid #333; }
-    .pill.DONE { color: #9bd18b; border-color: #3d5a3d; }
-    .pill.BUILD { color: #e8c97a; border-color: #5a5230; }
-    .pill.READY_FOR_REVIEW { color: #9ab8e8; border-color: #33465a; }
-    .pill.TODO { color: #999; }
-    @media (max-width: 800px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    :root {
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #111;
+      color: #eee;
+    }
+
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px;
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 26px;
+    }
+
+    code,
+    .status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .muted {
+      color: #999;
+      font-size: 13px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 22px 0;
+    }
+
+    .card {
+      background: #1b1b1b;
+      border: 1px solid #2b2b2b;
+      border-radius: 12px;
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .label {
+      font-size: 12px;
+      color: #999;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .value {
+      font-size: 20px;
+      margin-top: 6px;
+      word-break: break-word;
+    }
+
+    .value.small {
+      font-size: 15px;
+    }
+
+    .progress {
+      height: 10px;
+      background: #2b2b2b;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .progress > div {
+      height: 100%;
+      width: 0;
+      background: #d6d6d6;
+      transition: width 0.4s ease;
+    }
+
+    .section {
+      margin-top: 22px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid #2b2b2b;
+      vertical-align: top;
+    }
+
+    th {
+      color: #999;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    td {
+      font-size: 14px;
+    }
+
+    .ok {
+      color: #9bd18b;
+    }
+
+    .bad {
+      color: #f08c8c;
+    }
+
+    .warn {
+      color: #e8c97a;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      border: 1px solid #333;
+      white-space: nowrap;
+    }
+
+    .pill.DONE,
+    .pill.EPIC_DONE {
+      color: #9bd18b;
+      border-color: #3d5a3d;
+    }
+
+    .pill.BUILD {
+      color: #e8c97a;
+      border-color: #5a5230;
+    }
+
+    .pill.READY_FOR_REVIEW {
+      color: #9ab8e8;
+      border-color: #33465a;
+    }
+
+    .pill.BLOCKED,
+    .pill.HUMAN_DECISION {
+      color: #f08c8c;
+      border-color: #653737;
+    }
+
+    .pill.TODO,
+    .pill.PAUSED {
+      color: #999;
+    }
+
+    .footer {
+      margin-top: 18px;
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      main {
+        padding: 18px;
+      }
+
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      table {
+        display: block;
+        overflow-x: auto;
+      }
+    }
   </style>
 </head>
+
 <body>
 <main>
   <h1>TurnoGestor AI Control</h1>
-  <div class="muted">Dashboard read-only · estado lógico en <code>.agent/state/status.json</code> · runtime en <code>.agent/state/runtime.json</code></div>
+
+  <div class="muted">
+    Dashboard read-only · estado lógico en
+    <code>.agent/state/status.json</code>
+    · runtime en
+    <code>.agent/state/runtime.json</code>
+  </div>
 
   <div class="grid">
-    <div class="card"><div class="label">Epic</div><div id="epic" class="value">—</div></div>
-    <div class="card"><div class="label">Estado</div><div id="status" class="value">—</div></div>
-    <div class="card"><div class="label">Agente lógico</div><div id="agent" class="value">—</div></div>
-    <div class="card"><div class="label">Tarea</div><div id="task" class="value small">—</div></div>
+    <div class="card">
+      <div class="label">Epic</div>
+      <div id="epic" class="value">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Estado</div>
+      <div id="status" class="value">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Agente lógico</div>
+      <div id="agent" class="value">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Tarea</div>
+      <div id="task" class="value small">—</div>
+    </div>
   </div>
 
   <div class="card">
     <div class="label">Progreso (derivado del roadmap)</div>
     <div id="progressText" class="value">0%</div>
-    <div class="progress"><div id="progressBar" style="width:0%"></div></div>
+    <div class="progress">
+      <div id="progressBar"></div>
+    </div>
   </div>
 
   <div class="grid">
-    <div class="card"><div class="label">Agente en ejecución</div><div id="proc" class="value small">—</div></div>
-    <div class="card"><div class="label">Orchestrator</div><div id="orch" class="value small">—</div></div>
-    <div class="card"><div class="label">Build</div><div id="build" class="value">—</div></div>
-    <div class="card"><div class="label">Review</div><div id="review" class="value">—</div></div>
+    <div class="card">
+      <div class="label">Agente en ejecución</div>
+      <div id="proc" class="value small">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Orchestrator</div>
+      <div id="orch" class="value small">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Build</div>
+      <div id="build" class="value">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Review</div>
+      <div id="review" class="value">—</div>
+    </div>
   </div>
 
   <div class="grid">
-    <div class="card"><div class="label">Tests focales</div><div id="focal" class="value small">—</div></div>
-    <div class="card"><div class="label">Regresiones</div><div id="regression" class="value small">—</div></div>
-    <div class="card"><div class="label">Bloqueado</div><div id="blocked" class="value small">—</div></div>
-    <div class="card"><div class="label">Última actividad</div><div id="age" class="value small">—</div></div>
+    <div class="card">
+      <div class="label">Tests focales</div>
+      <div id="focal" class="value small">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Regresiones</div>
+      <div id="regression" class="value small">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Bloqueado</div>
+      <div id="blocked" class="value small">—</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Última actividad</div>
+      <div id="age" class="value small">—</div>
+    </div>
   </div>
 
   <section class="section card">
     <div class="label">Siguiente</div>
-    <div id="next" class="value small" style="font-size:14px">—</div>
+    <div id="next" class="value small">—</div>
+  </section>
+
+  <section class="section card">
+    <div class="label">Strategist</div>
+    <div id="strategist" class="value small">—</div>
+    <div id="strategistMeta" class="muted" style="margin-top:6px"></div>
   </section>
 
   <section class="section card">
     <div class="label">Known issues</div>
+
     <table>
-      <thead><tr><th>ID</th><th>Issue</th><th>Impacto</th><th>Estado</th></tr></thead>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Issue</th>
+          <th>Impacto</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
       <tbody id="knownIssues"></tbody>
     </table>
   </section>
 
   <section class="section card">
     <div class="label">Roadmap</div>
+
     <table>
-      <thead><tr><th>ID</th><th>Item</th><th>Estado</th></tr></thead>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Item</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
       <tbody id="roadmap"></tbody>
     </table>
   </section>
 
   <section class="section card">
     <div class="label">Actividad reciente</div>
+
     <table>
-      <thead><tr><th>Hora</th><th>Agente</th><th>Evento</th></tr></thead>
+      <thead>
+        <tr>
+          <th>Hora</th>
+          <th>Agente</th>
+          <th>Evento</th>
+        </tr>
+      </thead>
       <tbody id="activity"></tbody>
     </table>
   </section>
 
-  <div class="muted" style="margin-top:18px">Última actualización: <span id="updated">—</span></div>
+  <div class="footer muted">
+    <div>
+      Última actualización:
+      <span id="updated">—</span>
+    </div>
+
+    <div>
+      Último refresh:
+      <span id="refreshed">—</span>
+    </div>
+
+    <div id="dashboardError" class="bad"></div>
+  </div>
 </main>
+
 <script>
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const $ = (id) => document.getElementById(id);
 
-function ago(iso) {
-  if (!iso) return '—';
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return iso;
-  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
+  const el = {
+    epic: $('epic'),
+    status: $('status'),
+    agent: $('agent'),
+    task: $('task'),
+    progressText: $('progressText'),
+    progressBar: $('progressBar'),
+    proc: $('proc'),
+    orch: $('orch'),
+    build: $('build'),
+    review: $('review'),
+    focal: $('focal'),
+    regression: $('regression'),
+    blocked: $('blocked'),
+    age: $('age'),
+    next: $('next'),
+    strategist: $('strategist'),
+    strategistMeta: $('strategistMeta'),
+    knownIssues: $('knownIssues'),
+    roadmap: $('roadmap'),
+    activity: $('activity'),
+    updated: $('updated'),
+    refreshed: $('refreshed'),
+    dashboardError: $('dashboardError'),
+  };
 
-function duration(from, to) {
-  if (!from) return '—';
-  const a = Date.parse(from), b = to ? Date.parse(to) : Date.now();
-  if (Number.isNaN(a) || Number.isNaN(b)) return '—';
-  const s = Math.max(0, Math.floor((b - a) / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-}
+  function escapeHtml(value) {
+    return String(value ?? '').replace(
+      /[&<>"]/g,
+      (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+      })[char]
+    );
+  }
 
-async function load() {
-  const [sr, rr] = await Promise.all([
-    fetch('/api/status', { cache: 'no-store' }).then((r) => r.json()),
-    fetch('/api/runtime', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-  ]);
-  const s = sr || {};
-  const r = rr || {};
+  function secondsBetween(from, to = Date.now()) {
+    if (!from) return null;
 
-  epic.textContent = s.epic ?? '—';
-  status.textContent = s.status ?? '—';
-  agent.textContent = s.currentAgent ?? '—';
-  task.textContent = s.currentTask ?? '—';
+    const start = Date.parse(from);
 
-  const roadmap = s.roadmap || [];
-  const done = roadmap.filter((x) => x.status === 'DONE').length;
-  const total = roadmap.length;
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  progressText.textContent = `${pct}% (${done}/${total})`;
-  progressBar.style.width = `${pct}%`;
+    if (Number.isNaN(start)) {
+      return null;
+    }
 
-  const proc = r.currentAgentProcess || {};
-  proc.textContent = proc.agent
-    ? `${proc.agent}${proc.pid ? ' · PID ' + proc.pid : ''}${proc.startedAt ? ' · ' + duration(proc.startedAt) : ''}`
-    : '—';
+    return Math.max(
+      0,
+      Math.floor((to - start) / 1000)
+    );
+  }
 
-  const orch = r.orchestrator || {};
-  orch.textContent = orch.running
-    ? `corriendo${orch.pid ? ' · PID ' + orch.pid : ''}${orch.startedAt ? ' · ' + duration(orch.startedAt) : ''}`
-    : 'detenido';
+  function formatDurationSeconds(seconds) {
+    if (seconds == null) return '—';
 
-  build.textContent = s.tests?.build ?? '—';
-  build.className = 'value ' + (s.tests?.build === 'PASS' ? 'ok' : s.tests?.build === 'FAIL' ? 'bad' : '');
+    if (seconds < 60) {
+      return `${seconds}s`;
+    }
 
-  review.textContent = s.review ?? '—';
+    if (seconds < 3600) {
+      const minutes = Math.floor(seconds / 60);
+      const remaining = seconds % 60;
+      return `${minutes}m ${remaining}s`;
+    }
 
-  const f = s.tests?.focal || {};
-  focal.textContent = `${f.passed ?? 0} passed · ${f.failed ?? 0} failed`;
+    if (seconds < 86400) {
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      return `${hours}h ${minutes}m`;
+    }
 
-  const g = s.tests?.regression || {};
-  const kn = g.knownFailures ?? 0;
-  regression.textContent = `${g.passed ?? 0} passed · ${g.failed ?? 0} failed${kn ? ' · ' + kn + ' known' : ''}`;
-  regression.className = 'value small ' + ((g.failed ?? 0) > 0 ? 'bad' : 'ok');
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
 
-  blocked.textContent = s.blocked ? (s.blockReason || 'Sí') : 'No';
-  blocked.className = 'value small ' + (s.blocked ? 'bad' : 'ok');
+    return `${days}d ${hours}h`;
+  }
 
-  age.textContent = s.lastUpdate ? `${ago(s.lastUpdate)}` : '—';
-  next.textContent = s.next ?? '—';
-  updated.textContent = s.lastUpdate ?? '—';
+  function ago(iso) {
+    const seconds = secondsBetween(iso);
 
-  knownIssues.innerHTML = '';
-  const issues = s.knownIssues || [];
-  if (!issues.length) {
-    knownIssues.innerHTML = '<tr><td colspan="4" class="muted">Sin known issues</td></tr>';
-  } else {
-    for (const k of issues) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td class="status">${esc(k.id)}</td><td><strong>${esc(k.title)}</strong><br><span class="muted">${esc(k.symptom)}</span></td><td class="status">${esc(k.impact)}</td><td class="status">${esc(k.status)}</td>`;
-      knownIssues.appendChild(tr);
+    if (seconds == null) {
+      return iso || '—';
+    }
+
+    if (seconds < 60) {
+      return `${seconds}s`;
+    }
+
+    if (seconds < 3600) {
+      return `${Math.floor(seconds / 60)}m`;
+    }
+
+    if (seconds < 86400) {
+      return `${Math.floor(seconds / 3600)}h`;
+    }
+
+    return `${Math.floor(seconds / 86400)}d`;
+  }
+
+  function duration(from) {
+    return formatDurationSeconds(
+      secondsBetween(from)
+    );
+  }
+
+  async function fetchJson(url, fallback = {}) {
+    try {
+      const response = await fetch(url, {
+        cache: 'no-store',
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          `${url}: HTTP ${response.status}`
+        );
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error(error);
+      return fallback;
     }
   }
 
-  roadmapEl.innerHTML = '';
-  for (const item of roadmap) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td class="status">${esc(item.id)}</td><td>${esc(item.title)}</td><td><span class="pill ${esc(item.status)}">${esc(item.status)}</span></td>`;
-    roadmapEl.appendChild(tr);
+  function setClass(element, baseClass, state) {
+    element.className = baseClass;
+
+    if (state) {
+      element.classList.add(state);
+    }
   }
 
-  activityEl.innerHTML = '';
-  const events = [...(s.activity || [])].slice(-12).reverse();
-  if (!events.length) {
-    activityEl.innerHTML = '<tr><td colspan="3" class="muted">Sin actividad registrada todavía</td></tr>';
-  } else {
+  function renderStatus(statusData) {
+    el.epic.textContent = statusData.epic ?? '—';
+    el.status.textContent = statusData.status ?? '—';
+    el.agent.textContent = statusData.currentAgent ?? '—';
+    el.task.textContent = statusData.currentTask ?? '—';
+
+    const roadmap = Array.isArray(statusData.roadmap)
+      ? statusData.roadmap
+      : [];
+
+    const done = roadmap.filter(
+      (item) => item.status === 'DONE'
+    ).length;
+
+    const total = roadmap.length;
+
+    const pct = total
+      ? Math.round((done / total) * 100)
+      : 0;
+
+    el.progressText.textContent =
+      `${pct}% (${done}/${total})`;
+
+    el.progressBar.style.width =
+      `${Math.min(100, Math.max(0, pct))}%`;
+
+    const tests = statusData.tests || {};
+
+    const focal = tests.focal || {};
+    el.focal.textContent =
+      `${focal.passed ?? 0} passed · ${focal.failed ?? 0} failed`;
+
+    setClass(
+      el.focal,
+      'value small',
+      (focal.failed ?? 0) > 0 ? 'bad' : 'ok'
+    );
+
+    const regression = tests.regression || {};
+    const knownFailures =
+      regression.knownFailures ?? 0;
+
+    el.regression.textContent =
+      `${regression.passed ?? 0} passed · ` +
+      `${regression.failed ?? 0} failed` +
+      (
+        knownFailures
+          ? ` · ${knownFailures} known`
+          : ''
+      );
+
+    setClass(
+      el.regression,
+      'value small',
+      (regression.failed ?? 0) > 0
+        ? 'bad'
+        : knownFailures > 0
+          ? 'warn'
+          : 'ok'
+    );
+
+    const build = tests.build ?? 'NOT_RUN';
+
+    el.build.textContent = build;
+
+    setClass(
+      el.build,
+      'value',
+      build === 'PASS'
+        ? 'ok'
+        : build === 'FAIL'
+          ? 'bad'
+          : 'warn'
+    );
+
+    el.review.textContent =
+      statusData.review ?? '—';
+
+    setClass(
+      el.review,
+      'value',
+      statusData.review === 'APPROVED'
+        ? 'ok'
+        : statusData.review === 'CHANGES_REQUESTED'
+          ? 'bad'
+          : ''
+    );
+
+    const blocked = Boolean(statusData.blocked);
+
+    el.blocked.textContent =
+      blocked
+        ? statusData.blockReason || 'Sí'
+        : 'No';
+
+    setClass(
+      el.blocked,
+      'value small',
+      blocked ? 'bad' : 'ok'
+    );
+
+    el.age.textContent =
+      statusData.lastUpdate
+        ? `${ago(statusData.lastUpdate)}`
+        : '—';
+
+    el.next.textContent =
+      statusData.next ?? '—';
+
+    el.updated.textContent =
+      statusData.lastUpdate ?? '—';
+
+    renderKnownIssues(statusData.knownIssues || []);
+    renderRoadmap(roadmap);
+    renderActivity(statusData.activity || []);
+  }
+
+  function renderRuntime(runtimeData) {
+    const processInfo =
+      runtimeData.currentAgentProcess || {};
+
+    if (processInfo.agent) {
+      const parts = [
+        processInfo.agent,
+      ];
+
+      if (processInfo.pid) {
+        parts.push(`PID ${processInfo.pid}`);
+      }
+
+      if (processInfo.startedAt) {
+        parts.push(duration(processInfo.startedAt));
+      }
+
+      el.proc.textContent =
+        parts.join(' · ');
+
+      setClass(
+        el.proc,
+        'value small',
+        'ok'
+      );
+    } else {
+      el.proc.textContent = '—';
+      setClass(el.proc, 'value small', '');
+    }
+
+    const orchestratorInfo =
+      runtimeData.orchestrator || {};
+
+    if (orchestratorInfo.running) {
+      const parts = ['corriendo'];
+
+      if (orchestratorInfo.pid) {
+        parts.push(
+          `PID ${orchestratorInfo.pid}`
+        );
+      }
+
+      if (orchestratorInfo.startedAt) {
+        parts.push(
+          duration(orchestratorInfo.startedAt)
+        );
+      }
+
+      el.orch.textContent =
+        parts.join(' · ');
+
+      setClass(
+        el.orch,
+        'value small',
+        'ok'
+      );
+    } else {
+      el.orch.textContent = 'detenido';
+
+      setClass(
+        el.orch,
+        'value small',
+        'warn'
+      );
+    }
+
+    if (runtimeData.lastError) {
+      el.dashboardError.textContent =
+        `Runtime: ${runtimeData.lastError}`;
+    }
+  }
+
+  function renderStrategist(runtimeData) {
+    const sp = runtimeData.strategistProcess || {};
+    const status = sp.status || 'IDLE';
+
+    const parts = [status];
+
+    if (sp.pid) {
+      parts.push(`PID ${sp.pid}`);
+    }
+
+    if (sp.startedAt && status === 'RUNNING') {
+      parts.push(duration(sp.startedAt));
+    }
+
+    el.strategist.textContent = parts.join(' · ');
+
+    setClass(
+      el.strategist,
+      'value small',
+      status === 'RUNNING'
+        ? 'ok'
+        : status === 'FAILED'
+          ? 'bad'
+          : ''
+    );
+
+    const extras = [];
+
+    if (sp.lastRunAt) {
+      extras.push(`última ${ago(sp.lastRunAt)}`);
+    }
+
+    if (sp.openOpportunities != null) {
+      extras.push(`${sp.openOpportunities} abiertas`);
+    }
+
+    if (sp.lastTriggerReason) {
+      extras.push(`disparo ${sp.lastTriggerReason}`);
+    }
+
+    if (sp.lastError) {
+      extras.push(`error: ${sp.lastError}`);
+    }
+
+    el.strategistMeta.textContent = extras.length
+      ? extras.join(' · ')
+      : '';
+  }
+
+  function renderKnownIssues(issues) {
+    el.knownIssues.innerHTML = '';
+
+    if (!issues.length) {
+      el.knownIssues.innerHTML =
+        '<tr><td colspan="4" class="muted">Sin known issues</td></tr>';
+      return;
+    }
+
+    for (const issue of issues) {
+      const tr = document.createElement('tr');
+
+      tr.innerHTML = `
+        <td class="status">${escapeHtml(issue.id)}</td>
+        <td>
+          <strong>${escapeHtml(issue.title)}</strong>
+          ${
+            issue.symptom
+              ? `<br><span class="muted">${escapeHtml(issue.symptom)}</span>`
+              : ''
+          }
+        </td>
+        <td class="status">${escapeHtml(issue.impact)}</td>
+        <td class="status">${escapeHtml(issue.status)}</td>
+      `;
+
+      el.knownIssues.appendChild(tr);
+    }
+  }
+
+  function renderRoadmap(roadmap) {
+    el.roadmap.innerHTML = '';
+
+    if (!roadmap.length) {
+      el.roadmap.innerHTML =
+        '<tr><td colspan="3" class="muted">Roadmap vacío</td></tr>';
+      return;
+    }
+
+    for (const item of roadmap) {
+      const tr = document.createElement('tr');
+
+      const status =
+        escapeHtml(item.status);
+
+      tr.innerHTML = `
+        <td class="status">${escapeHtml(item.id)}</td>
+        <td>${escapeHtml(item.title)}</td>
+        <td>
+          <span class="pill ${status}">
+            ${status}
+          </span>
+        </td>
+      `;
+
+      el.roadmap.appendChild(tr);
+    }
+  }
+
+  function renderActivity(activity) {
+    el.activity.innerHTML = '';
+
+    const events = [...activity]
+      .slice(-12)
+      .reverse();
+
+    if (!events.length) {
+      el.activity.innerHTML =
+        '<tr><td colspan="3" class="muted">Sin actividad registrada todavía</td></tr>';
+      return;
+    }
+
     for (const item of events) {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td class="status">${esc(item.at)}</td><td>${esc(item.agent)}</td><td>${esc(item.action)}</td>`;
-      activityEl.appendChild(tr);
+
+      tr.innerHTML = `
+        <td class="status">${escapeHtml(item.at)}</td>
+        <td>${escapeHtml(item.agent)}</td>
+        <td>${escapeHtml(item.action)}</td>
+      `;
+
+      el.activity.appendChild(tr);
     }
   }
-}
 
-const epic = document.getElementById('epic');
-const status = document.getElementById('status');
-const agent = document.getElementById('agent');
-const task = document.getElementById('task');
-const progressText = document.getElementById('progressText');
-const progressBar = document.getElementById('progressBar');
-const proc = document.getElementById('proc');
-const orch = document.getElementById('orch');
-const build = document.getElementById('build');
-const review = document.getElementById('review');
-const focal = document.getElementById('focal');
-const regression = document.getElementById('regression');
-const blocked = document.getElementById('blocked');
-const age = document.getElementById('age');
-const next = document.getElementById('next');
-const knownIssues = document.getElementById('knownIssues');
-const roadmapEl = document.getElementById('roadmap');
-const activityEl = document.getElementById('activity');
-const updated = document.getElementById('updated');
+  async function load() {
+    el.dashboardError.textContent = '';
 
-load();
-setInterval(load, 5000);
+    try {
+      const [statusData, runtimeData] =
+        await Promise.all([
+          fetchJson('/api/status', null),
+          fetchJson('/api/runtime', {}),
+        ]);
+
+      if (!statusData) {
+        throw new Error(
+          'No se pudo leer /api/status'
+        );
+      }
+
+      renderStatus(statusData);
+      renderRuntime(runtimeData);
+      renderStrategist(runtimeData);
+
+      el.refreshed.textContent =
+        new Date().toLocaleTimeString(
+          'es-AR',
+          {
+            hour12: false,
+          }
+        );
+    } catch (error) {
+      console.error(error);
+
+      el.dashboardError.textContent =
+        error instanceof Error
+          ? error.message
+          : String(error);
+    }
+  }
+
+  load();
+
+  setInterval(
+    load,
+    5000
+  );
 </script>
 </body>
 </html>
