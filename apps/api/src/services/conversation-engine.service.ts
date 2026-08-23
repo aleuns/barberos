@@ -7,7 +7,7 @@ import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { systemSettingsService } from './system-settings.service';
 import { handleAccountWhatsAppBookingAssistantInbound } from './whatsapp-booking-assistant.service';
-import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveIncomingWhatsAppChannelByWahaSessionId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId, type ResolvedWhatsAppChannel } from './whatsapp-channel.service';
+import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveIncomingWhatsAppChannelByWahaSessionId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId, updateWhatsAppChannelSessionState, WAHA_SESSION_STATES, type ResolvedWhatsAppChannel } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
   kind: 'message' | 'status' | 'account_update' | 'raw';
@@ -2654,6 +2654,15 @@ export async function ingestWahaWebhook(input: {
             processingStatus: CommunicationWebhookProcessingStatus.PROCESSED,
             processedAt: new Date(),
           },
+        });
+      }
+
+      // WAHA-004: consumir session.status para actualizar el estado del canal
+      // sin crear threads. El evento raw ya quedó persistido arriba.
+      if (resolvedChannel?.id && event.eventType.startsWith('WAHA_SESSION') && event.status && WAHA_SESSION_STATES.has(event.status)) {
+        await updateWhatsAppChannelSessionState({
+          channelId: resolvedChannel.id,
+          wahaSessionState: event.status,
         });
       }
 

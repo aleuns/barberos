@@ -1237,6 +1237,57 @@ export async function resolveOutgoingWhatsAppRuntimeByChannelId(channelId: strin
   throw buildOperationalError('El canal institucional no tiene configuración suficiente para enviar mensajes.', 'WHATSAPP_CHANNEL_MISSING_CONFIGURATION');
 }
 
+export const WAHA_SESSION_STATES = new Set([
+  'WORKING',
+  'STARTING',
+  'SCAN_QR_CODE',
+  'STOPPED',
+  'FAILED',
+  'DEPRECATED',
+  'TIMEOUT',
+  'DISCONNECTED',
+  'CONNECTING',
+]);
+
+export async function updateWhatsAppChannelSessionState(input: {
+  channelId: string;
+  wahaSessionState: string;
+  wahaInstanceId?: string | null;
+}) {
+  const existing = await prisma.whatsAppChannel.findUnique({
+    where: { id: input.channelId },
+  });
+
+  if (!existing) {
+    throw buildOperationalError('No encontramos el canal WhatsApp para actualizar su sesión WAHA.', 'WHATSAPP_CHANNEL_NOT_FOUND');
+  }
+
+  const state = input.wahaSessionState;
+  const data: Prisma.WhatsAppChannelUpdateInput = {
+    wahaSessionState: state,
+  };
+
+  if (state === 'WORKING') {
+    data.status = 'CONECTADO';
+    data.connectedAt = existing.connectedAt ?? new Date();
+    data.disconnectedAt = null;
+  } else if (state === 'STOPPED' || state === 'FAILED') {
+    data.status = 'DESCONECTADO';
+    data.disconnectedAt = new Date();
+  }
+
+  if (input.wahaInstanceId != null) {
+    data.wahaInstanceId = input.wahaInstanceId;
+  }
+
+  const updated = await prisma.whatsAppChannel.update({
+    where: { id: existing.id },
+    data,
+  });
+
+  return serializeDatabaseChannel(updated);
+}
+
 export async function resolveOutgoingWahaRuntimeByChannelId(channelId: string): Promise<ResolvedOutgoingWahaRuntime> {
   const channel = await getWhatsAppChannelById(channelId);
   if (!channel) {

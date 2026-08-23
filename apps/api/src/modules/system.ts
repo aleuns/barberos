@@ -23,7 +23,8 @@ import { getRebillPlanConfig } from '../services/rebill-plan-config.service';
 import { secretService } from '../services/secret.service';
 import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, smtpSettingKeys, storeSmtpLastError, testSmtpDelivery } from '../services/smtp-config.service';
 import { getMaskedWhatsAppRuntimeConfig, importWhatsAppConfigFromEnv, storeWhatsAppLastError, validateWhatsAppConnection, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
-import { getPlatformWhatsAppCloudApiChecklist, getPlatformWhatsAppOperationalDiagnostic, getSystemWhatsAppChannelDetail, getSystemWhatsAppChannelDiagnostic, importPlatformWhatsAppChannelFromLegacyConfig, listSystemWhatsAppChannels } from '../services/whatsapp-channel.service';
+import { getPlatformWhatsAppCloudApiChecklist, getPlatformWhatsAppOperationalDiagnostic, getSystemWhatsAppChannelDetail, getSystemWhatsAppChannelDiagnostic, importPlatformWhatsAppChannelFromLegacyConfig, listSystemWhatsAppChannels, toMaskedWhatsAppChannel } from '../services/whatsapp-channel.service';
+import { getWahaSessionQr, getWahaSessionState, startWahaSession, stopWahaSession } from '../services/waha-session.service';
 import { runAppointmentReminder24hSweep } from '../services/appointment-whatsapp-notifications.service';
 import { getConversationEngineStatus, getConversationThreadMessages, getConversationThreadResolutionCandidates, listConversationThreads, resolveConversationThreadManually, sendConversationTextMessage } from '../services/conversation-engine.service';
 import { claimDevOpsJob, getDevOpsDeployApproval, getNextDevOpsJobForWorker, recordDevOpsJobEvent, recordDevOpsWorkerHeartbeat, reportDevOpsDeploy, reportDevOpsJobExecution, validateDevOpsWorkerToken } from '../services/devops.service';
@@ -308,6 +309,10 @@ const whatsappEventsQuerySchema = z.object({
 
 const conversationThreadParamsSchema = z.object({
   threadId: z.string().trim().min(1),
+});
+
+const whatsappChannelParamsSchema = z.object({
+  channelId: z.string().trim().min(1),
 });
 
 const resolveConversationThreadSchema = z.object({
@@ -2216,6 +2221,37 @@ export async function registerSystemRoutes(app: FastifyInstance) {
       (error as Error & { statusCode?: number }).statusCode = 401;
       throw error;
     }
+  }
+
+  function mapWahaSessionErrorCode(error: unknown) {
+    if (error instanceof Error) {
+      if (error.name === 'WHATSAPP_CHANNEL_NOT_FOUND') {
+        return 404;
+      }
+
+      if (error.name === 'WHATSAPP_CHANNEL_WRONG_PROVIDER') {
+        return 400;
+      }
+
+      if (['WAHA_MISSING_CONFIGURATION', 'WAHA_SESSION_START_FAILED', 'WAHA_SESSION_STOP_FAILED', 'WAHA_SESSION_STATE_FAILED'].includes(error.name)) {
+        return 503;
+      }
+    }
+
+    return null;
+  }
+
+  function sendWahaSessionError(reply: any, error: unknown) {
+    const statusCode = mapWahaSessionErrorCode(error);
+    if (!statusCode) {
+      throw error;
+    }
+
+    return reply.code(statusCode).send({
+      ok: false,
+      code: error instanceof Error ? error.name : 'WAHA_SESSION_ERROR',
+      message: error instanceof Error ? error.message : 'Error en la operación de sesión WAHA.',
+    });
   }
 
   app.post('/system/devops/workers/:slug/heartbeat', async (request) => {
@@ -5022,6 +5058,79 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     }
 
     return detail;
+  });
+
+  app.post('/system/communications/whatsapp/channels/:channelId/waha/start', systemAccess, async (request, reply) => {
+    const params = whatsappChannelParamsSchema.parse(request.params ?? {});
+
+    try {
+      const result = await startWahaSession({
+        channelId: params.channelId,
+        requestedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        channel: await toMaskedWhatsAppChannel(result.channel),
+        session: result.session,
+      };
+    } catch (error) {
+      return sendWahaSessionError(reply, error);
+    }
+  });
+
+  app.get('/system/communications/whatsapp/channels/:channelId/waha/qr', systemAccess, async (request, reply) => {
+    const params = whatsappChannelParamsSchema.parse(request.params ?? {});
+
+    try {
+      const result = await getWahaSessionQr({ channelId: params.channelId });
+
+      return {
+        ok: true,
+        session: result.session,
+        qrDataUrl: result.qrDataUrl,
+      };
+    } catch (error) {
+      return sendWahaSessionError(reply, error);
+    }
+  });
+
+  app.get('/system/communications/whatsapp/channels/:channelId/waha/status', systemAccess, async (request, reply) => {
+    const params = whatsappChannelParamsSchema.parse(request.params ?? {});
+
+    try {
+      const state = await getWahaSessionState({ channelId: params.channelId });
+
+      return {
+        ok: true,
+        session: state.session,
+        status: state.status,
+        instanceId: state.instanceId,
+        me: state.me,
+        phone: state.phone,
+      };
+    } catch (error) {
+      return sendWahaSessionError(reply, error);
+    }
+  });
+
+  app.post('/system/communications/whatsapp/channels/:channelId/waha/stop', systemAccess, async (request, reply) => {
+    const params = whatsappChannelParamsSchema.parse(request.params ?? {});
+
+    try {
+      const result = await stopWahaSession({
+        channelId: params.channelId,
+        requestedByUserId: request.authUser!.id,
+      });
+
+      return {
+        ok: true,
+        channel: await toMaskedWhatsAppChannel(result.channel),
+        session: result.session,
+      };
+    } catch (error) {
+      return sendWahaSessionError(reply, error);
+    }
   });
 
   app.post('/system/communications/whatsapp/channels/platform/import-legacy', systemAccess, async (request, reply) => {

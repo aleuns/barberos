@@ -171,6 +171,94 @@ test('POST /api/communications/waha/webhook: session.status se registra como eve
   }
 });
 
+test('POST /api/communications/waha/webhook: session.status WORKING actualiza el canal a CONECTADO sin crear thread', async () => {
+  const app = await buildServer();
+  env.WAHA_API_KEY = 'test-waha-key-status-update';
+  env.WAHA_API_URL = 'http://waha.local:3000';
+  const sessionId = `sesion-status-work-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const channel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      provider: 'WAHA',
+      status: 'NO_CONECTADO',
+      wahaSessionId: sessionId,
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/waha/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': 'test-waha-key-status-update',
+      },
+      payload: buildWahaStatusPayload(sessionId, 'WORKING'),
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().eventCount, 1);
+
+    const persisted = await prisma.whatsAppChannel.findUnique({ where: { id: channel.id } });
+    assert.equal(persisted?.status, 'CONECTADO');
+    assert.equal(persisted?.wahaSessionState, 'WORKING');
+    assert.ok(persisted?.connectedAt, 'debería setear connectedAt al pasar a WORKING');
+
+    const threadForSession = await prisma.conversationThread.findFirst({
+      where: { provider: 'WAHA' },
+    });
+    assert.equal(threadForSession, null, 'session.status no debería crear thread');
+  } finally {
+    env.WAHA_API_KEY = originalWahaApiKey;
+    env.WAHA_API_URL = originalWahaApiUrl;
+    await cleanupChannel(channel.id);
+    await app.close();
+  }
+});
+
+test('POST /api/communications/waha/webhook: session.status STOPPED actualiza el canal a DESCONECTADO sin crear thread', async () => {
+  const app = await buildServer();
+  env.WAHA_API_KEY = 'test-waha-key-status-stop';
+  env.WAHA_API_URL = 'http://waha.local:3000';
+  const sessionId = `sesion-status-stop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const channel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      provider: 'WAHA',
+      status: 'CONECTADO',
+      connectedAt: new Date(),
+      wahaSessionId: sessionId,
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/communications/waha/webhook',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': 'test-waha-key-status-stop',
+      },
+      payload: buildWahaStatusPayload(sessionId, 'STOPPED'),
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().eventCount, 1);
+
+    const persisted = await prisma.whatsAppChannel.findUnique({ where: { id: channel.id } });
+    assert.equal(persisted?.status, 'DESCONECTADO');
+    assert.equal(persisted?.wahaSessionState, 'STOPPED');
+    assert.ok(persisted?.disconnectedAt, 'debería setear disconnectedAt al pasar a STOPPED');
+  } finally {
+    env.WAHA_API_KEY = originalWahaApiKey;
+    env.WAHA_API_URL = originalWahaApiUrl;
+    await cleanupChannel(channel.id);
+    await app.close();
+  }
+});
+
 test('POST /api/communications/waha/webhook: X-Api-Key válido ingesta mensaje WAHA y responde 200', async () => {
   const app = await buildServer();
   env.WAHA_API_KEY = 'test-waha-key-valid';
