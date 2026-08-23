@@ -1,10 +1,11 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
-import { ingestWhatsAppWebhook } from '../services/conversation-engine.service';
+import { ingestWahaWebhook, ingestWhatsAppWebhook } from '../services/conversation-engine.service';
 import {
   getConversationThreadDetail,
   getConversationThreadMessages,
@@ -60,6 +61,19 @@ function readSignatureHeader(headers: Record<string, string | string[] | undefin
 
   if (Array.isArray(candidate)) {
     return typeof candidate[0] === 'string' ? candidate[0] : null;
+  }
+
+  return null;
+}
+
+function readApiKeyHeader(headers: Record<string, string | string[] | undefined>) {
+  const candidate = headers['x-api-key'];
+  if (typeof candidate === 'string') {
+    return candidate.trim();
+  }
+
+  if (Array.isArray(candidate)) {
+    return typeof candidate[0] === 'string' ? candidate[0].trim() : null;
   }
 
   return null;
@@ -569,6 +583,54 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
       return reply.code(ingestResult.deduplicated ? 202 : 200).send({
         received: true,
         signatureValidated: signatureRequired ? signatureValid : null,
+        deduplicated: ingestResult.deduplicated,
+        eventCount: ingestResult.eventCount,
+      });
+    });
+
+    whatsappApp.post('/waha/webhook', async (request, reply) => {
+      const apiKey = env.WAHA_API_KEY;
+
+      if (!apiKey) {
+        return reply.code(503).send({
+          received: false,
+          code: 'WAHA_MISSING_CONFIGURATION',
+          message: 'WAHA_API_KEY no está configurado en el entorno.',
+        });
+      }
+
+      const headerApiKey = readApiKeyHeader(request.headers);
+      if (headerApiKey !== apiKey) {
+        await prisma.technicalAuditLog.create({
+          data: {
+            actorUserId: null,
+            action: 'WAHA_WEBHOOK_REJECTED',
+            entityType: 'WhatsAppWebhook',
+            entityId: 'waha-global',
+            ip: request.ip,
+            userAgent: request.headers['user-agent'] ?? null,
+            metadataJson: {
+              reason: 'INVALID_API_KEY',
+            },
+          },
+        });
+
+        return reply.code(401).send({
+          received: false,
+          error: 'WAHA_WEBHOOK_UNAUTHORIZED',
+        });
+      }
+
+      const rawBody = request.rawBody ?? '';
+      const ingestResult = await ingestWahaWebhook({
+        rawBody,
+        payload: request.body,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+      });
+
+      return reply.code(ingestResult.deduplicated ? 202 : 200).send({
+        received: true,
         deduplicated: ingestResult.deduplicated,
         eventCount: ingestResult.eventCount,
       });

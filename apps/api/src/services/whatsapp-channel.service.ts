@@ -839,6 +839,32 @@ export async function resolveIncomingWhatsAppChannelByPhoneNumberId(phoneNumberI
   return null;
 }
 
+export async function resolveIncomingWhatsAppChannelByWahaSessionId(sessionId?: string | null): Promise<ResolvedWhatsAppChannel> {
+  const normalized = sessionId?.trim();
+
+  if (!normalized) {
+    throw buildOperationalError('No se recibió un wahaSessionId para resolver el canal WhatsApp WAHA.', 'WHATSAPP_CHANNEL_NOT_FOUND');
+  }
+
+  const record = await prisma.whatsAppChannel.findFirst({
+    where: { wahaSessionId: normalized },
+  });
+
+  if (!record) {
+    throw buildOperationalError('No existe un canal WhatsApp con ese wahaSessionId.', 'WHATSAPP_CHANNEL_NOT_FOUND');
+  }
+
+  if (record.provider !== 'WAHA') {
+    throw buildOperationalError('El canal WhatsApp encontrado para ese wahaSessionId no es del provider WAHA.', 'WHATSAPP_CHANNEL_WRONG_PROVIDER');
+  }
+
+  if (!env.WAHA_API_URL) {
+    throw buildOperationalError('Falta WAHA_API_URL en el entorno para procesar mensajes entrantes de WAHA.', 'WAHA_MISSING_CONFIGURATION');
+  }
+
+  return serializeDatabaseChannel(record);
+}
+
 export async function listAccountWhatsAppChannels(accountId: string) {
   const records = await prisma.whatsAppChannel.findMany({
     where: { accountId },

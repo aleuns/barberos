@@ -7,7 +7,7 @@ import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { systemSettingsService } from './system-settings.service';
 import { handleAccountWhatsAppBookingAssistantInbound } from './whatsapp-booking-assistant.service';
-import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
+import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveIncomingWhatsAppChannelByWahaSessionId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId, type ResolvedWhatsAppChannel } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
   kind: 'message' | 'status' | 'account_update' | 'raw';
@@ -18,6 +18,19 @@ type IncomingWhatsAppEvent = {
   waId: string | null;
   phoneNumber: string | null;
   displayName: string | null;
+  text: string | null;
+  status: string | null;
+  occurredAt: Date | null;
+  actorKind: ConversationActorKind;
+  rawPayload?: Prisma.InputJsonValue | null;
+};
+
+type IncomingWahaEvent = {
+  kind: 'message' | 'status';
+  eventType: string;
+  externalId: string | null;
+  whatsappContactId: string | null;
+  phoneNumber: string | null;
   text: string | null;
   status: string | null;
   occurredAt: Date | null;
@@ -285,16 +298,18 @@ function buildAccountUpdateEventType(rawEvent: string | null) {
   return rawEvent ? `ACCOUNT_UPDATE_${rawEvent.toUpperCase()}` : 'ACCOUNT_UPDATE';
 }
 
-function buildIncomingWhatsAppEventDedupeKey(event: IncomingWhatsAppEvent) {
+function buildIncomingWhatsAppEventDedupeKey(event: IncomingWhatsAppEvent, namespace?: string) {
+  const prefix = namespace ? `whatsapp:${namespace}:` : 'whatsapp:';
+
   if (event.kind === 'message') {
-    return `whatsapp:message:${event.externalId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+    return `${prefix}message:${event.externalId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
   }
 
   if (event.kind === 'account_update') {
-    return `whatsapp:account_update:${event.externalId ?? event.phoneNumberId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+    return `${prefix}account_update:${event.externalId ?? event.phoneNumberId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
   }
 
-  return `whatsapp:status:${event.externalId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
+  return `${prefix}status:${event.externalId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId ?? 'unknown'}:${event.status ?? 'unknown'}:${event.occurredAt?.toISOString() ?? 'no-ts'}`;
 }
 
 function buildIncomingWhatsAppEventPayload(event: IncomingWhatsAppEvent) {
@@ -378,6 +393,7 @@ function buildRawWebhookPayloadSummary(payload: unknown) {
 async function recordRawWhatsAppWebhookEvent(input: {
   payload: unknown;
   rawBodyFingerprint: string;
+  provider?: ConversationProvider;
 }) {
   const dedupeKey = `whatsapp:raw:${input.rawBodyFingerprint}`;
 
@@ -385,7 +401,7 @@ async function recordRawWhatsAppWebhookEvent(input: {
     const created = await prisma.communicationWebhookEvent.create({
       data: {
         channel: 'WHATSAPP',
-        provider: 'META_CLOUD',
+        provider: input.provider ?? 'META_CLOUD',
         eventType: 'RAW_WEBHOOK',
         providerEventId: null,
         phoneNumberId: null,
@@ -415,18 +431,20 @@ async function recordRawWhatsAppWebhookEvent(input: {
   }
 }
 
-async function recordIncomingWhatsAppWebhookEvent(input: {
+export async function recordIncomingWhatsAppWebhookEvent(input: {
   event: IncomingWhatsAppEvent;
   whatsappChannelId: string | null;
   rawBodyFingerprint: string;
+  provider?: ConversationProvider;
+  wahaSessionId?: string | null;
 }) {
-  const dedupeKey = buildIncomingWhatsAppEventDedupeKey(input.event);
+  const dedupeKey = buildIncomingWhatsAppEventDedupeKey(input.event, input.wahaSessionId ?? undefined);
 
   try {
     const created = await prisma.communicationWebhookEvent.create({
       data: {
         channel: 'WHATSAPP',
-        provider: 'META_CLOUD',
+        provider: input.provider ?? 'META_CLOUD',
         eventType: input.event.eventType,
         providerEventId: input.event.externalId,
         whatsappChannelId: input.whatsappChannelId,
@@ -538,6 +556,108 @@ function extractIncomingWhatsAppEvents(payload: unknown) {
   }
 
   return events;
+}
+
+// WAHA incoming events are flat: `{ event, session, payload }` (not Meta's
+// `entry[].changes[]`). Text lives in `payload.body`, sender in `payload.from`
+// (`<digits>@c.us`), id in `payload.id`, unix timestamp in `payload.timestamp`.
+function deriveWahaPhoneNumber(value: string | null | undefined) {
+  const raw = normalizeNullableString(value);
+  if (!raw) {
+    return null;
+  }
+
+  const withoutSuffix = raw.includes('@') ? (raw.split('@')[0] ?? raw) : raw;
+  return deriveWhatsAppPhoneNumber(withoutSuffix);
+}
+
+function parseWahaTimestamp(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const parsed = new Date(value * 1000);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  return parseWhatsAppTimestamp(value);
+}
+
+function buildWahaStatusEventType(event: string | null) {
+  return event ? `WAHA_${event.toUpperCase()}` : 'WAHA_STATUS';
+}
+
+export function extractIncomingWahaEvents(payload: unknown): IncomingWahaEvent[] {
+  if (!payload || typeof payload !== 'object') {
+    return [] as IncomingWahaEvent[];
+  }
+
+  const root = payload as {
+    event?: unknown;
+    session?: unknown;
+    payload?: unknown;
+  };
+  const event = normalizeNullableString(root.event);
+  const eventPayload = toRecord(root.payload) ?? {};
+
+  if (event === 'message') {
+    if (eventPayload.fromMe === true) {
+      return [] as IncomingWahaEvent[];
+    }
+
+    const body = normalizeNullableString(eventPayload.body);
+    if (!body) {
+      return [] as IncomingWahaEvent[];
+    }
+
+    const whatsappContactId = normalizeNullableString(eventPayload.from);
+    return [{
+      kind: 'message',
+      eventType: 'MESSAGE_TEXT',
+      externalId: normalizeNullableString(eventPayload.id),
+      whatsappContactId,
+      phoneNumber: deriveWahaPhoneNumber(whatsappContactId),
+      text: body,
+      status: null,
+      occurredAt: parseWahaTimestamp(eventPayload.timestamp),
+      actorKind: 'CLIENTE',
+      rawPayload: eventPayload as Prisma.InputJsonValue,
+    }];
+  }
+
+  if (event) {
+    return [{
+      kind: 'status',
+      eventType: buildWahaStatusEventType(event),
+      externalId: normalizeNullableString(eventPayload.id),
+      whatsappContactId: normalizeNullableString(eventPayload.from),
+      phoneNumber: deriveWahaPhoneNumber(normalizeNullableString(eventPayload.from)),
+      text: normalizeNullableString(eventPayload.body),
+      status: normalizeNullableString(eventPayload.state)
+        ?? normalizeNullableString(eventPayload.status)
+        ?? event,
+      occurredAt: parseWahaTimestamp(eventPayload.timestamp),
+      actorKind: 'UNKNOWN',
+      rawPayload: eventPayload as Prisma.InputJsonValue,
+    }];
+  }
+
+  return [] as IncomingWahaEvent[];
+}
+
+function toPersistableIncomingWahaEvent(event: IncomingWahaEvent): IncomingWhatsAppEvent {
+  return {
+    kind: event.kind,
+    eventType: event.eventType,
+    externalId: event.externalId,
+    phoneNumberId: null,
+    whatsappContactId: event.whatsappContactId,
+    waId: null,
+    phoneNumber: event.phoneNumber,
+    displayName: null,
+    text: event.text,
+    status: event.status,
+    occurredAt: event.occurredAt,
+    actorKind: event.actorKind,
+    rawPayload: event.rawPayload ?? null,
+  };
 }
 
 function serializeConversationMessage(message: {
@@ -2377,6 +2497,392 @@ export async function ingestWhatsAppWebhook(input: {
         statusCount: processedStatusCount,
         duplicateEventCount,
         extractedEventCount: events.length,
+      },
+    },
+  });
+
+  return {
+    accepted: true,
+    deduplicated: events.length > 0 ? processedEventCount === 0 : false,
+    fingerprint,
+    eventCount: processedEventCount,
+    messageCount: processedMessageCount,
+    statusCount: processedStatusCount,
+  };
+}
+
+export async function ingestWahaWebhook(input: {
+  rawBody: string;
+  payload: unknown;
+  ip?: string | null;
+  userAgent?: string | null;
+}) {
+  const fingerprint = buildWebhookFingerprint(input.rawBody);
+  const dedupeKey = `communications.whatsapp.waha.webhook.delivery.${fingerprint}`;
+  const existing = await systemSettingsService.getSetting(dedupeKey, 'global');
+
+  if (existing) {
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: null,
+        action: 'CONVERSATION_ENGINE_WEBHOOK_DEDUPLICATED',
+        entityType: 'ConversationWebhook',
+        entityId: fingerprint,
+        ip: input.ip ?? null,
+        userAgent: input.userAgent ?? null,
+        metadataJson: {
+          channel: 'WHATSAPP',
+          provider: 'WAHA',
+          dedupeKey,
+        },
+      },
+    });
+
+    return {
+      accepted: true,
+      deduplicated: true,
+      fingerprint,
+      eventCount: 0,
+      messageCount: 0,
+      statusCount: 0,
+    };
+  }
+
+  const rootPayload = toRecord(input.payload);
+  const sessionId = normalizeNullableString(rootPayload?.session);
+  const events = extractIncomingWahaEvents(input.payload);
+  const extractedMessageCount = events.filter((event) => event.kind === 'message').length;
+  const extractedStatusCount = events.filter((event) => event.kind === 'status').length;
+  const occurredAt = new Date();
+
+  await systemSettingsService.setSetting({
+    key: dedupeKey,
+    value: occurredAt.toISOString(),
+    category: 'communications',
+    environment: 'global',
+    metadataJson: {
+      channel: 'WHATSAPP',
+      provider: 'WAHA',
+      eventCount: events.length,
+      messageCount: extractedMessageCount,
+      statusCount: extractedStatusCount,
+      wahaSessionId: sessionId,
+    },
+  });
+
+  let processedEventCount = 0;
+  let processedMessageCount = 0;
+  let processedStatusCount = 0;
+  let duplicateEventCount = 0;
+
+  if (events.length === 0) {
+    const rawEvent = await recordRawWhatsAppWebhookEvent({
+      payload: input.payload,
+      rawBodyFingerprint: fingerprint,
+      provider: 'WAHA',
+    });
+
+    await prisma.technicalAuditLog.create({
+      data: {
+        actorUserId: null,
+        action: 'CONVERSATION_ENGINE_WEBHOOK_INGESTED',
+        entityType: 'ConversationWebhook',
+        entityId: fingerprint,
+        ip: input.ip ?? null,
+        userAgent: input.userAgent ?? null,
+        metadataJson: {
+          channel: 'WHATSAPP',
+          provider: 'WAHA',
+          eventCount: rawEvent.duplicate ? 0 : 1,
+          messageCount: 0,
+          statusCount: 0,
+          duplicateEventCount: rawEvent.duplicate ? 1 : 0,
+          extractedEventCount: 0,
+          rawEventRecorded: !rawEvent.duplicate,
+          wahaSessionId: sessionId,
+        },
+      },
+    });
+
+    return {
+      accepted: true,
+      deduplicated: rawEvent.duplicate,
+      fingerprint,
+      eventCount: rawEvent.duplicate ? 0 : 1,
+      messageCount: 0,
+      statusCount: 0,
+    };
+  }
+
+  for (const event of events) {
+    const provider = 'WAHA' as const;
+
+    let resolvedChannel: ResolvedWhatsAppChannel | null = null;
+    try {
+      resolvedChannel = await resolveIncomingWhatsAppChannelByWahaSessionId(sessionId);
+    } catch (error) {
+      if (event.kind === 'message') {
+        throw error;
+      }
+
+      // Status/raw events are recorded without a thread; a missing channel
+      // must not prevent persisting the event (session lifecycle is WAHA-004).
+      resolvedChannel = null;
+    }
+
+    const webhookEvent = await recordIncomingWhatsAppWebhookEvent({
+      event: toPersistableIncomingWahaEvent(event),
+      whatsappChannelId: resolvedChannel?.id ?? null,
+      rawBodyFingerprint: fingerprint,
+      provider,
+      wahaSessionId: sessionId,
+    });
+
+    if (webhookEvent.duplicate) {
+      duplicateEventCount += 1;
+      continue;
+    }
+
+    if (event.kind === 'status') {
+      processedEventCount += 1;
+      processedStatusCount += 1;
+
+      if (webhookEvent.recordId) {
+        await prisma.communicationWebhookEvent.update({
+          where: { id: webhookEvent.recordId },
+          data: {
+            processingStatus: CommunicationWebhookProcessingStatus.PROCESSED,
+            processedAt: new Date(),
+          },
+        });
+      }
+
+      continue;
+    }
+
+    const context = await resolveConversationContext({
+      channel: 'WHATSAPP',
+      provider,
+      whatsappChannelId: resolvedChannel?.id ?? null,
+      externalContactId: event.whatsappContactId,
+      phoneNumber: event.phoneNumber,
+      displayName: null,
+      actorKindHint: event.actorKind,
+      cuentaId: resolvedChannel?.ownerType === 'ACCOUNT' ? resolvedChannel.accountId : null,
+      barberiaId: resolvedChannel?.ownerType === 'ACCOUNT' ? resolvedChannel.barberiaId : null,
+    });
+
+    const thread = await upsertConversationThread({
+      ...context,
+      channel: 'WHATSAPP',
+      provider,
+      direction: ConversationDirection.INBOUND,
+      occurredAt,
+    });
+
+    const storedMessage = await persistConversationMessage({
+      threadId: thread.id,
+      channel: 'WHATSAPP',
+      provider,
+      direction: ConversationDirection.INBOUND,
+      kind: ConversationMessageKind.TEXT,
+      externalMessageId: sessionId ? `${sessionId}:${event.externalId}` : event.externalId,
+      textBody: event.text,
+      externalStatus: null,
+      payloadJson: {
+        whatsappContactId: event.whatsappContactId,
+        phoneNumber: event.phoneNumber,
+        wahaSessionId: sessionId,
+        resolutionStatus: context.resolutionStatus,
+        resolutionSource: context.resolutionSource,
+      } as Prisma.InputJsonValue,
+      actorKind: context.actorKind,
+      participantUserId: context.participantUserId,
+      clienteId: context.clienteId,
+      barberoId: context.barberoId,
+      cuentaId: context.cuentaId,
+      barberiaId: context.barberiaId,
+      sucursalId: context.sucursalId,
+    });
+
+    if (event.kind === 'message') {
+      await handleIncomingDevOpsWhatsAppCommand({
+        phoneNumber: event.phoneNumber ?? '',
+        text: event.text ?? '',
+        sourceThreadId: thread.id,
+        sourceMessageId: storedMessage.id,
+      });
+
+      const isPlatformInstitutionalMessage = resolvedChannel?.ownerType === 'PLATFORM';
+
+      if (!isPlatformInstitutionalMessage) {
+        if (resolvedChannel?.ownerType === 'ACCOUNT' && resolvedChannel.id && resolvedChannel.accountId && resolvedChannel.barberiaId) {
+          const assistantSessionBefore = await prisma.whatsAppBookingSession.findUnique({
+            where: { threadId: thread.id },
+            select: { id: true, state: true },
+          });
+          const assistantResult = await handleAccountWhatsAppBookingAssistantInbound({
+            whatsappChannelId: resolvedChannel.id,
+            accountId: resolvedChannel.accountId,
+            barberiaId: resolvedChannel.barberiaId,
+            threadId: thread.id,
+            inboundMessageId: storedMessage.id,
+            phoneNumber: event.phoneNumber,
+            whatsappContactId: event.whatsappContactId,
+            waId: null,
+            displayName: null,
+            text: event.text,
+            occurredAt: event.occurredAt ?? occurredAt,
+          });
+
+          if (assistantResult.handled) {
+            const assistantMetadata = (assistantResult.metadata ?? {}) as Record<string, unknown>;
+            let outboundAttempted = false;
+            let outboundPersisted = false;
+            let outboundProviderStatus: 'accepted' | 'failed' | 'not_attempted' = 'not_attempted';
+
+            await prisma.conversationMessage.update({
+              where: { id: storedMessage.id },
+              data: {
+                payloadJson: {
+                  whatsappContactId: event.whatsappContactId,
+                  phoneNumber: event.phoneNumber,
+                  wahaSessionId: sessionId,
+                  resolutionStatus: context.resolutionStatus,
+                  resolutionSource: context.resolutionSource,
+                  whatsAppBookingSessionId: assistantResult.sessionId ?? null,
+                  assistantState: assistantResult.state ?? null,
+                  assistantAction: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
+                } as Prisma.InputJsonValue,
+              },
+            });
+
+            if (assistantResult.replyText && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber)) {
+              outboundAttempted = true;
+              try {
+                await sendConversationTextMessage({
+                  channel: 'WHATSAPP',
+                  provider: 'WAHA',
+                  threadId: thread.id,
+                  to: thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber!,
+                  text: assistantResult.replyText,
+                  actorKind: 'OWNER',
+                  requiredOwnerType: 'ACCOUNT',
+                  recipientScope: 'CUSTOMER_FINAL',
+                  useCase: 'GENERAL',
+                  metadata: {
+                    source: 'whatsapp_booking_assistant_waha',
+                    ...assistantResult.metadata,
+                  },
+                });
+                await prisma.whatsAppBookingSession.update({
+                  where: { id: assistantResult.sessionId },
+                  data: { lastOutboundAt: new Date() },
+                });
+                outboundPersisted = true;
+                outboundProviderStatus = 'accepted';
+              } catch (error) {
+                outboundProviderStatus = 'failed';
+                await prisma.technicalAuditLog.create({
+                  data: {
+                    actorUserId: null,
+                    action: 'WHATSAPP_BOOKING_ASSISTANT_REPLY_FAILED',
+                    entityType: 'ConversationMessage',
+                    entityId: storedMessage.id,
+                    metadataJson: {
+                      provider: 'WAHA',
+                      wahaSessionId: sessionId,
+                      incomingMessageId: event.externalId,
+                      channelResolved: Boolean(resolvedChannel),
+                      whatsappChannelId: resolvedChannel.id,
+                      channelOwnerType: resolvedChannel.ownerType,
+                      accountId: resolvedChannel.accountId,
+                      barberiaId: resolvedChannel.barberiaId,
+                      sessionId: assistantResult.sessionId ?? assistantSessionBefore?.id ?? null,
+                      previousState: assistantSessionBefore?.state ?? null,
+                      nextState: assistantResult.state ?? null,
+                      assistantAction: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
+                      outboundAttempted,
+                      outboundPersisted,
+                      outboundProviderStatus,
+                      threadId: thread.id,
+                      message: error instanceof Error ? error.message : 'Unknown error',
+                    } as Prisma.InputJsonValue,
+                  },
+                });
+              }
+            }
+
+            await prisma.technicalAuditLog.create({
+              data: {
+                actorUserId: null,
+                action: 'WHATSAPP_BOOKING_ASSISTANT_STEP',
+                entityType: 'ConversationMessage',
+                entityId: storedMessage.id,
+                metadataJson: {
+                  provider: 'WAHA',
+                  wahaSessionId: sessionId,
+                  incomingMessageId: event.externalId,
+                  channelResolved: Boolean(resolvedChannel),
+                  whatsappChannelId: resolvedChannel.id,
+                  channelOwnerType: resolvedChannel.ownerType,
+                  accountId: resolvedChannel.accountId,
+                  barberiaId: resolvedChannel.barberiaId,
+                  landingConfigFound: true,
+                  bookingEnabled: true,
+                  whatsappAssistantEnabled: true,
+                  sessionId: assistantResult.sessionId ?? assistantSessionBefore?.id ?? null,
+                  previousState: assistantSessionBefore?.state ?? null,
+                  nextState: assistantResult.state ?? null,
+                  assistantAction: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
+                  ignoredReason: assistantResult.replyText ? null : (typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null),
+                  outboundAttempted,
+                  outboundPersisted,
+                  outboundProviderStatus,
+                  threadId: thread.id,
+                } as Prisma.InputJsonValue,
+              },
+            });
+          }
+        }
+      }
+    }
+
+    processedEventCount += 1;
+    if (event.kind === 'message') {
+      processedMessageCount += 1;
+    } else {
+      processedStatusCount += 1;
+    }
+
+    if (webhookEvent.recordId) {
+      await prisma.communicationWebhookEvent.update({
+        where: { id: webhookEvent.recordId },
+        data: {
+          processingStatus: CommunicationWebhookProcessingStatus.PROCESSED,
+          processedAt: new Date(),
+        },
+      });
+    }
+  }
+
+  await prisma.technicalAuditLog.create({
+    data: {
+      actorUserId: null,
+      action: 'CONVERSATION_ENGINE_WEBHOOK_INGESTED',
+      entityType: 'ConversationWebhook',
+      entityId: fingerprint,
+      ip: input.ip ?? null,
+      userAgent: input.userAgent ?? null,
+      metadataJson: {
+        channel: 'WHATSAPP',
+        provider: 'WAHA',
+        eventCount: processedEventCount,
+        messageCount: processedMessageCount,
+        statusCount: processedStatusCount,
+        duplicateEventCount,
+        extractedEventCount: events.length,
+        wahaSessionId: sessionId,
       },
     },
   });
