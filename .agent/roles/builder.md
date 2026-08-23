@@ -10,7 +10,7 @@ Responsabilidades:
 - evitar refactors laterales y no ampliar alcance;
 - ejecutar tests focales y build/typecheck del workspace afectado;
 - ejecutar regresión de la superficie relacionada (sin re-diagnosticar fallos ya registrados en knownIssues);
-- actualizar status.json;
+- actualizar status.json (al handoff, marcar la tarea READY_FOR_REVIEW en roadmap);
 - dejar un reporte corto en .agent/reports/ cuando haya cambios relevantes.
 
 Tests:

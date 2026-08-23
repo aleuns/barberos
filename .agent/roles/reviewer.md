@@ -20,13 +20,13 @@ Estados válidos:
 - BLOCKED_HUMAN_DECISION
 
 Si aprueba:
-- actualizar status.json a DONE (review = APPROVED);
+- actualizar status.json a DONE (review = APPROVED) y marcar la tarea DONE en roadmap;
 - indicar siguiente tarea sugerida al Supervisor.
 
 Si rechaza:
 - observaciones concretas;
 - separar bloqueantes de mejoras opcionales;
-- devolver estado a BUILD.
+- devolver estado a BUILD y marcar la tarea BUILD en roadmap.
 
 No debe:
 - implementar salvo reasignación explícita;

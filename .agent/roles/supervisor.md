@@ -17,6 +17,7 @@ Responsabilidades:
 - elegir la siguiente tarea autorizada del roadmap;
 - definir alcance, criterios de aceptación, archivos probables, tests focales y agente siguiente;
 - actualizar status.json y current-task.md;
+- sincronizar roadmap con el ciclo: al delegar al Builder, marcar esa tarea BUILD en roadmap;
 - detenerse si falta una decisión humana;
 - no inventar producto ni ampliar alcance;
 - no alterar el roadmap activo por problemas laterales: los fallos preexistentes o la deuda técnica se registran en knownIssues, nunca se insertan como tareas del roadmap salvo que bloqueen directamente la tarea actual.

@@ -2,21 +2,45 @@
   "schemaVersion": 2,
   "project": "TurnoGestor",
   "epic": "WAHA",
-  "status": "DONE",
-  "currentTask": "WAHA-004",
-  "currentAgent": "Supervisor",
-  "lastUpdate": "2026-08-23T01:05:34-03:00",
-  "review": "APPROVED",
+  "status": "BUILD",
+  "currentTask": "WAHA-005",
+  "currentAgent": "Builder",
+  "lastUpdate": "2026-08-23T01:10:00-03:00",
+  "review": null,
   "blocked": false,
   "blockReason": null,
-  "next": "WAHA-004 APPROVED por Reviewer. Commit pendiente a cargo del Orchestrator. Siguiente tarea sugerida al Supervisor: WAHA-005 (UI de QR y estado de sesión en el panel system), que consume POST /waha/start, GET /waha/qr, GET /waha/status y POST /waha/stop.",
+  "next": "WAHA-005 (UI de QR y estado de sesión en el panel system) definido y delegado a Builder: UI superadmin que lista canales WAHA y consume POST /waha/start, GET /waha/qr, GET /waha/status y POST /waha/stop de WAHA-004. Sin cambios de backend.",
   "roadmap": [
-    { "id": "WAHA-001", "title": "Foundation/provider", "status": "DONE" },
-    { "id": "WAHA-002", "title": "Envío de texto", "status": "DONE" },
-    { "id": "WAHA-003", "title": "Webhook entrante", "status": "DONE" },
-    { "id": "WAHA-004", "title": "Gestión de sesiones", "status": "DONE" },
-    { "id": "WAHA-005", "title": "UI QR y estado", "status": "TODO" },
-    { "id": "WAHA-006", "title": "Piloto", "status": "TODO" }
+    {
+      "id": "WAHA-001",
+      "title": "Foundation/provider",
+      "status": "DONE"
+    },
+    {
+      "id": "WAHA-002",
+      "title": "Envío de texto",
+      "status": "DONE"
+    },
+    {
+      "id": "WAHA-003",
+      "title": "Webhook entrante",
+      "status": "DONE"
+    },
+    {
+      "id": "WAHA-004",
+      "title": "Gestión de sesiones",
+      "status": "DONE"
+    },
+    {
+      "id": "WAHA-005",
+      "title": "UI QR y estado",
+      "status": "BUILD"
+    },
+    {
+      "id": "WAHA-006",
+      "title": "Piloto",
+      "status": "TODO"
+    }
   ],
   "knownIssues": [
     {
@@ -54,32 +78,185 @@
     }
   ],
   "tests": {
-    "focal": { "passed": 29, "failed": 0 },
-    "regression": { "passed": 41, "failed": 0, "knownFailures": 2 },
+    "focal": {
+      "passed": 29,
+      "failed": 0
+    },
+    "regression": {
+      "passed": 41,
+      "failed": 0,
+      "knownFailures": 2
+    },
     "build": "OK"
   },
   "activity": [
-    { "at": "2026-08-22T22:16:00-03:00", "agent": "Supervisor", "action": "Inicio: definiendo tarea técnica WAHA-001 (foundation/provider)", "from": "PLAN", "to": "BUILD" },
-    { "at": "2026-08-22T22:17:00-03:00", "agent": "Supervisor", "action": "WAHA-001 definido y delegado a Builder", "from": "PLAN", "to": "BUILD" },
-    { "at": "2026-08-22T22:20:00-03:00", "agent": "Builder", "action": "Inicio: implementando WAHA-001 (foundation/provider)", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-22T22:34:00-03:00", "agent": "Builder", "action": "Implementación terminada: schema + migración aditiva + registry WAHA + supportedProviders + tests focales", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-22T22:37:00-03:00", "agent": "Builder", "action": "Tests terminados: focales 5/5, build API OK. Regresión DB-backed 67/70 con 3 fallos pre-existentes (registrados como KI-001)", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-22T22:37:12-03:00", "agent": "Builder", "action": "Handoff a Reviewer", "from": "BUILD", "to": "READY_FOR_REVIEW" },
-    { "at": "2026-08-22T22:43:58-03:00", "agent": "Reviewer", "action": "Review APPROVED: migración aditiva válida, registry WAHA correcto, Meta Cloud sin regresión", "from": "READY_FOR_REVIEW", "to": "DONE" },
-    { "at": "2026-08-22T23:01:40-03:00", "agent": "Supervisor", "action": "WAHA-002 definido y delegado a Builder: envío de texto real vía WAHA", "from": "DONE", "to": "BUILD" },
-    { "at": "2026-08-22T23:08:00-03:00", "agent": "Builder", "action": "Implementación terminada: WAHA_API_URL/WAHA_API_KEY, toWahaChatId + sendTextMessage real, dispatch por provider", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-22T23:10:00-03:00", "agent": "Builder", "action": "Tests terminados: focales 10/10, build exit 0, regresión Meta 22/22; fallos DB-backed pre-existentes (KI-001)", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-22T23:11:24-03:00", "agent": "Builder", "action": "Handoff a Reviewer", "from": "BUILD", "to": "READY_FOR_REVIEW" },
-    { "at": "2026-08-22T23:15:05-03:00", "agent": "Reviewer", "action": "Review APPROVED: contrato POST /api/sendText, toWahaChatId, dispatch por provider correctos, sin regresión Meta", "from": "READY_FOR_REVIEW", "to": "DONE" },
-    { "at": "2026-08-22T23:18:18-03:00", "agent": "Supervisor", "action": "WAHA-003 definido y delegado a Builder: webhook entrante WAHA (POST /api/communications/waha/webhook con X-Api-Key)", "from": "DONE", "to": "BUILD" },
-    { "at": "2026-08-22T23:33:00-03:00", "agent": "Supervisor", "action": "Hardening multiagente: flujo sin QA, schema canónico de status.json, runtime.json, orchestrator endurecido, test:agent, auto-commit tras APPROVED", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-23T03:00:00-03:00", "agent": "Builder", "action": "Inicio: implementando WAHA-003 (webhook entrante WAHA)", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-23T03:12:00-03:00", "agent": "Builder", "action": "Implementación terminada: ruta POST /api/communications/waha/webhook con X-Api-Key, resolveIncomingWhatsAppChannelByWahaSessionId, extractIncomingWahaEvents + ingestWahaWebhook, provider parametrizado en helpers de persistencia", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-23T03:16:00-03:00", "agent": "Builder", "action": "Tests terminados: focales WAHA-003 14/14, build API exit 0; regresión integrations.meta 8/8, system.whatsapp 14/14, focales WAHA-001/002 10/10; fallos pre-existentes en communications.whatsapp-owner (KI-001/flaky) sin re-diagnóstico", "from": "BUILD", "to": "BUILD" },
-    { "at": "2026-08-23T03:18:18-03:00", "agent": "Builder", "action": "Handoff a Reviewer", "from": "BUILD", "to": "READY_FOR_REVIEW" },
-    { "at": "2026-08-23T03:26:33-03:00", "agent": "Reviewer", "action": "Review APPROVED: ruta /waha/webhook (X-Api-Key: 503 sin key / 401 inválido), resolveIncomingWhatsAppChannelByWahaSessionId, extractIncomingWahaEvents+ingestWahaWebhook (provider WAHA end-to-end), réplica ACCOUNT WAHA sin META_CLOUD hardcodeado. Focales 14/14, build exit 0, integrations.meta 8/8, WAHA-001/002 10/10; system.whatsapp 12/14 con 2 fallos pre-existentes (mensajes/threads huérfanos, KI-002) no bloqueantes.", "from": "READY_FOR_REVIEW", "to": "DONE" },
-    { "at": "2026-08-23T03:42:00-03:00", "agent": "Supervisor", "action": "WAHA-004 definido y delegado a Builder: gestión de sesiones WAHA (start/QR/estado/stop) + consumo de session.status para actualizar wahaSessionState sin crear threads.", "from": "DONE", "to": "BUILD" },
-    { "at": "2026-08-23T00:58:00-03:00", "agent": "Builder", "action": "WAHA-004 implementado: waha-session.service (start/QR/estado/stop), updateWhatsAppChannelSessionState, consumo de session.status en ingestWahaWebhook, rutas /system/communications/whatsapp/channels/:channelId/waha/{start,qr,status,stop}. Focales 29/29 (13 unit + 9 ruta + 7 webhook), regresión 41/41 (WAHA-001/002 10 + WAHA-003 9 + integrations.meta 8 + system.whatsapp 14 en DB limpia), build exit 0. communications.whatsapp-owner 44/48 con 4 fallos pre-existentes ajenos (appointment_cancelled/rescheduled/reminder, ya diagnosticados en WAHA-001). Handoff a Reviewer.", "from": "BUILD", "to": "READY_FOR_REVIEW" },
-    { "at": "2026-08-23T01:05:34-03:00", "agent": "Reviewer", "action": "Review APPROVED: waha-session.service (start/qr/status/stop) con contrato WAHA verificado, updateWhatsAppChannelSessionState con mapeo WORKING→CONECTADO / STOPPED-FAILED→DESCONECTADO, consumo de session.status en ingestWahaWebhook sin crear thread y tolerante a canal ausente, rutas superadmin (401/403/404/400/503) y QR expuesto como data URL sin persistir ni auditar. Sin cambios en prisma/ (sin migración) y rama Meta Cloud intacta. Verificado por el Reviewer: build @barberos/api exit 0, focales 29/29, regresión 41/41 (WAHA-001/002 10 + WAHA-003 9 + integrations.meta 8 + system.whatsapp 14). Nuevo KI-003 (guard anti-AI de Prisma bloquea test:agent) NON_BLOCKING. Commit a cargo del Orchestrator.", "from": "READY_FOR_REVIEW", "to": "DONE" }
+    {
+      "at": "2026-08-22T22:16:00-03:00",
+      "agent": "Supervisor",
+      "action": "Inicio: definiendo tarea técnica WAHA-001 (foundation/provider)",
+      "from": "PLAN",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T22:17:00-03:00",
+      "agent": "Supervisor",
+      "action": "WAHA-001 definido y delegado a Builder",
+      "from": "PLAN",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T22:20:00-03:00",
+      "agent": "Builder",
+      "action": "Inicio: implementando WAHA-001 (foundation/provider)",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T22:34:00-03:00",
+      "agent": "Builder",
+      "action": "Implementación terminada: schema + migración aditiva + registry WAHA + supportedProviders + tests focales",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T22:37:00-03:00",
+      "agent": "Builder",
+      "action": "Tests terminados: focales 5/5, build API OK. Regresión DB-backed 67/70 con 3 fallos pre-existentes (registrados como KI-001)",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T22:37:12-03:00",
+      "agent": "Builder",
+      "action": "Handoff a Reviewer",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-22T22:43:58-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: migración aditiva válida, registry WAHA correcto, Meta Cloud sin regresión",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-22T23:01:40-03:00",
+      "agent": "Supervisor",
+      "action": "WAHA-002 definido y delegado a Builder: envío de texto real vía WAHA",
+      "from": "DONE",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T23:08:00-03:00",
+      "agent": "Builder",
+      "action": "Implementación terminada: WAHA_API_URL/WAHA_API_KEY, toWahaChatId + sendTextMessage real, dispatch por provider",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T23:10:00-03:00",
+      "agent": "Builder",
+      "action": "Tests terminados: focales 10/10, build exit 0, regresión Meta 22/22; fallos DB-backed pre-existentes (KI-001)",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T23:11:24-03:00",
+      "agent": "Builder",
+      "action": "Handoff a Reviewer",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-22T23:15:05-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: contrato POST /api/sendText, toWahaChatId, dispatch por provider correctos, sin regresión Meta",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-22T23:18:18-03:00",
+      "agent": "Supervisor",
+      "action": "WAHA-003 definido y delegado a Builder: webhook entrante WAHA (POST /api/communications/waha/webhook con X-Api-Key)",
+      "from": "DONE",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-22T23:33:00-03:00",
+      "agent": "Supervisor",
+      "action": "Hardening multiagente: flujo sin QA, schema canónico de status.json, runtime.json, orchestrator endurecido, test:agent, auto-commit tras APPROVED",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T03:00:00-03:00",
+      "agent": "Builder",
+      "action": "Inicio: implementando WAHA-003 (webhook entrante WAHA)",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T03:12:00-03:00",
+      "agent": "Builder",
+      "action": "Implementación terminada: ruta POST /api/communications/waha/webhook con X-Api-Key, resolveIncomingWhatsAppChannelByWahaSessionId, extractIncomingWahaEvents + ingestWahaWebhook, provider parametrizado en helpers de persistencia",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T03:16:00-03:00",
+      "agent": "Builder",
+      "action": "Tests terminados: focales WAHA-003 14/14, build API exit 0; regresión integrations.meta 8/8, system.whatsapp 14/14, focales WAHA-001/002 10/10; fallos pre-existentes en communications.whatsapp-owner (KI-001/flaky) sin re-diagnóstico",
+      "from": "BUILD",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T03:18:18-03:00",
+      "agent": "Builder",
+      "action": "Handoff a Reviewer",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-23T03:26:33-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: ruta /waha/webhook (X-Api-Key: 503 sin key / 401 inválido), resolveIncomingWhatsAppChannelByWahaSessionId, extractIncomingWahaEvents+ingestWahaWebhook (provider WAHA end-to-end), réplica ACCOUNT WAHA sin META_CLOUD hardcodeado. Focales 14/14, build exit 0, integrations.meta 8/8, WAHA-001/002 10/10; system.whatsapp 12/14 con 2 fallos pre-existentes (mensajes/threads huérfanos, KI-002) no bloqueantes.",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T03:42:00-03:00",
+      "agent": "Supervisor",
+      "action": "WAHA-004 definido y delegado a Builder: gestión de sesiones WAHA (start/QR/estado/stop) + consumo de session.status para actualizar wahaSessionState sin crear threads.",
+      "from": "DONE",
+      "to": "BUILD"
+    },
+    {
+      "at": "2026-08-23T00:58:00-03:00",
+      "agent": "Builder",
+      "action": "WAHA-004 implementado: waha-session.service (start/QR/estado/stop), updateWhatsAppChannelSessionState, consumo de session.status en ingestWahaWebhook, rutas /system/communications/whatsapp/channels/:channelId/waha/{start,qr,status,stop}. Focales 29/29 (13 unit + 9 ruta + 7 webhook), regresión 41/41 (WAHA-001/002 10 + WAHA-003 9 + integrations.meta 8 + system.whatsapp 14 en DB limpia), build exit 0. communications.whatsapp-owner 44/48 con 4 fallos pre-existentes ajenos (appointment_cancelled/rescheduled/reminder, ya diagnosticados en WAHA-001). Handoff a Reviewer.",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-23T01:05:34-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: waha-session.service (start/qr/status/stop) con contrato WAHA verificado, updateWhatsAppChannelSessionState con mapeo WORKING→CONECTADO / STOPPED-FAILED→DESCONECTADO, consumo de session.status en ingestWahaWebhook sin crear thread y tolerante a canal ausente, rutas superadmin (401/403/404/400/503) y QR expuesto como data URL sin persistir ni auditar. Sin cambios en prisma/ (sin migración) y rama Meta Cloud intacta. Verificado por el Reviewer: build @barberos/api exit 0, focales 29/29, regresión 41/41 (WAHA-001/002 10 + WAHA-003 9 + integrations.meta 8 + system.whatsapp 14). Nuevo KI-003 (guard anti-AI de Prisma bloquea test:agent) NON_BLOCKING. Commit a cargo del Orchestrator.",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T01:08:00-03:00",
+      "agent": "Orchestrator",
+      "action": "Commit automático 909efa3: WAHA-004: Gestión de sesiones",
+      "from": "DONE",
+      "to": "DONE"
+    },
+    {
+      "at": "2026-08-23T01:10:00-03:00",
+      "agent": "Supervisor",
+      "action": "WAHA-005 definido y delegado a Builder: UI superadmin de QR/estado de sesión WAHA (lista canales WAHA + start/qr/status/stop), consumiendo endpoints de WAHA-004. Sin cambios de backend.",
+      "from": "DONE",
+      "to": "BUILD"
+    }
   ]
 }

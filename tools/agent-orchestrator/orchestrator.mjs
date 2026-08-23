@@ -302,8 +302,9 @@ Continuá el workflow desde el estado actual.
 Flujo canónico: Supervisor → Builder → Reviewer → Commit → Supervisor.
 
 Si la tarea anterior está DONE:
-- si quedan tareas del roadmap, definí la siguiente autorizada
-  y dejala lista para Builder (status=BUILD, currentAgent=Builder);
+- si quedan tareas del roadmap, definí la siguiente autorizada,
+  dejala lista para Builder y marcá esa tarea BUILD en el roadmap
+  (status=BUILD, currentAgent=Builder);
 - si TODAS están DONE:
   - revisá .agent/strategic/opportunities.md;
   - si hay oportunidades PROPOSED pendientes → status=HUMAN_DECISION,
@@ -342,6 +343,7 @@ Actualizá status.json sólo en hitos relevantes.
 Al finalizar:
 - status = READY_FOR_REVIEW
 - currentAgent = Reviewer
+- marcá la tarea READY_FOR_REVIEW en el roadmap
 - reflejá tests (focal/regression/build) en status.json
 - dejá reporte corto en .agent/reports/
 
@@ -371,6 +373,7 @@ Si no cumple:
 - review = CHANGES_REQUESTED
 - status = BUILD
 - currentAgent = Builder
+- tarea del roadmap = BUILD
 - documentá sólo bloqueantes concretos.
 
 Los fallos ya registrados en knownIssues no bloquean la aprobación.
