@@ -41,6 +41,21 @@ function deriveLocalTestDatabaseUrl(value: string) {
   return parsed.toString();
 }
 
+export function assertTestDatabaseUrl(value: string) {
+  const parsed = new URL(value);
+  const hostname = parsed.hostname;
+  const databaseName = parsed.pathname.replace(/^\//, '');
+
+  const hostSafe = ['localhost', '127.0.0.1'].includes(hostname);
+  const nameTest = databaseName.endsWith('_test');
+
+  if (!hostSafe || !nameTest) {
+    throw new Error(
+      `La base de tests debe ser local (localhost/127.0.0.1) y llamarse *_test para permitir operaciones destructivas. Recibida: host=${hostname}, db=${databaseName}. Configurá TEST_DATABASE_URL apuntando a una base de test descartable; nunca a dev ni a producción.`,
+    );
+  }
+}
+
 export function applyTestEnvOverrides() {
   loadEnvCandidates();
 

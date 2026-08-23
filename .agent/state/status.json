@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 2,
+  "project": "TurnoGestor",
+  "epic": "WAHA",
+  "status": "BUILD",
+  "currentTask": "WAHA-003",
+  "currentAgent": "Builder",
+  "lastUpdate": "2026-08-22T23:33:00-03:00",
+  "review": null,
+  "blocked": false,
+  "blockReason": null,
+  "next": "Hardening multiagente aplicado (infra de agentes). Tras esto: Builder implementa WAHA-003 (webhook entrante WAHA).",
+  "roadmap": [
+    { "id": "WAHA-001", "title": "Foundation/provider", "status": "DONE" },
+    { "id": "WAHA-002", "title": "Envío de texto", "status": "DONE" },
+    { "id": "WAHA-003", "title": "Webhook entrante", "status": "BUILD" },
+    { "id": "WAHA-004", "title": "Gestión de sesiones", "status": "TODO" },
+    { "id": "WAHA-005", "title": "UI QR y estado", "status": "TODO" },
+    { "id": "WAHA-006", "title": "Piloto", "status": "TODO" }
+  ],
+  "knownIssues": [
+    {
+      "id": "KI-001",
+      "title": "communications.whatsapp-owner: unique constraint (phoneNumberId) por polución de la DB de tests",
+      "symptom": "PrismaClientKnownRequestError: Unique constraint failed on the fields: (phoneNumberId) en el setup de tests (prisma.whatsAppChannel.create). Flaky (10-11 fallos, varía por run según estado previo de la DB).",
+      "impact": "NON_BLOCKING",
+      "blocks": [],
+      "status": "OPEN",
+      "registeredAt": "2026-08-22T22:37:00-03:00",
+      "registeredBy": "Reviewer",
+      "note": "Pre-existente y ajeno a WAHA. Requiere aislamiento/reset determinista de la DB de tests (comando test:agent). No bloquea WAHA-003: sus tests focales son unitarios, sin DB."
+    }
+  ],
+  "tests": {
+    "focal": { "passed": 10, "failed": 0 },
+    "regression": { "passed": 22, "failed": 0, "knownFailures": 10 },
+    "build": "PASS"
+  },
+  "activity": [
+    { "at": "2026-08-22T22:16:00-03:00", "agent": "Supervisor", "action": "Inicio: definiendo tarea técnica WAHA-001 (foundation/provider)", "from": "PLAN", "to": "BUILD" },
+    { "at": "2026-08-22T22:17:00-03:00", "agent": "Supervisor", "action": "WAHA-001 definido y delegado a Builder", "from": "PLAN", "to": "BUILD" },
+    { "at": "2026-08-22T22:20:00-03:00", "agent": "Builder", "action": "Inicio: implementando WAHA-001 (foundation/provider)", "from": "BUILD", "to": "BUILD" },
+    { "at": "2026-08-22T22:34:00-03:00", "agent": "Builder", "action": "Implementación terminada: schema + migración aditiva + registry WAHA + supportedProviders + tests focales", "from": "BUILD", "to": "BUILD" },
+    { "at": "2026-08-22T22:37:00-03:00", "agent": "Builder", "action": "Tests terminados: focales 5/5, build API OK. Regresión DB-backed 67/70 con 3 fallos pre-existentes (registrados como KI-001)", "from": "BUILD", "to": "BUILD" },
+    { "at": "2026-08-22T22:37:12-03:00", "agent": "Builder", "action": "Handoff a Reviewer", "from": "BUILD", "to": "READY_FOR_REVIEW" },
+    { "at": "2026-08-22T22:43:58-03:00", "agent": "Reviewer", "action": "Review APPROVED: migración aditiva válida, registry WAHA correcto, Meta Cloud sin regresión", "from": "READY_FOR_REVIEW", "to": "DONE" },
+    { "at": "2026-08-22T23:01:40-03:00", "agent": "Supervisor", "action": "WAHA-002 definido y delegado a Builder: envío de texto real vía WAHA", "from": "DONE", "to": "BUILD" },
+    { "at": "2026-08-22T23:08:00-03:00", "agent": "Builder", "action": "Implementación terminada: WAHA_API_URL/WAHA_API_KEY, toWahaChatId + sendTextMessage real, dispatch por provider", "from": "BUILD", "to": "BUILD" },
+    { "at": "2026-08-22T23:10:00-03:00", "agent": "Builder", "action": "Tests terminados: focales 10/10, build exit 0, regresión Meta 22/22; fallos DB-backed pre-existentes (KI-001)", "from": "BUILD", "to": "BUILD" },
+    { "at": "2026-08-22T23:11:24-03:00", "agent": "Builder", "action": "Handoff a Reviewer", "from": "BUILD", "to": "READY_FOR_REVIEW" },
+    { "at": "2026-08-22T23:15:05-03:00", "agent": "Reviewer", "action": "Review APPROVED: contrato POST /api/sendText, toWahaChatId, dispatch por provider correctos, sin regresión Meta", "from": "READY_FOR_REVIEW", "to": "DONE" },
+    { "at": "2026-08-22T23:18:18-03:00", "agent": "Supervisor", "action": "WAHA-003 definido y delegado a Builder: webhook entrante WAHA (POST /api/communications/waha/webhook con X-Api-Key)", "from": "DONE", "to": "BUILD" },
+    { "at": "2026-08-22T23:33:00-03:00", "agent": "Supervisor", "action": "Hardening multiagente: flujo sin QA, schema canónico de status.json, runtime.json, orchestrator endurecido, test:agent, auto-commit tras APPROVED", "from": "BUILD", "to": "BUILD" }
+  ]
+}

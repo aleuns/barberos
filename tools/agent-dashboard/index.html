@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TurnoGestor AI Control</title>
+  <style>
+    :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #111; color: #eee; }
+    main { max-width: 1180px; margin: 0 auto; padding: 28px; }
+    h1 { margin: 0 0 4px; font-size: 26px; }
+    .muted { color: #999; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 22px 0; }
+    .card { background: #1b1b1b; border: 1px solid #2b2b2b; border-radius: 12px; padding: 16px; }
+    .label { font-size: 12px; color: #999; text-transform: uppercase; letter-spacing: .06em; }
+    .value { font-size: 20px; margin-top: 6px; word-break: break-word; }
+    .value.small { font-size: 15px; }
+    .progress { height: 10px; background: #2b2b2b; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .progress > div { height: 100%; background: #d6d6d6; transition: width .4s; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #2b2b2b; vertical-align: top; }
+    th { color: #999; font-size: 12px; font-weight: 600; }
+    td { font-size: 14px; }
+    .status { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .ok { color: #9bd18b; }
+    .bad { color: #f08c8c; }
+    .warn { color: #e8c97a; }
+    .section { margin-top: 22px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-family: ui-monospace, monospace; border: 1px solid #333; }
+    .pill.DONE { color: #9bd18b; border-color: #3d5a3d; }
+    .pill.BUILD { color: #e8c97a; border-color: #5a5230; }
+    .pill.READY_FOR_REVIEW { color: #9ab8e8; border-color: #33465a; }
+    .pill.TODO { color: #999; }
+    @media (max-width: 800px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>TurnoGestor AI Control</h1>
+  <div class="muted">Dashboard read-only · estado lógico en <code>.agent/state/status.json</code> · runtime en <code>.agent/state/runtime.json</code></div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Epic</div><div id="epic" class="value">—</div></div>
+    <div class="card"><div class="label">Estado</div><div id="status" class="value">—</div></div>
+    <div class="card"><div class="label">Agente lógico</div><div id="agent" class="value">—</div></div>
+    <div class="card"><div class="label">Tarea</div><div id="task" class="value small">—</div></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Progreso (derivado del roadmap)</div>
+    <div id="progressText" class="value">0%</div>
+    <div class="progress"><div id="progressBar" style="width:0%"></div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Agente en ejecución</div><div id="proc" class="value small">—</div></div>
+    <div class="card"><div class="label">Orchestrator</div><div id="orch" class="value small">—</div></div>
+    <div class="card"><div class="label">Build</div><div id="build" class="value">—</div></div>
+    <div class="card"><div class="label">Review</div><div id="review" class="value">—</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Tests focales</div><div id="focal" class="value small">—</div></div>
+    <div class="card"><div class="label">Regresiones</div><div id="regression" class="value small">—</div></div>
+    <div class="card"><div class="label">Bloqueado</div><div id="blocked" class="value small">—</div></div>
+    <div class="card"><div class="label">Última actividad</div><div id="age" class="value small">—</div></div>
+  </div>
+
+  <section class="section card">
+    <div class="label">Siguiente</div>
+    <div id="next" class="value small" style="font-size:14px">—</div>
+  </section>
+
+  <section class="section card">
+    <div class="label">Known issues</div>
+    <table>
+      <thead><tr><th>ID</th><th>Issue</th><th>Impacto</th><th>Estado</th></tr></thead>
+      <tbody id="knownIssues"></tbody>
+    </table>
+  </section>
+
+  <section class="section card">
+    <div class="label">Roadmap</div>
+    <table>
+      <thead><tr><th>ID</th><th>Item</th><th>Estado</th></tr></thead>
+      <tbody id="roadmap"></tbody>
+    </table>
+  </section>
+
+  <section class="section card">
+    <div class="label">Actividad reciente</div>
+    <table>
+      <thead><tr><th>Hora</th><th>Agente</th><th>Evento</th></tr></thead>
+      <tbody id="activity"></tbody>
+    </table>
+  </section>
+
+  <div class="muted" style="margin-top:18px">Última actualización: <span id="updated">—</span></div>
+</main>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function ago(iso) {
+  if (!iso) return '—';
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return iso;
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+function duration(from, to) {
+  if (!from) return '—';
+  const a = Date.parse(from), b = to ? Date.parse(to) : Date.now();
+  if (Number.isNaN(a) || Number.isNaN(b)) return '—';
+  const s = Math.max(0, Math.floor((b - a) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
+async function load() {
+  const [sr, rr] = await Promise.all([
+    fetch('/api/status', { cache: 'no-store' }).then((r) => r.json()),
+    fetch('/api/runtime', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+  ]);
+  const s = sr || {};
+  const r = rr || {};
+
+  epic.textContent = s.epic ?? '—';
+  status.textContent = s.status ?? '—';
+  agent.textContent = s.currentAgent ?? '—';
+  task.textContent = s.currentTask ?? '—';
+
+  const roadmap = s.roadmap || [];
+  const done = roadmap.filter((x) => x.status === 'DONE').length;
+  const total = roadmap.length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  progressText.textContent = `${pct}% (${done}/${total})`;
+  progressBar.style.width = `${pct}%`;
+
+  const proc = r.currentAgentProcess || {};
+  proc.textContent = proc.agent
+    ? `${proc.agent}${proc.pid ? ' · PID ' + proc.pid : ''}${proc.startedAt ? ' · ' + duration(proc.startedAt) : ''}`
+    : '—';
+
+  const orch = r.orchestrator || {};
+  orch.textContent = orch.running
+    ? `corriendo${orch.pid ? ' · PID ' + orch.pid : ''}${orch.startedAt ? ' · ' + duration(orch.startedAt) : ''}`
+    : 'detenido';
+
+  build.textContent = s.tests?.build ?? '—';
+  build.className = 'value ' + (s.tests?.build === 'PASS' ? 'ok' : s.tests?.build === 'FAIL' ? 'bad' : '');
+
+  review.textContent = s.review ?? '—';
+
+  const f = s.tests?.focal || {};
+  focal.textContent = `${f.passed ?? 0} passed · ${f.failed ?? 0} failed`;
+
+  const g = s.tests?.regression || {};
+  const kn = g.knownFailures ?? 0;
+  regression.textContent = `${g.passed ?? 0} passed · ${g.failed ?? 0} failed${kn ? ' · ' + kn + ' known' : ''}`;
+  regression.className = 'value small ' + ((g.failed ?? 0) > 0 ? 'bad' : 'ok');
+
+  blocked.textContent = s.blocked ? (s.blockReason || 'Sí') : 'No';
+  blocked.className = 'value small ' + (s.blocked ? 'bad' : 'ok');
+
+  age.textContent = s.lastUpdate ? `${ago(s.lastUpdate)}` : '—';
+  next.textContent = s.next ?? '—';
+  updated.textContent = s.lastUpdate ?? '—';
+
+  knownIssues.innerHTML = '';
+  const issues = s.knownIssues || [];
+  if (!issues.length) {
+    knownIssues.innerHTML = '<tr><td colspan="4" class="muted">Sin known issues</td></tr>';
+  } else {
+    for (const k of issues) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="status">${esc(k.id)}</td><td><strong>${esc(k.title)}</strong><br><span class="muted">${esc(k.symptom)}</span></td><td class="status">${esc(k.impact)}</td><td class="status">${esc(k.status)}</td>`;
+      knownIssues.appendChild(tr);
+    }
+  }
+
+  roadmapEl.innerHTML = '';
+  for (const item of roadmap) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="status">${esc(item.id)}</td><td>${esc(item.title)}</td><td><span class="pill ${esc(item.status)}">${esc(item.status)}</span></td>`;
+    roadmapEl.appendChild(tr);
+  }
+
+  activityEl.innerHTML = '';
+  const events = [...(s.activity || [])].slice(-12).reverse();
+  if (!events.length) {
+    activityEl.innerHTML = '<tr><td colspan="3" class="muted">Sin actividad registrada todavía</td></tr>';
+  } else {
+    for (const item of events) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="status">${esc(item.at)}</td><td>${esc(item.agent)}</td><td>${esc(item.action)}</td>`;
+      activityEl.appendChild(tr);
+    }
+  }
+}
+
+const epic = document.getElementById('epic');
+const status = document.getElementById('status');
+const agent = document.getElementById('agent');
+const task = document.getElementById('task');
+const progressText = document.getElementById('progressText');
+const progressBar = document.getElementById('progressBar');
+const proc = document.getElementById('proc');
+const orch = document.getElementById('orch');
+const build = document.getElementById('build');
+const review = document.getElementById('review');
+const focal = document.getElementById('focal');
+const regression = document.getElementById('regression');
+const blocked = document.getElementById('blocked');
+const age = document.getElementById('age');
+const next = document.getElementById('next');
+const knownIssues = document.getElementById('knownIssues');
+const roadmapEl = document.getElementById('roadmap');
+const activityEl = document.getElementById('activity');
+const updated = document.getElementById('updated');
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

@@ -78,3 +78,7 @@ image.png
 .tmp-landing-images/
 .tmp-barberos-s24-*
 apps/api/hell input tap 240 2895
+
+# Agent orchestrator runtime (efímero, no versionar)
+.agent/state/orchestrator.lock
+.agent/state/runtime.json

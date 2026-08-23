@@ -13,6 +13,8 @@
     "test": "tsx src/scripts/run-api-tests.ts",
     "test:file": "tsx src/scripts/run-api-tests.ts",
     "test:db:push": "tsx src/scripts/test-db-push.ts",
+    "test:agent": "tsx src/scripts/test-agent.ts",
+    "test:agent:file": "tsx src/scripts/test-agent.ts",
     "mercadopago:whoami": "tsx src/scripts/mercadopago-whoami.ts",
     "mercadopago:diagnose-preapproval": "tsx src/scripts/mercadopago-preapproval-diagnostics.ts",
     "mercadopago:preapproval-diagnostics": "tsx src/scripts/mercadopago-preapproval-diagnostics.ts",
