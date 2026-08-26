@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "commands": [
+    {
+      "id": "acefe2a7-c6ae-49f3-bfc6-98186e02b61d",
+      "command": "RUN_STRATEGIST",
+      "receivedAt": "2026-08-23T21:34:19.500Z",
+      "status": "APPLIED",
+      "result": "forceStrategist armado",
+      "error": null,
+      "appliedAt": "2026-08-25T22:26:35-03:00"
+    },
+    {
+      "id": "0793c077-7b94-48a0-84b0-b0a8b7f47757",
+      "command": "RUN_PRODUCT_STRATEGIST",
+      "receivedAt": "2026-08-24T03:12:28.475Z",
+      "status": "FAILED",
+      "result": "no soportado",
+      "error": "comando desconocido: RUN_PRODUCT_STRATEGIST",
+      "appliedAt": "2026-08-25T22:26:35-03:00"
+    },
+    {
+      "id": "b29657e5-ee5f-4843-96dd-5a2ff1b9d906",
+      "command": "START_READY_EPIC",
+      "receivedAt": "2026-08-24T03:27:04.647Z",
+      "status": "FAILED",
+      "result": "no soportado",
+      "error": "comando desconocido: START_READY_EPIC",
+      "appliedAt": "2026-08-25T22:26:35-03:00"
+    },
+    {
+      "id": "c511cd8e-6972-452b-8f5c-7ad2947dc863",
+      "command": "RUN_PRODUCT_STRATEGIST",
+      "receivedAt": "2026-08-24T03:42:25.081Z",
+      "status": "FAILED",
+      "result": "no soportado",
+      "error": "comando desconocido: RUN_PRODUCT_STRATEGIST",
+      "appliedAt": "2026-08-25T22:26:35-03:00"
+    }
+  ]
+}

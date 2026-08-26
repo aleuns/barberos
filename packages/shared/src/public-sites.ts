@@ -38,7 +38,7 @@ export const PUBLIC_MARKETING_SITES: Record<PublicMarketingSiteId, PublicMarketi
     tagline: 'Para belleza y bienestar.',
     title: 'TurnoSalón | Gestión para salones, barberías y estética',
     description: 'Turnos, profesionales, clientes, ventas, caja, inventario y reportes para peluquerías, barberías, estética y bienestar.',
-    heroEyebrow: 'Sistema online para salones, barberías y estética',
+    heroEyebrow: 'Sistema para salones, barberías y estética',
     heroTitle: 'Tu salón siempre ordenado, siempre bajo control.',
     heroDescription: 'Turnos, profesionales, clientes, ventas, caja, inventario y reportes en un solo sistema online.',
     specialtyAreaSlugs: ['estetica-y-bienestar'],

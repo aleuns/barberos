@@ -1,45 +1,110 @@
 {
   "schemaVersion": 2,
   "project": "TurnoGestor",
-  "epic": "WAHA",
-  "status": "EPIC_DONE",
-  "currentTask": null,
-  "currentAgent": null,
-  "lastUpdate": "2026-08-23T11:18:31-03:00",
+  "epic": null,
+  "status": "DONE",
+  "currentTask": "TG-7b9de7-1",
+  "currentAgent": "Supervisor",
+  "lastUpdate": "2026-08-26T19:50:00-03:00",
   "review": "APPROVED",
   "blocked": false,
   "blockReason": null,
-  "next": "Épica WAHA cerrada. Backlog estratégico (5 PROPOSED) pendiente de decisión humana.",
+  "next": "Commit a cargo del Orchestrator tras APPROVED.",
   "roadmap": [
     {
-      "id": "WAHA-001",
-      "title": "Foundation/provider",
-      "status": "DONE"
+      "id": "TG-001",
+      "title": "Agregar instrucción accionable a los mensajes de confirmación y recordatorio de turno",
+      "status": "BUILD",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Hacer accionables los mensajes salientes: el cliente debe poder responder \"1\" para confirmar o \"2\" para cancelar su turno directamente por WhatsApp.",
+      "priority": "P1",
+      "dependencies": []
     },
     {
-      "id": "WAHA-002",
-      "title": "Envío de texto",
-      "status": "DONE"
+      "id": "TG-002",
+      "title": "Parser de intención de respuesta entrante (CONFIRM / CANCEL / NONE)",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Normalizar la respuesta entrante del cliente a una intención accionable, cubriendo variantes en español ('1','confirmo','sí','ok' / '2','cancelo','no') con acentos, mayúsculas y espacios.",
+      "priority": "P1",
+      "dependencies": []
     },
     {
-      "id": "WAHA-003",
-      "title": "Webhook entrante",
-      "status": "DONE"
+      "id": "TG-003",
+      "title": "Resolución del turno pendiente asociado a la respuesta",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Dado el cliente/phone y barberiaId resueltos por el conversation-engine, seleccionar determinísticamente el turno CONFIRMADO futuro al que aplica la respuesta (el próximo sin vencer, o el que recibió el último recordatorio), ignorando si no hay candidato.",
+      "priority": "P1",
+      "dependencies": [
+        "TG-002"
+      ]
     },
     {
-      "id": "WAHA-004",
-      "title": "Gestión de sesiones",
-      "status": "DONE"
+      "id": "TG-004",
+      "title": "Acción sobre el turno a partir de la respuesta (confirmar/cancelar)",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Aplicar la transición correspondiente: CANCEL cancela el turno con efectos laterales y libera el slot; CONFIRM registra la confirmación del cliente sin cambiar el estado (ya está CONFIRMADO). Responder al cliente y auditar.",
+      "priority": "P1",
+      "dependencies": [
+        "TG-001",
+        "TG-002",
+        "TG-003"
+      ]
     },
     {
-      "id": "WAHA-005",
-      "title": "UI QR y estado",
-      "status": "DONE"
+      "id": "TG-005",
+      "title": "Integrar el manejo de respuesta en el flujo inbound del conversation-engine",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Interceptar mensajes entrantes de canal ACCOUNT antes del booking assistant: si el parser detecta intención de turno y hay candidato, aplicar la acción y no delegar al asistente; si no, dejar pasar el flujo actual.",
+      "priority": "P1",
+      "dependencies": [
+        "TG-003",
+        "TG-004"
+      ]
     },
     {
-      "id": "WAHA-006",
-      "title": "Piloto",
-      "status": "DONE"
+      "id": "TG-006",
+      "title": "Métrica de ausentismo: endpoint de reporte por profesional/periodo",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Exponer la tasa de ausentismo (no-shows) calculada como NO_ASISTIO sobre turnos cerrados del periodo, desglosable por barbero y sucursal, con scope multi-tenant.",
+      "priority": "P1",
+      "dependencies": []
+    },
+    {
+      "id": "TG-007",
+      "title": "Indicador de ausentismo en el resumen/UI de agenda",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Mostrar la métrica de ausentismo de forma accionable en el frontend administrativo (resumen de agenda o reportes), con desglose por profesional.",
+      "priority": "P2",
+      "dependencies": [
+        "TG-006"
+      ]
+    },
+    {
+      "id": "TG-008",
+      "title": "Pruebas end-to-end del flujo accionable + métrica",
+      "status": "TODO",
+      "epicId": "b5477f87-c470-43d3-9061-ec0d404deb2c",
+      "summary": "Cerrar el loop con tests de integración que cubran el recorrido completo: recordatorio accionable → respuesta entrante → transición + respuesta + audit → métrica reflejada.",
+      "priority": "P1",
+      "dependencies": [
+        "TG-005",
+        "TG-006"
+      ]
+    },
+    {
+      "id": "TG-7b9de7-1",
+      "title": "Reemplazar tagline de TurnoSalon ('Sistema online para salones...' → 'Sistema para salones...')",
+      "status": "DONE",
+      "epicId": null,
+      "summary": "Buscar y reemplazar todas las apariciones case-insensitive del tagline viejo de la vertical TurnoSalon por el nuevo, sin tocar otras verticales.",
+      "priority": "P1",
+      "dependencies": []
     }
   ],
   "knownIssues": [
@@ -75,17 +140,61 @@
       "registeredAt": "2026-08-23T01:05:34-03:00",
       "registeredBy": "Reviewer",
       "note": "Workaround usado para validar WAHA-004 sin operación destructiva: 'npx tsx src/scripts/run-api-tests.ts <archivos>' desde apps/api (aplica test-env overrides, apunta a barberia_manager_test, no resetea ni pushea schema). Sirve mientras no haya cambios de schema. El reset determinista de la DB de tests (root cause de KI-001/KI-002) requiere consentimiento explícito del usuario."
+    },
+    {
+      "id": "KI-004",
+      "title": "shared/public-landing: resolveLandingSlugFromHost devuelve null para subdominios de cuenta en barberos.fashion",
+      "symptom": "Test 'resolveLandingSlugFromHost resuelve subdominios de cuenta y descarta los internos' falla: resolveLandingSlugFromHost('cintia.barberos.fashion') devuelve null (espera 'cintia'). Afecta también 'barberia-centro.barberos.fashion'.",
+      "impact": "NON_BLOCKING",
+      "blocks": [],
+      "status": "OPEN",
+      "registeredAt": "2026-08-26T19:46:00-03:00",
+      "registeredBy": "Builder",
+      "note": "Pre-existente y ajeno a TG-7b9de7-1 (no toca heroEyebrow ni tagline). Verificado por baseline: falla igual con el string viejo."
+    },
+    {
+      "id": "KI-005",
+      "title": "shared/referral-funnel: registerSchema rechaza acquisitionSiteId 'consulta'",
+      "symptom": "Test 'registerSchema acepta sitios conocidos y rechaza valores fuera del registro público' falla: safeParse({...basePayload, acquisitionSiteId: 'consulta'}).success es false (espera true).",
+      "impact": "NON_BLOCKING",
+      "blocks": [],
+      "status": "OPEN",
+      "registeredAt": "2026-08-26T19:46:00-03:00",
+      "registeredBy": "Builder",
+      "note": "Pre-existente y ajeno a TG-7b9de7-1. Verificado por baseline: falla igual con el string viejo."
+    },
+    {
+      "id": "KI-006",
+      "title": "api/public.sitemap: content-type charset en minúscula (utf-8) vs esperado UTF-8",
+      "symptom": "Test 'GET /api/public/sitemap.xml separa TurnoGestor, TurnoSalón y TurnoConsulta' falla en assert.equal(response.headers['content-type'], 'application/xml; charset=UTF-8') porque el header llega como 'application/xml; charset=utf-8'.",
+      "impact": "NON_BLOCKING",
+      "blocks": [],
+      "status": "OPEN",
+      "registeredAt": "2026-08-26T19:46:00-03:00",
+      "registeredBy": "Builder",
+      "note": "Pre-existente, normalización de casing del charset por el runtime; ajeno a TG-7b9de7-1 (no toca headers)."
+    },
+    {
+      "id": "KI-007",
+      "title": "landing/App.test: páginas legales (privacidad/términos) no encuentran headings de BarberOS",
+      "symptom": "Tests 'renderiza /privacidad' y 'renderiza /terminos' fallan: no se encuentra el heading 'Como tratamos la informacion en BarberOS / Barberos.Fashion' ni 'Condiciones generales de uso de BarberOS / Barberos.Fashion'.",
+      "impact": "NON_BLOCKING",
+      "blocks": [],
+      "status": "OPEN",
+      "registeredAt": "2026-08-26T19:46:00-03:00",
+      "registeredBy": "Builder",
+      "note": "Pre-existente y ajeno a TG-7b9de7-1: el contenido legal (LegalPage con productName) no depende del tagline."
     }
   ],
   "tests": {
     "focal": {
-      "passed": 11,
+      "passed": 10,
       "failed": 0
     },
     "regression": {
-      "passed": 60,
-      "failed": 2,
-      "knownFailures": 2
+      "passed": 68,
+      "failed": 5,
+      "knownFailures": 5
     },
     "build": 0
   },
@@ -334,6 +443,21 @@
       "action": "Épica WAHA completa (WAHA-001..006, todos DONE y committeados). Backlog estratégico con 5 oportunidades PROPOSED pendientes (STRATEGIC-001/003/004/006/007). Transición a HUMAN_DECISION: esperando priorización/promoción del backlog estratégico.",
       "from": "DONE",
       "to": "HUMAN_DECISION"
+    },
+    {
+      "at": "2026-08-26T19:46:00-03:00",
+      "agent": "Builder",
+      "action": "TG-7b9de7-1 implementado: tagline TurnoSalon 'Sistema online para salones, barberías y estética' → 'Sistema para salones, barberías y estética' en packages/shared/src/public-sites.ts (única aparición en producto). Focales 10/10 (api public-sites 5 + web publicLandingRouting 5), build completo exit 0. Regresión 68/73 con 5 fallos pre-existentes ajenos (KI-004..007). Handoff a Reviewer.",
+      "from": "BUILD",
+      "to": "READY_FOR_REVIEW"
+    },
+    {
+      "at": "2026-08-26T19:50:00-03:00",
+      "agent": "Reviewer",
+      "action": "Review APPROVED: tagline TurnoSalon reemplazado correctamente en packages/shared/src/public-sites.ts:41 (heroEyebrow salon, única aparición en producto). Verificado por Reviewer: grep case-insensitive del string viejo en apps/packages/docs/README → 0 resultados; diff de producto de 1 línea (solo se quitó 'online'), formato y estructura intactos; verticales TurnoGestor/TurnoConsulta/Barberos.Fashion intactas; landing HTML/head.js y title/OG de salon usan frase distinta ('TurnoSalón | Gestión...') y correctamente sin tocar. Focales 10/10 y build exit 0 reportados; 5 fallos de regresión pre-existentes ajenos (KI-004..007). Sin cambios en rutas/contratos/DB. Commit a cargo del Orchestrator.",
+      "from": "READY_FOR_REVIEW",
+      "to": "DONE"
     }
-  ]
+  ],
+  "epicId": null
 }

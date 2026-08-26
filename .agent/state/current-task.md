@@ -1,25 +1,27 @@
-# Current Task
+# Tarea activa
 
-ID: — (sin tarea activa)
+ID: TG-7b9de7-1
+Estado: DONE
 
-Estado: HUMAN_DECISION (Supervisor, esperando decisión humana)
+## Objetivo
 
-Contexto:
-La épica WAHA está completa: WAHA-001..006 están DONE y committeados
-(último commit 77a1325: WAHA-006 Piloto). No quedan tareas del roadmap activo.
+Buscar y reemplazar todas las apariciones del tagline viejo del dominio Turno Salon por el nuevo, sin tocar otras verticales.
 
-El backlog estratégico (`docs/../.agent/strategic/opportunities.md`) tiene 5
-oportunidades en estado PROPOSED pendientes de priorización/promoción:
+## Prompt ejecutable
 
-1. STRATEGIC-003 (P2→P1 al escalar el piloto): entrega confiable/anti-bloqueo del canal WhatsApp.
-2. STRATEGIC-004 (P1): link de reserva online (agenda de autogestión).
-3. STRATEGIC-007 (P1): cobro online (pasarela de pagos) para reserva y abonos.
-4. STRATEGIC-001 (P1): confirmación accionable de turnos y métrica de ausentismo.
-5. STRATEGIC-006 (P2): packs, abonos y membresías.
+Contexto: repositorio monorepo 'barberia-manager-saas' con workspaces apps/* y packages/*. Identidad comercial confirmada: TurnoSalon.com es la vertical comercial para salón, peluquería, barbería, estética y belleza. El descriptor actual de esa vertical es 'Sistema online para salones, barberías y estética' y debe pasar a ser 'Sistema para salones, barberías y estética' (eliminar únicamente la palabra 'online').
 
-Próximo paso:
-Decisión humana requerida para priorizar/promover una o más oportunidades del
-backlog estratégico. El Supervisor no promueve oportunidades sin aprobación.
+Tarea: buscar en TODO el repositorio las apariciones del tagline y sus variantes de mayúsculas (por ejemplo 'Sistema Online para salones, barberías y estética') y reemplazarlas por 'Sistema para salones, barberías y estética'. Revisar apps/landing, apps/web, packages, docs/, README y cualquier metadato SEO/OG/título. Usar búsqueda case-insensitive del string completo.
 
-Siguiente agente:
-— (ninguno hasta que una oportunidad sea priorizada/promovida)
+Permitido: editar archivos fuente/texto/HTML/Markdown/JSON que contengan exactamente ese tagline; conservar el resto del texto, el formato y la estructura (HTML/JSX) intactos; mantener las mayúsculas del resto de la frase tal como estén.
+
+Prohibido: modificar otras verticales (TurnoConsulta, TurnoGestor, Barberos.Fashion) o cualquier frase que no sea exactamente este tagline; reformular el tagline; alterar rutas, contratos, barberiaId, lógica de negocio o base de datos.
+
+Validación: tras editar, ejecutar una búsqueda case-insensitive del string viejo y confirmar que devuelve 0 resultados; listar los archivos modificados con las líneas cambiadas.
+
+## Criterios de aceptación
+
+- Todas las apariciones case-insensitive del tagline viejo reemplazadas por el nuevo.
+- Los archivos modificados conservan formato y estructura intactos.
+- Ninguna otra vertical ni frase distinta fue modificada.
+- Se reporta la lista de archivos modificados.
