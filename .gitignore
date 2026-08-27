@@ -82,3 +82,11 @@ apps/api/hell input tap 240 2895
 # Agent orchestrator runtime (efímero, no versionar)
 .agent/state/orchestrator.lock
 .agent/state/runtime.json
+
+# Agent runtime — generated locally, never commit
+.agent/state/*
+!.agent/state/*.example.*
+.agent/reports/*
+!.agent/reports/README.md
+.agent/strategic/*
+.agent/inbox/*.planned
