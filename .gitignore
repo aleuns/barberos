@@ -90,3 +90,4 @@ apps/api/hell input tap 240 2895
 !.agent/reports/README.md
 .agent/strategic/*
 .agent/inbox/*.planned
+nginx.prod.conf.bak-*

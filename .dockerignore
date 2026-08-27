@@ -28,3 +28,4 @@ apps/mobile/android/app/build
 
 npm-debug.log
 *.log
+nginx.prod.conf.bak-*
