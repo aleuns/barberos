@@ -9,6 +9,7 @@ import { env } from './lib/env';
 import { getPublicMarketingUrl } from './lib/public-urls';
 import { buildValidationErrorPayload } from './lib/validation-errors';
 import { registerRoutes } from './routes';
+import { registerVersionRoute } from './routes/version';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
 import { ensurePlanCatalogSeeded } from './services/plan-catalog.service';
@@ -112,6 +113,9 @@ export async function buildServer() {
   });
 
   app.get('/health', async () => ({ ok: true }));
+
+  // Version endpoint para pinning de SHA (G2): devuelve el SHA inyectado en build.
+  registerVersionRoute(app);
 
   await app.register(async (api) => {
     await registerRoutes(api);

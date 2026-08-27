@@ -10,8 +10,10 @@ ARG PLAN_PROFESSIONAL_ANNUAL
 ARG PLAN_MULTI_BRANCH_MONTHLY
 ARG PLAN_MULTI_BRANCH_ANNUAL
 ARG VITE_META_PIXEL_ID
+ARG VITE_APP_SHA
 
 ENV VITE_META_PIXEL_ID=$VITE_META_PIXEL_ID
+ENV VITE_APP_SHA=$VITE_APP_SHA
 ENV VITE_API_URL=$VITE_API_URL
 ENV PLAN_INITIAL_MONTHLY=$PLAN_INITIAL_MONTHLY
 ENV PLAN_INITIAL_ANNUAL=$PLAN_INITIAL_ANNUAL
@@ -38,6 +40,9 @@ COPY apps/web apps/web
 RUN npm run build -w @barberos/shared
 RUN npm run build -w @barberos/api-client
 RUN npm run build -w @barberos/web
+
+# Version endpoint estático para pinning de SHA (G2): /version.json servido por nginx.
+RUN node -e "require('fs').writeFileSync('apps/web/dist/version.json', JSON.stringify({ sha: process.env.VITE_APP_SHA || null }))"
 
 FROM nginx:1.27-alpine
 

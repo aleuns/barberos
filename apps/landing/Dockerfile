@@ -11,8 +11,10 @@ ARG PLAN_PROFESSIONAL_ANNUAL
 ARG PLAN_MULTI_BRANCH_MONTHLY
 ARG PLAN_MULTI_BRANCH_ANNUAL
 ARG VITE_META_PIXEL_ID
+ARG VITE_APP_SHA
 
 ENV VITE_META_PIXEL_ID=$VITE_META_PIXEL_ID
+ENV VITE_APP_SHA=$VITE_APP_SHA
 ENV VITE_APP_LOGIN_URL=$VITE_APP_LOGIN_URL
 ENV VITE_APP_REGISTER_URL=$VITE_APP_REGISTER_URL
 ENV PLAN_INITIAL_MONTHLY=$PLAN_INITIAL_MONTHLY
@@ -38,6 +40,9 @@ COPY apps/landing apps/landing
 
 RUN npm run build -w @barberos/shared
 RUN npm run build -w @barberos/landing
+
+# Version endpoint estático para pinning de SHA (G2): /version.json servido por nginx.
+RUN node -e "require('fs').writeFileSync('apps/landing/dist/version.json', JSON.stringify({ sha: process.env.VITE_APP_SHA || null }))"
 
 FROM nginx:1.27-alpine
 

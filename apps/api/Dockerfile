@@ -25,6 +25,10 @@ FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
+# SHA inyectado en deploy (G2): expuesto por GET /version para pinning multi-servicio.
+ARG APP_SHA
+ENV APP_SHA=$APP_SHA
+
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
