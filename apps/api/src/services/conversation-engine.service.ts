@@ -1878,9 +1878,23 @@ export async function resolveConversationThreadManually(input: {
   };
 }
 
-async function loadConversationThreadForMutation(threadId: string) {
-  const thread = await prisma.conversationThread.findUnique({
-    where: { id: threadId },
+async function loadConversationThreadForMutation(input: {
+  threadId: string;
+  cuentaId: string | null;
+  barberiaId: string;
+}) {
+  if (!input.cuentaId) {
+    const error = new Error('THREAD_NOT_FOUND');
+    error.name = 'THREAD_NOT_FOUND';
+    throw error;
+  }
+
+  const thread = await prisma.conversationThread.findFirst({
+    where: {
+      id: input.threadId,
+      cuentaId: input.cuentaId,
+      barberiaId: input.barberiaId,
+    },
     include: {
       messages: {
         orderBy: { createdAt: 'desc' },
@@ -1904,8 +1918,10 @@ async function loadConversationThreadForMutation(threadId: string) {
 export async function takeConversationThread(input: {
   threadId: string;
   requestedByUserId: string;
+  cuentaId: string | null;
+  barberiaId: string;
 }) {
-  const thread = await loadConversationThreadForMutation(input.threadId);
+  const thread = await loadConversationThreadForMutation(input);
   const mutationTimestamp = new Date();
 
   const [updatedThread] = await prisma.$transaction([
@@ -1975,8 +1991,10 @@ export async function takeConversationThread(input: {
 export async function resolveConversationThread(input: {
   threadId: string;
   requestedByUserId: string;
+  cuentaId: string | null;
+  barberiaId: string;
 }) {
-  const thread = await loadConversationThreadForMutation(input.threadId);
+  const thread = await loadConversationThreadForMutation(input);
 
   const [updatedThread] = await prisma.$transaction([
     prisma.conversationThread.update({
@@ -2017,8 +2035,10 @@ export async function resolveConversationThread(input: {
 export async function returnConversationThreadToBot(input: {
   threadId: string;
   requestedByUserId: string;
+  cuentaId: string | null;
+  barberiaId: string;
 }) {
-  const thread = await loadConversationThreadForMutation(input.threadId);
+  const thread = await loadConversationThreadForMutation(input);
   const nextMode = thread.channel === 'LANDING_ASSISTANT'
     ? ConversationModeType.BOT_ACTIVE
     : ConversationModeType.WAITING_USER;

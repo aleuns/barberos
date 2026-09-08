@@ -1,8 +1,16 @@
 # Línea 19 — Canal WhatsApp y provider
 
-Estado: **COMPLETADA**
+Estado: **VALIDACIÓN — PR 1 de aislamiento del inbox**
 
-Última actualización: 2026-08-23
+Última actualización: 2026-09-08
+
+## Checkpoint conversacional 2026-09-08
+
+El diagnóstico de landing, WAHA, Meta e inbox quedó registrado en el [relevamiento de arquitectura conversacional](../relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). Distingue canal conversacional, proveedor de transporte y conexión WhatsApp, y no valida configuración ni comportamiento de producción.
+
+El primer hallazgo activo es **H1**: las acciones `take`, `resolve` y `return-to-bot` del inbox cargaban el thread por ID sin limitarlo por la cuenta y barbería del tenant. El único PR aprobado ya está implementado y validado localmente, pendiente de integración: autorización previa con `cuentaId` y `barberiaId`, 404 genérico ante ausencia o denegación, y cero efectos antes de la validación. No introduce permisos por Sucursal; un thread de la misma barbería sin Sucursal o de otra Sucursal sigue siendo operable según los permisos vigentes. La prueba focal aprobó 7/7 sobre `barberia_manager_test`; también aprobaron build de API y `git diff --check`.
+
+Los PR 2–10 del relevamiento permanecen **no aprobados**. Incluyen identidad landing/firma Meta, acciones semánticas, coordinación humana, idempotencia y entrega recuperable; no son parte de este corte.
 
 ## Resultado
 

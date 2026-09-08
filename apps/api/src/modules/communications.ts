@@ -283,6 +283,8 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
       return await takeConversationThread({
         threadId: params.threadId,
         requestedByUserId: request.authUser!.id,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
       });
     } catch (error) {
       if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
@@ -300,6 +302,8 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
       return await resolveConversationThread({
         threadId: params.threadId,
         requestedByUserId: request.authUser!.id,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
       });
     } catch (error) {
       if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {
@@ -317,6 +321,8 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
       return await returnConversationThreadToBot({
         threadId: params.threadId,
         requestedByUserId: request.authUser!.id,
+        cuentaId: request.tenant!.accountId,
+        barberiaId: request.tenant!.barberiaId,
       });
     } catch (error) {
       if (error instanceof Error && error.name === 'THREAD_NOT_FOUND') {

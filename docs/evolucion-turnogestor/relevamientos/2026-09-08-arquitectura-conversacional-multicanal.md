@@ -1,0 +1,115 @@
+# Relevamiento: arquitectura conversacional multicanal
+
+Fecha: 2026-09-08
+Base analizada: `b5143953ccc168201fb78324b87f02bdab251e1e`
+Estado: **DIAGNÓSTICO TERMINADO; PR 1 IMPLEMENTADO Y VALIDADO LOCALMENTE, PENDIENTE DE INTEGRACIÓN**
+
+## Alcance y método
+
+Se revisaron los recorridos de landing pública, WhatsApp por WAHA y Meta Cloud, el inbox autenticado y los casos de reserva, handoff, envío y persistencia relacionados. El corte fue de código y contratos locales: no hubo cambios de datos, migraciones, mensajes externos ni validación contra producción. Los hechos son comportamientos comprobados en código; los riesgos son consecuencias posibles; las inferencias y el diseño objetivo requieren comprobación o decisión posterior.
+
+## Arquitectura comprobada
+
+| Superficie | Entrada y estado dominante | Persistencia y salida |
+|---|---|---|
+| Landing assistant | Widget/HTTP público; JSON y `ConversationThread.mode` | `ConversationThread`, `ConversationMessage`, respuesta HTTP y polling |
+| Reservas WhatsApp de cuenta | Webhook WAHA o Meta; `WhatsAppBookingSession` | engine conversacional, thread y proveedor seleccionado |
+| Bot institucional | Meta `PLATFORM` | clasificación/engine y respuesta Meta |
+| Atención humana | Inbox autenticado; `ConversationThread.mode`, asignación y fechas | mensaje, auditoría y transporte correspondiente |
+
+`ConversationThread.channel` es el **canal conversacional** (`LANDING_ASSISTANT`, `WHATSAPP`). El **proveedor** es el adaptador de transporte (`INTERNAL`, `WAHA`, `META_CLOUD`). `WhatsAppChannel` es una **conexión** configurada: número, ownership (`PLATFORM` o `ACCOUNT`), uso, proveedor y credenciales. Una sesión WAHA y una `WhatsAppBookingSession` son estados distintos: la primera pertenece al transporte y la segunda al diálogo de reservas.
+
+Componentes principales: `landing-assistant.service.ts`, `whatsapp-booking-assistant.service.ts`, `conversation-engine.service.ts`, `communication-providers.service.ts`, `whatsapp-channel.service.ts`, `waha-session.service.ts`, `public-booking.ts`, `turno-management.service.ts`, `notifications.ts`, `appointment-whatsapp-notifications.service.ts`, los módulos `public.ts`, `communications.ts`, `system.ts` e `integrations.meta.ts`, y las pantallas de landing e inbox.
+
+```mermaid
+flowchart LR
+  Landing[Landing pública] --> LA[Landing assistant]
+  WAHA[Webhook WAHA] --> Engine[Conversation engine]
+  Meta[Webhook Meta] --> Engine
+  Engine --> WA[Booking assistant ACCOUNT]
+  Engine --> Bot[Bot PLATFORM]
+  LA --> Threads[(Threads y mensajes)]
+  WA --> Threads
+  Inbox[Inbox autenticado] --> Threads
+  Engine --> Provider[Selector de proveedor]
+  Provider --> WAHAOut[WAHA]
+  Provider --> MetaOut[Meta Cloud]
+```
+
+Las fuentes de estado no tienen una autoridad única: landing consulta `ConversationThread.mode`; WhatsApp reserva consulta `WhatsAppBookingSession.state`; la conexión usa estado de canal/sesión WAHA. La precedencia actual es local a cada flujo, por lo que no debe inferirse que tomar o resolver en inbox pause el bot de reservas WhatsApp.
+
+## Hallazgos
+
+| ID | Severidad | Tipo | Hallazgo |
+|---|---|---|---|
+| H1 | Alta, seguridad | Hecho | `take`, `resolve` y `return-to-bot` cargaban el thread sólo por ID. |
+| H2 | Alta, seguridad | Hecho | Landing consulta/cancela por teléfono declarado sin prueba de posesión. |
+| H3 | Alta, seguridad | Condicional | Meta acepta POST sin firma si falta `appSecret`. |
+| H4 | Alta | Hecho | Thread y sesión WhatsApp tienen autoridades de pausa distintas. |
+| H5 | Alta | Hecho/riesgo | La deduplicación previa puede impedir recuperar eventos incompletos. |
+| H6 | Alta | Hecho/riesgo | Se envía antes de persistir; no hay outbox recuperable. |
+| H7 | Alta | Riesgo | Reserva concurrente sin clave de efecto ni exclusión atómica demostrada. |
+| H8 | Alta | Hecho/riesgo | Reemplazo/cancelación WhatsApp son operaciones separadas y no usan el camino común. |
+| H9 | Alta | Hecho | Una rama WhatsApp comunica confirmado para un Turno pendiente. |
+| H10 | Media-alta | Hecho | Un estado Meta puede reemplazar texto/payload sin orden monotónico. |
+| H11 | Media-alta | Hecho | Acciones globales interceptan cambios, cancelación y handoff de landing. |
+| H12 | Media-alta | Hecho | En `AWAITING_PHONE`, keepalive/handoff puede completar una derivación. |
+| H13 | Media-alta | Hecho | Notificaciones transaccionales seleccionan Meta directamente. |
+| H14 | Media | Hecho/riesgo | Sesión WAHA no única y resolución sin `instanceId`. |
+| H15 | Media | Hecho | WAHA sin ID externo puede sobrescribir mensajes de la misma sesión. |
+| H16 | Media | Hecho | Fechas con `/` no se interpretan y cancelar/reprogramar cae en `BOOK`. |
+| H17 | Media | Hecho/riesgo | Expiración humana y relojes de web/servidor no están coordinados. |
+| H18 | Media | Hecho/riesgo | Filtro de Sucursal amplio no verifica la Sucursal efectiva del Turno. |
+| H19 | Media | Hecho | Lookup/cancelación landing normaliza horas locales como UTC. |
+| H20 | Baja | Hecho | Prompts, ramas y contratos de diagnóstico están duplicados o desactualizados. |
+
+## Invariantes evaluadas
+
+Las garantías de entrada única, retransmisión sin efectos, transición única, reserva única, handoff único, silencio del bot, sincronía estado-respuesta, acciones por ID, aislamiento, interpretación histórica y validación consistente son parciales o no están garantizadas. La independencia de dominio frente a WAHA/Meta es mayormente efectiva, aunque orquestación y transporte siguen mezclados. La entrega durable ante fallo de proveedor no está garantizada. Estas conclusiones describen el código revisado, no incidentes productivos.
+
+## Arquitectura objetivo incremental
+
+```mermaid
+flowchart LR
+  Input[Landing, WhatsApp o inbox] --> Event[Evento semántico con scope]
+  Event --> Access[Autorización y control humano]
+  Access --> Router[Resolver flujo]
+  Router --> Domain[Reservas y soporte]
+  Domain --> Persist[Estado, efecto y respuesta durable]
+  Persist --> Delivery[Entrega pendiente]
+  Delivery --> Select[Conexión y proveedor]
+  Select --> WAHA[WAHA]
+  Select --> Meta[Meta]
+```
+
+La meta es introducir, por cortes, límites de acceso conversacional, control humano, eventos semánticos, estado de landing, ingesta WhatsApp, entrega recuperable y renderizadores por canal. No implica reescribir ahora los motores ni crear todos esos módulos.
+
+## Decisiones abiertas y límites de evidencia
+
+- Definir verificación de posesión para lookup/cancelación de landing.
+- Decidir si Meta sin secreto debe rechazar siempre y cómo operar la configuración.
+- Definir una autoridad común de pausa y reanudación; merece ADR antes de cambiar estados.
+- Diseñar idempotencia de reservas, recuperación de webhook y outbox de entregas.
+- Definir capacidades por proveedor para notificaciones transaccionales.
+- Validar contra producción: configuración efectiva de firmas, datos de metadata, sesiones y colisiones WAHA, comportamiento de proveedores, métricas y efectos históricos. Nada de ello se comprobó en este relevamiento.
+
+## Plan incremental
+
+1. **PR 1, implementado y validado localmente:** aislamiento de `take`, `resolve` y `return-to-bot` del inbox. Aún no está integrado en un commit.
+2. PR 2, no aprobado: identidad de landing y firma Meta.
+3. PR 3, no aprobado: `actionId` de landing compatible con texto.
+4. PR 4, no aprobado: flujo activo, prioridades y próximo dato.
+5. PR 5, no aprobado: autoridad única de pausa/reanudación.
+6. PR 6, no aprobado: transición landing atómica.
+7. PR 7, no aprobado: idempotencia y concurrencia de reservas.
+8. PR 8, no aprobado: recuperación de webhooks y entrega pendiente.
+9. PR 9, no aprobado: cancelación/reprogramación autoritativas y resultados semánticos.
+10. PR 10, no aprobado: capacidades WAHA/Meta para notificaciones.
+
+### PR 1: regla acordada
+
+El alcance funcional se limita a las tres mutaciones. Antes de toda escritura, se autoriza el thread con el predicado `thread.id = :threadId AND thread.cuentaId = :cuentaId AND thread.barberiaId = :barberiaId`, usando el tenant ya autenticado y autorizado por `appointments`. La frontera primaria es `barberiaId` dentro de la cuenta. `sucursalId` no se usa para negar un thread de la misma barbería: los threads sin Sucursal o de otra Sucursal siguen operables por el usuario autorizado. Un fallo de scope responde como el 404 genérico vigente y no crea mensajes, auditorías, notificaciones ni cambios de estado.
+
+Fuera del PR 1 quedan landing assistant, WhatsApp booking assistant, máquinas de estado, frontend, contratos de éxito, selección de proveedor, Prisma, WAHA y Meta. No hay migración ni cambio de datos; el rollback es una corrección del predicado, no una reversión del aislamiento.
+
+Validación local del PR 1: `communications.conversations-scope.test.ts` aprobó 7/7 sobre `barberia_manager_test`, y el build de `@barberos/api` junto con `git diff --check` finalizaron correctamente. Los cambios locales ajenos no forman parte de esa evidencia.

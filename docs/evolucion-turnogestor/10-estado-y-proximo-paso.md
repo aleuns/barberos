@@ -1,6 +1,14 @@
 # Estado y próximo paso
 
-Última actualización: 2026-08-22
+Última actualización: 2026-09-08
+
+## Checkpoint activo: aislamiento de controles conversacionales
+
+Se cerró el diagnóstico local de arquitectura multicanal sobre `b5143953ccc168201fb78324b87f02bdab251e1e`; está documentado en el [relevamiento fechado](./relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). El análisis comprobó flujos de landing, WAHA, Meta e inbox, pero no validó producción.
+
+El hallazgo activo **H1** es el aislamiento ausente en `take`, `resolve` y `return-to-bot`: la carga por ID permitía alcanzar un thread fuera del tenant. El **PR 1 está implementado y validado localmente, pendiente de integración**: exige `cuentaId` y `barberiaId` del tenant antes de cualquier mutación, mantiene el 404 genérico y no usa `sucursalId` para crear permisos nuevos. La prueba focal aprobó 7/7 sobre `barberia_manager_test`; build de API y `git diff --check` también aprobaron. El próximo paso verificable es revisar e integrar este corte sin mezclar los PR posteriores.
+
+Los cortes posteriores del relevamiento, PR 2 a PR 10, siguen sin aprobación. No se alteran landing assistant, WAHA, Meta, Prisma, frontend ni máquinas de estado en este PR.
 
 Base confirmada de este checkpoint: `main@beeb1d3` (2026-08-04).
 
