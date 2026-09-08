@@ -2,7 +2,7 @@
 
 Fecha: 2026-09-08
 Base analizada: `b5143953ccc168201fb78324b87f02bdab251e1e`
-Estado: **DIAGNÓSTICO TERMINADO; PR 1 IMPLEMENTADO Y VALIDADO LOCALMENTE, PENDIENTE DE INTEGRACIÓN**
+Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1 Y PR 2 VALIDADOS LOCALMENTE**
 
 ## Alcance y método
 
@@ -95,8 +95,8 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 
 ## Plan incremental
 
-1. **PR 1, implementado y validado localmente:** aislamiento de `take`, `resolve` y `return-to-bot` del inbox. Aún no está integrado en un commit.
-2. PR 2, no aprobado: identidad de landing y firma Meta.
+1. **PR 1, completado:** aislamiento de `take`, `resolve` y `return-to-bot` del inbox (`edbabf0`).
+2. **PR 2, completado y validado localmente:** la landing no revela ni cancela reservas por teléfono declarado; Meta rechaza POST sin secreto de firma.
 3. PR 3, no aprobado: `actionId` de landing compatible con texto.
 4. PR 4, no aprobado: flujo activo, prioridades y próximo dato.
 5. PR 5, no aprobado: autoridad única de pausa/reanudación.
@@ -112,4 +112,6 @@ El alcance funcional se limita a las tres mutaciones. Antes de toda escritura, s
 
 Fuera del PR 1 quedan landing assistant, WhatsApp booking assistant, máquinas de estado, frontend, contratos de éxito, selección de proveedor, Prisma, WAHA y Meta. No hay migración ni cambio de datos; el rollback es una corrección del predicado, no una reversión del aislamiento.
 
-Validación local del PR 1: `communications.conversations-scope.test.ts` aprobó 7/7 sobre `barberia_manager_test`, y el build de `@barberos/api` junto con `git diff --check` finalizaron correctamente. Los cambios locales ajenos no forman parte de esa evidencia.
+Validación local del PR 1: `communications.conversations-scope.test.ts` aprobó 7/7 sobre `barberia_manager_test`, y el build de `@barberos/api` junto con `git diff --check` finalizaron correctamente.
+
+Validación local del PR 2: `public.turno-only.test.ts` y `communications.meta-webhook.test.ts` aprobaron 6/6 sobre `barberia_manager_test`. Se conserva el portal público por token como mecanismo autorizado para cancelar; el chat deriva la gestión humana sin revelar una reserva. Los cambios locales ajenos no forman parte de estas evidencias.

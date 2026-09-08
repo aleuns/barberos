@@ -6,7 +6,9 @@
 
 Se cerró el diagnóstico local de arquitectura multicanal sobre `b5143953ccc168201fb78324b87f02bdab251e1e`; está documentado en el [relevamiento fechado](./relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). El análisis comprobó flujos de landing, WAHA, Meta e inbox, pero no validó producción.
 
-El hallazgo activo **H1** es el aislamiento ausente en `take`, `resolve` y `return-to-bot`: la carga por ID permitía alcanzar un thread fuera del tenant. El **PR 1 está implementado y validado localmente, pendiente de integración**: exige `cuentaId` y `barberiaId` del tenant antes de cualquier mutación, mantiene el 404 genérico y no usa `sucursalId` para crear permisos nuevos. La prueba focal aprobó 7/7 sobre `barberia_manager_test`; build de API y `git diff --check` también aprobaron. El próximo paso verificable es revisar e integrar este corte sin mezclar los PR posteriores.
+El **PR 1** quedó completado en `edbabf0`: exige `cuentaId` y `barberiaId` del tenant antes de mutar `take`, `resolve` y `return-to-bot`, conserva el 404 genérico y no usa `sucursalId` para crear permisos nuevos. La prueba focal aprobó 7/7 sobre `barberia_manager_test`.
+
+El **PR 2** está validado localmente y pendiente de su commit: el asistente de landing ya no busca, revela ni cancela Turnos basándose sólo en un teléfono declarado; deriva al personal y conserva el portal por token como vía pública autorizada. El webhook Meta rechaza y audita un POST cuando falta `appSecret`, antes de ingerir datos. Las suites focales aprobaron 6/6 y el build de API junto con `git diff --check` aprobaron. El siguiente corte es `actionId` semántico compatible con sesiones legacy.
 
 Los cortes posteriores del relevamiento, PR 2 a PR 10, siguen sin aprobación. No se alteran landing assistant, WAHA, Meta, Prisma, frontend ni máquinas de estado en este PR.
 

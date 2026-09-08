@@ -329,6 +329,70 @@ test('Brisa conserva conversaciones generales sin Turno y serializa sólo public
   }
 });
 
+test('Brisa deriva gestión de reservas sin revelar ni cancelar por teléfono declarado', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await updateLandingAssistantPlatformConfig({
+      config: { assistantEnabledGlobally: true },
+      actorUserId: fixture.ownerId,
+    });
+    const cliente = await prisma.cliente.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        nombre: 'Reserva',
+        apellido: 'Privada',
+        telefono: '2915044843',
+      },
+    });
+    const turno = await prisma.turno.create({
+      data: {
+        barberiaId: fixture.barberiaId,
+        sucursalId: fixture.sucursalId,
+        clienteId: cliente.id,
+        barberoId: fixture.barberoId,
+        servicioId: fixture.serviceId,
+        fecha: futureSlot(20),
+        horaInicio: '15:00',
+        horaFin: '15:30',
+        source: 'PUBLIC_LANDING',
+        estado: 'CONFIRMADO',
+      },
+    });
+    const created = await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} });
+    assert.equal(created.statusCode, 201);
+    const conversation = (created.json() as AssistantResponse).conversation;
+    const send = async (text: string) => app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${conversation.id}/messages`,
+      payload: { sessionToken: conversation.sessionToken, text },
+    });
+
+    await send('Cancelar reserva');
+    await send('Camila');
+    const response = await send('2915044843');
+    assert.equal(response.statusCode, 200);
+
+    const thread = await prisma.conversationThread.findUniqueOrThrow({
+      where: { id: conversation.id },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+    assert.equal(thread.mode, 'HANDOFF_REQUESTED');
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } })).estado, 'CONFIRMADO');
+    const outboundText = thread.messages
+      .filter((message) => message.direction === 'OUTBOUND')
+      .map((message) => message.textBody ?? '')
+      .join('\n');
+    assert.doesNotMatch(outboundText, /Corte público|15:00|Reserva Privada/);
+  } finally {
+    await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('WhatsApp general no crea Turno y una sesión de confirmación concreta crea un Turno', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

@@ -1228,6 +1228,24 @@ async function promptReservationLookupByPhone(input: {
   });
 }
 
+async function requestSecureReservationAssistance(input: {
+  landing: LoadedLanding;
+  thread: VerifiedLandingAssistantThread;
+  metadata: LandingAssistantMetadata;
+  preview: string;
+}) {
+  return continueLandingAssistantHandoff({
+    landing: input.landing,
+    thread: input.thread,
+    metadata: {
+      ...clearBookingState(input.metadata),
+      supportFlow: null,
+      lastIntent: 'HUMAN',
+    },
+    preview: input.preview,
+  });
+}
+
 async function respondWithReservationLookup(input: {
   landing: LoadedLanding;
   threadId: string;
@@ -3134,7 +3152,7 @@ async function continueLandingAssistantHandoff(input: {
       cuentaId,
       direction: ConversationDirection.OUTBOUND,
       senderType: 'BOT',
-      textBody: 'Perfecto, te derivo con el salón. Antes decime tu nombre para que puedan responderte por acá.',
+      textBody: 'Perfecto, antes decime tu Nombre para que puedan responderte por acá.',
       visualState: 'ALERT',
       quickActions: [...quickActions.handoff],
     });
@@ -3448,160 +3466,30 @@ export async function appendLandingAssistantMessage(input: {
   }
 
   if (metadata.supportFlow?.step === 'AWAITING_PHONE_FOR_MODIFY' || metadata.supportFlow?.step === 'AWAITING_PHONE_FOR_CANCEL') {
-    if (!normalizedPhone) {
-      await createThreadMessage({
-        threadId: thread.id,
-        barberiaId: input.landing.barberiaId,
-        cuentaId,
-        direction: ConversationDirection.OUTBOUND,
-        senderType: 'BOT',
-        textBody: 'Necesito un WhatsApp válido para buscar tus reservas.',
-        visualState: 'SCARED',
-        quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
-      });
-      return getLandingAssistantConversation(input);
-    }
-
-    await respondWithReservationLookup({
+    return requestSecureReservationAssistance({
       landing: input.landing,
-      threadId: thread.id,
+      thread,
       metadata,
-      cuentaId,
-      phone: normalizedPhone,
-      kind: metadata.supportFlow.step === 'AWAITING_PHONE_FOR_MODIFY' ? 'MODIFY' : 'CANCEL',
+      preview: messageText,
     });
-    return getLandingAssistantConversation(input);
   }
 
-  if (metadata.supportFlow?.step === 'AWAITING_CANCELLATION_SELECTION') {
-    const selectedCandidate = (metadata.supportFlow.candidates ?? []).find((item) => normalizeComparableText(item.label) === normalizeComparableText(messageText)) ?? null;
-    if (!selectedCandidate) {
-      await createThreadMessage({
-        threadId: thread.id,
-        barberiaId: input.landing.barberiaId,
-        cuentaId,
-        direction: ConversationDirection.OUTBOUND,
-        senderType: 'BOT',
-        textBody: 'Elegí una de las reservas sugeridas para cancelarla.',
-        visualState: 'SCARED',
-        quickActions: [...(metadata.supportFlow.candidates ?? []).map((item) => ({ id: item.id, label: item.label })), { id: 'HUMAN', label: 'Hablar con el salón' }],
-      });
-      return getLandingAssistantConversation(input);
-    }
-
-    const nextMetadata = {
-      ...metadata,
-      supportFlow: {
-        ...metadata.supportFlow,
-        step: 'AWAITING_CANCELLATION_CONFIRMATION',
-        selectedCandidateId: selectedCandidate.id,
-      },
-    } satisfies LandingAssistantMetadata;
-    await updateThreadMetadata(thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
-    await createThreadMessage({
-      threadId: thread.id,
-      barberiaId: input.landing.barberiaId,
-      cuentaId,
-      direction: ConversationDirection.OUTBOUND,
-      senderType: 'BOT',
-      textBody: `¿Confirmás que querés cancelar esta reserva?\n\n${selectedCandidate.summary}`,
-      visualState: 'WAITING',
-      quickActions: buildCancellationSupportActions(),
-    });
-    return getLandingAssistantConversation(input);
-  }
-
-  if (metadata.supportFlow?.step === 'AWAITING_CANCELLATION_CONFIRMATION') {
-    if (isKeepReservationAction(messageText)) {
-      await updateThreadMetadata(thread.id, {
-        ...metadata,
-        supportFlow: null,
-      }, ConversationModeType.BOT_ACTIVE);
-      await createThreadMessage({
-        threadId: thread.id,
-        barberiaId: input.landing.barberiaId,
-        cuentaId,
-        direction: ConversationDirection.OUTBOUND,
-        senderType: 'BOT',
-        textBody: 'Perfecto, mantenemos tu reserva.',
-        visualState: 'RESPONDING',
-        quickActions: buildPostCancellationActions(),
-      });
-      return getLandingAssistantConversation(input);
-    }
-
-    if (isRequestCancellationAction(messageText)) {
-      const selectedCandidate = (metadata.supportFlow.candidates ?? []).find((item) => item.id === metadata.supportFlow?.selectedCandidateId) ?? null;
-      if (!selectedCandidate) {
-        await createThreadMessage({
-          threadId: thread.id,
-          barberiaId: input.landing.barberiaId,
-          cuentaId,
-          direction: ConversationDirection.OUTBOUND,
-          senderType: 'BOT',
-          textBody: 'Esta reserva ya no está disponible para cancelar desde el chat.',
-          visualState: 'PROBLEM',
-          quickActions: buildPostCancellationActions(),
-        });
-        return getLandingAssistantConversation(input);
-      }
-
-      const cancelled = await cancelReservationCandidate({
-        landing: input.landing,
-        cuentaId,
-        candidate: selectedCandidate,
-      });
-
-      await updateThreadMetadata(thread.id, {
-        ...metadata,
-        supportFlow: null,
-      }, ConversationModeType.BOT_ACTIVE);
-      await createThreadMessage({
-        threadId: thread.id,
-        barberiaId: input.landing.barberiaId,
-        cuentaId,
-        direction: ConversationDirection.OUTBOUND,
-        senderType: 'BOT',
-        textBody: cancelled ? selectedCandidate.successMessage : 'Esta reserva ya no está disponible para cancelar desde el chat.',
-        visualState: cancelled ? 'SUCCESS' : 'PROBLEM',
-        quickActions: buildPostCancellationActions(),
-      });
-      return getLandingAssistantConversation(input);
-    }
-
-    await createThreadMessage({
-      threadId: thread.id,
-      barberiaId: input.landing.barberiaId,
-      cuentaId,
-      direction: ConversationDirection.OUTBOUND,
-      senderType: 'BOT',
-      textBody: 'Confirmame si querés cancelarla o mantenerla.',
-      visualState: 'SCARED',
-      quickActions: buildCancellationSupportActions(),
-    });
-    return getLandingAssistantConversation(input);
-  }
-
-  if (isModifyBookingMenuAction(messageText)) {
-    await promptReservationLookupByPhone({
+  if (metadata.supportFlow?.step === 'AWAITING_CANCELLATION_SELECTION' || metadata.supportFlow?.step === 'AWAITING_CANCELLATION_CONFIRMATION') {
+    return requestSecureReservationAssistance({
       landing: input.landing,
-      threadId: thread.id,
+      thread,
       metadata,
-      cuentaId,
-      step: 'AWAITING_PHONE_FOR_MODIFY',
+      preview: messageText,
     });
-    return getLandingAssistantConversation(input);
   }
 
-  if (isCancelExistingBookingMenuAction(messageText)) {
-    await promptReservationLookupByPhone({
+  if (isModifyBookingMenuAction(messageText) || isCancelExistingBookingMenuAction(messageText)) {
+    return requestSecureReservationAssistance({
       landing: input.landing,
-      threadId: thread.id,
+      thread,
       metadata,
-      cuentaId,
-      step: 'AWAITING_PHONE_FOR_CANCEL',
+      preview: messageText,
     });
-    return getLandingAssistantConversation(input);
   }
 
   if (isBookAnotherAction(messageText)) {
@@ -3612,20 +3500,12 @@ export async function appendLandingAssistantMessage(input: {
   }
 
   if (isAssistantAction(messageText, 'Cambiar fecha') || isAssistantAction(messageText, 'Cambiar horario') || isAssistantAction(messageText, 'Ver reserva')) {
-    const reservation = metadata.visitorPhone
-      ? (await findCancelableReservationsByPhone({ landing: input.landing, phone: metadata.visitorPhone }))[0] ?? null
-      : null;
-    await createThreadMessage({
-      threadId: thread.id,
-      barberiaId: input.landing.barberiaId,
-      cuentaId,
-      direction: ConversationDirection.OUTBOUND,
-      senderType: 'BOT',
-      textBody: reservation?.summary ?? 'Veo que tenés una reserva activa. Si querés cambiarla, te puedo derivar con el salón o ayudarte a reservar otro turno.',
-      visualState: 'RESPONDING',
-      quickActions: buildReservationSupportActions(),
+    return requestSecureReservationAssistance({
+      landing: input.landing,
+      thread,
+      metadata,
+      preview: messageText,
     });
-    return getLandingAssistantConversation(input);
   }
 
   if (metadata.booking && contextualIntent === 'HUMAN') {

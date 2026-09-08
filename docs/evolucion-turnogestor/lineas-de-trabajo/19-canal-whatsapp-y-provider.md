@@ -8,7 +8,9 @@ Estado: **VALIDACIÓN — PR 1 de aislamiento del inbox**
 
 El diagnóstico de landing, WAHA, Meta e inbox quedó registrado en el [relevamiento de arquitectura conversacional](../relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). Distingue canal conversacional, proveedor de transporte y conexión WhatsApp, y no valida configuración ni comportamiento de producción.
 
-El primer hallazgo activo es **H1**: las acciones `take`, `resolve` y `return-to-bot` del inbox cargaban el thread por ID sin limitarlo por la cuenta y barbería del tenant. El único PR aprobado ya está implementado y validado localmente, pendiente de integración: autorización previa con `cuentaId` y `barberiaId`, 404 genérico ante ausencia o denegación, y cero efectos antes de la validación. No introduce permisos por Sucursal; un thread de la misma barbería sin Sucursal o de otra Sucursal sigue siendo operable según los permisos vigentes. La prueba focal aprobó 7/7 sobre `barberia_manager_test`; también aprobaron build de API y `git diff --check`.
+El hallazgo **H1** quedó corregido en `edbabf0`: autorización previa con `cuentaId` y `barberiaId`, 404 genérico ante ausencia o denegación, y cero efectos antes de la validación. No introduce permisos por Sucursal; un thread de la misma barbería sin Sucursal o de otra Sucursal sigue siendo operable según los permisos vigentes. La prueba focal aprobó 7/7 sobre `barberia_manager_test`.
+
+El siguiente corte seguro, validado localmente y pendiente de commit, corrige **H3**: Meta no acepta POST sin `appSecret`; devuelve 503 y registra un diagnóstico sin ingerir el evento. La corrección de identidad pública asociada a **H2** deja de usar el teléfono declarado como autorización de consulta o cancelación en landing y deriva a atención humana. El portal con token sigue siendo la vía pública autorizada.
 
 Los PR 2–10 del relevamiento permanecen **no aprobados**. Incluyen identidad landing/firma Meta, acciones semánticas, coordinación humana, idempotencia y entrega recuperable; no son parte de este corte.
 

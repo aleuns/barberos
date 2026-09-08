@@ -538,7 +538,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
 
       request.log.debug({ whatsappWebhookSignature: signatureDiagnostics }, 'WhatsApp webhook signature validation');
 
-      if (signatureRequired && !signatureValid) {
+      if (!signatureRequired || !signatureValid) {
         await prisma.technicalAuditLog.create({
           data: {
             actorUserId: null,
@@ -548,14 +548,17 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
             ip: request.ip,
             userAgent: request.headers['user-agent'] ?? null,
             metadataJson: {
-              reason: 'INVALID_SIGNATURE',
+              reason: signatureRequired ? 'INVALID_SIGNATURE' : 'MISSING_APP_SECRET',
               ...signatureDiagnostics,
               summary,
             },
           },
         });
 
-        return reply.code(401).send({ received: false, error: 'INVALID_SIGNATURE' });
+        return reply.code(signatureRequired ? 401 : 503).send({
+          received: false,
+          error: signatureRequired ? 'INVALID_SIGNATURE' : 'WEBHOOK_SIGNATURE_NOT_CONFIGURED',
+        });
       }
 
       const ingestResult = await ingestWhatsAppWebhook({
