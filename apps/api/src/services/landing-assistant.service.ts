@@ -797,11 +797,11 @@ function buildPromptDateQuickActions(input: {
 }
 
 function isOtherDateAction(text: string) {
-  return isAssistantAction(text, bookingFlowActions.otherDate.label);
+  return text === bookingFlowActions.otherDate.id || isAssistantAction(text, bookingFlowActions.otherDate.label);
 }
 
 function isMoreSlotsAction(text: string) {
-  return isAssistantAction(text, bookingFlowActions.moreSlots.label);
+  return text === bookingFlowActions.moreSlots.id || isAssistantAction(text, bookingFlowActions.moreSlots.label);
 }
 
 function buildSlotLabel(slot: { horaInicio: string; professionalName: string }, includeProfessional: boolean) {
@@ -994,7 +994,7 @@ async function resolveLatestCompletionMetadata(threadId: string) {
 }
 
 function isChangeDateAction(text: string) {
-  return normalizeComparableText(text) === normalizeComparableText('Cambiar fecha');
+  return text === bookingFlowActions.changeDate.id || normalizeComparableText(text) === normalizeComparableText('Cambiar fecha');
 }
 
 function buildChangeDateQuickAction() {
@@ -1006,19 +1006,19 @@ function isAssistantAction(text: string, label: string) {
 }
 
 function isChangeBranchAction(text: string) {
-  return isAssistantAction(text, bookingFlowActions.changeBranch.label);
+  return text === bookingFlowActions.changeBranch.id || isAssistantAction(text, bookingFlowActions.changeBranch.label);
 }
 
 function isChangeServiceAction(text: string) {
-  return isAssistantAction(text, bookingFlowActions.changeService.label);
+  return text === bookingFlowActions.changeService.id || isAssistantAction(text, bookingFlowActions.changeService.label);
 }
 
 function isChangeProfessionalAction(text: string) {
-  return isAssistantAction(text, bookingFlowActions.changeProfessional.label);
+  return text === bookingFlowActions.changeProfessional.id || isAssistantAction(text, bookingFlowActions.changeProfessional.label);
 }
 
 function isCancelBookingAction(text: string) {
-  return isAssistantAction(text, bookingFlowActions.cancel.label);
+  return text === bookingFlowActions.cancel.id || isAssistantAction(text, bookingFlowActions.cancel.label);
 }
 
 function isModifyBookingMenuAction(text: string) {
@@ -1043,6 +1043,19 @@ function isKeepReservationAction(text: string) {
 
 function isKeepAliveAction(text: string) {
   return text.trim() === '__KEEPALIVE__';
+}
+
+function resolveStaticActionText(actionId: string | undefined, fallbackText: string) {
+  if (!actionId) {
+    return fallbackText;
+  }
+
+  const staticActions = [
+    ...quickActions.default,
+    ...quickActions.handoff,
+    ...Object.values(bookingFlowActions),
+  ];
+  return staticActions.find((action) => action.id === actionId)?.label ?? fallbackText;
 }
 
 function formatTurnoDateTime(fecha: Date, horaInicio: string) {
@@ -1880,6 +1893,7 @@ async function continueLandingAssistantBooking(input: {
   sessionToken: string;
   metadata: LandingAssistantMetadata;
   messageText: string;
+  actionId?: string;
 }) {
   const cuentaId = resolveCuentaId(input.landing);
   const booking = input.metadata.booking;
@@ -1890,9 +1904,10 @@ async function continueLandingAssistantBooking(input: {
       sessionToken: input.sessionToken,
     });
   }
+  const actionValue = input.actionId ?? input.messageText;
 
   try {
-    if (isCancelBookingAction(input.messageText)) {
+    if (isCancelBookingAction(actionValue)) {
       const assistantConfig = await getAssistantConfig(input.landing);
       const nextMetadata = clearBookingState(input.metadata);
       await updateThreadMetadata(input.thread.id, nextMetadata, ConversationModeType.BOT_ACTIVE);
@@ -1913,7 +1928,7 @@ async function continueLandingAssistantBooking(input: {
       });
     }
 
-    if (isChangeBranchAction(input.messageText)) {
+    if (isChangeBranchAction(actionValue)) {
       const nextMetadata = {
         ...input.metadata,
         booking: {
@@ -1945,7 +1960,7 @@ async function continueLandingAssistantBooking(input: {
       });
     }
 
-    if (isChangeServiceAction(input.messageText) && booking.branchId) {
+    if (isChangeServiceAction(actionValue) && booking.branchId) {
       return promptBookingService({
         landing: input.landing,
         thread: input.thread,
@@ -1961,7 +1976,7 @@ async function continueLandingAssistantBooking(input: {
       });
     }
 
-    if (isChangeProfessionalAction(input.messageText) && booking.branchId && booking.serviceId) {
+    if (isChangeProfessionalAction(actionValue) && booking.branchId && booking.serviceId) {
       return promptBookingProfessionalOrDate({
         landing: input.landing,
         thread: input.thread,
@@ -1979,7 +1994,7 @@ async function continueLandingAssistantBooking(input: {
       });
     }
 
-    if (isChangeDateAction(input.messageText) && booking.branchId && booking.serviceId) {
+    if (isChangeDateAction(actionValue) && booking.branchId && booking.serviceId) {
       const nextMetadata = {
         ...input.metadata,
         booking: {
@@ -2013,7 +2028,7 @@ async function continueLandingAssistantBooking(input: {
     }
 
     if (booking.step === 'AWAITING_BRANCH') {
-      const branch = resolveVisibleBranches(input.landing).find((item) => normalizeComparableText(item.nombre) === normalizeComparableText(input.messageText)) ?? null;
+      const branch = resolveVisibleBranches(input.landing).find((item) => item.id === actionValue || (!input.actionId && normalizeComparableText(item.nombre) === normalizeComparableText(input.messageText))) ?? null;
       if (!branch) {
         await createThreadMessage({
           threadId: input.thread.id,
@@ -2054,7 +2069,7 @@ async function continueLandingAssistantBooking(input: {
     if (booking.step === 'AWAITING_SERVICE') {
       const branch = resolveVisibleBranches(input.landing).find((item) => item.id === booking.branchId) ?? null;
       const service = branch
-        ? resolveServicesForLanding(input.landing, branch).find((item) => item.isPublicBookable && normalizeComparableText(item.name) === normalizeComparableText(input.messageText)) ?? null
+        ? resolveServicesForLanding(input.landing, branch).find((item) => item.isPublicBookable && (item.serviceId === actionValue || (!input.actionId && normalizeComparableText(item.name) === normalizeComparableText(input.messageText)))) ?? null
         : null;
       if (!branch || !service) {
         await createThreadMessage({
@@ -2109,8 +2124,8 @@ async function continueLandingAssistantBooking(input: {
           serviceId: booking.serviceId,
         })
         : null;
-      const requestedAnyBarber = normalizeComparableText(input.messageText) === normalizeComparableText('Cualquier profesional');
-      const professional = selection?.professionals.find((item) => normalizeComparableText(item.serialized.displayName) === normalizeComparableText(input.messageText)) ?? null;
+      const requestedAnyBarber = actionValue === 'ANY_BARBER' || (!input.actionId && normalizeComparableText(input.messageText) === normalizeComparableText('Cualquier profesional'));
+      const professional = selection?.professionals.find((item) => item.serialized.professionalId === actionValue || (!input.actionId && normalizeComparableText(item.serialized.displayName) === normalizeComparableText(input.messageText))) ?? null;
       if (!branch || (!requestedAnyBarber && !professional)) {
         await createThreadMessage({
           threadId: input.thread.id,
@@ -2153,7 +2168,7 @@ async function continueLandingAssistantBooking(input: {
     }
 
     if (booking.step === 'AWAITING_DATE') {
-      if (isChangeDateAction(input.messageText)) {
+      if (isChangeDateAction(actionValue)) {
         const suggestedDates = await findNextAvailableBookingDates({
           landing: input.landing,
           branchId: booking.branchId,
@@ -2194,7 +2209,7 @@ async function continueLandingAssistantBooking(input: {
         });
       }
 
-      if (isOtherDateAction(input.messageText)) {
+      if (isOtherDateAction(actionValue)) {
         await createThreadMessage({
           threadId: input.thread.id,
           barberiaId: input.landing.barberiaId,
@@ -2216,7 +2231,7 @@ async function continueLandingAssistantBooking(input: {
         });
       }
 
-      const parsedDate = parseAssistantDateInput(input.messageText);
+      const parsedDate = parseAssistantDateInput(actionValue.startsWith('DATE_OPTION:') ? actionValue.slice('DATE_OPTION:'.length) : actionValue);
       if (!parsedDate) {
         const suggestedDates = await findNextAvailableBookingDates({
           landing: input.landing,
@@ -2379,7 +2394,7 @@ async function continueLandingAssistantBooking(input: {
       if (!booking.requestedDate) {
         throw new Error('La reserva quedó sin fecha seleccionada.');
       }
-      if (isChangeDateAction(input.messageText)) {
+      if (isChangeDateAction(actionValue)) {
         const nextMetadata = {
           ...input.metadata,
           booking: {
@@ -2411,7 +2426,7 @@ async function continueLandingAssistantBooking(input: {
         });
       }
 
-      if (isMoreSlotsAction(input.messageText)) {
+      if (isMoreSlotsAction(actionValue)) {
         const availability = await getPublicAvailability({
           landing: input.landing,
           date: booking.requestedDate,
@@ -2469,7 +2484,7 @@ async function continueLandingAssistantBooking(input: {
       const includeProfessional = !booking.barberId;
       const matchedSlot = availability.slots
         .filter((slot) => slot.status === 'AVAILABLE')
-        .find((slot) => normalizeComparableText(buildSlotLabel(slot, includeProfessional)) === normalizeComparableText(input.messageText)) ?? null;
+        .find((slot) => `${booking.requestedDate}:${slot.professionalId}:${slot.horaInicio}` === actionValue || (!input.actionId && normalizeComparableText(buildSlotLabel(slot, includeProfessional)) === normalizeComparableText(input.messageText))) ?? null;
       if (!matchedSlot) {
         await createThreadMessage({
           threadId: input.thread.id,
@@ -3354,6 +3369,7 @@ export async function appendLandingAssistantMessage(input: {
   conversationId: string;
   sessionToken: string;
   text: string;
+  actionId?: string;
 }) {
   const cuentaId = resolveCuentaId(input.landing);
   const thread = await loadVerifiedLandingAssistantThread(input);
@@ -3361,6 +3377,7 @@ export async function appendLandingAssistantMessage(input: {
   const assistantConfig = await getAssistantConfig(input.landing);
   const defaultQuickActions = buildDefaultQuickActions(assistantConfig);
   const messageText = input.text.trim();
+  const actionText = resolveStaticActionText(input.actionId, messageText);
   if (!messageText) {
     return getLandingAssistantConversation(input);
   }
@@ -3382,7 +3399,7 @@ export async function appendLandingAssistantMessage(input: {
 
   const metadata = normalizeMetadata(thread.metadataJson);
   const normalizedPhone = normalizeInternationalPhone(messageText) ?? normalizePhone(messageText);
-  const contextualIntent = extractIntent(messageText);
+  const contextualIntent = extractIntent(actionText);
 
   if (thread.mode === ConversationModeType.HANDOFF_REQUESTED || thread.mode === ConversationModeType.HUMAN_ACTIVE) {
     return getLandingAssistantConversation(input);
@@ -3483,7 +3500,7 @@ export async function appendLandingAssistantMessage(input: {
     });
   }
 
-  if (isModifyBookingMenuAction(messageText) || isCancelExistingBookingMenuAction(messageText)) {
+  if (isModifyBookingMenuAction(actionText) || isCancelExistingBookingMenuAction(actionText)) {
     return requestSecureReservationAssistance({
       landing: input.landing,
       thread,
@@ -3492,14 +3509,14 @@ export async function appendLandingAssistantMessage(input: {
     });
   }
 
-  if (isBookAnotherAction(messageText)) {
+  if (isBookAnotherAction(actionText)) {
     return appendLandingAssistantMessage({
       ...input,
       text: 'Reservar turno',
     });
   }
 
-  if (isAssistantAction(messageText, 'Cambiar fecha') || isAssistantAction(messageText, 'Cambiar horario') || isAssistantAction(messageText, 'Ver reserva')) {
+  if (isAssistantAction(actionText, 'Cambiar fecha') || isAssistantAction(actionText, 'Cambiar horario') || isAssistantAction(actionText, 'Ver reserva')) {
     return requestSecureReservationAssistance({
       landing: input.landing,
       thread,
@@ -3524,6 +3541,7 @@ export async function appendLandingAssistantMessage(input: {
       sessionToken: input.sessionToken,
       metadata,
       messageText,
+      actionId: input.actionId,
     });
   }
 

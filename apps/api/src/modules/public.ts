@@ -76,6 +76,7 @@ const publicLandingAssistantConversationQuerySchema = z.object({
 const publicLandingAssistantConversationMessageSchema = z.object({
   sessionToken: z.string().trim().min(16),
   text: z.string().trim().min(1).max(2000),
+  actionId: z.string().trim().min(1).max(200).optional(),
 });
 
 const publicLandingAssistantConversationHandoffSchema = z.object({
@@ -343,6 +344,7 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         conversationId: params.conversationId,
         sessionToken: input.sessionToken,
         text: input.text,
+        actionId: input.actionId,
       });
     } catch (error) {
       if (error instanceof Error && error.name === 'LANDING_ASSISTANT_SESSION_EXPIRED') {

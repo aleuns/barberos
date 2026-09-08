@@ -554,7 +554,7 @@ export function LandingAssistantWidget({
     return null;
   }
 
-  async function handleSendMessage(text: string) {
+  async function handleSendMessage(text: string, actionId?: string) {
     const normalizedText = text.trim();
     if (!normalizedText) {
       return;
@@ -587,6 +587,7 @@ export function LandingAssistantWidget({
         : await api.post<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}/messages`, {
           sessionToken: currentSession.sessionToken,
           text: normalizedText,
+          ...(actionId ? { actionId } : {}),
         });
       lastKnownMessageIdRef.current = (response.data.messages ?? []).at(-1)?.id ?? null;
       setConversation(response.data.conversation);
@@ -625,7 +626,7 @@ export function LandingAssistantWidget({
       return;
     }
 
-    void handleSendMessage(action.label);
+    void handleSendMessage(action.label, action.id);
   }
 
   function handleToggleOpen() {

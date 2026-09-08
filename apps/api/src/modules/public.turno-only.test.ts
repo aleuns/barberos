@@ -329,6 +329,34 @@ test('Brisa conserva conversaciones generales sin Turno y serializa sólo public
   }
 });
 
+test('Brisa acepta actionId estable aunque el label enviado haya cambiado', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+
+  try {
+    await updateLandingAssistantPlatformConfig({ config: { assistantEnabledGlobally: true }, actorUserId: fixture.ownerId });
+    const created = await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} });
+    assert.equal(created.statusCode, 201);
+    const conversation = (created.json() as AssistantResponse).conversation;
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${conversation.id}/messages`,
+      payload: {
+        sessionToken: conversation.sessionToken,
+        text: 'Etiqueta de cliente modificada',
+        actionId: 'BOOK',
+      },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.ok((response.json() as AssistantResponse).conversation.metadata.booking, 'BOOK debe gobernar la transición aunque el label no coincida');
+  } finally {
+    await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('Brisa deriva gestión de reservas sin revelar ni cancelar por teléfono declarado', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

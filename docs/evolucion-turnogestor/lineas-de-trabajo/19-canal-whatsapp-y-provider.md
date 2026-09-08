@@ -12,7 +12,9 @@ El hallazgo **H1** quedó corregido en `edbabf0`: autorización previa con `cuen
 
 El siguiente corte seguro, validado localmente y pendiente de commit, corrige **H3**: Meta no acepta POST sin `appSecret`; devuelve 503 y registra un diagnóstico sin ingerir el evento. La corrección de identidad pública asociada a **H2** deja de usar el teléfono declarado como autorización de consulta o cancelación en landing y deriva a atención humana. El portal con token sigue siendo la vía pública autorizada.
 
-Los PR 2–10 del relevamiento permanecen **no aprobados**. Incluyen identidad landing/firma Meta, acciones semánticas, coordinación humana, idempotencia y entrega recuperable; no son parte de este corte.
+Los PR 4–10 están autorizados para implementación incremental; incluyen coordinación humana, idempotencia y entrega recuperable. Se mantienen separados por corte y sin despliegue.
+
+Actualización 2026-09-08: el PR 2 quedó completado en `3326c3b` y el PR 3 está validado localmente, pendiente de commit. La landing acepta `actionId` opcional para acciones rápidas y conserva texto como compatibilidad temporal; la selección vigente de Sucursal, servicio, profesional, fecha y horario prefiere el ID estable.
 
 ## Resultado
 

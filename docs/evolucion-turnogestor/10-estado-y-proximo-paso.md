@@ -8,7 +8,9 @@ Se cerró el diagnóstico local de arquitectura multicanal sobre `b5143953ccc168
 
 El **PR 1** quedó completado en `edbabf0`: exige `cuentaId` y `barberiaId` del tenant antes de mutar `take`, `resolve` y `return-to-bot`, conserva el 404 genérico y no usa `sucursalId` para crear permisos nuevos. La prueba focal aprobó 7/7 sobre `barberia_manager_test`.
 
-El **PR 2** está validado localmente y pendiente de su commit: el asistente de landing ya no busca, revela ni cancela Turnos basándose sólo en un teléfono declarado; deriva al personal y conserva el portal por token como vía pública autorizada. El webhook Meta rechaza y audita un POST cuando falta `appSecret`, antes de ingerir datos. Las suites focales aprobaron 6/6 y el build de API junto con `git diff --check` aprobaron. El siguiente corte es `actionId` semántico compatible con sesiones legacy.
+El **PR 2** quedó completado en `3326c3b`: el asistente de landing ya no busca, revela ni cancela Turnos basándose sólo en un teléfono declarado; deriva al personal y conserva el portal por token como vía pública autorizada. El webhook Meta rechaza y audita un POST cuando falta `appSecret`, antes de ingerir datos.
+
+El **PR 3** está validado localmente y pendiente de commit: el widget envía `actionId` opcional junto con el texto; el backend usa IDs para las opciones vigentes de reserva y mantiene fallback temporal por texto. La suite pública aprobó 6/6 y los builds de API y web junto con `git diff --check` aprobaron. El siguiente corte corrige precedencia, recursión y captura de datos de landing.
 
 Los cortes posteriores del relevamiento, PR 2 a PR 10, siguen sin aprobación. No se alteran landing assistant, WAHA, Meta, Prisma, frontend ni máquinas de estado en este PR.
 

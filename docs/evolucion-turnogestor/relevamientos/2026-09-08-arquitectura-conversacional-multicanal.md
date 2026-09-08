@@ -2,7 +2,7 @@
 
 Fecha: 2026-09-08
 Base analizada: `b5143953ccc168201fb78324b87f02bdab251e1e`
-Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1 Y PR 2 VALIDADOS LOCALMENTE**
+Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1–3 VALIDADOS LOCALMENTE**
 
 ## Alcance y método
 
@@ -97,7 +97,7 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 
 1. **PR 1, completado:** aislamiento de `take`, `resolve` y `return-to-bot` del inbox (`edbabf0`).
 2. **PR 2, completado y validado localmente:** la landing no revela ni cancela reservas por teléfono declarado; Meta rechaza POST sin secreto de firma.
-3. PR 3, no aprobado: `actionId` de landing compatible con texto.
+3. **PR 3, completado y validado localmente:** `actionId` opcional para acciones rápidas de landing, con fallback de texto legacy.
 4. PR 4, no aprobado: flujo activo, prioridades y próximo dato.
 5. PR 5, no aprobado: autoridad única de pausa/reanudación.
 6. PR 6, no aprobado: transición landing atómica.
@@ -115,3 +115,5 @@ Fuera del PR 1 quedan landing assistant, WhatsApp booking assistant, máquinas d
 Validación local del PR 1: `communications.conversations-scope.test.ts` aprobó 7/7 sobre `barberia_manager_test`, y el build de `@barberos/api` junto con `git diff --check` finalizaron correctamente.
 
 Validación local del PR 2: `public.turno-only.test.ts` y `communications.meta-webhook.test.ts` aprobaron 6/6 sobre `barberia_manager_test`. Se conserva el portal público por token como mecanismo autorizado para cancelar; el chat deriva la gestión humana sin revelar una reserva. Los cambios locales ajenos no forman parte de estas evidencias.
+
+Validación local del PR 3: la suite pública aprobó 6/6 sobre `barberia_manager_test`; builds de API y web junto con `git diff --check` finalizaron correctamente. El widget envía `actionId` y `text`; el backend prefiere el ID para opciones vigentes y conserva el texto para clientes o sesiones legacy.
