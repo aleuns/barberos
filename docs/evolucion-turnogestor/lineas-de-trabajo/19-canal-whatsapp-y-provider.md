@@ -16,6 +16,8 @@ Los PR 4–10 están autorizados para implementación incremental; incluyen coor
 
 Actualización 2026-09-08: el PR 2 quedó completado en `3326c3b` y el PR 3 está validado localmente, pendiente de commit. La landing acepta `actionId` opcional para acciones rápidas y conserva texto como compatibilidad temporal; la selección vigente de Sucursal, servicio, profesional, fecha y horario prefiere el ID estable.
 
+El PR 4 está validado localmente y pendiente de commit: elimina la recursión de acciones, centraliza el teléfono de handoff y evita llamadas del widget a `/handoff` durante la captura de datos.
+
 ## Resultado
 
 La épica WAHA está completa: WAHA-001..006 en DONE y committeados. Meta WhatsApp

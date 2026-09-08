@@ -1015,7 +1015,7 @@ describe('PublicLandingPage', () => {
           }
         }
 
-        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/handoff') {
+        if (url === '/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages' && (body as { text?: string }).text === '+54 9 11 5555 1111') {
           return Promise.resolve({
             data: buildAssistantConversationPayload(response, {
               conversation: {
@@ -1061,12 +1061,11 @@ describe('PublicLandingPage', () => {
     fireEvent.change(screen.getByPlaceholderText('Escribí tu mensaje...'), { target: { value: '+54 9 11 5555 1111' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje al asistente' }));
 
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/assistant/conversations/conversation-1/handoff', {
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/public/landing/by-slug/josefina/assistant/conversations/conversation-1/messages', {
       sessionToken: 'session-token-1',
-      visitorName: 'Josefina Cliente',
-      visitorPhone: '+54 9 11 5555 1111',
-      reason: 'Hablar con el salón',
+      text: '+54 9 11 5555 1111',
     }));
+    expect(apiPostMock.mock.calls.some(([url]) => String(url).endsWith('/handoff'))).toBe(false);
     expect(await screen.findByText('Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.')).toBeTruthy();
   });
 

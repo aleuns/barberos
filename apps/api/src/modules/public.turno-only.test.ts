@@ -177,7 +177,7 @@ type AssistantResponse = {
   conversation: {
     id: string;
     sessionToken: string;
-    metadata: { booking?: { step?: string } | null; publicTurnoId?: string | null };
+    metadata: { state?: string; visitorPhone?: string | null; visitorEmail?: string | null; booking?: { step?: string } | null; publicTurnoId?: string | null };
   };
   messages: Array<{ direction: string; quickActions: Array<{ id: string; label: string }> }>;
 };
@@ -414,6 +414,48 @@ test('Brisa deriva gestión de reservas sin revelar ni cancelar por teléfono de
       .map((message) => message.textBody ?? '')
       .join('\n');
     assert.doesNotMatch(outboundText, /Corte público|15:00|Reserva Privada/);
+  } finally {
+    await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
+test('Brisa estabiliza reintentos de handoff y reserva otro turno sin entradas artificiales', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  try {
+    await updateLandingAssistantPlatformConfig({ config: { assistantEnabledGlobally: true }, actorUserId: fixture.ownerId });
+    const created = await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} });
+    const conversation = (created.json() as AssistantResponse).conversation;
+    const send = (text: string) => app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${conversation.id}/messages`, payload: { sessionToken: conversation.sessionToken, text } });
+
+    await send('Reservar turno');
+    await send('Reservar otro turno');
+    let thread = await prisma.conversationThread.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: true } });
+    const inboundTexts = thread.messages.filter((message) => message.direction === 'INBOUND').map((message) => message.textBody);
+    assert.equal(inboundTexts.filter((text) => text === 'Reservar otro turno').length, 1);
+    assert.equal(inboundTexts.filter((text) => text === 'Reservar turno').length, 1);
+
+    await send('Hablar con el salón');
+    await send('__KEEPALIVE__');
+    await send('Camila');
+    const invalid = await send('teléfono inválido');
+    assert.equal(invalid.statusCode, 200);
+    thread = await prisma.conversationThread.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: true } });
+    const metadata = thread.metadataJson as { state?: string; visitorPhone?: string | null };
+    assert.equal(metadata.state, 'AWAITING_PHONE');
+    assert.equal(metadata.visitorPhone ?? null, null);
+    assert.equal(thread.mode, 'BOT_ACTIVE');
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(thread.messages.filter((message) => message.textBody === '__KEEPALIVE__').length, 0);
+    assert.ok(thread.messages.some((message) => message.direction === 'OUTBOUND' && /teléfono válido/i.test(message.textBody ?? '')));
+
+    await send('2915044843');
+    thread = await prisma.conversationThread.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: true } });
+    assert.equal(thread.mode, 'HANDOFF_REQUESTED');
+    assert.ok(thread.participantNormalizedPhone, 'debe persistirse un teléfono normalizado al completar el handoff');
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId } }), 1);
   } finally {
     await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
     await cleanupFixture(fixture);

@@ -577,18 +577,11 @@ export function LandingAssistantWidget({
   forceNextScrollRef.current = true;
     markSessionActivity();
     try {
-      const response = conversation?.metadata?.state === 'AWAITING_PHONE'
-        ? await api.post<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}/handoff`, {
-          sessionToken: currentSession.sessionToken,
-          visitorName: conversation.metadata?.visitorName ?? null,
-          visitorPhone: normalizedText,
-          reason: 'Hablar con el salón',
-        })
-        : await api.post<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}/messages`, {
-          sessionToken: currentSession.sessionToken,
-          text: normalizedText,
-          ...(actionId ? { actionId } : {}),
-        });
+      const response = await api.post<AssistantConversationResponse>(`/public/landing/by-slug/${slug}/assistant/conversations/${currentSession.conversationId}/messages`, {
+        sessionToken: currentSession.sessionToken,
+        text: normalizedText,
+        ...(actionId ? { actionId } : {}),
+      });
       lastKnownMessageIdRef.current = (response.data.messages ?? []).at(-1)?.id ?? null;
       setConversation(response.data.conversation);
       setMessages(response.data.messages ?? []);

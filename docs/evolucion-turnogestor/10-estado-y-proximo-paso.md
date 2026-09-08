@@ -10,7 +10,9 @@ El **PR 1** quedó completado en `edbabf0`: exige `cuentaId` y `barberiaId` del 
 
 El **PR 2** quedó completado en `3326c3b`: el asistente de landing ya no busca, revela ni cancela Turnos basándose sólo en un teléfono declarado; deriva al personal y conserva el portal por token como vía pública autorizada. El webhook Meta rechaza y audita un POST cuando falta `appSecret`, antes de ingerir datos.
 
-El **PR 3** está validado localmente y pendiente de commit: el widget envía `actionId` opcional junto con el texto; el backend usa IDs para las opciones vigentes de reserva y mantiene fallback temporal por texto. La suite pública aprobó 6/6 y los builds de API y web junto con `git diff --check` aprobaron. El siguiente corte corrige precedencia, recursión y captura de datos de landing.
+El **PR 3** quedó completado en `38e6c8a`: el widget envía `actionId` opcional junto con texto y el backend usa IDs para opciones vigentes, manteniendo fallback legacy.
+
+El **PR 4** está validado localmente y pendiente de commit: elimina la recursión de `Reservar otro turno`, conserva una sola entrada INBOUND real, ignora keepalive como dato, valida teléfono de handoff y usa sólo `/messages` desde el widget. Las suites pública API (7/7) y web (38/38), builds de API/web y `git diff --check` aprobaron.
 
 Los cortes posteriores del relevamiento, PR 2 a PR 10, siguen sin aprobación. No se alteran landing assistant, WAHA, Meta, Prisma, frontend ni máquinas de estado en este PR.
 

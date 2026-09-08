@@ -2,7 +2,7 @@
 
 Fecha: 2026-09-08
 Base analizada: `b5143953ccc168201fb78324b87f02bdab251e1e`
-Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1–3 VALIDADOS LOCALMENTE**
+Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1–4 VALIDADOS LOCALMENTE**
 
 ## Alcance y método
 
@@ -98,7 +98,7 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 1. **PR 1, completado:** aislamiento de `take`, `resolve` y `return-to-bot` del inbox (`edbabf0`).
 2. **PR 2, completado y validado localmente:** la landing no revela ni cancela reservas por teléfono declarado; Meta rechaza POST sin secreto de firma.
 3. **PR 3, completado y validado localmente:** `actionId` opcional para acciones rápidas de landing, con fallback de texto legacy.
-4. PR 4, no aprobado: flujo activo, prioridades y próximo dato.
+4. **PR 4, validado localmente y pendiente de commit:** transiciones de landing, reintentos de handoff y keepalive.
 5. PR 5, no aprobado: autoridad única de pausa/reanudación.
 6. PR 6, no aprobado: transición landing atómica.
 7. PR 7, no aprobado: idempotencia y concurrencia de reservas.

@@ -1198,7 +1198,7 @@ async function cancelReservationCandidate(input: {
 }
 
 async function expireLandingAssistantThread(thread: VerifiedLandingAssistantThread) {
-  const metadata = normalizeMetadata(thread.metadataJson);
+  let metadata = normalizeMetadata(thread.metadataJson);
   if (metadata.session?.status === 'EXPIRED') {
     return thread;
   }
@@ -3397,7 +3397,7 @@ export async function appendLandingAssistantMessage(input: {
     visualState: 'WAITING',
   });
 
-  const metadata = normalizeMetadata(thread.metadataJson);
+  let metadata = normalizeMetadata(thread.metadataJson);
   const normalizedPhone = normalizeInternationalPhone(messageText) ?? normalizePhone(messageText);
   const contextualIntent = extractIntent(actionText);
 
@@ -3458,9 +3458,22 @@ export async function appendLandingAssistantMessage(input: {
   }
 
   if (metadata.state === 'AWAITING_PHONE') {
+    if (!normalizedPhone) {
+      await createThreadMessage({
+        threadId: thread.id,
+        barberiaId: input.landing.barberiaId,
+        cuentaId,
+        direction: ConversationDirection.OUTBOUND,
+        senderType: 'BOT',
+        textBody: 'Necesito un WhatsApp o teléfono válido para derivarte con el salón.',
+        visualState: 'PROBLEM',
+        quickActions: [...quickActions.handoff],
+      });
+      return getLandingAssistantConversation(input);
+    }
     const nextMetadata = {
       ...metadata,
-      visitorPhone: normalizedPhone ?? messageText,
+      visitorPhone: normalizedPhone,
       state: 'HANDED_OFF',
     } satisfies LandingAssistantMetadata;
 
@@ -3510,10 +3523,8 @@ export async function appendLandingAssistantMessage(input: {
   }
 
   if (isBookAnotherAction(actionText)) {
-    return appendLandingAssistantMessage({
-      ...input,
-      text: 'Reservar turno',
-    });
+    metadata = clearBookingState(metadata);
+    await updateThreadMetadata(thread.id, metadata, ConversationModeType.BOT_ACTIVE);
   }
 
   if (isAssistantAction(actionText, 'Cambiar fecha') || isAssistantAction(actionText, 'Cambiar horario') || isAssistantAction(actionText, 'Ver reserva')) {
@@ -3682,6 +3693,31 @@ export async function requestLandingAssistantHandoff(input: {
   const thread = await loadVerifiedLandingAssistantThread(input);
   const metadata = normalizeMetadata(thread.metadataJson);
   const reason = input.reason?.trim() || 'Hablar con el salón';
+  const normalizedVisitorPhone = input.visitorPhone?.trim()
+    ? (normalizeInternationalPhone(input.visitorPhone) ?? normalizePhone(input.visitorPhone))
+    : null;
+
+  if (input.visitorPhone?.trim() && !normalizedVisitorPhone) {
+    await updateThreadMetadata(thread.id, {
+      ...metadata,
+      state: 'AWAITING_PHONE',
+    }, ConversationModeType.BOT_ACTIVE);
+    await createThreadMessage({
+      threadId: thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: 'Necesito un WhatsApp o teléfono válido para derivarte con el salón.',
+      visualState: 'PROBLEM',
+      quickActions: [...quickActions.handoff],
+    });
+    return getLandingAssistantConversation({
+      landing: input.landing,
+      conversationId: input.conversationId,
+      sessionToken: input.sessionToken,
+    });
+  }
 
   if (input.visitorName?.trim()) {
     await createThreadMessage({
@@ -3712,7 +3748,7 @@ export async function requestLandingAssistantHandoff(input: {
     thread,
     metadata,
     visitorName: input.visitorName,
-    visitorPhone: input.visitorPhone ? (normalizeInternationalPhone(input.visitorPhone) ?? normalizePhone(input.visitorPhone) ?? input.visitorPhone) : null,
+    visitorPhone: normalizedVisitorPhone,
     preview: reason,
   });
 }
