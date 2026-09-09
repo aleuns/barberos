@@ -2255,6 +2255,7 @@ export const publicBookingConfirmationSchema = withPublicBookingServiceSelection
   acceptsTransactionalNotifications: z.boolean(),
   acceptsMarketingNotifications: z.boolean().optional().default(false),
   preferredChannel: preferredContactChannelSchema.optional().nullable(),
+  operationKey: z.string().trim().min(8).max(200).optional().nullable(),
 }, { required: false });
 
 export const publicPendingTurnoCreateSchema = withPublicBookingServiceSelection({
@@ -2269,6 +2270,7 @@ export const publicPendingTurnoCreateSchema = withPublicBookingServiceSelection(
   acceptsMarketingNotifications: z.boolean().optional().default(false),
   preferredChannel: preferredContactChannelSchema.optional().nullable(),
   anyBarber: z.boolean().optional().default(false),
+  operationKey: z.string().trim().min(8).max(200).optional().nullable(),
 });
 
 export const publicWhatsappLeadCreateSchema = z.object({

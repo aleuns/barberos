@@ -1,6 +1,6 @@
 # Línea 19 — Canal WhatsApp y provider
 
-Estado: **EN_CURSO — PR 5 de coordinación inbox y WhatsApp**
+Estado: **EN_CURSO — PR 7 de idempotencia de reservas implementado localmente**
 
 Última actualización: 2026-09-08
 
@@ -23,6 +23,8 @@ El PR 5 queda implementado en el commit local `fix: coordinate WhatsApp bot hand
 El handoff iniciado por WhatsApp actualiza thread y sesión, registra razón/pausa y notifica una vez. Meta y WAHA vuelven a comprobar el modo justo antes de enviar. Persiste una ventana entre esa lectura y la llamada al proveedor, documentada para el corte posterior de atomicidad/outbox. La focal `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test`, sin mensajes reales a proveedores.
 
 El PR 6 queda implementado en el commit local `fix: make landing handoff transition atomic`: el handoff de landing agrupa thread, mensaje OUTBOUND de confirmación y notificación in-app en una transacción Prisma. El helper de mensajes y el de notificaciones reciben el mismo `tx`; no ejecutan transporte WAHA/Meta ni efectos externos. La inyección de fallo sobre cada persistencia demuestra rollback y respuesta HTTP 500. No incorpora idempotencia.
+
+El PR 7 queda implementado localmente y pendiente de commit: `BookingOperation` usa la identidad `(barberiaId, origin, operationKey)`, guarda fingerprint, estado y `turnoId` nullable. El asistente de landing conserva un `requestId`; el asistente ACCOUNT toma el identificador durable del inbound y lo acota por `whatsappChannelId`, por lo que Meta y WAHA no comparten operaciones aunque coincida su identificador externo. La reserva y sus efectos persistidos se completan junto a la operación en una transacción; el bloqueo por clave devuelve el replay y el bloqueo profesional/día revalida la agenda frente a operaciones distintas. No hay transporte de proveedores en este corte.
 
 ## Resultado
 

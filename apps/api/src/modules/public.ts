@@ -568,6 +568,8 @@ export async function registerPublicRoutes(app: FastifyInstance) {
           acceptsMarketingNotifications: input.acceptsMarketingNotifications,
           preferredChannel: input.preferredChannel ?? null,
           anyBarber: input.anyBarber,
+          operationKey: input.operationKey ?? request.headers['idempotency-key']?.toString() ?? null,
+          operationOrigin: 'PUBLIC_API',
         });
 
         return reply.code(201).send({
@@ -606,6 +608,8 @@ export async function registerPublicRoutes(app: FastifyInstance) {
         acceptsTransactionalNotifications: input.acceptsTransactionalNotifications,
         acceptsMarketingNotifications: input.acceptsMarketingNotifications,
         preferredChannel: input.preferredChannel ?? null,
+        operationKey: input.operationKey ?? request.headers['idempotency-key']?.toString() ?? null,
+        operationOrigin: 'PUBLIC_API',
       });
 
       return reply.code(201).send({

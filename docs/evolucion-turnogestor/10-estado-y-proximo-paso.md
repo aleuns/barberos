@@ -2,7 +2,7 @@
 
 Última actualización: 2026-09-09
 
-## Checkpoint activo: coordinación de atención humana conversacional
+## Checkpoint activo: efectos de reserva idempotentes
 
 Se cerró el diagnóstico local de arquitectura multicanal sobre `b5143953ccc168201fb78324b87f02bdab251e1e`; está documentado en el [relevamiento fechado](./relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). El análisis comprobó flujos de landing, WAHA, Meta e inbox, pero no validó producción.
 
@@ -20,7 +20,9 @@ La barrera consulta el modo otra vez inmediatamente antes del envío automático
 
 El **PR 6** queda implementado en el commit local `fix: make landing handoff transition atomic`. La transición de handoff de landing persiste en una sola transacción Prisma el thread en `HANDOFF_REQUESTED`, metadata `HANDED_OFF`, pausa y motivo, mensaje de confirmación saliente y notificaciones in-app. Reutiliza `createThreadMessage` con el cliente `tx` y el helper de notificaciones usa ese mismo cliente. No hay transporte WAHA/Meta, HTTP, push ni email dentro de la transacción; esos efectos permanecen fuera de este corte. Las pruebas de fallo de mensaje y de notificación prueban rollback completo y respuesta 500, sin presentar un handoff incompleto como exitoso.
 
-El siguiente corte seguro es PR 7: idempotencia de efectos de reserva. Permanecen pendientes recuperación de webhooks y outbox; no se avanzaron en este corte.
+El **PR 7** queda implementado localmente y pendiente de commit. Agrega la migración aditiva `20260909120000_add_booking_operations`, con `BookingOperation` acotada por `barberiaId`, origen y clave. Conserva fingerprint, resultado (`CONFIRMED`, `PENDING_APPROVAL` o `SLOT_UNAVAILABLE`) y referencia nullable al Turno. `confirmPublicAutoBooking` y `createPublicPendingBooking` reclaman la misma operación, bloquean la clave dentro de la transacción y revalidan la agenda bajo un bloqueo transaccional por profesional y día. Así un replay devuelve el mismo Turno, una reutilización con payload diferente falla explícitamente y dos operaciones diferentes que compiten por el mismo horario dejan una sola reserva. Landing conserva `requestId` y `holdId`; WAHA y Meta usan el id durable del inbound con el scope del canal. Las notificaciones, token y venta borrador permanecen en la misma transacción del Turno. Un fallo deja la operación `PROCESSING`, sin Turno ni efectos persistidos.
+
+La focal `public.turno-only.test.ts` aprobó 10/10 sobre `barberia_manager_test`, con replay secuencial y concurrente, tenants separados, conflicto de payload, competencia por slot, automático, pendiente, WAHA, Meta y rollback inyectado. No se hicieron llamadas reales a proveedores. El siguiente corte seguro es PR 8: recuperación de webhooks; outbox y entrega durable siguen pendientes.
 
 Base confirmada de este checkpoint: `main@beeb1d3` (2026-08-04).
 

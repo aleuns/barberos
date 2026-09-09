@@ -512,6 +512,13 @@ enum PublicBookingHoldStatus {
   CANCELLED
 }
 
+enum BookingOperationStatus {
+  PROCESSING
+  CONFIRMED
+  PENDING_APPROVAL
+  SLOT_UNAVAILABLE
+}
+
 enum AppNotificationType {
   APPOINTMENT_REQUEST_CREATED
   APPOINTMENT_REQUEST_UPDATED
@@ -1619,6 +1626,7 @@ model Barberia {
   publicBookingHolds         PublicBookingHold[]
   publicBookingLeads         PublicBookingLead[]
   publicBookingAccessTokens  PublicBookingAccessToken[]
+  bookingOperations          BookingOperation[]
   appNotifications           AppNotification[]
   barberAccesses             BarberAccess[]
   barberInvitations          BarberInvitation[]
@@ -1997,9 +2005,29 @@ model Turno {
   movimientoCaja   MovimientoCaja? @relation("MovimientoDeTurno", fields: [movimientoCajaId], references: [id])
   venta            Venta?
   publicBookingAccessTokens PublicBookingAccessToken[]
+  bookingOperations BookingOperation[]
 
   @@index([barberiaId, fecha])
   @@index([barberoId, fecha])
+}
+
+model BookingOperation {
+  id           String                 @id @default(cuid())
+  cuentaId     String
+  barberiaId   String
+  operationKey String
+  origin       String
+  fingerprint  String
+  status       BookingOperationStatus @default(PROCESSING)
+  turnoId      String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  barberia     Barberia                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  turno        Turno?                  @relation(fields: [turnoId], references: [id], onDelete: SetNull)
+
+  @@unique([barberiaId, origin, operationKey])
+  @@index([cuentaId, createdAt])
+  @@index([turnoId])
 }
 
 model Compra {

@@ -1944,6 +1944,8 @@ async function createTurnoFromAssistantSession(params: {
     preferredChannel: 'WHATSAPP',
     anyBarber: params.session.selectedAnyProfessional,
     estado: params.estado ?? 'PENDIENTE',
+    operationKey: params.input.inboundMessageId,
+    operationOrigin: `WHATSAPP_ACCOUNT:${params.input.whatsappChannelId}`,
   });
 
   return result;

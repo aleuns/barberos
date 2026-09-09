@@ -70,6 +70,7 @@ type LandingAssistantMetadata = {
     requestedDate?: string | null;
     selectedStartsAt?: string | null;
     requestId?: string | null;
+    holdId?: string | null;
     slotPage?: number | null;
   } | null;
 };
@@ -555,6 +556,7 @@ function normalizeMetadata(value: Prisma.JsonValue | null | undefined): LandingA
         requestedDate: typeof bookingRecord.requestedDate === 'string' ? bookingRecord.requestedDate : null,
         selectedStartsAt: typeof bookingRecord.selectedStartsAt === 'string' ? bookingRecord.selectedStartsAt : null,
         requestId: typeof bookingRecord.requestId === 'string' ? bookingRecord.requestId : null,
+        holdId: typeof bookingRecord.holdId === 'string' ? bookingRecord.holdId : null,
         slotPage: typeof bookingRecord.slotPage === 'number' ? bookingRecord.slotPage : null,
       }
       : null,
@@ -1695,6 +1697,14 @@ async function finalizeBookingRequest(input: {
     throw new Error('Faltan datos para generar el turno público.');
   }
 
+  const requestId = booking.requestId ?? crypto.randomUUID();
+  if (!booking.requestId) {
+    await updateThreadMetadata(input.thread.id, {
+      ...input.metadata,
+      booking: { ...booking, requestId },
+    }, ConversationModeType.BOT_ACTIVE);
+  }
+
   const result = await createPublicPendingBooking({
     landing: input.landing,
     sucursalId: booking.branchId,
@@ -1708,6 +1718,8 @@ async function finalizeBookingRequest(input: {
     acceptsTransactionalNotifications: true,
     acceptsMarketingNotifications: false,
     preferredChannel: 'WHATSAPP',
+    operationKey: requestId,
+    operationOrigin: 'LANDING_ASSISTANT',
   });
 
   await prisma.conversationThread.update({
@@ -1776,50 +1788,66 @@ async function finalizeAutoBooking(input: {
     throw new Error('Faltan datos para confirmar el turno.');
   }
 
-  const startsAt = new Date(booking.selectedStartsAt);
-  let hold: Awaited<ReturnType<typeof createPublicBookingHold>>;
-  try {
-    hold = await createPublicBookingHold({
-      landing: input.landing,
-      serviceId: booking.serviceId,
-      sucursalId: booking.branchId,
-      barberId: booking.barberId ?? null,
-      startsAt,
-      anyBarber: false,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message === 'El horario elegido ya no está disponible.') {
+  const requestId = booking.requestId ?? crypto.randomUUID();
+  let holdId = booking.holdId ?? null;
+  if (!booking.requestId) {
+    await updateThreadMetadata(input.thread.id, {
+      ...input.metadata,
+      booking: { ...booking, requestId, holdId },
+    }, ConversationModeType.BOT_ACTIVE);
+  }
+
+  if (!holdId) {
+    const startsAt = new Date(booking.selectedStartsAt);
+    try {
+      const hold = await createPublicBookingHold({
+        landing: input.landing,
+        serviceId: booking.serviceId,
+        sucursalId: booking.branchId,
+        barberId: booking.barberId ?? null,
+        startsAt,
+        anyBarber: false,
+      });
+      holdId = hold.hold.id;
       await updateThreadMetadata(input.thread.id, {
         ...input.metadata,
-        booking: {
-          ...booking,
-          step: 'AWAITING_DATE',
-          selectedStartsAt: null,
-        },
+        booking: { ...booking, requestId, holdId },
       }, ConversationModeType.BOT_ACTIVE);
-      await createThreadMessage({
-        threadId: input.thread.id,
-        barberiaId: input.landing.barberiaId,
-        cuentaId,
-        direction: ConversationDirection.OUTBOUND,
-        senderType: 'BOT',
-        textBody: 'No encontré horarios disponibles para esa fecha. Podés probar otra fecha o pedir hablar con el salón.',
-        visualState: 'PROBLEM',
-        quickActions: [buildChangeDateQuickAction(), { id: 'HUMAN', label: 'Hablar con el salón' }],
-      });
-      return getLandingAssistantConversation({
-        landing: input.landing,
-        conversationId: input.thread.id,
-        sessionToken: input.sessionToken,
-      });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'El horario elegido ya no está disponible.') {
+        await updateThreadMetadata(input.thread.id, {
+          ...input.metadata,
+          booking: {
+            ...booking,
+            requestId,
+            step: 'AWAITING_DATE',
+            selectedStartsAt: null,
+          },
+        }, ConversationModeType.BOT_ACTIVE);
+        await createThreadMessage({
+          threadId: input.thread.id,
+          barberiaId: input.landing.barberiaId,
+          cuentaId,
+          direction: ConversationDirection.OUTBOUND,
+          senderType: 'BOT',
+          textBody: 'No encontré horarios disponibles para esa fecha. Podés probar otra fecha o pedir hablar con el salón.',
+          visualState: 'PROBLEM',
+          quickActions: [buildChangeDateQuickAction(), { id: 'HUMAN', label: 'Hablar con el salón' }],
+        });
+        return getLandingAssistantConversation({
+          landing: input.landing,
+          conversationId: input.thread.id,
+          sessionToken: input.sessionToken,
+        });
+      }
+      throw error;
     }
-
-    throw error;
   }
+
 
   const bookingResult = await confirmPublicAutoBooking({
     landing: input.landing,
-    holdId: hold.hold.id,
+    holdId,
     serviceId: booking.serviceId,
     customerName: input.metadata.visitorName,
     customerPhone: input.metadata.visitorPhone,
@@ -1827,6 +1855,8 @@ async function finalizeAutoBooking(input: {
     acceptsTransactionalNotifications: true,
     acceptsMarketingNotifications: false,
     preferredChannel: 'WHATSAPP',
+    operationKey: requestId,
+    operationOrigin: 'LANDING_ASSISTANT',
   });
 
   await prisma.conversationThread.update({

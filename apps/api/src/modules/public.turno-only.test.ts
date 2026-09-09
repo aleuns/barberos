@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { handleAccountWhatsAppBookingAssistantInbound } from '../services/whatsapp-booking-assistant.service';
 import { resetPublicRateLimiterForTests } from '../lib/public-rate-limit';
 import { updateLandingAssistantPlatformConfig } from '../services/landing-assistant-config.service';
+import { confirmPublicAutoBooking, createPublicBookingHold, createPublicPendingBooking, loadPublicLandingContext } from '../services/public-booking';
 import { systemSettingsService } from '../services/system-settings.service';
 
 type Fixture = {
@@ -540,12 +541,24 @@ test('WhatsApp general no crea Turno y una sesión de confirmación concreta cre
     const bookingThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'META_CLOUD', whatsappChannelId: channel.id, externalContactKey: `booking-${Date.now()}`, externalContactId: '5492915044844', displayName: 'Camila', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
     const startsAt = futureSlot(13);
     await prisma.whatsAppBookingSession.create({ data: { threadId: bookingThread.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, whatsappChannelId: channel.id, customerWaId: '5492915044844', customerPhone: '2915044844', customerName: 'Camila WhatsApp', state: 'ASKING_CONFIRMATION', selectedSucursalId: fixture.sucursalId, selectedServiceId: fixture.serviceId, selectedProfessionalId: fixture.barberoId, selectedSlotStart: startsAt, selectedSlotEnd: new Date(startsAt.getTime() + 30 * 60_000), metadataJson: { confirmationStage: 'ASKING_CONFIRMATION' } } });
-    await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: bookingThread.id, inboundMessageId: `booking-${Date.now()}`, phoneNumber: '2915044844', whatsappContactId: '5492915044844', waId: '5492915044844', displayName: 'Camila WhatsApp', text: 'confirmar', occurredAt: new Date() });
+    const metaInboundId = `meta-booking-${Date.now()}`;
+    await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: bookingThread.id, inboundMessageId: metaInboundId, phoneNumber: '2915044844', whatsappContactId: '5492915044844', waId: '5492915044844', displayName: 'Camila WhatsApp', text: 'confirmar', occurredAt: new Date() });
     await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: bookingThread.id, inboundMessageId: `booking-confirm-${Date.now()}`, phoneNumber: '2915044844', whatsappContactId: '5492915044844', waId: '5492915044844', displayName: 'Camila WhatsApp', text: 'confirmar', occurredAt: new Date() });
     const session = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: bookingThread.id } });
     assert.equal(session.state, 'BOOKING_CREATED');
     assert.ok(session.createdTurnoId);
     assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: session.createdTurnoId! } })).estado, 'CONFIRMADO');
+    assert.equal((await prisma.bookingOperation.findFirstOrThrow({ where: { barberiaId: fixture.barberiaId, operationKey: metaInboundId } })).origin, `WHATSAPP_ACCOUNT:${channel.id}`);
+
+    const wahaChannel = await prisma.whatsAppChannel.create({ data: { ownerType: 'ACCOUNT', useCase: 'TENANT_BOOKING', provider: 'WAHA', status: 'CONECTADO', accountId: fixture.accountId, barberiaId: fixture.barberiaId, wahaSessionId: `waha-${Date.now()}` } });
+    const wahaThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'WAHA', whatsappChannelId: wahaChannel.id, externalContactKey: `waha-booking-${Date.now()}`, externalContactId: '5492915044855', displayName: 'Camila WAHA', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
+    const wahaStartsAt = futureSlot(14);
+    await prisma.whatsAppBookingSession.create({ data: { threadId: wahaThread.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, whatsappChannelId: wahaChannel.id, customerWaId: '5492915044855', customerPhone: '2915044855', customerName: 'Camila WAHA', state: 'ASKING_CONFIRMATION', selectedSucursalId: fixture.sucursalId, selectedServiceId: fixture.serviceId, selectedProfessionalId: fixture.barberoId, selectedSlotStart: wahaStartsAt, selectedSlotEnd: new Date(wahaStartsAt.getTime() + 30 * 60_000), metadataJson: { confirmationStage: 'ASKING_CONFIRMATION' } } });
+    const wahaInboundId = `waha-event-${Date.now()}`;
+    await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: wahaChannel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: wahaThread.id, inboundMessageId: wahaInboundId, phoneNumber: '2915044855', whatsappContactId: '5492915044855', waId: null, displayName: 'Camila WAHA', text: 'confirmar', occurredAt: new Date() });
+    const wahaOperation = await prisma.bookingOperation.findFirstOrThrow({ where: { barberiaId: fixture.barberiaId, operationKey: wahaInboundId } });
+    assert.equal(wahaOperation.origin, `WHATSAPP_ACCOUNT:${wahaChannel.id}`);
+    assert.equal(wahaOperation.status, 'CONFIRMED');
 
     const managementThread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'META_CLOUD', whatsappChannelId: channel.id, externalContactKey: `manage-${Date.now()}`, externalContactId: '5492915044844', displayName: 'Camila', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
     const managementInput = {
@@ -620,5 +633,140 @@ test('WhatsApp general no crea Turno y una sesión de confirmación concreta cre
   } finally {
     await cleanupFixture(fixture);
     await app.close();
+  }
+});
+
+
+test('las operaciones de reserva son idempotentes, aisladas y coordinan la disponibilidad', async () => {
+  const first = await createFixture();
+  const second = await createFixture();
+  const startsAt = futureSlot(21);
+  const landing = await loadPublicLandingContext(first.slug);
+  const otherLanding = await loadPublicLandingContext(second.slug);
+  assert.ok(landing);
+  assert.ok(otherLanding);
+  const input = {
+    landing,
+    sucursalId: first.sucursalId,
+    serviceId: first.serviceId,
+    barberId: first.barberoId,
+    requestedStartsAt: startsAt,
+    customerName: 'Camila Idempotente',
+    customerPhone: '2915044843',
+    customerEmail: 'camila-idempotente@example.com',
+    message: 'Prueba de idempotencia',
+    acceptsTransactionalNotifications: true,
+    acceptsMarketingNotifications: false,
+    preferredChannel: 'WHATSAPP' as const,
+    operationKey: 'landing-replay-operation-0001',
+    operationOrigin: 'LANDING_ASSISTANT',
+  };
+  try {
+    const sequential = await createPublicPendingBooking(input);
+    const replay = await createPublicPendingBooking(input);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.result.turno.id, sequential.result.turno.id);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: first.barberiaId } }), 1);
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: first.barberiaId, entityId: sequential.result.turno.id } }), 1);
+
+    await assert.rejects(
+      () => createPublicPendingBooking({ ...input, customerName: 'Payload diferente' }),
+      { name: 'BOOKING_OPERATION_PAYLOAD_MISMATCH' },
+    );
+
+    const concurrentStart = futureSlot(22);
+    const concurrentInput = { ...input, requestedStartsAt: concurrentStart, operationKey: 'landing-concurrent-operation-0001' };
+    const concurrent = await Promise.all([
+      createPublicPendingBooking(concurrentInput),
+      createPublicPendingBooking(concurrentInput),
+    ]);
+    assert.equal(concurrent[0].result.turno.id, concurrent[1].result.turno.id);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: first.barberiaId, fecha: concurrent[0].result.turno.fecha, horaInicio: concurrent[0].result.turno.horaInicio } }), 1);
+
+    const sharedKey = 'same-key-different-tenant-0001';
+    const [tenantOne, tenantTwo] = await Promise.all([
+      createPublicPendingBooking({ ...input, operationKey: sharedKey, operationOrigin: 'PUBLIC_API', requestedStartsAt: futureSlot(23) }),
+      createPublicPendingBooking({
+        ...input,
+        landing: otherLanding,
+        sucursalId: second.sucursalId,
+        serviceId: second.serviceId,
+        barberId: second.barberoId,
+        operationKey: sharedKey,
+        operationOrigin: 'PUBLIC_API',
+        requestedStartsAt: futureSlot(23),
+      }),
+    ]);
+    assert.notEqual(tenantOne.result.turno.id, tenantTwo.result.turno.id);
+
+    const contestedStart = futureSlot(24);
+    const contenders = await Promise.allSettled([
+      createPublicPendingBooking({ ...input, requestedStartsAt: contestedStart, operationKey: 'slot-contender-a-0001', customerName: 'Contendiente A' }),
+      createPublicPendingBooking({ ...input, requestedStartsAt: contestedStart, operationKey: 'slot-contender-b-0001', customerName: 'Contendiente B' }),
+    ]);
+    assert.equal(contenders.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.equal(contenders.filter((result) => result.status === 'rejected').length, 1);
+    const unavailable = await prisma.bookingOperation.findFirstOrThrow({
+      where: { barberiaId: first.barberiaId, operationKey: { in: ['slot-contender-a-0001', 'slot-contender-b-0001'] }, status: 'SLOT_UNAVAILABLE' },
+    });
+    assert.equal(unavailable.turnoId, null);
+
+    const autoStart = futureSlot(25);
+    const hold = await createPublicBookingHold({ landing, sucursalId: first.sucursalId, serviceId: first.serviceId, barberId: first.barberoId, startsAt: autoStart });
+    const autoInput = {
+      landing,
+      holdId: hold.hold.id,
+      serviceId: first.serviceId,
+      customerName: 'Camila Automática',
+      customerPhone: '2915044843',
+      customerEmail: 'camila-auto@example.com',
+      acceptsTransactionalNotifications: true,
+      acceptsMarketingNotifications: false,
+      preferredChannel: 'WHATSAPP' as const,
+      operationKey: 'landing-auto-replay-0001',
+      operationOrigin: 'LANDING_ASSISTANT',
+    };
+    const auto = await confirmPublicAutoBooking(autoInput);
+    const autoReplay = await confirmPublicAutoBooking(autoInput);
+    assert.equal(autoReplay.replayed, true);
+    assert.equal(autoReplay.result.turno.id, auto.result.turno.id);
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: first.barberiaId, entityId: auto.result.turno.id } }), 1);
+  } finally {
+    await cleanupFixture(second);
+    await cleanupFixture(first);
+  }
+});
+
+test('un fallo de efectos de reserva revierte Turno y no completa la operación', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  const operationKey = 'rollback-operation-0001';
+  try {
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION booking_operation_fail_turno() RETURNS trigger AS $$ BEGIN IF NEW."barberiaId" = '${fixture.barberiaId}' THEN RAISE EXCEPTION 'forced booking failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe('CREATE TRIGGER booking_operation_fail_turno BEFORE INSERT ON "Turno" FOR EACH ROW EXECUTE FUNCTION booking_operation_fail_turno()');
+    await assert.rejects(() => createPublicPendingBooking({
+      landing,
+      sucursalId: fixture.sucursalId,
+      serviceId: fixture.serviceId,
+      barberId: fixture.barberoId,
+      requestedStartsAt: futureSlot(26),
+      customerName: 'Camila Rollback',
+      customerPhone: '2915044843',
+      acceptsTransactionalNotifications: true,
+      acceptsMarketingNotifications: false,
+      operationKey,
+      operationOrigin: 'LANDING_ASSISTANT',
+    }));
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    const operation = await prisma.bookingOperation.findUniqueOrThrow({
+      where: { barberiaId_origin_operationKey: { barberiaId: fixture.barberiaId, origin: 'LANDING_ASSISTANT', operationKey } },
+    });
+    assert.equal(operation.status, 'PROCESSING');
+    assert.equal(operation.turnoId, null);
+  } finally {
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS booking_operation_fail_turno ON "Turno"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS booking_operation_fail_turno()');
+    await cleanupFixture(fixture);
   }
 });
