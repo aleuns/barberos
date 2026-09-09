@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import bcrypt from 'bcryptjs';
 import { buildServer } from '../server';
+import { env } from '../lib/env';
 import { prisma } from '../lib/prisma';
+import { ingestWahaWebhook, ingestWhatsAppWebhook } from '../services/conversation-engine.service';
+import { handleAccountWhatsAppBookingAssistantInbound } from '../services/whatsapp-booking-assistant.service';
 
 type Fixture = {
   owner: { id: string; email: string };
@@ -25,6 +28,7 @@ const actions = [
 
 let app: Awaited<ReturnType<typeof buildServer>>;
 let fixture: Fixture;
+const originalWahaApiUrl = env.WAHA_API_URL;
 
 function authHeader(input: { id: string; email: string; barberiaId: string }) {
   const token = app.jwt.sign({
@@ -130,8 +134,11 @@ async function cleanupFixture(input: Fixture) {
   const accountIds = [input.accountId, input.externalAccountId];
   const userIds = [input.owner.id, input.stockUser.id, input.externalOwner.id];
 
+  await prisma.appNotification.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
+  await prisma.whatsAppBookingSession.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
   await prisma.conversationMessage.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
   await prisma.conversationThread.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
+  await prisma.whatsAppChannel.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
   await prisma.technicalAuditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
   await prisma.usuarioBarberia.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
   await prisma.sucursal.deleteMany({ where: { barberiaId: { in: barberiaIds } } });
@@ -154,6 +161,91 @@ async function createThread(input: { accountId: string; barberiaId: string; sucu
       mode: 'WAITING_USER',
     },
   });
+}
+
+async function createAccountBookingConversation(input: {
+  provider: 'META_CLOUD' | 'WAHA';
+  mode: 'WAITING_USER' | 'HANDOFF_REQUESTED' | 'HUMAN_ACTIVE' | 'RESOLVED';
+  sessionState?: 'STARTED' | 'ASKING_SERVICE' | 'HANDED_TO_HUMAN';
+}) {
+  const suffix = `${input.provider.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const contactId = `549291${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const channel = await prisma.whatsAppChannel.create({
+    data: {
+      ownerType: 'ACCOUNT',
+      useCase: 'TENANT_BOOKING',
+      provider: input.provider,
+      status: 'CONECTADO',
+      accountId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      ...(input.provider === 'META_CLOUD'
+        ? { phoneNumberId: `phone-${suffix}`, wabaId: `waba-${suffix}` }
+        : { phoneNumberId: `phone-${suffix}`, wahaSessionId: `session-${suffix}` }),
+    },
+  });
+  const externalContactId = input.provider === 'WAHA' ? `${contactId}@c.us` : contactId;
+  const thread = await prisma.conversationThread.create({
+    data: {
+      channel: 'WHATSAPP',
+      provider: input.provider,
+      whatsappChannelId: channel.id,
+      externalContactKey: `whatsapp:${input.provider}:channel:${channel.id}:contact:${externalContactId}`,
+      externalContactId,
+      participantPhone: contactId,
+      displayName: 'Cliente WhatsApp',
+      participantKind: 'CLIENTE',
+      resolutionStatus: 'UNRESOLVED',
+      cuentaId: fixture.accountId,
+      barberiaId: fixture.barberiaId,
+      sucursalId: fixture.primarySucursalId,
+      mode: input.mode,
+    },
+  });
+  const session = input.sessionState
+    ? await prisma.whatsAppBookingSession.create({
+      data: {
+        threadId: thread.id,
+        accountId: fixture.accountId,
+        barberiaId: fixture.barberiaId,
+        whatsappChannelId: channel.id,
+        customerWaId: contactId,
+        customerPhone: contactId,
+        customerName: 'Cliente WhatsApp',
+        state: input.sessionState,
+        selectedSucursalId: input.sessionState === 'ASKING_SERVICE' ? fixture.primarySucursalId : null,
+      },
+    })
+    : null;
+
+  return { channel, thread, session, contactId, externalContactId };
+}
+
+async function ingestPausedInbound(input: Awaited<ReturnType<typeof createAccountBookingConversation>>, text: string) {
+  if (input.channel.provider === 'META_CLOUD') {
+    const payload = {
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ field: 'messages', value: {
+        metadata: { phone_number_id: input.channel.phoneNumberId },
+        contacts: [{ wa_id: input.contactId, profile: { name: 'Cliente WhatsApp' } }],
+        messages: [{ id: `wamid-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, from: input.contactId, timestamp: String(Math.floor(Date.now() / 1000)), text: { body: text } }],
+      } }] }],
+    };
+    await ingestWhatsAppWebhook({ rawBody: JSON.stringify(payload), payload, signatureValidated: true });
+    return;
+  }
+
+  const payload = {
+    event: 'message',
+    session: input.channel.wahaSessionId,
+    payload: {
+      id: `waha-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      from: input.externalContactId,
+      body: text,
+      fromMe: false,
+      timestamp: Math.floor(Date.now() / 1000),
+    },
+  };
+  await ingestWahaWebhook({ rawBody: JSON.stringify(payload), payload });
 }
 
 async function effects(threadId: string) {
@@ -182,12 +274,14 @@ async function mutate(path: (typeof actions)[number]['path'], threadId: string, 
 }
 
 before(async () => {
+  env.WAHA_API_URL = 'http://waha.local:3000';
   app = await buildServer();
   await app.ready();
   fixture = await createFixture();
 });
 
 after(async () => {
+  env.WAHA_API_URL = originalWahaApiUrl;
   await cleanupFixture(fixture);
   await app.close();
 });
@@ -323,4 +417,108 @@ test('la respuesta de thread ajeno y la de un ID inexistente son indistinguibles
   assert.equal(externalResponse.statusCode, 404);
   assert.equal(missingResponse.statusCode, 404);
   assert.deepEqual(externalResponse.json(), missingResponse.json());
+});
+
+test('el modo del inbox silencia el asistente ACCOUNT y conserva cada inbound para Meta y WAHA', async () => {
+  const originalFetch = globalThis.fetch;
+  let providerFetchCalls = 0;
+  globalThis.fetch = (async () => {
+    providerFetchCalls += 1;
+    throw new Error('El bot pausado no debe invocar un proveedor.');
+  }) as typeof globalThis.fetch;
+
+  try {
+    for (const provider of ['META_CLOUD', 'WAHA'] as const) {
+      for (const mode of ['HANDOFF_REQUESTED', 'HUMAN_ACTIVE'] as const) {
+        const conversation = await createAccountBookingConversation({ provider, mode, sessionState: 'ASKING_SERVICE' });
+        const beforeOutbound = await prisma.conversationMessage.count({ where: { threadId: conversation.thread.id, direction: 'OUTBOUND' } });
+        await ingestPausedInbound(conversation, `mensaje-${provider}-${mode}`);
+
+        const [inbound, outbound, session] = await Promise.all([
+          prisma.conversationMessage.count({ where: { threadId: conversation.thread.id, direction: 'INBOUND', textBody: `mensaje-${provider}-${mode}` } }),
+          prisma.conversationMessage.count({ where: { threadId: conversation.thread.id, direction: 'OUTBOUND' } }),
+          prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: conversation.thread.id } }),
+        ]);
+        assert.equal(inbound, 1, `${provider} debe persistir el inbound mientras el bot está pausado`);
+        assert.equal(outbound, beforeOutbound, `${provider} no debe persistir una respuesta automática`);
+        assert.equal(session.state, 'ASKING_SERVICE', `${provider} conserva el paso reanudable de reserva`);
+      }
+    }
+    assert.equal(providerFetchCalls, 0, 'Meta y WAHA no deben recibir un envío mientras el modo del thread pausa el bot');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('take, respuesta humana y resolve mantienen silenciado el bot; return-to-bot restaura un paso seguro una sola vez', async () => {
+  const headers = authHeader({ ...fixture.owner, barberiaId: fixture.barberiaId });
+  const conversation = await createAccountBookingConversation({ provider: 'META_CLOUD', mode: 'WAITING_USER', sessionState: 'ASKING_SERVICE' });
+
+  const take = await mutate('take', conversation.thread.id, headers);
+  assert.equal(take.statusCode, 200);
+  await ingestPausedInbound(conversation, 'después de take');
+  assert.equal(await prisma.conversationMessage.count({ where: { threadId: conversation.thread.id, direction: 'OUTBOUND' } }), 0);
+
+  await prisma.conversationThread.update({ where: { id: conversation.thread.id }, data: { mode: 'HUMAN_ACTIVE' } });
+  await ingestPausedInbound(conversation, 'después de respuesta humana');
+  assert.equal(await prisma.conversationMessage.count({ where: { threadId: conversation.thread.id, direction: 'OUTBOUND' } }), 0);
+
+  const resolved = await mutate('resolve', conversation.thread.id, headers);
+  assert.equal(resolved.statusCode, 200);
+  await ingestPausedInbound(conversation, 'después de resolve');
+  assert.equal(await prisma.conversationMessage.count({ where: { threadId: conversation.thread.id, direction: 'OUTBOUND' } }), 0);
+
+  const returned = await mutate('return-to-bot', conversation.thread.id, headers);
+  assert.equal(returned.statusCode, 200);
+  const resumed = await handleAccountWhatsAppBookingAssistantInbound({
+    whatsappChannelId: conversation.channel.id,
+    accountId: fixture.accountId,
+    barberiaId: fixture.barberiaId,
+    threadId: conversation.thread.id,
+    inboundMessageId: `resume-${Date.now()}`,
+    phoneNumber: conversation.contactId,
+    whatsappContactId: conversation.contactId,
+    waId: conversation.contactId,
+    displayName: 'Cliente WhatsApp',
+    text: '1',
+    occurredAt: new Date(),
+  });
+  assert.ok(resumed.handled && resumed.replyText, 'el siguiente inbound obtiene una sola respuesta del asistente reanudado');
+  assert.equal((await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: conversation.thread.id } })).state, 'ASKING_SERVICE');
+});
+
+test('handoff del asistente sincroniza thread y sesión, notifica una vez y la sesión legacy sigue silenciando', async () => {
+  const conversation = await createAccountBookingConversation({ provider: 'WAHA', mode: 'WAITING_USER', sessionState: 'ASKING_SERVICE' });
+  const input = {
+    whatsappChannelId: conversation.channel.id,
+    accountId: fixture.accountId,
+    barberiaId: fixture.barberiaId,
+    threadId: conversation.thread.id,
+    phoneNumber: conversation.contactId,
+    whatsappContactId: conversation.externalContactId,
+    waId: null,
+    displayName: 'Cliente WhatsApp',
+    occurredAt: new Date(),
+  };
+  const first = await handleAccountWhatsAppBookingAssistantInbound({ ...input, inboundMessageId: `handoff-${Date.now()}`, text: 'hablar con una persona' });
+  const second = await handleAccountWhatsAppBookingAssistantInbound({ ...input, inboundMessageId: `handoff-repeat-${Date.now()}`, text: 'hablar con una persona' });
+  assert.ok(first.handled);
+  assert.ok(second.handled);
+  assert.equal(first.replyText, null);
+  assert.equal(second.replyText, null);
+
+  const [thread, session, notifications] = await Promise.all([
+    prisma.conversationThread.findUniqueOrThrow({ where: { id: conversation.thread.id } }),
+    prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: conversation.thread.id } }),
+    prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId, entityId: conversation.session!.id } }),
+  ]);
+  assert.equal(thread.mode, 'HANDOFF_REQUESTED');
+  assert.equal(thread.handoffReason, 'CUSTOMER_REQUESTED_HUMAN');
+  assert.equal(session.state, 'HANDED_TO_HUMAN');
+  assert.equal(notifications, 1);
+
+  await prisma.conversationThread.update({ where: { id: conversation.thread.id }, data: { mode: 'WAITING_USER' } });
+  const legacy = await handleAccountWhatsAppBookingAssistantInbound({ ...input, inboundMessageId: `legacy-${Date.now()}`, text: 'hola' });
+  assert.ok(legacy.handled);
+  assert.equal(legacy.replyText, null, 'HANDED_TO_HUMAN legacy conserva la pausa aun sin depender del modo antiguo');
 });

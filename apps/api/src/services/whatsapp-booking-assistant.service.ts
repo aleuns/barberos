@@ -1,4 +1,4 @@
-import { Prisma, WhatsAppBookingSessionSource, WhatsAppBookingSessionState, type WhatsAppBookingSession } from '@prisma/client';
+import { ConversationModeType, Prisma, WhatsAppBookingSessionSource, WhatsAppBookingSessionState, type WhatsAppBookingSession } from '@prisma/client';
 import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
@@ -225,6 +225,21 @@ function isResumableIncompleteBookingSession(state: WhatsAppBookingSessionState)
     || state === WhatsAppBookingSessionState.ASKING_SLOT
     || state === WhatsAppBookingSessionState.READY_FOR_SLOT_SELECTION
     || state === WhatsAppBookingSessionState.ASKING_CONFIRMATION;
+}
+
+function isHumanAttentionThreadMode(mode: ConversationModeType) {
+  return mode === ConversationModeType.HANDOFF_REQUESTED
+    || mode === ConversationModeType.HUMAN_ACTIVE
+    || mode === ConversationModeType.RESOLVED;
+}
+
+function getPausedBookingState(metadataJson: Prisma.JsonValue | null) {
+  const metadata = getSessionMetadataRecord(metadataJson);
+  const pausedBookingState = metadata.pausedBookingState;
+  return typeof pausedBookingState === 'string'
+    && Object.values(WhatsAppBookingSessionState).includes(pausedBookingState as WhatsAppBookingSessionState)
+    ? pausedBookingState as WhatsAppBookingSessionState
+    : null;
 }
 
 function hasTentativeSelectedSlot(session: Pick<WhatsAppBookingSession, 'state' | 'selectedSlotStart' | 'metadataJson'>) {
@@ -2104,28 +2119,119 @@ async function handoffToSalon(params: {
   input: HandleAccountWhatsAppBookingAssistantInput;
   messagePreview: string;
 }) {
-  const handedSession = await updateSessionState(params.session.id, {
-    state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
-    handedToHumanAt: params.input.occurredAt,
-    lastInboundAt: params.input.occurredAt,
+  const handoff = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.whatsAppBookingSession.updateMany({
+      where: {
+        id: params.session.id,
+        state: { not: WhatsAppBookingSessionState.HANDED_TO_HUMAN },
+      },
+      data: {
+        state: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
+        handedToHumanAt: params.input.occurredAt,
+        lastInboundAt: params.input.occurredAt,
+        metadataJson: mergeSessionMetadata(params.session, {
+          pausedBookingState: params.session.state,
+          pausedBy: 'CUSTOMER_REQUESTED_HUMAN',
+          pausedAt: params.input.occurredAt.toISOString(),
+        }),
+      },
+    });
+
+    const session = await tx.whatsAppBookingSession.findUniqueOrThrow({ where: { id: params.session.id } });
+    if (claimed.count === 0) {
+      return { session, transitioned: false };
+    }
+
+    await tx.conversationThread.update({
+      where: { id: params.input.threadId },
+      data: {
+        mode: ConversationModeType.HANDOFF_REQUESTED,
+        assignedToUserId: null,
+        handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+        botPausedAt: params.input.occurredAt,
+        humanTakenAt: null,
+        resolvedAt: null,
+      },
+    });
+    await tx.technicalAuditLog.create({
+      data: {
+        actorUserId: null,
+        action: 'WHATSAPP_BOOKING_ASSISTANT_HANDOFF_PAUSED',
+        entityType: 'ConversationThread',
+        entityId: params.input.threadId,
+        metadataJson: {
+          sessionId: params.session.id,
+          previousSessionState: params.session.state,
+          nextSessionState: WhatsAppBookingSessionState.HANDED_TO_HUMAN,
+          nextThreadMode: ConversationModeType.HANDOFF_REQUESTED,
+          reason: 'CUSTOMER_REQUESTED_HUMAN',
+        } as Prisma.InputJsonValue,
+      },
+    });
+
+    return { session, transitioned: true };
   });
 
-  await createWhatsAppAssistantHandoffNotifications(prisma, {
-    barberiaId: params.input.barberiaId,
-    cuentaId: params.input.accountId,
-    sessionId: params.session.id,
-    customerName: params.input.displayName,
-    customerPhone: params.input.phoneNumber,
-    messagePreview: params.messagePreview,
-    occurredAt: params.input.occurredAt,
-  });
+  if (handoff.transitioned) {
+    await createWhatsAppAssistantHandoffNotifications(prisma, {
+      barberiaId: params.input.barberiaId,
+      cuentaId: params.input.accountId,
+      sessionId: params.session.id,
+      customerName: params.input.displayName,
+      customerPhone: params.input.phoneNumber,
+      messagePreview: params.messagePreview,
+      occurredAt: params.input.occurredAt,
+    });
+  }
 
   return buildHandledResponse({
-    sessionId: handedSession.id,
-    state: handedSession.state,
-    replyText: 'Listo, avisamos al salón. Te van a responder por este WhatsApp.',
-    metadata: { action: 'HANDOFF' },
+    sessionId: handoff.session.id,
+    state: handoff.session.state,
+    replyText: null,
+    metadata: { action: handoff.transitioned ? 'HANDOFF' : 'HANDOFF_ALREADY_PAUSED' },
   });
+}
+
+export async function returnAccountWhatsAppBookingSessionToBot(input: {
+  threadId: string;
+  occurredAt: Date;
+}) {
+  const session = await prisma.whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
+  if (!session) {
+    return { session: null, resumed: false, restarted: false };
+  }
+
+  if (session.state !== WhatsAppBookingSessionState.HANDED_TO_HUMAN) {
+    return { session, resumed: true, restarted: false };
+  }
+
+  const pausedBookingState = getPausedBookingState(session.metadataJson);
+  const resumedState = pausedBookingState && isResumableIncompleteBookingSession(pausedBookingState)
+    ? pausedBookingState
+    : WhatsAppBookingSessionState.STARTED;
+  const restarted = resumedState === WhatsAppBookingSessionState.STARTED;
+  const resumedSession = await updateSessionState(session.id, {
+    state: resumedState,
+    handedToHumanAt: null,
+    ...(restarted ? {
+      selectedSucursalId: null,
+      selectedServiceId: null,
+      selectedProfessionalId: null,
+      selectedAnyProfessional: false,
+      selectedSlotStart: null,
+      selectedSlotEnd: null,
+    } : {}),
+    metadataJson: mergeSessionMetadata(session, {
+      pausedBookingState: null,
+      pausedBy: null,
+      pausedAt: null,
+      resumedBy: 'INBOX_RETURN_TO_BOT',
+      resumedAt: input.occurredAt.toISOString(),
+      resumeStrategy: restarted ? 'RESTARTED' : 'PRESERVED_STEP',
+    }),
+  });
+
+  return { session: resumedSession, resumed: true, restarted };
 }
 
 function buildBranchPrompt(context: AssistantFlowContext, retryMessage?: string) {
@@ -2289,6 +2395,31 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
 }
 
 export async function handleAccountWhatsAppBookingAssistantInbound(input: HandleAccountWhatsAppBookingAssistantInput) {
+  const thread = await prisma.conversationThread.findUnique({
+    where: { id: input.threadId },
+    select: { mode: true },
+  });
+  if (!thread) {
+    throw new Error('WHATSAPP_BOOKING_THREAD_NOT_FOUND');
+  }
+
+  // ConversationThread is the operational authority for human attention. Do
+  // not mutate a booking session merely because a new inbound arrived while a
+  // human owns (or has resolved) the conversation.
+  if (isHumanAttentionThreadMode(thread.mode)) {
+    const pausedSession = await prisma.whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
+    if (pausedSession) {
+      return buildHandledResponse({
+        sessionId: pausedSession.id,
+        state: pausedSession.state,
+        replyText: null,
+        metadata: { action: 'BOT_PAUSED_BY_THREAD_MODE', threadMode: thread.mode },
+      });
+    }
+
+    return { handled: false as const };
+  }
+
   const menuContext = await loadAssistantMenuContext(input.barberiaId);
   const flowContext = await loadAssistantFlowContext(input.barberiaId);
 

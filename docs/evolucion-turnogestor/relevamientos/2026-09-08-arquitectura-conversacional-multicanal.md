@@ -2,7 +2,7 @@
 
 Fecha: 2026-09-08
 Base analizada: `b5143953ccc168201fb78324b87f02bdab251e1e`
-Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1–4 VALIDADOS LOCALMENTE**
+Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1–5 IMPLEMENTADOS EN COMMITS LOCALES**
 
 ## Alcance y método
 
@@ -36,7 +36,7 @@ flowchart LR
   Provider --> MetaOut[Meta Cloud]
 ```
 
-Las fuentes de estado no tienen una autoridad única: landing consulta `ConversationThread.mode`; WhatsApp reserva consulta `WhatsAppBookingSession.state`; la conexión usa estado de canal/sesión WAHA. La precedencia actual es local a cada flujo, por lo que no debe inferirse que tomar o resolver en inbox pause el bot de reservas WhatsApp.
+`ConversationThread.mode` es la autoridad operativa de atención humana para el asistente WhatsApp `ACCOUNT` de reservas: `HANDOFF_REQUESTED`, `HUMAN_ACTIVE` y `RESOLVED` lo silencian; `BOT_ACTIVE` y `WAITING_USER` permiten procesamiento. `WhatsAppBookingSession` conserva el paso de reserva y `HANDED_TO_HUMAN` se mantiene como compatibilidad legacy, pero no contradice el modo del thread. La conexión conserva su estado de canal/sesión WAHA independiente del diálogo.
 
 ## Hallazgos
 
@@ -45,7 +45,7 @@ Las fuentes de estado no tienen una autoridad única: landing consulta `Conversa
 | H1 | Alta, seguridad | Hecho | `take`, `resolve` y `return-to-bot` cargaban el thread sólo por ID. |
 | H2 | Alta, seguridad | Hecho | Landing consulta/cancela por teléfono declarado sin prueba de posesión. |
 | H3 | Alta, seguridad | Condicional | Meta acepta POST sin firma si falta `appSecret`. |
-| H4 | Alta | Hecho | Thread y sesión WhatsApp tienen autoridades de pausa distintas. |
+| H4 | Alta | Corregido localmente | Thread y sesión WhatsApp tenían autoridades de pausa distintas; el modo del thread gobierna la pausa ACCOUNT. |
 | H5 | Alta | Hecho/riesgo | La deduplicación previa puede impedir recuperar eventos incompletos. |
 | H6 | Alta | Hecho/riesgo | Se envía antes de persistir; no hay outbox recuperable. |
 | H7 | Alta | Riesgo | Reserva concurrente sin clave de efecto ni exclusión atómica demostrada. |
@@ -88,7 +88,7 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 
 - Definir verificación de posesión para lookup/cancelación de landing.
 - Decidir si Meta sin secreto debe rechazar siempre y cómo operar la configuración.
-- Definir una autoridad común de pausa y reanudación; merece ADR antes de cambiar estados.
+- La autoridad de pausa ya está implementada localmente para WhatsApp `ACCOUNT` de reservas; falta validar la política en producción antes de extenderla a otros canales.
 - Diseñar idempotencia de reservas, recuperación de webhook y outbox de entregas.
 - Definir capacidades por proveedor para notificaciones transaccionales.
 - Validar contra producción: configuración efectiva de firmas, datos de metadata, sesiones y colisiones WAHA, comportamiento de proveedores, métricas y efectos históricos. Nada de ello se comprobó en este relevamiento.
@@ -98,9 +98,9 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 1. **PR 1, completado:** aislamiento de `take`, `resolve` y `return-to-bot` del inbox (`edbabf0`).
 2. **PR 2, completado y validado localmente:** la landing no revela ni cancela reservas por teléfono declarado; Meta rechaza POST sin secreto de firma.
 3. **PR 3, completado y validado localmente:** `actionId` opcional para acciones rápidas de landing, con fallback de texto legacy.
-4. **PR 4, validado localmente y pendiente de commit:** transiciones de landing, reintentos de handoff y keepalive.
-5. PR 5, no aprobado: autoridad única de pausa/reanudación.
-6. PR 6, no aprobado: transición landing atómica.
+4. **PR 4, completado:** transiciones de landing, reintentos de handoff y keepalive (`4cf4397`).
+5. **PR 5, implementado en commit local:** autoridad única de pausa/reanudación para WhatsApp `ACCOUNT` de reservas.
+6. PR 6, pendiente: transición landing atómica.
 7. PR 7, no aprobado: idempotencia y concurrencia de reservas.
 8. PR 8, no aprobado: recuperación de webhooks y entrega pendiente.
 9. PR 9, no aprobado: cancelación/reprogramación autoritativas y resultados semánticos.
@@ -117,3 +117,5 @@ Validación local del PR 1: `communications.conversations-scope.test.ts` aprobó
 Validación local del PR 2: `public.turno-only.test.ts` y `communications.meta-webhook.test.ts` aprobaron 6/6 sobre `barberia_manager_test`. Se conserva el portal público por token como mecanismo autorizado para cancelar; el chat deriva la gestión humana sin revelar una reserva. Los cambios locales ajenos no forman parte de estas evidencias.
 
 Validación local del PR 3: la suite pública aprobó 6/6 sobre `barberia_manager_test`; builds de API y web junto con `git diff --check` finalizaron correctamente. El widget envía `actionId` y `text`; el backend prefiere el ID para opciones vigentes y conserva el texto para clientes o sesiones legacy.
+
+Validación local del PR 5: `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test`. Cubre WAHA y Meta `ACCOUNT` con `HANDOFF_REQUESTED` y `HUMAN_ACTIVE`, persistencia del inbound sin respuesta saliente, `take`, respuesta humana, `resolve`, `return-to-bot`, handoff y la sesión legacy `HANDED_TO_HUMAN`. El handoff del asistente guarda la pausa y el motivo en thread, conserva el paso previo en metadata, actualiza la sesión, y notifica una vez. `return-to-bot` recupera sólo ese paso guardado si sigue siendo reanudable; de otro modo inicia `STARTED` de forma determinista. Meta y WAHA consultan el modo otra vez antes de enviar. Queda una ventana residual entre esa lectura y el envío al proveedor; su cierre pertenece al corte de atomicidad/outbox y no se implementó aquí.

@@ -6,7 +6,7 @@ import { resolveCommunicationProvider, type ConversationActorKind, type Conversa
 import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { systemSettingsService } from './system-settings.service';
-import { handleAccountWhatsAppBookingAssistantInbound } from './whatsapp-booking-assistant.service';
+import { handleAccountWhatsAppBookingAssistantInbound, returnAccountWhatsAppBookingSessionToBot } from './whatsapp-booking-assistant.service';
 import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveIncomingWhatsAppChannelByWahaSessionId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId, updateWhatsAppChannelSessionState, WAHA_SESSION_STATES, type ResolvedWhatsAppChannel } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
@@ -1896,6 +1896,12 @@ async function loadConversationThreadForMutation(input: {
       barberiaId: input.barberiaId,
     },
     include: {
+      whatsappChannel: {
+        select: {
+          ownerType: true,
+          useCase: true,
+        },
+      },
       messages: {
         orderBy: { createdAt: 'desc' },
         take: 1,
@@ -1913,6 +1919,25 @@ async function loadConversationThreadForMutation(input: {
   }
 
   return thread;
+}
+
+function isAccountBookingWhatsAppThread(thread: {
+  channel: string;
+  whatsappChannel: { ownerType: string; useCase: string } | null;
+}) {
+  return thread.channel === 'WHATSAPP'
+    && thread.whatsappChannel?.ownerType === 'ACCOUNT'
+    && thread.whatsappChannel.useCase === 'TENANT_BOOKING';
+}
+
+async function canSendAccountWhatsAppAssistantReply(threadId: string) {
+  const thread = await prisma.conversationThread.findUnique({
+    where: { id: threadId },
+    select: { mode: true },
+  });
+
+  return thread?.mode === ConversationModeType.BOT_ACTIVE
+    || thread?.mode === ConversationModeType.WAITING_USER;
 }
 
 export async function takeConversationThread(input: {
@@ -2077,6 +2102,13 @@ export async function returnConversationThreadToBot(input: {
       },
     }),
   ]);
+
+  if (isAccountBookingWhatsAppThread(thread)) {
+    await returnAccountWhatsAppBookingSessionToBot({
+      threadId: input.threadId,
+      occurredAt: new Date(),
+    });
+  }
 
   return {
     thread: serializeConversationThread(updatedThread),
@@ -2331,7 +2363,12 @@ export async function ingestWhatsAppWebhook(input: {
               },
             });
 
-            if (assistantResult.replyText && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId)) {
+            // Re-read the operational authority immediately before sending. A
+            // take/resolve can land after the inbound was persisted and while
+            // the assistant was deriving its response.
+            if (assistantResult.replyText
+              && await canSendAccountWhatsAppAssistantReply(thread.id)
+              && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber ?? event.waId)) {
               outboundAttempted = true;
               try {
                 await sendConversationTextMessage({
@@ -2786,7 +2823,10 @@ export async function ingestWahaWebhook(input: {
               },
             });
 
-            if (assistantResult.replyText && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber)) {
+            // Keep the same handoff barrier for WAHA and Meta ACCOUNT.
+            if (assistantResult.replyText
+              && await canSendAccountWhatsAppAssistantReply(thread.id)
+              && (thread.externalContactId ?? event.whatsappContactId ?? event.phoneNumber)) {
               outboundAttempted = true;
               try {
                 await sendConversationTextMessage({
@@ -2928,6 +2968,22 @@ export async function ingestWahaWebhook(input: {
 
 export async function sendConversationTextMessage(input: ConversationSendTextInput) {
   const existingThread = input.threadId ? await resolveOutboundThread(input.threadId) : null;
+
+  // Inbox replies claim human attention before resolving transport or calling a
+  // provider, so a concurrent customer inbound observes the pause instead of
+  // racing a bot reply against the staff message.
+  if (existingThread && input.requestedByUserId) {
+    await prisma.conversationThread.update({
+      where: { id: existingThread.id },
+      data: {
+        mode: ConversationModeType.HUMAN_ACTIVE,
+        assignedToUserId: input.requestedByUserId,
+        humanTakenAt: new Date(),
+        resolvedAt: null,
+      },
+    });
+  }
+
   let provider = resolveCommunicationProvider({
     channel: input.channel,
     provider: input.provider ?? null,

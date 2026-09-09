@@ -1,6 +1,6 @@
 # Línea 19 — Canal WhatsApp y provider
 
-Estado: **VALIDACIÓN — PR 1 de aislamiento del inbox**
+Estado: **EN_CURSO — PR 5 de coordinación inbox y WhatsApp**
 
 Última actualización: 2026-09-08
 
@@ -16,7 +16,11 @@ Los PR 4–10 están autorizados para implementación incremental; incluyen coor
 
 Actualización 2026-09-08: el PR 2 quedó completado en `3326c3b` y el PR 3 está validado localmente, pendiente de commit. La landing acepta `actionId` opcional para acciones rápidas y conserva texto como compatibilidad temporal; la selección vigente de Sucursal, servicio, profesional, fecha y horario prefiere el ID estable.
 
-El PR 4 está validado localmente y pendiente de commit: elimina la recursión de acciones, centraliza el teléfono de handoff y evita llamadas del widget a `/handoff` durante la captura de datos.
+El PR 4 quedó completado en `4cf4397`: elimina la recursión de acciones, centraliza el teléfono de handoff y evita llamadas del widget a `/handoff` durante la captura de datos.
+
+El PR 5 queda implementado en el commit local `fix: coordinate WhatsApp bot handoff with inbox mode`. Para WhatsApp `ACCOUNT` con `TENANT_BOOKING`, `ConversationThread.mode` es la autoridad de pausa: `HANDOFF_REQUESTED`, `HUMAN_ACTIVE` y `RESOLVED` silencian el asistente para Meta y WAHA; `resolve` no lo reactiva. Sólo `return-to-bot` reabre `WAITING_USER`; recupera el paso de reserva guardado si es reanudable o inicia `STARTED` si no lo es. `HANDED_TO_HUMAN` continúa como compatibilidad legacy. El bot `PLATFORM`, el provider elegido y los contratos HTTP no cambiaron.
+
+El handoff iniciado por WhatsApp actualiza thread y sesión, registra razón/pausa y notifica una vez. Meta y WAHA vuelven a comprobar el modo justo antes de enviar. Persiste una ventana entre esa lectura y la llamada al proveedor, documentada para el corte posterior de atomicidad/outbox. La focal `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test`, sin mensajes reales a proveedores.
 
 ## Resultado
 

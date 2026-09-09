@@ -1,8 +1,8 @@
 # Estado y próximo paso
 
-Última actualización: 2026-09-08
+Última actualización: 2026-09-09
 
-## Checkpoint activo: aislamiento de controles conversacionales
+## Checkpoint activo: coordinación de atención humana conversacional
 
 Se cerró el diagnóstico local de arquitectura multicanal sobre `b5143953ccc168201fb78324b87f02bdab251e1e`; está documentado en el [relevamiento fechado](./relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). El análisis comprobó flujos de landing, WAHA, Meta e inbox, pero no validó producción.
 
@@ -12,9 +12,13 @@ El **PR 2** quedó completado en `3326c3b`: el asistente de landing ya no busca,
 
 El **PR 3** quedó completado en `38e6c8a`: el widget envía `actionId` opcional junto con texto y el backend usa IDs para opciones vigentes, manteniendo fallback legacy.
 
-El **PR 4** está validado localmente y pendiente de commit: elimina la recursión de `Reservar otro turno`, conserva una sola entrada INBOUND real, ignora keepalive como dato, valida teléfono de handoff y usa sólo `/messages` desde el widget. Las suites pública API (7/7) y web (38/38), builds de API/web y `git diff --check` aprobaron.
+El **PR 4** quedó completado en `4cf4397`: elimina la recursión de `Reservar otro turno`, conserva una sola entrada INBOUND real, ignora keepalive como dato, valida teléfono de handoff y usa sólo `/messages` desde el widget.
 
-Los cortes posteriores del relevamiento, PR 2 a PR 10, siguen sin aprobación. No se alteran landing assistant, WAHA, Meta, Prisma, frontend ni máquinas de estado en este PR.
+El **PR 5** queda implementado en el commit local `fix: coordinate WhatsApp bot handoff with inbox mode`. `ConversationThread.mode` es la autoridad de atención humana para WhatsApp `ACCOUNT` de reservas: `HANDOFF_REQUESTED`, `HUMAN_ACTIVE` y `RESOLVED` silencian el bot; sólo `BOT_ACTIVE` y `WAITING_USER` permiten procesar. `take` y los mensajes del personal mantienen esa pausa; `resolve` no reanuda el bot. Sólo `return-to-bot` vuelve el thread a `WAITING_USER` y adapta la sesión: conserva un paso de reserva guardado como reanudable o la reinicia en `STARTED` si no es seguro recuperarlo. `HANDED_TO_HUMAN` se conserva como compatibilidad legacy y sigue silenciando. Se aplicó en WAHA y Meta `ACCOUNT`, sin cambiar el bot `PLATFORM`, selección de proveedor, contratos HTTP, UI o Prisma.
+
+La barrera consulta el modo otra vez inmediatamente antes del envío automático. Persiste un riesgo residual entre esa lectura y la llamada al proveedor; cerrarlo requiere la transición atómica y entrega durable de cortes posteriores. La prueba focal `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test` local, incluidos Meta y WAHA pausados, `take`, respuesta humana, `resolve`, `return-to-bot`, handoff y compatibilidad legacy. No se hicieron llamadas reales a WAHA ni Meta.
+
+El siguiente corte seguro es PR 6: atomicidad acotada de una transición de landing. Permanecen pendientes idempotencia de reserva, recuperación de webhooks y outbox; no se avanzaron en este corte.
 
 Base confirmada de este checkpoint: `main@beeb1d3` (2026-08-04).
 
