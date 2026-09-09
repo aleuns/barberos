@@ -18,7 +18,9 @@ El **PR 5** queda implementado en el commit local `fix: coordinate WhatsApp bot 
 
 La barrera consulta el modo otra vez inmediatamente antes del envío automático. Persiste un riesgo residual entre esa lectura y la llamada al proveedor; cerrarlo requiere la transición atómica y entrega durable de cortes posteriores. La prueba focal `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test` local, incluidos Meta y WAHA pausados, `take`, respuesta humana, `resolve`, `return-to-bot`, handoff y compatibilidad legacy. No se hicieron llamadas reales a WAHA ni Meta.
 
-El siguiente corte seguro es PR 6: atomicidad acotada de una transición de landing. Permanecen pendientes idempotencia de reserva, recuperación de webhooks y outbox; no se avanzaron en este corte.
+El **PR 6** queda implementado en el commit local `fix: make landing handoff transition atomic`. La transición de handoff de landing persiste en una sola transacción Prisma el thread en `HANDOFF_REQUESTED`, metadata `HANDED_OFF`, pausa y motivo, mensaje de confirmación saliente y notificaciones in-app. Reutiliza `createThreadMessage` con el cliente `tx` y el helper de notificaciones usa ese mismo cliente. No hay transporte WAHA/Meta, HTTP, push ni email dentro de la transacción; esos efectos permanecen fuera de este corte. Las pruebas de fallo de mensaje y de notificación prueban rollback completo y respuesta 500, sin presentar un handoff incompleto como exitoso.
+
+El siguiente corte seguro es PR 7: idempotencia de efectos de reserva. Permanecen pendientes recuperación de webhooks y outbox; no se avanzaron en este corte.
 
 Base confirmada de este checkpoint: `main@beeb1d3` (2026-08-04).
 

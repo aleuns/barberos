@@ -100,8 +100,8 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 3. **PR 3, completado y validado localmente:** `actionId` opcional para acciones rápidas de landing, con fallback de texto legacy.
 4. **PR 4, completado:** transiciones de landing, reintentos de handoff y keepalive (`4cf4397`).
 5. **PR 5, implementado en commit local:** autoridad única de pausa/reanudación para WhatsApp `ACCOUNT` de reservas.
-6. PR 6, pendiente: transición landing atómica.
-7. PR 7, no aprobado: idempotencia y concurrencia de reservas.
+6. **PR 6, implementado en commit local:** transición atómica del handoff de landing.
+7. PR 7, pendiente: idempotencia y concurrencia de reservas.
 8. PR 8, no aprobado: recuperación de webhooks y entrega pendiente.
 9. PR 9, no aprobado: cancelación/reprogramación autoritativas y resultados semánticos.
 10. PR 10, no aprobado: capacidades WAHA/Meta para notificaciones.
@@ -119,3 +119,5 @@ Validación local del PR 2: `public.turno-only.test.ts` y `communications.meta-w
 Validación local del PR 3: la suite pública aprobó 6/6 sobre `barberia_manager_test`; builds de API y web junto con `git diff --check` finalizaron correctamente. El widget envía `actionId` y `text`; el backend prefiere el ID para opciones vigentes y conserva el texto para clientes o sesiones legacy.
 
 Validación local del PR 5: `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test`. Cubre WAHA y Meta `ACCOUNT` con `HANDOFF_REQUESTED` y `HUMAN_ACTIVE`, persistencia del inbound sin respuesta saliente, `take`, respuesta humana, `resolve`, `return-to-bot`, handoff y la sesión legacy `HANDED_TO_HUMAN`. El handoff del asistente guarda la pausa y el motivo en thread, conserva el paso previo en metadata, actualiza la sesión, y notifica una vez. `return-to-bot` recupera sólo ese paso guardado si sigue siendo reanudable; de otro modo inicia `STARTED` de forma determinista. Meta y WAHA consultan el modo otra vez antes de enviar. Queda una ventana residual entre esa lectura y el envío al proveedor; su cierre pertenece al corte de atomicidad/outbox y no se implementó aquí.
+
+Validación local del PR 6: el handoff de landing persiste dentro de una transacción el estado `HANDOFF_REQUESTED`, `HANDED_OFF`, los campos de pausa/motivo, mensaje OUTBOUND y notificaciones in-app. `createThreadMessage` y `createWhatsAppAssistantHandoffNotifications` usan el mismo `Prisma.TransactionClient`; no hay transporte ni otro efecto externo dentro de esa frontera. `public.turno-only.test.ts` aprobó 8/8 sobre `barberia_manager_test`, incluyendo inyección de fallos de mensaje y notificación: ambos retornan 500 y revierten thread, mensaje y notificación. No se agrega idempotencia, claves ni migraciones.

@@ -22,6 +22,8 @@ El PR 5 queda implementado en el commit local `fix: coordinate WhatsApp bot hand
 
 El handoff iniciado por WhatsApp actualiza thread y sesión, registra razón/pausa y notifica una vez. Meta y WAHA vuelven a comprobar el modo justo antes de enviar. Persiste una ventana entre esa lectura y la llamada al proveedor, documentada para el corte posterior de atomicidad/outbox. La focal `communications.conversations-scope.test.ts` aprobó 10/10 sobre `barberia_manager_test`, sin mensajes reales a proveedores.
 
+El PR 6 queda implementado en el commit local `fix: make landing handoff transition atomic`: el handoff de landing agrupa thread, mensaje OUTBOUND de confirmación y notificación in-app en una transacción Prisma. El helper de mensajes y el de notificaciones reciben el mismo `tx`; no ejecutan transporte WAHA/Meta ni efectos externos. La inyección de fallo sobre cada persistencia demuestra rollback y respuesta HTTP 500. No incorpora idempotencia.
+
 ## Resultado
 
 La épica WAHA está completa: WAHA-001..006 en DONE y committeados. Meta WhatsApp

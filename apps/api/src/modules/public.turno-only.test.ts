@@ -463,6 +463,70 @@ test('Brisa estabiliza reintentos de handoff y reserva otro turno sin entradas a
   }
 });
 
+test('Brisa confirma el handoff de forma atómica ante fallos de mensaje o notificación', async () => {
+  const app = await buildServer();
+  const fixture = await createFixture();
+  const confirmationText = 'Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.';
+  const createConversation = async () => {
+    const created = await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} });
+    assert.equal(created.statusCode, 201);
+    return (created.json() as AssistantResponse).conversation;
+  };
+  const handoff = (conversation: AssistantResponse['conversation']) => app.inject({
+    method: 'POST',
+    url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${conversation.id}/handoff`,
+    payload: { sessionToken: conversation.sessionToken, visitorName: 'Camila Atómica', visitorPhone: '2915044843' },
+  });
+  const assertRolledBack = async (conversation: AssistantResponse['conversation']) => {
+    const [thread, messages, notifications] = await Promise.all([
+      prisma.conversationThread.findUniqueOrThrow({ where: { id: conversation.id } }),
+      prisma.conversationMessage.count({ where: { threadId: conversation.id, direction: 'OUTBOUND', textBody: confirmationText } }),
+      prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId, entityId: conversation.id } }),
+    ]);
+    assert.notEqual(thread.mode, 'HANDOFF_REQUESTED');
+    assert.equal(messages, 0);
+    assert.equal(notifications, 0);
+  };
+
+  try {
+    await updateLandingAssistantPlatformConfig({ config: { assistantEnabledGlobally: true }, actorUserId: fixture.ownerId });
+    const successful = await createConversation();
+    const successResponse = await handoff(successful);
+    assert.equal(successResponse.statusCode, 200, 'el contrato HTTP exitoso se conserva');
+    const successfulThread = await prisma.conversationThread.findUniqueOrThrow({ where: { id: successful.id }, include: { messages: true } });
+    assert.equal(successfulThread.mode, 'HANDOFF_REQUESTED');
+    assert.equal((successfulThread.metadataJson as { state?: string }).state, 'HANDED_OFF');
+    assert.equal(successfulThread.messages.filter((message) => message.direction === 'OUTBOUND' && message.textBody === confirmationText).length, 1);
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId, entityId: successful.id } }), 1);
+
+    const messageFailure = await createConversation();
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION landing_handoff_fail_message() RETURNS trigger AS $$ BEGIN IF NEW."textBody" = '${confirmationText.replace(/'/g, "''")}' THEN RAISE EXCEPTION 'forced message failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe('CREATE TRIGGER landing_handoff_fail_message BEFORE INSERT ON "ConversationMessage" FOR EACH ROW EXECUTE FUNCTION landing_handoff_fail_message()');
+    try {
+      assert.equal((await handoff(messageFailure)).statusCode, 500);
+      await assertRolledBack(messageFailure);
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS landing_handoff_fail_message ON "ConversationMessage"');
+      await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS landing_handoff_fail_message()');
+    }
+
+    const notificationFailure = await createConversation();
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION landing_handoff_fail_notification() RETURNS trigger AS $$ BEGIN IF NEW."entityId" = '${notificationFailure.id}' THEN RAISE EXCEPTION 'forced notification failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe('CREATE TRIGGER landing_handoff_fail_notification BEFORE INSERT ON "AppNotification" FOR EACH ROW EXECUTE FUNCTION landing_handoff_fail_notification()');
+    try {
+      assert.equal((await handoff(notificationFailure)).statusCode, 500);
+      await assertRolledBack(notificationFailure);
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS landing_handoff_fail_notification ON "AppNotification"');
+      await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS landing_handoff_fail_notification()');
+    }
+  } finally {
+    await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
+    await cleanupFixture(fixture);
+    await app.close();
+  }
+});
+
 test('WhatsApp general no crea Turno y una sesión de confirmación concreta crea un Turno', async () => {
   const app = await buildServer();
   const fixture = await createFixture();

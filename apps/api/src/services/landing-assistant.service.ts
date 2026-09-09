@@ -2894,6 +2894,7 @@ async function serializeAssistantConversation(input: {
 }
 
 async function createThreadMessage(input: {
+  tx?: Prisma.TransactionClient;
   threadId: string;
   barberiaId: string;
   cuentaId: string;
@@ -2909,7 +2910,7 @@ async function createThreadMessage(input: {
       ? ConversationParticipantKind.OWNER
       : ConversationParticipantKind.UNKNOWN;
 
-  return prisma.$transaction(async (tx) => {
+  const create = async (tx: Prisma.TransactionClient) => {
     const thread = await tx.conversationThread.findUnique({
       where: { id: input.threadId },
       select: { metadataJson: true },
@@ -2948,7 +2949,9 @@ async function createThreadMessage(input: {
     });
 
     return message;
-  });
+  };
+
+  return input.tx ? create(input.tx) : prisma.$transaction(create);
 }
 
 async function updateThreadMetadata(threadId: string, metadata: LandingAssistantMetadata, mode?: ConversationModeType) {
@@ -3036,49 +3039,46 @@ async function finalizeHandoff(input: {
     })
     : null;
 
-  await prisma.conversationThread.update({
-    where: { id: input.threadId },
-    data: {
-      mode: ConversationModeType.HANDOFF_REQUESTED,
-      metadataJson: {
-        ...input.metadata,
-        state: 'HANDED_OFF',
-      } as Prisma.InputJsonValue,
-      displayName: input.metadata.visitorName?.trim() || 'Visitante landing',
-      participantPhone: input.metadata.visitorPhone ?? null,
-      participantNormalizedPhone: normalizedPhone,
-      clienteId: linkedCliente?.id ?? null,
-      handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
-      botPausedAt: new Date(),
-      lastMessageAt: new Date(),
-    },
-  });
-
-  await createThreadMessage({
-    threadId: input.threadId,
-    barberiaId: input.landing.barberiaId,
-    cuentaId,
-    direction: ConversationDirection.OUTBOUND,
-    senderType: 'BOT',
-    textBody: 'Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.',
-    visualState: 'WAITING',
-  });
-
-  await createWhatsAppAssistantHandoffNotifications(prisma, {
-    barberiaId: input.landing.barberiaId,
-    cuentaId: input.landing.barberia.cuentaId,
-    sessionId: input.threadId,
-    customerName: input.metadata.visitorName ?? null,
-    customerPhone: input.metadata.visitorPhone ?? null,
-    messagePreview: input.preview,
-    occurredAt: new Date(),
-    sourceChannel: 'LANDING_ASSISTANT',
-    targetUrl: `/app/conversaciones?thread=${encodeURIComponent(input.threadId)}`,
-    metadata: {
-      conversationId: input.threadId,
-      landingSlug: input.landing.slug,
-      handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
-    },
+  const handoffAt = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.conversationThread.update({
+      where: { id: input.threadId },
+      data: {
+        mode: ConversationModeType.HANDOFF_REQUESTED,
+        metadataJson: {
+          ...input.metadata,
+          state: 'HANDED_OFF',
+        } as Prisma.InputJsonValue,
+        displayName: input.metadata.visitorName?.trim() || 'Visitante landing',
+        participantPhone: input.metadata.visitorPhone ?? null,
+        participantNormalizedPhone: normalizedPhone,
+        clienteId: linkedCliente?.id ?? null,
+        handoffReason: 'CUSTOMER_REQUESTED_HUMAN',
+        botPausedAt: handoffAt,
+      },
+    });
+    await createThreadMessage({
+      tx,
+      threadId: input.threadId,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: 'Perfecto. Te derivé con el salón. En cuanto alguien esté disponible, te responderán por acá.',
+      visualState: 'WAITING',
+    });
+    await createWhatsAppAssistantHandoffNotifications(tx, {
+      barberiaId: input.landing.barberiaId,
+      cuentaId: input.landing.barberia.cuentaId,
+      sessionId: input.threadId,
+      customerName: input.metadata.visitorName ?? null,
+      customerPhone: input.metadata.visitorPhone ?? null,
+      messagePreview: input.preview,
+      occurredAt: handoffAt,
+      sourceChannel: 'LANDING_ASSISTANT',
+      targetUrl: `/app/conversaciones?thread=${encodeURIComponent(input.threadId)}`,
+      metadata: { conversationId: input.threadId, landingSlug: input.landing.slug, handoffReason: 'CUSTOMER_REQUESTED_HUMAN' },
+    });
   });
 }
 
