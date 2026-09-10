@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../lib/env';
@@ -5,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
+import { resolveUnknownWahaDelivery } from '../services/waha-outbound-delivery.service';
 import { ingestWahaWebhook, ingestWhatsAppWebhook } from '../services/conversation-engine.service';
 import {
   getConversationThreadDetail,
@@ -64,6 +66,22 @@ function readSignatureHeader(headers: Record<string, string | string[] | undefin
   }
 
   return null;
+}
+
+function readWahaHmacHeader(headers: Record<string, string | string[] | undefined>) {
+  const candidate = headers['x-webhook-hmac'];
+  return typeof candidate === 'string' ? candidate.trim() : Array.isArray(candidate) && typeof candidate[0] === 'string' ? candidate[0].trim() : null;
+}
+
+function verifyWahaWebhookHmac(rawBody: string, provided: string | null) {
+  const secret = process.env.WHATSAPP_HOOK_HMAC_KEY?.trim();
+  if (!secret) return null;
+  if (!provided) return false;
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+  const actual = provided.replace(/^sha256=/i, '');
+  const expectedBuffer = Buffer.from(expected, 'hex');
+  const actualBuffer = Buffer.from(actual, 'hex');
+  return expectedBuffer.length === actualBuffer.length && crypto.timingSafeEqual(expectedBuffer, actualBuffer);
 }
 
 function readApiKeyHeader(headers: Record<string, string | string[] | undefined>) {
@@ -273,6 +291,16 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
       }
 
       throw error;
+    }
+  });
+
+  app.post('/me/conversations/:threadId/deliveries/:deliveryId/resolve-unknown', { preHandler: whatsappInboxAccess }, async (request, reply) => {
+    const params = z.object({ threadId: z.string().cuid(), deliveryId: z.string().cuid() }).parse(request.params);
+    const input = z.object({ decision: z.enum(['MARK_SENT', 'RETRY', 'DISCARD']), reason: z.string().trim().min(2).max(500) }).parse(request.body);
+    try {
+      return await resolveUnknownWahaDelivery({ deliveryId: params.deliveryId, threadId: params.threadId, cuentaId: request.tenant!.accountId!, barberiaId: request.tenant!.barberiaId, userId: request.tenant!.userId, ...input });
+    } catch {
+      return reply.notFound('Entrega no encontrada');
     }
   });
 
@@ -599,17 +627,16 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
 
     whatsappApp.post('/waha/webhook', async (request, reply) => {
       const apiKey = env.WAHA_API_KEY;
-
-      if (!apiKey) {
-        return reply.code(503).send({
-          received: false,
-          code: 'WAHA_MISSING_CONFIGURATION',
-          message: 'WAHA_API_KEY no está configurado en el entorno.',
-        });
+      const rawBody = request.rawBody ?? '';
+      const hmacConfigured = Boolean(process.env.WHATSAPP_HOOK_HMAC_KEY?.trim());
+      const hmacValid = verifyWahaWebhookHmac(rawBody, readWahaHmacHeader(request.headers));
+      if (!hmacConfigured && !apiKey) {
+        return reply.code(503).send({ received: false, code: 'WAHA_MISSING_CONFIGURATION', message: 'Configurá WHATSAPP_HOOK_HMAC_KEY o la compatibilidad temporal WAHA_API_KEY.' });
       }
-
+      // HMAC is the preferred inbound authentication when configured. X-Api-Key
+      // remains a temporary compatibility path for existing WAHA deployments.
       const headerApiKey = readApiKeyHeader(request.headers);
-      if (headerApiKey !== apiKey) {
+      if (hmacValid === false || (hmacValid === null && headerApiKey !== apiKey)) {
         await prisma.technicalAuditLog.create({
           data: {
             actorUserId: null,
@@ -630,7 +657,6 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
         });
       }
 
-      const rawBody = request.rawBody ?? '';
       const ingestResult = await ingestWahaWebhook({
         rawBody,
         payload: request.body,

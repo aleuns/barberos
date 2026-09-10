@@ -321,3 +321,41 @@ test('POST /api/communications/waha/webhook: X-Api-Key válido ingesta mensaje W
     await app.close();
   }
 });
+
+test('POST /api/communications/waha/webhook: HMAC válido es obligatorio cuando está configurado', async () => {
+  const app = await buildServer();
+  const originalHmac = process.env.WHATSAPP_HOOK_HMAC_KEY;
+  env.WAHA_API_KEY = 'legacy-key-that-must-not-bypass-hmac';
+  process.env.WHATSAPP_HOOK_HMAC_KEY = 'waha-webhook-hmac-test';
+  const payload = buildWahaStatusPayload(`sesion-hmac-${Date.now()}`, 'WORKING');
+  const crypto = await import('node:crypto');
+  const hmac = crypto.createHmac('sha256', process.env.WHATSAPP_HOOK_HMAC_KEY).update(payload).digest('hex');
+  try {
+    const accepted = await app.inject({ method: 'POST', url: '/api/communications/waha/webhook', headers: { 'content-type': 'application/json', 'x-webhook-hmac': `sha256=${hmac}` }, payload });
+    assert.equal(accepted.statusCode, 200);
+    const rejected = await app.inject({ method: 'POST', url: '/api/communications/waha/webhook', headers: { 'content-type': 'application/json', 'x-api-key': env.WAHA_API_KEY!, 'x-webhook-hmac': 'sha256=00' }, payload });
+    assert.equal(rejected.statusCode, 401, 'X-Api-Key no debe hacer fallback si HMAC está configurado');
+  } finally {
+    if (originalHmac === undefined) delete process.env.WHATSAPP_HOOK_HMAC_KEY;
+    else process.env.WHATSAPP_HOOK_HMAC_KEY = originalHmac;
+    env.WAHA_API_KEY = originalWahaApiKey;
+    await prisma.communicationWebhookEvent.deleteMany({ where: { provider: 'WAHA' } });
+    await app.close();
+  }
+});
+
+test('POST /api/communications/waha/webhook: fromMe no crea entrada del asistente', async () => {
+  const app = await buildServer();
+  env.WAHA_API_KEY = 'test-waha-from-me';
+  const sessionId = `sesion-from-me-${Date.now()}`;
+  const payload = JSON.stringify({ event: 'message', session: sessionId, payload: { id: `outbound-${Date.now()}`, from: '5491112345678@c.us', to: '5491112345678@c.us', body: 'respuesta saliente', fromMe: true, timestamp: Math.floor(Date.now() / 1000) } });
+  try {
+    const response = await app.inject({ method: 'POST', url: '/api/communications/waha/webhook', headers: { 'content-type': 'application/json', 'x-api-key': env.WAHA_API_KEY! }, payload });
+    assert.equal(response.statusCode, 200);
+    assert.equal(await prisma.conversationMessage.count({ where: { provider: 'WAHA', direction: 'INBOUND', textBody: 'respuesta saliente' } }), 0);
+  } finally {
+    env.WAHA_API_KEY = originalWahaApiKey;
+    await prisma.communicationWebhookEvent.deleteMany({ where: { provider: 'WAHA' } });
+    await app.close();
+  }
+});

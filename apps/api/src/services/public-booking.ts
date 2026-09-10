@@ -39,7 +39,7 @@ async function claimBookingOperation(input: {
   fingerprint: string;
 }) {
   try {
-    return await prisma.bookingOperation.create({ data: { ...input } });
+    return await prisma.bookingOperation.create({ data: { ...input, leaseOwner: crypto.randomUUID(), leaseExpiresAt: new Date(Date.now() + 60_000) } });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
       throw error;
@@ -56,6 +56,12 @@ async function claimBookingOperation(input: {
     });
     if (existing.fingerprint !== input.fingerprint) {
       throw bookingOperationConflict();
+    }
+    if (existing.status === BookingOperationStatus.PROCESSING && (!existing.leaseExpiresAt || existing.leaseExpiresAt < new Date())) {
+      // Pre-lease rows have no live owner and are therefore safely recoverable.
+      const leaseOwner = crypto.randomUUID();
+      const claimed = await prisma.bookingOperation.updateMany({ where: { id: existing.id, status: BookingOperationStatus.PROCESSING, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] }, data: { leaseOwner, leaseExpiresAt: new Date(Date.now() + 60_000) } });
+      if (claimed.count === 1) return prisma.bookingOperation.findUniqueOrThrow({ where: { id: existing.id } });
     }
     return existing;
   }
@@ -76,6 +82,11 @@ async function loadLockedBookingOperation(tx: Prisma.TransactionClient, input: {
     throw bookingOperationConflict();
   }
   return operation;
+}
+
+async function completeBookingOperation(tx: Prisma.TransactionClient, id: string, leaseOwner: string | null, data: { turnoId?: string | null; status: BookingOperationStatus }) {
+  const result = await tx.bookingOperation.updateMany({ where: { id, status: BookingOperationStatus.PROCESSING, leaseOwner }, data: { ...data, leaseOwner: null, leaseExpiresAt: null } });
+  if (result.count !== 1) throw new Error('BOOKING_OPERATION_LEASE_LOST');
 }
 
 async function revalidateProfessionalSlot(tx: Prisma.TransactionClient, params: {
@@ -1328,7 +1339,7 @@ export async function confirmPublicAutoBooking(params: {
       horaFin,
       capacity: hold.barber.maxSimultaneousAppointments,
     })) {
-      await tx.bookingOperation.update({ where: { id: lockedOperation.id }, data: { status: BookingOperationStatus.SLOT_UNAVAILABLE } });
+      await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { status: BookingOperationStatus.SLOT_UNAVAILABLE });
       return { kind: 'SLOT_UNAVAILABLE' as const };
     }
 
@@ -1382,9 +1393,7 @@ export async function confirmPublicAutoBooking(params: {
     await tx.publicBookingHold.update({
       where: { id: hold.id }, data: { status: 'CONFIRMED', confirmedAt: new Date(), customerId: cliente.id },
     });
-    await tx.bookingOperation.update({
-      where: { id: lockedOperation.id }, data: { turnoId: turno.id, status: BookingOperationStatus.CONFIRMED },
-    });
+    await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { turnoId: turno.id, status: BookingOperationStatus.CONFIRMED });
     return { kind: 'CREATED' as const, result: { cliente, turno, venta, portalAccess } };
   });
 
@@ -1463,7 +1472,7 @@ export async function createPublicPendingBooking(params: {
       barberiaId: params.landing.barberiaId, sucursalId: availability.branch.id, barberoId: slot?.professionalId ?? '',
       fecha: bookingDate, horaInicio, horaFin, capacity,
     })) {
-      await tx.bookingOperation.update({ where: { id: lockedOperation.id }, data: { status: BookingOperationStatus.SLOT_UNAVAILABLE } });
+      await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { status: BookingOperationStatus.SLOT_UNAVAILABLE });
       return { kind: 'SLOT_UNAVAILABLE' as const };
     }
     const cliente = await upsertPublicClient(tx, {
@@ -1494,10 +1503,7 @@ export async function createPublicPendingBooking(params: {
         serviceName: availability.service.name, barberName: slot.professionalName, startsAt: params.requestedStartsAt,
       });
     }
-    await tx.bookingOperation.update({
-      where: { id: lockedOperation.id },
-      data: { turnoId: turno.id, status: turno.estado === 'CONFIRMADO' ? BookingOperationStatus.CONFIRMED : BookingOperationStatus.PENDING_APPROVAL },
-    });
+    await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { turnoId: turno.id, status: turno.estado === 'CONFIRMADO' ? BookingOperationStatus.CONFIRMED : BookingOperationStatus.PENDING_APPROVAL });
     return { kind: 'CREATED' as const, result: { cliente, turno, portalAccess } };
   });
   if (outcome.kind === 'SLOT_UNAVAILABLE') {

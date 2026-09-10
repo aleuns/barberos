@@ -101,8 +101,8 @@ La meta es introducir, por cortes, límites de acceso conversacional, control hu
 4. **PR 4, completado:** transiciones de landing, reintentos de handoff y keepalive (`4cf4397`).
 5. **PR 5, implementado en commit local:** autoridad única de pausa/reanudación para WhatsApp `ACCOUNT` de reservas.
 6. **PR 6, implementado en commit local:** transición atómica del handoff de landing.
-7. **PR 7, implementado localmente y pendiente de commit:** `BookingOperation`, replay idempotente y coordinación concurrente de reservas.
-8. PR 8, no aprobado: recuperación de webhooks y entrega pendiente.
+7. **PR 7, completado:** `BookingOperation`, replay idempotente y coordinación concurrente de reservas.
+8. **PR 8, implementado localmente:** recuperación WAHA de webhooks y entrega durable; piloto Meta pendiente.
 9. PR 9, no aprobado: cancelación/reprogramación autoritativas y resultados semánticos.
 10. PR 10, no aprobado: capacidades WAHA/Meta para notificaciones.
 
@@ -123,3 +123,14 @@ Validación local del PR 5: `communications.conversations-scope.test.ts` aprobó
 Validación local del PR 6: el handoff de landing persiste dentro de una transacción el estado `HANDOFF_REQUESTED`, `HANDED_OFF`, los campos de pausa/motivo, mensaje OUTBOUND y notificaciones in-app. `createThreadMessage` y `createWhatsAppAssistantHandoffNotifications` usan el mismo `Prisma.TransactionClient`; no hay transporte ni otro efecto externo dentro de esa frontera. `public.turno-only.test.ts` aprobó 8/8 sobre `barberia_manager_test`, incluyendo inyección de fallos de mensaje y notificación: ambos retornan 500 y revierten thread, mensaje y notificación. No se agrega idempotencia, claves ni migraciones.
 
 Validación local del PR 7: la migración aditiva `20260909120000_add_booking_operations` incorpora la operación sin modificar Turnos históricos. Las rutas de reserva pendiente y automática reclaman una clave scoped por barbería y origen, comparan fingerprint, conservan `PROCESSING` ante rollback y completan `CONFIRMED`, `PENDING_APPROVAL` o `SLOT_UNAVAILABLE` junto con los efectos del Turno. Un advisory lock por operación evita duplicados de replay y otro por profesional/día revalida los solapamientos dentro de la transacción. `public.turno-only.test.ts` aprobó 10/10 sobre `barberia_manager_test`: replay secuencial y concurrente, payload conflictivo, tenants, slot competido, automático, pendiente, Meta, WAHA, notificaciones únicas y fallo inyectado.
+
+
+## PR 8 — Piloto WAHA de recuperación implementado localmente
+
+La migración `20260909130000_add_waha_webhook_recovery_and_outbound_delivery` agrega leases de 60 segundos, backoff acotado y estados persistentes para webhooks (`RECEIVED`, `PROCESSING`, `PROCESSED`, `FAILED`), entregas (`PENDING`, `SENDING`, `SENT`, `FAILED`, `UNKNOWN`) y `BookingOperation`. El endpoint WAHA sólo autentica, persiste y entrega el evento a `claimAndProcessWebhookEvent`; el scheduler selecciona candidatos y usa la misma reclamación CAS. El dueño del lease es el único que puede finalizar, y un fallo queda recuperable. El dominio procesa desde el payload durable; `PROCESSED` requiere que los efectos y la entrega durable existan.
+
+`UNKNOWN` no se reintenta automáticamente. Los eventos `message.any` y `message.ack` sólo van al reconciliador: un `fromMe=true` nunca entra al asistente. La reconciliación requiere una única coincidencia por sesión, destinatario, contenido y ventana temporal; las acciones tenant-scoped `mark-sent`, `retry` y `discard` registran auditoría y compiten mediante transición condicionada. La entrega WAHA se persiste antes del transporte.
+
+`WAHA_API_KEY` autentica sólo las llamadas salientes de TurnoGestor a WAHA. Si se configura `WHATSAPP_HOOK_HMAC_KEY`, `X-Webhook-Hmac` válido sobre el cuerpo raw es obligatorio; no existe fallback. Sin HMAC, `X-Api-Key` conserva temporalmente compatibilidad. `POST /api/sendText` no admite una idempotency key controlada por TurnoGestor. El cliente actual no implementa consulta de mensajes; su disponibilidad depende del engine y configuración.
+
+Validación local sobre `barberia_manager_test`: `communications.waha-webhook.test.ts` y `communication-webhook-recovery.test.ts` aprobaron 10/10, incluida firma HMAC, no fallback, `fromMe`, CAS concurrente y retry de `FAILED`; `public.turno-only.test.ts` aprobó 10/10, incluido replay, carrera y rollback de reservas. Pendiente de piloto: configurar `WHATSAPP_HOOK_HMAC_KEY` antes de exigir HMAC en producción y observar reconciliaciones reales; Meta queda fuera de este corte.

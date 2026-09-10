@@ -77,3 +77,14 @@ priorización/promoción humana para abrir una nueva épica.
 
 - [03-arquitectura-objetivo.md](../03-arquitectura-objetivo.md)
 - [02-estado-actual-confirmado.md](../02-estado-actual-confirmado.md)
+
+
+## PR 8 — Piloto WAHA de recuperación implementado localmente
+
+La migración `20260909130000_add_waha_webhook_recovery_and_outbound_delivery` agrega leases de 60 segundos, backoff acotado y estados persistentes para webhooks (`RECEIVED`, `PROCESSING`, `PROCESSED`, `FAILED`), entregas (`PENDING`, `SENDING`, `SENT`, `FAILED`, `UNKNOWN`) y `BookingOperation`. El endpoint WAHA sólo autentica, persiste y entrega el evento a `claimAndProcessWebhookEvent`; el scheduler selecciona candidatos y usa la misma reclamación CAS. El dueño del lease es el único que puede finalizar, y un fallo queda recuperable. El dominio procesa desde el payload durable; `PROCESSED` requiere que los efectos y la entrega durable existan.
+
+`UNKNOWN` no se reintenta automáticamente. Los eventos `message.any` y `message.ack` sólo van al reconciliador: un `fromMe=true` nunca entra al asistente. La reconciliación requiere una única coincidencia por sesión, destinatario, contenido y ventana temporal; las acciones tenant-scoped `mark-sent`, `retry` y `discard` registran auditoría y compiten mediante transición condicionada. La entrega WAHA se persiste antes del transporte.
+
+`WAHA_API_KEY` autentica sólo las llamadas salientes de TurnoGestor a WAHA. Si se configura `WHATSAPP_HOOK_HMAC_KEY`, `X-Webhook-Hmac` válido sobre el cuerpo raw es obligatorio; no existe fallback. Sin HMAC, `X-Api-Key` conserva temporalmente compatibilidad. `POST /api/sendText` no admite una idempotency key controlada por TurnoGestor. El cliente actual no implementa consulta de mensajes; su disponibilidad depende del engine y configuración.
+
+Validación local sobre `barberia_manager_test`: `communications.waha-webhook.test.ts` y `communication-webhook-recovery.test.ts` aprobaron 10/10, incluida firma HMAC, no fallback, `fromMe`, CAS concurrente y retry de `FAILED`; `public.turno-only.test.ts` aprobó 10/10, incluido replay, carrera y rollback de reservas. Pendiente de piloto: configurar `WHATSAPP_HOOK_HMAC_KEY` antes de exigir HMAC en producción y observar reconciliaciones reales; Meta queda fuera de este corte.

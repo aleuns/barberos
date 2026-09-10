@@ -633,8 +633,17 @@ enum ConversationResolutionStatus {
 
 enum CommunicationWebhookProcessingStatus {
   RECEIVED
+  PROCESSING
   PROCESSED
   FAILED
+}
+
+enum ConversationDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
 }
 
 enum DevOpsAuthorizedSenderRole {
@@ -2022,6 +2031,8 @@ model BookingOperation {
   turnoId      String?
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
+  leaseOwner   String?
+  leaseExpiresAt DateTime?
   barberia     Barberia                @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   turno        Turno?                  @relation(fields: [turnoId], references: [id], onDelete: SetNull)
 
@@ -2629,6 +2640,7 @@ model WhatsAppChannel {
   conversationThreads ConversationThread[]
   bookingSessions    WhatsAppBookingSession[]
   webhookEvents      CommunicationWebhookEvent[]
+  outboundDeliveries ConversationOutboundDelivery[]
 
   @@index([ownerType, useCase, status])
   @@index([accountId, status, createdAt])
@@ -2762,6 +2774,7 @@ model ConversationMessage {
   sucursalId        String?
   createdAt         DateTime                    @default(now())
   thread            ConversationThread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  deliveries        ConversationOutboundDelivery[]
 
   @@index([threadId, createdAt])
   @@index([channel, provider, createdAt])
@@ -2787,6 +2800,11 @@ model CommunicationWebhookEvent {
   dedupeKey        String                               @unique
   rawBodyFingerprint String?
   errorMessage     String?
+  attemptCount     Int                                  @default(0)
+  nextAttemptAt    DateTime?
+  leaseOwner       String?
+  leaseExpiresAt   DateTime?
+  processingStartedAt DateTime?
   receivedAt       DateTime                             @default(now())
   processedAt      DateTime?
   createdAt        DateTime                             @default(now())
@@ -2794,10 +2812,36 @@ model CommunicationWebhookEvent {
   whatsappChannel  WhatsAppChannel?                     @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
 
   @@index([channel, provider, receivedAt])
-  @@index([processingStatus, receivedAt])
+  @@index([processingStatus, nextAttemptAt])
+  @@index([processingStatus, leaseExpiresAt])
   @@index([providerEventId])
   @@index([whatsappChannelId, receivedAt])
   @@index([phoneNumberId, receivedAt])
+}
+
+
+model ConversationOutboundDelivery {
+  id               String                     @id @default(cuid())
+  conversationMessageId String                @unique
+  whatsappChannelId String?
+  provider         String
+  recipient        String
+  status           ConversationDeliveryStatus @default(PENDING)
+  externalMessageId String?
+  attemptCount     Int                        @default(0)
+  nextAttemptAt    DateTime?                  @default(now())
+  leaseOwner       String?
+  leaseExpiresAt   DateTime?
+  lastError        String?
+  sentAt           DateTime?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  conversationMessage ConversationMessage     @relation(fields: [conversationMessageId], references: [id], onDelete: Cascade)
+  whatsappChannel  WhatsAppChannel?           @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
+
+  @@index([provider, status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
+  @@index([whatsappChannelId, createdAt])
 }
 
 model DevOpsAuthorizedSender {

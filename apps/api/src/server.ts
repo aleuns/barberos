@@ -10,6 +10,8 @@ import { getPublicMarketingUrl } from './lib/public-urls';
 import { buildValidationErrorPayload } from './lib/validation-errors';
 import { registerRoutes } from './routes';
 import { registerVersionRoute } from './routes/version';
+import { recoverWahaWebhookEvents } from './services/communication-webhook-recovery.service';
+import { recoverWahaOutboundDeliveries } from './services/waha-outbound-delivery.service';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
 import { ensurePlanCatalogSeeded } from './services/plan-catalog.service';
@@ -121,7 +123,11 @@ export async function buildServer() {
     await registerRoutes(api);
   }, { prefix: '/api' });
 
+  const wahaRecoveryTimer = setInterval(() => { void recoverWahaOutboundDeliveries().catch(() => undefined); void recoverWahaWebhookEvents().catch(() => undefined); }, 30_000);
+  wahaRecoveryTimer.unref();
+
   app.addHook('onClose', async () => {
+    clearInterval(wahaRecoveryTimer);
     await prisma.$disconnect();
   });
 

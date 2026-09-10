@@ -1,0 +1,14 @@
+ALTER TABLE "BookingOperation" ADD COLUMN "leaseOwner" TEXT, ADD COLUMN "leaseExpiresAt" TIMESTAMP(3);
+CREATE INDEX "BookingOperation_status_leaseExpiresAt_idx" ON "BookingOperation"("status", "leaseExpiresAt");
+ALTER TYPE "CommunicationWebhookProcessingStatus" ADD VALUE IF NOT EXISTS 'PROCESSING';
+CREATE TYPE "ConversationDeliveryStatus" AS ENUM ('PENDING', 'SENDING', 'SENT', 'FAILED', 'UNKNOWN');
+ALTER TABLE "CommunicationWebhookEvent" ADD COLUMN "attemptCount" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "nextAttemptAt" TIMESTAMP(3), ADD COLUMN "leaseOwner" TEXT, ADD COLUMN "leaseExpiresAt" TIMESTAMP(3), ADD COLUMN "processingStartedAt" TIMESTAMP(3);
+CREATE INDEX "CommunicationWebhookEvent_processingStatus_nextAttemptAt_idx" ON "CommunicationWebhookEvent"("processingStatus", "nextAttemptAt");
+CREATE INDEX "CommunicationWebhookEvent_processingStatus_leaseExpiresAt_idx" ON "CommunicationWebhookEvent"("processingStatus", "leaseExpiresAt");
+CREATE TABLE "ConversationOutboundDelivery" ("id" TEXT NOT NULL, "conversationMessageId" TEXT NOT NULL, "whatsappChannelId" TEXT, "provider" TEXT NOT NULL, "recipient" TEXT NOT NULL, "status" "ConversationDeliveryStatus" NOT NULL DEFAULT 'PENDING', "externalMessageId" TEXT, "attemptCount" INTEGER NOT NULL DEFAULT 0, "nextAttemptAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP, "leaseOwner" TEXT, "leaseExpiresAt" TIMESTAMP(3), "lastError" TEXT, "sentAt" TIMESTAMP(3), "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "ConversationOutboundDelivery_pkey" PRIMARY KEY ("id"));
+CREATE UNIQUE INDEX "ConversationOutboundDelivery_conversationMessageId_key" ON "ConversationOutboundDelivery"("conversationMessageId");
+CREATE INDEX "ConversationOutboundDelivery_provider_status_nextAttemptAt_idx" ON "ConversationOutboundDelivery"("provider", "status", "nextAttemptAt");
+CREATE INDEX "ConversationOutboundDelivery_status_leaseExpiresAt_idx" ON "ConversationOutboundDelivery"("status", "leaseExpiresAt");
+CREATE INDEX "ConversationOutboundDelivery_whatsappChannelId_createdAt_idx" ON "ConversationOutboundDelivery"("whatsappChannelId", "createdAt");
+ALTER TABLE "ConversationOutboundDelivery" ADD CONSTRAINT "ConversationOutboundDelivery_conversationMessageId_fkey" FOREIGN KEY ("conversationMessageId") REFERENCES "ConversationMessage"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ConversationOutboundDelivery" ADD CONSTRAINT "ConversationOutboundDelivery_whatsappChannelId_fkey" FOREIGN KEY ("whatsappChannelId") REFERENCES "WhatsAppChannel"("id") ON DELETE SET NULL ON UPDATE CASCADE;
