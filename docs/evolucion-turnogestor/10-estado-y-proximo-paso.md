@@ -378,3 +378,9 @@ Validación local sobre `barberia_manager_test`: `communications.waha-webhook.te
 Implementado localmente: `booking-lifecycle.service` centraliza cancelación y reprogramación con `BookingOperation`, fingerprint, lease, advisory locks y resultado persistido. La reprogramación actualiza el mismo `Turno`; no crea un reemplazo. Cancelación y reprogramación validan tenant, identidad cuando corresponde, estados finales, referencias y disponibilidad, y guardan auditoría junto con el cambio transaccional. El portal y el asistente WhatsApp `ACCOUNT` usan el caso de uso; WAHA y Meta llegan al mismo adaptador ACCOUNT.
 
 La migración `20260910120000_add_booking_operation_result_code` conserva el resultado semántico (`CANCELLED`, `ALREADY_CANCELLED`, `NOT_FOUND`, `NOT_ALLOWED`, `RESCHEDULED_CONFIRMED`, `RESCHEDULED_PENDING_APPROVAL` o `SLOT_UNAVAILABLE`) para replay. Los textos del asistente distinguen confirmación de solicitud pendiente. Quedan fuera las entregas transaccionales multicanal del siguiente corte.
+
+## PR 10 — Notificaciones transaccionales por proveedor
+
+Implementado localmente el orquestador de intención durable `AppointmentNotificationIntent`. La clave combina Turno, evento, transición, destinatario y conexión; el scheduler reclama con lease y reintenta sólo efectos elegibles. Las entregas se resuelven únicamente contra un canal WhatsApp `ACCOUNT` del tenant: WAHA reutiliza la entrega durable existente y Meta usa texto dentro de una ventana inbound reciente; fuera de ella queda `BLOCKED` con `META_TEMPLATE_REQUIRED_NOT_CONFIGURED` hasta configurar un template aprobado. No existe fallback a `PLATFORM` ni entre providers.
+
+Los eventos cubiertos son confirmación, pendiente, cancelación, reprogramación confirmada o pendiente y recordatorio. Las notificaciones no invocan el asistente ni modifican su estado. Los status Meta actualizan el mensaje asociado sin borrar texto o payload y no retroceden `sent → delivered → read`.

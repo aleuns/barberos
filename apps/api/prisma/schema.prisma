@@ -1636,6 +1636,7 @@ model Barberia {
   publicBookingLeads         PublicBookingLead[]
   publicBookingAccessTokens  PublicBookingAccessToken[]
   bookingOperations          BookingOperation[]
+  appointmentNotificationIntents AppointmentNotificationIntent[]
   appNotifications           AppNotification[]
   barberAccesses             BarberAccess[]
   barberInvitations          BarberInvitation[]
@@ -2015,9 +2016,39 @@ model Turno {
   venta            Venta?
   publicBookingAccessTokens PublicBookingAccessToken[]
   bookingOperations BookingOperation[]
+  notificationIntents AppointmentNotificationIntent[]
 
   @@index([barberiaId, fecha])
   @@index([barberoId, fecha])
+}
+
+model AppointmentNotificationIntent {
+  id                 String   @id @default(cuid())
+  turnoId            String
+  barberiaId         String
+  cuentaId           String
+  eventType          String
+  eventKey           String   @unique
+  recipient          String?
+  whatsappChannelId  String?
+  provider           String?
+  status             String   @default("PENDING")
+  textBody           String?
+  externalMessageId  String?
+  attemptCount       Int      @default(0)
+  nextAttemptAt      DateTime?
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  lastError          String?
+  sentAt             DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  turno              Turno    @relation(fields: [turnoId], references: [id], onDelete: Cascade)
+  barberia           Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
+  whatsappChannel    WhatsAppChannel? @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
+
+  @@index([barberiaId, status, nextAttemptAt])
+  @@index([turnoId, eventType])
 }
 
 model BookingOperation {
@@ -2642,6 +2673,7 @@ model WhatsAppChannel {
   bookingSessions    WhatsAppBookingSession[]
   webhookEvents      CommunicationWebhookEvent[]
   outboundDeliveries ConversationOutboundDelivery[]
+  appointmentNotificationIntents AppointmentNotificationIntent[]
 
   @@index([ownerType, useCase, status])
   @@index([accountId, status, createdAt])

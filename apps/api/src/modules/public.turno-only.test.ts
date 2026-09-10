@@ -809,3 +809,26 @@ test('el ciclo autoritativo cancela y reprograma el mismo Turno con replay idemp
     await cleanupFixture(fixture);
   }
 });
+
+test('la intención transaccional de turno es durable e idempotente sin activar el asistente', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  try {
+    const booking = await createPublicPendingBooking({
+      landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+      requestedStartsAt: futureSlot(34), customerName: 'Notificación Durable', customerPhone: '2915044843',
+      acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+      operationKey: 'notification-intent-booking-0001', operationOrigin: 'TEST_NOTIFICATION',
+    });
+    const { createAppointmentNotificationIntent } = await import('../services/appointment-notification-orchestrator.service');
+    const input = { turnoId: booking.result.turno.id, barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, event: 'BOOKING_PENDING_APPROVAL' as const, version: 'test-transition-1' };
+    const [first, replay] = await Promise.all([createAppointmentNotificationIntent(input), createAppointmentNotificationIntent(input)]);
+    assert.ok(first);
+    assert.equal(first?.id, replay?.id);
+    assert.equal(await prisma.appointmentNotificationIntent.count({ where: { turnoId: booking.result.turno.id, eventKey: { contains: 'test-transition-1' } } }), 1);
+    assert.equal(first?.status, 'BLOCKED', 'sin conexión ACCOUNT el resultado queda operativo y durable');
+  } finally {
+    await cleanupFixture(fixture);
+  }
+});

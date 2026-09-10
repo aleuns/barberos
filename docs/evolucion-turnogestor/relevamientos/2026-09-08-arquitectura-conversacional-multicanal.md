@@ -138,3 +138,7 @@ Validación local sobre `barberia_manager_test`: `communications.waha-webhook.te
 ### PR 9 — ciclo de reserva autoritativo (implementado localmente)
 
 `BookingOperation.resultCode` persiste el resultado semántico de cancelación y reprogramación. El caso de uso bloquea la operación, el Turno y el nuevo slot, conserva referencias y actualiza el mismo ID de Turno dentro de la transacción. Portal y WhatsApp `ACCOUNT` delegan allí; se eliminó la ruta WhatsApp que creaba un reemplazo y cancelaba el original. Validación local: migración desde cero, suite pública (11/11), webhooks WAHA/Meta (10/10), inbox (10/10), build API y `git diff --check` aprobados sobre bases `_test`.
+
+### PR 10 — notificación transaccional durable (implementado localmente)
+
+`AppointmentNotificationIntent` separa el evento semántico de Turno de una respuesta del bot. La intención es idempotente por transición y conexión, conserva estado operacional (`PENDING`, `PROCESSING`, `SENT`, `FAILED`, `BLOCKED`) y puede recuperarse con lease. Los adaptadores no reciben secretos desde el dominio. Meta conserva texto y payload ante status repetidos y no permite retroceso de estado. El piloto requiere que cada conexión Meta fuera de ventana tenga un template aprobado configurado externamente; de lo contrario el resultado queda bloqueado y visible para operación.

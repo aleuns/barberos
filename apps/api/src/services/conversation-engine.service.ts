@@ -2229,6 +2229,22 @@ export async function ingestWhatsAppWebhook(input: {
       continue;
     }
 
+    if (event.kind === 'status' && event.externalId) {
+      const previous = await prisma.conversationMessage.findFirst({
+        where: { externalMessageId: event.externalId, provider: 'META_CLOUD', thread: { whatsappChannelId: resolvedWhatsAppChannel?.id ?? undefined } },
+        select: { id: true, externalStatus: true },
+      });
+      const statusRank: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
+      if (previous) {
+        const previousRank = statusRank[(previous.externalStatus ?? '').toLowerCase()] ?? 0;
+        const nextRank = statusRank[(event.status ?? '').toLowerCase()] ?? 0;
+        if (nextRank >= previousRank) await prisma.conversationMessage.update({ where: { id: previous.id }, data: { externalStatus: event.status } });
+        if (webhookEvent.recordId) await prisma.communicationWebhookEvent.update({ where: { id: webhookEvent.recordId }, data: { processingStatus: CommunicationWebhookProcessingStatus.PROCESSED, processedAt: new Date() } });
+        processedEventCount += 1; processedStatusCount += 1;
+        continue;
+      }
+    }
+
     if (event.kind === 'account_update') {
       processedEventCount += 1;
 

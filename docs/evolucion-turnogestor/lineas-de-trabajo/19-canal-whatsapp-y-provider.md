@@ -92,3 +92,7 @@ Validación local sobre `barberia_manager_test`: `communications.waha-webhook.te
 ## PR 9 — Gestión de reservas ACCOUNT
 
 WAHA y Meta `ACCOUNT` comparten el asistente y ahora delegan cancelación y reprogramación a `booking-lifecycle.service`. La operación usa el identificador durable del inbound como clave, conserva el mismo `Turno` al reprogramar y devuelve texto de confirmación sólo para `CONFIRMADO`; una solicitud `PENDIENTE` comunica que espera aprobación. Meta `PLATFORM` sigue fuera del alcance.
+
+## PR 10 — Notificaciones de Turno por conexión ACCOUNT
+
+Las notificaciones transaccionales persisten una intención antes de transporte y usan sólo el canal `ACCOUNT` de la barbería. WAHA conserva `UNKNOWN`, leases y reconciliación del piloto; Meta queda bloqueado fuera de la ventana de texto libre hasta que la metadata de conexión incluya un template aprobado, nombre, idioma y parámetros. No se usa el número institucional `PLATFORM` como fallback. La variable de configuración de template no se inventa: debe cargarse en la conexión aprobada antes de habilitar esa entrega.

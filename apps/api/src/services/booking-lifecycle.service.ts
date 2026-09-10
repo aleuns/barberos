@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { BookingOperationStatus, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
+import { enqueueAndDeliverAppointmentNotification } from './appointment-notification-orchestrator.service';
 
 export type BookingCancellationResult = 'CANCELLED' | 'ALREADY_CANCELLED' | 'NOT_ALLOWED' | 'NOT_FOUND';
 export type BookingRescheduleResult = 'RESCHEDULED_CONFIRMED' | 'RESCHEDULED_PENDING_APPROVAL' | 'SLOT_UNAVAILABLE' | 'NOT_ALLOWED' | 'NOT_FOUND';
@@ -38,7 +39,7 @@ function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string) { 
 
 export async function cancelBookingAuthoritatively(input: { cuentaId: string; barberiaId: string; turnoId: string; operationKey: string; origin: string; actorUserId?: string | null; allowedClienteId?: string | null; reason: string }) {
   const op = await claim({ cuentaId: input.cuentaId, barberiaId: input.barberiaId, origin: input.origin, operationKey: input.operationKey, fingerprint: fingerprint({ action: 'CANCEL', turnoId: input.turnoId, allowedClienteId: input.allowedClienteId ?? null, reason: input.reason }) });
-  return prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     await lock(tx, `booking-operation:${input.barberiaId}:${input.origin}:${input.operationKey}`);
     const operation = await tx.bookingOperation.findUniqueOrThrow({ where: { id: op.id } });
     const old = replay<BookingCancellationResult>(operation, 'CANCELLED'); if (old) return { result: old, turnoId: operation.turnoId };
@@ -54,11 +55,13 @@ export async function cancelBookingAuthoritatively(input: { cuentaId: string; ba
     await finish(tx, operation.id, operation.leaseOwner, updated.id, 'CANCELLED');
     return { result: 'CANCELLED' as const, turnoId: updated.id };
   });
+  if (outcome.result === 'CANCELLED') void enqueueAndDeliverAppointmentNotification({ turnoId: input.turnoId, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: 'BOOKING_CANCELLED', version: `${input.origin}:${input.operationKey}` });
+  return outcome;
 }
 
 export async function rescheduleBookingAuthoritatively(input: { cuentaId: string; barberiaId: string; turnoId: string; operationKey: string; origin: string; actorUserId?: string | null; allowedClienteId?: string | null; sucursalId: string; serviceId: string; barberoId: string; fecha: string; horaInicio: string; horaFin: string; estado: 'CONFIRMADO' | 'PENDIENTE'; reason: string }) {
   const op = await claim({ cuentaId: input.cuentaId, barberiaId: input.barberiaId, origin: input.origin, operationKey: input.operationKey, fingerprint: fingerprint({ action: 'RESCHEDULE', ...input, actorUserId: undefined, reason: undefined }) });
-  return prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     await lock(tx, `booking-operation:${input.barberiaId}:${input.origin}:${input.operationKey}`);
     const operation = await tx.bookingOperation.findUniqueOrThrow({ where: { id: op.id } });
     const old = replay<BookingRescheduleResult>(operation, input.estado === 'CONFIRMADO' ? 'RESCHEDULED_CONFIRMED' : 'RESCHEDULED_PENDING_APPROVAL'); if (old) return { result: old, turnoId: operation.turnoId };
@@ -79,4 +82,6 @@ export async function rescheduleBookingAuthoritatively(input: { cuentaId: string
     await finish(tx, operation.id, operation.leaseOwner, updated.id, result);
     return { result, turnoId: updated.id };
   });
+  if (outcome.result === 'RESCHEDULED_CONFIRMED' || outcome.result === 'RESCHEDULED_PENDING_APPROVAL') void enqueueAndDeliverAppointmentNotification({ turnoId: input.turnoId, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: outcome.result === 'RESCHEDULED_CONFIRMED' ? 'BOOKING_RESCHEDULED_CONFIRMED' : 'BOOKING_RESCHEDULED_PENDING_APPROVAL', version: `${input.origin}:${input.operationKey}` });
+  return outcome;
 }

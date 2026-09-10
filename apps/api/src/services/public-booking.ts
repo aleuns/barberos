@@ -10,6 +10,7 @@ import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedN
 import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import { assertTurnoFitsBarberoConfiguration, enforceOverlapPolicy, validateTurnoReferences } from './turno-reschedule.service';
 import { getActiveTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
+import { enqueueAndDeliverAppointmentNotification } from './appointment-notification-orchestrator.service';
 
 type LoadedPublicLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -1400,6 +1401,7 @@ export async function confirmPublicAutoBooking(params: {
   if (outcome.kind === 'SLOT_UNAVAILABLE') {
     throw bookingSlotUnavailable();
   }
+  if (outcome.kind === 'CREATED') void enqueueAndDeliverAppointmentNotification({ turnoId: outcome.result.turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: 'BOOKING_CONFIRMED', version: `${operationOrigin}:${operationKey}` });
   return { hold, branch, service, result: outcome.result, replayed: outcome.kind === 'REPLAY' };
 }
 
@@ -1509,6 +1511,7 @@ export async function createPublicPendingBooking(params: {
   if (outcome.kind === 'SLOT_UNAVAILABLE') {
     throw bookingSlotUnavailable();
   }
+  if (outcome.kind === 'CREATED') void enqueueAndDeliverAppointmentNotification({ turnoId: outcome.result.turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: outcome.result.turno.estado === 'CONFIRMADO' ? 'BOOKING_CONFIRMED' : 'BOOKING_PENDING_APPROVAL', version: `${operationOrigin}:${operationKey}` });
   return { availability, result: outcome.result, replayed: outcome.kind === 'REPLAY' };
 }
 

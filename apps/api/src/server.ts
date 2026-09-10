@@ -12,6 +12,7 @@ import { registerRoutes } from './routes';
 import { registerVersionRoute } from './routes/version';
 import { recoverWahaWebhookEvents } from './services/communication-webhook-recovery.service';
 import { recoverWahaOutboundDeliveries } from './services/waha-outbound-delivery.service';
+import { recoverAppointmentNotificationIntents } from './services/appointment-notification-orchestrator.service';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
 import { ensurePlanCatalogSeeded } from './services/plan-catalog.service';
@@ -123,7 +124,7 @@ export async function buildServer() {
     await registerRoutes(api);
   }, { prefix: '/api' });
 
-  const wahaRecoveryTimer = setInterval(() => { void recoverWahaOutboundDeliveries().catch(() => undefined); void recoverWahaWebhookEvents().catch(() => undefined); }, 30_000);
+  const wahaRecoveryTimer = setInterval(() => { void recoverWahaOutboundDeliveries().catch(() => undefined); void recoverWahaWebhookEvents().catch(() => undefined); void recoverAppointmentNotificationIntents().catch(() => undefined); }, 30_000);
   wahaRecoveryTimer.unref();
 
   app.addHook('onClose', async () => {
