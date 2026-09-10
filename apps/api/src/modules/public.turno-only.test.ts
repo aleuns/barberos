@@ -627,9 +627,10 @@ test('WhatsApp general no crea Turno y una sesión de confirmación concreta cre
     const changedSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { threadId: changeThread.id } });
     assert.equal(changedSession.state, 'BOOKING_CREATED');
     assert.ok(changedSession.createdTurnoId);
-    assert.notEqual(changedSession.createdTurnoId, originalTurno.id);
-    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: originalTurno.id } })).estado, 'CANCELADO');
-    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: changedSession.createdTurnoId! } })).estado, 'CONFIRMADO');
+    assert.equal(changedSession.createdTurnoId, originalTurno.id, 'reprogramar conserva el mismo Turno');
+    const rescheduledTurno = await prisma.turno.findUniqueOrThrow({ where: { id: originalTurno.id } });
+    assert.equal(rescheduledTurno.estado, 'CONFIRMADO');
+    assert.equal(rescheduledTurno.fecha.toISOString().slice(0, 10), replacementStartsAt.toISOString().slice(0, 10));
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -767,6 +768,44 @@ test('un fallo de efectos de reserva revierte Turno y no completa la operación'
   } finally {
     await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS booking_operation_fail_turno ON "Turno"');
     await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS booking_operation_fail_turno()');
+    await cleanupFixture(fixture);
+  }
+});
+
+test('el ciclo autoritativo cancela y reprograma el mismo Turno con replay idempotente', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  try {
+    const created = await createPublicPendingBooking({
+      landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+      requestedStartsAt: futureSlot(31), customerName: 'Ciclo Autoritativo', customerPhone: '2915044843',
+      acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+      operationKey: 'lifecycle-created-0001', operationOrigin: 'TEST_LIFECYCLE',
+    });
+    const { cancelBookingAuthoritatively, rescheduleBookingAuthoritatively } = await import('../services/booking-lifecycle.service');
+    const cancelled = await cancelBookingAuthoritatively({ cuentaId: fixture.accountId, barberiaId: fixture.barberiaId, turnoId: created.result.turno.id, operationKey: 'lifecycle-cancel-0001', origin: 'TEST_LIFECYCLE', reason: 'Cancelación de prueba.' });
+    const cancelReplay = await cancelBookingAuthoritatively({ cuentaId: fixture.accountId, barberiaId: fixture.barberiaId, turnoId: created.result.turno.id, operationKey: 'lifecycle-cancel-0001', origin: 'TEST_LIFECYCLE', reason: 'Cancelación de prueba.' });
+    assert.equal(cancelled.result, 'CANCELLED');
+    assert.equal(cancelReplay.result, 'CANCELLED');
+    assert.equal(await prisma.technicalAuditLog.count({ where: { entityId: created.result.turno.id, action: 'BOOKING_CANCELLED_AUTHORITATIVELY' } }), 1);
+
+    const movable = await createPublicPendingBooking({
+      landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+      requestedStartsAt: futureSlot(32), customerName: 'Reprogramación Autoritativa', customerPhone: '2915044843',
+      acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+      operationKey: 'lifecycle-movable-0001', operationOrigin: 'TEST_LIFECYCLE',
+    });
+    const input = { cuentaId: fixture.accountId, barberiaId: fixture.barberiaId, turnoId: movable.result.turno.id, operationKey: 'lifecycle-reschedule-0001', origin: 'TEST_LIFECYCLE', sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberoId: fixture.barberoId, fecha: futureSlot(33).toISOString().slice(0, 10), horaInicio: '12:00', horaFin: '12:30', estado: 'PENDIENTE' as const, reason: 'Reprogramación de prueba.' };
+    const [first, second] = await Promise.all([rescheduleBookingAuthoritatively(input), rescheduleBookingAuthoritatively(input)]);
+    assert.equal(first.result, 'RESCHEDULED_PENDING_APPROVAL');
+    assert.equal(second.result, 'RESCHEDULED_PENDING_APPROVAL');
+    assert.equal(first.turnoId, movable.result.turno.id);
+    const persisted = await prisma.turno.findUniqueOrThrow({ where: { id: movable.result.turno.id } });
+    assert.equal(persisted.horaInicio, '12:00');
+    assert.equal(persisted.estado, 'PENDIENTE');
+    assert.equal(await prisma.technicalAuditLog.count({ where: { entityId: movable.result.turno.id, action: 'BOOKING_RESCHEDULED_AUTHORITATIVELY' } }), 1);
+  } finally {
     await cleanupFixture(fixture);
   }
 });

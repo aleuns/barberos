@@ -2028,6 +2028,7 @@ model BookingOperation {
   origin       String
   fingerprint  String
   status       BookingOperationStatus @default(PROCESSING)
+  resultCode   String?
   turnoId      String?
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt

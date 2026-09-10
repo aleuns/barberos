@@ -88,3 +88,7 @@ La migración `20260909130000_add_waha_webhook_recovery_and_outbound_delivery` a
 `WAHA_API_KEY` autentica sólo las llamadas salientes de TurnoGestor a WAHA. Si se configura `WHATSAPP_HOOK_HMAC_KEY`, `X-Webhook-Hmac` válido sobre el cuerpo raw es obligatorio; no existe fallback. Sin HMAC, `X-Api-Key` conserva temporalmente compatibilidad. `POST /api/sendText` no admite una idempotency key controlada por TurnoGestor. El cliente actual no implementa consulta de mensajes; su disponibilidad depende del engine y configuración.
 
 Validación local sobre `barberia_manager_test`: `communications.waha-webhook.test.ts` y `communication-webhook-recovery.test.ts` aprobaron 10/10, incluida firma HMAC, no fallback, `fromMe`, CAS concurrente y retry de `FAILED`; `public.turno-only.test.ts` aprobó 10/10, incluido replay, carrera y rollback de reservas. Pendiente de piloto: configurar `WHATSAPP_HOOK_HMAC_KEY` antes de exigir HMAC en producción y observar reconciliaciones reales; Meta queda fuera de este corte.
+
+## PR 9 — Gestión de reservas ACCOUNT
+
+WAHA y Meta `ACCOUNT` comparten el asistente y ahora delegan cancelación y reprogramación a `booking-lifecycle.service`. La operación usa el identificador durable del inbound como clave, conserva el mismo `Turno` al reprogramar y devuelve texto de confirmación sólo para `CONFIRMADO`; una solicitud `PENDIENTE` comunica que espera aprobación. Meta `PLATFORM` sigue fuera del alcance.

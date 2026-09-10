@@ -8,7 +8,7 @@ import { createAppointmentRequestUpdatedNotifications } from './notifications';
 import { getLandingAssistantPlatformConfig, buildLandingAssistantPublicConfig } from './landing-assistant-config.service';
 import { createWhatsAppAssistantHandoffNotifications } from './notifications';
 import { confirmPublicAutoBooking, createPublicBookingHold, createPublicPendingBooking, getPublicAvailability, loadPublicLandingContext, resolveBranchRequirement, resolveProfessionalCandidates, resolveServicesForLanding, resolveVisibleBranches } from './public-booking';
-import { cancelTurnoWithSideEffects } from './turno-management.service';
+import { cancelBookingAuthoritatively } from './booking-lifecycle.service';
 
 type LoadedLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -1184,19 +1184,12 @@ async function cancelReservationCandidate(input: {
     return false;
   }
 
-  await cancelTurnoWithSideEffects({
-    turnoId: current.id,
-    barberiaId: input.landing.barberiaId,
-    cuentaId: input.cuentaId,
-    requestedByUserId: null,
-    observationNote: 'Cancelado por el cliente desde LANDING_ASSISTANT.',
-    auditAction: 'TURNO_CANCELLED_FROM_LANDING_ASSISTANT',
-    auditMetadata: {
-      source: 'LANDING_ASSISTANT',
-    },
+  const result = await cancelBookingAuthoritatively({
+    cuentaId: input.cuentaId, barberiaId: input.landing.barberiaId, turnoId: current.id,
+    operationKey: `landing-cancel:${current.id}`, origin: 'LANDING_ASSISTANT',
+    reason: 'Cancelado por el cliente desde LANDING_ASSISTANT.',
   });
-
-  return true;
+  return result.result === 'CANCELLED' || result.result === 'ALREADY_CANCELLED';
 }
 
 async function expireLandingAssistantThread(thread: VerifiedLandingAssistantThread) {

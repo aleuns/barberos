@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { normalizeWhatsappPhone } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { createTurnoPortalActionNotifications } from './notifications';
-import { cancelTurnoWithSideEffects } from './turno-management.service';
+import { cancelBookingAuthoritatively } from './booking-lifecycle.service';
 
 const CUSTOMER_PORTAL_TOKEN_BYTES = 24;
 const CUSTOMER_PORTAL_ROUTE = '/booking';
@@ -360,19 +360,12 @@ async function cancelPublicBookingFromPortal(rawToken: string, mode: 'DIRECT_CAN
     ? `Cancelado por el cliente desde portal seguro para reservar un nuevo horario el ${formatDateTime(new Date())}.`
     : `Cancelado por el cliente desde portal seguro el ${formatDateTime(new Date())}.`;
 
-  await cancelTurnoWithSideEffects({
-    turnoId: turno.id,
-    barberiaId: turno.barberiaId,
-    cuentaId: turno.barberia.cuenta?.id ?? null,
-    requestedByUserId: null,
-    observationNote: cancellationNote,
-    auditAction: mode === 'CHANGE_AND_REBOOK'
-      ? 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL_FOR_REBOOK'
-      : 'TURNO_CANCELLED_FROM_CUSTOMER_PORTAL',
-    auditMetadata: { publicBookingAccessTokenId: record.id, mode },
+  const cancellation = await cancelBookingAuthoritatively({
+    cuentaId: turno.barberia.cuenta?.id ?? '', barberiaId: turno.barberiaId, turnoId: turno.id,
+    operationKey: `portal:${record.id}:${mode}`, origin: 'PUBLIC_BOOKING_PORTAL', reason: cancellationNote,
   });
 
-  await prisma.$transaction(async (tx) => {
+  if (cancellation.result === 'CANCELLED') await prisma.$transaction(async (tx) => {
     await touchAccessToken(tx, record.id);
     await createTurnoPortalActionNotifications(tx, {
       barberiaId: turno.barberiaId,

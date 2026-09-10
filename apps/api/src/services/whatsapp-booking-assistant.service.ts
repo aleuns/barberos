@@ -3,7 +3,7 @@ import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalP
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestUpdatedNotifications, createWhatsAppAssistantHandoffNotifications } from './notifications';
-import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
+import { cancelBookingAuthoritatively, rescheduleBookingAuthoritatively } from './booking-lifecycle.service';
 import {
   createPublicPendingBooking,
   evaluateAssistantAutoConfirmEligibility,
@@ -724,13 +724,15 @@ function buildBookingCreatedReply(params: {
   };
   portalUrl?: string | null;
   alreadyConfirmed?: boolean;
+  bookingStatus?: 'CONFIRMADO' | 'PENDIENTE';
 }) {
+  const isConfirmed = params.bookingStatus !== 'PENDIENTE';
   const selectedBranchId = params.session.selectedSucursalId;
   const selectedServiceId = params.session.selectedServiceId;
   if (!selectedBranchId || !selectedServiceId || !params.session.selectedSlotStart) {
     return params.alreadyConfirmed
       ? 'Tu turno ya quedó confirmado.'
-      : 'Listo. Tu turno quedó confirmado.';
+      : isConfirmed ? 'Listo. Tu turno quedó confirmado.' : 'Listo. Registramos tu solicitud; queda pendiente de aprobación del salón.';
   }
 
   const branch = resolveBranchRequirement(params.context.landing, selectedBranchId);
@@ -747,7 +749,7 @@ function buildBookingCreatedReply(params: {
   const timeLabel = buildTimeLabelFromSlot(params.session) ?? params.session.selectedSlotStart.toISOString().slice(11, 16);
 
   const lines = [
-    params.alreadyConfirmed ? 'Tu turno ya quedó confirmado. Te dejo nuevamente el detalle:' : 'Listo, tu turno quedó confirmado.',
+    params.alreadyConfirmed ? 'Tu turno ya quedó confirmado. Te dejo nuevamente el detalle:' : isConfirmed ? 'Listo, tu turno quedó confirmado.' : 'Listo, registramos la solicitud. Queda pendiente de aprobación del salón.',
     '',
     `Servicio: ${service?.name ?? 'A confirmar'}`,
     `Profesional: ${professionalName ?? 'A confirmar'}`,
@@ -936,17 +938,9 @@ function buildExistingBookingChangeRecordedReply(params: {
   timeLabel: string;
   autoConfirmed: boolean;
 }) {
-  const baseMessage = params.autoConfirmed
-    ? `Listo. Reprogramamos tu turno para ${formatDateLabel(params.selectedDate)} ${params.timeLabel}.`
-    : `Listo. Cancelamos el turno anterior y registramos la nueva solicitud para ${formatDateLabel(params.selectedDate)} ${params.timeLabel}.`;
-
-  return [
-    baseMessage,
-    params.autoConfirmed
-      ? 'Cancelamos el turno anterior y ya dejamos confirmado el nuevo horario.'
-      : 'El nuevo horario queda pendiente de confirmación del salón y te van a responder por este WhatsApp.',
-    'Te van a responder por este WhatsApp.',
-  ].join('\n\n');
+  return params.autoConfirmed
+    ? `Listo. Reprogramamos y confirmamos tu turno para ${formatDateLabel(params.selectedDate)} ${params.timeLabel}.`
+    : `Listo. Registramos la solicitud de reprogramación para ${formatDateLabel(params.selectedDate)} ${params.timeLabel}. Queda pendiente de aprobación del salón y te van a responder por este WhatsApp.`;
 }
 
 function buildExistingBookingCancelledReply() {
@@ -1039,109 +1033,22 @@ async function loadExistingBookingActionTarget(params: {
   };
 }
 
-async function cancelExistingBookingAfterReplacement(params: {
-  barberiaId: string;
-  turnoId: string;
-  requestedByUserId?: string | null;
-  reason: string;
-  replacementTurnoId: string;
-  occurredAt: Date;
-}) {
-  await prisma.$transaction(async (tx) => {
-    {
-      const currentTurno = await tx.turno.findFirst({
-        where: {
-          id: params.turnoId,
-          barberiaId: params.barberiaId,
-        },
-        select: {
-          id: true,
-          estado: true,
-          estadoAtencion: true,
-          estadoCobro: true,
-          observaciones: true,
-          movimientoCajaId: true,
-        },
-      });
-
-      if (currentTurno && currentTurno.estado !== 'CANCELADO') {
-        await tx.turno.update({
-          where: { id: currentTurno.id },
-          data: {
-            estado: 'CANCELADO',
-            estadoAtencion: deriveAtencionEstado('CANCELADO', currentTurno.estadoAtencion),
-            estadoCobro: deriveCobroEstado({
-              estado: 'CANCELADO',
-              current: currentTurno.estadoCobro,
-              movimientoCajaId: currentTurno.movimientoCajaId,
-            }),
-            observaciones: appendAssistantObservation(currentTurno.observaciones, params.reason),
-          },
-        });
-
-        await tx.technicalAuditLog.create({
-          data: {
-            actorUserId: params.requestedByUserId ?? null,
-            action: 'WHATSAPP_BOOKING_EXISTING_TURNO_REPLACED',
-            entityType: 'Turno',
-            entityId: currentTurno.id,
-            metadataJson: {
-              replacementTurnoId: params.replacementTurnoId,
-              occurredAt: params.occurredAt.toISOString(),
-            } satisfies Prisma.InputJsonValue,
-          },
-        });
-      }
-    }
-  });
-}
-
 async function cancelExistingBookingDirectly(params: {
   barberiaId: string;
   accountId: string | null;
   booking: ExistingFutureBookingSummary;
   requestedByUserId?: string | null;
   occurredAt: Date;
+  operationKey?: string;
+  origin?: string;
 }) {
-  const target = await loadExistingBookingActionTarget({
-    barberiaId: params.barberiaId,
-    booking: params.booking,
-  });
-
-  await prisma.$transaction(async (tx) => {
-    if (target.turnoId) {
-      const currentTurno = await tx.turno.findFirst({
-        where: {
-          id: target.turnoId,
-          barberiaId: params.barberiaId,
-        },
-        select: {
-          id: true,
-          estado: true,
-          estadoAtencion: true,
-          estadoCobro: true,
-          observaciones: true,
-          movimientoCajaId: true,
-        },
-      });
-
-      if (currentTurno && currentTurno.estado !== 'CANCELADO') {
-        await tx.turno.update({
-          where: { id: currentTurno.id },
-          data: {
-            estado: 'CANCELADO',
-            estadoAtencion: deriveAtencionEstado('CANCELADO', currentTurno.estadoAtencion),
-            estadoCobro: deriveCobroEstado({
-              estado: 'CANCELADO',
-              current: currentTurno.estadoCobro,
-              movimientoCajaId: currentTurno.movimientoCajaId,
-            }),
-            observaciones: appendAssistantObservation(currentTurno.observaciones, 'Cancelado por el cliente desde WhatsApp ACCOUNT.'),
-          },
-        });
-      }
-    }
-
+  const target = await loadExistingBookingActionTarget({ barberiaId: params.barberiaId, booking: params.booking });
+  if (!target.turnoId || !params.accountId) return { result: 'NOT_FOUND' as const };
+  return cancelBookingAuthoritatively({
+    cuentaId: params.accountId, barberiaId: params.barberiaId, turnoId: target.turnoId,
+    operationKey: params.operationKey ?? `whatsapp-cancel:${params.booking.turnoId}`,
+    origin: params.origin ?? 'WHATSAPP_ACCOUNT', actorUserId: params.requestedByUserId,
+    allowedClienteId: target.customerId, reason: 'Cancelado por el cliente desde WhatsApp ACCOUNT.',
   });
 }
 
@@ -2847,6 +2754,8 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           accountId: input.accountId,
           booking: existingBookingSummary,
           occurredAt: input.occurredAt,
+          operationKey: input.inboundMessageId,
+          origin: `WHATSAPP_ACCOUNT:${input.whatsappChannelId}`,
         });
       }
 
@@ -3172,11 +3081,6 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
         };
       }
 
-      const replacementMessage = [
-        'Reserva generada desde el asistente de reservas por WhatsApp ACCOUNT para reprogramar un turno existente.',
-        `Turno original: ${originalTurnoId ?? 'sin-turno'}.`,
-      ].join('\n');
-
       const autoConfirmEnabled = shouldAutoConfirmAssistantBooking(bookingFlowContext);
       const normalizedCustomerPhone = normalizeRequestPhone(session.customerPhone);
       let eligibility: Awaited<ReturnType<typeof evaluateAssistantAutoConfirmEligibility>> | null = null;
@@ -3184,52 +3088,39 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       if (autoConfirmEnabled && session.selectedProfessionalId) {
         eligibility = await evaluateAssistantAutoConfirmEligibility({
           landing: bookingFlowContext.landing,
-          sucursalId: session.selectedSucursalId!,
-          serviceId: session.selectedServiceId!,
-          barberId: session.selectedProfessionalId,
-          requestedStartsAt: session.selectedSlotStart!,
-          customerPhone: normalizedCustomerPhone,
+          sucursalId: session.selectedSucursalId!, serviceId: session.selectedServiceId!, barberId: session.selectedProfessionalId,
+          requestedStartsAt: session.selectedSlotStart!, customerPhone: normalizedCustomerPhone,
         });
-
         if (eligibility.kind === 'ASK_RESLOT') {
-          const resetResponse = await resetToSlotSelection({
-            session,
-            context: bookingFlowContext,
-            occurredAt: input.occurredAt,
+          const resetResponse = await resetToSlotSelection({ session, context: bookingFlowContext, occurredAt: input.occurredAt,
             sameDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otro horario y tu turno actual sigue intacto.',
-            unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha y tu turno actual sigue intacto.',
-          });
-
-          return {
-            ...resetResponse,
-            replyText: resetResponse.replyText
-              ? `${eligibility.message}\n\nNo tocamos tu turno actual.\n\n${resetResponse.replyText}`
-              : `${eligibility.message}\n\nNo tocamos tu turno actual.`,
-            metadata: { action: 'RESET_UNAVAILABLE_SLOT' },
-          };
+            unavailableDateRetryMessage: 'Ese horario ya no se puede confirmar automáticamente. Elegí otra fecha y tu turno actual sigue intacto.' });
+          return { ...resetResponse, replyText: resetResponse.replyText ? `${eligibility.message}\n\nNo tocamos tu turno actual.\n\n${resetResponse.replyText}` : `${eligibility.message}\n\nNo tocamos tu turno actual.`, metadata: { action: 'RESET_UNAVAILABLE_SLOT' } };
         }
       }
 
-      const createdBooking = await createTurnoFromAssistantSession({
-        context: bookingFlowContext,
-        session,
-        input,
-        messageOverride: replacementMessage,
-        estado: eligibility?.kind === 'AUTO_CONFIRM' ? 'CONFIRMADO' : 'PENDIENTE',
-      });
-      const createdTurnoId = createdBooking.result.turno.id;
-
-      if (!originalTurnoId) {
-        throw new Error('No pudimos identificar el turno actual para reprogramarlo.');
+      if (!originalTurnoId || !session.selectedSucursalId || !session.selectedServiceId || !session.selectedProfessionalId || !session.selectedSlotStart || !session.selectedSlotEnd) {
+        throw new Error('No pudimos identificar los datos necesarios para reprogramar el turno.');
       }
-
-      await cancelExistingBookingAfterReplacement({
-        barberiaId: input.barberiaId,
-        turnoId: originalTurnoId,
-        replacementTurnoId: createdTurnoId,
-        occurredAt: input.occurredAt,
+      const rescheduled = await rescheduleBookingAuthoritatively({
+        cuentaId: input.accountId, barberiaId: input.barberiaId, turnoId: originalTurnoId,
+        operationKey: input.inboundMessageId, origin: `WHATSAPP_ACCOUNT:${input.whatsappChannelId}`,
+        allowedClienteId: null,
+        sucursalId: session.selectedSucursalId, serviceId: session.selectedServiceId, barberoId: session.selectedProfessionalId,
+        fecha: session.selectedSlotStart.toISOString().slice(0, 10), horaInicio: session.selectedSlotStart.toISOString().slice(11, 16), horaFin: session.selectedSlotEnd.toISOString().slice(11, 16),
+        estado: eligibility?.kind === 'AUTO_CONFIRM' ? 'CONFIRMADO' : 'PENDIENTE',
         reason: `Reprogramado por WhatsApp ACCOUNT. Nuevo horario: ${formatDateLabel(selectedDate)} ${timeLabel}.`,
       });
+      if (rescheduled.result === 'SLOT_UNAVAILABLE') {
+        const resetResponse = await resetToSlotSelection({ session, context: bookingFlowContext, occurredAt: input.occurredAt,
+          sameDateRetryMessage: 'Ese horario ya no está disponible. Elegí otro horario y tu turno actual sigue intacto.',
+          unavailableDateRetryMessage: 'Ese horario ya no está disponible. Elegí otra fecha y tu turno actual sigue intacto.' });
+        return { ...resetResponse, replyText: `Ese horario ya no está disponible. No tocamos tu turno actual.\n\n${resetResponse.replyText ?? ''}`.trim(), metadata: { action: 'RESET_UNAVAILABLE_SLOT' } };
+      }
+      if (rescheduled.result === 'NOT_FOUND' || rescheduled.result === 'NOT_ALLOWED') {
+        return buildHandledResponse({ sessionId: session.id, state: session.state, replyText: 'No pudimos modificar esa reserva. Hablá con el salón para continuar.', metadata: { action: 'EXISTING_BOOKING_CHANGE_NOT_ALLOWED' } });
+      }
+      const createdTurnoId = rescheduled.turnoId!;
 
       const updatedSession = await updateSessionState(session.id, {
         state: WhatsAppBookingSessionState.BOOKING_CREATED,
@@ -3263,7 +3154,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           booking: existingBookingSummary,
           selectedDate,
           timeLabel,
-          autoConfirmed: Boolean(createdTurnoId),
+          autoConfirmed: rescheduled.result === 'RESCHEDULED_CONFIRMED',
         }),
         metadata: {
           action: 'EXISTING_BOOKING_CHANGE_REQUESTED',
@@ -3544,7 +3435,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
             replyText: buildBookingCreatedReply({
               context: bookingFlowContext,
               session: updatedSession,
-              portalUrl: null,
+              portalUrl: null, bookingStatus: 'CONFIRMADO',
             }),
             metadata: {
               action: 'BOOKING_CREATED',
@@ -3585,7 +3476,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       return buildHandledResponse({
         sessionId: updatedSession.id,
         state: updatedSession.state,
-        replyText: buildBookingCreatedReply({ context: bookingFlowContext, session: updatedSession, portalUrl: null }),
+        replyText: buildBookingCreatedReply({ context: bookingFlowContext, session: updatedSession, portalUrl: null, bookingStatus: 'PENDIENTE' }),
         metadata: {
           action: 'BOOKING_CREATED',
           createdTurnoId: result.result.turno.id,
