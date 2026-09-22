@@ -482,6 +482,7 @@ export async function validateAndApplyTurnoUpdate(params: {
   scopedBarberoId?: string | null;
   forceOverlap?: boolean;
   requireReschedulableState?: boolean;
+  onPersisted?: (tx: Prisma.TransactionClient, state: { current: TurnoCurrentRecord; turno: TurnoWithRelations; didOperationalRescheduleOccur: boolean }) => Promise<void>;
 }) {
   const initiallyMerged = mergeTurnoPatch({
     current: params.current, patch: params.patch, activeSucursalId: params.activeSucursalId, scopedBarberoId: params.scopedBarberoId,
@@ -510,6 +511,8 @@ export async function validateAndApplyTurnoUpdate(params: {
     });
     if (overlap) throw new TurnoUpdateConflictError(overlap);
     const turno = await applyTurnoUpdate({ tx, turnoId: current.id, current, input: merged });
-    return { current, merged, turno, didOperationalRescheduleOccur: didOperationalRescheduleOccur(current, turno) };
+    const didReschedule = didOperationalRescheduleOccur(current, turno);
+    await params.onPersisted?.(tx, { current, turno, didOperationalRescheduleOccur: didReschedule });
+    return { current, merged, turno, didOperationalRescheduleOccur: didReschedule };
   });
 }

@@ -16,7 +16,7 @@ Se preservaron sin editar ni agregar al stage `docs/e2e-release-pipeline.md` y `
 
 ## P1 confirmados y correcciones mínimas
 
-Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas permiten reproducir el defecto sobre ese commit. R1 queda corregido en `0f96ebe` y R2 en un commit local exclusivo; R3–R5 siguen pendientes y conservan el veredicto global NO-GO.
+Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas permiten reproducir el defecto sobre ese commit. R1 queda corregido en `0f96ebe`, R2 en `61d9bbe` y R3 en un commit local exclusivo; R4–R5 siguen pendientes y conservan el veredicto global NO-GO.
 
 | ID | Archivo / frontera anterior | Invariante roto y reproducción | Corrección y evidencia |
 | --- | --- | --- | --- |
@@ -41,11 +41,17 @@ Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas perm
 
 **R2 — Cerrado localmente: la exclusión de agenda es común a todos los escritores relevantes.** `appointment-slot-authority.service.ts` centraliza el advisory lock transaccional `booking-slot:${barberiaId}:${barberoId}:${fecha}`. La creación interna, el update/reprogramación interna, public booking (incluido el recorrido de conversación/WhatsApp), booking lifecycle de reprogramación y las cancelaciones que liberan agenda adquieren esa misma autoridad antes de releer disponibilidad y persistir. Una reprogramación toma origen y destino en orden léxico de clave, por lo que no introduce espera circular. `BLOCK`, `WARN` y `ALLOW` siguen evaluándose por la política existente después de tomar la autoridad; el lock no convierte `WARN` en `BLOCK` ni prohíbe los solapamientos autorizados por `ALLOW`. La regresión R2 cubre creación interna/pública, dos creaciones internas, creación/reprogramación y dos reprogramaciones concurrentes; las regresiones públicas incluyen el recorrido de WhatsApp y el rollback de reserva después del lock. Esta garantía sigue siendo aplicación + PostgreSQL advisory lock, no una constraint declarativa de exclusión.
 
-**R3 — Notificaciones de turnos siguen divididas.** `modules/turnos.ts` conserva los consumidores `sendAppointment*WhatsApp` de `appointment-whatsapp-notifications.service.ts`, que resuelven Meta directamente. `run-appointment-reminder-24h.ts` llama al sweep anterior. Esos recorridos no usan `AppointmentNotificationIntent`; falta una política única de recordatorios, invalidación por reprogramación y selección WAHA/Meta. Además, el nuevo asistente puede emitir su confirmación y la intención emitir otra: deduplicar delivery no equivale a deduplicar ambos recorridos semánticos. El nuevo servicio no contiene envío de templates: fuera de 24 horas deja `BLOCKED / META_TEMPLATE_REQUIRED_NOT_CONFIGURED`. Cargar metadata o un nombre de template no lo habilita.
+**R3 — Cerrado localmente: las notificaciones de Turno usan una única autoridad durable.** Los escritores de agenda interna, reserva pública, asistentes WAHA/Meta a través de public booking y lifecycle autoritativo persisten `AppointmentNotificationIntent` dentro de la misma transacción del cambio de Turno. La identidad semántica contiene cuenta, barbería, Turno, evento y versión relevante del Turno; teléfono, provider, canal y clave de operación son snapshots y no crean otra intención. La entrega crea mensaje y delivery durable antes de transportar; ningún caller de dominio llama WAHA, Meta, email ni el notificador anterior. El sweep de recordatorio crea sólo intenciones y puede competir entre instancias mediante el unique durable. Reprogramar o cancelar bloquea recordatorios pendientes y crea su único evento actual. El notificador anterior queda aislado para compatibilidad de pruebas, sin callers de producción. Meta fuera de la ventana continúa `BLOCKED / META_TEMPLATE_REQUIRED_NOT_CONFIGURED`: no hay templates en este alcance.
 
 **R4 — UNKNOWN no es operable desde el inbox.** Existe `POST /api/me/conversations/:threadId/deliveries/:deliveryId/resolve-unknown`, protegido por tenant y permiso de inbox, pero `WhatsAppInboxPage.tsx` no muestra deliveries ni ofrece las tres decisiones. Tampoco hay un listado operativo de intenciones bloqueadas. El endpoint por sí solo no cumple el piloto operable solicitado. El personal necesita una vía real para identificar entrega/thread y decidir; no se declaró aceptada esta falta de UI.
 
 **R5 — La pausa no cierra toda carrera con el proveedor.** `take` y la respuesta humana pausan primero y el bot vuelve a consultar el modo. El delivery WAHA ahora cancela la salida del bot todavía pendiente si encuentra el thread pausado. Eso no es exclusión mutua con un transporte que ya empezó. No hay garantía de retirar una petición WAHA/Meta en vuelo cuando llega la toma humana. Debe definirse la frontera de entrega autorizada y el resultado observable bajo esa carrera; no prometer silencio absoluto sólo por relectura de estado.
+
+### Cierre R3 — autoridad de notificaciones de Turno
+
+R3 queda cerrado localmente en `fix: unify appointment notifications`. La transición `Turno` más `AppointmentNotificationIntent` es atómica para creación/confirmación interna, PATCH/reprogramación/cancelación interna, reserva pública y lifecycle de WhatsApp/Meta. No hay transporte dentro de esas transacciones. El provider sólo se resuelve desde la intención y persiste mensaje/delivery antes de WAHA o Meta. Las intenciones de recordatorio se invalidan con `APPOINTMENT_RESCHEDULED` o `APPOINTMENT_CANCELLED`; deliveries WAHA aún PENDING/FAILED quedan fuera de retry. Una entrega ya SENDING/UNKNOWN no puede des-enviarse y conserva la incertidumbre para R4/R5.
+
+Validación R3 sobre una base local descartable creada sólo con `migrate deploy`: `appointment-notification-authority` 3/3, `appointment-notification-orchestrator` 10/10, `turnos.overlap` 17/17 y `public.turno-only` 18/18. También se ejecutaron conversaciones/inbox, build API y `git diff --check`. No hubo conexiones a WAHA ni Meta reales.
 
 ## P2 y límites funcionales
 
@@ -59,7 +65,7 @@ Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas perm
 
 ## Archivos del cierre
 
-30 archivos propios modificados o nuevos; todos sin stage. Los dos documentos ajenos quedan excluidos.
+R3 agrega una prueba propia de autoridad de notificaciones y actualiza los escritores, el sweep y estos checkpoints. Los dos documentos ajenos quedan excluidos.
 
 - `.env.example`
 - `apps/api/prisma/migrations/20260911130000_harden_notification_delivery_link/migration.sql`

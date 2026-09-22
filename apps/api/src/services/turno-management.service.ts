@@ -2,8 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, turnoEstadoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { sendAppointmentCancelledEmail, sendAppointmentCancelledWhatsApp } from './appointment-whatsapp-notifications.service';
 import { acquireAppointmentSlotAuthorities } from './appointment-slot-authority.service';
+import { createAppointmentNotificationIntent, invalidateFutureAppointmentNotifications } from './appointment-notification-orchestrator.service';
 
 const turnoCancellationInclude = {
   cliente: true,
@@ -91,26 +91,14 @@ export async function cancelTurnoWithSideEffects(input: {
         },
       });
     }
+    if (current.estado !== 'CANCELADO' && input.cuentaId) {
+      await invalidateFutureAppointmentNotifications({ turnoId: turno.id, barberiaId: input.barberiaId, reason: 'APPOINTMENT_CANCELLED' }, tx);
+      await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: 'BOOKING_CANCELLED' }, tx);
+    }
     return { current, turno };
   });
   if (!outcome) return null;
   const { current, turno } = outcome;
-
-  if (current.estado !== 'CANCELADO') {
-    void sendAppointmentCancelledEmail({
-      turnoId: turno.id,
-      barberiaId: input.barberiaId,
-      cuentaId: input.cuentaId,
-      requestedByUserId: input.requestedByUserId,
-    }).catch(() => undefined);
-
-    void sendAppointmentCancelledWhatsApp({
-      turnoId: turno.id,
-      barberiaId: input.barberiaId,
-      cuentaId: input.cuentaId,
-      requestedByUserId: input.requestedByUserId,
-    }).catch(() => undefined);
-  }
 
   return {
     current,

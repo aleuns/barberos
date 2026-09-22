@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middlewares/auth';
 import { requirePermission } from '../middlewares/permissions';
 import { requireTenant } from '../middlewares/tenant';
-import { sendAppointmentCancelledEmail, sendAppointmentCancelledWhatsApp, sendAppointmentConfirmedEmail, sendAppointmentConfirmedWhatsApp, sendAppointmentRescheduledEmail, sendAppointmentRescheduledWhatsApp } from '../services/appointment-whatsapp-notifications.service';
+import { createAppointmentNotificationIntent, invalidateFutureAppointmentNotifications } from '../services/appointment-notification-orchestrator.service';
 import { cancelTurnoWithSideEffects, deriveAtencionEstado, deriveCobroEstado } from '../services/turno-management.service';
 import {
   assertTurnoFitsBarberoConfiguration,
@@ -219,7 +219,7 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
           forceOverlap: createOptions.forceOverlap, tx,
         });
         if (overlap) throw new TurnoUpdateConflictError(overlap);
-        return tx.turno.create({
+        const created = await tx.turno.create({
           data: {
             barberiaId, sucursalId: activeSucursalId, clienteId: input.clienteId, barberoId: input.barberoId,
             servicioId: input.servicioId, fecha: new Date(input.fecha), horaInicio: input.horaInicio, horaFin: input.horaFin,
@@ -228,26 +228,14 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
           },
           include: turnoWithRelationsInclude,
         });
+        if (created.estado === 'CONFIRMADO' && request.tenant!.accountId) {
+          await createAppointmentNotificationIntent({ turnoId: created.id, barberiaId, cuentaId: request.tenant!.accountId, event: 'BOOKING_CONFIRMED' }, tx);
+        }
+        return created;
       });
     } catch (error) {
       if (error instanceof TurnoUpdateConflictError) return reply.code(error.statusCode).send(error.payload);
       throw error;
-    }
-
-    if (turno.estado === 'CONFIRMADO') {
-      void sendAppointmentConfirmedEmail({
-        turnoId: turno.id,
-        barberiaId,
-        cuentaId: request.tenant!.accountId,
-        requestedByUserId: request.authUser!.id,
-      }).catch(() => undefined);
-
-      void sendAppointmentConfirmedWhatsApp({
-        turnoId: turno.id,
-        barberiaId,
-        cuentaId: request.tenant!.accountId,
-        requestedByUserId: request.authUser!.id,
-      }).catch(() => undefined);
     }
 
     return reply.code(201).send({
@@ -300,71 +288,27 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
         patch: input,
         scopedBarberoId,
         forceOverlap: patchOptions.forceOverlap,
+        onPersisted: async (tx, state) => {
+          if (state.current.estado !== 'CONFIRMADO' && state.turno.estado === 'CONFIRMADO') {
+            await createAppointmentNotificationIntent({ turnoId: state.turno.id, barberiaId: request.tenant!.barberiaId, cuentaId: request.tenant!.accountId, event: 'BOOKING_CONFIRMED' }, tx);
+          }
+          if (state.didOperationalRescheduleOccur) {
+            await invalidateFutureAppointmentNotifications({ turnoId: state.turno.id, barberiaId: request.tenant!.barberiaId, reason: 'APPOINTMENT_RESCHEDULED' }, tx);
+            await createAppointmentNotificationIntent({
+              turnoId: state.turno.id,
+              barberiaId: request.tenant!.barberiaId,
+              cuentaId: request.tenant!.accountId,
+              event: state.turno.estado === 'CONFIRMADO' ? 'BOOKING_RESCHEDULED_CONFIRMED' : 'BOOKING_RESCHEDULED_PENDING_APPROVAL',
+            }, tx);
+          }
+          if (state.current.estado !== 'CANCELADO' && state.turno.estado === 'CANCELADO') {
+            await invalidateFutureAppointmentNotifications({ turnoId: state.turno.id, barberiaId: request.tenant!.barberiaId, reason: 'APPOINTMENT_CANCELLED' }, tx);
+            await createAppointmentNotificationIntent({ turnoId: state.turno.id, barberiaId: request.tenant!.barberiaId, cuentaId: request.tenant!.accountId, event: 'BOOKING_CANCELLED' }, tx);
+          }
+        },
       });
 
       const turno = result.turno;
-
-      if (current.estado !== 'CONFIRMADO' && turno.estado === 'CONFIRMADO') {
-        void sendAppointmentConfirmedEmail({
-          turnoId: turno.id,
-          barberiaId: request.tenant!.barberiaId,
-          cuentaId: request.tenant!.accountId,
-          requestedByUserId: request.authUser!.id,
-        }).catch(() => undefined);
-
-        void sendAppointmentConfirmedWhatsApp({
-          turnoId: turno.id,
-          barberiaId: request.tenant!.barberiaId,
-          cuentaId: request.tenant!.accountId,
-          requestedByUserId: request.authUser!.id,
-        }).catch(() => undefined);
-      }
-
-      if (result.didOperationalRescheduleOccur) {
-        void sendAppointmentRescheduledEmail({
-          turnoId: turno.id,
-          barberiaId: request.tenant!.barberiaId,
-          cuentaId: request.tenant!.accountId,
-          requestedByUserId: request.authUser!.id,
-          previousState: {
-            fecha: current.fecha,
-            horaInicio: current.horaInicio,
-            barberoId: current.barberoId,
-            servicioId: current.servicioId,
-            sucursalId: current.sucursalId,
-          },
-        }).catch(() => undefined);
-
-        void sendAppointmentRescheduledWhatsApp({
-          turnoId: turno.id,
-          barberiaId: request.tenant!.barberiaId,
-          cuentaId: request.tenant!.accountId,
-          requestedByUserId: request.authUser!.id,
-          previousState: {
-            fecha: current.fecha,
-            horaInicio: current.horaInicio,
-            barberoId: current.barberoId,
-            servicioId: current.servicioId,
-            sucursalId: current.sucursalId,
-          },
-        }).catch(() => undefined);
-      }
-
-      if (current.estado !== 'CANCELADO' && turno.estado === 'CANCELADO') {
-        void sendAppointmentCancelledEmail({
-          turnoId: turno.id,
-          barberiaId: request.tenant!.barberiaId,
-          cuentaId: request.tenant!.accountId,
-          requestedByUserId: request.authUser!.id,
-        }).catch(() => undefined);
-
-        void sendAppointmentCancelledWhatsApp({
-          turnoId: turno.id,
-          barberiaId: request.tenant!.barberiaId,
-          cuentaId: request.tenant!.accountId,
-          requestedByUserId: request.authUser!.id,
-        }).catch(() => undefined);
-      }
 
       return {
         ...serializeTurno(turno),
@@ -425,20 +369,17 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       movimientoCajaId: current.movimientoCajaId,
     });
 
-    const turno = await prisma.turno.update({
-      where: { id: current.id },
-      data: { estado, estadoAtencion, estadoCobro },
-      include: turnoInclude,
+    const turno = await prisma.$transaction(async (tx) => {
+      const updated = await tx.turno.update({
+        where: { id: current.id },
+        data: { estado, estadoAtencion, estadoCobro },
+        include: turnoInclude,
+      });
+      if (current.estado !== 'CONFIRMADO' && updated.estado === 'CONFIRMADO' && request.tenant!.accountId) {
+        await createAppointmentNotificationIntent({ turnoId: updated.id, barberiaId: request.tenant!.barberiaId, cuentaId: request.tenant!.accountId, event: 'BOOKING_CONFIRMED' }, tx);
+      }
+      return updated;
     });
-
-    if (current.estado !== 'CONFIRMADO' && turno.estado === 'CONFIRMADO') {
-      void sendAppointmentConfirmedWhatsApp({
-        turnoId: turno.id,
-        barberiaId: request.tenant!.barberiaId,
-        cuentaId: request.tenant!.accountId,
-        requestedByUserId: request.authUser!.id,
-      }).catch(() => undefined);
-    }
     return serializeTurno(turno);
   });
 

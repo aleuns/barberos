@@ -7,7 +7,7 @@ import { enqueueWahaOutboundMessage, processWahaOutboundDelivery } from './waha-
 import { resolveOutgoingWhatsAppRuntimeByChannelId } from './whatsapp-channel.service';
 
 export type AppointmentNotificationEvent = 'BOOKING_CONFIRMED' | 'BOOKING_PENDING_APPROVAL' | 'BOOKING_CANCELLED' | 'BOOKING_RESCHEDULED_CONFIRMED' | 'BOOKING_RESCHEDULED_PENDING_APPROVAL' | 'BOOKING_REMINDER';
-type NotificationInput = { turnoId: string; barberiaId: string; cuentaId: string; event: AppointmentNotificationEvent; version: string };
+type NotificationInput = { turnoId: string; barberiaId: string; cuentaId: string; event: AppointmentNotificationEvent; version?: string };
 const LEASE_MS = 60_000;
 const MAX_ATTEMPTS = 6;
 
@@ -22,28 +22,82 @@ function content(event: AppointmentNotificationEvent, turno: { cliente: { nombre
   return `${prefix}tu turno de ${turno.servicio.nombre} quedó confirmado para ${when} a las ${turno.horaInicio}.`;
 }
 
+function semanticVersion(turno: { estado: string; fecha: Date; horaInicio: string; horaFin: string; barberoId: string; servicioId: string }, event: AppointmentNotificationEvent) {
+  // Transport snapshots (phone, channel, provider) and caller operation IDs do
+  // not describe an appointment notification. Its identity is the semantic
+  // event plus the appointment state shown to the customer.
+  return JSON.stringify([
+    event,
+    turno.estado,
+    turno.fecha.toISOString().slice(0, 10),
+    turno.horaInicio,
+    turno.horaFin,
+    turno.barberoId,
+    turno.servicioId,
+  ]);
+}
+
+export async function invalidateFutureAppointmentNotifications(input: {
+  turnoId: string;
+  barberiaId: string;
+  reason: 'APPOINTMENT_RESCHEDULED' | 'APPOINTMENT_CANCELLED';
+}, tx: Prisma.TransactionClient = prisma) {
+  const intents = await tx.appointmentNotificationIntent.findMany({
+    where: {
+      turnoId: input.turnoId,
+      barberiaId: input.barberiaId,
+      eventType: 'BOOKING_REMINDER',
+      status: { in: ['PENDING', 'FAILED', 'PROCESSING', 'QUEUED'] },
+    },
+    select: { id: true, conversationMessageId: true },
+  });
+  if (!intents.length) return 0;
+  await tx.appointmentNotificationIntent.updateMany({
+    where: { id: { in: intents.map((intent) => intent.id) } },
+    data: { status: 'BLOCKED', lastError: input.reason, nextAttemptAt: null, leaseOwner: null, leaseExpiresAt: null },
+  });
+  const messageIds = intents.flatMap((intent) => intent.conversationMessageId ? [intent.conversationMessageId] : []);
+  if (messageIds.length) {
+    await tx.conversationOutboundDelivery.updateMany({
+      where: { conversationMessageId: { in: messageIds }, status: { in: ['PENDING', 'FAILED'] } },
+      data: { status: 'FAILED', nextAttemptAt: null, lastError: input.reason, leaseOwner: null, leaseExpiresAt: null },
+    });
+  }
+  return intents.length;
+}
+
 export async function createAppointmentNotificationIntent(input: NotificationInput, tx: Prisma.TransactionClient = prisma) {
   const turno = await tx.turno.findFirst({ where: { id: input.turnoId, barberiaId: input.barberiaId, barberia: { cuentaId: input.cuentaId } }, include: { cliente: true, servicio: true } });
   if (!turno) return null;
-  // The recipient and connection are a snapshot, not part of the logical event identity.
-  // Preserve an existing PR10 intent when upgrading, even if its snapshot changed.
-  const legacyPrefix = `${turno.id}:${input.event}:`;
-  const legacyCandidates = await tx.appointmentNotificationIntent.findMany({ where: { turnoId: turno.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, eventType: input.event, eventKey: { startsWith: `${legacyPrefix}${input.version}:` } } });
-  // Legacy keys end in recipient:channel; the version itself can contain ':'.
-  const legacy = legacyCandidates.find((candidate) => candidate.eventKey.slice(legacyPrefix.length).split(':').slice(0, -2).join(':') === input.version);
-  if (legacy) return legacy;
+  const textBody = content(input.event, turno);
+  if (input.version) {
+    // Compatibility for historical callers and migration fixtures. Production
+    // appointment writers use the canonical state version below.
+    const legacyPrefix = `${turno.id}:${input.event}:`;
+    const legacyCandidates = await tx.appointmentNotificationIntent.findMany({ where: { turnoId: turno.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, eventType: input.event, eventKey: { startsWith: `${legacyPrefix}${input.version}:` } } });
+    const legacy = legacyCandidates.find((candidate) => candidate.eventKey.slice(legacyPrefix.length).split(':').slice(0, -2).join(':') === input.version);
+    if (legacy) return legacy;
+  } else {
+    // Preserve a pre-R3 intent that already represents the same
+    // customer-facing event, even if its old eventKey had caller metadata.
+    const existing = await tx.appointmentNotificationIntent.findFirst({
+      where: { turnoId: turno.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, eventType: input.event, textBody },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (existing) return existing;
+  }
   const recipient = normalizeWhatsappPhone(turno.cliente.telefono ?? null);
   const scope = { ownerType: 'ACCOUNT' as const, useCase: 'TENANT_BOOKING' as const, accountId: input.cuentaId, barberiaId: input.barberiaId };
   const channel = await tx.whatsAppChannel.findFirst({ where: { ...scope, status: 'CONECTADO' }, orderBy: [{ connectedAt: 'desc' }, { createdAt: 'desc' }] })
     ?? await tx.whatsAppChannel.findFirst({ where: scope, orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }] });
-  const eventKey = JSON.stringify([input.cuentaId, input.barberiaId, turno.id, input.event, input.version]);
+  const eventKey = JSON.stringify([input.cuentaId, input.barberiaId, turno.id, input.version ?? semanticVersion(turno, input.event)]);
   const blocked = !turno.cliente.acceptsTransactionalNotifications ? 'CUSTOMER_NOTIFICATIONS_DISABLED'
     : !recipient ? 'CUSTOMER_PHONE_MISSING' : !channel ? 'WHATSAPP_ACCOUNT_CHANNEL_NOT_CONNECTED' : null;
   return tx.appointmentNotificationIntent.upsert({
     // A nonempty no-op update keeps this a PostgreSQL INSERT ... ON CONFLICT.
     // Prisma emulates an empty update with read/create, which races concurrent callers.
     where: { eventKey }, update: { eventKey },
-    create: { turnoId: turno.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, eventType: input.event, eventKey, recipient, whatsappChannelId: channel?.id ?? null, provider: channel?.provider ?? null, textBody: content(input.event, turno), status: blocked ? 'BLOCKED' : 'PENDING', lastError: blocked, nextAttemptAt: blocked ? null : new Date() },
+    create: { turnoId: turno.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, eventType: input.event, eventKey, recipient, whatsappChannelId: channel?.id ?? null, provider: channel?.provider ?? null, textBody, status: blocked ? 'BLOCKED' : 'PENDING', lastError: blocked, nextAttemptAt: blocked ? null : new Date() },
   });
 }
 
@@ -144,6 +198,61 @@ export async function enqueueAndDeliverAppointmentNotification(input: Notificati
   if (!intent || intent.status !== 'PENDING') return intent;
   await deliverAppointmentNotification(intent.id).catch(() => undefined);
   return prisma.appointmentNotificationIntent.findUnique({ where: { id: intent.id } });
+}
+
+function appointmentStartsAt(turno: { fecha: Date; horaInicio: string }) {
+  const [hour, minute] = turno.horaInicio.split(':').map(Number);
+  return new Date(Date.UTC(
+    turno.fecha.getUTCFullYear(), turno.fecha.getUTCMonth(), turno.fecha.getUTCDate(),
+    Number.isFinite(hour) ? hour : 0, Number.isFinite(minute) ? minute : 0,
+  ));
+}
+
+export async function runAppointmentReminder24hSweep(input: { now?: Date; limit?: number } = {}) {
+  const now = input.now ?? new Date();
+  const windowStart = new Date(now.getTime() + 23 * 60 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + 25 * 60 * 60 * 1000);
+  const startDay = new Date(Date.UTC(windowStart.getUTCFullYear(), windowStart.getUTCMonth(), windowStart.getUTCDate()));
+  const endExclusive = new Date(Date.UTC(windowEnd.getUTCFullYear(), windowEnd.getUTCMonth(), windowEnd.getUTCDate() + 1));
+  const turnos = await prisma.turno.findMany({
+    where: { estado: 'CONFIRMADO', fecha: { gte: startDay, lt: endExclusive } },
+    include: { barberia: { select: { cuentaId: true } } },
+    orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { createdAt: 'asc' }],
+    take: Math.max(1, Math.min(input.limit ?? 200, 500)),
+  });
+  const candidates = turnos.filter((turno) => {
+    const startsAt = appointmentStartsAt(turno).getTime();
+    return startsAt >= windowStart.getTime() && startsAt <= windowEnd.getTime();
+  });
+  const results = await Promise.all(candidates.map(async (turno) => {
+    if (!turno.barberia.cuentaId) {
+      return { turnoId: turno.id, intentId: null, status: 'BLOCKED', skipped: true };
+    }
+    const cuentaId = turno.barberia.cuentaId;
+    const intent = await prisma.$transaction((tx) => createAppointmentNotificationIntent({
+      turnoId: turno.id,
+      barberiaId: turno.barberiaId,
+      cuentaId,
+      event: 'BOOKING_REMINDER',
+    }, tx));
+    return {
+      turnoId: turno.id,
+      intentId: intent?.id ?? null,
+      status: intent?.status ?? 'BLOCKED',
+      skipped: !intent || intent.status === 'BLOCKED',
+    };
+  }));
+  return {
+    now: now.toISOString(),
+    windowStart: windowStart.toISOString(),
+    windowEnd: windowEnd.toISOString(),
+    examined: turnos.length,
+    candidates: candidates.length,
+    queued: results.filter((result) => ['PENDING', 'FAILED'].includes(result.status)).length,
+    skipped: results.filter((result) => result.skipped).length,
+    failed: 0,
+    results,
+  };
 }
 
 export async function recoverAppointmentNotificationIntents(limit = 20) {

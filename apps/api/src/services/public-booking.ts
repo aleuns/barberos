@@ -1327,7 +1327,7 @@ export async function confirmPublicAutoBooking(params: {
     await tx.publicBookingHold.update({
       where: { id: hold.id }, data: { status: 'CONFIRMED', confirmedAt: new Date(), customerId: cliente.id },
     });
-    await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: 'BOOKING_CONFIRMED', version: `${operationOrigin}:${operationKey}` }, tx);
+    await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: 'BOOKING_CONFIRMED' }, tx);
     await completeBookingOperation(tx, lockedOperation, { turnoId: turno.id, status: BookingOperationStatus.CONFIRMED });
     return { kind: 'CREATED' as const, result: { cliente, turno, venta, portalAccess } };
   });
@@ -1437,7 +1437,7 @@ export async function createPublicPendingBooking(params: {
         serviceName: availability.service.name, barberName: slot.professionalName, startsAt: params.requestedStartsAt,
       });
     }
-    await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: turno.estado === 'CONFIRMADO' ? 'BOOKING_CONFIRMED' : 'BOOKING_PENDING_APPROVAL', version: `${operationOrigin}:${operationKey}` }, tx);
+    await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: turno.estado === 'CONFIRMADO' ? 'BOOKING_CONFIRMED' : 'BOOKING_PENDING_APPROVAL' }, tx);
     await completeBookingOperation(tx, lockedOperation, { turnoId: turno.id, status: turno.estado === 'CONFIRMADO' ? BookingOperationStatus.CONFIRMED : BookingOperationStatus.PENDING_APPROVAL });
     return { kind: 'CREATED' as const, result: { cliente, turno, portalAccess } };
   }, params.transaction);

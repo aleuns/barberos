@@ -3,7 +3,7 @@ import { BookingOperationStatus, Prisma } from '@prisma/client';
 import { buildNaiveDateStartValue, formatLocalDateInputValue } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
-import { createAppointmentNotificationIntent } from './appointment-notification-orchestrator.service';
+import { createAppointmentNotificationIntent, invalidateFutureAppointmentNotifications } from './appointment-notification-orchestrator.service';
 import { completeBookingOperation, withBookingOperation } from './booking-operation.service';
 import { acquireAppointmentSlotAuthorities } from './appointment-slot-authority.service';
 
@@ -38,7 +38,8 @@ export async function cancelBookingAuthoritatively(input: { cuentaId: string; ba
     const updated = await tx.turno.update({ where: { id: turno.id }, data: { estado: 'CANCELADO', estadoAtencion: deriveAtencionEstado('CANCELADO', turno.estadoAtencion), estadoCobro: deriveCobroEstado({ estado: 'CANCELADO', current: turno.estadoCobro, movimientoCajaId: turno.movimientoCajaId }), observaciones: [turno.observaciones, input.reason].filter(Boolean).join('\n\n') } });
     await tx.venta.updateMany({ where: { turnoId: turno.id, estado: 'BORRADOR' }, data: { estado: 'ANULADA' } });
     await tx.technicalAuditLog.create({ data: { actorUserId: input.actorUserId ?? null, action: 'BOOKING_CANCELLED_AUTHORITATIVELY', entityType: 'Turno', entityId: turno.id, metadataJson: { origin: input.origin, operationId: operation.id, previousEstado: turno.estado, reason: input.reason } } });
-    await createAppointmentNotificationIntent({ turnoId: updated.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: 'BOOKING_CANCELLED', version: `${input.origin}:${input.operationKey}` }, tx);
+    await invalidateFutureAppointmentNotifications({ turnoId: updated.id, barberiaId: input.barberiaId, reason: 'APPOINTMENT_CANCELLED' }, tx);
+    await createAppointmentNotificationIntent({ turnoId: updated.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: 'BOOKING_CANCELLED' }, tx);
     await finish(tx, operation, updated.id, 'CANCELLED');
     return { result: 'CANCELLED' as const, turnoId: updated.id };
   }, input.transaction);
@@ -71,7 +72,8 @@ export async function rescheduleBookingAuthoritatively(input: { cuentaId: string
       await tx.venta.update({ where: { id: current.venta.id }, data: { sucursalId: input.sucursalId, barberoId: input.barberoId, fecha: buildNaiveDateStartValue(input.fecha) } });
       await tx.ventaItem.updateMany({ where: { ventaId: current.venta.id, tipoItem: 'SERVICIO' }, data: { barberoId: input.barberoId } });
     }
-    await createAppointmentNotificationIntent({ turnoId: updated.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: result === 'RESCHEDULED_CONFIRMED' ? 'BOOKING_RESCHEDULED_CONFIRMED' : 'BOOKING_RESCHEDULED_PENDING_APPROVAL', version: `${input.origin}:${input.operationKey}` }, tx);
+    await invalidateFutureAppointmentNotifications({ turnoId: updated.id, barberiaId: input.barberiaId, reason: 'APPOINTMENT_RESCHEDULED' }, tx);
+    await createAppointmentNotificationIntent({ turnoId: updated.id, barberiaId: input.barberiaId, cuentaId: input.cuentaId, event: result === 'RESCHEDULED_CONFIRMED' ? 'BOOKING_RESCHEDULED_CONFIRMED' : 'BOOKING_RESCHEDULED_PENDING_APPROVAL' }, tx);
     await finish(tx, operation, updated.id, result);
     return { result, turnoId: updated.id };
   }, input.transaction);

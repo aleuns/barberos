@@ -25,7 +25,7 @@ import { getMaskedSmtpRuntimeConfig, importSmtpConfigFromEnv, smtpSecretKeys, sm
 import { getMaskedWhatsAppRuntimeConfig, importWhatsAppConfigFromEnv, storeWhatsAppLastError, validateWhatsAppConnection, whatsappSecretKeys, whatsappSettingKeys } from '../services/whatsapp-config.service';
 import { createWahaChannel, getPlatformWhatsAppCloudApiChecklist, getPlatformWhatsAppOperationalDiagnostic, getSystemWhatsAppChannelDetail, getSystemWhatsAppChannelDiagnostic, importPlatformWhatsAppChannelFromLegacyConfig, listSystemWhatsAppChannels, toMaskedWhatsAppChannel } from '../services/whatsapp-channel.service';
 import { getWahaSessionQr, getWahaSessionState, startWahaSession, stopWahaSession } from '../services/waha-session.service';
-import { runAppointmentReminder24hSweep } from '../services/appointment-whatsapp-notifications.service';
+import { runAppointmentReminder24hSweep } from '../services/appointment-notification-orchestrator.service';
 import { getConversationEngineStatus, getConversationThreadMessages, getConversationThreadResolutionCandidates, listConversationThreads, resolveConversationThreadManually, sendConversationTextMessage } from '../services/conversation-engine.service';
 import { claimDevOpsJob, getDevOpsDeployApproval, getNextDevOpsJobForWorker, recordDevOpsJobEvent, recordDevOpsWorkerHeartbeat, reportDevOpsDeploy, reportDevOpsJobExecution, validateDevOpsWorkerToken } from '../services/devops.service';
 import {
@@ -5223,7 +5223,6 @@ export async function registerSystemRoutes(app: FastifyInstance) {
     return runAppointmentReminder24hSweep({
       now: input.now ? new Date(input.now) : undefined,
       limit: input.limit,
-      requestedByUserId: request.authUser?.id ?? null,
     });
   });
 

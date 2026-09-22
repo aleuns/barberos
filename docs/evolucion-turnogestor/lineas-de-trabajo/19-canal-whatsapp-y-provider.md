@@ -2,11 +2,11 @@
 
 ## Revisión vigente — 2026-09-22
 
-La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. Veredicto **NO-GO multicanal completo**: R1 ya cerca la transición inbound WAHA ACCOUNT y R2 unifica la exclusión de agenda también para el recorrido conversacional/WhatsApp a través de public booking. Permanecen notificaciones/recordatorios legacy, operación UNKNOWN sin UI y la carrera de toma humana con transporte ya iniciado. R1 persiste un resultado único por webhook y confirma por CAS de lease, sin incluir HTTP de proveedor en la transacción.
+La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. Veredicto **NO-GO multicanal completo**: R1 cerca la transición inbound WAHA ACCOUNT, R2 unifica la exclusión de agenda y R3 centraliza las notificaciones de Turno. Permanecen la operación UNKNOWN sin UI y la carrera de toma humana con un transporte ya iniciado.
 
-HMAC configurado es obligatorio sin fallback; la API key es saliente y la compatibilidad entrante queda aislada. Recovery es controlable con `CONVERSATION_RECOVERY_ENABLED`, desactivado por defecto en tests. El nuevo servicio no implementa templates Meta; ninguna metadata habilita ese transporte fuera de ventana. Las dos rutas de notificación aún no equivalen a una confirmación semántica única.
+La única autoridad de notificación es `Turno → AppointmentNotificationIntent → mensaje/delivery durable → provider`. Los escritores de agenda, public booking y lifecycle no llaman providers ni el notificador legacy; la versión semántica no incluye teléfono, canal ni provider. Reprogramación/cancelación bloquean recordatorios pendientes y el sweep persistente deduplica por intención. WAHA conserva UNKNOWN; Meta fuera de ventana queda `META_TEMPLATE_REQUIRED_NOT_CONFIGURED`, sin templates inventados.
 
-Validación R1: migraciones desde cero y upgrade sin drift; regresión de fencing 5/5; lote recovery/webhook/conversation engine 29/29; control combinado 19/19; build API y `git diff --check` correctos. La API completa histórica 645/709 (64 fallos) y web 47/49 permanecen fuera de este corte. El informe registra los fallos ajenos y la evidencia de comparación.
+HMAC configurado es obligatorio sin fallback; la API key es saliente y la compatibilidad entrante queda aislada. Recovery es controlable con `CONVERSATION_RECOVERY_ENABLED`, desactivado por defecto en tests. Validación R3: autoridad 3/3, orquestador 10/10, agenda 17/17 y reservas públicas 18/18; build API y `git diff --check` correctos. La API completa histórica y web conservan fallos preexistentes documentados fuera de este corte.
 
 Los apartados siguientes son registro de etapas previas; para estado comprobado, límites y resultados ejecutados usar el informe vigente.
 

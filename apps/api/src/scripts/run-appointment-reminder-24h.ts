@@ -2,7 +2,7 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import process from 'node:process';
 import { prisma } from '../lib/prisma';
-import { runAppointmentReminder24hSweep } from '../services/appointment-whatsapp-notifications.service';
+import { runAppointmentReminder24hSweep } from '../services/appointment-notification-orchestrator.service';
 
 function loadEnv() {
   const cwd = process.cwd();
@@ -94,7 +94,6 @@ async function main() {
   const summary = await runAppointmentReminder24hSweep({
     now,
     limit,
-    requestedByUserId: null,
   });
 
   console.info(JSON.stringify({
@@ -107,7 +106,7 @@ async function main() {
     examined: summary.examined,
     candidates: summary.candidates,
     processed: summary.results.length,
-    sent: summary.sent,
+    queued: summary.queued,
     skipped: summary.skipped,
     failed: summary.failed,
   }));
@@ -116,7 +115,7 @@ async function main() {
     console.error(JSON.stringify({
       event: 'appointment_reminder_24h.failed_items',
       failed: summary.failed,
-      items: summary.results.filter((item) => !item.sent && !item.skipped),
+      items: summary.results.filter((item) => !item.skipped),
     }));
     process.exitCode = 1;
   }
