@@ -9,6 +9,7 @@ import { prisma } from '../lib/prisma';
 import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedNotifications, createPendingTurnoNotifications, createPublicWhatsappLeadNotifications } from './notifications';
 import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import { assertTurnoFitsBarberoConfiguration, enforceOverlapPolicy, validateTurnoReferences } from './turno-reschedule.service';
+import { acquireAppointmentSlotAuthorities } from './appointment-slot-authority.service';
 import { getActiveTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
 import { createAppointmentNotificationIntent } from './appointment-notification-orchestrator.service';
 import { completeBookingOperation, withBookingOperation } from './booking-operation.service';
@@ -27,10 +28,6 @@ function bookingSlotUnavailable() {
   return unavailable;
 }
 
-async function acquireBookingLock(tx: Prisma.TransactionClient, key: string) {
-  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
-}
-
 async function revalidateProfessionalSlot(tx: Prisma.TransactionClient, params: {
   barberiaId: string;
   sucursalId: string;
@@ -41,7 +38,11 @@ async function revalidateProfessionalSlot(tx: Prisma.TransactionClient, params: 
   capacity: number;
 }) {
   // A professional-day lock serializes competing operations before inspecting ranges.
-  await acquireBookingLock(tx, `booking-slot:${params.barberiaId}:${params.barberoId}:${params.fecha}`);
+  await acquireAppointmentSlotAuthorities(tx, [{
+    barberiaId: params.barberiaId,
+    barberoId: params.barberoId,
+    fecha: params.fecha,
+  }]);
   const turnos = await tx.turno.findMany({
     where: {
       barberiaId: params.barberiaId,

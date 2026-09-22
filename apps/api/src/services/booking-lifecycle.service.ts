@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import { BookingOperationStatus, Prisma } from '@prisma/client';
-import { buildNaiveDateStartValue } from '@barberos/shared';
+import { buildNaiveDateStartValue, formatLocalDateInputValue } from '@barberos/shared';
 import { prisma } from '../lib/prisma';
 import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
 import { createAppointmentNotificationIntent } from './appointment-notification-orchestrator.service';
 import { completeBookingOperation, withBookingOperation } from './booking-operation.service';
+import { acquireAppointmentSlotAuthorities } from './appointment-slot-authority.service';
 
 export type BookingCancellationResult = 'CANCELLED' | 'ALREADY_CANCELLED' | 'NOT_ALLOWED' | 'NOT_FOUND';
 export type BookingRescheduleResult = 'RESCHEDULED_CONFIRMED' | 'RESCHEDULED_PENDING_APPROVAL' | 'SLOT_UNAVAILABLE' | 'NOT_ALLOWED' | 'NOT_FOUND';
@@ -30,6 +31,7 @@ export async function cancelBookingAuthoritatively(input: { cuentaId: string; ba
     await lock(tx, `booking-turno:${input.barberiaId}:${input.turnoId}`);
     const turno = await tx.turno.findFirst({ where: { id: input.turnoId, barberiaId: input.barberiaId }, include: { venta: true } });
     if (!turno) { await finish(tx, operation, null, 'NOT_FOUND'); return { result: 'NOT_FOUND' as const, turnoId: null }; }
+    await acquireAppointmentSlotAuthorities(tx, [{ barberiaId: input.barberiaId, barberoId: turno.barberoId, fecha: formatLocalDateInputValue(turno.fecha) }]);
     if (input.allowedClienteId && turno.clienteId !== input.allowedClienteId) { await finish(tx, operation, turno.id, 'NOT_FOUND'); return { result: 'NOT_FOUND' as const, turnoId: turno.id }; }
     if (turno.estado === 'CANCELADO') { await finish(tx, operation, turno.id, 'ALREADY_CANCELLED'); return { result: 'ALREADY_CANCELLED' as const, turnoId: turno.id }; }
     if (turno.estado === 'NO_ASISTIO' || turno.estadoAtencion === 'ATENDIDO' || turno.estadoAtencion === 'EN_ATENCION' || (turno.venta && turno.venta.estado !== 'BORRADOR')) { await finish(tx, operation, turno.id, 'NOT_ALLOWED'); return { result: 'NOT_ALLOWED' as const, turnoId: turno.id }; }
@@ -55,7 +57,10 @@ export async function rescheduleBookingAuthoritatively(input: { cuentaId: string
     if (current.estado === 'CANCELADO' || current.estado === 'NO_ASISTIO' || current.estadoAtencion === 'ATENDIDO' || current.estadoAtencion === 'EN_ATENCION' || (current.venta && (current.venta.estado !== 'BORRADOR' || current.servicioId !== input.serviceId))) { await finish(tx, operation, current.id, 'NOT_ALLOWED'); return { result: 'NOT_ALLOWED' as const, turnoId: current.id }; }
     const [branch, professional, service] = await Promise.all([tx.sucursal.findFirst({ where: { id: input.sucursalId, barberiaId: input.barberiaId, activa: true } }), tx.barbero.findFirst({ where: { id: input.barberoId, barberiaId: input.barberiaId, sucursalId: input.sucursalId, activo: true }, include: { professionalServices: { select: { serviceId: true } } } }), tx.servicio.findFirst({ where: { id: input.serviceId, barberiaId: input.barberiaId, activo: true } })]);
     if (!branch || !professional || !service || (professional.professionalServices.length > 0 && !professional.professionalServices.some((item) => item.serviceId === input.serviceId)) || minutes(input.horaFin) <= minutes(input.horaInicio)) { await finish(tx, operation, current.id, 'NOT_ALLOWED'); return { result: 'NOT_ALLOWED' as const, turnoId: current.id }; }
-    await lock(tx, `booking-slot:${input.barberiaId}:${input.barberoId}:${input.fecha}`);
+    await acquireAppointmentSlotAuthorities(tx, [
+      { barberiaId: input.barberiaId, barberoId: current.barberoId, fecha: formatLocalDateInputValue(current.fecha) },
+      { barberiaId: input.barberiaId, barberoId: input.barberoId, fecha: input.fecha },
+    ]);
     const occupied = await tx.turno.findMany({ where: { barberiaId: input.barberiaId, barberoId: input.barberoId, id: { not: current.id }, fecha: { gte: buildNaiveDateStartValue(input.fecha), lte: new Date(`${input.fecha}T23:59:59.999Z`) }, estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] } }, select: { horaInicio: true, horaFin: true } });
     if (occupied.some((item) => overlaps(input.horaInicio, input.horaFin, item.horaInicio, item.horaFin))) { await finish(tx, operation, current.id, 'SLOT_UNAVAILABLE'); return { result: 'SLOT_UNAVAILABLE' as const, turnoId: current.id }; }
     const prior = { fecha: current.fecha, horaInicio: current.horaInicio, horaFin: current.horaFin, barberoId: current.barberoId, servicioId: current.servicioId, sucursalId: current.sucursalId, estado: current.estado };

@@ -22,6 +22,7 @@ import {
   validateTimeRange,
   validateTurnoReferences,
 } from '../services/turno-reschedule.service';
+import { acquireAppointmentSlotAuthorities } from '../services/appointment-slot-authority.service';
 
 const turnoInclude = turnoWithRelationsInclude;
 
@@ -207,40 +208,31 @@ export async function registerTurnoRoutes(app: FastifyInstance) {
       return reply.badRequest(error instanceof Error ? error.message : 'Configuración de agenda inválida para este barbero.');
     }
 
-    const overlap = await enforceOverlapPolicy({
-      barberiaId,
-      barberoId: input.barberoId,
-      fecha: input.fecha,
-      horaInicio: input.horaInicio,
-      horaFin: input.horaFin,
-      forceOverlap: createOptions.forceOverlap,
-    });
-    if (overlap) {
-      return reply.code(409).send(overlap);
-    }
-
     const estadoAtencion = deriveAtencionEstado(input.estado, input.estadoAtencion);
     const estadoCobro = deriveCobroEstado({ estado: input.estado, current: input.estadoCobro });
-
-    const turno = await prisma.turno.create({
-      data: {
-        barberiaId,
-        sucursalId: activeSucursalId,
-        clienteId: input.clienteId,
-        barberoId: input.barberoId,
-        servicioId: input.servicioId,
-        fecha: new Date(input.fecha),
-        horaInicio: input.horaInicio,
-        horaFin: input.horaFin,
-        estado: input.estado,
-        estadoAtencion,
-        estadoCobro,
-        precioEstimado: input.precioEstimado || servicio.precio,
-        precioFinal: input.precioFinal || null,
-        observaciones: input.observaciones || null,
-      },
-        include: turnoWithRelationsInclude,
-    });
+    let turno: TurnoWithRelations;
+    try {
+      turno = await prisma.$transaction(async (tx) => {
+        await acquireAppointmentSlotAuthorities(tx, [{ barberiaId, barberoId: input.barberoId, fecha: input.fecha }]);
+        const overlap = await enforceOverlapPolicy({
+          barberiaId, barberoId: input.barberoId, fecha: input.fecha, horaInicio: input.horaInicio, horaFin: input.horaFin,
+          forceOverlap: createOptions.forceOverlap, tx,
+        });
+        if (overlap) throw new TurnoUpdateConflictError(overlap);
+        return tx.turno.create({
+          data: {
+            barberiaId, sucursalId: activeSucursalId, clienteId: input.clienteId, barberoId: input.barberoId,
+            servicioId: input.servicioId, fecha: new Date(input.fecha), horaInicio: input.horaInicio, horaFin: input.horaFin,
+            estado: input.estado, estadoAtencion, estadoCobro, precioEstimado: input.precioEstimado || servicio.precio,
+            precioFinal: input.precioFinal || null, observaciones: input.observaciones || null,
+          },
+          include: turnoWithRelationsInclude,
+        });
+      });
+    } catch (error) {
+      if (error instanceof TurnoUpdateConflictError) return reply.code(error.statusCode).send(error.payload);
+      throw error;
+    }
 
     if (turno.estado === 'CONFIRMADO') {
       void sendAppointmentConfirmedEmail({

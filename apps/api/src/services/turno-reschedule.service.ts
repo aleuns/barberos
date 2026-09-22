@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { DEFAULT_PUBLIC_BOOKING_AVAILABILITY } from '../lib/public-booking';
 import { prisma } from '../lib/prisma';
 import { deriveAtencionEstado, deriveCobroEstado } from './turno-management.service';
+import { acquireAppointmentSlotAuthorities } from './appointment-slot-authority.service';
+export { acquireAppointmentSlotAuthorities, appointmentSlotAuthorityKey, type AppointmentSlotAuthority } from './appointment-slot-authority.service';
 
 function toDayStart(value: string) {
   return new Date(`${value}T00:00:00`);
@@ -204,10 +206,12 @@ async function findOverlapConflicts(params: {
   horaInicio: string;
   horaFin: string;
   excludeId?: string;
+  tx?: Prisma.TransactionClient;
 }) {
+  const db = params.tx ?? prisma;
   const dayStart = toDayStart(params.fecha);
   const dayEnd = toDayEnd(params.fecha);
-  const turnos = await prisma.turno.findMany({
+  const turnos = await db.turno.findMany({
     where: {
       barberiaId: params.barberiaId,
       barberoId: params.barberoId,
@@ -233,8 +237,8 @@ async function findOverlapConflicts(params: {
     }));
 }
 
-async function getAppointmentOverlapPolicy(barberiaId: string) {
-  const settings = await prisma.barberiaSettings.findUnique({
+async function getAppointmentOverlapPolicy(barberiaId: string, tx?: Prisma.TransactionClient) {
+  const settings = await (tx ?? prisma).barberiaSettings.findUnique({
     where: { barberiaId },
     select: { appointmentOverlapPolicy: true },
   });
@@ -250,13 +254,14 @@ export async function enforceOverlapPolicy(params: {
   horaFin: string;
   excludeId?: string;
   forceOverlap?: boolean;
+  tx?: Prisma.TransactionClient;
 }): Promise<TurnoOverlapPayload | null> {
   const conflicts = await findOverlapConflicts(params);
   if (conflicts.length === 0) {
     return null;
   }
 
-  const policy = await getAppointmentOverlapPolicy(params.barberiaId);
+  const policy = await getAppointmentOverlapPolicy(params.barberiaId, params.tx);
   if (policy === 'ALLOW') {
     return null;
   }
@@ -277,10 +282,11 @@ export async function enforceOverlapPolicy(params: {
   };
 }
 
-export async function validateTurnoReferences(input: { barberiaId: string; clienteId: string; barberoId: string; servicioId: string }) {
+export async function validateTurnoReferences(input: { barberiaId: string; clienteId: string; barberoId: string; servicioId: string }, tx?: Prisma.TransactionClient) {
+  const db = tx ?? prisma;
   const [cliente, barbero, servicio] = await Promise.all([
-    prisma.cliente.findFirst({ where: { id: input.clienteId, barberiaId: input.barberiaId, activo: true } }),
-    prisma.barbero.findFirst({
+    db.cliente.findFirst({ where: { id: input.clienteId, barberiaId: input.barberiaId, activo: true } }),
+    db.barbero.findFirst({
       where: { id: input.barberoId, barberiaId: input.barberiaId, activo: true },
       include: {
         professionalServices: {
@@ -300,7 +306,7 @@ export async function validateTurnoReferences(input: { barberiaId: string; clien
         },
       },
     }),
-    prisma.servicio.findFirst({ where: { id: input.servicioId, barberiaId: input.barberiaId, activo: true } }),
+    db.servicio.findFirst({ where: { id: input.servicioId, barberiaId: input.barberiaId, activo: true } }),
   ]);
 
   return { cliente, barbero, servicio };
@@ -477,62 +483,33 @@ export async function validateAndApplyTurnoUpdate(params: {
   forceOverlap?: boolean;
   requireReschedulableState?: boolean;
 }) {
-  const merged = mergeTurnoPatch({
-    current: params.current,
-    patch: params.patch,
-    activeSucursalId: params.activeSucursalId,
-    scopedBarberoId: params.scopedBarberoId,
+  const initiallyMerged = mergeTurnoPatch({
+    current: params.current, patch: params.patch, activeSucursalId: params.activeSucursalId, scopedBarberoId: params.scopedBarberoId,
   });
-
-  if (params.requireReschedulableState) {
-    assertTurnoCanBeRescheduled(params.current);
-  }
-
-  validateTimeRange({ horaInicio: merged.horaInicio, horaFin: merged.horaFin });
-
-  const { cliente, barbero, servicio } = await validateTurnoReferences({
-    barberiaId: params.barberiaId,
-    clienteId: merged.clienteId,
-    barberoId: merged.barberoId,
-    servicioId: merged.servicioId,
+  return prisma.$transaction(async (tx) => {
+    await acquireAppointmentSlotAuthorities(tx, [
+      { barberiaId: params.barberiaId, barberoId: params.current.barberoId, fecha: formatLocalDateInputValue(params.current.fecha) },
+      { barberiaId: params.barberiaId, barberoId: initiallyMerged.barberoId, fecha: initiallyMerged.fecha },
+    ]);
+    const current = await tx.turno.findFirst({
+      where: { id: params.current.id, barberiaId: params.barberiaId, barberoId: params.scopedBarberoId ?? undefined },
+      select: turnoCurrentSelect,
+    });
+    if (!current) throw new TurnoUpdateValidationError('El turno ya no está disponible para actualizar.');
+    const merged = mergeTurnoPatch({ current, patch: params.patch, activeSucursalId: params.activeSucursalId, scopedBarberoId: params.scopedBarberoId });
+    if (params.requireReschedulableState) assertTurnoCanBeRescheduled(current);
+    validateTimeRange({ horaInicio: merged.horaInicio, horaFin: merged.horaFin });
+    const { cliente, barbero, servicio } = await validateTurnoReferences({
+      barberiaId: params.barberiaId, clienteId: merged.clienteId, barberoId: merged.barberoId, servicioId: merged.servicioId,
+    }, tx);
+    if (!cliente || !barbero || !servicio) throw new TurnoUpdateValidationError(buildInvalidTurnoReferenceMessage({ cliente, barbero, servicio }));
+    assertTurnoFitsBarberoConfiguration({ fecha: merged.fecha, horaInicio: merged.horaInicio, horaFin: merged.horaFin, servicioId: merged.servicioId, barbero });
+    const overlap = await enforceOverlapPolicy({
+      barberiaId: params.barberiaId, barberoId: merged.barberoId, fecha: merged.fecha, horaInicio: merged.horaInicio, horaFin: merged.horaFin,
+      excludeId: current.id, forceOverlap: params.forceOverlap, tx,
+    });
+    if (overlap) throw new TurnoUpdateConflictError(overlap);
+    const turno = await applyTurnoUpdate({ tx, turnoId: current.id, current, input: merged });
+    return { current, merged, turno, didOperationalRescheduleOccur: didOperationalRescheduleOccur(current, turno) };
   });
-
-  if (!cliente || !barbero || !servicio) {
-    throw new TurnoUpdateValidationError(buildInvalidTurnoReferenceMessage({ cliente, barbero, servicio }));
-  }
-
-  assertTurnoFitsBarberoConfiguration({
-    fecha: merged.fecha,
-    horaInicio: merged.horaInicio,
-    horaFin: merged.horaFin,
-    servicioId: merged.servicioId,
-    barbero,
-  });
-
-  const overlap = await enforceOverlapPolicy({
-    barberiaId: params.barberiaId,
-    barberoId: merged.barberoId,
-    fecha: merged.fecha,
-    horaInicio: merged.horaInicio,
-    horaFin: merged.horaFin,
-    excludeId: params.current.id,
-    forceOverlap: params.forceOverlap,
-  });
-
-  if (overlap) {
-    throw new TurnoUpdateConflictError(overlap);
-  }
-
-  const turno = await applyTurnoUpdate({
-    turnoId: params.current.id,
-    current: params.current,
-    input: merged,
-  });
-
-  return {
-    current: params.current,
-    merged,
-    turno,
-    didOperationalRescheduleOccur: didOperationalRescheduleOccur(params.current, turno),
-  };
 }

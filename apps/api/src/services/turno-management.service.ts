@@ -1,8 +1,9 @@
 import type { Prisma } from '@prisma/client';
-import { atencionEstadoSchema, cobroEstadoSchema, turnoEstadoSchema } from '@barberos/shared';
+import { atencionEstadoSchema, cobroEstadoSchema, formatLocalDateInputValue, turnoEstadoSchema } from '@barberos/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { sendAppointmentCancelledEmail, sendAppointmentCancelledWhatsApp } from './appointment-whatsapp-notifications.service';
+import { acquireAppointmentSlotAuthorities } from './appointment-slot-authority.service';
 
 const turnoCancellationInclude = {
   cliente: true,
@@ -60,48 +61,40 @@ export async function cancelTurnoWithSideEffects(input: {
   auditAction?: string | null;
   auditMetadata?: Prisma.InputJsonValue;
 }) {
-  const current = await prisma.turno.findFirst({
-    where: {
-      id: input.turnoId,
-      barberiaId: input.barberiaId,
-    },
-    include: turnoCancellationInclude,
-  });
-
-  if (!current) {
-    return null;
-  }
-
-  const observaciones = appendObservation(current.observaciones, input.observationNote);
-  const estadoAtencion = deriveAtencionEstado('CANCELADO', current.estadoAtencion);
-  const estadoCobro = deriveCobroEstado({
-    estado: 'CANCELADO',
-    current: current.estadoCobro,
-    movimientoCajaId: current.movimientoCajaId,
-  });
-
-  const turno = await prisma.turno.update({
-    where: { id: current.id },
-    data: {
-      estado: 'CANCELADO',
-      estadoAtencion,
-      estadoCobro,
-      observaciones,
-    },
-    include: turnoCancellationInclude,
-  });
-
-  if (input.auditAction) {
-    await prisma.technicalAuditLog.create({
-      data: {
-        actorUserId: input.requestedByUserId ?? null,
-        action: input.auditAction,
-        entityType: 'Turno',
-        entityId: turno.id,
-        metadataJson: input.auditMetadata,
-      },
+  const outcome = await prisma.$transaction(async (tx) => {
+    const current = await tx.turno.findFirst({
+      where: { id: input.turnoId, barberiaId: input.barberiaId },
+      include: turnoCancellationInclude,
     });
-  }
+    if (!current) return null;
+    await acquireAppointmentSlotAuthorities(tx, [{
+      barberiaId: input.barberiaId,
+      barberoId: current.barberoId,
+      fecha: formatLocalDateInputValue(current.fecha),
+    }]);
+    const observaciones = appendObservation(current.observaciones, input.observationNote);
+    const estadoAtencion = deriveAtencionEstado('CANCELADO', current.estadoAtencion);
+    const estadoCobro = deriveCobroEstado({ estado: 'CANCELADO', current: current.estadoCobro, movimientoCajaId: current.movimientoCajaId });
+    const turno = await tx.turno.update({
+      where: { id: current.id },
+      data: { estado: 'CANCELADO', estadoAtencion, estadoCobro, observaciones },
+      include: turnoCancellationInclude,
+    });
+    if (input.auditAction) {
+      await tx.technicalAuditLog.create({
+        data: {
+          actorUserId: input.requestedByUserId ?? null,
+          action: input.auditAction,
+          entityType: 'Turno',
+          entityId: turno.id,
+          metadataJson: input.auditMetadata,
+        },
+      });
+    }
+    return { current, turno };
+  });
+  if (!outcome) return null;
+  const { current, turno } = outcome;
 
   if (current.estado !== 'CANCELADO') {
     void sendAppointmentCancelledEmail({

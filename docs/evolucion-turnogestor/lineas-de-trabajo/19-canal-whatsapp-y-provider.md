@@ -2,7 +2,7 @@
 
 ## Revisión vigente — 2026-09-22
 
-La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. Veredicto **NO-GO multicanal completo**: R1 ya cerca la transición inbound WAHA ACCOUNT, pero permanecen escritores de agenda fuera del lock público, notificaciones/recordatorios legacy, operación UNKNOWN sin UI y la carrera de toma humana con transporte ya iniciado. R1 persiste un resultado único por webhook y confirma por CAS de lease, sin incluir HTTP de proveedor en la transacción.
+La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. Veredicto **NO-GO multicanal completo**: R1 ya cerca la transición inbound WAHA ACCOUNT y R2 unifica la exclusión de agenda también para el recorrido conversacional/WhatsApp a través de public booking. Permanecen notificaciones/recordatorios legacy, operación UNKNOWN sin UI y la carrera de toma humana con transporte ya iniciado. R1 persiste un resultado único por webhook y confirma por CAS de lease, sin incluir HTTP de proveedor en la transacción.
 
 HMAC configurado es obligatorio sin fallback; la API key es saliente y la compatibilidad entrante queda aislada. Recovery es controlable con `CONVERSATION_RECOVERY_ENABLED`, desactivado por defecto en tests. El nuevo servicio no implementa templates Meta; ninguna metadata habilita ese transporte fuera de ventana. Las dos rutas de notificación aún no equivalen a una confirmación semántica única.
 
