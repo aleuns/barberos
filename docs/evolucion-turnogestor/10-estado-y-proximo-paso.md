@@ -1,8 +1,16 @@
 # Estado y próximo paso
 
-Última actualización: 2026-09-09
+Última actualización: 2026-09-22
 
-## Checkpoint activo: efectos de reserva idempotentes
+## Checkpoint activo: R1 de auditoría conversacional cerrado localmente; GO global pendiente
+
+La revisión actual está en el [informe de auditoría final](./relevamientos/2026-09-11-auditoria-final-conversacional.md). Los diez cortes previos existen como commits locales hasta `6591b53`; R1 agrega fencing de la transición inbound WAHA ACCOUNT, sin push ni deploy. La verificación de migraciones pasó desde cero y desde `b514395` con fixtures, sin drift y con preservación de datos. La nueva regresión R1 aprobó 5/5, el lote R1/recovery/webhook 29/29 y el control combinado de conversaciones y WAHA 19/19. La API completa histórica terminó con 709 tests: 645 aprobados, 64 fallidos, ninguno omitido, exit 1; las pruebas web históricas terminaron 47/49, exit 1. Esos fallos preexistentes se mantienen fuera del corte. Build API y `git diff --check` aprobaron.
+
+El veredicto de arquitectura completa permanece **NO-GO** por R2–R5. No existen cuentas reales, según el usuario. Las afirmaciones históricas de piloto operable y templates configurables de PR8/PR10 quedan corregidas por la auditoría: falta operación UNKNOWN en inbox y el notificador nuevo todavía no envía templates. No habilitar clientes reales basándose en los resúmenes previos.
+
+R1 se cierra en un commit local exclusivo. Los cambios restantes de la auditoría continúan sin stage y los dos documentos ajenos se preservan fuera del commit. Siguiente paso: cerrar R2–R5 y resolver en alcance separado los fallos preexistentes antes de habilitar el piloto.
+
+## Registro histórico de los cortes anteriores
 
 Se cerró el diagnóstico local de arquitectura multicanal sobre `b5143953ccc168201fb78324b87f02bdab251e1e`; está documentado en el [relevamiento fechado](./relevamientos/2026-09-08-arquitectura-conversacional-multicanal.md). El análisis comprobó flujos de landing, WAHA, Meta e inbox, pero no validó producción.
 

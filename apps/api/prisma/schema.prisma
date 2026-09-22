@@ -2035,6 +2035,7 @@ model AppointmentNotificationIntent {
   status             String   @default("PENDING")
   textBody           String?
   externalMessageId  String?
+  conversationMessageId String?              @unique
   attemptCount       Int      @default(0)
   nextAttemptAt      DateTime?
   leaseOwner         String?
@@ -2046,8 +2047,11 @@ model AppointmentNotificationIntent {
   turno              Turno    @relation(fields: [turnoId], references: [id], onDelete: Cascade)
   barberia           Barberia @relation(fields: [barberiaId], references: [id], onDelete: Cascade)
   whatsappChannel    WhatsAppChannel? @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
+  conversationMessage   ConversationMessage? @relation(fields: [conversationMessageId], references: [id], onDelete: SetNull)
 
   @@index([barberiaId, status, nextAttemptAt])
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
   @@index([turnoId, eventType])
 }
 
@@ -2069,6 +2073,7 @@ model BookingOperation {
   turno        Turno?                  @relation(fields: [turnoId], references: [id], onDelete: SetNull)
 
   @@unique([barberiaId, origin, operationKey])
+  @@index([status, leaseExpiresAt])
   @@index([cuentaId, createdAt])
   @@index([turnoId])
 }
@@ -2808,6 +2813,7 @@ model ConversationMessage {
   createdAt         DateTime                    @default(now())
   thread            ConversationThread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
   deliveries        ConversationOutboundDelivery[]
+  appointmentNotificationIntent AppointmentNotificationIntent?
 
   @@index([threadId, createdAt])
   @@index([channel, provider, createdAt])
@@ -2843,8 +2849,10 @@ model CommunicationWebhookEvent {
   createdAt        DateTime                             @default(now())
   updatedAt        DateTime                             @updatedAt
   whatsappChannel  WhatsAppChannel?                     @relation(fields: [whatsappChannelId], references: [id], onDelete: SetNull)
+  inboundApplication  ConversationInboundApplication?
 
   @@index([channel, provider, receivedAt])
+  @@index([processingStatus, receivedAt])
   @@index([processingStatus, nextAttemptAt])
   @@index([processingStatus, leaseExpiresAt])
   @@index([providerEventId])
@@ -2852,6 +2860,25 @@ model CommunicationWebhookEvent {
   @@index([phoneNumberId, receivedAt])
 }
 
+/// Durable local outcome of one inbound webhook event. Its unique event link is
+/// the fence that prevents recovery from interpreting the same inbound twice.
+model ConversationInboundApplication {
+  id                 String                    @id @default(cuid())
+  webhookEventId     String                    @unique
+  status             String                    @default("APPLYING")
+  threadId           String?
+  inboundMessageId   String?
+  outboundMessageId  String?
+  outboundDeliveryId String?
+  resultJson         Json?
+  appliedAt          DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  webhookEvent       CommunicationWebhookEvent @relation(fields: [webhookEventId], references: [id], onDelete: Cascade)
+
+  @@index([status, updatedAt])
+  @@index([threadId, createdAt])
+}
 
 model ConversationOutboundDelivery {
   id               String                     @id @default(cuid())

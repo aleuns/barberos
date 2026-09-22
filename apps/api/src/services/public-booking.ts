@@ -10,7 +10,8 @@ import { createAppointmentRequestNotifications, createAppointmentRequestUpdatedN
 import { issuePublicBookingCustomerPortalToken } from './public-booking-access';
 import { assertTurnoFitsBarberoConfiguration, enforceOverlapPolicy, validateTurnoReferences } from './turno-reschedule.service';
 import { getActiveTenantAccountWhatsAppChannel } from './whatsapp-channel.service';
-import { enqueueAndDeliverAppointmentNotification } from './appointment-notification-orchestrator.service';
+import { createAppointmentNotificationIntent } from './appointment-notification-orchestrator.service';
+import { completeBookingOperation, withBookingOperation } from './booking-operation.service';
 
 type LoadedPublicLanding = NonNullable<Awaited<ReturnType<typeof loadPublicLandingContext>>>;
 
@@ -20,74 +21,14 @@ function buildBookingOperationFingerprint(input: Record<string, unknown>) {
   return crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 
-function bookingOperationConflict() {
-  const conflict = new Error('La clave de operación fue reutilizada con datos diferentes.');
-  conflict.name = 'BOOKING_OPERATION_PAYLOAD_MISMATCH';
-  return conflict;
-}
-
 function bookingSlotUnavailable() {
   const unavailable = new Error('El horario solicitado ya no está disponible.');
   unavailable.name = 'BOOKING_SLOT_UNAVAILABLE';
   return unavailable;
 }
 
-async function claimBookingOperation(input: {
-  cuentaId: string;
-  barberiaId: string;
-  operationKey: string;
-  origin: string;
-  fingerprint: string;
-}) {
-  try {
-    return await prisma.bookingOperation.create({ data: { ...input, leaseOwner: crypto.randomUUID(), leaseExpiresAt: new Date(Date.now() + 60_000) } });
-  } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
-      throw error;
-    }
-
-    const existing = await prisma.bookingOperation.findUniqueOrThrow({
-      where: {
-        barberiaId_origin_operationKey: {
-          barberiaId: input.barberiaId,
-          origin: input.origin,
-          operationKey: input.operationKey,
-        },
-      },
-    });
-    if (existing.fingerprint !== input.fingerprint) {
-      throw bookingOperationConflict();
-    }
-    if (existing.status === BookingOperationStatus.PROCESSING && (!existing.leaseExpiresAt || existing.leaseExpiresAt < new Date())) {
-      // Pre-lease rows have no live owner and are therefore safely recoverable.
-      const leaseOwner = crypto.randomUUID();
-      const claimed = await prisma.bookingOperation.updateMany({ where: { id: existing.id, status: BookingOperationStatus.PROCESSING, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] }, data: { leaseOwner, leaseExpiresAt: new Date(Date.now() + 60_000) } });
-      if (claimed.count === 1) return prisma.bookingOperation.findUniqueOrThrow({ where: { id: existing.id } });
-    }
-    return existing;
-  }
-}
-
 async function acquireBookingLock(tx: Prisma.TransactionClient, key: string) {
   await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
-}
-
-async function loadLockedBookingOperation(tx: Prisma.TransactionClient, input: {
-  id: string;
-  fingerprint: string;
-  lockKey: string;
-}) {
-  await acquireBookingLock(tx, input.lockKey);
-  const operation = await tx.bookingOperation.findUniqueOrThrow({ where: { id: input.id } });
-  if (operation.fingerprint !== input.fingerprint) {
-    throw bookingOperationConflict();
-  }
-  return operation;
-}
-
-async function completeBookingOperation(tx: Prisma.TransactionClient, id: string, leaseOwner: string | null, data: { turnoId?: string | null; status: BookingOperationStatus }) {
-  const result = await tx.bookingOperation.updateMany({ where: { id, status: BookingOperationStatus.PROCESSING, leaseOwner }, data: { ...data, leaseOwner: null, leaseExpiresAt: null } });
-  if (result.count !== 1) throw new Error('BOOKING_OPERATION_LEASE_LOST');
 }
 
 async function revalidateProfessionalSlot(tx: Prisma.TransactionClient, params: {
@@ -267,7 +208,7 @@ function formatPublicBookingHandoffTime(value: Date) {
   }).format(value);
 }
 
-function resolveLandingBookingTimezone(landing: LoadedPublicLanding, _branch?: Pick<Sucursal, 'id'> | null): string {
+export function resolveLandingBookingTimezone(landing: LoadedPublicLanding, _branch?: Pick<Sucursal, 'id'> | null): string {
   return resolveBookingTimezone(
     landing.barberia.cuenta ? { countryCode: landing.barberia.cuenta.countryCode } : null,
     { pais: landing.barberia.pais },
@@ -1261,13 +1202,6 @@ export async function confirmPublicAutoBooking(params: {
     acceptsMarketingNotifications: params.acceptsMarketingNotifications,
     preferredChannel: params.preferredChannel ?? null,
   });
-  const operation = await claimBookingOperation({
-    cuentaId: params.landing.barberia.cuenta!.id,
-    barberiaId: params.landing.barberiaId,
-    operationKey,
-    origin: operationOrigin,
-    fingerprint: operationFingerprint,
-  });
 
   const settings = extractSettings(params.landing.barberia.settings);
   const hold = await prisma.publicBookingHold.findFirst({
@@ -1306,12 +1240,10 @@ export async function confirmPublicAutoBooking(params: {
   }
 
   const selectedServicesNote = buildSelectedServicesNote(selection.services);
-  const outcome = await prisma.$transaction(async (tx) => {
-    const lockedOperation = await loadLockedBookingOperation(tx, {
-      id: operation.id,
-      fingerprint: operationFingerprint,
-      lockKey: `booking-operation:${params.landing.barberiaId}:${operationOrigin}:${operationKey}`,
-    });
+  const outcome = await withBookingOperation({
+    cuentaId: params.landing.barberia.cuenta!.id, barberiaId: params.landing.barberiaId,
+    origin: operationOrigin, operationKey, fingerprint: operationFingerprint,
+  }, async (tx, lockedOperation) => {
     if (isCompletedBookingOperation(lockedOperation.status)) {
       if (lockedOperation.status === BookingOperationStatus.SLOT_UNAVAILABLE || !lockedOperation.turnoId) {
         return { kind: 'SLOT_UNAVAILABLE' as const };
@@ -1340,7 +1272,7 @@ export async function confirmPublicAutoBooking(params: {
       horaFin,
       capacity: hold.barber.maxSimultaneousAppointments,
     })) {
-      await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { status: BookingOperationStatus.SLOT_UNAVAILABLE });
+      await completeBookingOperation(tx, lockedOperation, { status: BookingOperationStatus.SLOT_UNAVAILABLE });
       return { kind: 'SLOT_UNAVAILABLE' as const };
     }
 
@@ -1394,14 +1326,14 @@ export async function confirmPublicAutoBooking(params: {
     await tx.publicBookingHold.update({
       where: { id: hold.id }, data: { status: 'CONFIRMED', confirmedAt: new Date(), customerId: cliente.id },
     });
-    await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { turnoId: turno.id, status: BookingOperationStatus.CONFIRMED });
+    await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: 'BOOKING_CONFIRMED', version: `${operationOrigin}:${operationKey}` }, tx);
+    await completeBookingOperation(tx, lockedOperation, { turnoId: turno.id, status: BookingOperationStatus.CONFIRMED });
     return { kind: 'CREATED' as const, result: { cliente, turno, venta, portalAccess } };
   });
 
   if (outcome.kind === 'SLOT_UNAVAILABLE') {
     throw bookingSlotUnavailable();
   }
-  if (outcome.kind === 'CREATED') void enqueueAndDeliverAppointmentNotification({ turnoId: outcome.result.turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: 'BOOKING_CONFIRMED', version: `${operationOrigin}:${operationKey}` });
   return { hold, branch, service, result: outcome.result, replayed: outcome.kind === 'REPLAY' };
 }
 
@@ -1423,8 +1355,11 @@ export async function createPublicPendingBooking(params: {
   estado?: 'PENDIENTE' | 'CONFIRMADO';
   operationKey?: string | null;
   operationOrigin?: string | null;
+  transaction?: Prisma.TransactionClient;
 }) {
-  await runPublicBookingMaintenance();
+  // A fenced inbound transition already owns its transaction. Maintenance is
+  // unrelated to that intent and must not escape it through the global client.
+  if (!params.transaction) await runPublicBookingMaintenance();
   const normalizedCustomerPhone = validatePublicCustomerPhone(params.customerPhone);
   const normalizedCustomerEmail = normalizeCustomerEmail(params.customerEmail);
   const operationKey = params.operationKey?.trim() || crypto.randomUUID();
@@ -1438,10 +1373,7 @@ export async function createPublicPendingBooking(params: {
     acceptsMarketingNotifications: params.acceptsMarketingNotifications, preferredChannel: params.preferredChannel ?? null,
     anyBarber: params.anyBarber === true,
   });
-  const operation = await claimBookingOperation({
-    cuentaId: params.landing.barberia.cuenta!.id, barberiaId: params.landing.barberiaId,
-    operationKey, origin: operationOrigin, fingerprint: operationFingerprint,
-  });
+
   const bookingTimezone = resolveLandingBookingTimezone(params.landing);
   const availability = await getPublicAvailability({
     landing: params.landing, date: formatLocalDateInputValueForTimezone(params.requestedStartsAt, bookingTimezone),
@@ -1458,11 +1390,10 @@ export async function createPublicPendingBooking(params: {
     ? availability.professionals.find((professional) => professional.professionalId === slot.professionalId)?.maxSimultaneousAppointments ?? 1
     : 1;
 
-  const outcome = await prisma.$transaction(async (tx) => {
-    const lockedOperation = await loadLockedBookingOperation(tx, {
-      id: operation.id, fingerprint: operationFingerprint,
-      lockKey: `booking-operation:${params.landing.barberiaId}:${operationOrigin}:${operationKey}`,
-    });
+  const outcome = await withBookingOperation({
+    cuentaId: params.landing.barberia.cuenta!.id, barberiaId: params.landing.barberiaId,
+    origin: operationOrigin, operationKey, fingerprint: operationFingerprint,
+  }, async (tx, lockedOperation) => {
     if (isCompletedBookingOperation(lockedOperation.status)) {
       if (lockedOperation.status === BookingOperationStatus.SLOT_UNAVAILABLE || !lockedOperation.turnoId) {
         return { kind: 'SLOT_UNAVAILABLE' as const };
@@ -1474,7 +1405,7 @@ export async function createPublicPendingBooking(params: {
       barberiaId: params.landing.barberiaId, sucursalId: availability.branch.id, barberoId: slot?.professionalId ?? '',
       fecha: bookingDate, horaInicio, horaFin, capacity,
     })) {
-      await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { status: BookingOperationStatus.SLOT_UNAVAILABLE });
+      await completeBookingOperation(tx, lockedOperation, { status: BookingOperationStatus.SLOT_UNAVAILABLE });
       return { kind: 'SLOT_UNAVAILABLE' as const };
     }
     const cliente = await upsertPublicClient(tx, {
@@ -1505,13 +1436,13 @@ export async function createPublicPendingBooking(params: {
         serviceName: availability.service.name, barberName: slot.professionalName, startsAt: params.requestedStartsAt,
       });
     }
-    await completeBookingOperation(tx, lockedOperation.id, lockedOperation.leaseOwner, { turnoId: turno.id, status: turno.estado === 'CONFIRMADO' ? BookingOperationStatus.CONFIRMED : BookingOperationStatus.PENDING_APPROVAL });
+    await createAppointmentNotificationIntent({ turnoId: turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: turno.estado === 'CONFIRMADO' ? 'BOOKING_CONFIRMED' : 'BOOKING_PENDING_APPROVAL', version: `${operationOrigin}:${operationKey}` }, tx);
+    await completeBookingOperation(tx, lockedOperation, { turnoId: turno.id, status: turno.estado === 'CONFIRMADO' ? BookingOperationStatus.CONFIRMED : BookingOperationStatus.PENDING_APPROVAL });
     return { kind: 'CREATED' as const, result: { cliente, turno, portalAccess } };
-  });
+  }, params.transaction);
   if (outcome.kind === 'SLOT_UNAVAILABLE') {
     throw bookingSlotUnavailable();
   }
-  if (outcome.kind === 'CREATED') void enqueueAndDeliverAppointmentNotification({ turnoId: outcome.result.turno.id, barberiaId: params.landing.barberiaId, cuentaId: params.landing.barberia.cuenta!.id, event: outcome.result.turno.estado === 'CONFIRMADO' ? 'BOOKING_CONFIRMED' : 'BOOKING_PENDING_APPROVAL', version: `${operationOrigin}:${operationKey}` });
   return { availability, result: outcome.result, replayed: outcome.kind === 'REPLAY' };
 }
 

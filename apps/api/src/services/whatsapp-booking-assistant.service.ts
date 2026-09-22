@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ConversationModeType, Prisma, WhatsAppBookingSessionSource, WhatsAppBookingSessionState, type WhatsAppBookingSession } from '@prisma/client';
-import { DEFAULT_BUSINESS_TIME_ZONE, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
+import { DEFAULT_BUSINESS_TIME_ZONE, formatLocalDateInputValueForTimezone, formatLocalTimeInputValueForTimezone, getLocalDateString, normalizeInternationalPhone, normalizeWhatsappPhone } from '@barberos/shared';
 import { normalizePhone } from '../lib/phone';
 import { prisma } from '../lib/prisma';
 import { createAppointmentRequestUpdatedNotifications, createWhatsAppAssistantHandoffNotifications } from './notifications';
@@ -12,6 +13,7 @@ import {
   isPublishedLanding,
   loadPublicLandingContext,
   resolveBranchRequirement,
+  resolveLandingBookingTimezone,
   resolveProfessionalCandidates,
   resolveServicesForLanding,
   resolveVisibleBranches,
@@ -24,6 +26,16 @@ const DATE_OPTION_PAGE_SIZE = 3;
 const SLOT_OPTION_PAGE_SIZE = 5;
 const ACTIVE_FUTURE_PUBLIC_BOOKING_REQUEST_STATUSES = ['WAITING_WHATSAPP_CONFIRMATION', 'PENDING', 'APPROVED'] as const;
 const sourceCodePattern = /\b(?:origen|source|c[oó]digo\s+de\s+origen)[:\s-]*(LANDING_WHATSAPP|CTWA_AD|ORGANIC_WHATSAPP)\b/i;
+const assistantTransactionStorage = new AsyncLocalStorage<Prisma.TransactionClient>();
+
+function assistantDb(): Prisma.TransactionClient {
+  return assistantTransactionStorage.getStore() ?? (prisma as unknown as Prisma.TransactionClient);
+}
+
+async function withAssistantTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) {
+  const transaction = assistantTransactionStorage.getStore();
+  return transaction ? operation(transaction) : prisma.$transaction(operation);
+}
 
 type AssistantCommand = 'BOOK' | 'MANAGE' | 'MENU' | 'HANDOFF' | 'CANCEL' | 'NONE';
 
@@ -96,6 +108,7 @@ type HandleAccountWhatsAppBookingAssistantInput = {
   displayName: string | null;
   text: string | null;
   occurredAt: Date;
+  transaction?: Prisma.TransactionClient;
 };
 
 function addMinutes(date: Date, minutes: number) {
@@ -999,7 +1012,7 @@ async function loadExistingBookingActionTarget(params: {
   barberiaId: string;
   booking: ExistingFutureBookingSummary;
 }) {
-  const turno = await prisma.turno.findFirst({
+  const turno = await assistantDb().turno.findFirst({
         where: {
           id: params.booking.turnoId,
           barberiaId: params.barberiaId,
@@ -1049,6 +1062,7 @@ async function cancelExistingBookingDirectly(params: {
     operationKey: params.operationKey ?? `whatsapp-cancel:${params.booking.turnoId}`,
     origin: params.origin ?? 'WHATSAPP_ACCOUNT', actorUserId: params.requestedByUserId,
     allowedClienteId: target.customerId, reason: 'Cancelado por el cliente desde WhatsApp ACCOUNT.',
+    transaction: assistantTransactionStorage.getStore(),
   });
 }
 
@@ -1060,7 +1074,7 @@ async function recordBookingStartDecision(params: {
   action: 'SHOW_EXISTING_BOOKING_MENU' | 'START_NEW_BOOKING' | 'ASK_RESUME_ACTIVE_SESSION';
   bypassExistingBooking?: boolean;
 }) {
-  await prisma.technicalAuditLog.create({
+  await assistantDb().technicalAuditLog.create({
     data: {
       action: 'WHATSAPP_BOOKING_START_DECISION',
       entityType: 'WhatsAppBookingSession',
@@ -1312,7 +1326,7 @@ async function findExistingFutureBooking(params: {
     .filter((value): value is string => Boolean(value));
   const turnoIdentityFilters: Prisma.TurnoWhereInput[] = [];
 
-  const thread = await prisma.conversationThread.findUnique({
+  const thread = await assistantDb().conversationThread.findUnique({
     where: { id: params.threadId },
     select: {
       participantPhone: true,
@@ -1362,7 +1376,7 @@ async function findExistingFutureBooking(params: {
     };
   }
 
-  const turnos = await prisma.turno.findMany({
+  const turnos = await assistantDb().turno.findMany({
     where: {
       barberiaId: params.barberiaId,
       estado: { notIn: ['CANCELADO', 'NO_ASISTIO'] },
@@ -1494,7 +1508,7 @@ async function recordBookingSessionObservability(params: {
   abandonedBeforeConfirmation: boolean;
   metadata?: Record<string, unknown>;
 }) {
-  await prisma.technicalAuditLog.create({
+  await assistantDb().technicalAuditLog.create({
     data: {
       action: 'WHATSAPP_BOOKING_SESSION_TRANSITION',
       entityType: 'WhatsAppBookingSession',
@@ -1545,7 +1559,7 @@ function extractStateUpdateValue(value: unknown, fallback: WhatsAppBookingSessio
 
 async function expireBookingSession(session: WhatsAppBookingSession, occurredAt: Date) {
   const expirationReason = resolveSessionExpirationReason(session);
-  const updatedSession = await prisma.whatsAppBookingSession.update({
+  const updatedSession = await assistantDb().whatsAppBookingSession.update({
     where: { id: session.id },
     data: {
       state: WhatsAppBookingSessionState.EXPIRED,
@@ -1853,6 +1867,7 @@ async function createTurnoFromAssistantSession(params: {
     estado: params.estado ?? 'PENDIENTE',
     operationKey: params.input.inboundMessageId,
     operationOrigin: `WHATSAPP_ACCOUNT:${params.input.whatsappChannelId}`,
+    transaction: assistantTransactionStorage.getStore(),
   });
 
   return result;
@@ -1902,7 +1917,7 @@ function resolveOptionSelection(text: string, options: AssistantOption[]) {
 }
 
 async function loadAssistantMenuContext(barberiaId: string) {
-  const barberia = await prisma.barberia.findUnique({
+  const barberia = await assistantDb().barberia.findUnique({
     where: { id: barberiaId },
     select: {
       nombre: true,
@@ -1939,7 +1954,7 @@ async function loadAssistantMenuContext(barberiaId: string) {
 }
 
 async function loadAssistantFlowContext(barberiaId: string) {
-  const landingConfig = await prisma.landingConfig.findUnique({
+  const landingConfig = await assistantDb().landingConfig.findUnique({
     where: { barberiaId },
     select: {
       slug: true,
@@ -2028,7 +2043,7 @@ async function handoffToSalon(params: {
   input: HandleAccountWhatsAppBookingAssistantInput;
   messagePreview: string;
 }) {
-  const handoff = await prisma.$transaction(async (tx) => {
+  const handoff = await withAssistantTransaction(async (tx) => {
     const claimed = await tx.whatsAppBookingSession.updateMany({
       where: {
         id: params.session.id,
@@ -2082,7 +2097,7 @@ async function handoffToSalon(params: {
   });
 
   if (handoff.transitioned) {
-    await createWhatsAppAssistantHandoffNotifications(prisma, {
+    await createWhatsAppAssistantHandoffNotifications(assistantDb(), {
       barberiaId: params.input.barberiaId,
       cuentaId: params.input.accountId,
       sessionId: params.session.id,
@@ -2105,7 +2120,7 @@ export async function returnAccountWhatsAppBookingSessionToBot(input: {
   threadId: string;
   occurredAt: Date;
 }) {
-  const session = await prisma.whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
+  const session = await assistantDb().whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
   if (!session) {
     return { session: null, resumed: false, restarted: false };
   }
@@ -2198,7 +2213,7 @@ function buildProfessionalPrompt(context: AssistantFlowContext, sucursalId: stri
 }
 
 async function updateSessionState(sessionId: string, data: Prisma.WhatsAppBookingSessionUpdateInput) {
-  const currentSession = await prisma.whatsAppBookingSession.findUniqueOrThrow({ where: { id: sessionId } });
+  const currentSession = await assistantDb().whatsAppBookingSession.findUniqueOrThrow({ where: { id: sessionId } });
   const nextState = extractStateUpdateValue(data.state, currentSession.state);
   const nextSelectedSlotStart = Object.prototype.hasOwnProperty.call(data, 'selectedSlotStart')
     ? extractDateUpdateValue(data.selectedSlotStart, currentSession.selectedSlotStart)
@@ -2210,7 +2225,7 @@ async function updateSessionState(sessionId: string, data: Prisma.WhatsAppBookin
     ? extractDateUpdateValue(data.lastInboundAt, currentSession.lastInboundAt)
     : currentSession.lastInboundAt;
 
-  return prisma.whatsAppBookingSession.update({
+  return assistantDb().whatsAppBookingSession.update({
     where: { id: sessionId },
     data: {
       ...data,
@@ -2239,7 +2254,7 @@ function buildHandledResponse(params: {
 }
 
 async function startBookingFlow(params: { sessionId: string; occurredAt: Date; context: AssistantFlowContext }) {
-  const existingSession = await prisma.whatsAppBookingSession.findUnique({ where: { id: params.sessionId } });
+  const existingSession = await assistantDb().whatsAppBookingSession.findUnique({ where: { id: params.sessionId } });
   const initialBranch = resolveBranchRequirement(params.context.landing, null);
 
   if (!initialBranch) {
@@ -2304,7 +2319,14 @@ async function startBookingFlow(params: { sessionId: string; occurredAt: Date; c
 }
 
 export async function handleAccountWhatsAppBookingAssistantInbound(input: HandleAccountWhatsAppBookingAssistantInput) {
-  const thread = await prisma.conversationThread.findUnique({
+  if (input.transaction) {
+    return assistantTransactionStorage.run(input.transaction, () => handleAccountWhatsAppBookingAssistantInboundInTransaction(input));
+  }
+  return handleAccountWhatsAppBookingAssistantInboundInTransaction(input);
+}
+
+async function handleAccountWhatsAppBookingAssistantInboundInTransaction(input: HandleAccountWhatsAppBookingAssistantInput) {
+  const thread = await assistantDb().conversationThread.findUnique({
     where: { id: input.threadId },
     select: { mode: true },
   });
@@ -2316,7 +2338,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
   // not mutate a booking session merely because a new inbound arrived while a
   // human owns (or has resolved) the conversation.
   if (isHumanAttentionThreadMode(thread.mode)) {
-    const pausedSession = await prisma.whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
+    const pausedSession = await assistantDb().whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
     if (pausedSession) {
       return buildHandledResponse({
         sessionId: pausedSession.id,
@@ -2340,7 +2362,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     phoneNumber: input.phoneNumber,
   });
 
-  const foundSession = await prisma.whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
+  const foundSession = await assistantDb().whatsAppBookingSession.findUnique({ where: { threadId: input.threadId } });
   const existingSession = foundSession && isSessionExpired(foundSession, input.occurredAt)
     ? await expireBookingSession(foundSession, input.occurredAt)
     : foundSession;
@@ -2359,7 +2381,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     ? existingSession?.customerName
     : input.displayName;
 
-  const session = await prisma.whatsAppBookingSession.upsert({
+  const session = await assistantDb().whatsAppBookingSession.upsert({
     where: { threadId: input.threadId },
     create: {
       threadId: input.threadId,
@@ -2748,14 +2770,22 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
     const existingBookingSummary = buildExistingBookingSummaryFromMetadata(sessionMetadata);
 
     if (confirmationIntent === 'CONFIRM') {
-      if (existingBookingSummary) {
-        await cancelExistingBookingDirectly({
+      const cancellation = existingBookingSummary
+        ? await cancelExistingBookingDirectly({
           barberiaId: input.barberiaId,
           accountId: input.accountId,
           booking: existingBookingSummary,
           occurredAt: input.occurredAt,
           operationKey: input.inboundMessageId,
           origin: `WHATSAPP_ACCOUNT:${input.whatsappChannelId}`,
+        })
+        : { result: 'NOT_FOUND' as const };
+      if (cancellation.result !== 'CANCELLED' && cancellation.result !== 'ALREADY_CANCELLED') {
+        return buildHandledResponse({
+          sessionId: session.id,
+          state: session.state,
+          replyText: 'No pude cancelar esa reserva. Hablá con el salón para revisar su estado antes de hacer cambios.',
+          metadata: { action: 'EXISTING_BOOKING_CANCEL_NOT_ALLOWED' },
         });
       }
 
@@ -3102,14 +3132,16 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
       if (!originalTurnoId || !session.selectedSucursalId || !session.selectedServiceId || !session.selectedProfessionalId || !session.selectedSlotStart || !session.selectedSlotEnd) {
         throw new Error('No pudimos identificar los datos necesarios para reprogramar el turno.');
       }
+      const bookingTimezone = resolveLandingBookingTimezone(bookingFlowContext.landing);
       const rescheduled = await rescheduleBookingAuthoritatively({
         cuentaId: input.accountId, barberiaId: input.barberiaId, turnoId: originalTurnoId,
         operationKey: input.inboundMessageId, origin: `WHATSAPP_ACCOUNT:${input.whatsappChannelId}`,
-        allowedClienteId: null,
+        allowedClienteId: originalBookingTarget.customerId,
         sucursalId: session.selectedSucursalId, serviceId: session.selectedServiceId, barberoId: session.selectedProfessionalId,
-        fecha: session.selectedSlotStart.toISOString().slice(0, 10), horaInicio: session.selectedSlotStart.toISOString().slice(11, 16), horaFin: session.selectedSlotEnd.toISOString().slice(11, 16),
+        fecha: formatLocalDateInputValueForTimezone(session.selectedSlotStart, bookingTimezone), horaInicio: formatLocalTimeInputValueForTimezone(session.selectedSlotStart, bookingTimezone), horaFin: formatLocalTimeInputValueForTimezone(session.selectedSlotEnd, bookingTimezone),
         estado: eligibility?.kind === 'AUTO_CONFIRM' ? 'CONFIRMADO' : 'PENDIENTE',
         reason: `Reprogramado por WhatsApp ACCOUNT. Nuevo horario: ${formatDateLabel(selectedDate)} ${timeLabel}.`,
+        transaction: assistantTransactionStorage.getStore(),
       });
       if (rescheduled.result === 'SLOT_UNAVAILABLE') {
         const resetResponse = await resetToSlotSelection({ session, context: bookingFlowContext, occurredAt: input.occurredAt,
@@ -3416,7 +3448,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
             }),
           });
 
-          await prisma.technicalAuditLog.create({
+          await assistantDb().technicalAuditLog.create({
             data: {
               action: 'WHATSAPP_BOOKING_CONFIRMATION_RESULT',
               entityType: 'WhatsAppBookingSession',
@@ -3460,7 +3492,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           createdTurnoId: result.result.turno.id,
         }),
       });
-      await prisma.technicalAuditLog.create({
+      await assistantDb().technicalAuditLog.create({
         data: {
           action: 'WHATSAPP_BOOKING_CONFIRMATION_RESULT',
           entityType: 'WhatsAppBookingSession',
@@ -3794,7 +3826,7 @@ export async function handleAccountWhatsAppBookingAssistantInbound(input: Handle
           session,
           date: selectedDate,
         });
-        await prisma.technicalAuditLog.create({
+        await assistantDb().technicalAuditLog.create({
           data: {
             action: 'WHATSAPP_BOOKING_SLOT_GENERATION',
             entityType: 'WhatsAppBookingSession',

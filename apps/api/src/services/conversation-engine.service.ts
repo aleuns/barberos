@@ -7,8 +7,8 @@ import { handleIncomingDevOpsWhatsAppCommand } from './devops.service';
 import { handleInstitutionalWhatsAppBotInbound } from './institutional-whatsapp-bot.service';
 import { systemSettingsService } from './system-settings.service';
 import { handleAccountWhatsAppBookingAssistantInbound, returnAccountWhatsAppBookingSessionToBot } from './whatsapp-booking-assistant.service';
-import { processWahaOutboundDelivery, reconcileWahaOutboundEvent } from './waha-outbound-delivery.service';
-import { claimAndProcessWebhookEvent } from './communication-webhook-recovery.service';
+import { enqueueWahaOutboundMessage, reconcileWahaOutboundEvent } from './waha-outbound-delivery.service';
+import { applyWebhookDomainTransition, claimAndProcessWebhookEvent, type WebhookLease } from './communication-webhook-recovery.service';
 import { getWhatsAppChannelById, resolveIncomingWhatsAppChannelByPhoneNumberId, resolveIncomingWhatsAppChannelByWahaSessionId, resolveOutgoingWahaRuntimeByChannelId, resolveOutgoingWhatsAppRuntimeByChannelId, updateWhatsAppChannelSessionState, WAHA_SESSION_STATES, type ResolvedWhatsAppChannel } from './whatsapp-channel.service';
 
 type IncomingWhatsAppEvent = {
@@ -441,7 +441,13 @@ export async function recordIncomingWhatsAppWebhookEvent(input: {
   wahaSessionId?: string | null;
   wahaEventName?: string | null;
 }) {
-  const dedupeKey = buildIncomingWhatsAppEventDedupeKey(input.event, input.wahaSessionId ?? undefined);
+  const namespace = `${input.provider ?? 'META_CLOUD'}:${input.wahaSessionId ?? input.event.phoneNumberId ?? input.whatsappChannelId ?? 'unresolved'}`;
+  const dedupeKey = buildIncomingWhatsAppEventDedupeKey(input.event, namespace);
+  const legacy = await prisma.communicationWebhookEvent.findFirst({ where: {
+    dedupeKey: buildIncomingWhatsAppEventDedupeKey(input.event, input.wahaSessionId ?? undefined),
+    provider: input.provider ?? 'META_CLOUD', whatsappChannelId: input.whatsappChannelId,
+  }, select: { id: true } });
+  if (legacy) return { dedupeKey, duplicate: true, recordId: legacy.id };
 
   try {
     const created = await prisma.communicationWebhookEvent.create({
@@ -597,7 +603,7 @@ export function extractIncomingWahaEvents(payload: unknown): IncomingWahaEvent[]
   const event = normalizeNullableString(root.event);
   const eventPayload = toRecord(root.payload) ?? {};
 
-  if (event === 'message') {
+  if (event === 'message' || event === 'message.any') {
     if (eventPayload.fromMe === true) {
       return [{ kind: 'status', eventType: 'WAHA_MESSAGE_ANY', externalId: normalizeNullableString(eventPayload.id), whatsappContactId: normalizeNullableString(eventPayload.to) ?? normalizeNullableString(eventPayload.from), phoneNumber: deriveWahaPhoneNumber(normalizeNullableString(eventPayload.to) ?? normalizeNullableString(eventPayload.from)), text: normalizeNullableString(eventPayload.body), status: 'OUTBOUND', occurredAt: parseWahaTimestamp(eventPayload.timestamp), actorKind: 'UNKNOWN', rawPayload: eventPayload as Prisma.InputJsonValue }];
     }
@@ -627,10 +633,11 @@ export function extractIncomingWahaEvents(payload: unknown): IncomingWahaEvent[]
       kind: 'status',
       eventType: event === 'message.ack' ? 'WAHA_MESSAGE_ACK' : buildWahaStatusEventType(event),
       externalId: normalizeNullableString(eventPayload.id),
-      whatsappContactId: normalizeNullableString(eventPayload.from),
-      phoneNumber: deriveWahaPhoneNumber(normalizeNullableString(eventPayload.from)),
+      whatsappContactId: normalizeNullableString(eventPayload.to) ?? normalizeNullableString(eventPayload.from),
+      phoneNumber: deriveWahaPhoneNumber(normalizeNullableString(eventPayload.to) ?? normalizeNullableString(eventPayload.from)),
       text: normalizeNullableString(eventPayload.body),
-      status: normalizeNullableString(eventPayload.state)
+      status: (typeof eventPayload.ack === 'number' ? String(eventPayload.ack) : normalizeNullableString(eventPayload.ack))
+        ?? normalizeNullableString(eventPayload.state)
         ?? normalizeNullableString(eventPayload.status)
         ?? event,
       occurredAt: parseWahaTimestamp(eventPayload.timestamp),
@@ -1123,8 +1130,10 @@ async function upsertConversationThread(input: ResolvedConversationContext & {
   provider: ConversationProvider;
   direction: ConversationDirection;
   occurredAt: Date;
+  transaction?: Prisma.TransactionClient;
 }) {
-  return prisma.conversationThread.upsert({
+  const db = input.transaction ?? prisma;
+  return db.conversationThread.upsert({
     where: { externalContactKey: input.externalContactKey },
     update: {
       externalContactId: input.externalContactId,
@@ -1226,7 +1235,9 @@ async function persistConversationMessage(input: {
   cuentaId: string | null;
   barberiaId: string | null;
   sucursalId: string | null;
+  transaction?: Prisma.TransactionClient;
 }) {
+  const db = input.transaction ?? prisma;
   const createData: Prisma.ConversationMessageUncheckedCreateInput = {
     threadId: input.threadId,
     channel: input.channel,
@@ -1247,18 +1258,24 @@ async function persistConversationMessage(input: {
   };
 
   if (input.externalMessageId) {
-    return prisma.conversationMessage.upsert({
-      where: { externalMessageId: input.externalMessageId },
-      update: {
-        textBody: input.textBody,
-        externalStatus: input.externalStatus,
-        payloadJson: input.payloadJson ?? undefined,
-      },
-      create: createData,
+    // Reuse historical inbound rows only inside their original thread. External IDs from
+    // another connection/provider must never select or overwrite a different tenant's history.
+    const legacy = input.direction === 'INBOUND' ? await db.conversationMessage.findFirst({
+      where: { externalMessageId: input.externalMessageId, threadId: input.threadId, provider: input.provider, direction: input.direction },
+    }) : null;
+    if (legacy) return legacy;
+    const externalMessageId = input.direction === 'INBOUND'
+      ? `${input.provider}:${input.threadId}:${input.externalMessageId}` : input.externalMessageId;
+    const message = await db.conversationMessage.upsert({
+      where: { externalMessageId }, update: {}, create: { ...createData, externalMessageId },
     });
+    if (message.threadId !== input.threadId || message.provider !== input.provider || message.direction !== input.direction) {
+      throw new Error('CONVERSATION_EXTERNAL_MESSAGE_SCOPE_CONFLICT');
+    }
+    return message;
   }
 
-  return prisma.conversationMessage.create({ data: createData });
+  return db.conversationMessage.create({ data: createData });
 }
 
 function buildConversationThreadWhere(input: {
@@ -1930,8 +1947,8 @@ function isAccountBookingWhatsAppThread(thread: {
     && thread.whatsappChannel.useCase === 'TENANT_BOOKING';
 }
 
-async function canSendAccountWhatsAppAssistantReply(threadId: string) {
-  const thread = await prisma.conversationThread.findUnique({
+async function canSendAccountWhatsAppAssistantReply(threadId: string, transaction?: Prisma.TransactionClient) {
+  const thread = await (transaction ?? prisma).conversationThread.findUnique({
     where: { id: threadId },
     select: { mode: true },
   });
@@ -2229,20 +2246,21 @@ export async function ingestWhatsAppWebhook(input: {
       continue;
     }
 
-    if (event.kind === 'status' && event.externalId) {
-      const previous = await prisma.conversationMessage.findFirst({
-        where: { externalMessageId: event.externalId, provider: 'META_CLOUD', thread: { whatsappChannelId: resolvedWhatsAppChannel?.id ?? undefined } },
-        select: { id: true, externalStatus: true },
-      });
+    if (event.kind === 'status') {
+      const previous = event.externalId && resolvedWhatsAppChannel
+        ? await prisma.conversationMessage.findFirst({
+          where: { externalMessageId: event.externalId, provider: 'META_CLOUD', direction: 'OUTBOUND', thread: { whatsappChannelId: resolvedWhatsAppChannel.id } },
+          select: { id: true, externalStatus: true },
+        }) : null;
       const statusRank: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
       if (previous) {
         const previousRank = statusRank[(previous.externalStatus ?? '').toLowerCase()] ?? 0;
         const nextRank = statusRank[(event.status ?? '').toLowerCase()] ?? 0;
-        if (nextRank >= previousRank) await prisma.conversationMessage.update({ where: { id: previous.id }, data: { externalStatus: event.status } });
-        if (webhookEvent.recordId) await prisma.communicationWebhookEvent.update({ where: { id: webhookEvent.recordId }, data: { processingStatus: CommunicationWebhookProcessingStatus.PROCESSED, processedAt: new Date() } });
-        processedEventCount += 1; processedStatusCount += 1;
-        continue;
+        if (nextRank >= previousRank) await prisma.conversationMessage.updateMany({ where: { id: previous.id, externalStatus: previous.externalStatus }, data: { externalStatus: event.status } });
       }
+      if (webhookEvent.recordId) await prisma.communicationWebhookEvent.update({ where: { id: webhookEvent.recordId }, data: { processingStatus: CommunicationWebhookProcessingStatus.PROCESSED, processedAt: new Date() } });
+      processedEventCount += 1; processedStatusCount += 1;
+      continue;
     }
 
     if (event.kind === 'account_update') {
@@ -2584,9 +2602,115 @@ export async function ingestWhatsAppWebhook(input: {
   };
 }
 
+async function applyAccountWahaInboundTransition(input: {
+  durableEventId: string;
+  lease: WebhookLease;
+  event: IncomingWahaEvent;
+  sessionId: string | null;
+  occurredAt: Date;
+  resolvedChannel: ResolvedWhatsAppChannel & { id: string; ownerType: 'ACCOUNT'; accountId: string; barberiaId: string };
+  ip?: string | null;
+  userAgent?: string | null;
+}) {
+  return applyWebhookDomainTransition({
+    ...input.lease,
+    apply: async (tx) => {
+      const context = await resolveConversationContext({
+        channel: 'WHATSAPP', provider: 'WAHA', whatsappChannelId: input.resolvedChannel.id,
+        externalContactId: input.event.whatsappContactId, phoneNumber: input.event.phoneNumber,
+        displayName: null, actorKindHint: input.event.actorKind,
+        cuentaId: input.resolvedChannel.accountId, barberiaId: input.resolvedChannel.barberiaId,
+      });
+      const thread = await upsertConversationThread({
+        ...context, channel: 'WHATSAPP', provider: 'WAHA', direction: ConversationDirection.INBOUND,
+        occurredAt: input.occurredAt, transaction: tx,
+      });
+      const storedMessage = await persistConversationMessage({
+        threadId: thread.id, channel: 'WHATSAPP', provider: 'WAHA', direction: ConversationDirection.INBOUND,
+        kind: ConversationMessageKind.TEXT,
+        externalMessageId: input.event.externalId ? (input.sessionId ? `${input.sessionId}:${input.event.externalId}` : input.event.externalId) : `webhook:${input.durableEventId}`,
+        textBody: input.event.text, externalStatus: null,
+        payloadJson: {
+          whatsappContactId: input.event.whatsappContactId, phoneNumber: input.event.phoneNumber,
+          wahaSessionId: input.sessionId, resolutionStatus: context.resolutionStatus,
+          resolutionSource: context.resolutionSource,
+        } as Prisma.InputJsonValue,
+        actorKind: context.actorKind, participantUserId: context.participantUserId,
+        clienteId: context.clienteId, barberoId: context.barberoId, cuentaId: context.cuentaId,
+        barberiaId: context.barberiaId, sucursalId: context.sucursalId, transaction: tx,
+      });
+      const assistantSessionBefore = await tx.whatsAppBookingSession.findUnique({
+        where: { threadId: thread.id }, select: { id: true, state: true },
+      });
+      const assistantResult = await handleAccountWhatsAppBookingAssistantInbound({
+        whatsappChannelId: input.resolvedChannel.id, accountId: input.resolvedChannel.accountId,
+        barberiaId: input.resolvedChannel.barberiaId, threadId: thread.id,
+        inboundMessageId: storedMessage.id, phoneNumber: input.event.phoneNumber,
+        whatsappContactId: input.event.whatsappContactId, waId: null, displayName: null,
+        text: input.event.text, occurredAt: input.event.occurredAt ?? input.occurredAt, transaction: tx,
+      });
+      const handledAssistantResult = assistantResult.handled ? assistantResult : null;
+      const assistantMetadata = (handledAssistantResult?.metadata ?? {}) as Record<string, unknown>;
+      await tx.conversationMessage.update({
+        where: { id: storedMessage.id },
+        data: { payloadJson: {
+          whatsappContactId: input.event.whatsappContactId, phoneNumber: input.event.phoneNumber,
+          wahaSessionId: input.sessionId, resolutionStatus: context.resolutionStatus,
+          resolutionSource: context.resolutionSource, whatsAppBookingSessionId: handledAssistantResult?.sessionId ?? null,
+          assistantState: handledAssistantResult?.state ?? null,
+          assistantAction: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
+        } as Prisma.InputJsonValue },
+      });
+      let delivery: Awaited<ReturnType<typeof enqueueWahaOutboundMessage>> | null = null;
+      if (assistantResult.handled && assistantResult.replyText
+        && await canSendAccountWhatsAppAssistantReply(thread.id, tx)
+        && (thread.externalContactId ?? input.event.whatsappContactId ?? input.event.phoneNumber)) {
+        delivery = await enqueueWahaOutboundMessage({
+          thread, recipient: thread.externalContactId ?? input.event.whatsappContactId ?? input.event.phoneNumber!,
+          text: assistantResult.replyText, actorKind: 'OWNER',
+          metadata: { source: 'whatsapp_booking_assistant_waha', ...assistantResult.metadata } as Prisma.InputJsonValue,
+        }, tx);
+        if (assistantResult.sessionId) {
+          await tx.whatsAppBookingSession.update({ where: { id: assistantResult.sessionId }, data: { lastOutboundAt: new Date() } });
+        }
+      }
+      if (assistantResult.handled) {
+        await tx.technicalAuditLog.create({
+          data: {
+            actorUserId: null, action: 'WHATSAPP_BOOKING_ASSISTANT_STEP', entityType: 'ConversationMessage', entityId: storedMessage.id,
+            metadataJson: {
+              provider: 'WAHA', wahaSessionId: input.sessionId, incomingMessageId: input.event.externalId,
+              channelResolved: true, whatsappChannelId: input.resolvedChannel.id, channelOwnerType: input.resolvedChannel.ownerType,
+              accountId: input.resolvedChannel.accountId, barberiaId: input.resolvedChannel.barberiaId,
+              landingConfigFound: true, bookingEnabled: true, whatsappAssistantEnabled: true,
+              sessionId: assistantResult.sessionId ?? assistantSessionBefore?.id ?? null,
+              previousState: assistantSessionBefore?.state ?? null, nextState: assistantResult.state ?? null,
+              assistantAction: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
+              ignoredReason: assistantResult.replyText ? null : (typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null),
+              outboundAttempted: Boolean(assistantResult.replyText), outboundPersisted: Boolean(delivery),
+              outboundProviderStatus: delivery ? 'accepted' : 'not_attempted', threadId: thread.id,
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
+      return {
+        threadId: thread.id, inboundMessageId: storedMessage.id,
+        outboundMessageId: delivery?.conversationMessageId ?? null, outboundDeliveryId: delivery?.id ?? null,
+        resultJson: {
+          handled: assistantResult.handled, sessionId: assistantResult.handled ? assistantResult.sessionId : null,
+          state: assistantResult.handled ? assistantResult.state : null,
+          action: typeof assistantMetadata.action === 'string' ? assistantMetadata.action : null,
+          replyPersisted: Boolean(delivery),
+        },
+      };
+    },
+  });
+}
+
 export async function processPersistedWahaWebhookEvent(input: {
   rawBody: string;
   reprocessEventId?: string | null;
+  lease?: WebhookLease;
   payload: unknown;
   ip?: string | null;
   userAgent?: string | null;
@@ -2704,14 +2828,10 @@ export async function processPersistedWahaWebhookEvent(input: {
       resolvedChannel = null;
     }
 
-    const webhookEvent = await recordIncomingWhatsAppWebhookEvent({
-      event: toPersistableIncomingWahaEvent(event),
-      whatsappChannelId: resolvedChannel?.id ?? null,
-      rawBodyFingerprint: fingerprint,
-      provider,
-      wahaSessionId: sessionId,
-      wahaEventName: normalizeNullableString(rootPayload?.event),
-    });
+    if (!input.reprocessEventId) throw new Error('WAHA_DURABLE_EVENT_REQUIRED');
+    const durableEvent = await prisma.communicationWebhookEvent.findUniqueOrThrow({ where: { id: input.reprocessEventId } });
+    if (durableEvent.whatsappChannelId && durableEvent.whatsappChannelId !== resolvedChannel?.id) throw new Error('WAHA_DURABLE_CHANNEL_MISMATCH');
+    const webhookEvent = { duplicate: false, recordId: durableEvent.id };
 
     if (webhookEvent.duplicate && webhookEvent.recordId !== input.reprocessEventId) {
       duplicateEventCount += 1;
@@ -2719,7 +2839,7 @@ export async function processPersistedWahaWebhookEvent(input: {
     }
 
     if (event.eventType === 'WAHA_MESSAGE_ANY' || event.eventType === 'WAHA_MESSAGE_ACK') {
-      await reconcileWahaOutboundEvent({ sessionId: sessionId ?? '', externalMessageId: event.externalId, recipient: event.whatsappContactId, text: event.text, occurredAt: event.occurredAt, ack: event.status });
+      await reconcileWahaOutboundEvent({ sessionId: sessionId ?? '', externalMessageId: event.externalId, recipient: event.whatsappContactId, text: event.text, occurredAt: event.occurredAt, ack: event.status, ackOnly: event.eventType === 'WAHA_MESSAGE_ACK' });
       if (webhookEvent.recordId && !input.reprocessEventId) await prisma.communicationWebhookEvent.update({ where: { id: webhookEvent.recordId }, data: { processingStatus: CommunicationWebhookProcessingStatus.PROCESSED, processedAt: new Date() } });
       processedEventCount += 1;
       continue;
@@ -2751,6 +2871,34 @@ export async function processPersistedWahaWebhookEvent(input: {
       continue;
     }
 
+    // ACCOUNT inbound messages have one authoritative, fenced transition.
+    // Do not let the legacy path write a thread/session first and then ask the
+    // assistant: recovery would otherwise see a partially advanced session.
+    if (
+      event.kind === 'message'
+      && resolvedChannel?.ownerType === 'ACCOUNT'
+      && resolvedChannel.id
+      && resolvedChannel.accountId
+      && resolvedChannel.barberiaId
+    ) {
+      if (!input.lease) throw new Error('WAHA_WEBHOOK_LEASE_REQUIRED');
+      await applyAccountWahaInboundTransition({
+        durableEventId: durableEvent.id,
+        lease: input.lease,
+        event,
+        sessionId,
+        occurredAt,
+        resolvedChannel: resolvedChannel as ResolvedWhatsAppChannel & {
+          id: string; ownerType: 'ACCOUNT'; accountId: string; barberiaId: string;
+        },
+        ip: input.ip,
+        userAgent: input.userAgent,
+      });
+      processedEventCount += 1;
+      processedMessageCount += 1;
+      continue;
+    }
+
     const context = await resolveConversationContext({
       channel: 'WHATSAPP',
       provider,
@@ -2777,7 +2925,7 @@ export async function processPersistedWahaWebhookEvent(input: {
       provider,
       direction: ConversationDirection.INBOUND,
       kind: ConversationMessageKind.TEXT,
-      externalMessageId: sessionId ? `${sessionId}:${event.externalId}` : event.externalId,
+      externalMessageId: event.externalId ? (sessionId ? `${sessionId}:${event.externalId}` : event.externalId) : `webhook:${durableEvent.id}`,
       textBody: event.text,
       externalStatus: null,
       payloadJson: {
@@ -2904,6 +3052,7 @@ export async function processPersistedWahaWebhookEvent(input: {
                     } as Prisma.InputJsonValue,
                   },
                 });
+                throw error;
               }
             }
 
@@ -3082,7 +3231,7 @@ export async function ingestWahaWebhook(input: {
   await Promise.allSettled(persisted.eventIds.map((eventId) => claimAndProcessWebhookEvent(
     eventId,
     `${workerPrefix}:${eventId}`,
-    async (event) => {
+    async (event, lease) => {
       const payload = event.payloadJson as Record<string, unknown> | null;
       const raw = payload?.rawPayload;
       const session = typeof payload?.wahaSessionId === 'string' ? payload.wahaSessionId : null;
@@ -3091,6 +3240,7 @@ export async function ingestWahaWebhook(input: {
         rawBody: event.rawBodyFingerprint ?? '',
         payload: { event: typeof payload?.wahaEventName === 'string' ? payload.wahaEventName : (event.eventType === 'MESSAGE_TEXT' ? 'message' : 'status'), session, payload: raw },
         reprocessEventId: event.id,
+        lease,
         ip: input.ip,
         userAgent: input.userAgent,
       });
@@ -3198,23 +3348,14 @@ export async function sendConversationTextMessage(input: ConversationSendTextInp
   }
 
   if (provider.provider === 'WAHA' && existingThread?.whatsappChannelId) {
-    const blocked = await prisma.conversationOutboundDelivery.findFirst({ where: { whatsappChannelId: existingThread.whatsappChannelId, recipient: input.to, status: { in: ['SENDING', 'UNKNOWN'] } } });
-    if (blocked) {
-      const error = new Error('Hay una entrega WAHA pendiente de reconciliación para esta conversación.');
-      error.name = 'WAHA_DELIVERY_BLOCKED';
-      throw error;
-    }
-    const message = await prisma.conversationMessage.create({
-      data: { threadId: existingThread.id, channel: 'WHATSAPP', provider: 'WAHA', direction: ConversationDirection.OUTBOUND,
-        kind: ConversationMessageKind.TEXT, textBody: input.text, payloadJson: { metadata: input.metadata ?? null } as Prisma.InputJsonValue,
-        actorKind: input.actorKind ?? existingThread.participantKind, participantUserId: input.participantUserId ?? existingThread.participantUserId,
-        clienteId: input.clienteId ?? existingThread.clienteId, barberoId: input.barberoId ?? existingThread.barberoId,
-        cuentaId: input.cuentaId ?? existingThread.cuentaId, barberiaId: input.barberiaId ?? existingThread.barberiaId, sucursalId: input.sucursalId ?? existingThread.sucursalId },
-    });
-    const delivery = await prisma.conversationOutboundDelivery.create({ data: { conversationMessageId: message.id, whatsappChannelId: existingThread.whatsappChannelId, provider: 'WAHA', recipient: input.to } });
-    const result = await processWahaOutboundDelivery(delivery.id);
-    if (!result) throw new Error('No pudimos reclamar la entrega WAHA recién persistida.');
-    return result;
+    const delivery = await prisma.$transaction((tx) => enqueueWahaOutboundMessage({
+      thread: existingThread, text: input.text, recipient: input.to, actorKind: input.actorKind,
+      participantUserId: input.participantUserId, clienteId: input.clienteId, barberoId: input.barberoId,
+      metadata: input.metadata as Prisma.InputJsonValue | undefined,
+    }, tx));
+    // Durable acceptance completes the inbound. The delivery scheduler alone owns transport/retry.
+    return { channel: 'WHATSAPP' as const, provider: 'WAHA' as const, accepted: true,
+      externalMessageId: null, externalRecipientId: delivery.recipient };
   }
 
   try {

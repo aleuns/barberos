@@ -1,5 +1,16 @@
 # Línea 19 — Canal WhatsApp y provider
 
+## Revisión vigente — 2026-09-22
+
+La [auditoría final](../relevamientos/2026-09-11-auditoria-final-conversacional.md) reemplaza las garantías amplias de los resúmenes anteriores. Veredicto **NO-GO multicanal completo**: R1 ya cerca la transición inbound WAHA ACCOUNT, pero permanecen escritores de agenda fuera del lock público, notificaciones/recordatorios legacy, operación UNKNOWN sin UI y la carrera de toma humana con transporte ya iniciado. R1 persiste un resultado único por webhook y confirma por CAS de lease, sin incluir HTTP de proveedor en la transacción.
+
+HMAC configurado es obligatorio sin fallback; la API key es saliente y la compatibilidad entrante queda aislada. Recovery es controlable con `CONVERSATION_RECOVERY_ENABLED`, desactivado por defecto en tests. El nuevo servicio no implementa templates Meta; ninguna metadata habilita ese transporte fuera de ventana. Las dos rutas de notificación aún no equivalen a una confirmación semántica única.
+
+Validación R1: migraciones desde cero y upgrade sin drift; regresión de fencing 5/5; lote recovery/webhook/conversation engine 29/29; control combinado 19/19; build API y `git diff --check` correctos. La API completa histórica 645/709 (64 fallos) y web 47/49 permanecen fuera de este corte. El informe registra los fallos ajenos y la evidencia de comparación.
+
+Los apartados siguientes son registro de etapas previas; para estado comprobado, límites y resultados ejecutados usar el informe vigente.
+
+
 Estado: **EN_CURSO — PR 7 de idempotencia de reservas implementado localmente**
 
 Última actualización: 2026-09-08
@@ -95,4 +106,4 @@ WAHA y Meta `ACCOUNT` comparten el asistente y ahora delegan cancelación y repr
 
 ## PR 10 — Notificaciones de Turno por conexión ACCOUNT
 
-Las notificaciones transaccionales persisten una intención antes de transporte y usan sólo el canal `ACCOUNT` de la barbería. WAHA conserva `UNKNOWN`, leases y reconciliación del piloto; Meta queda bloqueado fuera de la ventana de texto libre hasta que la metadata de conexión incluya un template aprobado, nombre, idioma y parámetros. No se usa el número institucional `PLATFORM` como fallback. La variable de configuración de template no se inventa: debe cargarse en la conexión aprobada antes de habilitar esa entrega.
+Las notificaciones transaccionales persisten una intención antes de transporte y usan sólo el canal `ACCOUNT` de la barbería. WAHA conserva `UNKNOWN`, leases y reconciliación del piloto; Meta queda bloqueado fuera de la ventana de texto libre con `META_TEMPLATE_REQUIRED_NOT_CONFIGURED`: este servicio no implementa envío de templates, y cargar metadata no lo habilita. No se usa el número institucional `PLATFORM` como fallback. La receta anterior de configurar un template en la conexión queda retirada por la auditoría del 2026-09-22; ese transporte requiere implementación y validación en otro alcance.
