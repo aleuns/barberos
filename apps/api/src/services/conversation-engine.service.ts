@@ -686,6 +686,17 @@ function serializeConversationMessage(message: {
   barberiaId: string | null;
   sucursalId: string | null;
   createdAt: Date;
+  deliveries?: Array<{
+    id: string;
+    provider: string;
+    recipient: string;
+    status: string;
+    attemptCount: number;
+    lastError: string | null;
+    sentAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }>;
 }) {
   return {
     id: message.id,
@@ -706,6 +717,19 @@ function serializeConversationMessage(message: {
     barberiaId: message.barberiaId,
     sucursalId: message.sucursalId,
     createdAt: message.createdAt,
+    deliveries: message.deliveries?.map((delivery) => ({
+      id: delivery.id,
+      provider: delivery.provider,
+      // The Inbox only needs enough context to distinguish the destination;
+      // it never receives provider credentials, webhook material or full IDs.
+      recipientMasked: delivery.recipient.length <= 4 ? '••••' : `••••${delivery.recipient.slice(-4)}`,
+      status: delivery.status,
+      attemptCount: delivery.attemptCount,
+      lastError: delivery.lastError,
+      sentAt: delivery.sentAt,
+      createdAt: delivery.createdAt,
+      updatedAt: delivery.updatedAt,
+    })) ?? [],
   };
 }
 
@@ -1577,6 +1601,21 @@ export async function getConversationThreadMessages(input: {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip,
       take: pageSize,
+      include: {
+        deliveries: {
+          select: {
+            id: true,
+            provider: true,
+            recipient: true,
+            status: true,
+            attemptCount: true,
+            lastError: true,
+            sentAt: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
+      },
     }),
   ]);
 

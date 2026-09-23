@@ -39,6 +39,7 @@ function mockInboxData(options?: {
   withTurno?: boolean;
   withPayloadFallback?: boolean;
   withAppointmentSummary?: boolean;
+  unknownDelivery?: boolean;
   mode?: 'BOT_ACTIVE' | 'WAITING_USER' | 'HANDOFF_REQUESTED' | 'HUMAN_ACTIVE' | 'RESOLVED' | 'ERROR_RECOVERABLE';
   channel?: 'WHATSAPP' | 'LANDING_ASSISTANT';
 }) {
@@ -49,6 +50,7 @@ function mockInboxData(options?: {
   const mode = options?.mode ?? 'HANDOFF_REQUESTED';
   const channel = options?.channel ?? 'WHATSAPP';
   const isLandingAssistant = channel === 'LANDING_ASSISTANT';
+  const unknownDelivery = options?.unknownDelivery ?? false;
 
   getMock.mockImplementation((url: string) => {
     if (url === '/me/conversations') {
@@ -257,6 +259,11 @@ function mockInboxData(options?: {
               textBody: withPayloadFallback ? null : (isLandingAssistant ? 'Ahora te responde el salón.' : 'Te escribimos desde BarberOS'),
               payloadJson: withPayloadFallback ? { text: 'Te escribimos desde BarberOS' } : null,
               actorKind: isLandingAssistant ? 'UNKNOWN' : 'OWNER',
+              deliveries: unknownDelivery ? [{
+                id: 'delivery-unknown-1', provider: 'WAHA', recipientMasked: '••••0001', status: 'UNKNOWN', externalMessageId: null,
+                attemptCount: 2, lastError: 'WAHA_TRANSPORT_OUTCOME_UNKNOWN', sentAt: null,
+                createdAt: '2026-07-03T11:01:00.000Z', updatedAt: '2026-07-03T11:02:00.000Z',
+              }] : [],
               createdAt: '2026-07-03T11:01:00.000Z',
             },
           ],
@@ -845,5 +852,58 @@ describe('WhatsAppInboxPage', () => {
     await waitFor(() => expect(screen.getByText('¿Siguen ahí?')).toBeTruthy());
     expect(screen.getByRole('heading', { name: 'Josefina Cliente', level: 2 })).toBeTruthy();
     expect(screen.queryByText('Cargando historial...')).toBeNull();
+  });
+
+  it.each([
+    ['MARK_SENT', 'Marcar como enviado'],
+    ['RETRY', 'Reintentar envío'],
+    ['DISCARD', 'Descartar envío'],
+  ] as const)('hace operable UNKNOWN con %s y refresca la conversación', async (decision, label) => {
+    mockInboxData({ unknownDelivery: true });
+    postMock.mockImplementation((url: string) => {
+      if (url.includes('/resolve-unknown')) {
+        mockInboxData();
+        return Promise.resolve({ data: { id: 'delivery-unknown-1', status: decision === 'MARK_SENT' ? 'SENT' : decision === 'RETRY' ? 'PENDING' : 'FAILED' } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    render(<MemoryRouter initialEntries={['/app/whatsapp']}><WhatsAppInboxPage /></MemoryRouter>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Resolver entrega' }))[0]!);
+    expect(screen.getByText('Resolver estado incierto')).toBeTruthy();
+    if (decision === 'RETRY') {
+      expect(screen.getByText('El mensaje puede haber sido enviado aunque TurnoGestor no haya podido confirmarlo. Reintentar podría enviar un duplicado.')).toBeTruthy();
+    }
+    fireEvent.click(screen.getByLabelText(new RegExp(label)));
+    fireEvent.change(screen.getByLabelText('Motivo de la decisión'), { target: { value: 'Verificado por el equipo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar decisión' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/me/conversations/thread-1/deliveries/delivery-unknown-1/resolve-unknown', {
+      decision,
+      reason: 'Verificado por el equipo',
+    }));
+    await waitFor(() => expect(screen.queryByText('Resolver estado incierto')).toBeNull());
+    expect(screen.queryByText('Hay una entrega con estado incierto.')).toBeNull();
+  });
+
+  it('cancelar la resolución UNKNOWN no llama al endpoint', async () => {
+    mockInboxData({ unknownDelivery: true });
+    render(<MemoryRouter initialEntries={['/app/whatsapp']}><WhatsAppInboxPage /></MemoryRouter>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Resolver entrega' }))[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByText('Resolver estado incierto')).toBeNull();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('no informa éxito falso ante una carrera y refresca el estado', async () => {
+    mockInboxData({ unknownDelivery: true });
+    postMock.mockRejectedValue({ response: { status: 404, data: { message: 'Entrega no encontrada' } } });
+    render(<MemoryRouter initialEntries={['/app/whatsapp']}><WhatsAppInboxPage /></MemoryRouter>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Resolver entrega' }))[0]!);
+    fireEvent.click(screen.getByLabelText(/Marcar como enviado/));
+    fireEvent.change(screen.getByLabelText('Motivo de la decisión'), { target: { value: 'Otro operador actuó' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar decisión' }));
+    await waitFor(() => expect(pushToastMock).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', title: 'No se aplicó la decisión' })));
+    expect(pushToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    expect(getMock.mock.calls.filter(([url]) => url === '/me/conversations/thread-1/messages').length).toBeGreaterThan(1);
   });
 });

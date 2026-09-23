@@ -16,7 +16,7 @@ Se preservaron sin editar ni agregar al stage `docs/e2e-release-pipeline.md` y `
 
 ## P1 confirmados y correcciones mínimas
 
-Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas permiten reproducir el defecto sobre ese commit. R1 queda corregido en `0f96ebe`, R2 en `61d9bbe` y R3 en un commit local exclusivo; R4–R5 siguen pendientes y conservan el veredicto global NO-GO.
+Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas permiten reproducir el defecto sobre ese commit. R1 queda corregido en `0f96ebe`, R2 en `61d9bbe`, R3 en `5c6b18d` y R4 en un commit local exclusivo; R5 sigue pendiente y conserva el veredicto global NO-GO.
 
 | ID | Archivo / frontera anterior | Invariante roto y reproducción | Corrección y evidencia |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas perm
 
 **R3 — Cerrado localmente: las notificaciones de Turno usan una única autoridad durable.** Los escritores de agenda interna, reserva pública, asistentes WAHA/Meta a través de public booking y lifecycle autoritativo persisten `AppointmentNotificationIntent` dentro de la misma transacción del cambio de Turno. La identidad semántica contiene cuenta, barbería, Turno, evento y versión relevante del Turno; teléfono, provider, canal y clave de operación son snapshots y no crean otra intención. La entrega crea mensaje y delivery durable antes de transportar; ningún caller de dominio llama WAHA, Meta, email ni el notificador anterior. El sweep de recordatorio crea sólo intenciones y puede competir entre instancias mediante el unique durable. Reprogramar o cancelar bloquea recordatorios pendientes y crea su único evento actual. El notificador anterior queda aislado para compatibilidad de pruebas, sin callers de producción. Meta fuera de la ventana continúa `BLOCKED / META_TEMPLATE_REQUIRED_NOT_CONFIGURED`: no hay templates en este alcance.
 
-**R4 — UNKNOWN no es operable desde el inbox.** Existe `POST /api/me/conversations/:threadId/deliveries/:deliveryId/resolve-unknown`, protegido por tenant y permiso de inbox, pero `WhatsAppInboxPage.tsx` no muestra deliveries ni ofrece las tres decisiones. Tampoco hay un listado operativo de intenciones bloqueadas. El endpoint por sí solo no cumple el piloto operable solicitado. El personal necesita una vía real para identificar entrega/thread y decidir; no se declaró aceptada esta falta de UI.
+**R4 — Cerrado localmente: UNKNOWN es operable desde Inbox.** El historial de conversación expone únicamente datos seguros de cada delivery: estado, provider, destino enmascarado, intentos, error sanitizado y fechas; no entrega claves, firmas, headers ni payloads de transporte. Una alerta y el detalle responsive permiten `MARK_SENT`, `RETRY` y `DISCARD` sobre el endpoint existente. Las tres decisiones exigen motivo y confirmación; `RETRY` advierte literalmente que puede producir un duplicado. Tras éxito, conflicto o 404 la UI refresca thread y deliveries, sin afirmar éxito si otro operador o el reconciliador ganó la carrera. El backend conserva permiso `appointments`, tenant, thread, conexión, lock/CAS y auditoría. Intenciones BLOCKED no tienen panel nuevo: sólo se mostrarán si se vinculan a una delivery visible en un alcance posterior.
 
 **R5 — La pausa no cierra toda carrera con el proveedor.** `take` y la respuesta humana pausan primero y el bot vuelve a consultar el modo. El delivery WAHA ahora cancela la salida del bot todavía pendiente si encuentra el thread pausado. Eso no es exclusión mutua con un transporte que ya empezó. No hay garantía de retirar una petición WAHA/Meta en vuelo cuando llega la toma humana. Debe definirse la frontera de entrega autorizada y el resultado observable bajo esa carrera; no prometer silencio absoluto sólo por relectura de estado.
 
@@ -52,6 +52,10 @@ Las referencias anteriores corresponden a `6591b53`; los nombres de pruebas perm
 R3 queda cerrado localmente en `fix: unify appointment notifications`. La transición `Turno` más `AppointmentNotificationIntent` es atómica para creación/confirmación interna, PATCH/reprogramación/cancelación interna, reserva pública y lifecycle de WhatsApp/Meta. No hay transporte dentro de esas transacciones. El provider sólo se resuelve desde la intención y persiste mensaje/delivery antes de WAHA o Meta. Las intenciones de recordatorio se invalidan con `APPOINTMENT_RESCHEDULED` o `APPOINTMENT_CANCELLED`; deliveries WAHA aún PENDING/FAILED quedan fuera de retry. Una entrega ya SENDING/UNKNOWN no puede des-enviarse y conserva la incertidumbre para R4/R5.
 
 Validación R3 sobre una base local descartable creada sólo con `migrate deploy`: `appointment-notification-authority` 3/3, `appointment-notification-orchestrator` 10/10, `turnos.overlap` 17/17 y `public.turno-only` 18/18. También se ejecutaron conversaciones/inbox, build API y `git diff --check`. No hubo conexiones a WAHA ni Meta reales.
+
+### Cierre R4 — resolución operable de UNKNOWN
+
+R4 queda cerrado localmente en `fix: make unknown deliveries operable`. El operador puede revisar el mensaje, provider, conexión ACCOUNT, destino enmascarado, intentos, fecha y causa antes de registrar una decisión. `MARK_SENT` no acredita una confirmación retrospectiva del provider; `RETRY` vuelve a habilitar la entrega y puede duplicarla; `DISCARD` conserva historial y la deja fuera del scheduler. Usuario, fecha, decisión, motivo, delivery y thread siguen en `TechnicalAuditLog`. La limitación restante es epistemológica: ninguna decisión humana prueba qué ocurrió en WAHA. R5 sigue pendiente.
 
 ## P2 y límites funcionales
 
@@ -235,7 +239,7 @@ Orden para un despliegue futuro, **sólo después de cerrar R1–R5 y revisar el
 
 ### Resolución de UNKNOWN y rollback
 
-La decisión interna requiere `appointments`/acceso de inbox, `cuentaId + barberiaId + threadId` y el delivery de esa conexión. `MARK_SENT` termina sin volver a enviar; `RETRY` autoriza un nuevo intento de la misma entrega y puede duplicar un envío real; `DISCARD` termina sin scheduler y desbloquea el destino. Usuario, fecha, decisión y motivo quedan en auditoría transaccional. Un recurso ajeno responde 404 genérico. Estas decisiones todavía necesitan exposición operativa en inbox (R4).
+La decisión interna requiere `appointments`/acceso de inbox, `cuentaId + barberiaId + threadId` y el delivery de esa conexión. `MARK_SENT` termina sin volver a enviar; `RETRY` autoriza un nuevo intento de la misma entrega y puede duplicar un envío real; `DISCARD` termina sin scheduler y desbloquea el destino. Usuario, fecha, decisión y motivo quedan en auditoría transaccional. Un recurso ajeno responde 404 genérico. R4 las expone dentro del detalle de Inbox; no se agrega un panel general de intenciones BLOCKED.
 
 Ante rollback, detener y drenar workers, suspender recepción y transporte del piloto, conservar las cinco migraciones y datos nuevos. No intentar quitar valores enum/columnas ni revertir SQL con pérdida de datos. No volver a `6591b53` con recovery activo: reintroduce retry inseguro de SENDING y doble notificador. Restaurar una imagen conocida con conversaciones/transportes del piloto deshabilitados; si se restaura DB, debe restaurarse el conjunto completo y reconciliarse lo que pudo enviarse externamente. Un backup no desenvía mensajes de WhatsApp.
 

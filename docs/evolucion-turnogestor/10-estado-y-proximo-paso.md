@@ -2,13 +2,13 @@
 
 Última actualización: 2026-09-22
 
-## Checkpoint activo: R1, R2 y R3 de auditoría conversacional cerrados localmente; GO global pendiente
+## Checkpoint activo: R1, R2, R3 y R4 de auditoría conversacional cerrados localmente; GO global pendiente
 
 La revisión actual está en el [informe de auditoría final](./relevamientos/2026-09-11-auditoria-final-conversacional.md). Los diez cortes previos existen como commits locales hasta `6591b53`; R1 (`0f96ebe`) cerca la transición inbound WAHA ACCOUNT, R2 (`61d9bbe`) unifica la exclusión persistente de agenda por profesional/día y R3 centraliza las notificaciones de Turno en `AppointmentNotificationIntent`, sin push ni deploy. Creación, confirmación, cancelación y reprogramación persisten su intención dentro de la transacción del Turno; el sweep de recordatorios sólo crea intenciones y la entrega durable resuelve WAHA/Meta fuera de la transacción. La identidad es semántica y no cambia por teléfono, canal o provider. Reprogramación y cancelación invalidan recordatorios futuros. Meta fuera de ventana conserva `META_TEMPLATE_REQUIRED_NOT_CONFIGURED`. Las focales R3 aprobaron 3/3, 10/10, 17/17 y 18/18; build API y `git diff --check` aprobaron. La API completa histórica y las pruebas web históricas siguen con los fallos preexistentes documentados, fuera de R3.
 
-El veredicto de arquitectura completa permanece **NO-GO** por R4–R5. No existen cuentas reales, según el usuario. Las afirmaciones históricas de piloto operable y templates configurables de PR8/PR10 quedan corregidas por la auditoría: falta operación UNKNOWN en inbox y el notificador nuevo todavía no envía templates. No habilitar clientes reales basándose en los resúmenes previos.
+El veredicto de arquitectura completa permanece **NO-GO** por R5. No existen cuentas reales, según el usuario. R4 hace operable UNKNOWN dentro del Inbox mediante una alerta, detalle y confirmación auditada de MARK_SENT, RETRY o DISCARD; RETRY advierte que puede duplicar un mensaje. No prueba retrospectivamente la entrega del proveedor y no agrega un panel de intenciones BLOCKED. Meta continúa sin templates implementados. No habilitar clientes reales basándose en los resúmenes previos.
 
-R1, R2 y R3 se cierran en commits locales exclusivos. Los cambios restantes de la auditoría continúan sin stage y los dos documentos ajenos se preservan fuera de estos commits. Siguiente paso: cerrar R4–R5 y resolver en alcance separado los fallos preexistentes antes de habilitar el piloto.
+R1, R2, R3 y R4 se cierran en commits locales exclusivos. Los cambios restantes de la auditoría continúan sin stage y los dos documentos ajenos se preservan fuera de estos commits. Siguiente paso: cerrar R5 y resolver en alcance separado los fallos preexistentes antes de habilitar el piloto.
 
 ## Registro histórico de los cortes anteriores
 

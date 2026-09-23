@@ -59,6 +59,18 @@ type ThreadListResponse = {
   };
 };
 
+type ConversationDelivery = {
+  id: string;
+  provider: string;
+  recipientMasked: string;
+  status: 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'UNKNOWN';
+  attemptCount: number;
+  lastError: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 type ThreadMessage = {
   id: string;
   direction: ConversationDirection;
@@ -66,6 +78,7 @@ type ThreadMessage = {
   payloadJson?: unknown;
   actorKind: string;
   createdAt: string;
+  deliveries?: ConversationDelivery[];
 };
 
 type ThreadMessagesResponse = {
@@ -448,6 +461,16 @@ function resolveRenderedMessageText(message: ThreadMessage) {
   return message.textBody?.trim() || extractMessagePayloadText(message.payloadJson) || 'Mensaje automático registrado';
 }
 
+function resolveDeliveryStatus(status: ConversationDelivery['status']) {
+  switch (status) {
+    case 'SENT': return { label: 'Enviado', className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
+    case 'PENDING': return { label: 'Pendiente', className: 'border-sky-200 bg-sky-50 text-sky-900' };
+    case 'SENDING': return { label: 'Enviando', className: 'border-amber-200 bg-amber-50 text-amber-900' };
+    case 'FAILED': return { label: 'Fallido', className: 'border-red-200 bg-red-50 text-red-900' };
+    case 'UNKNOWN': return { label: 'Estado incierto', className: 'border-violet-200 bg-violet-50 text-violet-900' };
+  }
+}
+
 function extractLandingSenderType(payload: unknown) {
   const metadata = payload && typeof payload === 'object'
     ? (payload as { metadata?: unknown }).metadata
@@ -651,6 +674,10 @@ export function WhatsAppInboxPage() {
   const [refreshingThreads, setRefreshingThreads] = useState(false);
   const [refreshingDetail, setRefreshingDetail] = useState(false);
   const [sending, setSending] = useState(false);
+  const [unknownDelivery, setUnknownDelivery] = useState<{ delivery: ConversationDelivery; message: ThreadMessage } | null>(null);
+  const [unknownDecision, setUnknownDecision] = useState<'MARK_SENT' | 'RETRY' | 'DISCARD' | null>(null);
+  const [unknownReason, setUnknownReason] = useState('');
+  const [resolvingUnknown, setResolvingUnknown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMobileContext, setShowMobileContext] = useState(false);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -963,11 +990,57 @@ export function WhatsAppInboxPage() {
     await handleRefresh();
   }
 
+  function openUnknownResolution(delivery: ConversationDelivery, message: ThreadMessage) {
+    setUnknownDelivery({ delivery, message });
+    setUnknownDecision(null);
+    setUnknownReason('');
+  }
+
+  function closeUnknownResolution() {
+    setUnknownDelivery(null);
+    setUnknownDecision(null);
+    setUnknownReason('');
+  }
+
+  async function confirmUnknownResolution() {
+    if (!selectedThreadId || !unknownDelivery || !unknownDecision || unknownReason.trim().length < 2) return;
+    setResolvingUnknown(true);
+    setError(null);
+    try {
+      await api.post(`/me/conversations/${selectedThreadId}/deliveries/${unknownDelivery.delivery.id}/resolve-unknown`, {
+        decision: unknownDecision,
+        reason: unknownReason.trim(),
+      });
+      pushToast({
+        severity: 'success',
+        title: unknownDecision === 'MARK_SENT' ? 'Entrega marcada manualmente' : unknownDecision === 'RETRY' ? 'Reintento autorizado' : 'Entrega descartada',
+        message: unknownDecision === 'MARK_SENT'
+          ? 'La decisión queda auditada; no confirma retrospectivamente al proveedor.'
+          : unknownDecision === 'RETRY'
+            ? 'La entrega vuelve a ser elegible. Puede producirse un mensaje duplicado.'
+            : 'La entrega queda en el historial y no volverá a enviarse.',
+      });
+      closeUnknownResolution();
+      await handleRefresh();
+    } catch (resolutionError) {
+      const message = humanizeApiError(resolutionError, { fallback: 'La entrega ya cambió o no está disponible para resolver.' });
+      setError(message);
+      pushToast({ severity: 'error', title: 'No se aplicó la decisión', message: 'Otro operador o el reconciliador pudo haber actualizado esta entrega. Refrescamos la conversación.' });
+      await handleRefresh();
+      closeUnknownResolution();
+    } finally {
+      setResolvingUnknown(false);
+    }
+  }
+
   const turnoHref = buildTurnoHref(detail);
   const hasThreadList = threads.length > 0;
   const activeThreadMatchesDetail = detail?.thread.id === selectedThreadId;
   const shouldShowDetailLoading = loadingDetail && !activeThreadMatchesDetail;
   const shouldShowDetailEmpty = !shouldShowDetailLoading && selectedThreadId.length === 0;
+  const unknownDeliveries = messages.flatMap((message) => (message.deliveries ?? [])
+    .filter((delivery) => delivery.status === 'UNKNOWN')
+    .map((delivery) => ({ delivery, message })));
 
   return (
     <div className="space-y-4">
@@ -1201,6 +1274,19 @@ export function WhatsAppInboxPage() {
           </div>
 
           <div className="relative flex min-h-[62vh] flex-col">
+            {unknownDeliveries.length > 0 ? (
+              <div className="mx-4 mt-4 rounded-[1.25rem] border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950 sm:mx-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">Hay {unknownDeliveries.length === 1 ? 'una entrega con estado incierto' : `${unknownDeliveries.length} entregas con estado incierto`}.</p>
+                    <p className="mt-1 text-xs text-violet-900">No sabemos si el proveedor envió el mensaje. Revisá cada entrega antes de decidir.</p>
+                  </div>
+                  <button type="button" onClick={() => openUnknownResolution(unknownDeliveries[0]!.delivery, unknownDeliveries[0]!.message)} className="rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-950">
+                    Resolver entrega
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <div ref={timelineRef} className="flex-1 space-y-2 overflow-y-auto bg-[linear-gradient(180deg,#faf7f2_0%,#ffffff_20%)] px-4 py-4 pb-28 sm:px-5">
               {shouldShowDetailLoading ? (
                 <div className="rounded-[1.25rem] border border-dashed border-stone-200 bg-white/80 p-6 text-center text-sm text-stone-500">
@@ -1230,6 +1316,25 @@ export function WhatsAppInboxPage() {
                       <div className={outbound ? 'mt-1.5 text-[10px] text-white/70' : 'mt-1.5 text-[10px] text-stone-500'}>
                         {actorLabel} · {formatAbsoluteDate(message.createdAt)}
                       </div>
+                      {(message.deliveries ?? []).map((delivery) => {
+                        const status = resolveDeliveryStatus(delivery.status);
+                        return (
+                          <div key={delivery.id} className={outbound ? 'mt-2 border-t border-white/15 pt-2 text-white/80' : 'mt-2 border-t border-stone-200 pt-2 text-stone-600'}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] ${status.className}`}>{status.label}</span>
+                              <span className="text-[10px]">{delivery.provider} · {delivery.recipientMasked} · {delivery.attemptCount} intento{delivery.attemptCount === 1 ? '' : 's'}</span>
+                            </div>
+                            {delivery.status === 'UNKNOWN' ? (
+                              <>
+                                <p className="mt-1 text-[11px]">{delivery.lastError || 'No se pudo confirmar el resultado del proveedor.'}</p>
+                                <button type="button" onClick={() => openUnknownResolution(delivery, message)} className="mt-2 rounded-lg border border-violet-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-violet-950">
+                                  Resolver entrega
+                                </button>
+                              </>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </article>
                   </div>
                 );
@@ -1319,6 +1424,48 @@ export function WhatsAppInboxPage() {
             </div>
           </div>
         </aside>
+      ) : null}
+
+      {unknownDelivery ? (
+        <div className="fixed inset-0 z-40 flex items-end bg-black/40 p-3 sm:items-center sm:justify-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="unknown-delivery-title">
+          <div className="w-full max-w-lg rounded-[1.5rem] border border-stone-200 bg-white p-5 shadow-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-violet-700">Entrega WAHA</p>
+            <h3 id="unknown-delivery-title" className="mt-1 font-display text-xl text-ink">Resolver estado incierto</h3>
+            <p className="mt-2 text-sm text-stone-700">TurnoGestor no puede demostrar si el proveedor recibió o envió este mensaje.</p>
+            <dl className="mt-4 grid gap-2 rounded-xl bg-stone-50 p-3 text-xs text-stone-700 sm:grid-cols-2">
+              <div><dt className="text-stone-500">Mensaje</dt><dd className="mt-0.5 font-medium text-ink">{resolveRenderedMessageText(unknownDelivery.message).slice(0, 180)}</dd></div>
+              <div><dt className="text-stone-500">Destino</dt><dd className="mt-0.5 font-medium text-ink">{unknownDelivery.delivery.recipientMasked}</dd></div>
+              <div><dt className="text-stone-500">Provider / conexión</dt><dd className="mt-0.5 font-medium text-ink">{unknownDelivery.delivery.provider} · {detail?.context.channel?.displayPhoneNumber || 'Canal ACCOUNT'}</dd></div>
+              <div><dt className="text-stone-500">Intentos / última actualización</dt><dd className="mt-0.5 font-medium text-ink">{unknownDelivery.delivery.attemptCount} · {formatAbsoluteDate(unknownDelivery.delivery.updatedAt)}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-stone-500">Motivo</dt><dd className="mt-0.5 font-medium text-ink">{unknownDelivery.delivery.lastError || 'Resultado del transporte no confirmado'}</dd></div>
+            </dl>
+
+            <fieldset className="mt-4 space-y-2">
+              <legend className="text-sm font-semibold text-ink">Decisión manual</legend>
+              {([
+                ['MARK_SENT', 'Marcar como enviado', 'Registra que considerás enviado el mensaje. No confirma retrospectivamente al proveedor.'],
+                ['RETRY', 'Reintentar envío', 'El mensaje puede haber sido enviado aunque TurnoGestor no haya podido confirmarlo. Reintentar podría enviar un duplicado.'],
+                ['DISCARD', 'Descartar envío', 'Conserva el historial y evita nuevos reintentos automáticos para esta entrega.'],
+              ] as const).map(([decision, title, description]) => (
+                <label key={decision} className={`block cursor-pointer rounded-xl border p-3 text-sm ${unknownDecision === decision ? 'border-violet-400 bg-violet-50' : 'border-stone-200 bg-white'}`}>
+                  <input type="radio" name="unknown-delivery-decision" value={decision} checked={unknownDecision === decision} onChange={() => setUnknownDecision(decision)} className="mr-2" />
+                  <span className="font-semibold text-ink">{title}</span>
+                  <span className="mt-1 block text-xs text-stone-600">{description}</span>
+                </label>
+              ))}
+            </fieldset>
+            <label className="mt-4 block text-sm font-semibold text-ink">
+              Motivo de la decisión
+              <textarea value={unknownReason} onChange={(event) => setUnknownReason(event.target.value)} maxLength={500} rows={3} placeholder="Ej.: confirmado manualmente con el cliente" className="mt-2 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-normal outline-none focus:border-violet-500" />
+            </label>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" disabled={resolvingUnknown} onClick={closeUnknownResolution} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 disabled:opacity-60">Cancelar</button>
+              <button type="button" disabled={resolvingUnknown || !unknownDecision || unknownReason.trim().length < 2} onClick={() => void confirmUnknownResolution()} className="rounded-xl bg-violet-700 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">
+                {resolvingUnknown ? 'Guardando...' : 'Confirmar decisión'}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
