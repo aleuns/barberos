@@ -133,6 +133,7 @@ async function cleanupFixture(fixture: Fixture) {
   await prisma.conversationMessage.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.conversationThread.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.whatsAppChannel.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+  await prisma.venta.deleteMany({ where: { turno: { barberiaId: fixture.barberiaId } } });
   await prisma.turno.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.cliente.deleteMany({ where: { barberiaId: fixture.barberiaId } });
   await prisma.professionalAvailability.deleteMany({ where: { barberiaId: fixture.barberiaId } });
@@ -242,8 +243,12 @@ test('landing automática confirma Turno, emite token Turno-only y el portal lo 
     assert.equal((await app.inject({ method: 'POST', url: `/api/public/booking-access/${rawToken.rawToken}/cancel` })).statusCode, 200);
     assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: turno.id } })).estado, 'CANCELADO');
   } finally {
-    await cleanupFixture(fixture);
-    await app.close();
+    await prisma.barberia.delete({ where: { id: fixture.barberiaId } });
+    await prisma.accountSubscription.deleteMany({ where: { accountId: fixture.accountId } });
+    await prisma.cuenta.deleteMany({ where: { id: fixture.accountId } });
+    await prisma.usuario.deleteMany({ where: { id: fixture.ownerId } });
+    // buildServer shares the Prisma singleton with this serial test file; the
+    // suite-level shutdown owns that connection.
   }
 });
 
@@ -492,8 +497,10 @@ test('Brisa confirma el handoff de forma atómica ante fallos de mensaje o notif
   try {
     await updateLandingAssistantPlatformConfig({ config: { assistantEnabledGlobally: true }, actorUserId: fixture.ownerId });
     const successful = await createConversation();
-    const successResponse = await handoff(successful);
+    const [successResponse, concurrentResponse] = await Promise.all([handoff(successful), handoff(successful)]);
     assert.equal(successResponse.statusCode, 200, 'el contrato HTTP exitoso se conserva');
+    assert.equal(concurrentResponse.statusCode, 200);
+    assert.equal((await handoff(successful)).statusCode, 200, 'un replay completado conserva el contrato sin nuevos efectos');
     const successfulThread = await prisma.conversationThread.findUniqueOrThrow({ where: { id: successful.id }, include: { messages: true } });
     assert.equal(successfulThread.mode, 'HANDOFF_REQUESTED');
     assert.equal((successfulThread.metadataJson as { state?: string }).state, 'HANDED_OFF');
@@ -631,6 +638,8 @@ test('WhatsApp general no crea Turno y una sesión de confirmación concreta cre
     const rescheduledTurno = await prisma.turno.findUniqueOrThrow({ where: { id: originalTurno.id } });
     assert.equal(rescheduledTurno.estado, 'CONFIRMADO');
     assert.equal(rescheduledTurno.fecha.toISOString().slice(0, 10), replacementStartsAt.toISOString().slice(0, 10));
+    assert.equal(rescheduledTurno.horaInicio, '12:00', '15:00Z se persiste como 12:00 local en Argentina');
+    assert.equal(rescheduledTurno.horaFin, '12:30');
   } finally {
     await cleanupFixture(fixture);
     await app.close();
@@ -830,5 +839,247 @@ test('la intención transaccional de turno es durable e idempotente sin activar 
     assert.equal(first?.status, 'BLOCKED', 'sin conexión ACCOUNT el resultado queda operativo y durable');
   } finally {
     await cleanupFixture(fixture);
+  }
+});
+
+
+test('BookingOperation no roba leases vigentes y recupera uno vencido una sola vez', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  const input = {
+    landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+    requestedStartsAt: futureSlot(35), customerName: 'Lease Recuperable', customerPhone: '2915044843',
+    acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+    operationKey: 'recovery-lease-operation', operationOrigin: 'TEST_LEASE',
+  };
+  try {
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION booking_lease_fault() RETURNS trigger AS $$ BEGIN IF NEW."barberiaId" = '${fixture.barberiaId}' THEN RAISE EXCEPTION 'injected lease recovery failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe('CREATE TRIGGER booking_lease_fault BEFORE INSERT ON "Turno" FOR EACH ROW EXECUTE FUNCTION booking_lease_fault()');
+    await assert.rejects(() => createPublicPendingBooking(input));
+    await prisma.$executeRawUnsafe('DROP TRIGGER booking_lease_fault ON "Turno"');
+    const operation = await prisma.bookingOperation.findFirstOrThrow({ where: { barberiaId: fixture.barberiaId, operationKey: input.operationKey } });
+    assert.equal(operation.status, 'PROCESSING');
+    assert.equal(operation.turnoId, null);
+    await prisma.bookingOperation.update({ where: { id: operation.id }, data: { leaseOwner: 'still-working', leaseExpiresAt: new Date(Date.now() + 60_000) } });
+    await assert.rejects(() => createPublicPendingBooking(input), { name: 'BOOKING_OPERATION_IN_PROGRESS' });
+    assert.equal((await prisma.bookingOperation.findUniqueOrThrow({ where: { id: operation.id } })).leaseOwner, 'still-working');
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    await prisma.bookingOperation.update({ where: { id: operation.id }, data: { leaseExpiresAt: new Date(0) } });
+    await assert.rejects(() => createPublicPendingBooking({ ...input, customerName: 'Payload distinto' }), { name: 'BOOKING_OPERATION_PAYLOAD_MISMATCH' });
+    const results = await Promise.all(Array.from({ length: 4 }, () => createPublicPendingBooking(input)));
+    assert.equal(new Set(results.map((result) => result.result.turno.id)).size, 1);
+    assert.equal(results.filter((result) => !result.replayed).length, 1);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(await prisma.publicBookingAccessToken.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    assert.equal(await prisma.appointmentNotificationIntent.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+    const completed = await prisma.bookingOperation.findUniqueOrThrow({ where: { id: operation.id } });
+    assert.equal(completed.status, 'PENDING_APPROVAL');
+    assert.equal(completed.leaseOwner, null);
+  } finally {
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS booking_lease_fault ON "Turno"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS booking_lease_fault()');
+    await cleanupFixture(fixture);
+  }
+});
+
+test('un dueño vencido o reemplazado revierte Turno, token y notificaciones', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  const input = {
+    landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+    requestedStartsAt: futureSlot(36), customerName: 'Lease Cercado', customerPhone: '2915044843',
+    acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+    operationKey: 'lost-owner-operation', operationOrigin: 'TEST_LEASE',
+  };
+  try {
+    for (const mutation of [`"leaseOwner" = 'replacement-owner'`, `"leaseExpiresAt" = '2000-01-01'::timestamp`]) {
+      await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION booking_lease_stolen() RETURNS trigger AS $$ BEGIN IF NEW."barberiaId" = '${fixture.barberiaId}' THEN UPDATE "BookingOperation" SET ${mutation} WHERE "barberiaId" = NEW."barberiaId" AND "status" = 'PROCESSING'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+      await prisma.$executeRawUnsafe('CREATE TRIGGER booking_lease_stolen BEFORE INSERT ON "Turno" FOR EACH ROW EXECUTE FUNCTION booking_lease_stolen()');
+      await assert.rejects(() => createPublicPendingBooking(input), { name: 'BOOKING_OPERATION_LEASE_LOST' });
+      await prisma.$executeRawUnsafe('DROP TRIGGER booking_lease_stolen ON "Turno"');
+      assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+      assert.equal(await prisma.cliente.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+      assert.equal(await prisma.publicBookingAccessToken.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+      assert.equal(await prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+      assert.equal(await prisma.appointmentNotificationIntent.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+      assert.equal((await prisma.bookingOperation.findFirstOrThrow({ where: { barberiaId: fixture.barberiaId } })).status, 'PROCESSING');
+    }
+    const recovered = await createPublicPendingBooking(input);
+    assert.ok(recovered.result.turno.id);
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS booking_lease_stolen ON "Turno"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS booking_lease_stolen()');
+    await cleanupFixture(fixture);
+  }
+});
+
+test('fallo al persistir la intención saliente revierte también reserva automática y hold', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  const startsAt = futureSlot(37);
+  const hold = await createPublicBookingHold({ landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId, startsAt });
+  const input = {
+    landing, holdId: hold.hold.id, serviceId: fixture.serviceId,
+    customerName: 'Intención Atómica', customerPhone: '2915044843', acceptsTransactionalNotifications: true,
+    acceptsMarketingNotifications: false, operationKey: 'atomic-notification-operation', operationOrigin: 'TEST_LEASE',
+  };
+  try {
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION booking_intent_fault() RETURNS trigger AS $$ BEGIN IF NEW."barberiaId" = '${fixture.barberiaId}' THEN RAISE EXCEPTION 'injected intent persistence failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe('CREATE TRIGGER booking_intent_fault BEFORE INSERT ON "AppointmentNotificationIntent" FOR EACH ROW EXECUTE FUNCTION booking_intent_fault()');
+    await assert.rejects(() => confirmPublicAutoBooking(input));
+    assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.publicBookingAccessToken.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal(await prisma.appNotification.count({ where: { barberiaId: fixture.barberiaId } }), 0);
+    assert.equal((await prisma.publicBookingHold.findUniqueOrThrow({ where: { id: hold.hold.id } })).status, 'ACTIVE');
+    await prisma.$executeRawUnsafe('DROP TRIGGER booking_intent_fault ON "AppointmentNotificationIntent"');
+    const [created, replay] = await Promise.all([confirmPublicAutoBooking(input), confirmPublicAutoBooking(input)]);
+    assert.equal(created.result.turno.id, replay.result.turno.id);
+    assert.equal(await prisma.appointmentNotificationIntent.count({ where: { barberiaId: fixture.barberiaId } }), 1);
+  } finally {
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS booking_intent_fault ON "AppointmentNotificationIntent"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS booking_intent_fault()');
+    await cleanupFixture(fixture);
+  }
+});
+
+test('reprogramación protege cuenta y ventas cobradas y conserva el borrador al cambiar fecha', async () => {
+  const fixture = await createFixture();
+  const other = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  try {
+    const booking = await createPublicPendingBooking({
+      landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+      requestedStartsAt: futureSlot(38), customerName: 'Reserva Facturada', customerPhone: '2915044843',
+      acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+    });
+    const sale = await prisma.venta.create({ data: { barberiaId: fixture.barberiaId, sucursalId: fixture.sucursalId,
+      clienteId: booking.result.cliente.id, turnoId: booking.result.turno.id, barberoId: fixture.barberoId,
+      fecha: booking.result.turno.fecha, estado: 'COBRADA', total: 12000, saldoPendiente: 0,
+    } });
+    const { rescheduleBookingAuthoritatively } = await import('../services/booking-lifecycle.service');
+    const input = { cuentaId: fixture.accountId, barberiaId: fixture.barberiaId, turnoId: booking.result.turno.id,
+      operationKey: 'sale-protected-reschedule', origin: 'TEST_RESCHEDULE', sucursalId: fixture.sucursalId,
+      serviceId: fixture.serviceId, barberoId: fixture.barberoId, fecha: futureSlot(39).toISOString().slice(0, 10),
+      horaInicio: '12:00', horaFin: '12:30', estado: 'PENDIENTE' as const, reason: 'Cambio de fecha',
+    };
+    const crossAccount = await rescheduleBookingAuthoritatively({ ...input, cuentaId: other.accountId });
+    assert.deepEqual(crossAccount, { result: 'NOT_FOUND', turnoId: null });
+    assert.equal(await prisma.bookingOperation.count({ where: { barberiaId: fixture.barberiaId, origin: input.origin } }), 0);
+    const rejected = await rescheduleBookingAuthoritatively(input);
+    assert.equal(rejected.result, 'NOT_ALLOWED');
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: booking.result.turno.id } })).fecha.getTime(), booking.result.turno.fecha.getTime());
+    await prisma.venta.update({ where: { id: sale.id }, data: { estado: 'BORRADOR' } });
+    const accepted = await rescheduleBookingAuthoritatively({ ...input, operationKey: 'draft-reschedule' });
+    assert.equal(accepted.result, 'RESCHEDULED_PENDING_APPROVAL');
+    assert.equal((await prisma.venta.findUniqueOrThrow({ where: { id: sale.id } })).fecha.toISOString().slice(0, 10), input.fecha);
+  } finally {
+    await prisma.venta.deleteMany({ where: { barberiaId: fixture.barberiaId } });
+    await cleanupFixture(other);
+    await cleanupFixture(fixture);
+  }
+});
+
+
+test('WhatsApp no anuncia cancelación si el dominio rechaza un turno que entró en atención', async () => {
+  const fixture = await createFixture();
+  const landing = await loadPublicLandingContext(fixture.slug);
+  assert.ok(landing);
+  try {
+    const booking = await createPublicPendingBooking({
+      landing, sucursalId: fixture.sucursalId, serviceId: fixture.serviceId, barberId: fixture.barberoId,
+      requestedStartsAt: futureSlot(40), customerName: 'Estado Cambiante', customerPhone: '2915044843',
+      acceptsTransactionalNotifications: true, acceptsMarketingNotifications: false,
+    });
+    const channel = await prisma.whatsAppChannel.create({ data: { ownerType: 'ACCOUNT', useCase: 'TENANT_BOOKING', provider: 'WAHA', status: 'CONECTADO', accountId: fixture.accountId, barberiaId: fixture.barberiaId, wahaSessionId: `cancel-result-${fixture.barberiaId}` } });
+    const thread = await prisma.conversationThread.create({ data: { channel: 'WHATSAPP', provider: 'WAHA', whatsappChannelId: channel.id, externalContactKey: `cancel-result-${fixture.barberiaId}`, externalContactId: '5492915044843', displayName: 'Estado Cambiante', participantKind: 'CLIENTE', resolutionStatus: 'UNRESOLVED', barberiaId: fixture.barberiaId, cuentaId: fixture.accountId, sucursalId: fixture.sucursalId } });
+    await prisma.whatsAppBookingSession.create({ data: { threadId: thread.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, whatsappChannelId: channel.id,
+      customerPhone: '2915044843', customerWaId: '5492915044843', state: 'STARTED',
+      metadataJson: { existingBookingCancelConfirmActive: true, existingBookingTurnoId: booking.result.turno.id,
+        existingBookingStartsAt: futureSlot(40).toISOString(), existingBookingEndsAt: new Date(futureSlot(40).getTime() + 30 * 60_000).toISOString(),
+        existingBookingBranchName: 'Sucursal Principal', existingBookingServiceName: 'Corte público',
+        existingBookingProfessionalName: 'Lucia Publica', existingBookingSubjectLabel: 'Tu turno:',
+      },
+    } });
+    await prisma.turno.update({ where: { id: booking.result.turno.id }, data: { estado: 'EN_ATENCION', estadoAtencion: 'EN_ATENCION' } });
+    const response = await handleAccountWhatsAppBookingAssistantInbound({ whatsappChannelId: channel.id, accountId: fixture.accountId, barberiaId: fixture.barberiaId, threadId: thread.id,
+      inboundMessageId: 'cancel-after-state-change', phoneNumber: '2915044843', whatsappContactId: '5492915044843', waId: null, displayName: 'Estado Cambiante', text: 'confirmar', occurredAt: new Date(),
+    });
+    assert.equal(response.handled, true);
+    if (!response.handled) throw new Error('El asistente debe responder el rechazo del dominio');
+    assert.match(response.replyText ?? '', /No pude cancelar/);
+    assert.equal(response.metadata?.action, 'EXISTING_BOOKING_CANCEL_NOT_ALLOWED');
+    assert.equal((await prisma.turno.findUniqueOrThrow({ where: { id: booking.result.turno.id } })).estado, 'EN_ATENCION');
+    assert.equal(await prisma.technicalAuditLog.count({ where: { action: 'BOOKING_CANCELLED_AUTHORITATIVELY', entityId: booking.result.turno.id } }), 0);
+    assert.equal(await prisma.appointmentNotificationIntent.count({ where: { turnoId: booking.result.turno.id, eventType: 'BOOKING_CANCELLED' } }), 0);
+  } finally {
+    await cleanupFixture(fixture);
+  }
+});
+
+
+test('landing conserva una sola operación al confirmar concurrentemente con capacidad dos', async () => {
+  const app = await buildServer();
+  try {
+    for (const mode of ['CALENDAR_REQUEST', 'CALENDAR_AUTO'] as const) {
+      const fixture = await createFixture();
+      try {
+        await updateLandingAssistantPlatformConfig({ config: { assistantEnabledGlobally: true }, actorUserId: fixture.ownerId });
+        await prisma.landingConfig.update({ where: { barberiaId: fixture.barberiaId }, data: { bookingMode: mode, bookingConfirmationMode: mode } });
+        await prisma.barbero.update({ where: { id: fixture.barberoId }, data: { maxSimultaneousAppointments: 2 } });
+        const created = await app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations`, payload: {} });
+        assert.equal(created.statusCode, 201);
+        const conversation = (created.json() as AssistantResponse).conversation;
+        const thread = await prisma.conversationThread.findUniqueOrThrow({ where: { id: conversation.id } });
+        await prisma.conversationThread.update({ where: { id: thread.id }, data: { metadataJson: {
+          ...(thread.metadataJson as object), visitorName: 'Confirmación concurrente', visitorEmail: 'concurrente@example.com',
+          booking: { step: 'AWAITING_PHONE', branchId: fixture.sucursalId, serviceId: fixture.serviceId,
+            barberId: fixture.barberoId, selectedStartsAt: futureSlot(41).toISOString(),
+            requestedDate: futureSlot(41).toISOString().slice(0, 10),
+          },
+        } } });
+        let loaded = 0;
+        let release!: () => void;
+        const bothLoaded = new Promise<void>((resolve) => { release = resolve; });
+        const originalFindFirst = prisma.conversationThread.findFirst.bind(prisma.conversationThread);
+        prisma.conversationThread.findFirst = (async (args: any) => {
+          const result = await originalFindFirst(args);
+          if (args.where?.id === conversation.id && loaded < 2) {
+            loaded += 1;
+            if (loaded === 2) release();
+            await bothLoaded;
+          }
+          return result;
+        }) as typeof prisma.conversationThread.findFirst;
+        try {
+          const send = () => app.inject({ method: 'POST', url: `/api/public/landing/by-slug/${fixture.slug}/assistant/conversations/${conversation.id}/messages`,
+            payload: { sessionToken: conversation.sessionToken, text: '2915044843' },
+          });
+          const responses = await Promise.all([send(), send()]);
+          for (const response of responses) {
+            assert.equal(response.statusCode, 200, response.body);
+            assert.ok((response.json() as AssistantResponse).conversation.metadata.publicTurnoId, response.body);
+          }
+        } finally {
+          prisma.conversationThread.findFirst = originalFindFirst;
+        }
+        assert.equal(await prisma.turno.count({ where: { barberiaId: fixture.barberiaId } }), 1, mode);
+        assert.equal(await prisma.bookingOperation.count({ where: { barberiaId: fixture.barberiaId } }), 1, mode);
+        assert.equal(await prisma.publicBookingAccessToken.count({ where: { barberiaId: fixture.barberiaId } }), 1, mode);
+        assert.equal(await prisma.appointmentNotificationIntent.count({ where: { barberiaId: fixture.barberiaId } }), 1, mode);
+        assert.equal(await prisma.conversationMessage.count({ where: { threadId: conversation.id, direction: 'OUTBOUND', textBody: { startsWith: '¡Listo! Tu turno quedó' } } }), 1, mode);
+        assert.equal(await prisma.publicBookingHold.count({ where: { barberiaId: fixture.barberiaId, status: 'ACTIVE' } }), 0, mode);
+      } finally {
+        await systemSettingsService.deleteSetting('landingAssistant.config', 'global', fixture.ownerId);
+        await cleanupFixture(fixture);
+      }
+    }
+  } finally {
+    await app.close();
   }
 });

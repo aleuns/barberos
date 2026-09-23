@@ -79,6 +79,7 @@ function verifyWahaWebhookHmac(rawBody: string, provided: string | null) {
   if (!provided) return false;
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   const actual = provided.replace(/^sha256=/i, '');
+  if (!/^[a-fA-F0-9]{64}$/.test(actual)) return false;
   const expectedBuffer = Buffer.from(expected, 'hex');
   const actualBuffer = Buffer.from(actual, 'hex');
   return expectedBuffer.length === actualBuffer.length && crypto.timingSafeEqual(expectedBuffer, actualBuffer);
@@ -626,7 +627,8 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
     });
 
     whatsappApp.post('/waha/webhook', async (request, reply) => {
-      const apiKey = env.WAHA_API_KEY;
+      // Temporary legacy inbound secret; WAHA_API_KEY remains the historical fallback only without HMAC.
+      const apiKey = process.env.WHATSAPP_HOOK_LEGACY_API_KEY?.trim() || env.WAHA_API_KEY;
       const rawBody = request.rawBody ?? '';
       const hmacConfigured = Boolean(process.env.WHATSAPP_HOOK_HMAC_KEY?.trim());
       const hmacValid = verifyWahaWebhookHmac(rawBody, readWahaHmacHeader(request.headers));
@@ -646,7 +648,7 @@ export async function registerCommunicationRoutes(app: FastifyInstance) {
             ip: request.ip,
             userAgent: request.headers['user-agent'] ?? null,
             metadataJson: {
-              reason: 'INVALID_API_KEY',
+              reason: hmacConfigured ? 'INVALID_HMAC' : 'INVALID_API_KEY',
             },
           },
         });

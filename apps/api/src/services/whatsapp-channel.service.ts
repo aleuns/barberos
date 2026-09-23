@@ -846,9 +846,11 @@ export async function resolveIncomingWhatsAppChannelByWahaSessionId(sessionId?: 
     throw buildOperationalError('No se recibió un wahaSessionId para resolver el canal WhatsApp WAHA.', 'WHATSAPP_CHANNEL_NOT_FOUND');
   }
 
-  const record = await prisma.whatsAppChannel.findFirst({
-    where: { wahaSessionId: normalized },
+  const matches = await prisma.whatsAppChannel.findMany({
+    where: { wahaSessionId: normalized }, take: 2,
   });
+  if (matches.length > 1) throw buildOperationalError('La sesión WAHA coincide con varios canales.', 'WHATSAPP_CHANNEL_AMBIGUOUS');
+  const record = matches[0];
 
   if (!record) {
     throw buildOperationalError('No existe un canal WhatsApp con ese wahaSessionId.', 'WHATSAPP_CHANNEL_NOT_FOUND');

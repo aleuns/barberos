@@ -1,5 +1,8 @@
 # Relevamiento: arquitectura conversacional multicanal
 
+> Revisión posterior 2026-09-22: las garantías y validaciones de los cortes se contrastaron en la [auditoría final](./2026-09-11-auditoria-final-conversacional.md). El veredicto multicanal completo es NO-GO por los límites allí enumerados. Los resúmenes históricos siguientes no constituyen habilitación del piloto ni evidencia de templates implementados.
+
+
 Fecha: 2026-09-08
 Base analizada: `b5143953ccc168201fb78324b87f02bdab251e1e`
 Estado: **IMPLEMENTACIÓN INCREMENTAL EN CURSO; PR 1–5 IMPLEMENTADOS EN COMMITS LOCALES**

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ConversationDirection, ConversationMessageKind, ConversationModeType, ConversationParticipantKind, type Prisma } from '@prisma/client';
+import { ConversationDirection, ConversationMessageKind, ConversationModeType, ConversationParticipantKind, Prisma } from '@prisma/client';
 import { DEFAULT_BUSINESS_TIME_ZONE, buildUtcDateTime, getLocalDateString, normalizeArgentinaCustomerPhone, normalizeCustomerEmail, normalizeInternationalPhone } from '@barberos/shared';
 import { env } from '../lib/env';
 import { normalizePhone } from '../lib/phone';
@@ -1663,6 +1663,46 @@ async function promptBookingProfessionalOrDate(input: {
   });
 }
 
+async function lockLandingBookingThread(tx: Prisma.TransactionClient, threadId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "ConversationThread" WHERE id = ${threadId} FOR UPDATE`);
+  const thread = await tx.conversationThread.findUniqueOrThrow({ where: { id: threadId }, select: { metadataJson: true } });
+  return normalizeMetadata(thread.metadataJson);
+}
+
+async function claimLandingBookingAttempt(threadId: string, metadata: LandingAssistantMetadata) {
+  return prisma.$transaction(async (tx) => {
+    const current = await lockLandingBookingThread(tx, threadId);
+    if (isBookingFlowCompleted(current)) return null;
+    const booking = metadata.booking!;
+    const requestId = current.booking?.requestId ?? booking.requestId ?? crypto.randomUUID();
+    const holdId = current.booking?.holdId ?? booking.holdId ?? null;
+    await tx.conversationThread.update({ where: { id: threadId }, data: {
+      metadataJson: { ...metadata, booking: { ...booking, requestId, holdId } } as Prisma.InputJsonValue,
+    } });
+    return { requestId, holdId };
+  });
+}
+
+async function attachLandingBookingHold(threadId: string, requestId: string, proposedHoldId: string) {
+  return prisma.$transaction(async (tx) => {
+    const metadata = await lockLandingBookingThread(tx, threadId);
+    if (isBookingFlowCompleted(metadata) || metadata.booking?.requestId !== requestId) {
+      await tx.publicBookingHold.updateMany({ where: { id: proposedHoldId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+      return null;
+    }
+    const existingHoldId = metadata.booking.holdId;
+    const holdId = existingHoldId ?? proposedHoldId;
+    if (existingHoldId && existingHoldId !== proposedHoldId) {
+      await tx.publicBookingHold.updateMany({ where: { id: proposedHoldId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+    } else if (metadata.booking) {
+      await tx.conversationThread.update({ where: { id: threadId }, data: {
+        metadataJson: { ...metadata, booking: { ...metadata.booking, requestId, holdId } } as Prisma.InputJsonValue,
+      } });
+    }
+    return holdId;
+  });
+}
+
 async function finalizeBookingRequest(input: {
   landing: LoadedLanding;
   thread: VerifiedLandingAssistantThread;
@@ -1690,13 +1730,9 @@ async function finalizeBookingRequest(input: {
     throw new Error('Faltan datos para generar el turno público.');
   }
 
-  const requestId = booking.requestId ?? crypto.randomUUID();
-  if (!booking.requestId) {
-    await updateThreadMetadata(input.thread.id, {
-      ...input.metadata,
-      booking: { ...booking, requestId },
-    }, ConversationModeType.BOT_ACTIVE);
-  }
+  const attempt = await claimLandingBookingAttempt(input.thread.id, input.metadata);
+  if (!attempt) return getLandingAssistantConversation({ landing: input.landing, conversationId: input.thread.id, sessionToken: input.sessionToken });
+  const { requestId } = attempt;
 
   const result = await createPublicPendingBooking({
     landing: input.landing,
@@ -1715,36 +1751,41 @@ async function finalizeBookingRequest(input: {
     operationOrigin: 'LANDING_ASSISTANT',
   });
 
-  await prisma.conversationThread.update({
-    where: { id: input.thread.id },
-    data: {
-      displayName: input.metadata.visitorName.trim() || 'Visitante landing',
-      participantPhone: input.metadata.visitorPhone,
-      participantNormalizedPhone: normalizePhone(input.metadata.visitorPhone),
-      metadataJson: {
-        ...clearBookingState(input.metadata),
-        visitorName: input.metadata.visitorName,
-        visitorPhone: input.metadata.visitorPhone,
-        publicTurnoId: result.result.turno.id,
-        bookingFlow: {
-          completed: true,
-          result: 'PENDING_TURNO',
-          completedAt: new Date().toISOString(),
-        },
-      } as Prisma.InputJsonValue,
-      lastMessageAt: new Date(),
-    },
-  });
+  await prisma.$transaction(async (tx) => {
+    if (isBookingFlowCompleted(await lockLandingBookingThread(tx, input.thread.id))) return;
+    await tx.conversationThread.update({
+      where: { id: input.thread.id },
+      data: {
+        displayName: input.metadata.visitorName?.trim() || 'Visitante landing',
+        participantPhone: input.metadata.visitorPhone,
+        participantNormalizedPhone: normalizePhone(input.metadata.visitorPhone),
+        metadataJson: {
+          ...clearBookingState(input.metadata),
+          visitorName: input.metadata.visitorName,
+          visitorPhone: input.metadata.visitorPhone,
+          publicTurnoId: result.result.turno.id,
+          bookingFlow: {
+            completed: true,
+            result: 'PENDING_TURNO',
+            completedAt: new Date().toISOString(),
+          },
+        } as Prisma.InputJsonValue,
+        lastMessageAt: new Date(),
+      },
+    });
 
-  await createThreadMessage({
-    threadId: input.thread.id,
-    barberiaId: input.landing.barberiaId,
-    cuentaId,
-    direction: ConversationDirection.OUTBOUND,
-    senderType: 'BOT',
-    textBody: '¡Listo! Tu turno quedó pendiente de aprobación. Te avisarán cuando lo confirmen.',
-    visualState: 'SUCCESS',
-    quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+    await createThreadMessage({
+      tx,
+      threadId: input.thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: '¡Listo! Tu turno quedó pendiente de aprobación. Te avisarán cuando lo confirmen.',
+      visualState: 'SUCCESS',
+      quickActions: [{ id: 'HUMAN', label: 'Hablar con el salón' }],
+    });
+
   });
 
   return getLandingAssistantConversation({
@@ -1781,14 +1822,10 @@ async function finalizeAutoBooking(input: {
     throw new Error('Faltan datos para confirmar el turno.');
   }
 
-  const requestId = booking.requestId ?? crypto.randomUUID();
-  let holdId = booking.holdId ?? null;
-  if (!booking.requestId) {
-    await updateThreadMetadata(input.thread.id, {
-      ...input.metadata,
-      booking: { ...booking, requestId, holdId },
-    }, ConversationModeType.BOT_ACTIVE);
-  }
+  const attempt = await claimLandingBookingAttempt(input.thread.id, input.metadata);
+  if (!attempt) return getLandingAssistantConversation({ landing: input.landing, conversationId: input.thread.id, sessionToken: input.sessionToken });
+  const { requestId } = attempt;
+  let holdId = attempt.holdId;
 
   if (!holdId) {
     const startsAt = new Date(booking.selectedStartsAt);
@@ -1801,13 +1838,15 @@ async function finalizeAutoBooking(input: {
         startsAt,
         anyBarber: false,
       });
-      holdId = hold.hold.id;
-      await updateThreadMetadata(input.thread.id, {
-        ...input.metadata,
-        booking: { ...booking, requestId, holdId },
-      }, ConversationModeType.BOT_ACTIVE);
+      holdId = await attachLandingBookingHold(input.thread.id, requestId, hold.hold.id);
+      if (!holdId) return getLandingAssistantConversation({ landing: input.landing, conversationId: input.thread.id, sessionToken: input.sessionToken });
     } catch (error) {
-      if (error instanceof Error && error.message === 'El horario elegido ya no está disponible.') {
+      const durableMetadata = await resolveLatestCompletionMetadata(input.thread.id);
+      if (isBookingFlowCompleted(durableMetadata)) return getLandingAssistantConversation({ landing: input.landing, conversationId: input.thread.id, sessionToken: input.sessionToken });
+      const concurrentHoldId = durableMetadata.booking?.requestId === requestId ? durableMetadata.booking.holdId : null;
+      if (concurrentHoldId) {
+        holdId = concurrentHoldId;
+      } else if (error instanceof Error && error.message === 'El horario elegido ya no está disponible.') {
         await updateThreadMetadata(input.thread.id, {
           ...input.metadata,
           booking: {
@@ -1833,7 +1872,7 @@ async function finalizeAutoBooking(input: {
           sessionToken: input.sessionToken,
         });
       }
-      throw error;
+      if (!holdId) throw error;
     }
   }
 
@@ -1852,42 +1891,47 @@ async function finalizeAutoBooking(input: {
     operationOrigin: 'LANDING_ASSISTANT',
   });
 
-  await prisma.conversationThread.update({
-    where: { id: input.thread.id },
-    data: {
-      mode: ConversationModeType.RESOLVED,
-      resolvedAt: new Date(),
-      displayName: input.metadata.visitorName.trim() || 'Visitante landing',
-      participantPhone: input.metadata.visitorPhone,
-      participantNormalizedPhone: normalizePhone(input.metadata.visitorPhone),
-      clienteId: bookingResult.result.cliente.id,
-      barberoId: bookingResult.hold.barberId,
-      sucursalId: bookingResult.hold.sucursalId,
-      handoffReason: null,
-      botPausedAt: null,
-      metadataJson: {
-        ...clearBookingState(input.metadata),
-        visitorName: input.metadata.visitorName,
-        visitorPhone: input.metadata.visitorPhone,
-        publicTurnoId: bookingResult.result.turno.id,
-        bookingFlow: {
-          completed: true,
-          result: 'BOOKING',
-          completedAt: new Date().toISOString(),
-        },
-      } as Prisma.InputJsonValue,
-      lastMessageAt: new Date(),
-    },
-  });
+  await prisma.$transaction(async (tx) => {
+    if (isBookingFlowCompleted(await lockLandingBookingThread(tx, input.thread.id))) return;
+    await tx.conversationThread.update({
+      where: { id: input.thread.id },
+      data: {
+        mode: ConversationModeType.RESOLVED,
+        resolvedAt: new Date(),
+        displayName: input.metadata.visitorName?.trim() || 'Visitante landing',
+        participantPhone: input.metadata.visitorPhone,
+        participantNormalizedPhone: normalizePhone(input.metadata.visitorPhone),
+        clienteId: bookingResult.result.cliente.id,
+        barberoId: bookingResult.hold.barberId,
+        sucursalId: bookingResult.hold.sucursalId,
+        handoffReason: null,
+        botPausedAt: null,
+        metadataJson: {
+          ...clearBookingState(input.metadata),
+          visitorName: input.metadata.visitorName,
+          visitorPhone: input.metadata.visitorPhone,
+          publicTurnoId: bookingResult.result.turno.id,
+          bookingFlow: {
+            completed: true,
+            result: 'BOOKING',
+            completedAt: new Date().toISOString(),
+          },
+        } as Prisma.InputJsonValue,
+        lastMessageAt: new Date(),
+      },
+    });
 
-  await createThreadMessage({
-    threadId: input.thread.id,
-    barberiaId: input.landing.barberiaId,
-    cuentaId,
-    direction: ConversationDirection.OUTBOUND,
-    senderType: 'BOT',
-    textBody: '¡Listo! Tu turno quedó confirmado.',
-    visualState: 'SUCCESS',
+    await createThreadMessage({
+      tx,
+      threadId: input.thread.id,
+      barberiaId: input.landing.barberiaId,
+      cuentaId,
+      direction: ConversationDirection.OUTBOUND,
+      senderType: 'BOT',
+      textBody: '¡Listo! Tu turno quedó confirmado.',
+      visualState: 'SUCCESS',
+    });
+
   });
 
   return getLandingAssistantConversation({
@@ -2934,11 +2978,10 @@ async function createThreadMessage(input: {
       : ConversationParticipantKind.UNKNOWN;
 
   const create = async (tx: Prisma.TransactionClient) => {
-    const thread = await tx.conversationThread.findUnique({
-      where: { id: input.threadId },
-      select: { metadataJson: true },
-    });
-    const nextMetadata = refreshSessionLifecycleMetadata(normalizeMetadata(thread?.metadataJson ?? null));
+    // Session activity must refresh the current metadata while holding the row
+    // lock; an inbound racing a handoff must not restore the previous state.
+    const metadata = await lockLandingBookingThread(tx, input.threadId);
+    const nextMetadata = refreshSessionLifecycleMetadata(metadata);
     const message = await tx.conversationMessage.create({
       data: {
         threadId: input.threadId,
@@ -3064,8 +3107,11 @@ async function finalizeHandoff(input: {
 
   const handoffAt = new Date();
   await prisma.$transaction(async (tx) => {
-    await tx.conversationThread.update({
-      where: { id: input.threadId },
+    const transitioned = await tx.conversationThread.updateMany({
+      where: {
+        id: input.threadId, barberiaId: input.landing.barberiaId, cuentaId,
+        mode: { notIn: [ConversationModeType.HANDOFF_REQUESTED, ConversationModeType.HUMAN_ACTIVE] },
+      },
       data: {
         mode: ConversationModeType.HANDOFF_REQUESTED,
         metadataJson: {
@@ -3080,6 +3126,7 @@ async function finalizeHandoff(input: {
         botPausedAt: handoffAt,
       },
     });
+    if (transitioned.count !== 1) return;
     await createThreadMessage({
       tx,
       threadId: input.threadId,
@@ -3714,6 +3761,9 @@ export async function requestLandingAssistantHandoff(input: {
 }) {
   const cuentaId = resolveCuentaId(input.landing);
   const thread = await loadVerifiedLandingAssistantThread(input);
+  if (thread.mode === ConversationModeType.HANDOFF_REQUESTED || thread.mode === ConversationModeType.HUMAN_ACTIVE) {
+    return getLandingAssistantConversation(input);
+  }
   const metadata = normalizeMetadata(thread.metadataJson);
   const reason = input.reason?.trim() || 'Hablar con el salón';
   const normalizedVisitorPhone = input.visitorPhone?.trim()

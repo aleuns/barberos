@@ -30,3 +30,44 @@ test('claimAndProcessWebhookEvent usa CAS: dos workers tienen un único propieta
   assert.equal((await prisma.communicationWebhookEvent.findUniqueOrThrow({ where: { id: failed.id } })).processingStatus, 'PROCESSED');
   await prisma.communicationWebhookEvent.deleteMany({ where: { id: { in: [event.id, failed.id] } } });
 });
+
+test('lease vigente no se roba; lease vencido se reclama una vez y dueño viejo no finaliza', async () => {
+  const { claimWebhookEvent, completeWebhookEvent, failWebhookEvent, renewWebhookLease } = await import('./communication-webhook-recovery.service');
+  const now = new Date();
+  const event = await prisma.communicationWebhookEvent.create({ data: eventData('lease') });
+  try {
+    assert.ok(await claimWebhookEvent(event.id, 'old', now));
+    assert.equal(await claimWebhookEvent(event.id, 'contender', now), null);
+    const expired = new Date(now.getTime() + 60_001);
+    assert.equal((await completeWebhookEvent(event.id, 'old', expired)).count, 0);
+    assert.equal((await renewWebhookLease(event.id, 'old', expired)).count, 0);
+    const results = await Promise.all([claimWebhookEvent(event.id, 'new-one', expired), claimWebhookEvent(event.id, 'new-two', expired)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.equal((await completeWebhookEvent(event.id, 'old', expired)).count, 0);
+    assert.equal((await failWebhookEvent(event.id, 'old', new Error('secret'), expired)).count, 0);
+    const winner = results.find(Boolean)!;
+    assert.equal((await completeWebhookEvent(event.id, winner.leaseOwner!, expired)).count, 1);
+    let effects = 0;
+    assert.equal(await claimAndProcessWebhookEvent(event.id, 'replay', async () => { effects += 1; }), false);
+    assert.equal(effects, 0);
+  } finally { await prisma.communicationWebhookEvent.delete({ where: { id: event.id } }); }
+});
+
+test('dos schedulers recuperan payload durable; un FAILED del batch no impide el siguiente evento', async () => {
+  const { recoverWahaWebhookEvents } = await import('./communication-webhook-recovery.service');
+  const failed = await prisma.communicationWebhookEvent.create({ data: { ...eventData('bad'), payloadJson: { missing: true } } });
+  const good = await prisma.communicationWebhookEvent.create({ data: eventData('good') });
+  try {
+    await Promise.all([recoverWahaWebhookEvents({ workerId: 'scheduler-one' }), recoverWahaWebhookEvents({ workerId: 'scheduler-two' })]);
+    const stored = await prisma.communicationWebhookEvent.findUniqueOrThrow({ where: { id: good.id } });
+    assert.equal(stored.processingStatus, 'PROCESSED');
+    assert.equal(stored.attemptCount, 1);
+    const bad = await prisma.communicationWebhookEvent.findUniqueOrThrow({ where: { id: failed.id } });
+    assert.equal(bad.processingStatus, 'FAILED');
+    assert.ok(bad.nextAttemptAt);
+    assert.equal(bad.errorMessage, 'WAHA_WEBHOOK_PROCESSING_FAILED');
+    await prisma.communicationWebhookEvent.update({ where: { id: failed.id }, data: { payloadJson: eventData('repaired').payloadJson, nextAttemptAt: new Date(0) } });
+    await recoverWahaWebhookEvents();
+    assert.equal((await prisma.communicationWebhookEvent.findUniqueOrThrow({ where: { id: failed.id } })).processingStatus, 'PROCESSED');
+  } finally { await prisma.communicationWebhookEvent.deleteMany({ where: { id: { in: [failed.id, good.id] } } }); }
+});

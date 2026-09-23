@@ -278,6 +278,7 @@ test('POST /api/communications/waha/webhook: X-Api-Key válido ingesta mensaje W
 
   const body = 'Hola, quiero turno';
   const rawBody = buildWahaWebhookPayload({ session: sessionId, from: '5491112345678@c.us', body });
+  const externalMessageId = (JSON.parse(rawBody) as { payload: { id: string } }).payload.id;
 
   try {
     const response = await app.inject({
@@ -295,7 +296,7 @@ test('POST /api/communications/waha/webhook: X-Api-Key válido ingesta mensaje W
     assert.equal(response.json().eventCount, 1);
 
     const persistedMessage = await prisma.conversationMessage.findFirst({
-      where: { provider: 'WAHA', textBody: body },
+      where: { provider: 'WAHA', textBody: body, thread: { whatsappChannelId: channel.id } },
     });
     assert.ok(persistedMessage, 'el mensaje entrante debería persistirse con provider WAHA');
     assert.equal(persistedMessage.provider, 'WAHA');
@@ -308,12 +309,15 @@ test('POST /api/communications/waha/webhook: X-Api-Key válido ingesta mensaje W
     assert.equal(thread.provider, 'WAHA');
     assert.equal(thread.whatsappChannelId, channel.id);
 
-    const webhookEvent = await prisma.communicationWebhookEvent.findFirst({
-      where: { provider: 'WAHA', eventType: 'MESSAGE_TEXT' },
+    const webhookEvents = await prisma.communicationWebhookEvent.findMany({
+      where: { provider: 'WAHA', eventType: 'MESSAGE_TEXT', whatsappChannelId: channel.id, providerEventId: externalMessageId },
     });
+    assert.equal(webhookEvents.length, 1, 'debería persistirse exactamente el evento de esta petición');
+    const webhookEvent = webhookEvents[0];
     assert.ok(webhookEvent, 'el evento de webhook debería persistirse con provider WAHA');
     assert.equal(webhookEvent.provider, 'WAHA');
     assert.equal(webhookEvent.whatsappChannelId, channel.id);
+    assert.equal(webhookEvent.processingStatus, 'PROCESSED');
   } finally {
     env.WAHA_API_KEY = originalWahaApiKey;
     env.WAHA_API_URL = originalWahaApiUrl;
@@ -335,6 +339,8 @@ test('POST /api/communications/waha/webhook: HMAC válido es obligatorio cuando 
     assert.equal(accepted.statusCode, 200);
     const rejected = await app.inject({ method: 'POST', url: '/api/communications/waha/webhook', headers: { 'content-type': 'application/json', 'x-api-key': env.WAHA_API_KEY!, 'x-webhook-hmac': 'sha256=00' }, payload });
     assert.equal(rejected.statusCode, 401, 'X-Api-Key no debe hacer fallback si HMAC está configurado');
+    const malformed = await app.inject({ method: 'POST', url: '/api/communications/waha/webhook', headers: { 'content-type': 'application/json', 'x-webhook-hmac': `${hmac}not-hex`, 'x-api-key': env.WAHA_API_KEY }, payload });
+    assert.equal(malformed.statusCode, 401, 'una firma válida con sufijo malformado debe rechazarse');
   } finally {
     if (originalHmac === undefined) delete process.env.WHATSAPP_HOOK_HMAC_KEY;
     else process.env.WHATSAPP_HOOK_HMAC_KEY = originalHmac;

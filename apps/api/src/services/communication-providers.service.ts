@@ -60,6 +60,7 @@ const whatsAppCloudProvider: CommunicationChannelProvider = {
     if (input.whatsappRuntimeOverride) {
       const response = await fetch(buildWhatsAppGraphApiUrl(`${encodeURIComponent(input.whatsappRuntimeOverride.phoneNumberId)}/messages`), {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: {
           Authorization: `Bearer ${input.whatsappRuntimeOverride.accessToken}`,
           'Content-Type': 'application/json',
@@ -187,6 +188,7 @@ const wahaProvider: CommunicationChannelProvider = {
 
     const response = await fetch(`${apiUrl}/api/sendText`, {
       method: 'POST',
+      signal: AbortSignal.timeout(20_000),
       headers,
       body: JSON.stringify({
         session: sessionId,

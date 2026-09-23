@@ -98,7 +98,7 @@ test('extractIncomingWahaEvents: session.status se registra como evento status s
 
 test('resolveIncomingWhatsAppChannelByWahaSessionId: sin canal lanza WHATSAPP_CHANNEL_NOT_FOUND', async () => {
   (prisma as unknown as { whatsAppChannel: unknown }).whatsAppChannel = {
-    findFirst: async () => null,
+    findMany: async () => [],
   };
 
   await assert.rejects(
@@ -109,7 +109,7 @@ test('resolveIncomingWhatsAppChannelByWahaSessionId: sin canal lanza WHATSAPP_CH
 
 test('resolveIncomingWhatsAppChannelByWahaSessionId: canal no-WAHA lanza WHATSAPP_CHANNEL_WRONG_PROVIDER', async () => {
   (prisma as unknown as { whatsAppChannel: unknown }).whatsAppChannel = {
-    findFirst: async () => ({ provider: 'META_CLOUD' }),
+    findMany: async () => [{ provider: 'META_CLOUD' }],
   };
 
   await assert.rejects(
@@ -121,7 +121,7 @@ test('resolveIncomingWhatsAppChannelByWahaSessionId: canal no-WAHA lanza WHATSAP
 test('resolveIncomingWhatsAppChannelByWahaSessionId: sin WAHA_API_URL lanza WAHA_MISSING_CONFIGURATION', async () => {
   env.WAHA_API_URL = undefined;
   (prisma as unknown as { whatsAppChannel: unknown }).whatsAppChannel = {
-    findFirst: async () => ({ provider: 'WAHA' }),
+    findMany: async () => [{ provider: 'WAHA' }],
   };
 
   await assert.rejects(
@@ -133,7 +133,7 @@ test('resolveIncomingWhatsAppChannelByWahaSessionId: sin WAHA_API_URL lanza WAHA
 test('resolveIncomingWhatsAppChannelByWahaSessionId: canal WAHA válido devuelve ResolvedWhatsAppChannel', async () => {
   env.WAHA_API_URL = 'http://waha.local:3000';
   (prisma as unknown as { whatsAppChannel: unknown }).whatsAppChannel = {
-    findFirst: async () => ({
+    findMany: async () => [{
       id: 'ch-1',
       ownerType: 'ACCOUNT',
       useCase: 'TENANT_BOOKING',
@@ -153,7 +153,7 @@ test('resolveIncomingWhatsAppChannelByWahaSessionId: canal WAHA válido devuelve
       wahaInstanceId: null,
       wahaSessionState: 'WORKING',
       metadataJson: null,
-    }),
+    }],
   };
 
   const channel = await resolveIncomingWhatsAppChannelByWahaSessionId('sesion-waha');

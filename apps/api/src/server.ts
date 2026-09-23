@@ -13,6 +13,7 @@ import { registerVersionRoute } from './routes/version';
 import { recoverWahaWebhookEvents } from './services/communication-webhook-recovery.service';
 import { recoverWahaOutboundDeliveries } from './services/waha-outbound-delivery.service';
 import { recoverAppointmentNotificationIntents } from './services/appointment-notification-orchestrator.service';
+import { conversationRecoveryEnabled, createConversationRecoveryScheduler } from './services/conversation-recovery-scheduler';
 import { prisma } from './lib/prisma';
 import { ensureUploadsDirectories, uploadsRoot } from './lib/uploads';
 import { ensurePlanCatalogSeeded } from './services/plan-catalog.service';
@@ -124,11 +125,20 @@ export async function buildServer() {
     await registerRoutes(api);
   }, { prefix: '/api' });
 
-  const wahaRecoveryTimer = setInterval(() => { void recoverWahaOutboundDeliveries().catch(() => undefined); void recoverWahaWebhookEvents().catch(() => undefined); void recoverAppointmentNotificationIntents().catch(() => undefined); }, 30_000);
-  wahaRecoveryTimer.unref();
+  const recovery = createConversationRecoveryScheduler({
+    tasks: [
+      { name: 'WAHA_INBOUND', run: recoverWahaWebhookEvents },
+      { name: 'WAHA_DELIVERY', run: recoverWahaOutboundDeliveries },
+      { name: 'APPOINTMENT_NOTIFICATION', run: recoverAppointmentNotificationIntents },
+    ],
+    onError: (task) => app.log.error({ task }, 'Conversation recovery batch failed'),
+  });
+  app.addHook('onReady', async () => {
+    if (conversationRecoveryEnabled()) recovery.start();
+  });
 
   app.addHook('onClose', async () => {
-    clearInterval(wahaRecoveryTimer);
+    await recovery.stop();
     await prisma.$disconnect();
   });
 
