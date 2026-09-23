@@ -64,10 +64,12 @@ test('extractIncomingWahaEvents: message fromMe=false normaliza a MESSAGE_TEXT c
   assert.deepEqual(event.occurredAt, new Date(1700000000 * 1000));
 });
 
-test('extractIncomingWahaEvents: message fromMe=true se descarta (0 eventos)', () => {
+test('extractIncomingWahaEvents: message fromMe=true sólo se dirige al reconciliador', () => {
   const events = extractIncomingWahaEvents(buildWahaMessagePayload({ fromMe: true }));
 
-  assert.equal(events.length, 0);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]!.kind, 'status');
+  assert.equal(events[0]!.eventType, 'WAHA_MESSAGE_ANY');
 });
 
 test('extractIncomingWahaEvents: message sin body se descarta (0 eventos)', () => {
@@ -167,6 +169,7 @@ test('resolveIncomingWhatsAppChannelByWahaSessionId: canal WAHA válido devuelve
 test('recordIncomingWhatsAppWebhookEvent con provider WAHA persiste provider correcto y dedupe con wahaSessionId', async () => {
   let capturedData: unknown = null;
   (prisma as unknown as { communicationWebhookEvent: unknown }).communicationWebhookEvent = {
+    findFirst: async () => null,
     create: async ({ data }: { data: unknown }) => {
       capturedData = data;
       return { id: 'evt-waha-1' };
